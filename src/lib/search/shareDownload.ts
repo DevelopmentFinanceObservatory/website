@@ -14,8 +14,8 @@
  *              any other client is held while the route polls it.
  *   snapshot = the version door, `GET /api/datasets/{spec}/{cv}`, which
  *              lists every file stored for the version. The link serves the
- *              one its capture pinned, or the version's plain CSV when the
- *              version lists that one no more (sharedSnapshotFile), and
+ *              one its capture pinned, or a `/v2` version's plain CSV when
+ *              the version lists that one no more (sharedSnapshotFile), and
  *              takes neither `format` nor `bundle`. A part captured on the
  *              `/v2` version path names its `version`, and while V2_VERSIONS_ENABLED is on
  *              the link reads the version's facts (route 10) and serves the
@@ -349,15 +349,19 @@ const logDigestFallback = (spec: string, cv: string, digest: string): void =>
         digest,
     });
 
-/** The version's plain CSV: no bundle, reshape or cut. A bare file names the
- *  layout it is written in, which is no reshape here. */
-const plainCsv = (manifest: { artifacts?: ListedFile[] }) =>
+/** The plain CSV of a `/v2` version, which the v1 version door lists in the
+ *  `frame` layout, with every row of the version. A v1 version's bare CSV has
+ *  another layout and can lack rows of the bundle its capture pinned, so it
+ *  is none. */
+const frameCsv = (manifest: { artifacts?: ListedFile[] }) =>
     renderedFile(
         {
-            artifacts: manifest.artifacts?.map((artifact) => ({
-                ...artifact,
-                rendering: { ...artifact.rendering, layout: undefined },
-            })),
+            artifacts: manifest.artifacts
+                ?.filter(({ rendering }) => rendering.layout === 'frame')
+                .map((artifact) => ({
+                    ...artifact,
+                    rendering: { ...artifact.rendering, layout: undefined },
+                })),
         },
         PLAIN_CSV,
     );
@@ -365,9 +369,10 @@ const plainCsv = (manifest: { artifacts?: ListedFile[] }) =>
 /**
  * The file a snapshot share serves from its version manifest. A share cites
  * the version, and its stored digest is the first choice of file: the one its
- * capture pinned. A rewrite of the version's files gives the same rows
- * another digest, so a version that lists no file under the stored one serves
- * its plain CSV (logDigestFallback), or null when it lists none. A share
+ * capture pinned. A rewrite of a `/v2` version's files gives its CSV another
+ * digest, so a `/v2` version that lists no file under the stored one serves
+ * its plain CSV (frameCsv, logDigestFallback). Any other version serves null
+ * then. A share
  * stored before digests were kept serves the rendering its capture minted
  * (MINT_DEFAULT_RENDERING), or null when the version lists none.
  */
@@ -394,7 +399,7 @@ export const sharedSnapshotFile = (
         return pinned.url ? { url: pinned.url, digest: artifactDigest } : null;
     }
 
-    const csv = plainCsv(manifest);
+    const csv = frameCsv(manifest);
 
     if (csv) {
         logDigestFallback(specId, contentVersion, artifactDigest);
@@ -817,7 +822,7 @@ const citeBundleBeforeRedirect = async (
  * it, answering its 302 to storage as a 302. The digest is the first choice,
  * so the link serves the bytes captured whatever else the version comes to
  * store, a bundle written later included. A rewrite of the version's files
- * gives the same rows another digest, so facts that list no file under the
+ * gives its CSV another digest, so facts that list no file under the
  * stored one serve the version's CSV (logDigestFallback). With no
  * `artifactDigest` the CSV bundle is served. A v1 capture's
  * `content_version` reads the same way: the id map answers 308 to its kept

@@ -50,8 +50,8 @@ type Redirect = (status: 302 | 303, location: string) => Response;
 // reads the definition door and gets the latest data, pinned like a download
 // from the search page (pinVersionOnce). serveLiveDownload decides the
 // answer, including the wait for a definition too large for the door's sync
-// budget. A snapshot share serves the file its capture pinned, or its
-// version's plain CSV when the version lists that file no more
+// budget. A snapshot share serves the file its capture pinned, or a
+// `/v2` version's plain CSV when the version lists that file no more
 // (sharedSnapshotFile). A part captured on the `/v2` version path while
 // V2_VERSIONS_ENABLED is on reads routes 10 and 11 by the same rule
 // (serveVersionDownload). A v2 answer's share reads the

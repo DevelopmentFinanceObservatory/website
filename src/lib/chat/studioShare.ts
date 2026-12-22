@@ -80,7 +80,7 @@ const cardTitles = (saved: SavedConversation): ((id: string) => string) => {
 };
 
 /** The 422 that refuses the share `request` asks for when dfo-apis refuses `cards`.
- *  `dataWithdrawn` says that withdrawn data outside those cards refuses it too. */
+ *  `dataWithdrawn` says that the share names withdrawn data outside those cards too. */
 const cardsRefusedProblem = (
     { saved, kind, cardId }: StudioShareRequest,
     cards: RefusedCard[],

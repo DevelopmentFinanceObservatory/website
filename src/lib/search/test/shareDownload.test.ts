@@ -231,29 +231,30 @@ test('a snapshot link serves the file its capture pinned, by digest', () => {
     assert.deepEqual(sharedSnapshotFile(manifest, pinnedAs('sha256:xlsx'))?.url, 'u-xlsx');
 });
 
-test('a v1 link whose digest the version lists no more serves its plain CSV, and logs it once', (t) => {
+test('a v1 link whose digest a /v2 version lists no more serves its plain CSV, and logs it once', (t) => {
     const warned = t.mock.method(console, 'warn', () => {});
     const gone = pinnedAs('sha256:gone');
     const file = { url: 'u-file', digest: 'sha256:file' };
 
-    assert.deepEqual(sharedSnapshotFile({ artifacts: versionFiles }, gone), file);
-    assert.deepEqual(
-        warned.mock.calls.map(({ arguments: [, fields] }) => fields),
-        [{ spec: 'spec_a', cv: 'cv_1', digest: 'sha256:gone' }],
-    );
-
-    // A `/v2` version's CSV names the frame layout.
+    // The v1 door lists a `/v2` version's CSV in the frame layout.
     const frame = artifact({
         artifact_digest: 'sha256:file',
         url: 'u-file',
         rendering: { format: 'csv', bundle: false, layout: 'frame' },
     });
 
-    assert.deepEqual(sharedSnapshotFile({ artifacts: [frame] }, gone), file);
+    assert.deepEqual(sharedSnapshotFile({ artifacts: [...versionFiles, frame] }, gone), file);
+    assert.deepEqual(
+        warned.mock.calls.map(({ arguments: [, fields] }) => fields),
+        [{ spec: 'spec_a', cv: 'cv_1', digest: 'sha256:gone' }],
+    );
 
-    // No plain CSV, and a file listed under the digest with no link, serve nothing.
+    // A v1 version's bare CSV names its layout's number and can lack rows. It
+    // serves nothing, and so does a file listed under the digest with no link.
+    const v1 = { ...frame, rendering: { ...frame.rendering, layout: 5 } };
+
     warned.mock.resetCalls();
-    assert.equal(sharedSnapshotFile({ artifacts: versionFiles.slice(0, 4) }, gone), null);
+    assert.equal(sharedSnapshotFile({ artifacts: [...versionFiles, v1] }, gone), null);
     assert.equal(
         sharedSnapshotFile(
             {

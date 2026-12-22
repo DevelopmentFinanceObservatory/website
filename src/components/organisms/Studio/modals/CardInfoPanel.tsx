@@ -27,7 +27,7 @@ import {
     type PanelStep,
     type PanelTerm,
 } from '@/lib/studio/descriptionBlocks';
-import { panelViewOf } from '@/lib/studio/infoPanel';
+import { CITE_REFUSAL_TEXT, panelViewOf } from '@/lib/studio/infoPanel';
 
 type SourceDoc = { name: string | null; description: string | null; url: string | null };
 
@@ -189,12 +189,6 @@ const Term = ({ term }: { term: PanelTerm }) => (
     </>
 );
 
-// What a failed snapshot link says, by why it failed.
-const CITE_LINK_TEXT = {
-    failed: 'Could not make a link. Try again.',
-    limited: "This network has made today's links. Try again tomorrow.",
-} as const;
-
 type CiteForm = 'short' | 'full';
 
 const CITE_FORMS: Record<CiteForm, { label: string; copy: string }> = {
@@ -240,7 +234,7 @@ const CiteBlock = ({
                 <span className={styles.citationText}>{text}</span>
                 <CopyButton value={text} label={CITE_FORMS[form].copy} />
             </span>
-            {cite.offer && onAddLink && link !== 'limited' && (
+            {cite.offer && onAddLink && link !== 'limited' && link !== 'refused' && (
                 <p className={styles.hint}>
                     {cite.offer.note && <>{cite.offer.note} </>}
                     <button
@@ -268,9 +262,9 @@ const CiteBlock = ({
                     </a>
                 </p>
             )}
-            {(link === 'failed' || link === 'limited') && (
+            {(link === 'failed' || link === 'limited' || link === 'refused') && (
                 <p className={styles.hint} role="alert">
-                    {CITE_LINK_TEXT[link]}
+                    {CITE_REFUSAL_TEXT[link]}
                 </p>
             )}
         </div>
@@ -514,7 +508,7 @@ export type CitedPage = { citeAs: string; servedAt?: string };
 
 // Where asking for a snapshot link to cite the card stands: being made, or
 // refused.
-export type CiteAsk = 'minting' | 'failed' | 'limited';
+export type CiteAsk = 'minting' | 'failed' | 'limited' | 'refused';
 
 // Where the owner's snapshot link for the citation stands: none asked for,
 // asked for (`CiteAsk`), or made (`CitedSnapshot`).

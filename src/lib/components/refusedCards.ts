@@ -7,17 +7,17 @@ import { asRecord } from '../asRecord.ts';
  */
 
 /** The problem code of a share dfo-apis refuses for some of its cards, whose `cards` lists them.
- *  Its `dataWithdrawn` is true when withdrawn data outside those cards refuses the share too. */
+ *  Its `dataWithdrawn` is true when the share names withdrawn data outside those cards too. */
 export const CARDS_REFUSED_CODE = 'share_cards_refused';
 
 /** The problem code of a share dfo-apis refuses for withdrawn data it ties to no stored card. */
 export const DATA_WITHDRAWN_CODE = 'share_data_withdrawn';
 
-/** What the site says of that refusal, for a chat with its canvas or for the canvas or a card. A
- *  chat can name the data in an answer or an earlier card that the canvas does not hold. */
+/** What the site says of that refusal, for a chat with its canvas or for the canvas or a card. The
+ *  data of a chat can be behind an answer, an earlier card or a card on the canvas. */
 export const dataWithdrawnText = (chat: boolean): string =>
     chat
-        ? 'Data behind this chat was withdrawn, so it cannot be shared. Try sharing the canvas alone.'
+        ? 'Data behind this chat was withdrawn, so it cannot be shared. The canvas alone can be shared if none of its cards uses that data.'
         : 'Data behind this page was withdrawn, so it cannot be shared.';
 
 const CAUSES = ['unavailable', 'changed', 'copy_changed', 'rows', 'refused'] as const;
@@ -62,18 +62,21 @@ const REASONS: Record<RefusedCause, string> = {
 const OFF_CANVAS =
     'It is off the canvas but still part of the chat. Share the canvas alone to leave it out.';
 
-/** The cards of a refusal. `dataWithdrawn` says that withdrawn data outside them refuses the share
- *  too, so a share without them would be refused as well. */
+/** The cards of a refusal. `dataWithdrawn` says that the share names withdrawn data outside its cards
+ *  too, so a share without them would be refused as well. In a chat this is often the data of the
+ *  same cards, since the chat names each card a step made. */
 export type CardsRefusal = { cards: NamedRefusal[]; dataWithdrawn?: true };
 
-/** What the refusal says of each refused card, and of the withdrawn data outside them. `chat` is a
+/** What the refusal says of each refused card, and of the withdrawn data named outside them. `chat` is a
  *  share of a chat with its canvas. */
 export const refusedCardsText = ({ cards, dataWithdrawn }: CardsRefusal, chat: boolean): string => {
     const named = cards.map(
         ({ cause, title, offCanvas }) =>
             `"${title}" ${REASONS[cause]}${offCanvas ? ` ${OFF_CANVAS}` : ''}`,
     );
-    const rest = `Other data behind this ${chat ? 'chat' : 'page'} was withdrawn too, so leaving cards out is not enough.${chat ? ' Try sharing the canvas alone.' : ''}`;
+    const rest = chat
+        ? 'The chat itself draws on withdrawn data, so leaving cards out is not enough. Share the canvas alone, without the cards named here.'
+        : 'Other data behind this page was withdrawn too, so leaving cards out is not enough.';
 
     return [...named, ...(dataWithdrawn ? [rest] : [])].join(' ');
 };

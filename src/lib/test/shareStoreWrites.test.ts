@@ -19,7 +19,9 @@ import {
 import type { SharesError } from '../chat/apisShares.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { StudioShareRequest } from '../chat/shareMode.ts';
+import { refusedCardsText } from '../components/refusedCards.ts';
 import type { LibraryAdminDeps } from '../library/admin.ts';
+import { readShareAnswer } from '../studio/shareDialog.ts';
 
 const PAGE = 'comp_00000000000000000000000001';
 const APIS = 'http://apis.test';
@@ -359,10 +361,18 @@ const shareAs = async (
     );
 };
 
+type SentPayload = {
+    widgets: { id: string; ref: { component_id: string } }[];
+    activity: { tools: { widgetId?: string }[] }[];
+};
+
 /** dfo-apis, which refuses each create with `refusalOf` the place of the card `second` in the payload
  *  it was sent, or makes the share when there is none. The list it answers holds every request it
  *  was sent. */
-const sharesDoor = (t: TestContext, refusalOf?: (place: number) => object) => {
+const sharesDoor = (
+    t: TestContext,
+    refusalOf?: (place: number, payload: SentPayload) => object,
+) => {
     const calls: string[] = [];
 
     t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
@@ -374,6 +384,7 @@ const sharesDoor = (t: TestContext, refusalOf?: (place: number) => object) => {
             ? Response.json(
                   refusalOf(
                       sent.payload.widgets.findIndex(({ id }: { id: string }) => id === 'second'),
+                      sent.payload,
                   ),
                   { status: 404 },
               )
@@ -456,6 +467,39 @@ for (const [way, cards, place] of [
         }
     });
 }
+
+test('a chat whose step made the withdrawn card is told of no other data', async (t) => {
+    const saved = {
+        ...boardOf(REFS.v2),
+        activity: [{ turn: 1, tools: [{ id: 'step', name: 'Chart', args: 'x', widgetId: V2 }] }],
+    } as unknown as SavedConversation;
+
+    // dfo-apis names a withdrawn card, and `/payload` when a step of the payload made it.
+    sharesDoor(t, (place, { widgets, activity }) => ({
+        ...REVOKED,
+        issues: [
+            { pointer: `/payload/widgets/${place}`, member: widgets[place]?.id },
+            ...(activity.some(({ tools }) =>
+                tools.some(({ widgetId }) => widgetId === widgets[place]?.ref.component_id),
+            )
+                ? [{ pointer: '/payload' }]
+                : []),
+        ],
+    }));
+
+    const answer = readShareAnswer(false, await shareAs('conversation', saved));
+
+    assert.ok('refusal' in answer && answer.refusal.code === 'share_cards_refused');
+    assert.equal(answer.refusal.dataWithdrawn, true);
+
+    const chat = refusedCardsText(answer.refusal, true);
+
+    assert.match(chat, /"Aid"/);
+    assert.doesNotMatch(chat, /other data/i);
+    // The canvas holds the named card, so it is refused unless the card is left out.
+    assert.match(chat, /canvas alone, without the cards named/);
+    assert.match(refusedCardsText(answer.refusal, false), /other data/i);
+});
 
 test('a stored share dfo-apis takes is made with one create and no component read', async (t) => {
     const calls = sharesDoor(t);
