@@ -349,7 +349,13 @@ export const PROP_RULES = {
     // A page shown (PageView in src/components/atoms/PageView), whose path is `page`.
     'page.view': { ...EVERY_EVENT },
     // A docs search (DocsSearchBox). Its `query` and the `opened` result's URL are left out.
-    'docs.search': { ...EVERY_EVENT, results: 'count', failed: 'boolean', rank: 'count' },
+    'docs.search': {
+        ...EVERY_EVENT,
+        results: 'count',
+        failed: 'boolean',
+        rank: 'count',
+        repeat: 'boolean',
+    },
     // A docs page action (src/lib/events/docsAction.ts). An address's `label` is left out.
     'docs.action': {
         ...EVERY_EVENT,

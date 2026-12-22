@@ -347,8 +347,9 @@ test('exportRow keeps the props of copies, downloads and docs actions', async (t
                 failed: false,
                 opened: '/docs/data/oda#grant-equivalents',
                 rank: 2,
+                repeat: true,
             },
-            { results: 7, failed: false, rank: 2 },
+            { results: 7, failed: false, rank: 2, repeat: true },
         ],
         [
             'a file saved from the Share dialog',

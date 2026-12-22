@@ -19,20 +19,23 @@ export type OpenedResult = { url: string; rank: number };
 /**
  * When a docs search is recorded: its answer has stood on screen for
  * SEARCH_STANDS_MS, or one of its results is opened. An answer is one object
- * per response, and stands once however often it is shown; an opened result
- * always records.
+ * per response, and stands once however often it is shown. An opened result
+ * always records, with `repeat` when its answer already has: the rows without
+ * `repeat` count the searches.
  */
 export const searchRecorder = <Answer extends object>(
-    send: (answer: Answer, page: string, opened?: OpenedResult) => void,
+    send: (answer: Answer, page: string, repeat: boolean, opened?: OpenedResult) => void,
     schedule: Schedule = withTimeout,
 ) => {
     const sent = new WeakSet<Answer>();
     let cancel = () => {};
 
     const record = (answer: Answer, page: string, opened?: OpenedResult) => {
+        const repeat = sent.has(answer);
+
         cancel();
         sent.add(answer);
-        send(answer, page, opened);
+        send(answer, page, repeat, opened);
     };
 
     return {

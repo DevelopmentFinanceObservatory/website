@@ -77,9 +77,9 @@ test('a Prompt layout event takes its listed members and nothing else', async (t
 const searches = () => {
     let now = 0;
     let due: { at: number; run: () => void }[] = [];
-    const sent: [string, string | null][] = [];
+    const sent: [string, string | null, boolean][] = [];
     const recorder = searchRecorder<{ name: string }>(
-        (answer, _page, opened) => sent.push([answer.name, opened?.url ?? null]),
+        (answer, _page, repeat, opened) => sent.push([answer.name, opened?.url ?? null, repeat]),
         (run, ms) => {
             const timer = { at: now + ms, run };
 
@@ -108,7 +108,7 @@ test('a docs search is recorded when its answer stands or a result opens', async
     const second = { name: 'second' };
     const opened = { url: '/docs/a', rank: 0 };
     type Run = (search: ReturnType<typeof searches>) => void;
-    const cases: [string, Run, [string, string | null][]][] = [
+    const cases: [string, Run, [string, string | null, boolean][]][] = [
         [
             'an answer that stands is sent once',
             ({ recorder, wait }) => {
@@ -117,7 +117,7 @@ test('a docs search is recorded when its answer stands or a result opens', async
                 recorder.shown(first, '/docs');
                 wait(SEARCH_STANDS_MS);
             },
-            [['first', null]],
+            [['first', null, false]],
         ],
         [
             'quick typing sends the settled query',
@@ -127,7 +127,7 @@ test('a docs search is recorded when its answer stands or a result opens', async
                 recorder.shown(second, '/docs');
                 wait(SEARCH_STANDS_MS);
             },
-            [['second', null]],
+            [['second', null, false]],
         ],
         [
             'a failure then a success are both sent',
@@ -138,8 +138,8 @@ test('a docs search is recorded when its answer stands or a result opens', async
                 wait(SEARCH_STANDS_MS);
             },
             [
-                ['first', null],
-                ['second', null],
+                ['first', null, false],
+                ['second', null, false],
             ],
         ],
         [
@@ -161,7 +161,7 @@ test('a docs search is recorded when its answer stands or a result opens', async
                 recorder.opened(first, '/docs', opened);
                 wait(SEARCH_STANDS_MS);
             },
-            [['first', '/docs/a']],
+            [['first', '/docs/a', false]],
         ],
         [
             'opened after the second',
@@ -171,8 +171,8 @@ test('a docs search is recorded when its answer stands or a result opens', async
                 recorder.opened(first, '/docs', opened);
             },
             [
-                ['first', null],
-                ['first', '/docs/a'],
+                ['first', null, false],
+                ['first', '/docs/a', true],
             ],
         ],
     ];

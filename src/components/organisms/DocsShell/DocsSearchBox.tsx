@@ -155,7 +155,7 @@ const useDocsSearch = (text: string): State => {
     return query === '' ? { status: 'idle' } : state;
 };
 
-const trackSearch = (answer: Answer, page: string, opened?: OpenedResult) =>
+const trackSearch = (answer: Answer, page: string, repeat: boolean, opened?: OpenedResult) =>
     track(
         'docs.search',
         {
@@ -164,6 +164,7 @@ const trackSearch = (answer: Answer, page: string, opened?: OpenedResult) =>
             failed: answer.status === 'failed',
             opened: opened?.url ?? null,
             rank: opened?.rank ?? null,
+            repeat,
         },
         page,
     );
