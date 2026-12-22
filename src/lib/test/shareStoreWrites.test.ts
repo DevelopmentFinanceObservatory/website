@@ -105,6 +105,29 @@ test('an owner withdraws and fixes a component page while new pages are paused',
     assert.deepEqual(calls, []);
 });
 
+test("a change made during an owner's write can be outlived by a second try", async (t) => {
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    t.after(() => delete process.env.V2_COMPONENTS_ENABLED);
+    t.mock.method(globalThis, 'fetch', async (_input: string | URL, init?: RequestInit) =>
+        init?.method === 'PATCH'
+            ? problemReply(
+                  412,
+                  'edit_conflict',
+                  {},
+                  { etag: '"74776f"', 'cache-control': CACHE.componentWrite },
+              )
+            : componentJson(
+                  { ...COMPONENT_BASE, id: PAGE, kind: 'page', items: [], live: true },
+                  { headers: { etag: '"6f6e65"' } },
+              ),
+    );
+
+    await assert.rejects(
+        writeOwnShare(new Headers(), { shareId: PAGE, userId: 'owner', action: 'snapshot' }),
+        { code: 'edit_conflict', status: 412, retryable: true },
+    );
+});
+
 test('a retried submit makes one page, and two shares of the same cards make two', async (t) => {
     const card = 'comp_0000000000000000000000000C';
     const source = {

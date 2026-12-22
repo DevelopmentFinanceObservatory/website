@@ -18,7 +18,9 @@ import { requestVersionFacts } from './versionRequest.ts';
  * which the v1 page reads with V2_VERSIONS_ENABLED off and a release from
  * before v2 shares reads as its own (searchShareOf in searchSharePayload.ts).
  *
- * A snapshot part sent without a version refuses 409 `version_required`.
+ * A snapshot part sent without a version refuses 409 `version_required`, and
+ * a live part whose dataset has no version yet, as a fresh answer's has none,
+ * refuses `frame_unavailable` with cause `unknown`.
  * The website then requests each such part's dataset version on route 8 and
  * sends the create once more with it.
  *
@@ -133,8 +135,16 @@ export const versionShareBody = ({ mode, query, parts }: VersionShareRequest): C
     },
 });
 
-const versionRequired = (error: unknown): boolean =>
-    error instanceof SharesError && error.code === 'version_required';
+/** Whether `error` refuses `request` for a version it did not send. */
+const needsVersion = ({ mode, parts }: VersionShareRequest, error: unknown): boolean => {
+    if (!(error instanceof SharesError) || parts.every((part) => part.version)) {
+        return false;
+    }
+
+    return mode === 'snapshot'
+        ? error.code === 'version_required'
+        : error.code === 'frame_unavailable' && error.causeCode === 'unknown';
+};
 
 /** `parts` with each part that has no version given its dataset's latest
  *  version (route 8), read once per dataset. A part sends no version only when
@@ -156,9 +166,9 @@ const withVersions = async (
 };
 
 /**
- * Stores a share of a v2 answer with one create on the shares door. A
- * snapshot that dfo-apis refuses `version_required` is sent once more, each
- * part without a version given its dataset's version from route 8. Every
+ * Stores a share of a v2 answer with one create on the shares door. A share
+ * that dfo-apis refuses for a missing version (`needsVersion`) is sent once
+ * more, each part without a version given its dataset's version from route 8. Every
  * other refusal rejects, and no share is stored.
  */
 export const createVersionShare = async (
@@ -168,7 +178,7 @@ export const createVersionShare = async (
     try {
         return await deps.makeShare(versionShareBody(request));
     } catch (error) {
-        if (request.mode !== 'snapshot' || !versionRequired(error)) {
+        if (!needsVersion(request, error)) {
             throw error;
         }
     }

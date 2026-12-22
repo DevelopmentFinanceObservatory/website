@@ -554,7 +554,7 @@ The tarball carries the statuses of the codes the proxy raises itself. `src/lib/
 
 `.env.example` describes each `V2_*` switch. All are off when unset, and three depend on each other:
 
-- `V2_VERSIONS_ENABLED` opens the `/v2` gateway. Creating a component through it (`POST /v2/components`) needs an identity, so the call answers `401` unless `V2_VISITOR_TOKENS_ENABLED` is on too. It also needs an `Idempotency-Key` header, which the gateway passes through unchanged.
+- `V2_VERSIONS_ENABLED` opens the `/v2` gateway and the citation links `/v/{cv}` and `/v/{cv}/data`. Creating a component through it (`POST /v2/components`) needs an identity, so the call answers `401` unless `V2_VISITOR_TOKENS_ENABLED` is on too. It also needs an `Idempotency-Key` header, which the gateway passes through unchanged.
 - `V2_COMPONENT_SHARE_WRITES_ENABLED` covers creation only. With it off, owners can edit and withdraw their component pages while `V2_COMPONENTS_ENABLED` and `V2_VISITOR_TOKENS_ENABLED` are on.
 - `V2_COMPONENT_ACCOUNTS_ENABLED` moves a guest's pages to the account that signs in. With it off, the sign-in keeps the move in a signed cookie for 30 days, and the first session read after it is turned on makes the move.
 

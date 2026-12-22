@@ -8,9 +8,12 @@ import type { ShareRecord, SharesBackend } from '../../chat/apisShares.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
 import { savedCanvasWidgetsOf } from '../../chat/canvas.ts';
-import type { Widget } from '../../chat/widgets.ts';
+import type { ChartWidget, Widget } from '../../chat/widgets.ts';
+import { type Component, componentOf } from '../../components/client.ts';
 import type { LibraryCardCite } from '../../library/artifact.ts';
 import { drawSlotCard } from '../../share/cardLoad.ts';
+import { COMPONENT_BASE } from '../../test/contractBodies.ts';
+import { etagReply } from '../../test/etagReply.ts';
 import { sharedCardAddress } from '../cardDownload.ts';
 import { cardsToFill, dataCardsOf, refreshLiveCards } from '../liveCards.ts';
 import { readRecordView } from '../slotCards.ts';
@@ -138,12 +141,14 @@ const recordOf = ({
 
 /** A dfo-apis holding `state.record`, whose slots answer `state.reply`, which
  *  receives the read's signal, and every slot card URL it was asked, counted
- *  at the fetch. */
+ *  at the fetch. A slot reply carries an ETag, and a read naming it is
+ *  answered 304 and listed in `confirmed`, not in `asked`. */
 const apisOf = (state: {
     record: ShareRecord;
     reply: (slot: number, signal: AbortSignal | undefined) => Response | Promise<Response>;
 }) => {
     const asked: string[] = [];
+    const confirmed: string[] = [];
     const shares: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
@@ -163,13 +168,28 @@ const apisOf = (state: {
             const [, n] = /\/slots\/(\d+)$/.exec(url.pathname) ?? [];
 
             assert.ok(n, `unexpected read ${url.pathname}`);
-            asked.push(`${url.pathname}${url.search}`);
 
-            return state.reply(Number(n), init?.signal ?? undefined);
+            const read = `${url.pathname}${url.search}`;
+            const known = new Headers(init?.headers).get('if-none-match');
+
+            if (!known) {
+                asked.push(read);
+            }
+
+            const reply = await etagReply(
+                init,
+                await state.reply(Number(n), init?.signal ?? undefined),
+            );
+
+            if (known) {
+                (reply.status === 304 ? confirmed : asked).push(read);
+            }
+
+            return reply;
         },
     };
 
-    return { deps: { shares }, asked };
+    return { deps: { shares }, asked, confirmed };
 };
 
 // The /s page's view and data section for `record`, as the page builds
@@ -262,7 +282,7 @@ test("a share switched to a snapshot discloses its pinned frame's values, never 
 });
 
 // A page reads its slots through the cache, so a second view within the
-// cache's period makes no slot request, live or snapshot.
+// cache's period only confirms each card, live or snapshot.
 for (const mode of ['snapshot', 'live'] as const) {
     test(`a cold 20-card ${mode} page reads each slot once on the server and none in the browser`, async () => {
         const ids = Array.from({ length: 20 }, (_, n) => n + 1);
@@ -271,12 +291,13 @@ for (const mode of ['snapshot', 'live'] as const) {
             slots: ids,
             widgets: ids.map((slot) => slotted(`c${slot}`, slot)),
         });
-        const { deps, asked } = apisOf({
+        const { deps, asked, confirmed } = apisOf({
             record,
             reply: () => Response.json(slotBody(1, DATASET_FRAME)),
         });
         const { view, section } = await pageOf(deps, record);
 
+        assert.deepEqual(confirmed, []);
         assert.equal(section.length, 20);
         assert.equal(asked.length, 20);
         assert.equal(new Set(asked).size, 20);
@@ -286,6 +307,7 @@ for (const mode of ['snapshot', 'live'] as const) {
         const second = await pageOf(deps, record);
 
         assert.equal(asked.length, 20);
+        assert.equal(new Set(confirmed).size, 20);
         assert.deepEqual(second.section, section);
         assert.deepEqual(second.view.saved.widgets, view.saved.widgets);
         assert.deepEqual(await browserReads(second.view), []);
@@ -459,10 +481,11 @@ const lateLive = (slow: (signal: AbortSignal | undefined) => Promise<Response>) 
     return { ...apis, pending, render };
 };
 
-test('a live card read that misses the page fills the cache, so the next view draws it with no read', async (t) => {
+test('a live card read that misses the page fills the cache, so the next view draws it from there', async (t) => {
     const warn = t.mock.method(console, 'warn', () => {});
+    let slowMs = 60;
     const { asked, pending, render } = lateLive(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 60));
+        await new Promise((resolve) => setTimeout(resolve, slowMs));
 
         return Response.json(slotBody(2, DATASET_FRAME));
     });
@@ -490,6 +513,8 @@ test('a live card read that misses the page fills the cache, so the next view dr
     ]);
 
     await Promise.all(pending);
+    // dfo-apis confirms the card without drawing it.
+    slowMs = 0;
 
     const second = await render();
 
@@ -502,7 +527,7 @@ test('a live card read that misses the page fills the cache, so the next view dr
     );
     assert.deepEqual(second.view.drawn, ['quick', 'slow']);
     assert.deepEqual(await browserReads(second.view), []);
-    // Each slot was read once.
+    // Each slot was drawn once.
     assert.equal(asked.length, 2);
 });
 
@@ -1097,8 +1122,16 @@ const cases: Case[] = [
         record: recordOf(),
         share: `slot=1&${pinQuery()}`,
         library: `card=c1&${pinQuery()}`,
-        replies: { card: () => new Response('<html>Bad gateway</html>') },
+        replies: { card: () => Response.json({ not: 'a card' }) },
         answer: [404, 'not_found', null],
+    },
+    {
+        label: 'a pinned load whose reply cannot be read',
+        record: recordOf(),
+        share: `slot=1&${pinQuery()}`,
+        library: `card=c1&${pinQuery()}`,
+        replies: { card: () => new Response('<html>Bad gateway</html>') },
+        answer: [502, 'backend_invalid', null],
     },
     {
         label: "dfo-apis' 404 for the file",
@@ -1167,6 +1200,8 @@ for (const { label, record, share, library, replies = {}, answer, byRoute } of c
     });
 }
 
+const noComponent = async () => null;
+
 // How share `SHARE` is cited (`citedShareOf`): by its own page with no
 // stored citations, or, when a published artifact at `slug` holds it, by
 // that Library page with the artifact's `cardCites`.
@@ -1189,7 +1224,11 @@ const fallbackOf = async (
     }: { deadlineMs?: number; cited?: ReturnType<typeof citedBy> } = {},
 ) => {
     const { deps } = apisOf({ record, reply });
-    const response = await embedFallbackResponse({ ...deps, cited }, SHARE, { deadlineMs });
+    const response = await embedFallbackResponse(
+        { ...deps, component: noComponent, cited },
+        SHARE,
+        { deadlineMs },
+    );
 
     return {
         status: response.status,
@@ -1388,6 +1427,7 @@ test('a snapshot two-slot card share reads the one slot its embed draws, and no 
     });
     const fetched: string[] = [];
     const counted = {
+        component: noComponent,
         cited: library,
         shares: {
             ...deps.shares,
@@ -1440,7 +1480,10 @@ test("the embed text of a card at the size cap makes no values table, from a rea
     });
 
     for (const read of ['cold', 'cached']) {
-        const response = await embedFallbackResponse({ ...deps, cited: citedBy(null) }, SHARE);
+        const response = await embedFallbackResponse(
+            { ...deps, component: noComponent, cited: citedBy(null) },
+            SHARE,
+        );
         const { links, complete } = await response.json();
 
         assert.deepEqual(
@@ -1494,6 +1537,66 @@ test('a live card whose read throws a fault of its own is logged and gives the l
     );
 });
 
+test("the embed fallback of a component page credits its charts' sources, and claims none it cannot name", async () => {
+    const id = 'comp_00000000000000000000000001';
+    const reply = componentOf({
+        ...COMPONENT_BASE,
+        id,
+        kind: 'page',
+        live: true,
+        items: ['line', 'note'].map((kind, at) => ({
+            ...COMPONENT_BASE,
+            id: `comp_0000000000000000000000000${at + 2}`,
+            kind,
+            ...(kind === 'note' ? { text: 'Notes' } : {}),
+        })),
+    });
+
+    assert.ok(reply);
+
+    const [line, note] = reply.items as Component[];
+    const chart = { source: 'World Development Indicators' } as ChartWidget;
+    const answerOf = async (component: Component | null) => {
+        const response = await embedFallbackResponse(
+            {
+                shares: {
+                    base: 'https://apis.example',
+                    nameCaller: () => {},
+                    fetch: async () => assert.fail('no v1 share is read'),
+                },
+                component: async () => component,
+                cited: async () => ({ citeAs: citableAddress(id, null), cardCites: null }),
+            },
+            id,
+        );
+
+        return { status: response.status, body: await response.json() };
+    };
+    const pageOf = (items: Component[]) => answerOf({ ...reply, items });
+    const links = [{ label: 'Latest data', href: `/s/${id}` }];
+
+    assert.deepEqual(await pageOf([{ ...line!, chart }, note!]), {
+        status: 200,
+        body: { lines: ['Source: World Development Indicators.'], links, complete: true },
+    });
+    // dfo-apis names no source on a table.
+    assert.deepEqual(
+        (
+            await pageOf([
+                { ...line!, chart },
+                { ...line!, kind: 'table' },
+            ])
+        ).body,
+        {
+            lines: [],
+            links,
+            complete: true,
+        },
+    );
+    assert.deepEqual((await pageOf([line!])).body, { lines: [], links, complete: false });
+    assert.equal((await answerOf(null)).status, 404);
+});
+
 test('the embed fallback of an unknown share or a search share is 404', async () => {
     const unknown: SharesBackend = {
         base: 'https://apis.example',
@@ -1505,8 +1608,14 @@ test('the embed fallback of an unknown share or a search share is 404', async ()
         reply: () => assert.fail('a search share reads no slot'),
     });
     const answers = await Promise.all([
-        embedFallbackResponse({ shares: unknown, cited: citedBy(null) }, SHARE),
-        embedFallbackResponse({ ...search.deps, cited: citedBy(null) }, SHARE),
+        embedFallbackResponse(
+            { shares: unknown, component: noComponent, cited: citedBy(null) },
+            SHARE,
+        ),
+        embedFallbackResponse(
+            { ...search.deps, component: noComponent, cited: citedBy(null) },
+            SHARE,
+        ),
     ]);
 
     assert.deepEqual(

@@ -115,6 +115,29 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
             { code: 'live_too_many_cards', retryable: false, limit: 20, count: 23 },
             { refusal: { code: 'live_too_many_cards', limit: 20, count: 23 } },
         ],
+        [
+            false,
+            {
+                code: 'share_page_limits',
+                retryable: false,
+                limits: [
+                    { cause: 'size', id: 'cmp_b', title: 'Debt service' },
+                    { cause: 'theme' },
+                    { cause: 'unknown' },
+                ],
+            },
+            {
+                refusal: {
+                    code: 'share_page_limits',
+                    limits: [{ cause: 'size', title: 'Debt service' }, { cause: 'theme' }],
+                },
+            },
+        ],
+        [
+            false,
+            { code: 'share_page_limits', retryable: false, limits: [] },
+            { refusal: { code: 'not_retryable' } },
+        ],
         [false, { code: 'share_limit' }, { refusal: { code: 'share_limit' } }],
         [
             false,
@@ -224,6 +247,18 @@ test('a share the site refuses to make is withdrawn, failed, limited or refused'
             { refusal: { code: 'live_too_many_cards', limit: 20, count: 23 }, cards: CARDS },
             { status: 'withdrawn', withdrawal: { reason: 'limit', limit: 20, count: 23 } },
         ],
+        [
+            {
+                refusal: {
+                    code: 'share_page_limits',
+                    limits: [{ cause: 'view', title: 'Debt service' }],
+                },
+            },
+            {
+                status: 'withdrawn',
+                withdrawal: { reason: 'page', limits: [{ cause: 'view', title: 'Debt service' }] },
+            },
+        ],
         [{ refusal: { code: 'failed' } }, { status: 'failed' }],
         [{ refusal: { code: 'share_limit' } }, { status: 'limited' }],
         [{ refusal: { code: 'payload_too_large' } }, { status: 'refused', reason: 'too_large' }],
@@ -282,6 +317,20 @@ test('the withdrawal sentence names every card in the way, and the limit with th
     const limit = withdrawalText({ reason: 'limit', limit: 20, count: 23 }, false);
 
     assert.ok(limit.includes('20') && limit.includes('23'));
+
+    const page = withdrawalText(
+        {
+            reason: 'page',
+            limits: [
+                { cause: 'size', title: 'Debt service' },
+                { cause: 'title', title: 'x'.repeat(130) },
+            ],
+        },
+        false,
+    );
+
+    assert.ok(page.includes('"Debt service"') && page.includes('…"'));
+    assert.equal(page.includes('x'.repeat(61)), false);
 });
 
 test("a live link is made a snapshot through the owner's PATCH", async () => {
@@ -301,4 +350,17 @@ test("a live link is made a snapshot through the owner's PATCH", async () => {
         await snapshotShare(async () => new Response(null, { status: 404 }), 'x'),
         'failed',
     );
+
+    for (const [code, retryable, outcome] of [
+        ['share_refused', false, 'refused'],
+        ['transient_unavailable', true, 'failed'],
+    ] as const) {
+        assert.equal(
+            await snapshotShare(
+                async () => Response.json({ code, retryable }, { status: 502 }),
+                'x',
+            ),
+            outcome,
+        );
+    }
 });

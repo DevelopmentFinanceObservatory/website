@@ -4,6 +4,12 @@ import type { SavedConversation } from '../chat/history.ts';
 import type { ShareMode, StudioShareKind } from '../chat/shareMode.ts';
 import { pruneForShare } from '../chat/sharePrune.ts';
 import type { Widget } from '../chat/widgets.ts';
+import {
+    limitsText,
+    type NamedLimit,
+    PAGE_LIMITS_CODE,
+    readLimits,
+} from '../components/pageLimits.ts';
 import { dataCardsOf } from './liveCards.ts';
 
 /**
@@ -30,6 +36,7 @@ export type SharedCard = { id: string; title: string };
 export type ShareRefusal =
     | { code: 'live_cards_blocked'; cardIds: string[] }
     | { code: 'live_too_many_cards'; limit: number; count: number }
+    | { code: typeof PAGE_LIMITS_CODE; limits: NamedLimit[] }
     | { code: 'share_limit' }
     | { code: 'payload_too_large' }
     | { code: 'share_refused' }
@@ -47,9 +54,12 @@ export type ShareAnswer = { id: string; servedAt?: string } | { refusal: ShareRe
 export type ShareMint = (ShareAnswer & { cards: SharedCard[] }) | { refusal: ShareRefusal };
 
 /** Why a live link is not offered. `cards` names the ones that cannot
- *  show live data. `limit` is the cap on a live share's data cards. */
+ *  show live data. `limit` is the cap on a live share's data cards. `page`
+ *  names the parts of the canvas a live page cannot hold. */
 export type Withdrawal =
-    { reason: 'cards'; cards: SharedCard[] } | { reason: 'limit'; limit: number; count: number };
+    | { reason: 'cards'; cards: SharedCard[] }
+    | { reason: 'limit'; limit: number; count: number }
+    | { reason: 'page'; limits: NamedLimit[] };
 
 /**
  * One link of the dialog. A key with no entry is being made. `ready`: the
@@ -128,6 +138,12 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
         return { refusal: { code, limit, count } };
     }
 
+    if (code === PAGE_LIMITS_CODE) {
+        const limits = readLimits(body.limits);
+
+        return { refusal: limits.length ? { code, limits } : { code: 'not_retryable' } };
+    }
+
     if (code === 'share_limit' || code === 'idempotency_key_reused') {
         return { refusal: { code } };
     }
@@ -168,6 +184,8 @@ const withdrawalOf = (refusal: ShareRefusal, cards: SharedCard[]): Withdrawal | 
             };
         case 'live_too_many_cards':
             return { reason: 'limit', limit: refusal.limit, count: refusal.count };
+        case PAGE_LIMITS_CODE:
+            return { reason: 'page', limits: refusal.limits };
         case 'share_limit':
         case 'payload_too_large':
         case 'share_refused':
@@ -181,11 +199,13 @@ const withdrawalOf = (refusal: ShareRefusal, cards: SharedCard[]): Withdrawal | 
 const shareUrl = (id: string): string => `/api/share/${encodeURIComponent(id)}`;
 
 /** Turns the caller's own live share into a snapshot
- *  (`PATCH /api/share/[id]`). */
+ *  (`PATCH /api/share/[id]`). `blocked` is a snapshot some card cannot be
+ *  saved in, `refused` any other answer that says a retry will not help, and
+ *  `failed` a fault a second try can outlive. */
 export const snapshotShare = async (
     fetcher: typeof fetch,
     id: string,
-): Promise<'done' | 'blocked' | 'failed'> => {
+): Promise<'done' | 'blocked' | 'refused' | 'failed'> => {
     try {
         const response = await fetcher(shareUrl(id), {
             method: 'PATCH',
@@ -197,9 +217,11 @@ export const snapshotShare = async (
 
         const body = asRecord(await response.json().catch(() => null));
 
-        return response.status === 400 && body?.code === 'snapshot_unavailable'
-            ? 'blocked'
-            : 'failed';
+        if (response.status === 400 && body?.code === 'snapshot_unavailable') {
+            return 'blocked';
+        }
+
+        return body?.retryable === false ? 'refused' : 'failed';
     } catch {
         return 'failed';
     }
@@ -279,6 +301,8 @@ const quoted = (cards: SharedCard[]): string =>
  *  of one card, where the card needs no naming. */
 export const withdrawalText = (withdrawal: Withdrawal, single: boolean): string => {
     switch (withdrawal.reason) {
+        case 'page':
+            return `A live link cannot keep everything shown here. ${limitsText(withdrawal.limits)} A snapshot keeps it all.`;
         case 'limit':
             return `A live link holds up to ${withdrawal.limit} data cards and this canvas has ${withdrawal.count}.`;
         case 'cards': {

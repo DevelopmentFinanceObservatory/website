@@ -6,6 +6,7 @@
  */
 
 import { asRecord } from '../asRecord.ts';
+import { limitsText, PAGE_LIMITS_CODE } from '../components/pageLimits.ts';
 import type { ArtifactText, PublishInput } from './publish.ts';
 import { readShareAnswer, type SharedCard, withdrawalText } from '../studio/shareDialog.ts';
 
@@ -383,6 +384,8 @@ export const publishRefusalText = (
 
             return `${withdrawalText({ reason: 'cards', cards: blocked }, single)} ${AS_SNAPSHOT}`;
         }
+        case PAGE_LIMITS_CODE:
+            return `A published page cannot keep everything shown here. ${limitsText(refusal.limits)} Change this on the canvas, then publish again.`;
         case 'share_limit':
             return "This network has made today's links. Try again tomorrow.";
         case 'payload_too_large':

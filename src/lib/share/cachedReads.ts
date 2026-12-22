@@ -375,7 +375,8 @@ const freshShareCards = async (backend: SharesBackend, shareId: string): Promise
  * as `pinLoadFailure` maps it, 404 `not_found` for a card that draws no rows
  * among them. The load comes from the cache (`cachedCardLoad`) only when the
  * share's entry holds the pin's card, component and revision (`holdsPin`),
- * so a repeat download of a card and frame reads no card and a cached frame
+ * so a repeat download of a card and frame asks dfo-apis only whether the
+ * entry stands (its ETag), and a cached frame
  * of a card the slot no longer holds serves nothing. A snapshot's slots keep
  * their cards, so a snapshot pin of another card, or on a slot that recorded
  * no frame, is 404 `frame_not_served`, with no read. A live slot's card can

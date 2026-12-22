@@ -648,7 +648,7 @@ const replacedWith = (record: ShareRecord, revision: number): ShareRecord => ({
 const servedPinOf = (view: { served: Record<string, ServedCard> }) =>
     view.served['c1'] && servedPin(view.served['c1']);
 
-test('an embed draws its cards on the server, a pinned live card on its pin after the slot moves on, and draws them again with no read', async (t) => {
+test('an embed draws its cards on the server, a pinned live card on its pin after the slot moves on, and confirms them for a second view', async (t) => {
     t.mock.method(console, 'warn', () => {});
 
     // Each row: the share, the pins, the frame c1 is drawn on, the card and
@@ -723,11 +723,15 @@ test('an embed draws its cards on the server, a pinned live card on its pin afte
             label,
         );
 
-        // A second view draws the same card from the cache, with no read.
+        // A second view draws the same card, read again on the same pin or none.
         const again = await readEmbedView(deps, record, { pins, pinPolicy: 'follow' });
 
         assert.deepEqual(again.saved.widgets, view.saved.widgets, label);
-        assert.equal(slotReads(calls).length, 1, label);
+        assert.deepEqual(
+            slotReads(calls).map(({ path }) => path.includes('spec_id=')),
+            [named, named],
+            label,
+        );
     }
 });
 
@@ -795,7 +799,7 @@ test('an embed pinned to a revision the fresh share record no longer holds draws
     );
 });
 
-test('a live card drawn from a cache entry the slot has since moved on from downloads the frame it was drawn on', async () => {
+test('a live card whose cache entry the slot has moved on from is drawn, and downloaded, on the frame the slot serves', async () => {
     const record = recordOf('live');
     let served = DATASET_FRAME;
     const { deps } = depsOf(record, DATASET_FRAME, () => Response.json(slotCard(served)));
@@ -810,8 +814,8 @@ test('a live card drawn from a cache entry the slot has since moved on from down
         const [chart] = view.saved.widgets;
 
         assert.ok(chart?.kind === 'chart');
-        assert.deepEqual(chart.frame, DATASET_FRAME);
-        assert.deepEqual(sharedCardAddress(view, 'c1')?.pin, C1_PIN);
+        assert.deepEqual(chart.frame, MOVED_FRAME);
+        assert.deepEqual(sharedCardAddress(view, 'c1')?.pin, C1_MOVED);
     }
 });
 
@@ -878,8 +882,8 @@ for (const [label, named] of [
         );
 
         // Neither a refusal nor a reply of another frame is stored, so a
-        // second view with the same pin reads the pin again, and the live
-        // card from the cache.
+        // second view with the same pin reads the pin again, and confirms the
+        // live card.
         const again = await readEmbedView(deps, record, {
             pins: { c1: C1_PIN },
             pinPolicy: 'follow',
@@ -888,7 +892,7 @@ for (const [label, named] of [
         assert.deepEqual(again.saved.widgets, view.saved.widgets);
         assert.deepEqual(
             slotReads(calls).map(({ path }) => path.includes('spec_id=')),
-            [true, false, true],
+            [true, false, true, false],
         );
 
         // A Library artifact's embed reads the pin alone and shows the card
@@ -902,7 +906,7 @@ for (const [label, named] of [
         assert.equal(library.pins, undefined);
         assert.deepEqual(
             slotReads(calls).map(({ path }) => path.includes('spec_id=')),
-            [true, false, true, true],
+            [true, false, true, false, true],
         );
     });
 }
@@ -1914,12 +1918,16 @@ test("a card's data file names a pin of all four values to dfo-apis, reads the c
         ],
     );
 
-    // A second download of the card on the same frame reads only the file.
+    // A second download of the card on the same frame confirms the card, then
+    // reads the file.
     calls.length = 0;
     assert.equal((await download()).status, 200);
     assert.deepEqual(
-        calls.map(({ path }) => path),
-        [fileRead],
+        calls.map(({ path, headers }) => [path, headers.get('if-none-match')]),
+        [
+            [`/api/presentation/shares/Ab3dEf7h/slots/1?${new URLSearchParams(pin)}`, ETAG],
+            [fileRead, null],
+        ],
     );
 
     calls.length = 0;

@@ -149,6 +149,12 @@ export const writeOwnShare = async (
                 return 'unsupported_kind';
             }
 
+            // Each write reads the page's version first, so a second try can
+            // outlive a change made during this one.
+            if (error instanceof ComponentError && error.code === 'edit_conflict') {
+                throw new SharesError(error.code, { status: error.status, retryable: true });
+            }
+
             return asSharesError(error);
         }
     }

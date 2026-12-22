@@ -1,21 +1,32 @@
 import 'server-only';
 
+import { isDeepStrictEqual } from 'node:util';
+
 import { savedCanvasWidgetsOf } from './canvas';
+import type { Widget } from './widgets';
+import { type SharesError } from './apisShares';
+import type { SavedConversation } from './history';
 import { pruneForShare } from './sharePrune';
+import { sharesRefusal } from './shareRefusal';
 import { studioShareBody, type StudioShareBody } from './sharePayload';
 import type { StudioShareRequest } from './shareMode';
 
+import { resolveCardView, spawnSpan } from '@/components/organisms/Studio/canvas/layout';
+import { rowsFromOrder, rowsFromRects } from '@/components/organisms/Studio/canvas/rows';
 import { readBoundedText } from '@/lib/proxy/boundedBody';
 import { asRecord } from '@/lib/asRecord';
+import { PAGE_LIMITS_CODE, type PageLimit } from '@/lib/components/pageLimits';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     COMPONENT_PAGE_OVERRIDES,
     componentPageDraft,
     componentShareWritesEnabled,
     nativeCards,
+    PageLimitsError,
 } from '@/lib/components/sharePages';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { liveCardsRefusal, type SlotDeps } from '@/lib/studio/slotCards';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 /**
  * The steps every route that makes a Studio share runs before it creates
@@ -48,6 +59,77 @@ export const readShareJson = async (body: ReadableStream<Uint8Array> | null): Pr
     }
 };
 
+/** The 400 that refuses a share a component page cannot hold, each limit on a card under the title
+ *  the card's owner sees. */
+const pageLimitsProblem = (saved: SavedConversation, limits: PageLimit[]): Response => {
+    const titles = new Map(
+        savedCanvasWidgetsOf(saved).map((widget) => [
+            widget.id,
+            saved.titles?.[widget.id] ?? widgetTitle(widget),
+        ]),
+    );
+
+    return problem({
+        status: 400,
+        code: PAGE_LIMITS_CODE,
+        detail: 'A component page cannot hold every part of this canvas.',
+        retryable: false,
+        extra: {
+            limits: limits.map((limit) =>
+                'id' in limit
+                    ? {
+                          cause: limit.cause,
+                          id: limit.id,
+                          title: titles.get(limit.id) || 'Untitled',
+                      }
+                    : limit,
+            ),
+        },
+    });
+};
+
+/** What a route answers when the create of the Studio share `request` asks for is refused with
+ *  `error`: `sharesRefusal`, or the page limits only the components' own text shows. */
+export const studioShareRefusal = (
+    { saved, kind, cardId }: StudioShareRequest,
+    error: SharesError,
+): Response =>
+    error instanceof PageLimitsError
+        ? pageLimitsProblem(pruneForShare(saved, kind, cardId), error.limits)
+        : sharesRefusal(error);
+
+// Whether the cards `saved` shows stand as a component page shows them, one
+// above another at the width each kind of card starts with. The rows are the
+// save's own, or read from its rects. A card with no saved place may land
+// beside another. A changed height is a page limit (`componentPageDraft`).
+const inDefaultColumn = (saved: SavedConversation): boolean => {
+    const cards = savedCanvasWidgetsOf(saved);
+    const ids = cards.map(({ id }) => id);
+    // The request's body is read with no check of its layout.
+    const layout: SavedConversation['layout'] = saved.layout ?? {};
+    const { rows } = saved.order
+        ? rowsFromOrder(ids, saved.order, Object.fromEntries(ids.map((id) => [id, { w: 1, h: 1 }])))
+        : rowsFromRects(
+              cards.map(({ id }) => ({ id, small: false })),
+              layout,
+          );
+    const defaultWidth = (card: Widget): number =>
+        spawnSpan(card, resolveCardView(card, saved.views?.[card.id])).w;
+
+    return (
+        (ids.length < 2 ||
+            isDeepStrictEqual(
+                rows.flatMap((row) => (row.length > 1 ? [] : row.flat())).toSorted(),
+                ids.toSorted(),
+            )) &&
+        cards.every((card) => {
+            const width = layout[card.id]?.w;
+
+            return width === undefined || width === defaultWidth(card);
+        })
+    );
+};
+
 /**
  * The create body for the Studio share `request` asks for, or the 400
  * problem document that refuses it. A live share is checked before it is
@@ -56,10 +138,19 @@ export const readShareJson = async (body: ReadableStream<Uint8Array> | null): Pr
  * revision, or one that cannot follow newer data, and `live_too_many_cards`
  * gives the cap. A card share whose card has no saved revision is
  * `request_invalid`. `deps` reads the live cards (`slotDepsFor`).
+ *
+ * A canvas or card of v2 components is made as a component page. When a page
+ * cannot hold a part of it, a live share is refused with `share_page_limits`,
+ * which names each part, and a snapshot is made with every card stored in its
+ * payload, which keeps them all. So is a snapshot of cards side by side or of
+ * another width than they start with, since a page shows one plain column. `stored: false` refuses that snapshot too,
+ * for a caller that needs a slot for each card. The stored form of a card is a
+ * canvas of one card, since a card share takes a slot.
  */
 export const buildStudioShare = async (
     deps: SlotDeps,
     request: StudioShareRequest,
+    { stored: storable = true }: { stored?: boolean } = {},
 ): Promise<StudioShareBody | Response> => {
     const share = studioShareBody(request);
 
@@ -118,12 +209,21 @@ export const buildStudioShare = async (
             textCards: shown(share.payload.textCards),
         };
         const draft = { ...share, payload };
+        const page = componentPageDraft(draft);
 
-        return componentPageDraft(draft)
-            ? draft
-            : requestInvalidProblem(
-                  'This component share cannot preserve every displayed card or its presentation.',
-              );
+        if (!page) {
+            return requestInvalidProblem('The cards of this share do not match its canvas.');
+        }
+
+        const keepsWhole = !share.latest && storable;
+
+        if (!('limits' in page) && (!keepsWhole || inDefaultColumn(saved))) return draft;
+
+        const stored = keepsWhole ? studioShareBody({ ...request, maxSlots: 0 }) : null;
+
+        if (stored && !('unslotted' in stored)) return { ...stored, kind: 'canvas' };
+
+        return 'limits' in page ? pageLimitsProblem(saved, page.limits) : draft;
     }
 
     const refusal = share.latest && !native ? await liveCardsRefusal(deps, share) : null;

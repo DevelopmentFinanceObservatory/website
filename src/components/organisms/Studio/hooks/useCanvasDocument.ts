@@ -259,6 +259,15 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [],
     );
 
+    // Back to the title the card draws.
+    const removeTitle = useCallback(
+        (id: string) =>
+            setTitles((prev) =>
+                Object.fromEntries(Object.entries(prev).filter(([key]) => key !== id)),
+            ),
+        [],
+    );
+
     const setNote = useCallback(
         (id: string, note: string) => setNotes((prev) => ({ ...prev, [id]: note })),
         [],
@@ -339,6 +348,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setShownRows,
         restoreShapes,
         setTitle,
+        removeTitle,
         setNote,
         removeNote,
         addShareMark,

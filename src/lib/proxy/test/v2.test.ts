@@ -29,6 +29,9 @@ const QUEUED_JOB = jobBody({
     dataset: 'spec_0123456789abcdef0123456789abcdef',
     status: 'queued',
 });
+const CV = 'cv_0123456789abcdef0123456789abcdef';
+// Where dfo-apis sends a cited version's reader.
+const CITED = `/v2/datasets/spec_0123456789abcdef0123456789abcdef/versions/${CV}`;
 const NOTE = { ...COMPONENT_BASE, id: COMPONENT, kind: 'note', text: 'Context' };
 
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
@@ -43,6 +46,8 @@ const { resolveStreamV2 } = await import('../../search/v2/stream.ts');
 const { assertSchema } = await import('../../search/v2/test/runFixtures.ts');
 const { NextRequest } = await import('next/server.js');
 const V2 = await import('../../../app/v2/[[...path]]/route.ts');
+const Citation = await import('../../../app/v/[cv]/route.ts');
+const CitationData = await import('../../../app/v/[cv]/data/route.ts');
 
 // Route 4's stream of a two-part answer. The upstream sends the first event,
 // then holds the rest until a test calls `streamRest`.
@@ -145,6 +150,17 @@ const upstream = createServer((req, res) => {
         return;
     }
 
+    if (req.url?.startsWith('/v/')) {
+        const page = !req.url.includes('/data') && req.headers.accept === 'text/html';
+
+        res.writeHead(page ? 200 : 303, {
+            'cache-control': CACHE.short,
+            vary: 'Accept',
+            ...(page ? { 'content-type': 'text/html; charset=utf-8' } : { location: CITED }),
+        }).end(page ? '<h1>A version</h1>' : undefined);
+        return;
+    }
+
     if (req.url === '/v2/datasets/spec_a/options') {
         res.writeHead(200, {
             'content-type': 'application/json',
@@ -243,6 +259,41 @@ test('/v2: with V2_VERSIONS_ENABLED unset or not exactly true, answers 404 and f
         assert.equal((await response.json()).code, 'not_found');
         assert.equal(seen.length, 0);
     }
+});
+
+test('/v: a citation link answers the landing page or the redirect dfo-apis sends, while versions are on', async () => {
+    const params = { params: Promise.resolve({ cv: CV }) };
+    const cited = (path: string, accept: string) =>
+        new NextRequest(`http://site.test${path}`, { headers: { accept } });
+
+    fresh(undefined);
+    assert.equal((await Citation.GET(cited(`/v/${CV}`, 'text/html'), params)).status, 404);
+    assert.equal(seen.length, 0);
+
+    fresh('true');
+
+    const page = await Citation.GET(cited(`/v/${CV}`, 'text/html'), params);
+
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-type') ?? '', /^text\/html/);
+    assert.match(page.headers.get('vary') ?? '', /Accept/);
+    assert.equal(page.headers.get('set-cookie'), null);
+
+    const facts = await Citation.GET(cited(`/v/${CV}`, 'application/json'), params);
+    const data = await CitationData.GET(cited(`/v/${CV}/data?format=xlsx`, '*/*'), params);
+
+    for (const answer of [facts, data]) {
+        assert.equal(answer.status, 303);
+        assert.equal(answer.headers.get('location'), CITED);
+    }
+
+    assert.deepEqual(
+        seen.map(({ url }) => url),
+        [`/v/${CV}`, `/v/${CV}`, `/v/${CV}/data?format=xlsx`],
+    );
+    // dfo-apis counts the call under the caller the site names.
+    assert.equal(seen[0]!.headers['x-dfo-caller-principal'], 'test-principal');
+    assert.deepEqual(counted, []);
 });
 
 test('v2 Graph can be enabled independently of version routes', async (t) => {

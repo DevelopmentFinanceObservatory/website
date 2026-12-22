@@ -59,9 +59,8 @@ import type { FactSummary } from './wire.ts';
  *  refused pin draws the slot's current card (`follow`) or shows the card
  *  as moved on (`hold`). The route checks the slot's answer against the
  *  pin, and a snapshot's refused pin shows its error. `drawn` names the live
- *  cards the server drew, each from the card cache, which is
- *  stale-while-revalidate and keeps a stale entry while its revalidation
- *  fails, so a card's frame can be older than the slot's. The browser
+ *  cards the server drew, each from the card cache, whose
+ *  entry draws only once dfo-apis confirms it (`cachedCardLoad`). The browser
  *  leaves these cards as they are and does not refresh them. `unreadable`
  *  names the live cards the server read whose slot's card draws nothing,
  *  which the canvas shows as failed (`card_unreadable`) with no read of its

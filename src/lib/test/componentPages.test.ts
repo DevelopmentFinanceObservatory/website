@@ -121,6 +121,7 @@ test('a component page reads ordered items, version history, and only its checke
 
 const CV_1 = 'cv_00000000000000000000000000000001';
 const CV_2 = 'cv_00000000000000000000000000000002';
+const DATASET = 'spec_00000000000000000000000000000061';
 
 /** The first-party drawing of the line chart `id` at `revision`, drawn on `version`, whose one
  *  value is 212.4 in 2020. `drawnRevision` is the revision the drawing inside it names. */
@@ -157,8 +158,43 @@ const drawingReply = (
                         description: undefined,
                         component_id: id,
                         revision: drawnRevision,
+                        provenance: {
+                            inputs: [{ spec_id: DATASET, content_version: version }],
+                            execution_ref: null,
+                            sources: [
+                                {
+                                    id: 'src_wdi',
+                                    name: 'World Development Indicators',
+                                    url: 'https://datatopics.worldbank.org/world-development-indicators/',
+                                    licence: 'CC BY 4.0',
+                                    retrieved: '2026-12-22',
+                                    ref: 'dc/base/WorldDevelopmentIndicators',
+                                },
+                            ],
+                            warnings: [],
+                        },
                     },
-                    fact_summary: { series: [], attribution: { label: 'OECD' } },
+                    // dfo-apis' closed fact summary, which has no attribution.
+                    fact_summary: {
+                        changed: [],
+                        series: [
+                            {
+                                id: 's_1',
+                                label: 'Kenya',
+                                coordinates: { stat_var: 'dcid:Count_Person', unit: null },
+                                point_count: 1,
+                                first_value: '212',
+                                last_value: '212',
+                            },
+                        ],
+                        series_cut: 0,
+                        window: { start: '2020', end: '2020' },
+                        unit: null,
+                        change: null,
+                        source_refs: null,
+                        order: null,
+                        defaults: [],
+                    },
                     period_mode: null,
                     period_start: null,
                     period_end: null,
@@ -237,7 +273,7 @@ test('a native chart comes from the first-party drawing, of a fixed card’s rev
         assert.equal(drawn.chart, null);
         assert.equal(chart?.chartType, 'line');
         assert.equal(chart?.series[0]?.values[0], 212.4);
-        assert.equal(chart?.source, 'OECD');
+        assert.equal(chart?.source, 'World Development Indicators');
     }
 
     assert.equal(errors.mock.callCount(), 0);
@@ -465,7 +501,7 @@ test('a native page carries its data items and notes, with conversations kept on
 
     assert.deepEqual(componentPageDraft({ ...input, kind: 'canvas' }), {
         title: 'A page',
-        items: [{ kind: 'note', text: 'Notes' }, ITEM],
+        items: [{ kind: 'note', text: 'Notes' }, { component: ITEM }],
     });
     assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
 });
@@ -512,7 +548,7 @@ test('a titled text card stays in canvas order as a native note', async () => {
     ]);
 });
 
-test('native shares reject omitted cards, overrides and unrepresentable page text before a write', async () => {
+test('native shares reject omitted cards and what a page cannot hold before a write', async () => {
     const widgets = [{ id: 'chart', kind: 'chart', slot: 0 }];
     const base = {
         kind: 'canvas' as const,
@@ -524,18 +560,8 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
     const invalid = [
         { ...base, cards: Array(25).fill(base.cards[0]) },
         { ...base, kind: 'card' as const, cards: [...base.cards, ...base.cards] },
-        { ...base, title: 'x'.repeat(121) },
-        { ...base, title: 'Header\ncontinued' },
-        { ...base, title: 'Header 《marked》' },
         { ...base, payload: { widgets: [...widgets, { id: 'unslotted', kind: 'table' }] } },
-        { ...base, payload: { widgets, titles: { chart: 'Override' } } },
-        { ...base, payload: { widgets, views: { chart: 'chart-table' } } },
-        {
-            ...base,
-            payload: {
-                widgets: [{ id: 'note', kind: 'text', body: 'Context\nNotes' }, ...widgets],
-            },
-        },
+        { ...base, payload: { widgets, ratios: { chart: 2 } } },
         {
             ...base,
             payload: {
@@ -578,11 +604,194 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
         );
     }
     // The API refuses an empty title, so the page is sent without one.
-    assert.deepEqual(componentPageDraft({ ...base, title: '' }), { items: [ITEM] });
+    assert.deepEqual(componentPageDraft({ ...base, title: '' }), { items: [{ component: ITEM }] });
     assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
         title: 'é'.repeat(120),
-        items: [ITEM],
+        items: [{ component: ITEM }],
     });
+});
+
+test('a page draft holds the words and table views of a canvas, and names each part it cannot hold', () => {
+    const widgets = [
+        { id: 'line', kind: 'chart', chartType: 'line', slot: 0 },
+        { id: 'bar', kind: 'chart', chartType: 'bar', slot: 1 },
+        { id: 'note', kind: 'text', title: 'Context', body: 'One «quoted».\n\nTwo\u00a0words.' },
+    ];
+    const draftOf = (extra: Record<string, unknown>, title = 'Aid') =>
+        componentPageDraft({
+            kind: 'canvas',
+            title,
+            latest: true,
+            cards: [
+                { component_id: ITEM, revision: 1 },
+                { component_id: LAST, revision: 1 },
+            ],
+            payload: { widgets, ...extra },
+        });
+    const note = { kind: 'note', title: 'Context', text: 'One «quoted».\n\nTwo\u00a0words.' };
+
+    assert.deepEqual(
+        draftOf({
+            titles: { line: 'My\ntitle' },
+            notes: { bar: 'Read\nthis' },
+            // The bar's view is the one it draws by itself.
+            views: { line: 'chart-table', bar: 'chart-bar' },
+            pads: { line: 0 },
+        }),
+        {
+            title: 'Aid',
+            items: [
+                { component: ITEM, title: 'My title', asTable: true },
+                { component: LAST, note: { on: 'bar', text: 'Read\nthis' } },
+                note,
+            ],
+        },
+    );
+
+    const question = `How much aid\nreached «Kenya» ${'and its neighbours '.repeat(10)}in 2020?`;
+    const long = draftOf({}, question);
+
+    assert.ok(long && !('limits' in long));
+    assert.equal(long.text, question);
+    assert.ok(
+        long.title?.startsWith('How much aid reached «Kenya» and') && long.title.endsWith('…'),
+    );
+    assert.ok(Array.from(long.title ?? '').length <= 120);
+
+    const past = 'x'.repeat(1001);
+
+    for (const [extra, limits] of [
+        [{ titles: { line: past } }, [{ cause: 'title', id: 'line' }]],
+        [{ notes: { bar: past } }, [{ cause: 'note', id: 'bar' }]],
+        [{ views: { line: 'chart-bar' } }, [{ cause: 'view', id: 'line' }]],
+        [
+            { ratios: { line: 2 }, shownRows: { bar: 4 } },
+            [
+                { cause: 'size', id: 'line' },
+                { cause: 'size', id: 'bar' },
+            ],
+        ],
+        [
+            { textCards: [{ id: 'long', kind: 'text', title: past, body: past }] },
+            [
+                { cause: 'title', id: 'long' },
+                { cause: 'text', id: 'long' },
+            ],
+        ],
+        [{ theme: { font: 'other' } }, [{ cause: 'theme' }]],
+        [
+            {
+                textCards: Array.from({ length: 22 }, (_, at) => ({
+                    id: `t${at}`,
+                    kind: 'text',
+                    body: '',
+                })),
+            },
+            [{ cause: 'count' }],
+        ],
+    ] as const) {
+        assert.deepEqual(draftOf(extra), { limits });
+    }
+});
+
+test("a note too long beside the card's own text names its card before anything is made", async () => {
+    const backend = {
+        base: APIS,
+        fetch: async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+            assert.notEqual(init?.method, 'POST');
+
+            return componentJson({
+                ...COMPONENT,
+                kind: 'line',
+                id: ITEM,
+                source: SOURCE,
+                text: 'x'.repeat(600),
+            });
+        },
+    };
+
+    await assert.rejects(
+        createComponentShare(
+            backend,
+            {
+                kind: 'canvas',
+                title: 'Aid',
+                latest: true,
+                cards: [{ component_id: ITEM, revision: 1 }],
+                payload: {
+                    widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
+                    notes: { chart: 'y'.repeat(500) },
+                },
+            },
+            'token',
+            { action: 'share-one' },
+        ),
+        { limits: [{ cause: 'note_and_text', id: 'chart' }] },
+    );
+});
+
+test('a retitled, noted chart shown as a table is shared as a table that holds them', async () => {
+    const copyId = 'comp_00000000000000000000000004';
+    const chart = {
+        ...COMPONENT,
+        kind: 'line',
+        id: ITEM,
+        source: SOURCE,
+        title: 'Made title',
+        text: 'Made text',
+        select: { intent: { select: { country: 'KEN' }, scale: 'log', range: { min: 0, max: 9 } } },
+    };
+    const question = `Which donors gave ${'the most aid '.repeat(12)}?`;
+    const writes: Record<string, unknown>[] = [];
+    let copy: unknown;
+    const backend = {
+        base: APIS,
+        fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+            if (init?.method === 'POST') {
+                const body = JSON.parse(String(init.body));
+
+                writes.push(body);
+                if (body.kind === 'page') return componentJson({ ...PAYLOAD, ...body });
+                copy = { ...COMPONENT, ...served(body), id: copyId };
+
+                return componentJson(copy);
+            }
+
+            return componentJson(
+                String(input).endsWith(ITEM)
+                    ? chart
+                    : { ...PAYLOAD, title: writes[1]?.title, text: writes[1]?.text, items: [copy] },
+            );
+        },
+    };
+
+    await createComponentShare(
+        backend,
+        {
+            kind: 'canvas',
+            title: question,
+            latest: true,
+            cards: [{ component_id: ITEM, revision: 1 }],
+            payload: {
+                widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
+                titles: { chart: 'My title' },
+                notes: { chart: 'My note' },
+                views: { chart: 'chart-table' },
+            },
+        },
+        'token',
+        { action: 'share-one' },
+    );
+
+    assert.deepEqual(writes[0], {
+        kind: 'table',
+        published: true,
+        title: 'My title',
+        text: 'Made text\n\nMy note',
+        source: { dataset: 'spec_00000000000000000000000000000061' },
+        select: { intent: { select: { country: 'KEN' } } },
+    });
+    assert.equal(writes[1]?.text, question);
 });
 
 for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as const) {

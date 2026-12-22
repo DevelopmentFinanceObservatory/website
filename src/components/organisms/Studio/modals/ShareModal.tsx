@@ -127,7 +127,7 @@ const COPY = {
     conversationOnly:
         'Chat + Canvas is always a snapshot, because the conversation quotes its numbers.',
     canvas: {
-        live: 'Shares the canvas without the conversation: every card, its layout and your theme. Read-only. Each data card shows the latest data whenever the link opens, and your titles, notes and text stay as written.',
+        live: "Shares the canvas without the conversation, as a read-only page. Every card is in one column, in canvas order and in the site's own theme. Each data card shows the latest data whenever the link opens, and your titles, notes and text stay as written.",
         snapshot:
             'Shares the canvas as it looks right now — every card, its layout and your theme — without the conversation. Read-only, frozen at this moment.',
     },
@@ -135,7 +135,11 @@ const COPY = {
         live: 'Shares this one card, read-only. It shows the latest data whenever the link opens.',
         snapshot: 'Shares this one card, read-only, as it looks right now.',
     },
-    embed: 'Drops the read-only canvas into any page. It follows the theme it was shared with.',
+    embed: {
+        live: "Drops the read-only page into any site, with its cards in one column and in this site's theme.",
+        snapshot:
+            'Drops the read-only canvas into any page. It follows the theme it was shared with.',
+    },
     embedCard: {
         live: 'Drops this card, read-only, into any page. It shows the latest data whenever the page loads.',
         snapshot: 'Drops this card, read-only, into any page.',
@@ -262,7 +266,9 @@ const ShareModal = ({
     // The links of this opening, by kind, card, and mode (`shareLinkKey`).
     // A key with no entry is being made.
     const [links, setLinks] = useState<Record<string, ShareLink>>({});
-    const [switching, setSwitching] = useState<Record<string, 'busy' | 'blocked' | 'failed'>>({});
+    const [switching, setSwitching] = useState<
+        Record<string, 'busy' | 'blocked' | 'refused' | 'failed'>
+    >({});
     // The Data tab's file choice, shared by every card's Download.
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
@@ -515,7 +521,7 @@ const ShareModal = ({
                                             <Icon name="embed" className={styles.sectionIcon} />
                                             Embed
                                         </h3>
-                                        <p className={styles.copyText}>{COPY.embed}</p>
+                                        <p className={styles.copyText}>{COPY.embed[shownMode]}</p>
                                     </>
                                 )}
                                 <CopyBox
@@ -547,10 +553,11 @@ const ShareModal = ({
                         {canSwitch && (
                             <>
                                 <hr className={styles.rule} />
-                                {switchState === 'blocked' ? (
+                                {switchState === 'blocked' || switchState === 'refused' ? (
                                     <p className={styles.error} role="alert">
-                                        This link stays live because some cards could not be saved
-                                        in the snapshot.
+                                        {switchState === 'blocked'
+                                            ? 'This link stays live because some cards could not be saved in the snapshot.'
+                                            : 'This link could not be made a snapshot.'}
                                     </p>
                                 ) : (
                                     <>

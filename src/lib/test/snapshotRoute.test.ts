@@ -68,7 +68,11 @@ test('strict snapshot refusal stays nonretryable from the owner route to the dia
             return response;
         };
 
-        assert.equal(await snapshotShare(fetcher, id), outcome);
+        // A failure whose answer says a retry will not help is `refused`.
+        assert.equal(
+            await snapshotShare(fetcher, id),
+            outcome === 'failed' && !retryable ? 'refused' : outcome,
+        );
         assert.equal(responses.length, 1);
         assert.equal(responses[0].status, status);
         const problem = await responses[0].json();
