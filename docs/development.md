@@ -313,6 +313,20 @@ Run it dry first, which logs what a write would do and writes nothing, then with
 - On Cloud Run, as an execution of the Library share check Job, whose command is `node`, with its arguments overridden: `gcloud run jobs execute <library share check job> --region northamerica-northeast1 --wait --args=dist/backfill-card-cites.cjs`, then again with `--args=dist/backfill-card-cites.cjs,--write`. The Job holds the database settings and the service account that dfo-apis accepts.
 - Locally, with `DATABASE_URL` and a `SEARCH_API_BASE` that reaches dfo-apis through an authenticated proxy: `pnpm build:backfill-card-cites`, then `node dist/backfill-card-cites.cjs` and `node dist/backfill-card-cites.cjs --write`.
 
+### Identity reference collector
+
+`db/collect-identity-references.ts` (`node dist/collect-identity-references.cjs` in the image) writes the website's part of an identity snapshot, the JSON Lines file `scripts/identity_assemble.py` in dfo-apis joins with the parts of the other two services. It names every dataset (`spec_`) and computed frame (`ops_`) id the database stores, with the content version beside it where one is stated. `db/identity-references.ts` holds the extraction.
+
+- The references come from `share_ref`, `conversation.data` and `share.data`. A second query counts them by another route, and a difference stops the run.
+- Every column must be read by a source, declared in `UNREAD` with a reason, or of a type that cannot hold an id. A migration that adds any other column stops the run by name until the column is declared.
+- Each read and declared column is searched whole for ids, in the database. The part lists the ids found there that no reference names (`unextracted`), such as one a person typed in a message.
+- A `share_ref.identity` goes into the part as the reference's `definition` only when it reads as an identity document. `definitions_withheld` in the log line counts the others.
+
+The run reads in one read-only transaction as the runtime role. It exits 0 when the part is written, and 1 when it is not, with nothing left at the output. An output that exists is refused. The log line names tables, columns, codes and counts alone.
+
+- On Cloud Run, as an execution of the Library share check Job with its arguments overridden: `gcloud run jobs execute <library share check job> --region northamerica-northeast1 --wait --args=dist/collect-identity-references.cjs,--release,<release>,--out,gs://<bucket>/<object>`. The Job's service account must be allowed to create objects in the bucket.
+- Locally, with `DATABASE_URL`: `pnpm build:collect-identity-references`, then `node dist/collect-identity-references.cjs --release <release> --out <path>`.
+
 ### Evergreen check
 
 A publish and an edit of a live artifact's text hold the text to the evergreen rule. A snapshot's data stays as published, so its text is not checked. The text says what the data measures and how to read it, and leaves the figures to the data, which refreshes after publication while the text stays as written. `src/lib/library/evergreen.ts` splits the title, description, section heading and section text into sentences and sends each sentence to TypeSafe's Jev model (`MODEL` in `src/lib/library/evergreenRule.ts`, pinned to a release) in a request of its own, up to `REQUEST_CONCURRENCY` (8) at once. A line ending in a colon and the list items after it that carry no full stop, `!` or `?` make one sentence, since an item such as "Norway" says nothing without the line that introduces it. The request's state holds the sentence and its part (`title`, `description`, `section heading` or `section text`) and nothing else. Five Nouls ask about it. `stale` asks whether a data refresh could make the sentence false or out of date. `value`, `ranking`, `change` and `period` ask whether it states a figure, an order, a movement or a dated result, each with structured criteria and examples, and the highest of them names the claim's kind. The criteria count text that names the kind of view without stating the result, such as "Latest data", "Top 10 recipients" or "Trend in aid to agriculture", as evergreen.
