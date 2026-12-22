@@ -14,6 +14,7 @@ import {
     renderingArtifact,
     VERSION_NOT_KEPT,
 } from '../snapshot.ts';
+import { VERSION_WITHDRAWN } from '../withdrawn.ts';
 import { shareFailure, shareRefused, SNAPSHOT_REFUSALS } from '../shareMessage.ts';
 import { artifact } from './fixtures/dataset-documents.ts';
 import {
@@ -258,6 +259,29 @@ test('citeDownloadedVersion says a version read that failed for now can be asked
 
     await assert.rejects(cite(429), { message: PIN_UNAVAILABLE });
     await assert.rejects(cite(404), { message: VERSION_NOT_KEPT });
+});
+
+test('citeDownloadedVersion names a version withdrawn between its facts and its citation', async () => {
+    const files = {
+        csv: { href: `${V2_VERSION}/data?format=csv`, state: 'stored', bytes: 42, sha256: CSV_SHA },
+    };
+
+    await assert.rejects(
+        citeDownloadedVersion({
+            base: 'https://api',
+            specId: V2_SPEC,
+            contentVersion: V2_CV,
+            artifactDigest: `sha256:${CSV_SHA}`,
+            mintToken: () => 'token',
+            fetchImpl: apisReplies((async (_url: URL, init: RequestInit) =>
+                init.method === 'POST'
+                    ? problemReply(410, 'version_withdrawn')
+                    : Response.json(
+                          versionFacts({ id: V2_CV, dataset: V2_SPEC, files }),
+                      )) as unknown as typeof fetch),
+        }),
+        { message: VERSION_WITHDRAWN },
+    );
 });
 
 test('captureSnapshot fails before minting when no principal is configured', async () => {

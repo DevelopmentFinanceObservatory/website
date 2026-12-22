@@ -30,6 +30,11 @@ export const WITHDRAWN_CODE = 'observations_withdrawn';
 export const WITHDRAWN_TEXT =
     'This data was withdrawn. It will show again when a corrected version is published.';
 
+/** What a link, a card or a share of one fixed version says once that
+ *  version's data was withdrawn. A corrected version is another one, so this
+ *  one stays gone. */
+export const THIS_VERSION_WITHDRAWN = 'This version of the data was withdrawn.';
+
 /** The one code a refusal for withdrawn data carries here (namedWithdrawal). */
 export const VERSION_WITHDRAWN = 'version_withdrawn';
 
@@ -38,14 +43,18 @@ const WITHDRAWN_REFUSALS: ReadonlySet<unknown> = new Set([VERSION_WITHDRAWN, 'sn
 
 /** Whether a refusal's problem body says the data was withdrawn, by its `code`
  *  or its `cause`: a failed `/api` job answers `operation_failed` with the
- *  build's own code in `cause.code`, and a `/v2` problem's cause is a code. */
+ *  build's own code in `cause.code`, a `/v2` problem's cause is a code, and
+ *  `/api/presentation` (cards, their files and shares) answers
+ *  `frame_unavailable` with cause `revoked`. */
 export const isWithdrawnRefusal = (body: unknown): boolean => {
     const problem = asRecord(body);
-    const cause = problem?.['cause'];
+    const code = problem?.['code'];
+    const cause = asRecord(problem?.['cause'])?.['code'] ?? problem?.['cause'];
 
     return (
-        WITHDRAWN_REFUSALS.has(problem?.['code']) ||
-        WITHDRAWN_REFUSALS.has(asRecord(cause)?.['code'] ?? cause)
+        WITHDRAWN_REFUSALS.has(code) ||
+        WITHDRAWN_REFUSALS.has(cause) ||
+        (code === 'frame_unavailable' && cause === 'revoked')
     );
 };
 

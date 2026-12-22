@@ -473,6 +473,18 @@ const snapshotDatasets = [
     { specId: 'spec_pop', name: 'Population' },
 ];
 
+test('snapshotLiveNote names two datasets of one name once', () => {
+    const note = snapshotLiveNote(
+        [...snapshotDatasets, { specId: 'spec_oda2', name: 'ODA' }],
+        new Map<string, UnreadableReason>([
+            ['spec_oda', 'withdrawn'],
+            ['spec_oda2', 'failed'],
+        ]),
+    );
+
+    assert.equal(note?.text.match(/ODA/g)?.length, 1);
+});
+
 for (const [unreadable, expected] of [
     [{}, null],
     [

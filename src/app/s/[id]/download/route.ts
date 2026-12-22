@@ -23,6 +23,7 @@ import {
 import { citeDownloadedVersion, pinArtifact } from '@/lib/search/snapshot';
 import { downloadAllowance, readVersionFile } from '@/lib/search/storedFile';
 import { pinVersionOnce } from '@/lib/search/versionPin';
+import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { endCallerOf } from '@/lib/search/versionShare';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
@@ -257,7 +258,7 @@ const serve = async ({
         });
 
         return 'status' in file
-            ? { kind: 'reply', status: file.status, text: `${file.message}.` }
+            ? { kind: 'reply', status: file.status, text: file.message }
             : { kind: 'redirect', status: 302, location: file.url };
     }
 
@@ -275,7 +276,8 @@ const serve = async ({
 // Pins the served version, as the search page pins its own downloads
 // (/api/download-pin), so the version link printed in the bundle keeps
 // opening. Awaited before the redirect, because CPU is throttled once the
-// response is sent. A failure is logged and the download goes ahead.
+// response is sent. A failure is logged and the download goes ahead, except
+// that withdrawn data is thrown on, since its file is refused too.
 const pinServed: PinServed = async ({ manifest, specId, digest }) => {
     const contentVersion = manifest.content_version;
     const servedSpecId = manifest.definition?.spec_id ?? specId;
@@ -294,6 +296,10 @@ const pinServed: PinServed = async ({ manifest, specId, digest }) => {
         }),
     ).catch((error: unknown) => {
         const { message, cause } = error as Error;
+
+        if (message === VERSION_WITHDRAWN) {
+            throw error;
+        }
 
         console.error('share-download: the served version is not pinned', {
             spec: servedSpecId,

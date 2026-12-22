@@ -21,7 +21,12 @@ import { COMPONENT_ID } from '../components/paths.ts';
 import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import type { DatasetFormat } from '../search/searchClient.ts';
-import { namedWithdrawal, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
+import {
+    namedWithdrawal,
+    THIS_VERSION_WITHDRAWN,
+    VERSION_WITHDRAWN,
+    WITHDRAWN_TEXT,
+} from '../search/withdrawn.ts';
 import { type ServedCard, servedPin } from '../share/servedCard.ts';
 import { type LiveCardState, liveFailureKind } from './liveCards.ts';
 
@@ -207,7 +212,6 @@ const REFUSALS: Record<string, string | { retry: string; final: string }> = {
     allowance_exhausted: "Today's downloads from this network are used up. Try again tomorrow.",
     not_found: 'This card has no rows to download.',
     frame_unavailable: UNAVAILABLE,
-    [VERSION_WITHDRAWN]: WITHDRAWN_TEXT,
     request_invalid:
         "This card's data cannot be written as Excel. Download it as CSV or Parquet instead.",
     internal_error: { retry: `${UNMATCHED} Try again later.`, final: UNMATCHED },
@@ -236,6 +240,12 @@ export const cardDownloadMessage = (
 ): string => {
     if (code && STALE_CODES.has(code)) {
         return live ? STALE_LIVE : UNAVAILABLE;
+    }
+
+    // A live card draws a corrected version once there is one. Any other card
+    // stands on one fixed version.
+    if (code === VERSION_WITHDRAWN) {
+        return live ? WITHDRAWN_TEXT : THIS_VERSION_WITHDRAWN;
     }
 
     const sentence = (code && REFUSALS[code]) || {

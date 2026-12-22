@@ -65,7 +65,12 @@ import {
     type VersionFile,
     type VersionPathError,
 } from './versionRequest.ts';
-import { isWithdrawnRefusal, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from './withdrawn.ts';
+import {
+    isWithdrawnRefusal,
+    THIS_VERSION_WITHDRAWN,
+    VERSION_WITHDRAWN,
+    WITHDRAWN_TEXT,
+} from './withdrawn.ts';
 
 export type ShareDownload =
     | { kind: 'live'; specId: string; rendering: FileRendering; path: string }
@@ -499,6 +504,30 @@ const refusedDataset = (status: number, reason: string | number, detail?: string
  *  either, so it names no other way. */
 const WITHDRAWN: DownloadAnswer = reply(410, WITHDRAWN_TEXT);
 
+/** WITHDRAWN for a link to one stored version. */
+const STORED_WITHDRAWN: DownloadAnswer = reply(410, THIS_VERSION_WITHDRAWN);
+
+/** `answer` once `kept`, the pin or citation of the version it serves, is
+ *  done, or `withdrawn` when that is refused because the data was withdrawn:
+ *  storage refuses the file then too. */
+const onceKept = async (
+    kept: Promise<void>,
+    answer: DownloadAnswer,
+    withdrawn: DownloadAnswer,
+): Promise<DownloadAnswer> => {
+    try {
+        await kept;
+    } catch (error) {
+        if (messageOf(error) === VERSION_WITHDRAWN) {
+            return withdrawn;
+        }
+
+        throw error;
+    }
+
+    return answer;
+};
+
 /** The answer once the client has gone, 499 (nginx's "client closed
  *  request"), which only the server's own log sees. */
 export const CANCELLED: DownloadAnswer = reply(499, 'The request was cancelled.');
@@ -511,7 +540,8 @@ const busy = (retryAfter: string | null = null): DownloadAnswer =>
     reply(503, 'The Datasets API is busy. Try again shortly.', retryAfter ?? BUSY_RETRY_AFTER_S);
 
 /** Pins the version a live link served, given its manifest and the digest
- *  of the file served. The route awaits it and logs a failure. */
+ *  of the file served. The route awaits it and logs a failure, except that
+ *  withdrawn data rejects with VERSION_WITHDRAWN. */
 export type PinServed = (served: {
     manifest: VersionLinkDocument;
     specId: string;
@@ -634,9 +664,11 @@ export const serveLiveDownload = async ({
                     return CANCELLED;
                 }
 
-                await pin({ manifest, specId: target.specId, digest: file.digest });
-
-                return { kind: 'redirect', status: 302, location: artifactHref(file.url) };
+                return onceKept(
+                    pin({ manifest, specId: target.specId, digest: file.digest }),
+                    { kind: 'redirect', status: 302, location: artifactHref(file.url) },
+                    WITHDRAWN,
+                );
             }
         }
 
@@ -734,9 +766,11 @@ const awaitOperation = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    await pin({ manifest, specId: target.specId, digest: file.digest });
-
-    return { kind: 'redirect', status: 302, location: artifactHref(file.url) };
+    return onceKept(
+        pin({ manifest, specId: target.specId, digest: file.digest }),
+        { kind: 'redirect', status: 302, location: artifactHref(file.url) },
+        WITHDRAWN,
+    );
 };
 
 // A version's facts (route 10) answer in seconds, and a file link (route
@@ -769,14 +803,16 @@ const versionReader =
         });
 
 /** The 302 to storage of a ready `file`, read from its data link (route 11)
- *  without following it. */
+ *  without following it, or `withdrawn` when the link says the data was. */
 const serveFileLink = async ({
     file,
     read,
+    withdrawn,
     log,
 }: {
     file: VersionFile;
     read: VersionRead;
+    withdrawn: DownloadAnswer;
     log: (message: string, fields: Record<string, unknown>) => void;
 }): Promise<DownloadAnswer> => {
     const dataRes = await read(file.href, { redirect: 'manual' });
@@ -791,7 +827,9 @@ const serveFileLink = async ({
     }
 
     if (dataRes?.status === 404 || dataRes?.status === 410) {
-        return reply(404, NO_VERSION);
+        return isWithdrawnRefusal(await dataRes.json().catch(() => null))
+            ? withdrawn
+            : reply(404, NO_VERSION);
     }
 
     log('the file link failed', { status: dataRes?.status ?? 'unreachable' });
@@ -809,6 +847,7 @@ const citeBundleBeforeRedirect = async (
     facts: { files?: Record<string, VersionFile> },
     specId: string,
     version: string,
+    withdrawn: DownloadAnswer,
 ): Promise<DownloadAnswer> => {
     if (answer.kind === 'redirect' && format === 'bundle' && cite) {
         const digest = keepDigest(facts);
@@ -817,7 +856,7 @@ const citeBundleBeforeRedirect = async (
             return reply(502, NOT_PREPARED);
         }
 
-        await cite(specId, version, digest);
+        return onceKept(cite(specId, version, digest), answer, withdrawn);
     }
 
     return answer;
@@ -837,8 +876,8 @@ const citeBundleBeforeRedirect = async (
  * `content_version` reads the same way: the id map answers 308 to its kept
  * version, which `fetch` follows. A file not written yet (a facts entry
  * marked pending, or route 11's 503 `file_pending`) answers 503 with route
- * 11's `Retry-After`, else BUSY_RETRY_AFTER_S. A withdrawn, expired or
- * unknown version is not found. Facts that list neither the digest nor a
+ * 11's `Retry-After`, else BUSY_RETRY_AFTER_S. A withdrawn version answers
+ * 410, and an expired or unknown one is not found. Facts that list neither the digest nor a
  * CSV, or list the digest with no link, and any other failure, answer 502.
  */
 export const serveVersionDownload = async ({
@@ -867,7 +906,9 @@ export const serveVersionDownload = async ({
     );
 
     if (factsRes?.status === 404 || factsRes?.status === 410) {
-        return reply(404, NO_VERSION);
+        return isWithdrawnRefusal(await factsRes.json().catch(() => null))
+            ? STORED_WITHDRAWN
+            : reply(404, NO_VERSION);
     }
 
     const facts = factsRes?.ok
@@ -915,9 +956,22 @@ export const serveVersionDownload = async ({
         logDigestFallback(specId, version, artifactDigest);
     }
 
-    const answer = await serveFileLink({ file: found.file, read, log });
+    const answer = await serveFileLink({
+        file: found.file,
+        read,
+        withdrawn: STORED_WITHDRAWN,
+        log,
+    });
 
-    return citeBundleBeforeRedirect(answer, cite, found.name, facts, specId, version);
+    return citeBundleBeforeRedirect(
+        answer,
+        cite,
+        found.name,
+        facts,
+        specId,
+        version,
+        STORED_WITHDRAWN,
+    );
 };
 
 /**
@@ -1048,10 +1102,19 @@ const serveLatestVersion = async ({
     const answer = await serveFileLink({
         file: found.file,
         read: versionReader(base, signal, fetchImpl, log),
+        withdrawn: WITHDRAWN,
         log,
     });
 
-    return citeBundleBeforeRedirect(answer, cite, found.name, facts, facts.dataset.id, facts.id);
+    return citeBundleBeforeRedirect(
+        answer,
+        cite,
+        found.name,
+        facts,
+        facts.dataset.id,
+        facts.id,
+        WITHDRAWN,
+    );
 };
 
 /** The answer to a definition door response that carried no file. */

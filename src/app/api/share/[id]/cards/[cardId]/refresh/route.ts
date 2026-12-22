@@ -8,7 +8,7 @@ import { slotOfQuery, slotPinOfQuery, slotRefreshResponse } from '@/lib/studio/s
 type Context = { params: Promise<{ id: string; cardId: string }> };
 
 // GET /api/share/<id>/cards/<cardId>/refresh?slot=<n>[&component_id=&revision=&spec_id=&content_version=[&fallback=live|none]]
-//   → { status, card?, frame?, freshness?, code?, retryable? }
+//   → { status, card?, frame?, freshness?, code?, cause?, retryable? }
 // One data card of a live canvas or card share, drawn on the frame slot n
 // of the share in dfo-apis serves now, or, with a pin, the card and frame
 // the page rendered into the URL, with the frame it was drawn on. Without

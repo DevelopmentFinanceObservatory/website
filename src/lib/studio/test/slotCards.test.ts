@@ -15,7 +15,8 @@ import {
 import type { SavedConversation } from '../../chat/history.ts';
 import { studioShareBody } from '../../chat/sharePayload.ts';
 import { cachedSlotCheck } from '../../share/cachedReads.ts';
-import { shareCacheTag } from '../../share/cardLoad.ts';
+import { isWithdrawnRefusal } from '../../search/withdrawn.ts';
+import { failedLoad, shareCacheTag } from '../../share/cardLoad.ts';
 import { type ServedCard, servedPin } from '../../share/servedCard.ts';
 import { sharedCardAddress } from '../cardDownload.ts';
 import { BackendError } from '../liveBackend.ts';
@@ -25,6 +26,7 @@ import {
     createdDataCardIds,
     liveCardsRefusal,
     LIVE_SHARE_MAX_DATA_CARDS,
+    pinLoadFailure,
     readEmbedView,
     readFailureResponse,
     readRecordView,
@@ -1016,6 +1018,38 @@ test("the browser's If-None-Match reaches dfo-apis, and its 304 comes back", asy
     assert.equal(response.headers.get('etag'), ETAG);
     assert.equal(await response.text(), '');
     assert.equal(calls.at(-1)?.headers.get('if-none-match'), ETAG);
+});
+
+test('a withdrawn card names its cause in its error, its page load and its data file', async () => {
+    const revoked = () =>
+        Response.json(
+            { code: 'frame_unavailable', cause: { code: 'revoked' }, retryable: false },
+            { status: 404 },
+        );
+    const { deps } = depsOf(recordOf('live'), DATASET_FRAME, revoked);
+    const refresh = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot);
+
+    assert.deepEqual(await refresh.json(), {
+        status: 'error',
+        code: 'frame_unavailable',
+        cause: 'revoked',
+    });
+
+    // The pin's own load refuses first, then the file read itself.
+    const error = new SharesError('frame_unavailable', { status: 404, causeCode: 'revoked' });
+
+    for (const response of [
+        readFailureResponse(pinLoadFailure(failedLoad(error))!),
+        await slotDataResponse(
+            fileDeps(revoked),
+            'Ab3dEf7h',
+            new URLSearchParams({ slot: '1' }),
+            checkSlot,
+        ),
+    ]) {
+        assert.equal(response.status, 404);
+        assert.equal(isWithdrawnRefusal(await response.json()), true);
+    }
 });
 
 test("a slot card refusal is the card's error, not stored", async () => {

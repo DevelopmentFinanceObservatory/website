@@ -33,6 +33,7 @@ import {
     PageLimitsError,
 } from '@/lib/components/sharePages';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
+import { isWithdrawnRefusal } from '@/lib/search/withdrawn';
 import { liveCardsRefusal, type SlotDeps } from '@/lib/studio/slotCards';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 
@@ -141,7 +142,7 @@ export const studioShareRefusal = (request: StudioShareRequest, error: SharesErr
 
     if (error instanceof CardsRefusedError) return cardsRefusedProblem(request, error.cards);
 
-    if (error.code !== 'frame_unavailable' || error.causeCode !== 'revoked') {
+    if (!isWithdrawnRefusal({ code: error.code, cause: error.causeCode })) {
         return sharesRefusal(error);
     }
 

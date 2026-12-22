@@ -21,7 +21,12 @@ import { useIsPhone } from '@/hooks/useMediaQuery';
 import { calloutScopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
 import type { EditKind } from '@/lib/search/searchEvents';
-import { canRetry, type PartAction, type PreviewRows, type RunFailure } from '@/lib/search/v2/run';
+import {
+    canRetryPreview,
+    type PartAction,
+    type PreviewRows,
+    type RunFailure,
+} from '@/lib/search/v2/run';
 import type { Part, SpecId, Token, TokenSegment } from '@/lib/search/v2/types';
 import { type ReadOptions, useOptionPicker } from '@/lib/search/v2/useOptionPicker';
 import {
@@ -909,7 +914,7 @@ const previewFailureText = (failure: RunFailure): string => {
 
 /** The first rows of the part's version (route 8, then route 11), with
  *  SearchTable's markup: a control that asks for them, a loading line, the
- *  failure, with a control that asks again where that can succeed, or the
+ *  failure, with a control that asks again unless the data was withdrawn, or the
  *  table. */
 const PreviewRowsTable = ({
     preview,
@@ -938,7 +943,7 @@ const PreviewRowsTable = ({
                     <p className={styles.resultsEmpty} role="alert">
                         {previewFailureText(preview.failure)}
                     </p>
-                    {canRetry(preview.failure) && (
+                    {canRetryPreview(preview.failure) && (
                         <Button variant="outline" small onClick={onPreview}>
                             Try again
                         </Button>

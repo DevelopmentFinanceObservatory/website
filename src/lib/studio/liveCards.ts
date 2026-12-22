@@ -18,7 +18,7 @@ import type {
     TextWidget,
     Widget,
 } from '../chat/widgets.ts';
-import { isWithdrawnRefusal, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
+import { isWithdrawnRefusal, THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
@@ -186,8 +186,8 @@ export const sharedViewOf = (row: {
  * frame it was drawn on, the revision it was refreshed from, and its
  * warnings, with the slot's frame and its freshness, or `page` for a card
  * the share page drew from its own slot read (`SharedView.drawn`). `error`
- * carries the route's `code`, or one of `LIVE_CLIENT_CODES`, and `retryable`
- * when the back end said asking again might succeed.
+ * carries the route's `code`, or one of `LIVE_CLIENT_CODES`, the `cause` the
+ * back end named, and `retryable` when it said asking again might succeed.
  */
 export type LiveCardState =
     | { status: 'loading' }
@@ -199,7 +199,7 @@ export type LiveCardState =
           freshness: SlotFreshness | null;
       }
     | { status: 'ready'; outcome: 'page' }
-    | { status: 'error'; code: string; retryable?: boolean };
+    | { status: 'error'; code: string; cause?: string; retryable?: boolean };
 
 /** A settled card is every `LiveCardState` but `loading`. */
 export type LiveCardOutcome = Exclude<LiveCardState, { status: 'loading' }>;
@@ -322,6 +322,11 @@ const FAILURE_MOVED: LiveCardFailure = {
 };
 
 const FAILURE_WITHDRAWN: LiveCardFailure = { message: WITHDRAWN_TEXT, retry: false };
+// A snapshot's card keeps its frame, so a corrected version never reaches it.
+const FAILURE_FROZEN_WITHDRAWN: LiveCardFailure = {
+    message: THIS_VERSION_WITHDRAWN,
+    retry: false,
+};
 
 // A pinned frame the slot no longer serves: the browser's own code, and
 // dfo-apis' refusals of a named read.
@@ -363,12 +368,14 @@ export type LiveFailureKind = 'transient' | 'moved' | 'withdrawn' | 'permanent';
 
 export const liveFailureKind = ({
     code,
+    cause,
     retryable = false,
 }: {
     code: string;
+    cause?: string;
     retryable?: boolean;
 }): LiveFailureKind => {
-    if (isWithdrawnRefusal({ code })) {
+    if (isWithdrawnRefusal({ code, cause })) {
         return 'withdrawn';
     }
 
@@ -388,9 +395,15 @@ const FAILURES: Record<LiveFailureKind, LiveCardFailure> = {
     permanent: FAILURE_PERMANENT,
 };
 
-/** The message for a failed card. */
-export const liveCardFailure = (error: { code: string; retryable?: boolean }): LiveCardFailure =>
-    FAILURES[liveFailureKind(error)];
+/** The message for a failed card; `snapshot` is a card of a snapshot share. */
+export const liveCardFailure = (
+    error: { code: string; cause?: string; retryable?: boolean },
+    { snapshot = false }: { snapshot?: boolean } = {},
+): LiveCardFailure => {
+    const kind = liveFailureKind(error);
+
+    return snapshot && kind === 'withdrawn' ? FAILURE_FROZEN_WITHDRAWN : FAILURES[kind];
+};
 
 /** How many refresh requests one canvas has in flight at once. */
 export const LIVE_REFRESH_CONCURRENCY = 4;
@@ -405,6 +418,14 @@ export type LiveDeps = {
 type ErrorAnswer = Extract<LiveCardOutcome, { status: 'error' }>;
 
 const failure = (code: string): ErrorAnswer => ({ status: 'error', code });
+
+// The refresh route's own error: its code, the back end's cause, and whether
+// asking again might succeed.
+const routeFailure = ({ code, cause, retryable }: Record<string, unknown>): ErrorAnswer => ({
+    ...failure(typeof code === 'string' && code ? code : LIVE_CLIENT_CODES.failed),
+    ...(typeof cause === 'string' && cause ? { cause } : {}),
+    ...(retryable === true ? { retryable: true } : {}),
+});
 
 const isLiveCard = (value: unknown): value is LiveCard => {
     const card = asRecord(value);
@@ -437,15 +458,10 @@ const readAnswer = (ok: boolean, answer: unknown): LiveCardOutcome => {
     }
 
     if (!ok) {
-        const { code, retryable } = body;
-
-        return {
-            ...failure(typeof code === 'string' && code ? code : LIVE_CLIENT_CODES.failed),
-            ...(retryable === true ? { retryable: true } : {}),
-        };
+        return routeFailure(body);
     }
 
-    const { status, card, code } = body;
+    const { status, card } = body;
 
     if ((status === 'current' || status === 'redrawn') && isLiveCard(card)) {
         return {
@@ -458,10 +474,7 @@ const readAnswer = (ok: boolean, answer: unknown): LiveCardOutcome => {
     }
 
     if (status === 'error') {
-        return {
-            ...failure(typeof code === 'string' && code ? code : LIVE_CLIENT_CODES.failed),
-            ...(body['retryable'] === true ? { retryable: true } : {}),
-        };
+        return routeFailure(body);
     }
 
     return failure(LIVE_CLIENT_CODES.invalid);

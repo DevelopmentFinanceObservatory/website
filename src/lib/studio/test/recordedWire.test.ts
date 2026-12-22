@@ -59,7 +59,7 @@ test('each recorded refusal reaches the caller as its recorded code', async () =
         assert.equal(failure.code, code, name);
         assert.equal(failure.status, status, name);
         assert.equal(failure.retryable, body?.['retryable'], name);
-        assert.equal(liveFailureKind(failure), 'permanent', name);
+        assert.equal(liveFailureKind({ ...failure, cause: failure.causeCode }), 'permanent', name);
         // Nothing of the refusal beyond its code and status leaves the client.
         assert.ok(!JSON.stringify(failure).includes(String(body?.['detail'])), name);
     }

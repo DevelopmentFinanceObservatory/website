@@ -32,7 +32,7 @@ import {
     widgetFromLiveCard,
 } from '../liveCards.ts';
 import { widgetFromComponent } from '../widgets.ts';
-import { WITHDRAWN_TEXT } from '../../search/withdrawn.ts';
+import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../../search/withdrawn.ts';
 import type { ComponentCreated, ComponentType, FactSummary } from '../wire.ts';
 import { bodyOf } from './fixtures/recorded-wire.ts';
 
@@ -451,6 +451,7 @@ test('each card settles on its own answer, and one failing card leaves the rest 
             },
         ],
         refused: [{ body: { status: 'error', code: 'recipe_missing' } }],
+        revoked: [{ body: { status: 'error', code: 'frame_unavailable', cause: 'revoked' } }],
         gone: [{ status: 404, body: { code: 'not_found', retryable: false } }],
         unreachable: [{ status: 502, body: { code: 'transient_unavailable', retryable: true } }],
         offline: [new TypeError('fetch failed')],
@@ -462,6 +463,7 @@ test('each card settles on its own answer, and one failing card leaves the rest 
         'current',
         'redrawn',
         'refused',
+        'revoked',
         'gone',
         'unreachable',
         'offline',
@@ -481,6 +483,7 @@ test('each card settles on its own answer, and one failing card leaves the rest 
             freshness: 'stale',
         },
         refused: { status: 'error', code: 'recipe_missing' },
+        revoked: { status: 'error', code: 'frame_unavailable', cause: 'revoked' },
         gone: { status: 'error', code: 'not_found' },
         unreachable: { status: 'error', code: 'transient_unavailable', retryable: true },
         offline: { status: 'error', code: 'network_error' },
@@ -781,9 +784,16 @@ test('a refusal its back end calls retryable is transient whatever its code', ()
 });
 
 test('a card whose data was withdrawn says so and offers no retry, whatever its back end says', () => {
-    for (const code of ['version_withdrawn', 'snapshot_revoked']) {
-        assert.deepEqual(liveCardFailure({ code, retryable: true }), {
-            message: WITHDRAWN_TEXT,
+    for (const refusal of [
+        { code: 'version_withdrawn' },
+        { code: 'snapshot_revoked' },
+        { code: 'frame_unavailable', cause: 'revoked' },
+    ]) {
+        const error = { ...refusal, retryable: true };
+
+        assert.deepEqual(liveCardFailure(error), { message: WITHDRAWN_TEXT, retry: false });
+        assert.deepEqual(liveCardFailure(error, { snapshot: true }), {
+            message: THIS_VERSION_WITHDRAWN,
             retry: false,
         });
     }

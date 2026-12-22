@@ -405,10 +405,11 @@ const DataSearch = ({
     // How long the opened version link's version is kept, for the snapshot line.
     const [linkRetention, setLinkRetention] = useState<VersionRetention | null>(null);
     // A version link to a version Search cannot replay, shown from its stored
-    // rows; `observations` is undefined while they load, null when unreadable.
+    // rows; `observations` is undefined while they load, 'withdrawn' when the
+    // data was withdrawn since the link opened, and null when unreadable.
     const [storedView, setStoredView] = useState<{
         version: StoredVersion;
-        observations?: SpecObservations | null;
+        observations?: SpecObservations | 'withdrawn' | null;
     } | null>(null);
     // The route of a move the reader stayed out of during its hold (Escape
     // or the callout's button), kept as an offer while the page searches the
@@ -902,9 +903,7 @@ const DataSearch = ({
         const { specId, contentVersion } = version.link;
 
         setStoredView({ version });
-        void fetchSnapshotObservations(specId, contentVersion).then((read) => {
-            const observations = read === 'withdrawn' ? null : read;
-
+        void fetchSnapshotObservations(specId, contentVersion).then((observations) => {
             if (!observations) {
                 console.warn('Stored version rows could not be loaded', { specId, contentVersion });
             }

@@ -29,6 +29,7 @@ import {
 import { downloadFailureMessage } from '@/lib/search/downloadMessage';
 import { optionsAsker } from '@/lib/search/optionsAsker';
 import { requestVersionFile } from '@/lib/search/versionRequest';
+import { WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
 // The viewer's last choices, kept in this browser so the Download button
 // repeats them in one click on the next answer. Storage can be missing or
@@ -150,7 +151,7 @@ export const useDatasetDownload = ({
     // Which spec's options document has been asked for or a mint has
     // brought, so the sheet asks once per spec and again after a failure,
     // and the abort handle of the ask in flight.
-    const [optionsAsk] = useState(() => optionsAsker<DatasetOptionsDocument>());
+    const [optionsAsk] = useState(() => optionsAsker<DatasetOptionsDocument | 'withdrawn'>());
     const optionsAbortRef = useRef<AbortController | null>(null);
     // The size of the last file downloaded here, keyed by what it was
     // rendered from, so a Details row shows it only for the same choices.
@@ -173,7 +174,7 @@ export const useDatasetDownload = ({
     // only when the options dialog opens, or when a download must check a
     // remembered extra against the extras the answer offers. A second caller
     // waits on the request already out.
-    const requestOptions = (): Promise<DatasetOptionsDocument | null> | null => {
+    const requestOptions = (): Promise<DatasetOptionsDocument | 'withdrawn' | null> | null => {
         if (!specId || versions) {
             return null;
         }
@@ -202,7 +203,12 @@ export const useDatasetDownload = ({
             }
 
             setOptionsPending(false);
-            applyOptions(document);
+
+            if (document === 'withdrawn') {
+                setError(WITHDRAWN_TEXT);
+            } else {
+                applyOptions(document);
+            }
 
             return document;
         });
@@ -330,11 +336,19 @@ export const useDatasetDownload = ({
             let options = outputOptions;
 
             if (!options && choicesNeedOptions(choices)) {
-                options = (await requestOptions())?.output_options ?? undefined;
+                const answered = await requestOptions();
 
                 if (controller.signal.aborted) {
                     return;
                 }
+
+                if (answered === 'withdrawn') {
+                    setError(WITHDRAWN_TEXT);
+
+                    return;
+                }
+
+                options = answered?.output_options ?? undefined;
             }
 
             const minted = resolveChoices(choices, options);

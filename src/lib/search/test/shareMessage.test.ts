@@ -29,7 +29,7 @@ test('shareFailure words a v2 share refusal by its code and cause, in either mod
 
     assert.notEqual(expired, revoked);
     assert.equal(textOf('snapshot', 'frame_unavailable:expired'), expired);
-    assert.equal(textOf('snapshot', 'frame_unavailable:unknown'), revoked);
+    assert.notEqual(textOf('snapshot', 'frame_unavailable:unknown'), revoked);
     assert.notEqual(revoked, textOf('live', null));
 });
 

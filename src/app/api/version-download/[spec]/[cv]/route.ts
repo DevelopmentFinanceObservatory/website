@@ -1,8 +1,14 @@
 import type { NextRequest } from 'next/server';
 
-import { missingProblem, requestInvalidProblem, unreachableProblem } from '@/lib/proxy/problem';
+import {
+    missingProblem,
+    problem,
+    requestInvalidProblem,
+    unreachableProblem,
+} from '@/lib/proxy/problem';
 import { downloadAllowance, readVersionFile } from '@/lib/search/storedFile';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
+import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 
 const withHeaders = (response: Response, headers: Record<string, string>): Response => {
     for (const [name, value] of Object.entries(headers)) {
@@ -17,7 +23,8 @@ const withHeaders = (response: Response, headers: Record<string, string>): Respo
 // manifest at click time and redirects to the stable link of the file
 // `storedDownload` picks (readVersionFile). Refusals are problem documents
 // (src/lib/proxy/problem): 404 when the API serves no such version or the
-// version lists no file to offer; 429 past the `api` allowance, with the
+// version lists no file to offer; 410 `version_withdrawn` when its data was
+// withdrawn; 429 past the `api` allowance, with the
 // allowance headers and Retry-After; 502 when the version read fails. Every
 // response after the count carries the allowance headers, so the request log
 // records its tier.
@@ -44,6 +51,16 @@ export const GET = async (
     const file = await readVersionFile({ specId: spec, contentVersion: cv });
 
     if ('status' in file) {
+        if (file.status === 410) {
+            return problem({
+                status: 410,
+                code: VERSION_WITHDRAWN,
+                detail: file.message,
+                retryable: false,
+                headers: allowance.headers,
+            });
+        }
+
         return file.status === 404
             ? withHeaders(missingProblem(file.message), allowance.headers)
             : unreachableProblem(file.message, allowance.headers);

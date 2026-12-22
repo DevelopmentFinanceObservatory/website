@@ -12,9 +12,14 @@ import { createWaitGate, serveLatestVersionDownload, serveLiveDownload } from '.
 import { shareFailure, shareRefused } from '../shareMessage.ts';
 import { captureSnapshot, pinArtifact, pinVersionFrame } from '../snapshot.ts';
 import { DatasetsRequestError, readPreviewJob, requestPreviewVersion } from '../v2/datasets.ts';
-import { canRetry } from '../v2/run.ts';
+import { canRetryPreview } from '../v2/run.ts';
 import { requestVersionFacts } from '../versionRequest.ts';
-import { isWithdrawnRefusal, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../withdrawn.ts';
+import {
+    isWithdrawnRefusal,
+    THIS_VERSION_WITHDRAWN,
+    VERSION_WITHDRAWN,
+    WITHDRAWN_TEXT,
+} from '../withdrawn.ts';
 import { apisReplies, jobBody, problemBody, problemReply } from '../../test/contractBodies.ts';
 
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
@@ -56,6 +61,8 @@ test('a refusal is for withdrawn data by its code or its cause, and by nothing e
         FAILED_JOB,
         { code: 'version_withdrawn' },
         { code: 'operation_failed', cause: 'version_withdrawn' },
+        { code: 'frame_unavailable', cause: { code: 'revoked' } },
+        { code: 'frame_unavailable', cause: 'revoked' },
     ]) {
         assert.equal(isWithdrawnRefusal(body), true, JSON.stringify(body));
     }
@@ -67,6 +74,8 @@ test('a refusal is for withdrawn data by its code or its cause, and by nothing e
         { code: 'version_replaced' },
         { code: 'operation_failed', cause: { code: 'excel_limit' } },
         { code: 'operation_failed', cause: null },
+        { code: 'frame_unavailable' },
+        { code: 'frame_unavailable', cause: { code: 'expired' } },
     ]) {
         assert.equal(isWithdrawnRefusal(body), false, JSON.stringify(body));
     }
@@ -114,7 +123,7 @@ test('a preview of withdrawn data offers no other try, refused at once or by its
             assert.ok(error instanceof DatasetsRequestError && error.problem);
             assert.equal(error.problem.detail, WITHDRAWN_TEXT);
             assert.equal(
-                canRetry({ kind: 'problem', problem: error.problem, status: error.status }),
+                canRetryPreview({ kind: 'problem', problem: error.problem, status: error.status }),
                 false,
             );
 
@@ -142,6 +151,11 @@ test('a share of withdrawn data says so, and offers neither a retry nor live dat
         );
     }
 
+    // The share names a stored version that was withdrawn.
+    assert.deepEqual(
+        shareFailure('snapshot', shareRefused({ retryable: false }, 'frame_unavailable:revoked')),
+        { text: THIS_VERSION_WITHDRAWN, asksRetry: false, offersLive: false },
+    );
     assert.equal(shareFailure('snapshot', shareRefused(null, 'over_ceiling')).offersLive, true);
 });
 
@@ -162,14 +176,14 @@ test('a pin keeps the code of a withdrawal, from the version read and from the d
 
 test("a share's download link answers 410 with the sentence, by every way to the file", async () => {
     const rendering = { format: 'csv', bundle: true };
-    const live = (fetchImpl: typeof fetch) =>
+    const live = (fetchImpl: typeof fetch, pin = async () => {}) =>
         serveLiveDownload({
             shareId: 'abc',
             target: { kind: 'live', specId: SPEC, rendering, path: `/api/datasets/${SPEC}` },
             html: false,
             base: BASE,
             gate: createWaitGate(1),
-            pin: async () => {},
+            pin,
             fetchImpl,
             sleep: async () => {},
         });
@@ -184,6 +198,21 @@ test("a share's download link answers 410 with the sentence, by every way to the
         }),
         live(answering(410, REVOKED)),
         live(failingJob(500, FAILED_JOB)),
+        // Withdrawn between the build and the pin of its file.
+        live(
+            answering(200, {
+                artifacts: [
+                    {
+                        artifact_digest: 'sha256:a',
+                        url: '/api/datasets/files/a',
+                        rendering: { format: 'csv', bundle: true },
+                    },
+                ],
+            }),
+            async () => {
+                throw new Error(VERSION_WITHDRAWN);
+            },
+        ),
     ]) {
         assert.deepEqual(await answer, { kind: 'reply', status: 410, text: WITHDRAWN_TEXT });
     }

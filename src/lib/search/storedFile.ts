@@ -7,6 +7,7 @@ import { countAnonymous } from '@/lib/proxy/forward';
 import { datasetsFetch } from '@/lib/search/datasetsFetch';
 import { artifactHref } from '@/lib/search/searchClient';
 import { storedDownload, type VersionLinkDocument } from '@/lib/search/versionLink';
+import { isWithdrawnRefusal, THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { searchApiBase } from '@/lib/searchApi';
 
 /**
@@ -46,8 +47,9 @@ export const downloadAllowance = async (
 /**
  * A stored version's file, read from the version door
  * (`GET /api/datasets/{spec}/{cv}`) and chosen by `pick`, which defaults to
- * `storedDownload`. 404 when the API serves no such version (404, or 410
- * for an expired or revoked one) or `pick` finds no file. 502 when the read
+ * `storedDownload`. 410 when the version's data was withdrawn. 404 when the
+ * API serves no such version (404, or 410 for an expired one) or `pick` finds
+ * no file. 502 when the read
  * fails otherwise, times out after VERSION_READ_TIMEOUT_MS, or answers with
  * a body that is not JSON.
  */
@@ -59,14 +61,16 @@ export const readVersionFile = async ({
     specId: string;
     contentVersion: string;
     pick?: (manifest: VersionLinkDocument) => { url: string } | null;
-}): Promise<{ url: string } | { status: 404 | 502; message: string }> => {
+}): Promise<{ url: string } | { status: 404 | 410 | 502; message: string }> => {
     const res = await datasetsFetch(`${searchApiBase()}/api/datasets/${specId}/${contentVersion}`, {
         cache: 'no-store',
         signal: AbortSignal.timeout(VERSION_READ_TIMEOUT_MS),
     }).catch(() => null);
 
     if (res?.status === 404 || res?.status === 410) {
-        return { status: 404, message: 'No such version' };
+        return isWithdrawnRefusal(await res.json().catch(() => null))
+            ? { status: 410, message: THIS_VERSION_WITHDRAWN }
+            : { status: 404, message: 'No such version.' };
     }
 
     const manifest = res?.ok
@@ -80,12 +84,12 @@ export const readVersionFile = async ({
             status: res?.status ?? 'unreachable',
         });
 
-        return { status: 502, message: 'The version could not be read' };
+        return { status: 502, message: 'The version could not be read.' };
     }
 
     const file = pick(manifest);
 
     return file
         ? { url: artifactHref(file.url) }
-        : { status: 404, message: 'No stored file for this version' };
+        : { status: 404, message: 'No stored file for this version.' };
 };

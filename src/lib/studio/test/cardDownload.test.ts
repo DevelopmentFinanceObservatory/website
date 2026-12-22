@@ -21,7 +21,7 @@ import {
     pinnedDownloadHref,
     sharedCardAddress,
 } from '../cardDownload.ts';
-import { WITHDRAWN_TEXT } from '../../search/withdrawn.ts';
+import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../../search/withdrawn.ts';
 
 const REF = { component_id: 'cmp_9f8e', revision: 3 };
 
@@ -180,13 +180,21 @@ test('fetchCardData: a withdrawn card says so, by the code or the cause', async 
     for (const body of [
         { code: 'snapshot_revoked', retryable: true },
         { code: 'operation_failed', cause: { code: 'version_withdrawn' } },
+        { code: 'frame_unavailable', cause: { code: 'revoked' } },
     ]) {
         t.mock.method(globalThis, 'fetch', async () => Response.json(body, { status: 500 }));
 
-        await assert.rejects(fetchCardData(REF, { format: 'csv', bundle: true }), {
-            code: 'version_withdrawn',
-            message: WITHDRAWN_TEXT,
-        });
+        // Only a live share's card draws a corrected version later.
+        for (const [shared, message] of [
+            [undefined, THIS_VERSION_WITHDRAWN],
+            [{ ...SHARED, live: false }, THIS_VERSION_WITHDRAWN],
+            [SHARED, WITHDRAWN_TEXT],
+        ] as const) {
+            await assert.rejects(fetchCardData(REF, { format: 'csv', bundle: true }, { shared }), {
+                code: 'version_withdrawn',
+                message,
+            });
+        }
     }
 });
 

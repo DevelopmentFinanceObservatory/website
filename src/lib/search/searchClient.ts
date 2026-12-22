@@ -81,7 +81,12 @@ import {
     type StudioRoute,
     type Warning,
 } from './types.ts';
-import { isWithdrawnRefusal, namedWithdrawal } from './withdrawn.ts';
+import {
+    isWithdrawnRefusal,
+    namedWithdrawal,
+    VERSION_WITHDRAWN,
+    WITHDRAWN_TEXT,
+} from './withdrawn.ts';
 
 export const SEARCH_BASE = process.env.NEXT_PUBLIC_SEARCH_API_BASE ?? '';
 
@@ -993,12 +998,13 @@ export type DatasetOptionsDocument = Pick<OptionsEnvelope, 'output_options' | 'c
  * registered spec, such as the frame behind a Studio card. It materialises
  * the frame to answer, so the panel asks only when the download options open
  * or a remembered extra column must be checked against the extras the answer
- * offers. Null on any refusal or failure.
+ * offers. 'withdrawn' when the refusal says the data was withdrawn, and null
+ * on any other refusal or failure.
  */
 export async function fetchDatasetOptions(
     req: { spec_id: string; definition?: any },
     signal?: AbortSignal,
-): Promise<DatasetOptionsDocument | null> {
+): Promise<DatasetOptionsDocument | 'withdrawn' | null> {
     const url = `${SEARCH_BASE}/api/datasets/${encodeURIComponent(req.spec_id)}/options`;
 
     try {
@@ -1012,7 +1018,7 @@ export async function fetchDatasetOptions(
             : await datasetsFetch(url, { signal });
 
         if (!res.ok) {
-            return null;
+            return isWithdrawnRefusal(await res.json()) ? 'withdrawn' : null;
         }
 
         const body = (await res.json()) as DatasetOptionsDocument | null;
@@ -1422,8 +1428,11 @@ const sleep = (ms: number, signal: AbortSignal) =>
  * each delay in `retryDelaysMs`; a 4xx answer is final. A timeout is final
  * too: the server remembers a version while its pin runs, so a retry would
  * get an instant 204 and report a pin that has not happened. Resolves to
- * 'pinned' or 'failed' and never rejects, so the download that called it is
- * never lost to it. A final failure is logged here, an abort by `signal` is not.
+ * 'pinned' or 'failed', so a pin that fails never loses the download that
+ * called it. A final failure is logged here, an abort by `signal` is not. It
+ * rejects only when the refusal says the version's data was withdrawn, with
+ * VERSION_WITHDRAWN and WITHDRAWN_TEXT: the file link is refused as well, so
+ * the caller fails the download in place of opening it.
  */
 export async function pinDownloadedVersion(
     req: { specId: string; contentVersion: string; definition: unknown; keep?: string },
@@ -1439,6 +1448,7 @@ export async function pinDownloadedVersion(
 
     for (let attempt = 0; ; attempt += 1) {
         let failure: unknown;
+        let withdrawn = false;
 
         if (signal?.aborted) {
             return 'failed';
@@ -1458,8 +1468,11 @@ export async function pinDownloadedVersion(
 
             if (res.status < 500) {
                 console.warn('Version pin refused', res.status);
+                withdrawn = isWithdrawnRefusal(await res.json().catch(() => null));
 
-                return 'failed';
+                if (!withdrawn) {
+                    return 'failed';
+                }
             }
 
             failure = new Error(`Version pin answered ${res.status}`);
@@ -1475,6 +1488,13 @@ export async function pinDownloadedVersion(
             }
 
             failure = error;
+        }
+
+        if (withdrawn) {
+            throw Object.assign(new Error(WITHDRAWN_TEXT), {
+                code: VERSION_WITHDRAWN,
+                retryable: false,
+            });
         }
 
         const delay = retryDelaysMs[attempt];

@@ -91,10 +91,11 @@ export type CardLoad =
           widget: Widget;
       }
     | { state: 'absent'; reason: 'note' | 'no_data'; widget?: Widget }
-    | { state: 'refused'; code: string; status: number | undefined }
+    | { state: 'refused'; code: string; causeCode?: string; status: number | undefined }
     | {
           state: 'unavailable';
           code: string;
+          causeCode?: string;
           status?: number;
           retryable?: boolean;
           retryAfterS?: number;
@@ -158,10 +159,16 @@ export const failedLoad = (error: SharesError | BackendError): FailedLoad =>
     !error.retryable &&
     (error.code === 'backend_invalid' ||
         (error.status !== undefined && PERMANENT_STATUSES.has(error.status)))
-        ? { state: 'refused', code: error.code, status: error.status }
+        ? {
+              state: 'refused',
+              code: error.code,
+              ...(error.causeCode ? { causeCode: error.causeCode } : {}),
+              status: error.status,
+          }
         : {
               state: 'unavailable',
               code: error.code,
+              ...(error.causeCode ? { causeCode: error.causeCode } : {}),
               status: error.status,
               retryable: isUnreadable(error) || error.retryable,
               retryAfterS: error instanceof SharesError ? error.retryAfterS : undefined,

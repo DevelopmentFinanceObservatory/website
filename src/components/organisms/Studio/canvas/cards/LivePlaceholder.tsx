@@ -32,7 +32,7 @@ const LivePlaceholder = ({ title, kind, live }: LivePlaceholderProps) => {
     const loading = live.snapshot ? 'Loading data' : 'Loading current data';
 
     if (state.status === 'error') {
-        const failure = liveCardFailure(state);
+        const failure = liveCardFailure(state, { snapshot: live.snapshot });
 
         return (
             <article

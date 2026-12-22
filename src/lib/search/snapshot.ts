@@ -215,7 +215,8 @@ export const keepDownloadedVersion = async (options: PinOptions): Promise<void> 
 /**
  * Cite the fixed version a ready v2 bundle was made from. Verify the digest
  * against the version facts before using the website's citation credential.
- * Facts refused because the data was withdrawn throw `VERSION_WITHDRAWN`.
+ * Facts or a create refused because the data was withdrawn throw
+ * `VERSION_WITHDRAWN`.
  * A version whose retention is `permanent` is cited already. Every download
  * cites as the website, so the create's idempotency key is made from the
  * version: retries and downloads of one version that cross make one
@@ -285,7 +286,11 @@ export const citeDownloadedVersion = async ({
         body,
     });
 
-    await citation.body?.cancel();
+    if (citation.ok) {
+        await citation.body?.cancel();
+    } else if (isWithdrawnRefusal(await citation.json().catch(() => null))) {
+        throw new Error(VERSION_WITHDRAWN);
+    }
 
     if (citation.status === 401) {
         throw new Error(PIN_REFUSED, {

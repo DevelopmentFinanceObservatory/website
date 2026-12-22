@@ -20,6 +20,7 @@ import {
     type SearchEvent,
     type SearchInput,
 } from '../searchClient.ts';
+import { WITHDRAWN_TEXT } from '../withdrawn.ts';
 import type { SlotOption, Spec as WireSpec } from '@developmentfinance/client/wire';
 
 import type { Part, SpecIdentity, Warning } from '../types.ts';
@@ -261,7 +262,8 @@ test('fetchDatasetOptions without a definition reads the registered spec through
     const options = await fetchDatasetOptions({ spec_id: 'spec_1' });
     const [url, init] = fetchMock.mock.calls[0].arguments as [string, RequestInit];
 
-    assert.deepEqual(options?.output_options, outputOptions);
+    assert.ok(options && options !== 'withdrawn');
+    assert.deepEqual(options.output_options, outputOptions);
     assert.match(url, /\/api\/datasets\/spec_1\/options$/);
     assert.equal(init.method, undefined);
     assert.equal(init.body, undefined);
@@ -1167,6 +1169,34 @@ for (const [name, answers, outcome, attempts, warnings] of [
         assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), req);
     });
 }
+
+test('pinDownloadedVersion: withdrawn data fails the download, so its file link is not opened', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+        jsonResponse(410, { code: 'version_withdrawn', detail: 'spec_a1 was taken down' }),
+    );
+
+    await assert.rejects(
+        pinDownloadedVersion(
+            { specId: 'spec_a1', contentVersion: 'cv_b2', definition: null },
+            { retryDelaysMs: [0, 0] },
+        ),
+        { code: 'version_withdrawn', message: WITHDRAWN_TEXT },
+    );
+    assert.equal(fetchMock.mock.callCount(), 1);
+});
+
+test('fetchDatasetOptions tells withdrawn data from any other refusal', async (t) => {
+    for (const [code, answer] of [
+        ['snapshot_revoked', 'withdrawn'],
+        ['artifact_expired', null],
+    ] as const) {
+        t.mock.method(globalThis, 'fetch', async () => jsonResponse(410, { code }));
+
+        assert.equal(await fetchDatasetOptions({ spec_id: 'spec_1' }), answer);
+    }
+});
 
 test('pinDownloadedVersion: a timeout is final and is not retried', async (t) => {
     const warn = t.mock.method(console, 'warn', () => {});

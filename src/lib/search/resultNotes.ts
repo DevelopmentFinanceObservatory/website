@@ -346,7 +346,8 @@ export function snapshotLiveNote(
         ),
     ];
     const withdrawn = namesFor('withdrawn');
-    const failed = namesFor('failed');
+    // A name two datasets share is said once.
+    const failed = namesFor('failed').filter((name) => !withdrawn.includes(name));
 
     if (live.length === 0) {
         return null;

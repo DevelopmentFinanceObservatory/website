@@ -5,7 +5,12 @@
 
 import { asRecord } from '../asRecord.ts';
 import type { SearchShareMode } from './searchClient';
-import { VERSION_WITHDRAWN, WITHDRAWN_TEXT } from './withdrawn.ts';
+import {
+    isWithdrawnRefusal,
+    THIS_VERSION_WITHDRAWN,
+    VERSION_WITHDRAWN,
+    WITHDRAWN_TEXT,
+} from './withdrawn.ts';
 
 // The sentences for a code: `retry` where asking again can succeed, which says
 // so, and `final` where it cannot, which offers another way. A code without one
@@ -40,12 +45,14 @@ export const SNAPSHOT_REFUSALS: Record<string, Sentences> = {
 
 /** A version the share names that dfo-apis cannot serve, in either mode, by
  *  the `frame_unavailable` cause (`code:cause`): an expired version is drawn
- *  again on route 8; a withdrawn, unknown or quarantined one is unavailable.
+ *  again on route 8, a `revoked` one was withdrawn, and an unknown or
+ *  quarantined one is unavailable.
  *  VERSION_WITHDRAWN refuses the capture itself. */
 export const VERSION_REFUSALS: Record<string, Sentences> = {
     'frame_unavailable:expired': {
         final: 'The version of the data this result was drawn from has expired. Ask the question again to draw it on the latest version, then share.',
     },
+    'frame_unavailable:revoked': { final: THIS_VERSION_WITHDRAWN },
     frame_unavailable: { final: "This data isn't available to share any more." },
     [VERSION_WITHDRAWN]: { final: WITHDRAWN_TEXT },
 };
@@ -83,10 +90,11 @@ export const shareFailure = (
     mode: SearchShareMode,
     { refused, retryable, detail }: ShareRefused,
 ): { text: string; asksRetry: boolean; offersLive: boolean } => {
-    const offersLive = mode === 'snapshot' && refused?.split(':')[0] !== VERSION_WITHDRAWN;
+    const [code, cause] = refused?.split(':') ?? [];
+    const offersLive = mode === 'snapshot' && !isWithdrawnRefusal({ code, cause });
     const known = refused
         ? (VERSION_REFUSALS[refused] ??
-          VERSION_REFUSALS[refused.split(':')[0]!] ??
+          VERSION_REFUSALS[code!] ??
           (mode === 'snapshot' ? SNAPSHOT_REFUSALS[refused] : undefined))
         : undefined;
 

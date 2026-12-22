@@ -70,7 +70,12 @@ export type SlotPageCard = { slot: number; target: SlotTarget | null; held: Widg
 
 /** A refusal of the share (`card` null) or of one card's slot that a later
  *  read will not change. */
-type SlotRefusal = { card: string | null; status: number | undefined; code: string };
+type SlotRefusal = {
+    card: string | null;
+    status: number | undefined;
+    code: string;
+    causeCode?: string;
+};
 
 /**
  * What the Library and the share's card routes read of a share. `cards` are
@@ -123,7 +128,12 @@ const permanentRefusal = (error: unknown): SlotRefusal | null =>
     !error.retryable &&
     error.status !== undefined &&
     PERMANENT_STATUSES.has(error.status)
-        ? { card: null, status: error.status, code: error.code }
+        ? {
+              card: null,
+              status: error.status,
+              code: error.code,
+              ...(error.causeCode ? { causeCode: error.causeCode } : {}),
+          }
         : null;
 
 /**

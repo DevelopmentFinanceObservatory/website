@@ -19,7 +19,7 @@ import {
     type EvergreenWarning,
     isKeyReusedRefusal,
     isSlugTakenRefusal,
-    isWithdrawnRefusal,
+    isArtifactWithdrawnRefusal,
     publishArtifact,
     publishRefusalText,
     readEvergreenWarnings,
@@ -184,7 +184,7 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
         if (answer.ok) {
             setPublished({ ...answer.value, warnings: readEvergreenWarnings(answer.value) });
         } else {
-            if (isWithdrawnRefusal(answer.problem)) {
+            if (isArtifactWithdrawnRefusal(answer.problem)) {
                 // The withdrawn artifact owns this key, so the next try
                 // starts a new one.
                 keys.forget(slot);
