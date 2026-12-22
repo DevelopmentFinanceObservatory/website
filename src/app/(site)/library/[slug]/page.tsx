@@ -6,13 +6,14 @@ import { after } from 'next/server';
 import EditArtifact from '@/components/organisms/Library/EditArtifact';
 import LibraryArtifact from '@/components/organisms/Library/LibraryArtifact';
 import WithdrawnArtifact from '@/components/organisms/Library/WithdrawnArtifact';
-import { getLibraryComponent, sharesBackendFor } from '@/lib/chat/shareStore';
-import { COMPONENT_ID } from '@/lib/components/paths';
+import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { libraryAdmin, libraryView } from '@/lib/library/server';
 import { artifactPath } from '@/lib/library/artifact';
 import { libraryPageData } from '@/lib/library/chartData';
 import { citableAddress, citedBy } from '@/lib/library/citableAddress';
+import { componentCards } from '@/lib/library/citation';
 import { artifactBySlug, replacementChoices } from '@/lib/library/store';
+import { artifactData } from '@/lib/library/withdrawnData';
 import { NOT_FOUND_METADATA, pageOpenGraph, SITE_ORIGIN } from '@/lib/site';
 import { SHARE_REVISION_PARAM, shareRevisionOfQuery } from '@/lib/studio/embedHost';
 import { embedPageFallback } from '@/lib/studio/embedSnippet';
@@ -23,11 +24,6 @@ type LibraryArtifactPageProps = {
     params: Promise<{ slug: string }>;
     searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
-
-// The component the artifact draws on its own page, null when it cannot be read
-// (`getLibraryComponent`), or undefined for a share drawn by its embed.
-const componentOfArtifact = async (shareId: string) =>
-    COMPONENT_ID.test(shareId) ? getLibraryComponent(shareId) : undefined;
 
 export const generateMetadata = async ({ params }: LibraryArtifactPageProps): Promise<Metadata> => {
     const view = await libraryView();
@@ -55,7 +51,7 @@ export const generateMetadata = async ({ params }: LibraryArtifactPageProps): Pr
 
     // The artifact's text can state figures of the withdrawn data, so the page
     // takes the site's own title, description and card.
-    if ((await componentOfArtifact(artifact.shareId)) === 'withdrawn') {
+    if ((await artifactData(artifact)) === 'withdrawn') {
         return { robots: { index: false, follow: false } };
     }
 
@@ -108,7 +104,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
         );
     }
 
-    const componentPage = await componentOfArtifact(found.artifact.shareId);
+    const componentPage = await artifactData(found.artifact);
 
     if (componentPage === 'withdrawn') {
         return (
@@ -130,18 +126,18 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
     const cited = citedBy(found.artifact.shareId, view === 'open' ? found.artifact : null);
     // Each data card the artifact shows (`cachedCardLoad`), with its lead,
     // source line and, where its values make rows, its table, Dataset block
-    // and ./data.csv address; the ids of the data cards the share shows; and
+    // and ./data.csv address; what dfo-apis answered for each card; and
     // the text after the embed frame from the same loads. `share_revision`
     // is the share record's revision the artifact's embed found a card moved
     // on under (ArtifactEmbed), and the cards come from a record no older.
     const {
         charts: chartData,
-        dataIds,
+        drawn,
         embedText,
     } = componentPage !== undefined
         ? {
               charts: [],
-              dataIds: found.artifact.cardCites.flatMap(({ card }) => (card ? [card] : [])),
+              drawn: componentCards(componentPage, found.artifact.cardCites),
               embedText: null,
           }
         : await libraryPageData(
@@ -172,7 +168,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
                 }
                 origin={SITE_ORIGIN}
                 citeAs={citeAs}
-                dataIds={dataIds}
+                drawn={drawn}
                 accessed={new Date()}
                 replacements={replacements}
                 componentPage={componentPage}

@@ -32,14 +32,16 @@ export const generateMetadata = async (): Promise<Metadata> => {
     };
 };
 
-// The list reads no artifact's text section or build steps, so they stay on
-// the server.
+// The list reads no artifact's text section, build steps, card dates or
+// citations, so they stay on the server.
 const listed = async () =>
     (await listArtifacts()).map((artifact) => ({
         ...artifact,
         contentTitle: null,
         content: null,
         steps: [],
+        cardDates: [],
+        cardCites: [],
     }));
 
 const LibraryPage = async () => {

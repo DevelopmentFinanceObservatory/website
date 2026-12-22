@@ -433,17 +433,18 @@ test('a card whose drawing is refused as withdrawn leaves the page, and any othe
     }
 });
 
-test('a Library page of one card is withdrawn with it or its data, and any other refusal keeps the page', async (t) => {
+test('a Library page is withdrawn with every data card it shows, and any other refusal keeps the page', async (t) => {
     t.mock.method(console, 'error', () => {});
 
     const card = { ...lineItem(ITEM, CV_1, false), select: { intent: {} } };
+    const note = { ...COMPONENT, id: LAST, kind: 'note', text: 'Notes', live: undefined };
     // The page as `createComponentShare` makes it, and its items as dfo-apis serves them.
     const page = (...items: unknown[]) => componentJson({ ...PAYLOAD, items });
     const gone = (code: string) =>
         contractExempt(problemReply(410, code), 'a drawing declares no 410');
     const unread = () => assert.fail('an extra read');
 
-    for (const [label, top, item, drawing, expected, itemReads] of [
+    for (const [label, top, item, drawing, expected, itemReads, withdrawn = []] of [
         [
             'item withdrawn',
             () => page(ITEM),
@@ -481,7 +482,24 @@ test('a Library page of one card is withdrawn with it or its data, and any other
             0,
         ],
         ['drawing expired', () => page(card), unread, () => gone('version_expired'), ID, 0],
-        ['several cards', () => page(ITEM, LAST), unread, unread, ID, 0],
+        [
+            'every card withdrawn',
+            () => page(ITEM, ITEM, note),
+            () => gone('version_withdrawn'),
+            unread,
+            'withdrawn',
+            2,
+        ],
+        [
+            'a card stands',
+            () => page(ITEM, { ...card, id: LAST }),
+            () => gone('version_withdrawn'),
+            () => drawingReply(LAST, 1),
+            ID,
+            1,
+            [ITEM],
+        ],
+        ['only notes', () => page(note), unread, unread, ID, 0],
         [
             'page withdrawn',
             () => problemReply(410, 'component_withdrawn'),
@@ -500,9 +518,10 @@ test('a Library page of one card is withdrawn with it or its data, and any other
                   ? top()
                   : item(),
         );
-        const read = await readSharedComponent(backend, backend, ID, { bySoleCard: true });
+        const read = await readSharedComponent(backend, backend, ID, { byCards: true });
 
         assert.equal(read && typeof read === 'object' ? read.id : read, expected, label);
+        assert.deepEqual((read as Component | null)?.withdrawnItems ?? [], withdrawn, label);
         assert.equal(
             calls.filter(({ path }) => path.startsWith(`/v2/components/${ITEM}`)).length,
             itemReads,
@@ -512,7 +531,7 @@ test('a Library page of one card is withdrawn with it or its data, and any other
 
     const { backend } = drawingBackend(() => problemReply(503, 'service_unavailable'));
 
-    await assert.rejects(readSharedComponent(backend, backend, ID, { bySoleCard: true }), {
+    await assert.rejects(readSharedComponent(backend, backend, ID, { byCards: true }), {
         status: 503,
     });
 });

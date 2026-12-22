@@ -67,14 +67,14 @@ export const getShare = cache(async (id: string): Promise<ShareRecord | null> =>
     readShare(sharesBackendFor(await headers()), id),
 );
 
-const readShared = cache(async (id: string, expand: boolean, bySoleCard: boolean) => {
+const readShared = cache(async (id: string, expand: boolean, byCards: boolean) => {
     if (!componentPagesEnabled() || !COMPONENT_ID.test(id)) return null;
 
     const backend = sharesBackendFor(await headers());
 
     return readSharedComponent(backend, { ...backend, fetch: apisFirstPartyFetch }, id, {
         expand,
-        bySoleCard,
+        byCards,
     });
 });
 
@@ -85,8 +85,8 @@ export const getComponentShare = async (id: string) => {
     return shared === 'withdrawn' ? null : shared;
 };
 
-/** The component a Library artifact shows: `withdrawn` when dfo-apis says so of it or of its one
- *  card, and null when it cannot be read for any other reason, a failed read included, so the
+/** The component a Library artifact shows: `withdrawn` when dfo-apis says so of it or of
+ *  every data card it shows, and null when it cannot be read for any other reason, a failed read included, so the
  *  artifact's page stays. */
 export const getLibraryComponent = async (id: string, { expand = true } = {}) => {
     try {

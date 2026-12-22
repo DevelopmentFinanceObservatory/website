@@ -283,7 +283,7 @@ test("a share switched to a snapshot discloses its pinned frame's values, never 
 });
 
 // A page reads its slots through the cache, so a second view within the
-// cache's period makes no slot request, live or snapshot.
+// cache's period only confirms each card, live or snapshot.
 for (const mode of ['snapshot', 'live'] as const) {
     test(`a cold 20-card ${mode} page reads each slot once on the server and none in the browser`, async () => {
         const ids = Array.from({ length: 20 }, (_, n) => n + 1);
@@ -307,7 +307,7 @@ for (const mode of ['snapshot', 'live'] as const) {
         const second = await pageOf(deps, record);
 
         assert.equal(asked.length, 20);
-        assert.deepEqual(confirmed, []);
+        assert.deepEqual(confirmed.toSorted(), asked.toSorted());
         assert.deepEqual(second.section, section);
         assert.deepEqual(second.view.saved.widgets, view.saved.widgets);
         assert.deepEqual(await browserReads(second.view), []);
@@ -481,9 +481,9 @@ const lateLive = (slow: (signal: AbortSignal | undefined) => Promise<Response>) 
     return { ...apis, pending, render };
 };
 
-test('a live card read that misses the page fills the cache, so the next view draws it with no read', async (t) => {
+test('a live card read that misses the page fills the cache, so the next view draws it with no full read', async (t) => {
     const warn = t.mock.method(console, 'warn', () => {});
-    const { asked, confirmed, pending, render } = lateLive(async () => {
+    const { asked, pending, render } = lateLive(async () => {
         await new Promise((resolve) => setTimeout(resolve, 60));
 
         return Response.json(slotBody(2, DATASET_FRAME));
@@ -524,9 +524,8 @@ test('a live card read that misses the page fills the cache, so the next view dr
     );
     assert.deepEqual(second.view.drawn, ['quick', 'slow']);
     assert.deepEqual(await browserReads(second.view), []);
-    // Each slot was read once.
+    // Each slot was read in full once.
     assert.equal(asked.length, 2);
-    assert.deepEqual(confirmed, []);
 });
 
 test('a late live card read stops at the fill deadline and fills nothing', async (t) => {

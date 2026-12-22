@@ -211,48 +211,77 @@ export const withCharts = async (
     );
 };
 
-// Whether the one card of page `component`, shown as `shown`, was withdrawn. dfo-apis serves a card
-// it cannot show as its id, whatever the cause, so only that card's own refusal tells.
-const soleCardWithdrawn = async (
+// What was withdrawn of page `component`, shown as `shown`: the items (`items`), and whether they
+// are every data card it shows (`every`). Notes do not count. dfo-apis serves a card it cannot show
+// as its id, whatever the cause, so only that card's own refusal tells. Without `all` the reads end
+// at the first card that stands. A read with no verdict ends them too.
+const withdrawnOf = async (
     backend: ComponentBackend,
     component: Component,
     shown: Component,
-): Promise<boolean> => {
-    const [item, ...others] = shown.items;
+    { all }: { all: boolean },
+): Promise<{ items: string[]; every: boolean }> => {
+    const items: string[] = [];
 
-    if (component.kind !== 'page' || others.length > 0 || typeof item !== 'string') return false;
+    if (component.kind !== 'page') return { items, every: false };
 
-    // Served whole, and made an id by `withCharts` for its withdrawn drawing.
-    if (typeof component.items[0] !== 'string') return true;
+    const ids = shown.items.flatMap((id, index) =>
+        typeof id === 'string'
+            ? // Served whole, and made an id by `withCharts` for its withdrawn drawing.
+              [{ id, drawingGone: typeof component.items[index] !== 'string' }]
+            : [],
+    );
+    let stands = shown.items.some((item) => typeof item !== 'string' && item.kind !== 'note');
+    const answered = await everyInThrees(
+        ids,
+        backend.signal,
+        async ({ id, drawingGone }, _, signal) => {
+            if (!drawingGone) {
+                try {
+                    const read = await readComponent({ ...backend, signal }, id, {
+                        throwWithdrawn: true,
+                    });
 
-    try {
-        await readComponent(backend, item, { throwWithdrawn: true });
+                    if (read?.component.kind === 'note') return true;
 
-        return false;
-    } catch (error) {
-        if (isWithdrawal(error)) return true;
+                    stands = true;
 
-        console.error('component_item_unavailable', {
-            component: item,
-            code: error instanceof ComponentError ? error.code : String(error),
-        });
+                    return all;
+                } catch (error) {
+                    if (!isWithdrawal(error)) {
+                        if (!calledOff(signal)) {
+                            console.error('component_item_unavailable', {
+                                component: id,
+                                code: error instanceof ComponentError ? error.code : String(error),
+                            });
+                        }
 
-        return false;
-    }
+                        return false;
+                    }
+                }
+            }
+
+            items.push(id);
+
+            return true;
+        },
+    );
+
+    return { items, every: answered && !stands && items.length > 0 };
 };
 
 /**
  * Published component `id` with its charts, `withdrawn` when dfo-apis says it or its data was
  * taken back (`isWithdrawal`), or null when it is missing, private, or past its keeping. Any other
  * failed read throws. `drawings` is the backend `withCharts` reads. Without `expand` a page's items
- * are ids, and none of their charts is read. With `bySoleCard` a page of one card is withdrawn
- * when that card is.
+ * are ids, and none of their charts is read. With `byCards` a page is withdrawn when
+ * every data card it shows is, and else names the withdrawn ones (`withdrawnItems`).
  */
 export const readSharedComponent = async (
     backend: ComponentBackend,
     drawings: ComponentBackend,
     id: string,
-    { expand = true, bySoleCard = false }: { expand?: boolean; bySoleCard?: boolean } = {},
+    { expand = true, byCards = false }: { expand?: boolean; byCards?: boolean } = {},
 ): Promise<Component | 'withdrawn' | null> => {
     try {
         const found = await readComponent(backend, id, { expand, throwWithdrawn: true });
@@ -261,9 +290,14 @@ export const readSharedComponent = async (
 
         const shown = await withCharts(drawings, found.component);
 
-        return !shown || (bySoleCard && (await soleCardWithdrawn(backend, found.component, shown)))
-            ? 'withdrawn'
-            : shown;
+        if (!shown) return 'withdrawn';
+        if (!byCards) return shown;
+
+        const { items, every } = await withdrawnOf(backend, found.component, shown, {
+            all: expand,
+        });
+
+        return every ? 'withdrawn' : { ...shown, withdrawnItems: items };
     } catch (error) {
         if (isWithdrawal(error)) return 'withdrawn';
         if (error instanceof ComponentError && error.status === 410) return null;

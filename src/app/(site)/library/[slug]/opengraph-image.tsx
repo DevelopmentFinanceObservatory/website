@@ -2,11 +2,10 @@ import { ImageResponse } from 'next/og';
 
 import SiteOpenGraphImage from '@/app/opengraph-image';
 import { cardFonts } from '@/lib/cardFonts';
-import { getLibraryComponent } from '@/lib/chat/shareStore';
-import { COMPONENT_ID } from '@/lib/components/paths';
-import { kindLabel } from '@/lib/library/artifact';
+import { kindLabel, type LibraryArtifact } from '@/lib/library/artifact';
 import { libraryEnabled } from '@/lib/library/enabled';
 import { artifactBySlug } from '@/lib/library/store';
+import { artifactData } from '@/lib/library/withdrawnData';
 import { REVALIDATE_SECONDS } from '@/lib/share/readBudgets';
 import { shorten } from '@/lib/shorten';
 import { CARD_SIZE, CARD_TYPE, SITE_NAME } from '@/lib/site';
@@ -37,22 +36,19 @@ const lookUp = async (slug: string) => {
 };
 
 // Link unfurlers give up on a slow image.
-const COMPONENT_WAIT_MS = 3_000;
+const CHECK_WAIT_MS = 3_000;
 
 // Whether dfo-apis says the artifact's data was withdrawn. No answer within
-// COMPONENT_WAIT_MS counts as none, and the artifact keeps its card.
-const dataWithdrawn = async (shareId: string): Promise<boolean> => {
-    if (!COMPONENT_ID.test(shareId)) return false;
-
+// CHECK_WAIT_MS counts as none, and the artifact keeps its card.
+const withdrawnInTime = async (artifact: LibraryArtifact): Promise<boolean> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<null>((resolve) => {
-        timer = setTimeout(resolve, COMPONENT_WAIT_MS, null);
+        timer = setTimeout(resolve, CHECK_WAIT_MS, null);
     });
 
     try {
         return (
-            (await Promise.race([getLibraryComponent(shareId, { expand: false }), late])) ===
-            'withdrawn'
+            (await Promise.race([artifactData(artifact, { expand: false }), late])) === 'withdrawn'
         );
     } finally {
         clearTimeout(timer);
@@ -71,7 +67,7 @@ const dataWithdrawn = async (shareId: string): Promise<boolean> => {
 const LibraryOpenGraphImage = async ({ params }: { params: Promise<{ slug: string }> }) => {
     const found = libraryEnabled() ? await lookUp((await params).slug) : null;
 
-    if (found?.status !== 'published' || (await dataWithdrawn(found.artifact.shareId))) {
+    if (found?.status !== 'published' || (await withdrawnInTime(found.artifact))) {
         const fallback = await SiteOpenGraphImage();
 
         fallback.headers.set('Cache-Control', CACHE_CONTROL);

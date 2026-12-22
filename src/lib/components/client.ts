@@ -37,6 +37,9 @@ export type Component = {
     since: string | null;
     history: { version: string; since: string }[];
     items: (string | Component)[];
+    /** The items served as ids whose own read says they were withdrawn, which
+     *  only a Library artifact's page asks (`readSharedComponent`). */
+    withdrawnItems?: string[];
     /** Whether a page can show a change made after its own revision. Null on
      *  every other kind. */
     live: boolean | null;

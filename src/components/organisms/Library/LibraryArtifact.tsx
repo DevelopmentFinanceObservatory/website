@@ -28,7 +28,7 @@ import {
     textUpdated,
 } from '@/lib/library/artifact';
 import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
-import { cardCitations } from '@/lib/library/citation';
+import { cardCitations, type DrawnCards } from '@/lib/library/citation';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
 import { embedPinsOf } from '@/lib/studio/embedHost';
@@ -126,8 +126,8 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  * Reference list forms and add the page's address, `citeAs`, for a live
  * artifact as well as a snapshot. Each is retrieved on `accessed`, the day the
  * page was rendered, and on a page of several sits under the titles of the
- * cards it cites, matched through `dataIds`, the share's data card ids in page
- * order. `replacements` gives an admin
+ * cards it cites. The titles are those of `drawn`, the cards the page drew.
+ * `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its
  * Delete can name as the replacement.
  */
@@ -137,7 +137,7 @@ const LibraryArtifact = ({
     embedText,
     origin,
     citeAs,
-    dataIds,
+    drawn,
     accessed,
     replacements,
     componentPage,
@@ -147,7 +147,7 @@ const LibraryArtifact = ({
     embedText: EmbedFallback;
     origin: string;
     citeAs: string;
-    dataIds: readonly string[];
+    drawn: DrawnCards;
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
     componentPage?: Component | null;
@@ -166,7 +166,7 @@ const LibraryArtifact = ({
         single && first?.download && first.csvHref
             ? { data: first.download, href: first.csvHref, name: downloadName(first) }
             : null;
-    const citations = cardCitations(artifact, citeAs, accessed, { dataIds, charts: chartData });
+    const citations = cardCitations(artifact, citeAs, accessed, drawn);
     const sections = [
         { id: 'artifact', label: 'Artifact' },
         ...(artifact.content

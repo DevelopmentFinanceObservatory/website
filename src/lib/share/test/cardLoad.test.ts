@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test, { beforeEach, type TestContext } from 'node:test';
+import test, { beforeEach } from 'node:test';
 
 // Before cardLoad.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
@@ -206,11 +206,6 @@ test("a live reply of another card than the target's is drawn and stored nowhere
     assert.equal(reads.length, 2);
 });
 
-const componentPagesOn = (t: TestContext) => {
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    t.after(() => delete process.env.V2_COMPONENTS_ENABLED);
-};
-
 // A slot whose card a first view cached, and what dfo-apis then answers a read
 // that names the entry's ETag. `view` confirms by 20 ms.
 const cachedView = async () => {
@@ -254,8 +249,7 @@ const hung = (signal: AbortSignal) =>
         signal.addEventListener('abort', () => reject(signal.reason));
     });
 
-test('a cached card dfo-apis withdraws is not drawn, for the first view included', async (t) => {
-    componentPagesOn(t);
+test('a cached card dfo-apis withdraws is not drawn, for the first view included', async () => {
     const { slot, view } = await cachedView();
 
     slot.reply = refusal(404, 'frame_unavailable', { cause: { code: 'revoked' } });
@@ -273,7 +267,6 @@ for (const [label, reply] of [
     ['a reply it cannot read', async () => new Response('<html>Bad gateway</html>')],
 ] as const) {
     test(`a cached card is drawn through ${label} for an hour from its read, and not after`, async (t) => {
-        componentPagesOn(t);
         t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00Z') });
 
         const { slot, view, first } = await cachedView();
@@ -292,45 +285,30 @@ for (const [label, reply] of [
     });
 }
 
-for (const [state, on, asks] of [
-    ['off', false, 0],
-    ['on', true, 3],
-] as const) {
-    test(`with component pages ${state}, a page of three cached cards makes ${asks} requests`, async (t) => {
-        if (on) componentPagesOn(t);
+test('a page of three cached cards asks about each on every view', async () => {
+    let asked = 0;
+    const { backend } = apisOf(() => {
+        asked += 1;
 
-        let asked = 0;
-        const { backend } = apisOf(() => {
-            asked += 1;
+        return Response.json(largeSlotRead(CARD.component_id), { headers: { etag: '"a1"' } });
+    });
+    const page = () =>
+        loadCards(
+            [1, 2, 3],
+            (slot, signal, confirm) =>
+                cachedCardLoad({ ...backend, signal }, SHARE, { ...LIVE, slot }, held, { confirm }),
+            { deadlineMs: 5_000 },
+        );
 
-            return Response.json(largeSlotRead(CARD.component_id), { headers: { etag: '"a1"' } });
-        });
-        const page = () =>
-            loadCards(
-                [1, 2, 3],
-                (slot, signal, confirm) =>
-                    cachedCardLoad({ ...backend, signal }, SHARE, { ...LIVE, slot }, held, {
-                        confirm,
-                    }),
-                { deadlineMs: 5_000 },
-            );
-
-        // An hour-old entry, too, draws with no request while the pages are off.
-        t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00Z') });
-        await page();
-        asked = 0;
-        t.mock.timers.tick(UNCONFIRMED_CARD_MAX_AGE_MS + 1);
-
+    for (const view of [1, 2, 3]) {
         const loads = await page();
 
         assert.deepEqual(new Set(loads.map((load) => load.state)), new Set(['drawn']));
-        assert.equal(asked, asks);
-    });
-}
+        assert.equal(asked, 3 * view);
+    }
+});
 
-test('a batch whose dfo-apis hangs draws every cached card inside its deadline', async (t) => {
-    componentPagesOn(t);
-
+test('a batch whose dfo-apis hangs draws every cached card inside its deadline', async () => {
     const { slot, view, first } = await cachedView();
 
     await view();

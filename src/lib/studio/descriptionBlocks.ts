@@ -530,7 +530,8 @@ const LIVE_NOTE = 'A live link can show new numbers later.';
  *  with no snapshot note. Only the card's owner (`canShare`), who can make
  *  a snapshot, is offered one while the citation names none. A citation
  *  with no author (`text` empty) gives its quoted title in place of both,
- *  as `"{title}". Retrieved {date}.`. It reads the description's `cite` and
+ *  as `"{title}". Retrieved {date}.`, and one with no title leaves it out, as
+ *  `{text} [dataset]. Retrieved {date}.`. It reads the description's `cite` and
  *  `rendering` alone, so a citation the Library stored cites through it
  *  too. */
 export const citeForms = (
@@ -558,7 +559,8 @@ export const citeForms = (
 
     // A citation that names no author (`text` empty) is its title alone.
     const lead = cite.text || `"${cite.title}"`;
-    const work = cite.text ? `${cite.text}. "${cite.title}" [dataset]` : lead;
+    const named = cite.title ? `${cite.text}. "${cite.title}"` : cite.text;
+    const work = cite.text ? `${named} [dataset]` : lead;
 
     return {
         short: url ? `${lead}. ${url}` : lead,

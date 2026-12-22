@@ -17,13 +17,11 @@
  * the reply's card as dfo-apis sent it, one set of values, and the card,
  * its rows and its table are drawn from it on each read. A snapshot's
  * target always names its frame, so a snapshot read never reaches a live
- * entry. While component pages are on (`componentPagesEnabled`), each view
- * asks dfo-apis whether the entry's card still stands before it is drawn, so
- * a card dfo-apis has withdrawn is not drawn. When dfo-apis gives no verdict,
- * the entry is drawn for an hour from the read that filled it
- * (`UNCONFIRMED_CARD_MAX_AGE_MS`). With them off, a view draws the entry with
- * no request. Reads of one reference in flight at once on an instance share
- * one request under its own deadline (`sharedRead`).
+ * entry. Each view asks dfo-apis whether the entry's card still stands before
+ * it is drawn, so a card dfo-apis has withdrawn is not drawn. When dfo-apis
+ * gives no verdict, the entry is drawn for an hour from the read that filled
+ * it (`UNCONFIRMED_CARD_MAX_AGE_MS`). Reads of one reference in flight at
+ * once on an instance share one request under its own deadline (`sharedRead`).
  * `loadCards` runs a batch of reads four at a time under one deadline.
  *
  * Server-only, without a `server-only` import so `node --test` can load it.
@@ -47,7 +45,6 @@ import {
     sameFrame,
     type Widget,
 } from '../chat/widgets.ts';
-import { componentPagesEnabled } from '../components/paths.ts';
 import { gateOf } from '../studio/gate.ts';
 import { BackendError, componentReadOf, drawnFrame, type LiveCard } from '../studio/liveBackend.ts';
 import { liveCardValuesOf, widgetFromLiveCard } from '../studio/liveCards.ts';
@@ -494,8 +491,7 @@ const confirmedEntry = async (
 };
 
 // What `cachedCardLoad` draws from: the entry the cache holds for `target`,
-// as `confirmedEntry` gives it while component pages are on, or what this
-// call's own read gave.
+// as `confirmedEntry` gives it, or what this call's own read gave.
 const cachedEntry = async (
     backend: SharesBackend,
     shareId: string,
@@ -531,7 +527,7 @@ const cachedEntry = async (
             return own.read;
         }
 
-        return entry.state === 'read' && componentPagesEnabled()
+        return entry.state === 'read'
             ? await confirmedEntry(backend, shareId, target, named, entry, confirm)
             : entry;
     } catch (error) {
@@ -557,13 +553,12 @@ const cachedEntry = async (
  * link's values fill no entry and a renewed frame serves at once; and a
  * live reply of another card than the target's, which a newer share record
  * names. The cache is stale-while-revalidate, as `unstable_cache` is, so
- * an entry can outlive what it holds. With component pages off, a call that
- * finds one draws it. With them on, the call first reads the slot naming the
- * entry's ETag: a 304, which dfo-apis answers
- * without drawing the card, draws the entry, and any other answer, such as
- * a withdrawn card's refusal, stands in its place. When dfo-apis gives no
- * verdict (`noVerdict`), before `confirm` aborts when one is given, the entry
- * is drawn while it is at most `UNCONFIRMED_CARD_MAX_AGE_MS` old, a card
+ * an entry can outlive what it holds. A call that finds one first reads the
+ * slot naming the entry's ETag: a 304, which dfo-apis answers without drawing
+ * the card, draws the entry, and any other answer, such as a withdrawn card's
+ * refusal, stands in its place. When dfo-apis gives no verdict
+ * (`noVerdict`), before `confirm` aborts when one is given, the entry is drawn
+ * while it is at most `UNCONFIRMED_CARD_MAX_AGE_MS` old, a card
  * withdrawn since its read included, and the failed read stands in its place
  * past that. A 304 writes no entry, so the age runs from the read that
  * filled the entry, which a page in use makes every `REVALIDATE_SECONDS`.

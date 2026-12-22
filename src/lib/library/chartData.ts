@@ -33,10 +33,11 @@
  */
 
 import type { SharesBackend } from '../chat/apisShares.ts';
-import { type CardRef, type FrameRef, type Widget } from '../chat/widgets.ts';
+import { type CardRef, type FrameRef, sameFrame, type Widget } from '../chat/widgets.ts';
 import {
     type CardFacts,
     cardFactsOf,
+    citeTitleOf,
     type ChartTable,
     hasRows,
     holdsData,
@@ -56,13 +57,17 @@ import {
     filling,
     type ShareCard,
     type ShareCards,
+    untilAborted,
 } from '../share/cachedReads.ts';
 import { cachedCardLoad, type CardLoad, isReadFailure, loadCards } from '../share/cardLoad.ts';
+import { VERSION_WITHDRAWN } from '../search/withdrawn.ts';
 import { REVALIDATE_SECONDS } from '../share/readBudgets.ts';
 import { formatPeriod } from '../studio/period.ts';
 import type { EmbedFallback } from '../studio/embedSnippet.ts';
 import { embedTextFor } from '../studio/embedFallback.ts';
+import { widgetTitle } from '../studio/widgetTitle.ts';
 import type { CitedShare } from './citableAddress.ts';
+import type { DrawnCards } from './citation.ts';
 import { problem } from '../proxy/problem.ts';
 import {
     pinInvalidResponse,
@@ -199,6 +204,10 @@ const chartOf = (card: ShareCard, load: CardLoad): SlotChart | null => {
           }
         : null;
 };
+
+// Whether dfo-apis refused the card because its data was withdrawn.
+const isWithdrawnLoad = (load: CardLoad): boolean =>
+    load.state === 'refused' && load.code === VERSION_WITHDRAWN;
 
 // Card `card`'s load, cached (`cachedCardLoad`), with every call bounded by
 // `signal`, and a cached card confirmed by the time `confirm` aborts.
@@ -423,9 +432,11 @@ export const libraryChartsOf = (
  *  or ran late. */
 export type LibraryPageData = {
     charts: LibraryChartData[];
-    dataIds: string[];
+    drawn: DrawnCards;
     embedText: EmbedFallback | null;
 };
+
+const NOTHING_DRAWN: DrawnCards = { dataIds: [], charts: [], withdrawn: [] };
 
 type PageReadOptions = {
     deadlineMs?: number;
@@ -446,8 +457,8 @@ type PageReadOptions = {
  * that misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
  * `waitUntil` receives it so the server keeps running it after the response. A read still queued at
  * `fillMs` makes no request. `seenRevision` is a revision of the share's record a caller has seen,
- * and the cards come from a share entry no older (`cachedShareCards`). `dataIds` are the ids of the
- * data cards the share shows, in page order (`shownDataCardIds`), empty when the share's read
+ * and the cards come from a share entry no older (`cachedShareCards`). `drawn` is what dfo-apis
+ * answered for each card, which its citation reads (`cardCitations`), empty when the share's read
  * failed or was late.
  */
 export const libraryPageData = async (
@@ -502,7 +513,7 @@ export const libraryPageData = async (
             );
             unavailable('page_deadline');
 
-            return { charts: [], dataIds: [], embedText: null };
+            return { charts: [], drawn: NOTHING_DRAWN, embedText: null };
         }
 
         const loads = await loadCards(share.cards, read, {
@@ -511,6 +522,28 @@ export const libraryPageData = async (
             waitUntil,
             lateLoad: logged,
         });
+        // A slot that moved on from the frame its card was shared on can have shown data
+        // withdrawn since, and dfo-apis then leaves out the title the share saved for it. So the
+        // share is read again for the titles of such cards.
+        const moved = share.cards.some(({ title, sharedOn }, index) => {
+            const load = loads[index] as CardLoad;
+
+            return (
+                title !== null &&
+                !share.snapshot &&
+                load.state === 'drawn' &&
+                !sameFrame(load.frame, sharedOn)
+            );
+        });
+        const titled = moved
+            ? await Promise.race([
+                  cachedShareCards(backend, shareId, { seenRevision: Infinity }),
+                  late,
+              ])
+            : share;
+        const titles = new Map(
+            (titled === 'late' ? share : titled).cards.map(({ id, title }) => [id, title]),
+        );
         const shown = share.cards.flatMap((card, index) => {
             const load = loads[index] as CardLoad;
 
@@ -521,21 +554,44 @@ export const libraryPageData = async (
                 console.warn('library_slot_unframed', { share: shareId, slot: card.target.slot });
             }
 
-            return chartOf(card, load) ?? [];
+            return chartOf({ ...card, title: titles.get(card.id) ?? null }, load) ?? [];
         });
         const { single } = share;
         // From the cards the share shows, so a card that failed or was late
         // leaves the others' names in place.
         const labelled = share.cards.length > 1;
 
+        const charts = libraryChartsOf(
+            shown.map((chart) => shownChart(chart, share)),
+            artifact,
+            origin,
+            { single, labelled },
+        );
+
         return {
-            charts: libraryChartsOf(
-                shown.map((chart) => shownChart(chart, share)),
-                artifact,
-                origin,
-                { single, labelled },
-            ),
-            dataIds: share.dataIds,
+            charts,
+            drawn: {
+                dataIds: share.dataIds,
+                charts: share.cards.flatMap(({ id }, index) => {
+                    const load = loads[index] as CardLoad;
+
+                    return load.state === 'drawn'
+                        ? [
+                              {
+                                  id,
+                                  title:
+                                      charts.find((chart) => chart.id === id)?.title ??
+                                      titles.get(id) ??
+                                      widgetTitle(load.widget),
+                                  citeTitle: citeTitleOf(load.widget),
+                              },
+                          ]
+                        : [];
+                }),
+                withdrawn: share.cards.flatMap(({ id }, index) =>
+                    isWithdrawnLoad(loads[index] as CardLoad) ? [id] : [],
+                ),
+            },
             embedText:
                 cited &&
                 share.embed &&
@@ -552,9 +608,72 @@ export const libraryPageData = async (
 
         unavailable(error.code);
 
-        return { charts: [], dataIds: [], embedText: null };
+        return { charts: [], drawn: NOTHING_DRAWN, embedText: null };
     } finally {
         clearTimeout(timer);
+    }
+};
+
+/**
+ * Whether dfo-apis withdrew share `shareId`, or every data card it shows, as it
+ * answers now (`cachedCardLoad`). Notes do not count. A stored card dfo-apis
+ * withdrew reads as a note, so an artifact that cites cards, `cites` of them,
+ * on a share with no data card left has lost them all. The cards are read in
+ * turn up to the first that stands, so a page whose first card stands costs one
+ * read. Null when dfo-apis gave no answer within `deadlineMs`.
+ */
+export const everyCardWithdrawn = async (
+    backend: SharesBackend,
+    shareId: string,
+    { cites, deadlineMs = PAGE_DEADLINE_MS }: { cites: number; deadlineMs?: number },
+): Promise<boolean | null> => {
+    const signal = AbortSignal.timeout(deadlineMs);
+
+    try {
+        const { cards, dataIds, embed, refused } = await untilAborted(
+            cachedShareCards(backend, shareId),
+            signal,
+        );
+
+        if (refused) {
+            return refused.code === VERSION_WITHDRAWN;
+        }
+
+        // No share, or one the Library does not publish.
+        if (!embed) {
+            return false;
+        }
+
+        if (dataIds.length === 0) {
+            return cites > 0;
+        }
+
+        // A data card with no slot to read is drawn from the share itself.
+        if (dataIds.some((id) => !cards.some((card) => card.id === id))) {
+            return false;
+        }
+
+        for (const { target, held } of cards) {
+            const load = await cachedCardLoad({ ...backend, signal }, shareId, target, held, {
+                confirm: signal,
+            });
+
+            if (load.state === 'unavailable') {
+                return null;
+            }
+
+            if (!isWithdrawnLoad(load)) {
+                return false;
+            }
+        }
+
+        return true;
+    } catch (error) {
+        if (!isReadFailure(error)) {
+            throw error;
+        }
+
+        return null;
     }
 };
 
