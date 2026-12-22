@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { downloadFailureMessage } from '../../downloadMessage.ts';
 import { readVersionShareRequest } from '../../versionShare.ts';
 import {
     datasetLinkHref,
@@ -27,7 +28,6 @@ import {
     apisReplies,
     datasetRef,
     problemBody,
-    problemReply,
     storedVersionReply,
     versionFacts,
 } from '../../../test/contractBodies.ts';
@@ -334,33 +334,15 @@ test('a version offers no file whose link is no path or http address', () => {
 });
 
 test("a part's download requests the latest version and opens the file the facts list", async () => {
-    let link = () =>
-        new Response(null, {
-            status: 302,
-            headers: { location: 'https://storage.test/x', 'cache-control': 'no-store' },
-        });
-    const { calls, fetchImpl } = api((method) =>
-        method === 'GET'
-            ? link()
-            : storedVersionReply({ id: CV, dataset: SPEC, files: files(SPEC, CV) }),
+    const { calls, fetchImpl } = api(() =>
+        storedVersionReply({ id: CV, dataset: SPEC, files: files(SPEC, CV) }),
     );
 
     assert.equal(
         await latestFileHref(SPEC, 'xlsx', { base: '', fetchImpl }),
         `/v2/datasets/${SPEC}/versions/${CV}/data?format=xlsx`,
     );
-    assert.deepEqual(calls, [
-        `POST /v2/datasets/${SPEC}/versions`,
-        `GET /v2/datasets/${SPEC}/versions/${CV}/data?format=xlsx`,
-    ]);
-
-    // The link's own refusal is thrown in place of the address.
-    link = () => problemReply(503, 'service_unavailable', { detail: 'Storage is down.' });
-    await assert.rejects(latestFileHref(SPEC, 'xlsx', { base: '', fetchImpl }), {
-        message: 'Storage is down.',
-        status: 503,
-        retryable: true,
-    });
+    assert.deepEqual(calls, [`POST /v2/datasets/${SPEC}/versions`]);
     await assert.rejects(latestFileHref(SPEC, 'bundle', { base: '', fetchImpl }), {
         code: 'file_pending',
     });
@@ -389,7 +371,10 @@ test('a failed download says when to try again, once, and only where that can he
         ['Not ready. Try again in 30 seconds.', retry, 'Not ready. Try again in 30 seconds.'],
         ['Ask again once one has started.', retry, 'Ask again once one has started.'],
     ] as const) {
-        assert.equal(versionFailureText(Object.assign(new Error(message), fields)), said);
+        const error = Object.assign(new Error(message), fields);
+
+        assert.equal(versionFailureText(error), said);
+        assert.equal(downloadFailureMessage(error), said);
     }
 });
 

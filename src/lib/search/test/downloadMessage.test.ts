@@ -27,5 +27,5 @@ test('a 422 member_not_resolvable on download says the data has changed', async 
 });
 
 test('an unmapped refusal shows its own detail', () => {
-    assert.equal(downloadFailureMessage(new Error('boom')), 'boom');
+    assert.equal(downloadFailureMessage(new Error('boom')), 'boom.');
 });

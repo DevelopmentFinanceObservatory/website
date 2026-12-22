@@ -7,6 +7,7 @@ import styles from '../DataSearch.module.scss';
 import { PreviewGrid } from './PartView';
 
 import Button from '@/components/atoms/Button/Button';
+import { downloadFile } from '@/lib/download';
 import {
     datasetLinkHref,
     DOWNLOAD_FORMATS,
@@ -40,7 +41,7 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
         setState({ phase: 'loading' });
 
         try {
-            window.location.assign(await latestFileHref(dataset, format));
+            downloadFile(await latestFileHref(dataset, format));
             setState({ phase: 'idle' });
         } catch (error) {
             setState({ phase: 'failed', text: versionFailureText(error) });

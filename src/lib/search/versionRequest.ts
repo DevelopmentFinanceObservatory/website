@@ -152,11 +152,30 @@ export type VersionPathError = Error & {
     retryAfter?: string;
 };
 
-const refusal = (
-    answer: unknown,
-    status: number,
-    what = 'The version request',
-): VersionPathError => {
+/** The longest wait, in seconds, "in a minute" is said for. */
+const A_MINUTE_S = 60;
+
+/** A message that already asks for a retry, as the API's "...failed; retry"
+ *  and pendingRefusal's do. */
+const ASKS_RETRY = /\b(retry|(try|ask) again)\b/i;
+
+/** What a refusal says: its own message as a sentence, then when to try
+ *  again, where asking again can succeed and the message does not say. A
+ *  longer wait than a minute is named only for the day's allowance, which
+ *  starts again at midnight UTC. */
+export const refusalSentence = (error: Error): string => {
+    const { retryable, code, problem } = error as Partial<VersionPathError>;
+    const said = /[.!?]$/.test(error.message) ? error.message : `${error.message}.`;
+
+    if (!retryable || ASKS_RETRY.test(said)) return said;
+    if ((problem?.retry_after ?? 0) <= A_MINUTE_S && code !== 'allowance_exhausted') {
+        return `${said} Try again in a minute.`;
+    }
+
+    return code === 'allowance_exhausted' ? `${said} Try again tomorrow.` : said;
+};
+
+const refusal = (answer: unknown, status: number): VersionPathError => {
     const body = namedWithdrawal(answer);
     const record = (body ?? {}) as { code?: unknown; detail?: unknown; title?: unknown };
     const message =
@@ -164,7 +183,7 @@ const refusal = (
             ? record.detail
             : typeof record.title === 'string'
               ? record.title
-              : `${what} answered ${status}`;
+              : `The version request answered ${status}`;
 
     return Object.assign(new Error(message), {
         status,
@@ -204,27 +223,6 @@ export const openableFile = (href: string, base = ''): string | null => {
         new URL(href, PAGE_ORIGIN).origin === PAGE_ORIGIN
         ? `${base}${href}`
         : null;
-};
-
-/**
- * Resolves when the browser can open the file link at `href`, which answers a
- * redirect to storage, and throws the refusal it answers otherwise: a page
- * sent to a refused link shows the refusal's JSON in its own place. The
- * browser hides an unfollowed redirect's status and address and marks the
- * reply `opaqueredirect`, which is all this needs. A link on another origin
- * is not asked, since the page may not read its reply.
- */
-export const checkFileLink = async (
-    href: string,
-    { signal, fetchImpl = globalFetch }: Pick<RequestVersionOptions, 'signal' | 'fetchImpl'> = {},
-): Promise<void> => {
-    if (!href.startsWith('/')) return;
-
-    const res = await apisCall(fetchImpl, href, { cache: 'no-store', redirect: 'manual', signal });
-
-    if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) return;
-
-    throw refusal(await json(res), res.status, 'The file link');
 };
 
 /** A file listed and not yet written: 503 with the contract's `file_pending`

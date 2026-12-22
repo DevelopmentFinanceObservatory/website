@@ -1,5 +1,6 @@
 import { measuredMessage } from './ceilingMessage.ts';
 import type { ApiError } from './searchClient.ts';
+import { refusalSentence } from './versionRequest.ts';
 
 // Datasets API refusals (its contract's registry codes) that concern the
 // definition, not the moment — said in the user's terms.
@@ -30,7 +31,8 @@ const suggested = (error: ApiError): string | null => {
     return `${error.message} Available here: ${[...new Set(alternatives)].join(', ')}.`;
 };
 
-/** The sentence shown when a download's mint fails. */
+/** The sentence shown when a download fails: the user's terms for a refusal that
+ *  concerns the definition, else the refusal's own message (refusalSentence). */
 export const downloadFailureMessage = (error: unknown): string => {
     const refusal = error as ApiError;
     const code = refusal?.code ?? null;
@@ -40,7 +42,7 @@ export const downloadFailureMessage = (error: unknown): string => {
         suggested(refusal) ??
         (code ? DATASET_REFUSALS[code] : undefined) ??
         (error instanceof Error && error.message
-            ? error.message
+            ? refusalSentence(error)
             : 'Download unavailable right now — try again.')
     );
 };

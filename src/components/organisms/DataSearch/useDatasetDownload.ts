@@ -14,6 +14,7 @@ import {
     totalsNote,
     versionDownloaded,
 } from '@/lib/search/downloadOptions';
+import { downloadFile } from '@/lib/download';
 import type { OperationProgress } from '@/lib/search/operationPoll';
 import {
     artifactHref,
@@ -28,7 +29,7 @@ import {
 } from '@/lib/search/searchClient';
 import { downloadFailureMessage } from '@/lib/search/downloadMessage';
 import { optionsAsker } from '@/lib/search/optionsAsker';
-import { checkFileLink, requestVersionFile } from '@/lib/search/versionRequest';
+import { requestVersionFile } from '@/lib/search/versionRequest';
 import { WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
 // The viewer's last choices, kept in this browser so the Download button
@@ -322,13 +323,7 @@ export const useDatasetDownload = ({
                     }
                 }
 
-                await checkFileLink(open, { signal: controller.signal });
-
-                if (controller.signal.aborted) {
-                    return;
-                }
-
-                window.location.assign(open);
+                downloadFile(open);
                 downloaded?.({ specId, ...versionDownloaded({ format, name }) });
 
                 return;
@@ -425,15 +420,7 @@ export const useDatasetDownload = ({
                 }
             }
 
-            const href = artifactHref(artifact.url);
-
-            await checkFileLink(href, { signal: controller.signal });
-
-            if (controller.signal.aborted) {
-                return;
-            }
-
-            window.location.assign(href);
+            downloadFile(artifactHref(artifact.url));
             downloaded?.({ specId, format, bundle });
         } catch (caught) {
             if (controller.signal.aborted) {

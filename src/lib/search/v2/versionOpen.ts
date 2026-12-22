@@ -28,9 +28,9 @@ import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
 import { namedWithdrawal, VERSION_WITHDRAWN } from '../withdrawn.ts';
 import {
-    checkFileLink,
     fileReady,
     openableFile,
+    refusalSentence,
     requestVersionFacts,
     requestVersionFile,
     type RequestVersionOptions,
@@ -444,52 +444,24 @@ const fileChoice = (format: VersionDownloadLink['format']) => ({
 });
 
 /**
- * The address the browser opens for `format` in the latest version of
+ * The address the browser downloads for `format` in the latest version of
  * `dataset`: requestVersionFile's `open`, the route 11 link the facts list
- * (fileFor), once that link answers its 302 to the signed storage URL
- * (checkFileLink). A refusal rejects with a VersionPathError: route 8's or the
- * link's, `file_pending` for a file not written yet, or `format_unavailable`
- * for one the version does not list.
+ * (fileFor), which answers 302 to the signed storage URL. A refusal rejects
+ * with a VersionPathError: route 8's, `file_pending` for a file not written
+ * yet, or `format_unavailable` for one the version does not list.
  */
 export const latestFileHref = async (
     dataset: string,
     format: VersionDownloadLink['format'],
     options: RequestVersionOptions = {},
-): Promise<string> => {
-    const { open } = await requestVersionFile(dataset, fileChoice(format), {
-        base: SEARCH_BASE,
-        ...options,
-    });
+): Promise<string> =>
+    (await requestVersionFile(dataset, fileChoice(format), { base: SEARCH_BASE, ...options })).open;
 
-    await checkFileLink(open, options);
-
-    return open;
-};
-
-/** The longest wait, in seconds, "in a minute" is said for. */
-const A_MINUTE_S = 60;
-
-/** A message that already asks for a retry, as the API's "...failed; retry"
- *  and pendingRefusal's do. */
-const ASKS_RETRY = /\b(retry|(try|ask) again)\b/i;
-
-/** What a failed read or download of a version says: the refusal's own
- *  message as a sentence, then when to try again, where asking again can
- *  succeed and the message does not say. A longer wait than a minute is named
- *  only for the day's allowance, which starts again at midnight UTC. */
-export const versionFailureText = (error: unknown): string => {
-    if (!(error instanceof Error) || !error.message) return 'The data could not be read.';
-
-    const { retryable, code, problem } = error as Partial<VersionPathError>;
-    const said = /[.!?]$/.test(error.message) ? error.message : `${error.message}.`;
-
-    if (!retryable || ASKS_RETRY.test(said)) return said;
-    if ((problem?.retry_after ?? 0) <= A_MINUTE_S && code !== 'allowance_exhausted') {
-        return `${said} Try again in a minute.`;
-    }
-
-    return code === 'allowance_exhausted' ? `${said} Try again tomorrow.` : said;
-};
+/** What a failed read or download of a version says (refusalSentence). */
+export const versionFailureText = (error: unknown): string =>
+    error instanceof Error && error.message
+        ? refusalSentence(error)
+        : 'The data could not be read.';
 
 /** One definite part of a v2 answer a share names, with the `cv_` its
  *  chart was drawn from, null when none was drawn. */
