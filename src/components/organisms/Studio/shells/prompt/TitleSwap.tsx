@@ -3,19 +3,34 @@ import { Component, type RefObject } from 'react';
 import styles from './TopBar.module.scss';
 
 import { PLACEHOLDER_TITLE } from '@/lib/chat/sessionTitle';
+import { keptWords } from '@/lib/studio/titleWords';
 
-// The outgoing title fades faster than the incoming one, and both blur, so
-// the two are never both readable.
-const OUT_MS = 140;
-const IN_MS = 260;
+// A word that slides starts and stops gently, and the soft edge that uncovers a
+// whole title moves at a near even speed.
+const SLIDE = 'cubic-bezier(0.77, 0, 0.175, 1)';
+const SWEEP = 'cubic-bezier(0.45, 0, 0.25, 1)';
+
+// Titles that share words: the dropped ones fade, the shared ones slide, and
+// the new ones fade in one after another.
+const DROP_MS = 140;
+const SLIDE_MS = 340;
+const SLIDE_DELAY_MS = 60;
+const WORD_MS = 240;
+const WORD_DELAY_MS = 240;
+const WORD_STEP_MS = 45;
 const BLUR = 'blur(2px)';
-const RISE = 'translateY(4px)';
-// Under reduced motion nothing blurs, so the incoming title waits this long
-// for the outgoing one to fade.
-const STILL_DELAY_MS = 40;
-// The pencil fades in at its new place once the outgoing title, which may cover
-// that place, has mostly gone.
-const PENCIL_DELAY_MS = 80;
+
+// Titles that do not: the old one fades, then the new one is uncovered from
+// the left, for longer the wider it is.
+const OUT_MS = 150;
+const SWEEP_DELAY_MS = 110;
+const SWEEP_MS_PER_PX = 1.1;
+const SWEEP_MIN_MS = 260;
+const SWEEP_MAX_MS = 520;
+const PENCIL_MS = 180;
+
+// Reduced motion: the old title fades, then the new one does.
+const STILL_IN_MS = 260;
 
 type Props = {
     title: string;
@@ -27,13 +42,8 @@ type Props = {
     pencilRef: RefObject<HTMLElement | null>;
 };
 
-/** The title and pencil as drawn just before React commits a new title. */
-type Snapshot = {
-    copy: HTMLElement;
-    opacity: string;
-    filter: string;
-    pencilLeft: number;
-};
+/** The title as drawn just before React commits a new one. */
+type Snapshot = { copy: HTMLElement; cut: boolean; pencil: DOMRect };
 
 const changed = (from: Props, to: Props) => from.title !== to.title || from.editing !== to.editing;
 
@@ -45,54 +55,82 @@ const written = (from: Props, to: Props) =>
     !from.editing &&
     !to.editing;
 
+/** A copy of the title `text` to lay over it, out of the bar's layout. */
+const copyOf = (text: HTMLElement, bar: HTMLElement): HTMLElement => {
+    const copy = document.createElement('span');
+    const from = bar.getBoundingClientRect();
+    const box = text.getBoundingClientRect();
+
+    copy.className = `${text.className} ${styles.copy}`;
+    copy.textContent = text.textContent;
+    copy.setAttribute('aria-hidden', 'true');
+    Object.assign(copy.style, {
+        top: `${box.top - from.top}px`,
+        left: `${box.left - from.left}px`,
+        width: `${box.width}px`,
+    });
+
+    return copy;
+};
+
+// Glyphs may overhang the last line by a pixel or two, and a line cut by more.
+const OVERHANG_PX = 6;
+
+/** Whether the bar has no room for all of the title. */
+const isCut = (text: HTMLElement) =>
+    text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight + OVERHANG_PX;
+
+const wordsOf = (title: string) => title.split(/\s+/).filter(Boolean);
+
+/** Puts each word of the title `copy` in an element of its own. */
+const split = (copy: HTMLElement): HTMLElement[] => {
+    const words = wordsOf(copy.textContent ?? '').map((word) => {
+        const element = document.createElement('span');
+
+        element.className = styles.word;
+        element.textContent = word;
+
+        return element;
+    });
+
+    copy.classList.add(styles.words);
+    copy.replaceChildren(...words.flatMap((word, at) => (at ? [' ', word] : [word])));
+
+    return words;
+};
+
 /**
- * Crossfades the top bar's title when a running turn writes a new one, and
- * fades the pencil in at its new place. Any other change of the title, and the
- * rename field, end a swap at once. Renders nothing. A class component, since
- * no hook runs before React's DOM writes and getSnapshotBeforeUpdate does.
+ * Animates the top bar's title when a running turn writes a new one. Words both
+ * titles hold stay or slide to their new place while the rest fade, and a
+ * title with little in common with the last is uncovered from the left. Any
+ * other change of the title, and the rename field, end a swap at once. It plays
+ * on copies laid over the title, which is hidden until they are done. Renders
+ * nothing. A class component, since no hook runs before React's DOM writes and
+ * getSnapshotBeforeUpdate does.
  */
 export class TitleSwap extends Component<Props> {
-    private leaving: HTMLElement | null = null;
-    private texts: Animation[] = [];
-    private pencil: Animation | null = null;
+    private copies: HTMLElement[] = [];
+    // The animations of the title and the pencil. A copy's end with it.
+    private own: Animation[] = [];
 
     getSnapshotBeforeUpdate(previous: Props): Snapshot | null {
+        // A title that lands during a swap starts from the one it was showing.
+        if (changed(previous, this.props)) {
+            this.stop();
+        }
+
         const text = this.props.textRef.current;
         const pencil = this.props.pencilRef.current;
         const bar = text?.parentElement;
 
-        if (!written(previous, this.props) || !text || !pencil || !bar) {
-            return null;
-        }
-
-        const copy = text.cloneNode(true);
-
-        if (!(copy instanceof HTMLElement)) {
-            return null;
-        }
-
-        const from = bar.getBoundingClientRect();
-        const box = text.getBoundingClientRect();
-        const { opacity, filter } = getComputedStyle(text);
-
-        copy.removeAttribute('title');
-        copy.setAttribute('aria-hidden', 'true');
-        copy.inert = true;
-        copy.classList.add(styles.leaving);
-        Object.assign(copy.style, {
-            top: `${box.top - from.top}px`,
-            left: `${box.left - from.left}px`,
-            width: `${box.width}px`,
-        });
-
-        return { copy, opacity, filter, pencilLeft: pencil.getBoundingClientRect().left };
+        return written(previous, this.props) && text && pencil && bar
+            ? { copy: copyOf(text, bar), cut: isCut(text), pencil: pencil.getBoundingClientRect() }
+            : null;
     }
 
     componentDidUpdate(previous: Props, _state: unknown, snapshot: Snapshot | null) {
         if (snapshot) {
-            this.play(snapshot);
-        } else if (changed(previous, this.props)) {
-            this.stop();
+            this.play(snapshot, previous.title);
         }
     }
 
@@ -101,83 +139,156 @@ export class TitleSwap extends Component<Props> {
     }
 
     private stop() {
-        this.texts.forEach((animation) => animation.cancel());
-        this.texts = [];
-        this.pencil?.cancel();
-        this.pencil = null;
-        this.leaving?.remove();
-        this.leaving = null;
+        this.own.forEach((animation) => animation.cancel());
+        this.own = [];
+        this.copies.forEach((copy) => copy.remove());
+        this.copies = [];
     }
 
-    private play({ copy, opacity, filter, pencilLeft }: Snapshot) {
+    private play({ copy: leaving, cut, pencil: from }: Snapshot, last: string) {
         const text = this.props.textRef.current;
         const pencil = this.props.pencilRef.current;
+        const bar = text?.parentElement;
 
-        if (!text?.parentElement || !pencil) {
-            this.stop();
+        if (!text || !pencil || !bar) return;
 
-            return;
+        const arriving = copyOf(text, bar);
+
+        bar.prepend(leaving, arriving);
+        this.copies = [leaving, arriving];
+
+        const kept =
+            cut || isCut(text) ? null : keptWords(wordsOf(last), wordsOf(this.props.title));
+        const easing = getComputedStyle(text).getPropertyValue('--ws-ease').trim() || 'ease-out';
+        let lasts: number;
+
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            lasts = this.fade(leaving, arriving, pencil);
+        } else if (kept) {
+            lasts = this.slide(leaving, arriving, pencil, { kept, from, easing });
+        } else {
+            lasts = this.sweep(leaving, arriving, pencil, easing);
         }
 
-        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const easing = getComputedStyle(text).getPropertyValue('--ws-ease').trim() || 'ease-out';
-        const arrive: KeyframeAnimationOptions = {
-            duration: IN_MS,
-            easing,
-            delay: still ? STILL_DELAY_MS : 0,
+        const hidden = text.animate([{ opacity: 0 }, { opacity: 0 }], { duration: lasts });
+
+        hidden.onfinish = () => this.stop();
+        this.own.push(hidden);
+    }
+
+    /** Each of these starts one kind of swap and returns how long it lasts. */
+    private slide(
+        leaving: HTMLElement,
+        arriving: HTMLElement,
+        pencil: HTMLElement,
+        { kept, from, easing }: { kept: (number | null)[]; from: DOMRect; easing: string },
+    ): number {
+        const before = split(leaving);
+        const after = split(arriving);
+        const places = before.map((word) => word.getBoundingClientRect());
+        const held = new Set(kept);
+        const move = (element: HTMLElement, was: DOMRect) => {
+            const is = element.getBoundingClientRect();
+
+            return element.animate(
+                [
+                    { transform: `translate(${was.left - is.left}px, ${was.top - is.top}px)` },
+                    { transform: 'none' },
+                ],
+                {
+                    duration: SLIDE_MS,
+                    delay: SLIDE_DELAY_MS,
+                    easing: SLIDE,
+                    fill: 'backwards',
+                },
+            );
+        };
+
+        before.forEach((word, at) => {
+            word.animate(held.has(at) ? [{ opacity: 0 }, { opacity: 0 }] : { opacity: [1, 0] }, {
+                duration: DROP_MS,
+                easing,
+                fill: 'forwards',
+            });
+        });
+
+        let added = 0;
+
+        after.forEach((word, at) => {
+            const was = kept[at];
+
+            if (was !== null) {
+                move(word, places[was]);
+
+                return;
+            }
+
+            word.animate(
+                [
+                    { opacity: 0, filter: BLUR },
+                    { opacity: 1, filter: 'blur(0)' },
+                ],
+                {
+                    duration: WORD_MS,
+                    delay: WORD_DELAY_MS + added * WORD_STEP_MS,
+                    easing,
+                    fill: 'backwards',
+                },
+            );
+            added += 1;
+        });
+        this.own.push(move(pencil, from));
+
+        return Math.max(
+            SLIDE_DELAY_MS + SLIDE_MS,
+            added ? WORD_DELAY_MS + (added - 1) * WORD_STEP_MS + WORD_MS : 0,
+        );
+    }
+
+    private sweep(
+        leaving: HTMLElement,
+        arriving: HTMLElement,
+        pencil: HTMLElement,
+        easing: string,
+    ): number {
+        const width = arriving.getBoundingClientRect().width;
+        const duration = Math.min(SWEEP_MAX_MS, Math.max(SWEEP_MIN_MS, width * SWEEP_MS_PER_PX));
+
+        leaving.animate({ opacity: [1, 0] }, { duration: OUT_MS, easing, fill: 'forwards' });
+        arriving.classList.add(styles.sweep);
+        arriving.animate(
+            { maskPosition: ['100% 0', '0% 0'] },
+            { duration, delay: SWEEP_DELAY_MS, easing: SWEEP, fill: 'backwards' },
+        );
+
+        const delay = SWEEP_DELAY_MS + duration * 0.75;
+
+        this.own.push(
+            pencil.animate(
+                { opacity: [0, 1] },
+                { duration: PENCIL_MS, delay, easing, fill: 'backwards' },
+            ),
+        );
+
+        return Math.max(SWEEP_DELAY_MS + duration, delay + PENCIL_MS);
+    }
+
+    private fade(leaving: HTMLElement, arriving: HTMLElement, pencil: HTMLElement): number {
+        const enter: KeyframeAnimationOptions = {
+            duration: STILL_IN_MS,
+            delay: OUT_MS,
+            easing: 'ease',
             fill: 'backwards',
         };
 
-        // A title that lands before the last one shows takes its place in the
-        // running fade, and the text already leaving goes on leaving.
-        if (!this.leaving || Number(getComputedStyle(this.leaving).opacity) <= Number(opacity)) {
-            this.texts.forEach((animation) => animation.cancel());
-            this.leaving?.remove();
-            this.leaving = copy;
-            text.parentElement.prepend(copy);
+        leaving.animate(
+            { opacity: [1, 0] },
+            { duration: OUT_MS, easing: 'ease', fill: 'forwards' },
+        );
+        arriving.animate({ opacity: [0, 1] }, enter);
+        this.own.push(pencil.animate({ opacity: [0, 1] }, enter));
 
-            const out = copy.animate(
-                still
-                    ? [{ opacity }, { opacity: 0 }]
-                    : [
-                          { opacity, filter },
-                          { opacity: 0, filter: BLUR },
-                      ],
-                { duration: OUT_MS, easing, fill: 'forwards' },
-            );
-
-            out.onfinish = () => {
-                copy.remove();
-
-                if (this.leaving === copy) {
-                    this.leaving = null;
-                }
-            };
-            this.texts = [
-                out,
-                text.animate(
-                    still
-                        ? [{ opacity: 0 }, { opacity: 1 }]
-                        : [
-                              { opacity: 0, filter: BLUR, transform: RISE },
-                              { opacity: 1, filter: 'blur(0)', transform: 'none' },
-                          ],
-                    arrive,
-                ),
-            ];
-        }
-
-        this.pencil?.cancel();
-        this.pencil = null;
-
-        if (pencil.getBoundingClientRect().left !== pencilLeft) {
-            this.pencil = pencil.animate([{ opacity: 0 }, { opacity: 1 }], {
-                duration: IN_MS - PENCIL_DELAY_MS,
-                easing,
-                delay: PENCIL_DELAY_MS,
-                fill: 'backwards',
-            });
-        }
+        return OUT_MS + STILL_IN_MS;
     }
 
     render() {
