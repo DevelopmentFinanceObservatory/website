@@ -71,6 +71,9 @@
     position: relative;
     flex: 1 1 auto;
     min-width: 0;
+
+    // Set by a host whose card grows with its text (ComponentShare).
+    height: var(--plot-height, auto);
     min-height: 0;
 
     // Chart.js keeps the canvas at its last size for a frame after the box

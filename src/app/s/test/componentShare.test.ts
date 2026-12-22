@@ -239,7 +239,7 @@ test('a card Studio draws has one heading, its sources by name, and all it leave
                     id: component.id,
                     label: 'Aid to Kenya',
                     value: '42',
-                    source: 'WDI, CRS',
+                    source: 'WDI, CRS, WDI',
                     info: {
                         label: 'WDI, CRS',
                         sourceId: 'WDI',
@@ -252,8 +252,8 @@ test('a card Studio draws has one heading, its sources by name, and all it leave
                         dataThrough: null,
                         lastRefreshed: null,
                         citation: null,
-                        sources: [source('WDI'), source('CRS')],
-                        leftOut: ['No data for 2019', 'No data for 2021'],
+                        sources: [source('WDI'), source('CRS'), { ...source('WDI'), id: 'WDI2' }],
+                        leftOut: ['No data for 2019', 'No data for 2021', 'No data for 2019'],
                     },
                 },
             },
@@ -262,7 +262,8 @@ test('a card Studio draws has one heading, its sources by name, and all it leave
 
     assert.equal(html.match(/<h2[^>]*>Aid to Kenya<\/h2>/g)?.length, 1);
     assert.match(html, /Sources:<\/span> WDI, CRS</);
-    assert.ok(html.includes('No data for 2019') && html.includes('No data for 2021'));
+    assert.equal(html.match(/No data for 2019/g)?.length, 1);
+    assert.ok(html.includes('No data for 2021'));
     assert.doesNotMatch(html, /more</);
 });
 

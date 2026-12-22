@@ -21,9 +21,9 @@ import { ownsShare, shareTokensFenced } from './shareTokens';
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { deleteAccountComponents } from '@/lib/auth/componentAccounts';
 import { db } from '@/lib/db';
-import { ComponentError, mutatePage, readComponent } from '@/lib/components/client';
+import { ComponentError, mutatePage } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
-import { withCharts } from '@/lib/components/shareChart';
+import { readSharedComponent } from '@/lib/components/shareChart';
 import {
     asSharesError,
     componentShareWritesEnabled,
@@ -67,17 +67,35 @@ export const getShare = cache(async (id: string): Promise<ShareRecord | null> =>
     readShare(sharesBackendFor(await headers()), id),
 );
 
-/** A published v2 component page or card, deduplicated within the request. */
-export const getComponentShare = cache(async (id: string) => {
+const readShared = cache(async (id: string, expand: boolean) => {
     if (!componentPagesEnabled() || !COMPONENT_ID.test(id)) return null;
 
     const backend = sharesBackendFor(await headers());
-    const found = await readComponent(backend, id, { expand: true });
 
-    return found?.component.published
-        ? withCharts({ ...backend, fetch: apisFirstPartyFetch }, found.component)
-        : null;
+    return readSharedComponent(backend, { ...backend, fetch: apisFirstPartyFetch }, id, { expand });
 });
+
+/** A published v2 component page or card, deduplicated within the request. */
+export const getComponentShare = async (id: string) => {
+    const shared = await readShared(id, true);
+
+    return shared === 'withdrawn' ? null : shared;
+};
+
+/** The component a Library artifact shows: `withdrawn` when dfo-apis says so, and null when it
+ *  cannot be read for any other reason, a failed read included, so the artifact's page stays. */
+export const getLibraryComponent = async (id: string, { expand = true } = {}) => {
+    try {
+        return await readShared(id, expand);
+    } catch (error) {
+        console.error('library_component_unavailable', {
+            component: id,
+            code: error instanceof ComponentError ? error.code : String(error),
+        });
+
+        return null;
+    }
+};
 
 /** Whether `userId` made the share, for the `viewer` prop of its view
  *  events. A failed read rejects, so shareViewEvent records `unknown`. */

@@ -2,6 +2,7 @@ import { asRecord } from '../asRecord.ts';
 import type { TextWidget, Widget } from '../chat/widgets.ts';
 import type { LiveFactSummary } from '../studio/liveBackend.ts';
 import { widgetFromLiveCard } from '../studio/liveCards.ts';
+import { widgetTitle } from '../studio/widgetTitle.ts';
 import {
     type Component,
     type ComponentBackend,
@@ -12,6 +13,7 @@ import {
     isWithdrawal,
     logDrawingFailure,
     READ_TIMEOUT_MS,
+    readComponent,
     refusal,
     send,
     text,
@@ -65,7 +67,13 @@ export const shareChartOf = (
         },
     );
 
-    return drawn && drawn.kind !== 'text' ? drawn : null;
+    if (!drawn || drawn.kind === 'text') return null;
+    if (widgetTitle(drawn)) return drawn;
+
+    // A drawing with no title takes its first series' name, as a card Studio creates does.
+    const title = text(asRecord(facts.series[0])?.label) ?? '';
+
+    return drawn.kind === 'key_number' ? { ...drawn, label: title } : { ...drawn, title };
 };
 
 type DrawnCard = Pick<
@@ -193,4 +201,30 @@ export const withCharts = async (
             ),
         }
     );
+};
+
+/**
+ * Published component `id` with its charts, `withdrawn` when dfo-apis says it or its data was
+ * taken back (`isWithdrawal`), or null when it is missing, private, or past its keeping. Any other
+ * failed read throws. `drawings` is the backend `withCharts` reads. Without `expand` a page's items
+ * are ids, and none of their charts is read.
+ */
+export const readSharedComponent = async (
+    backend: ComponentBackend,
+    drawings: ComponentBackend,
+    id: string,
+    { expand = true }: { expand?: boolean } = {},
+): Promise<Component | 'withdrawn' | null> => {
+    try {
+        const found = await readComponent(backend, id, { expand, throwWithdrawn: true });
+
+        if (!found?.component.published) return null;
+
+        return (await withCharts(drawings, found.component)) ?? 'withdrawn';
+    } catch (error) {
+        if (isWithdrawal(error)) return 'withdrawn';
+        if (error instanceof ComponentError && error.status === 410) return null;
+
+        throw error;
+    }
 };

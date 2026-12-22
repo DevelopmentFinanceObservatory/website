@@ -3,9 +3,10 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { after } from 'next/server';
 
+import EditArtifact from '@/components/organisms/Library/EditArtifact';
 import LibraryArtifact from '@/components/organisms/Library/LibraryArtifact';
 import WithdrawnArtifact from '@/components/organisms/Library/WithdrawnArtifact';
-import { getComponentShare, sharesBackendFor } from '@/lib/chat/shareStore';
+import { getLibraryComponent, sharesBackendFor } from '@/lib/chat/shareStore';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import { libraryAdmin, libraryView } from '@/lib/library/server';
 import { artifactPath } from '@/lib/library/artifact';
@@ -22,6 +23,11 @@ type LibraryArtifactPageProps = {
     params: Promise<{ slug: string }>;
     searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
+
+// The component the artifact draws on its own page, null when it cannot be read
+// (`getLibraryComponent`), or undefined for a share drawn by its embed.
+const componentOfArtifact = async (shareId: string) =>
+    COMPONENT_ID.test(shareId) ? getLibraryComponent(shareId) : undefined;
 
 export const generateMetadata = async ({ params }: LibraryArtifactPageProps): Promise<Metadata> => {
     const view = await libraryView();
@@ -46,6 +52,12 @@ export const generateMetadata = async ({ params }: LibraryArtifactPageProps): Pr
     }
 
     const { artifact } = found;
+
+    // The artifact's text can state figures of the withdrawn data, so the page
+    // takes the site's own title, description and card.
+    if ((await componentOfArtifact(artifact.shareId)) === 'withdrawn') {
+        return { robots: { index: false, follow: false } };
+    }
 
     // While LIBRARY_ENABLED is off, admins see each artifact under its own
     // title, unindexed. The card is ./opengraph-image.tsx.
@@ -96,6 +108,22 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
         );
     }
 
+    const componentPage = await componentOfArtifact(found.artifact.shareId);
+
+    if (componentPage === 'withdrawn') {
+        return (
+            <main>
+                <WithdrawnArtifact
+                    edit={
+                        replacements && (
+                            <EditArtifact artifact={found.artifact} replacements={replacements} />
+                        )
+                    }
+                />
+            </main>
+        );
+    }
+
     // The share's citable address and stored citations, as the embed text
     // route reads them (`citedShareOf`): the artifact's page while the
     // Library is open, else the share's own.
@@ -106,10 +134,6 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
     // the text after the embed frame from the same loads. `share_revision`
     // is the share record's revision the artifact's embed found a card moved
     // on under (ArtifactEmbed), and the cards come from a record no older.
-    // A component is drawn on the page itself, and is null when dfo-apis serves it no more.
-    const componentPage = COMPONENT_ID.test(found.artifact.shareId)
-        ? await getComponentShare(found.artifact.shareId)
-        : undefined;
     const {
         charts: chartData,
         dataIds,

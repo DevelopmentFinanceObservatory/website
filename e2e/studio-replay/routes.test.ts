@@ -53,6 +53,8 @@ const slotItem = (id: string, value: number, live: boolean) => ({
     drawn_on: { version: SLOT_CV, ...(live ? { since: COMPONENT_BASE.created_at } : {}) },
     payload: { rows: [{ stat_var: 'sv', stat_var_label: 'Aid', time_period: '2020', value }] },
 });
+// Whether the card MOVED_PAGE shows was chosen by an intent, which gives it a drawing.
+let movedDrawn = true;
 // What PAGE shows, or null once its owner withdrew it.
 let pageItems: object[] | null = [];
 let pageLive = false;
@@ -184,7 +186,12 @@ const apis = createServer(
                     kind: 'page',
                     title: 'A share',
                     live: false,
-                    items: [slotItem(V2_CARD, 1, false)],
+                    items: [
+                        {
+                            ...slotItem(V2_CARD, 1, false),
+                            ...(movedDrawn && { select: { intent: {} } }),
+                        },
+                    ],
                 });
             case `/api/presentation/shares/${MOVED}`:
                 return json({
@@ -464,6 +471,23 @@ test(
         }
     },
 );
+
+test('a legacy share stays while its page holds a card with no drawing', routes, async () => {
+    movedDrawn = false;
+
+    try {
+        for (const surface of ['s', 'embed']) {
+            const path = `/${surface}/${MOVED}`;
+            const kept = await ask(on.url, path);
+
+            assert.equal(kept.status, 200, path);
+            assert.equal(kept.headers.location, undefined);
+            assert.ok(seen.includes(`GET /v2/components/${MOVED_PAGE}?expand=items`), path);
+        }
+    } finally {
+        movedDrawn = true;
+    }
+});
 
 test(
     'a slot link and its embed follow a freeze, a replacement and a withdrawal',

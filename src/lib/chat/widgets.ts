@@ -314,6 +314,14 @@ export const creditedSources = (info: CardInfo): CardSourceEntry[] => {
     });
 };
 
+/** Every name a card credits, once each: its info's (`creditedSources`), else
+ *  its own `source`. */
+export const creditedNames = ({ source, info }: Pick<TableWidget, 'source' | 'info'>): string[] => {
+    const names = info ? creditedSources(info).map(({ name }) => name) : [];
+
+    return names.length > 0 ? [...new Set(names)] : source ? [source] : [];
+};
+
 /** The name of the first source a card credits (`creditedSources`), else
  *  "DFO calculation" for a card DFO computed, else, for a card without a
  *  description, its stored source name, else what its attribution label

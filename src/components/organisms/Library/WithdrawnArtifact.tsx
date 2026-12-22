@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 
 import styles from './LibraryArtifact.module.scss';
 import SetReplacement from './SetReplacement';
@@ -22,15 +23,21 @@ import {
  * that says what happened. `replacements` gives an admin the form that
  * names or changes the replacement, and `replacementLost` tells them the
  * replacement their withdrawal named was withdrawn first.
+ *
+ * An artifact still on show whose data was withdrawn passes no `artifact`. Its
+ * address says so and shows none of its text, which can state the data's
+ * figures. `edit` is its editor, for an admin.
  */
 const WithdrawnArtifact = ({
     artifact,
     replacements,
     replacementLost = false,
+    edit,
 }: {
-    artifact: Withdrawn;
+    artifact?: Withdrawn;
     replacements?: readonly ReplacementChoice[];
     replacementLost?: boolean;
+    edit?: ReactNode;
 }) => (
     <section className={styles.section}>
         <PageHero tone="dark" boxMinHeight={220}>
@@ -40,13 +47,20 @@ const WithdrawnArtifact = ({
                 </span>
                 Library
             </Link>
-            <h1 className={styles.title}>Withdrawn from the Library</h1>
-            <p className={styles.lead}>
-                This artifact was withdrawn from the Library on {libraryDate(artifact.withdrawnAt)}.
-            </p>
+            <h1 className={styles.title}>
+                {artifact
+                    ? 'Withdrawn from the Library'
+                    : 'The data behind this page was withdrawn.'}
+            </h1>
+            {artifact && (
+                <p className={styles.lead}>
+                    This artifact was withdrawn from the Library on{' '}
+                    {libraryDate(artifact.withdrawnAt)}.
+                </p>
+            )}
         </PageHero>
         <div className={styles.withdrawn}>
-            {artifact.replacement && (
+            {artifact?.replacement && (
                 <p className={styles.replacedBy}>
                     Replaced by{' '}
                     <Link href={artifactPath(artifact.replacement.slug)} prefetch={false}>
@@ -57,7 +71,8 @@ const WithdrawnArtifact = ({
             <Button href="/library" prefetch={false} variant="dark" icon="arrow">
                 Browse the Library
             </Button>
-            {replacements && (
+            {edit}
+            {artifact && replacements && (
                 <SetReplacement
                     id={artifact.id}
                     replacedBy={artifact.replacedBy}

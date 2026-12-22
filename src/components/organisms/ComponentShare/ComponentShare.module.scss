@@ -58,8 +58,9 @@
     min-width: 0;
 }
 
+// The plot has a height of its own, and the card grows with the text around it.
 .chart {
-    height: clamp(21rem, 55vw, 37rem);
+    --plot-height: clamp(15.5rem, 55vw - 5.5rem, 31.5rem);
 }
 
 // The width Studio gives a key number (SPAN_DEFAULT, in cells).

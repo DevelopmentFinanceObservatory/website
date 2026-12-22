@@ -14,7 +14,7 @@ import {
 import { componentEmbedText } from '../components/embedText.ts';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components/paths.ts';
 import { readSharedBundle } from '../components/shareDrawing.ts';
-import { readComponentChart, withCharts } from '../components/shareChart.ts';
+import { readComponentChart, readSharedComponent, withCharts } from '../components/shareChart.ts';
 import { componentShareCsv } from '../components/shareCsv.ts';
 import { SharesError } from '../chat/apisShares.ts';
 import { tableUnit } from '../studio/tableFit.ts';
@@ -493,6 +493,34 @@ test('a card whose drawing is refused as withdrawn leaves the page, and any othe
         assert.equal(text.complete, withdrawn, code);
         assert.equal((await withCharts(backend, single)) === null, withdrawn, code);
     }
+});
+
+test('only a withdrawal reads as withdrawn, of the component or of the data one card draws', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const card = { ...lineItem(ITEM, CV_1, false), select: { intent: {} } };
+    const gone = (code: string) =>
+        contractExempt(problemReply(410, code), 'a drawing declares no 410');
+
+    for (const [label, component, drawing, expected] of [
+        ['component', () => problemReply(410, 'component_withdrawn'), null, 'withdrawn'],
+        ['data', () => problemReply(410, 'version_withdrawn'), null, 'withdrawn'],
+        ['drawing', () => componentJson(card), () => gone('version_withdrawn'), 'withdrawn'],
+        ['expired', () => problemReply(410, 'version_expired'), null, null],
+        ['missing', () => problemReply(404, 'not_found'), null, null],
+        ['drawing expired', () => componentJson(card), () => gone('version_expired'), ITEM],
+    ] as const) {
+        const { backend } = drawingBackend((url) =>
+            url.pathname.endsWith('/drawing') ? (drawing?.() ?? assert.fail(label)) : component(),
+        );
+        const read = await readSharedComponent(backend, backend, ITEM);
+
+        assert.equal(read && typeof read === 'object' ? read.id : read, expected, label);
+    }
+
+    const { backend } = drawingBackend(() => problemReply(503, 'service_unavailable'));
+
+    await assert.rejects(readSharedComponent(backend, backend, ITEM), { status: 503 });
 });
 
 test('a page reads its charts three at a time, each into its own place', async () => {

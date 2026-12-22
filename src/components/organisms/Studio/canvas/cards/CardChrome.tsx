@@ -8,7 +8,7 @@ import styles from './CardChrome.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';
 import HoverPopup from '@/components/molecules/HoverPopup/HoverPopup';
-import { type CardInfo, sourceLine } from '@/lib/chat/widgets';
+import { type CardInfo, creditedNames, sourceLine } from '@/lib/chat/widgets';
 import { faceCaveatsOf } from '@/lib/studio/liveCards';
 import { noteParts } from '@/lib/studio/noteLinks';
 
@@ -68,16 +68,18 @@ const SourceLine = ({ info, onInfo }: { info: CardInfo; onInfo: () => void }) =>
 // The credit of a card with no More Info to open: every source by name, led by
 // the word `SourceLine` reads out.
 const PlainSource = ({ source, info }: { source?: string; info?: CardInfo }) => {
-    const credit = info ? sourceLine(info) : null;
-    const names = source || credit?.first;
+    const names = creditedNames({ source, info });
 
-    if (!names) {
+    if (names.length === 0) {
+        const credit = info && sourceLine(info);
+
         return credit && <span className={styles.sourceText}>{credit.lead}</span>;
     }
 
     return (
         <span className={styles.sourceText}>
-            <span className={styles.srOnly}>{credit?.lead ?? 'Source:'}</span> {names}
+            <span className={styles.srOnly}>{names.length > 1 ? 'Sources:' : 'Source:'}</span>{' '}
+            {names.join(', ')}
         </span>
     );
 };
@@ -161,7 +163,7 @@ const LeftOutLine = ({ leftOut, onInfo }: { leftOut: string[]; onInfo?: (() => v
         </button>
     ) : (
         <div className={styles.leftOutAll} data-left-out="">
-            {leftOut.map((text) => (
+            {[...new Set(leftOut)].map((text) => (
                 <p key={text} className={styles.leftOut}>
                     {text}
                 </p>

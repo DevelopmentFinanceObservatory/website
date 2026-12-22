@@ -1,3 +1,4 @@
+import { creditedNames } from '../chat/widgets.ts';
 import { embedTextOf } from '../share/embedText.ts';
 import { sourceLineOf } from '../share/cardFacts.ts';
 import type { EmbedFallback } from '../studio/embedSnippet.ts';
@@ -16,9 +17,10 @@ export const componentEmbedText = (share: Component, citeAs: string): EmbedFallb
     const cards = shown.filter(
         (card): card is Component => typeof card !== 'string' && isDrawn(card.kind),
     );
-    const sources = cards.map(({ chart }) => chart?.source).filter((name) => !!name);
-    const credits =
-        sources.length === cards.length ? sources.map((name) => ({ name: String(name) })) : [];
+    const sources = cards.map(({ chart }) => (chart ? creditedNames(chart) : []));
+    const credits = sources.every((names) => names.length > 0)
+        ? sources.flat().map((name) => ({ name }))
+        : [];
     const live =
         share.kind === 'page' ? share.live === true : !!share.dataset && !share.sourceVersion;
     const version = share.drawnVersion ?? share.sourceVersion;
