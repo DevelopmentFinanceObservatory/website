@@ -203,24 +203,59 @@ export const withCharts = async (
     );
 };
 
+// Whether the one card of page `component`, shown as `shown`, was withdrawn. dfo-apis serves a card
+// it cannot show as its id, whatever the cause, so only that card's own refusal tells.
+const soleCardWithdrawn = async (
+    backend: ComponentBackend,
+    component: Component,
+    shown: Component,
+): Promise<boolean> => {
+    const [item, ...others] = shown.items;
+
+    if (component.kind !== 'page' || others.length > 0 || typeof item !== 'string') return false;
+
+    // Served whole, and made an id by `withCharts` for its withdrawn drawing.
+    if (typeof component.items[0] !== 'string') return true;
+
+    try {
+        await readComponent(backend, item, { throwWithdrawn: true });
+
+        return false;
+    } catch (error) {
+        if (isWithdrawal(error)) return true;
+
+        console.error('component_item_unavailable', {
+            component: item,
+            code: error instanceof ComponentError ? error.code : String(error),
+        });
+
+        return false;
+    }
+};
+
 /**
  * Published component `id` with its charts, `withdrawn` when dfo-apis says it or its data was
  * taken back (`isWithdrawal`), or null when it is missing, private, or past its keeping. Any other
  * failed read throws. `drawings` is the backend `withCharts` reads. Without `expand` a page's items
- * are ids, and none of their charts is read.
+ * are ids, and none of their charts is read. With `bySoleCard` a page of one card is withdrawn
+ * when that card is.
  */
 export const readSharedComponent = async (
     backend: ComponentBackend,
     drawings: ComponentBackend,
     id: string,
-    { expand = true }: { expand?: boolean } = {},
+    { expand = true, bySoleCard = false }: { expand?: boolean; bySoleCard?: boolean } = {},
 ): Promise<Component | 'withdrawn' | null> => {
     try {
         const found = await readComponent(backend, id, { expand, throwWithdrawn: true });
 
         if (!found?.component.published) return null;
 
-        return (await withCharts(drawings, found.component)) ?? 'withdrawn';
+        const shown = await withCharts(drawings, found.component);
+
+        return !shown || (bySoleCard && (await soleCardWithdrawn(backend, found.component, shown)))
+            ? 'withdrawn'
+            : shown;
     } catch (error) {
         if (isWithdrawal(error)) return 'withdrawn';
         if (error instanceof ComponentError && error.status === 410) return null;

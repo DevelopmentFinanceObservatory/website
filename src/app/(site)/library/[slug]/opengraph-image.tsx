@@ -36,6 +36,29 @@ const lookUp = async (slug: string) => {
     }
 };
 
+// Link unfurlers give up on a slow image.
+const COMPONENT_WAIT_MS = 3_000;
+
+// Whether dfo-apis says the artifact's data was withdrawn. No answer within
+// COMPONENT_WAIT_MS counts as none, and the artifact keeps its card.
+const dataWithdrawn = async (shareId: string): Promise<boolean> => {
+    if (!COMPONENT_ID.test(shareId)) return false;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => {
+        timer = setTimeout(resolve, COMPONENT_WAIT_MS, null);
+    });
+
+    try {
+        return (
+            (await Promise.race([getLibraryComponent(shareId, { expand: false }), late])) ===
+            'withdrawn'
+        );
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
 /**
  * A published artifact's link-preview card: its type, title and sources over
  * the DFO mark, on the site's ground, centred inside the 630px square Slack
@@ -48,11 +71,7 @@ const lookUp = async (slug: string) => {
 const LibraryOpenGraphImage = async ({ params }: { params: Promise<{ slug: string }> }) => {
     const found = libraryEnabled() ? await lookUp((await params).slug) : null;
 
-    if (
-        found?.status !== 'published' ||
-        (COMPONENT_ID.test(found.artifact.shareId) &&
-            (await getLibraryComponent(found.artifact.shareId, { expand: false })) === 'withdrawn')
-    ) {
+    if (found?.status !== 'published' || (await dataWithdrawn(found.artifact.shareId))) {
         const fallback = await SiteOpenGraphImage();
 
         fallback.headers.set('Cache-Control', CACHE_CONTROL);

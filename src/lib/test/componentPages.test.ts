@@ -495,32 +495,88 @@ test('a card whose drawing is refused as withdrawn leaves the page, and any othe
     }
 });
 
-test('only a withdrawal reads as withdrawn, of the component or of the data one card draws', async (t) => {
+test('a Library page of one card is withdrawn with it or its data, and any other refusal keeps the page', async (t) => {
     t.mock.method(console, 'error', () => {});
 
     const card = { ...lineItem(ITEM, CV_1, false), select: { intent: {} } };
+    // The page as `createComponentShare` makes it, and its items as dfo-apis serves them.
+    const page = (...items: unknown[]) => componentJson({ ...PAYLOAD, items });
     const gone = (code: string) =>
         contractExempt(problemReply(410, code), 'a drawing declares no 410');
+    const unread = () => assert.fail('an extra read');
 
-    for (const [label, component, drawing, expected] of [
-        ['component', () => problemReply(410, 'component_withdrawn'), null, 'withdrawn'],
-        ['data', () => problemReply(410, 'version_withdrawn'), null, 'withdrawn'],
-        ['drawing', () => componentJson(card), () => gone('version_withdrawn'), 'withdrawn'],
-        ['expired', () => problemReply(410, 'version_expired'), null, null],
-        ['missing', () => problemReply(404, 'not_found'), null, null],
-        ['drawing expired', () => componentJson(card), () => gone('version_expired'), ITEM],
+    for (const [label, top, item, drawing, expected, itemReads] of [
+        [
+            'item withdrawn',
+            () => page(ITEM),
+            () => problemReply(410, 'component_withdrawn'),
+            unread,
+            'withdrawn',
+            1,
+        ],
+        [
+            'version withdrawn',
+            () => page(ITEM),
+            () => problemReply(410, 'version_withdrawn'),
+            unread,
+            'withdrawn',
+            1,
+        ],
+        [
+            'version replaced',
+            () => page(ITEM),
+            () => problemReply(410, 'version_replaced'),
+            unread,
+            'withdrawn',
+            1,
+        ],
+        ['expired', () => page(ITEM), () => problemReply(410, 'version_expired'), unread, ID, 1],
+        ['missing', () => page(ITEM), () => problemReply(404, 'not_found'), unread, ID, 1],
+        ['failed', () => page(ITEM), () => problemReply(503, 'service_unavailable'), unread, ID, 1],
+        ['served', () => page(ITEM), () => componentJson(card), unread, ID, 1],
+        [
+            'drawing withdrawn',
+            () => page(card),
+            unread,
+            () => gone('version_withdrawn'),
+            'withdrawn',
+            0,
+        ],
+        ['drawing expired', () => page(card), unread, () => gone('version_expired'), ID, 0],
+        ['several cards', () => page(ITEM, LAST), unread, unread, ID, 0],
+        [
+            'page withdrawn',
+            () => problemReply(410, 'component_withdrawn'),
+            unread,
+            unread,
+            'withdrawn',
+            0,
+        ],
+        ['page expired', () => problemReply(410, 'version_expired'), unread, unread, null, 0],
+        ['page missing', () => problemReply(404, 'not_found'), unread, unread, null, 0],
     ] as const) {
-        const { backend } = drawingBackend((url) =>
-            url.pathname.endsWith('/drawing') ? (drawing?.() ?? assert.fail(label)) : component(),
+        const { backend, calls } = drawingBackend((url) =>
+            url.pathname.endsWith('/drawing')
+                ? drawing()
+                : url.pathname.endsWith(ID)
+                  ? top()
+                  : item(),
         );
-        const read = await readSharedComponent(backend, backend, ITEM);
+        const read = await readSharedComponent(backend, backend, ID, { bySoleCard: true });
 
         assert.equal(read && typeof read === 'object' ? read.id : read, expected, label);
+        assert.equal(
+            calls.filter(({ path }) => path.startsWith(`/v2/components/${ITEM}`)).length,
+            itemReads,
+            label,
+        );
     }
 
     const { backend } = drawingBackend(() => problemReply(503, 'service_unavailable'));
 
-    await assert.rejects(readSharedComponent(backend, backend, ITEM), { status: 503 });
+    await assert.rejects(readSharedComponent(backend, backend, ID, { bySoleCard: true }), {
+        status: 503,
+    });
 });
 
 test('a page reads its charts three at a time, each into its own place', async () => {
