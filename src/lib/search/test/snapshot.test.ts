@@ -226,8 +226,16 @@ test('a pin a later try can outlive offers one, and a pin refused for good does 
         assert.deepEqual(
             failure.shown,
             passing
-                ? { text: SNAPSHOT_REFUSALS.pin_unavailable!.retry, asksRetry: true }
-                : { text: SNAPSHOT_REFUSALS.pin_refused!.final, asksRetry: false },
+                ? {
+                      text: SNAPSHOT_REFUSALS.pin_unavailable!.retry,
+                      asksRetry: true,
+                      offersLive: true,
+                  }
+                : {
+                      text: SNAPSHOT_REFUSALS.pin_refused!.final,
+                      asksRetry: false,
+                      offersLive: true,
+                  },
             name,
         );
     }

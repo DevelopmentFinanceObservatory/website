@@ -48,6 +48,7 @@ test('bundle pin cites with the website credential, after matching the stored di
     delete process.env.DFO_PRINCIPAL;
     const calls: string[] = [];
     let createStatus = 201;
+    let withdrawn = false;
     let retention: 'temporary' | 'permanent' = 'temporary';
     const keys: (string | null)[] = [];
     const bodies: string[] = [];
@@ -63,6 +64,8 @@ test('bundle pin cites with the website credential, after matching the stored di
 
             if (pathname === FACTS) {
                 assert.equal(new Headers(init?.headers).get('authorization'), null);
+
+                if (withdrawn) return problemReply(410, 'version_withdrawn');
 
                 return Response.json(
                     versionFacts({
@@ -176,4 +179,13 @@ test('bundle pin cites with the website credential, after matching the stored di
     retention = 'permanent';
     assert.equal((await pin()).status, 204);
     assert.deepEqual(calls, [FACTS]);
+
+    // The browser takes a 4xx as final, so a withdrawn version is asked once.
+    withdrawn = true;
+    const refused = await pin();
+    assert.equal(refused.status, 410);
+    assert.deepEqual((({ code, retryable }) => ({ code, retryable }))(await refused.json()), {
+        code: 'version_withdrawn',
+        retryable: false,
+    });
 });

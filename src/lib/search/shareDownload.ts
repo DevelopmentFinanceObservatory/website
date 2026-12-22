@@ -65,6 +65,7 @@ import {
     type VersionFile,
     type VersionPathError,
 } from './versionRequest.ts';
+import { isWithdrawnRefusal, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from './withdrawn.ts';
 
 export type ShareDownload =
     | { kind: 'live'; specId: string; rendering: FileRendering; path: string }
@@ -494,6 +495,10 @@ const OPEN_SHARE = 'Open the share to see its data and the files it offers.';
 const refusedDataset = (status: number, reason: string | number, detail?: string): DownloadAnswer =>
     reply(status, `This data cannot be downloaded (${reason}).${detail ? ` ${detail}` : ''}`);
 
+/** The answer when the data was withdrawn. The share's page shows none of it
+ *  either, so it names no other way. */
+const WITHDRAWN: DownloadAnswer = reply(410, WITHDRAWN_TEXT);
+
 /** The answer once the client has gone, 499 (nginx's "client closed
  *  request"), which only the server's own log sees. */
 export const CANCELLED: DownloadAnswer = reply(499, 'The request was cancelled.');
@@ -702,6 +707,10 @@ const awaitOperation = async ({
                 'The dataset is still being prepared. Try again in a minute, when the file will be ready.',
                 PREPARING_RETRY_AFTER_S,
             );
+        }
+
+        if (code === VERSION_WITHDRAWN) {
+            return WITHDRAWN;
         }
 
         if (status === 503) {
@@ -996,6 +1005,10 @@ const serveLatestVersion = async ({
             return reply(502, NOT_PREPARED);
         }
 
+        if (refused.code === VERSION_WITHDRAWN) {
+            return WITHDRAWN;
+        }
+
         if (refused.status === 404 || refused.status === 410) {
             return reply(404, 'The Datasets API does not serve this dataset.');
         }
@@ -1052,6 +1065,10 @@ const doorRefusal = ({
     log: (message: string, fields: Record<string, unknown>) => void;
 }): DownloadAnswer => {
     const problem = body as Partial<ProblemDetails> | null;
+
+    if (isWithdrawnRefusal(body)) {
+        return WITHDRAWN;
+    }
 
     if (res.status === 404 || res.status === 410) {
         return reply(404, 'The Datasets API does not serve this dataset.');

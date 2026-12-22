@@ -29,6 +29,7 @@ import { datasetsFetch } from './datasetsFetch.ts';
 import { operationPath, pollOperation } from './operationPoll.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
 import type { ComponentCreateRequest, VersionFacts } from './v2/types.ts';
+import { isWithdrawnRefusal, namedWithdrawal, VERSION_WITHDRAWN } from './withdrawn.ts';
 import { SPEC_SHAPE, VERSION_SHAPE } from './versionLink.ts';
 import { keepDigest, requestVersionFile, type VersionPathError } from './versionRequest.ts';
 
@@ -110,7 +111,13 @@ const poster =
             signal: AbortSignal.timeout(timeoutMs),
         });
 
-        return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
+        const answer = await res.json().catch(() => null);
+
+        return {
+            ok: res.ok,
+            status: res.status,
+            body: res.ok ? answer : namedWithdrawal(answer),
+        };
     };
 
 // A version's Datasets API path. The ids can come from a mint's manifest,
@@ -135,7 +142,8 @@ type PinOptions = {
 /**
  * Pins one artifact of a version, so it outlives the working tier's 30 days.
  * Throws `PIN_UNAVAILABLE` when a later try can succeed, a door that cannot
- * be reached included, and `PIN_REFUSED` when it refuses for good; either
+ * be reached included, `VERSION_WITHDRAWN` when the version's data was
+ * withdrawn, and `PIN_REFUSED` when it refuses for good; each
  * carries the platform's `detail` (else its code) as the cause, its code as
  * `platformCode`, and whether asking again can succeed as `retryable`.
  */
@@ -163,9 +171,10 @@ export const pinArtifact = async ({
 
     if (!pinned.ok) {
         const retryable = refusalRetryable(pinned.body, pinned.status);
+        const final = pinned.body?.code === VERSION_WITHDRAWN ? VERSION_WITHDRAWN : PIN_REFUSED;
 
         throw Object.assign(
-            new Error(retryable ? PIN_UNAVAILABLE : PIN_REFUSED, {
+            new Error(retryable ? PIN_UNAVAILABLE : final, {
                 cause: new Error(
                     pinned.body?.detail ?? pinned.body?.code ?? `pin ${pinned.status}`,
                 ),
@@ -206,6 +215,7 @@ export const keepDownloadedVersion = async (options: PinOptions): Promise<void> 
 /**
  * Cite the fixed version a ready v2 bundle was made from. Verify the digest
  * against the version facts before using the website's citation credential.
+ * Facts refused because the data was withdrawn throw `VERSION_WITHDRAWN`.
  * A version whose retention is `permanent` is cited already. Every download
  * cites as the website, so the create's idempotency key is made from the
  * version: retries and downloads of one version that cross make one
@@ -227,11 +237,15 @@ export const citeDownloadedVersion = async ({
         cache: 'no-store',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
     });
-    const answer: unknown = await res.json().catch(() => null);
+    const answer: unknown = namedWithdrawal(await res.json().catch(() => null));
     const facts = res.ok ? (answer as VersionFacts | null) : null;
 
     if (!res.ok && refusalRetryable(answer, res.status)) {
         throw new Error(PIN_UNAVAILABLE);
+    }
+
+    if (!res.ok && isWithdrawnRefusal(answer)) {
+        throw new Error(VERSION_WITHDRAWN);
     }
 
     if (
@@ -500,7 +514,7 @@ type FramePinOptions = Omit<CaptureOptions, 'principal' | 'expectedContentVersio
  * lists is pinned, already pinned or not, and dfo-apis then keeps the
  * version's canonical frame. A version listing none is minted again and
  * pinned only when the mint lands on the same version. Resolves to what it
- * did; throws on a refusal, and `snapshot_version_moved` when the data has
+ * did; throws on a refusal, `VERSION_WITHDRAWN` when the data was withdrawn, and `snapshot_version_moved` when the data has
  * moved on.
  */
 export const pinVersionFrame = async ({
@@ -514,7 +528,11 @@ export const pinVersionFrame = async ({
     });
 
     if (!res.ok) {
-        throw new Error(`version ${res.status}`);
+        throw new Error(
+            isWithdrawnRefusal(await res.json().catch(() => null))
+                ? VERSION_WITHDRAWN
+                : `version ${res.status}`,
+        );
     }
 
     const artifact = firstArtifact((await res.json()) as SnapshotManifest);

@@ -21,6 +21,7 @@ import {
     pinnedDownloadHref,
     sharedCardAddress,
 } from '../cardDownload.ts';
+import { WITHDRAWN_TEXT } from '../../search/withdrawn.ts';
 
 const REF = { component_id: 'cmp_9f8e', revision: 3 };
 
@@ -173,6 +174,20 @@ test('cardDownloadMessage: an xlsx refusal points to CSV or Parquet, not a retry
     assert.notEqual(message, cardDownloadMessage(null));
     assert.match(message, /CSV/);
     assert.match(message, /Parquet/);
+});
+
+test('fetchCardData: a withdrawn card says so, by the code or the cause', async (t) => {
+    for (const body of [
+        { code: 'snapshot_revoked', retryable: true },
+        { code: 'operation_failed', cause: { code: 'version_withdrawn' } },
+    ]) {
+        t.mock.method(globalThis, 'fetch', async () => Response.json(body, { status: 500 }));
+
+        await assert.rejects(fetchCardData(REF, { format: 'csv', bundle: true }), {
+            code: 'version_withdrawn',
+            message: WITHDRAWN_TEXT,
+        });
+    }
 });
 
 test('fetchCardData: a refusal without a JSON body throws with no code', async (t) => {

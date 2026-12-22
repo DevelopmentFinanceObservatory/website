@@ -32,6 +32,7 @@ import {
     widgetFromLiveCard,
 } from '../liveCards.ts';
 import { widgetFromComponent } from '../widgets.ts';
+import { WITHDRAWN_TEXT } from '../../search/withdrawn.ts';
 import type { ComponentCreated, ComponentType, FactSummary } from '../wire.ts';
 import { bodyOf } from './fixtures/recorded-wire.ts';
 
@@ -776,6 +777,15 @@ test('a refusal its back end calls retryable is transient whatever its code', ()
         assert.equal(liveFailureKind({ code, retryable: true }), 'transient', code);
         assert.equal(liveFailureKind({ code, retryable: false }), 'permanent', code);
         assert.equal(liveCardFailure({ code, retryable: true }).retry, true, code);
+    }
+});
+
+test('a card whose data was withdrawn says so and offers no retry, whatever its back end says', () => {
+    for (const code of ['version_withdrawn', 'snapshot_revoked']) {
+        assert.deepEqual(liveCardFailure({ code, retryable: true }), {
+            message: WITHDRAWN_TEXT,
+            retry: false,
+        });
     }
 });
 

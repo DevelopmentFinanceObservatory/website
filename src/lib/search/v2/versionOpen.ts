@@ -26,6 +26,7 @@ import { apisCall, globalFetch } from '../../apis/call.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
+import { namedWithdrawal, VERSION_WITHDRAWN } from '../withdrawn.ts';
 import {
     fileReady,
     openableFile,
@@ -233,7 +234,7 @@ export const versionHref = (dataset: string, version: string): string =>
 const readProblem = async (response: Response): Promise<Problem | null> => {
     const body = (await response.json().catch(() => null)) as Problem | null;
 
-    return body && typeof body.code === 'string' ? body : null;
+    return body && typeof body.code === 'string' ? namedWithdrawal(body) : null;
 };
 
 /**
@@ -336,7 +337,7 @@ const openTarget = async (
             target,
             facts: null,
             failure:
-                code === 'version_withdrawn'
+                code === VERSION_WITHDRAWN
                     ? null
                     : (error instanceof Error && error.message) || 'The data could not be read.',
         };

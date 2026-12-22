@@ -81,6 +81,7 @@ import {
     type StudioRoute,
     type Warning,
 } from './types.ts';
+import { isWithdrawnRefusal, namedWithdrawal } from './withdrawn.ts';
 
 export const SEARCH_BASE = process.env.NEXT_PUBLIC_SEARCH_API_BASE ?? '';
 
@@ -778,7 +779,8 @@ export type ApiError = Error & {
  *  alongside type/title/status/detail/trace_id (verified live, 2026-09-08),
  *  attached to the Error every non-2xx JSON response throws or emits as, the
  *  same way `detailText` turns `detail` into the message. */
-function apiError(body: any, status: number): ApiError {
+function apiError(answer: any, status: number): ApiError {
+    const body = namedWithdrawal(answer);
     const err = new Error(detailText(body, status)) as ApiError;
     err.status = status;
     err.code = body?.code ?? null;
@@ -1366,9 +1368,9 @@ export async function fetchVersionLink(
         const res = await datasetsFetch(url, { signal });
 
         if (res.status === 404 || res.status === 410) {
-            const body = asRecord(await res.json().catch(() => null));
+            const body: unknown = await res.json().catch(() => null);
 
-            return { kind: body?.['code'] === 'snapshot_revoked' ? 'withdrawn' : 'gone' };
+            return { kind: isWithdrawnRefusal(body) ? 'withdrawn' : 'gone' };
         }
 
         const outcome = res.ok

@@ -9,11 +9,12 @@ import { operationPath, pollOperation, type OperationProgress } from '@/lib/sear
 import { artifactHref, PIN_FAILED_NOTE, pinDownloadedVersion } from '@/lib/search/searchClient';
 import { renderedFile } from '@/lib/search/shareDownload';
 import type { FileRendering } from '@/lib/search/snapshot';
+import { VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
 type Stage =
     | { kind: 'preparing'; progress: OperationProgress | null }
     | { kind: 'started'; url: string; pinFailed: boolean }
-    | { kind: 'failed' };
+    | { kind: 'failed'; withdrawn?: boolean };
 
 /**
  * Polls the Datasets API operation building a share's file, through the
@@ -93,7 +94,10 @@ const PreparingDownload = ({
                 }
 
                 console.error('The shared download could not be prepared', error);
-                setStage({ kind: 'failed' });
+                setStage({
+                    kind: 'failed',
+                    withdrawn: (error as { code?: unknown }).code === VERSION_WITHDRAWN,
+                });
             }
         };
 
@@ -132,10 +136,16 @@ const PreparingDownload = ({
                 <>
                     <h1 className={styles.title}>The download could not be prepared</h1>
                     <p className={styles.lead}>
-                        <Link href={`/s/${encodeURIComponent(shareId)}`} prefetch={false}>
-                            Open the share
-                        </Link>{' '}
-                        to download the data from the page.
+                        {stage.withdrawn ? (
+                            WITHDRAWN_TEXT
+                        ) : (
+                            <>
+                                <Link href={`/s/${encodeURIComponent(shareId)}`} prefetch={false}>
+                                    Open the share
+                                </Link>{' '}
+                                to download the data from the page.
+                            </>
+                        )}
                     </p>
                 </>
             )}

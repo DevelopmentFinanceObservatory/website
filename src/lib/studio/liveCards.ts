@@ -18,6 +18,7 @@ import type {
     TextWidget,
     Widget,
 } from '../chat/widgets.ts';
+import { isWithdrawnRefusal, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
@@ -320,6 +321,8 @@ const FAILURE_MOVED: LiveCardFailure = {
     retry: false,
 };
 
+const FAILURE_WITHDRAWN: LiveCardFailure = { message: WITHDRAWN_TEXT, retry: false };
+
 // A pinned frame the slot no longer serves: the browser's own code, and
 // dfo-apis' refusals of a named read.
 const MOVED_CODES: ReadonlySet<string> = new Set([
@@ -350,11 +353,13 @@ const TRANSIENT_CODES: ReadonlySet<string> = new Set([
  * is one of the site's, the browser's, or dfo-ai's transient codes.
  * `moved`: the card was pinned to a frame the slot no longer serves, so a
  * reload of the page, which draws the slot's current card, shows it.
+ * `withdrawn`: the card's data was withdrawn, whatever the back end says of
+ * a retry.
  * `permanent`: every other refusal, one that names the card itself (its
  * component, frame, or recipe is gone or cannot be redrawn), which the same
  * request meets again.
  */
-export type LiveFailureKind = 'transient' | 'moved' | 'permanent';
+export type LiveFailureKind = 'transient' | 'moved' | 'withdrawn' | 'permanent';
 
 export const liveFailureKind = ({
     code,
@@ -363,6 +368,10 @@ export const liveFailureKind = ({
     code: string;
     retryable?: boolean;
 }): LiveFailureKind => {
+    if (isWithdrawnRefusal({ code })) {
+        return 'withdrawn';
+    }
+
     // A back end that says asking again might succeed is believed, whatever
     // its code, and dfo-apis' problem body carries it on every refusal.
     if (retryable || TRANSIENT_CODES.has(code)) {
@@ -375,6 +384,7 @@ export const liveFailureKind = ({
 const FAILURES: Record<LiveFailureKind, LiveCardFailure> = {
     transient: FAILURE_TRANSIENT,
     moved: FAILURE_MOVED,
+    withdrawn: FAILURE_WITHDRAWN,
     permanent: FAILURE_PERMANENT,
 };
 
