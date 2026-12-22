@@ -186,6 +186,17 @@ test('a failed connect gives no value away', async (t) => {
     }
 });
 
+test('a connection refused on every address is named by its code', async () => {
+    // Node's error for it has no message.
+    const refused = Object.assign(new AggregateError([new Error('connect')]), {
+        code: 'ECONNREFUSED',
+    });
+    const client = { query: () => Promise.reject(refused) } as unknown as Pool;
+    const error = await rejection(drizzle(client).execute(sql`select 1`));
+
+    assert.match((error as Error).stack ?? '', /ECONNREFUSED/);
+});
+
 test("Sentry's event and an unhandled rejection's output hold no value", () => {
     const { stdout, stderr } = spawnSync(
         process.execPath,

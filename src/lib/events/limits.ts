@@ -45,8 +45,7 @@ export const redactSharePage = (page: string): string => page.replace(SHARE_PATH
 
 /**
  * A failed write's error as a code safe to log: the Postgres SQLSTATE of the
- * error or its cause, else the error's name. Drizzle's own message lists the
- * query's parameters, so the error itself is never logged.
+ * error or its cause, else the error's name.
  */
 export const safeErrorCode = (error: unknown): string => {
     const code = (value: unknown): string | undefined =>
