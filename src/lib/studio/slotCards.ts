@@ -31,6 +31,7 @@ import { problem, type ProblemStatus, requestInvalidProblem } from '../proxy/pro
 import { hasRows, holdsData } from '../share/cardFacts.ts';
 import {
     cachedCardLoad,
+    CARD_MISMATCH_CODE,
     type CardLoad,
     holdsPin,
     isReadFailure,
@@ -743,7 +744,7 @@ export const readRecordView = async (
 const pinRefused = (
     load: CardLoad,
 ): load is Extract<CardLoad, { state: 'refused' | 'unavailable' }> =>
-    load.state === 'refused' || (load.state === 'unavailable' && load.code === 'backend_invalid');
+    load.state === 'refused' || (load.state === 'unavailable' && load.code === CARD_MISMATCH_CODE);
 
 /** The view an embed (/embed/<id>) draws: its live cards read here through
  *  the cache, as the share page reads them, each card `pins` names on its
@@ -1064,7 +1065,7 @@ export const refusalFailure = ({ code, status }: { code: string; status?: number
  *  draws rows, 404 `not_found` for one that draws none (a note, or no
  *  values on the pin's frame), and the failure otherwise, a refusal as
  *  `refusalFailure` maps it. A reply of another card or frame is
- *  `unavailable` with `backend_invalid` (`servesTarget`). */
+ *  `unavailable` with `card_mismatch` (`servesTarget`). */
 export const pinLoadFailure = (load: CardLoad): Failure | null => {
     switch (load.state) {
         case 'refused':
@@ -1175,7 +1176,7 @@ const timeBounded = (
  * longer holds). Every request first runs `checkSlot`, which the route
  * gives, and a refusal answers as `readFailureResponse` maps it, with no file
  * read: 404 `not_found` for a slot the share does not show, such as a card
- * share's later slots, and 502 `backend_invalid` for a pin the slot serves
+ * share's later slots, and 502 `card_mismatch` for a pin the slot serves
  * as another card or frame.
  * Some of the four without the others, or a revision that
  * is not a whole number from 1, is 400 `request_invalid` (`pinInvalidResponse`). The route's

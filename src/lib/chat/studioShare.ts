@@ -17,9 +17,11 @@ import { readBoundedText } from '@/lib/proxy/boundedBody';
 import { asRecord } from '@/lib/asRecord';
 import { PAGE_LIMITS_CODE, type PageLimit } from '@/lib/components/pageLimits';
 import { COMPONENT_ID } from '@/lib/components/paths';
+import { CARDS_REFUSED_CODE, type RefusedCard } from '@/lib/components/refusedCards';
 import {
     COMPONENT_PAGE_OVERRIDES,
     componentPageDraft,
+    CardsRefusedError,
     componentShareWritesEnabled,
     nativeCards,
     PageLimitsError,
@@ -59,15 +61,34 @@ export const readShareJson = async (body: ReadableStream<Uint8Array> | null): Pr
     }
 };
 
-/** The 400 that refuses a share a component page cannot hold, each limit on a card under the title
- *  the card's owner sees. */
-const pageLimitsProblem = (saved: SavedConversation, limits: PageLimit[]): Response => {
+/** The title the owner of `saved` sees on each card a share stores, by id. */
+const cardTitles = (saved: SavedConversation): ((id: string) => string) => {
     const titles = new Map(
-        savedCanvasWidgetsOf(saved).map((widget) => [
+        [...saved.widgets, ...(saved.textCards ?? [])].map((widget) => [
             widget.id,
-            saved.titles?.[widget.id] ?? widgetTitle(widget),
+            saved.titles?.[widget.id] ?? widgetTitle(widget as Widget),
         ]),
     );
+
+    return (id) => titles.get(id) || 'Untitled';
+};
+
+/** The 422 that refuses a share dfo-apis refuses for `cards`. */
+const cardsRefusedProblem = (saved: SavedConversation, cards: RefusedCard[]): Response => {
+    const titleOf = cardTitles(saved);
+
+    return problem({
+        status: 422,
+        code: CARDS_REFUSED_CODE,
+        detail: 'Some cards of this canvas cannot be shared.',
+        retryable: false,
+        extra: { cards: cards.map((card) => ({ ...card, title: titleOf(card.id) })) },
+    });
+};
+
+/** The 400 that refuses a share a component page cannot hold. */
+const pageLimitsProblem = (saved: SavedConversation, limits: PageLimit[]): Response => {
+    const titleOf = cardTitles(saved);
 
     return problem({
         status: 400,
@@ -80,7 +101,7 @@ const pageLimitsProblem = (saved: SavedConversation, limits: PageLimit[]): Respo
                     ? {
                           cause: limit.cause,
                           id: limit.id,
-                          title: titles.get(limit.id) || 'Untitled',
+                          title: titleOf(limit.id),
                       }
                     : limit,
             ),
@@ -89,14 +110,20 @@ const pageLimitsProblem = (saved: SavedConversation, limits: PageLimit[]): Respo
 };
 
 /** What a route answers when the create of the Studio share `request` asks for is refused with
- *  `error`: `sharesRefusal`, or the page limits only the components' own text shows. */
+ *  `error`: `sharesRefusal`, the page limits only the components' own text shows, or the cards
+ *  dfo-apis refuses. */
 export const studioShareRefusal = (
     { saved, kind, cardId }: StudioShareRequest,
     error: SharesError,
-): Response =>
-    error instanceof PageLimitsError
-        ? pageLimitsProblem(pruneForShare(saved, kind, cardId), error.limits)
+): Response => {
+    if (error instanceof PageLimitsError) {
+        return pageLimitsProblem(pruneForShare(saved, kind, cardId), error.limits);
+    }
+
+    return error instanceof CardsRefusedError
+        ? cardsRefusedProblem(pruneForShare(saved, kind, cardId), error.cards)
         : sharesRefusal(error);
+};
 
 // Whether the cards `saved` shows stand as a component page shows them, one
 // above another at the width each kind of card starts with. The rows are the
@@ -107,7 +134,7 @@ const inDefaultColumn = (saved: SavedConversation): boolean => {
     const ids = cards.map(({ id }) => id);
     // The request's body is read with no check of its layout.
     const layout: SavedConversation['layout'] = saved.layout ?? {};
-    const { rows } = saved.order
+    const { rows } = Array.isArray(saved.order)
         ? rowsFromOrder(ids, saved.order, Object.fromEntries(ids.map((id) => [id, { w: 1, h: 1 }])))
         : rowsFromRects(
               cards.map(({ id }) => ({ id, small: false })),
@@ -143,9 +170,11 @@ const inDefaultColumn = (saved: SavedConversation): boolean => {
  * cannot hold a part of it, a live share is refused with `share_page_limits`,
  * which names each part, and a snapshot is made with every card stored in its
  * payload, which keeps them all. So is a snapshot of cards side by side or of
- * another width than they start with, since a page shows one plain column. `stored: false` refuses that snapshot too,
- * for a caller that needs a slot for each card. The stored form of a card is a
- * canvas of one card, since a card share takes a slot.
+ * another width than they start with, since a page shows one plain column.
+ * `stored: false` refuses a snapshot a page cannot hold too, for a caller that
+ * needs a slot for each card. The stored form of a card is a canvas of one
+ * card, since a card share takes a slot. `makeShare` reads each component
+ * a share shows from its stored values before it makes the share.
  */
 export const buildStudioShare = async (
     deps: SlotDeps,

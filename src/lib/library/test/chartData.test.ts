@@ -653,11 +653,10 @@ test('the pinned CSV serves the frame the page showed from any server after the 
     assert.deepEqual(reads, [DATASET_FRAME]);
     assert.deepEqual(queries, [`2?${pin}`, `2/data?format=csv&bundle=false&${pin}`]);
 
-    // A second download of the card on the same frame confirms the card, then
-    // reads the file.
+    // A second download of the card on the same frame reads only the file.
     queries.length = 0;
     assert.equal((await csv(page.csvHref)).status, 200);
-    assert.deepEqual(queries, [`2?${pin}`, `2/data?format=csv&bundle=false&${pin}`]);
+    assert.deepEqual(queries, [`2/data?format=csv&bundle=false&${pin}`]);
 
     // The unpinned address reads the file on the frame the slot serves now.
     const current = await csv(CSV);
@@ -701,13 +700,12 @@ test("the page's embed draws the frame its download serves after the slot moves 
     assert.deepEqual(sharedCardAddress(view, 'health')?.pin, pin);
 });
 
-test('a page reloaded after a replace pins the current card, and at the share revision its embed saw reads the share again', async (t) => {
+test('a page reloaded at the share revision its embed found a card moved on under pins the current card', async (t) => {
     t.mock.method(console, 'warn', () => {});
 
     // A live card share whose slot 2 holds the card at `revision`, which a
     // replace raises with the share's own.
     let revision = 2;
-    let records = 0;
     const shares: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
@@ -715,8 +713,6 @@ test('a page reloaded after a replace pins the current card, and at the share re
             const path = new URL(String(input)).pathname;
 
             if (path === `/api/presentation/shares/${artifact.shareId}`) {
-                records += 1;
-
                 return Response.json({
                     id: artifact.shareId,
                     kind: 'card',
@@ -740,10 +736,7 @@ test('a page reloaded after a replace pins the current card, and at the share re
     };
     // The page at `seenRevision`, and the lost cards of the embed it frames.
     const reload = async (seenRevision?: number) => {
-        records = 0;
-
         const charts = await pageCharts(shares, artifact, ORIGIN, { seenRevision });
-        const pageRecords = records;
         const pins = embedPinsOf(charts);
         const view = await readEmbedView(
             { shares },
@@ -751,16 +744,16 @@ test('a page reloaded after a replace pins the current card, and at the share re
             { pins, pinPolicy: 'hold' },
         );
 
-        return { revision: pins['health']?.card.revision, lost: view.lost, pageRecords };
+        return { revision: pins['health']?.card.revision, lost: view.lost };
     };
 
-    assert.deepEqual(await reload(), { revision: 2, lost: [], pageRecords: 1 });
+    assert.deepEqual(await reload(), { revision: 2, lost: [] });
 
     // A replace through dfo-apis, which expires no entry of the page's.
     revision = 3;
 
-    assert.deepEqual(await reload(), { revision: 3, lost: [], pageRecords: 0 });
-    assert.deepEqual(await reload(3), { revision: 3, lost: [], pageRecords: 1 });
+    assert.deepEqual(await reload(), { revision: 2, lost: ['health'] });
+    assert.deepEqual(await reload(3), { revision: 3, lost: [] });
 });
 
 for (const [label, answer, refusal, expected] of [
@@ -931,10 +924,10 @@ test('a share made a snapshot directly through dfo-apis draws on its pinned fram
     assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
 
     // Made a snapshot pinning the newer frame, which its slot serves. Until
-    // the share's entry expires the page shows the slot's card as a live one.
+    // the share's entry expires the page shows what it showed.
     state.mode = 'snapshot';
     state.reply = MOVED_FRAME;
-    assert.deepEqual(await shown(), [[['2024', '2024', '2024'], pinned(MOVED_FRAME), true]]);
+    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
 
     // The share's entry, stored before its card's, expires first. The live
     // card entry is still fresh, and the snapshot does not read it.
@@ -951,32 +944,25 @@ test('a share made a snapshot directly through dfo-apis draws on its pinned fram
 
 // A refresh that finds no share stores nothing, so only the entry's age
 // lets a share deleted directly through dfo-apis drop out. A check that
-// fails any other way leaves the share's entry answering, and its cards are
-// drawn unconfirmed until they too are an hour old.
+// fails any other way leaves the cached cards answering.
 const drawnLive = [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]];
 
-for (const [label, fault, within, stale] of [
-    ['a share dfo-apis deleted is gone', 'gone', [], 0],
-    ['a dfo-apis outage leaves the entry in use', 'down', drawnLive, 1],
+for (const [label, fault, after] of [
+    ['a share dfo-apis deleted shows nothing', 'gone', []],
+    ['a dfo-apis outage shows the cached cards', 'down', drawnLive],
 ] as const) {
     test(`a share's cached cards past their maximum age are read again: ${label}`, async (t) => {
         t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-29T00:00:00Z') });
-        const warn = t.mock.method(console, 'warn', () => {});
-        const staleChecks = () =>
-            warn.mock.calls.filter(
-                ({ arguments: [event] }) => event === 'library_share_cards_stale',
-            ).length;
+        t.mock.method(console, 'warn', () => {});
 
         const { state, shown } = switchingShare();
 
         assert.deepEqual(await shown(), drawnLive);
         state[fault] = true;
         t.mock.timers.tick(SHARE_CARDS_MAX_AGE_MS);
-        assert.deepEqual(await shown(), within);
-        assert.equal(staleChecks(), 0);
+        assert.deepEqual(await shown(), drawnLive);
         t.mock.timers.tick(1);
-        assert.deepEqual(await shown(), []);
-        assert.equal(staleChecks(), stale);
+        assert.deepEqual(await shown(), after);
     });
 }
 
@@ -1237,8 +1223,7 @@ for (const [label, slot, expected] of [
     [
         'a card that holds no value answers 404',
         () => Response.json(slotBody('2023', 'unknown', valueless('2023'))),
-        // The second request confirms the kept card.
-        { status: 404, code: 'not_found', reads: 2 },
+        { status: 404, code: 'not_found', reads: 1 },
     ],
 ] as const) {
     test(`the CSV route: ${label}`, async () => {
@@ -1641,7 +1626,7 @@ test('a pinned read dfo-apis answers on another frame is refused and not kept', 
             response.headers.get('cache-control'),
             reads,
         ],
-        [502, 'backend_invalid', 'no-store', 2],
+        [502, 'card_mismatch', 'no-store', 2],
     );
     assert.ok(![...nextCache.stored.keys()].some((key) => isCardEntry(key)));
 });
@@ -1700,8 +1685,7 @@ test('a slow slot read leaves the page without the table, then fills the cache',
     let pending: Promise<unknown> | undefined;
     const slow = backend('snapshot', async () => {
         reads += 1;
-        // Drawing the card is slow; confirming it is not.
-        await new Promise((resolve) => setTimeout(resolve, reads === 1 ? 100 : 0));
+        await new Promise((resolve) => setTimeout(resolve, 100));
 
         return Response.json(slotBody('2023', 'unknown'));
     });
@@ -1720,7 +1704,7 @@ test('a slow slot read leaves the page without the table, then fills the cache',
     const [cached] = await pageCharts(slow, artifact, ORIGIN, { deadlineMs: 10 });
 
     assert.deepEqual(cached?.rows, plotted);
-    assert.equal(reads, 2);
+    assert.equal(reads, 1);
 });
 
 test("the page's reads start four at a time, and none after the batch's fill window", async () => {

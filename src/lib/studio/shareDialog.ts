@@ -10,6 +10,12 @@ import {
     PAGE_LIMITS_CODE,
     readLimits,
 } from '../components/pageLimits.ts';
+import { COMPONENT_ID } from '../components/paths.ts';
+import {
+    CARDS_REFUSED_CODE,
+    type NamedRefusal,
+    readRefusedCards,
+} from '../components/refusedCards.ts';
 import { dataCardsOf } from './liveCards.ts';
 
 /**
@@ -37,6 +43,7 @@ export type ShareRefusal =
     | { code: 'live_cards_blocked'; cardIds: string[] }
     | { code: 'live_too_many_cards'; limit: number; count: number }
     | { code: typeof PAGE_LIMITS_CODE; limits: NamedLimit[] }
+    | { code: typeof CARDS_REFUSED_CODE; cards: NamedRefusal[] }
     | { code: 'share_limit' }
     | { code: 'payload_too_large' }
     | { code: 'share_refused' }
@@ -67,14 +74,16 @@ export type Withdrawal =
  * `failed`: the share was not made and a second try may make it. `limited`:
  * this network has made today's shares (dfo-apis' share allowance).
  * `refused`: the share cannot be made as it stands, because it is too large
- * or dfo-apis refuses it, so no second try is offered.
+ * or dfo-apis refuses it, so no second try is offered. `cards` names the
+ * cards dfo-apis refuses.
  */
 export type ShareLink =
     | { status: 'ready'; id: string; mode: ShareMode }
     | { status: 'withdrawn'; withdrawal: Withdrawal }
     | { status: 'failed' }
     | { status: 'limited' }
-    | { status: 'refused'; reason: 'too_large' | 'refused' };
+    | { status: 'refused'; reason: 'too_large' | 'refused' }
+    | { status: 'refused'; reason: 'cards'; cards: NamedRefusal[] };
 
 /** The dialog's key for a link, which keeps one mode's link from showing for
  *  the other mode and one card's from showing for another. */
@@ -144,6 +153,12 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
         return { refusal: limits.length ? { code, limits } : { code: 'not_retryable' } };
     }
 
+    if (code === CARDS_REFUSED_CODE) {
+        const refused = readRefusedCards(cards);
+
+        return { refusal: refused.length ? { code, cards: refused } : { code: 'not_retryable' } };
+    }
+
     if (code === 'share_limit' || code === 'idempotency_key_reused') {
         return { refusal: { code } };
     }
@@ -186,6 +201,7 @@ const withdrawalOf = (refusal: ShareRefusal, cards: SharedCard[]): Withdrawal | 
             return { reason: 'limit', limit: refusal.limit, count: refusal.count };
         case PAGE_LIMITS_CODE:
             return { reason: 'page', limits: refusal.limits };
+        case CARDS_REFUSED_CODE:
         case 'share_limit':
         case 'payload_too_large':
         case 'share_refused':
@@ -258,6 +274,8 @@ const unmadeLink = (refusal: ShareRefusal): ShareLink => {
     switch (refusal.code) {
         case 'share_limit':
             return { status: 'limited' };
+        case CARDS_REFUSED_CODE:
+            return { status: 'refused', reason: 'cards', cards: refusal.cards };
         case 'payload_too_large':
             return { status: 'refused', reason: 'too_large' };
         case 'share_refused':
@@ -290,6 +308,52 @@ export const openShareLink = async (
     }
 
     report({ status: 'ready', id: mint.id, mode });
+};
+
+// A component page's one layout, whatever the canvas looks like.
+const PAGE_LAYOUT =
+    "The page shows one column, each card at the page's own width, in the site's own theme.";
+const LIVE_DATA =
+    'Each data card shows the latest data whenever the link opens, and your titles, notes and text stay as written.';
+
+/**
+ * What the dialog says of a canvas link and of its embed code. `id` is the
+ * link's share, which says what the link opens: a component page, whose id is
+ * a component's, or a v1 share, which keeps the canvas's layout and theme. With
+ * no link yet the text says nothing of either. `mode` is the link's mode, or
+ * the one it is being made in.
+ */
+export const canvasLinkText = (
+    id: string | undefined,
+    mode: ShareMode,
+): { link: string; embed: string } => {
+    if (id !== undefined && COMPONENT_ID.test(id)) {
+        return {
+            link:
+                mode === 'live'
+                    ? `Shares the canvas without the conversation. Read-only. ${PAGE_LAYOUT} ${LIVE_DATA}`
+                    : `Shares the cards of the canvas without the conversation. Read-only, with numbers that stay as they are. ${PAGE_LAYOUT}`,
+            embed: `Drops the read-only page into any site. ${PAGE_LAYOUT}`,
+        };
+    }
+
+    if (id === undefined) {
+        return {
+            link:
+                mode === 'live'
+                    ? `Shares the canvas without the conversation. Read-only. ${LIVE_DATA}`
+                    : 'Shares the canvas without the conversation. Read-only, frozen at this moment.',
+            embed: 'Drops the read-only canvas into any page.',
+        };
+    }
+
+    return {
+        link:
+            mode === 'live'
+                ? `Shares the canvas without the conversation: every card, its layout and your theme. Read-only. ${LIVE_DATA}`
+                : 'Shares the canvas as it looks right now — every card, its layout and your theme — without the conversation. Read-only, frozen at this moment.',
+        embed: 'Drops the read-only canvas into any page. It follows the theme it was shared with.',
+    };
 };
 
 const NAMES = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });

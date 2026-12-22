@@ -15,6 +15,8 @@ import {
     type ShareRecord,
     type SharesBackend,
 } from './apisShares';
+import { savedCanvasWidgetsOf } from './canvas';
+import type { SavedConversation } from './history';
 import type { ShareKind } from './sharePrune';
 import { ownsShare, shareTokensFenced } from './shareTokens';
 
@@ -25,9 +27,11 @@ import { ComponentError, mutatePage, readComponent, withCharts } from '@/lib/com
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
 import {
     asSharesError,
+    checkStoredCards,
     componentShareWritesEnabled,
     createComponentShare,
     nativeCards,
+    storedNativeCards,
 } from '@/lib/components/sharePages';
 import { setApisCaller } from '@/lib/proxy/caller';
 import { shareCacheTag } from '@/lib/share/cardLoad';
@@ -87,7 +91,9 @@ export const viewerOwnsShare = (
 
 /** Make a share for `userId` (null for a guest), keeping a signed-in
  *  maker's write token. The request's `Idempotency-Key` names the submit a
- *  component page is made for. Without one, the request is its own submit. */
+ *  component page is made for. Without one, the request is its own submit.
+ *  A share that stores the values of the v2 components it shows is made once
+ *  dfo-apis has served each of them, so it shows no withdrawn card. */
 export const makeShare = async (
     incoming: Headers,
     userId: string | null,
@@ -96,6 +102,13 @@ export const makeShare = async (
     const backend = sharesBackendFor(incoming);
 
     if (!componentShareWritesEnabled() || !nativeCards(body.cards)) {
+        const saved = body.payload as SavedConversation | undefined;
+        const stored = saved?.widgets ? storedNativeCards(savedCanvasWidgetsOf(saved)) : [];
+
+        if (stored.length) {
+            await checkStoredCards(backend, stored, visitorToken(incoming, userId));
+        }
+
         return createOwnedShare({ db, backend }, userId, body);
     }
 

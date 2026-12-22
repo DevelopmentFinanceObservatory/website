@@ -627,7 +627,7 @@ const PIN_NAMES = ['component_id', 'revision', 'spec_id', 'content_version'];
  * on that frame (`cachedSlotCheck`), so a link the page pinned serves the page's values from any
  * server however far the slot has moved on. A snapshot pin of another card than the card's slot
  * holds is 404 `frame_not_served` with no read, and a reply of another card or frame is 502
- * `backend_invalid`. The check reads through the card's cached load on the pin, so a repeat
+ * `card_mismatch`. The check reads through the card's cached load on the pin, so a repeat
  * download of a card and frame reads only the file. A request without them first loads its card from the cache
  * and is 404 when the card draws no rows, then serves the file on the frame the slot serves.
  * Some of the four without the others is 400 `request_invalid`, answered before any read. A

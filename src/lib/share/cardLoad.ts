@@ -17,11 +17,13 @@
  * the reply's card as dfo-apis sent it, one set of values, and the card,
  * its rows and its table are drawn from it on each read. A snapshot's
  * target always names its frame, so a snapshot read never reaches a live
- * entry. Each view asks dfo-apis whether the entry's card still stands before
- * it is drawn, so a card dfo-apis has withdrawn is not drawn. When dfo-apis
- * gives no verdict, the entry is drawn for an hour from the read that filled
- * it (`UNCONFIRMED_CARD_MAX_AGE_MS`). Reads of one reference in flight at once
- * on an instance share one request under its own deadline (`sharedRead`).
+ * entry. While component pages are on (`componentPagesEnabled`), each view
+ * asks dfo-apis whether the entry's card still stands before it is drawn, so
+ * a card dfo-apis has withdrawn is not drawn. When dfo-apis gives no verdict,
+ * the entry is drawn for an hour from the read that filled it
+ * (`UNCONFIRMED_CARD_MAX_AGE_MS`). With them off, a view draws the entry with
+ * no request. Reads of one reference in flight at once on an instance share
+ * one request under its own deadline (`sharedRead`).
  * `loadCards` runs a batch of reads four at a time under one deadline.
  *
  * Server-only, without a `server-only` import so `node --test` can load it.
@@ -45,6 +47,7 @@ import {
     sameFrame,
     type Widget,
 } from '../chat/widgets.ts';
+import { componentPagesEnabled } from '../components/paths.ts';
 import { gateOf } from '../studio/gate.ts';
 import { BackendError, componentReadOf, drawnFrame, type LiveCard } from '../studio/liveBackend.ts';
 import { liveCardValuesOf, widgetFromLiveCard } from '../studio/liveCards.ts';
@@ -164,14 +167,17 @@ export const failedLoad = (error: SharesError | BackendError): FailedLoad =>
               retryAfterS: error instanceof SharesError ? error.retryAfterS : undefined,
           };
 
-const MISMATCH: FailedLoad = { state: 'unavailable', code: 'backend_invalid', retryable: true };
+/** The code of a reply that holds another card or frame than the target's. */
+export const CARD_MISMATCH_CODE = 'card_mismatch';
+
+const MISMATCH: FailedLoad = { state: 'unavailable', code: CARD_MISMATCH_CODE, retryable: true };
 
 // Whether `load` leaves open if dfo-apis still serves the card: no answer, a
 // timeout, a 429, a 5xx or a reply that cannot be read. Any other failure is
 // dfo-apis' answer, a reply of another card or frame included.
 const noVerdict = (load: FailedLoad): boolean =>
     load.state === 'unavailable' &&
-    load !== MISMATCH &&
+    load.code !== CARD_MISMATCH_CODE &&
     (load.code === 'backend_invalid' ||
         load.status === undefined ||
         load.status === 408 ||
@@ -281,13 +287,12 @@ type Flight = {
 
 type Flights = Map<string, Flight>;
 
-// The reads in flight on this instance (`reads`), by reference, whether
-// the read names its pin and the ETag it sends, and the live reads of a slot
-// that name none
-// (`live`), by share and slot, which a reader that does not know the slot's
-// card joins (`liveReadInFlight`). Next bundles this module into each route
-// that imports it, so the maps live on `globalThis`, where every copy in the
-// process finds the same two.
+// The reads in flight on this instance. `reads` keys them by reference,
+// whether the read names its pin, and the ETag it sends. `live` keys the live
+// reads that name no pin by share and slot, for a reader that does not know
+// the slot's card (`liveReadInFlight`). Next bundles this module into each
+// route that imports it, so the maps live on `globalThis`, where every copy
+// in the process finds the same two.
 const IN_FLIGHT = Symbol.for('dfo-website.share.cardFlights');
 const { reads: inFlight, live: liveInFlight } = ((
     globalThis as typeof globalThis & { [IN_FLIGHT]?: { reads: Flights; live: Flights } }
@@ -435,7 +440,7 @@ const loadOf = (entry: CardEntry | FailedLoad, target: SlotTarget, held: Widget)
  * no cache. With `named`, the read names the target's card and frame
  * (`SlotPin`), as a pinned link does; otherwise it reads the frame the slot
  * serves, which for a snapshot is the one its record pins. A reply
- * `servesTarget` refuses is `unavailable` (`backend_invalid`). A drawn live
+ * `servesTarget` refuses is `unavailable` (`CARD_MISMATCH_CODE`). A drawn live
  * load names the card its reply holds. A failed read is a load too; any
  * other error throws. A read of a reference already in flight waits on it
  * (`sharedRead`).
@@ -489,7 +494,8 @@ const confirmedEntry = async (
 };
 
 // What `cachedCardLoad` draws from: the entry the cache holds for `target`,
-// as `confirmedEntry` gives it, or what this call's own read gave.
+// as `confirmedEntry` gives it while component pages are on, or what this
+// call's own read gave.
 const cachedEntry = async (
     backend: SharesBackend,
     shareId: string,
@@ -525,7 +531,7 @@ const cachedEntry = async (
             return own.read;
         }
 
-        return entry.state === 'read'
+        return entry.state === 'read' && componentPagesEnabled()
             ? await confirmedEntry(backend, shareId, target, named, entry, confirm)
             : entry;
     } catch (error) {
@@ -551,8 +557,9 @@ const cachedEntry = async (
  * link's values fill no entry and a renewed frame serves at once; and a
  * live reply of another card than the target's, which a newer share record
  * names. The cache is stale-while-revalidate, as `unstable_cache` is, so
- * an entry can outlive what it holds. A call that finds one reads the slot
- * naming the entry's ETag before it draws: a 304, which dfo-apis answers
+ * an entry can outlive what it holds. With component pages off, a call that
+ * finds one draws it. With them on, the call first reads the slot naming the
+ * entry's ETag: a 304, which dfo-apis answers
  * without drawing the card, draws the entry, and any other answer, such as
  * a withdrawn card's refusal, stands in its place. When dfo-apis gives no
  * verdict (`noVerdict`), before `confirm` aborts when one is given, the entry

@@ -17,7 +17,7 @@ export const TEXT_MAX_CHARS = 1000;
 export const PAGE_LIMITS_CODE = 'share_page_limits';
 
 const CANVAS_CAUSES = ['count', 'theme'] as const;
-const CARD_CAUSES = ['title', 'note', 'note_and_text', 'text', 'view', 'size'] as const;
+const CARD_CAUSES = ['title', 'note', 'note_and_text', 'text', 'own_text', 'view', 'size'] as const;
 
 type CanvasCause = (typeof CANVAS_CAUSES)[number];
 export type CardCause = (typeof CARD_CAUSES)[number];
@@ -68,6 +68,8 @@ const limitText = (limit: NamedLimit): string => {
             return `The note on ${named(limit.title)} and the card's own text come to over ${TEXT_MAX_CHARS} characters.`;
         case 'text':
             return `The text card ${named(limit.title)} is over ${TEXT_MAX_CHARS} characters.`;
+        case 'own_text':
+            return `The text of ${named(limit.title)} is over ${TEXT_MAX_CHARS} characters.`;
         case 'view':
             return `${named(limit.title)} is switched to another chart type.`;
         case 'size':

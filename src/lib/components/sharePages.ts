@@ -12,6 +12,7 @@ import {
     mutatePage,
     readComponent,
     type ComponentBackend,
+    withdrawComponent,
 } from './client.ts';
 import {
     type CardCause,
@@ -22,6 +23,7 @@ import {
     TITLE_MAX_CHARS,
 } from './pageLimits.ts';
 import { COMPONENT_ID, componentPagesEnabled } from './paths.ts';
+import { CARDS_REFUSED_CODE, type RefusedCard, type RefusedCause } from './refusedCards.ts';
 
 const SHARE_READ_CONCURRENCY = 3;
 
@@ -90,14 +92,17 @@ const pageHead = (title: string): { title?: string; text?: string } => {
     };
 };
 
-type Note = { kind: 'note'; text: string; title?: string };
+/** A text card of a page. `on` is its id on the canvas. */
+type Note = { kind: 'note'; on: string; text: string; title?: string };
 
 /** A data card of a page: its component, with the title and note its owner gave it, and whether
- *  its owner shows a chart as a table. A note names the canvas card `on` which it stands. */
+ *  its owner shows a chart as a table. `on` is its id on the canvas, which a share of bare
+ *  components has none of. */
 type Placed = {
     component: string;
+    on?: string;
     title?: string;
-    note?: { on: string; text: string };
+    note?: string;
     asTable?: true;
 };
 
@@ -113,6 +118,17 @@ export class PageLimitsError extends SharesError {
     }
 }
 
+/** A share dfo-apis refuses for the `cards` it names. */
+export class CardsRefusedError extends SharesError {
+    readonly cards: RefusedCard[];
+
+    constructor(cards: RefusedCard[]) {
+        super(CARDS_REFUSED_CODE, { status: 422, retryable: false });
+        // Two cards can draw one component.
+        this.cards = [...new Map(cards.map((card) => [card.id, card])).values()];
+    }
+}
+
 const naturalView = (widget: Record<string, unknown>): string | null => {
     if (widget.kind === 'table') return 'chart-table';
     if (widget.kind !== 'chart') return null;
@@ -121,7 +137,7 @@ const naturalView = (widget: Record<string, unknown>): string | null => {
 };
 
 /** What a page holds of the text card `widget`, or the causes it cannot. */
-const noteOf = (body: string, title: string): Note | CardCause[] => {
+const noteOf = (on: string, body: string, title: string): Note | CardCause[] => {
     const text = plainText(body);
     const heading = oneLine(title);
     const causes: CardCause[] = [
@@ -129,7 +145,9 @@ const noteOf = (body: string, title: string): Note | CardCause[] => {
         ...(fits(text, TEXT_MAX_CHARS) ? [] : (['text'] as const)),
     ];
 
-    return causes.length ? causes : { kind: 'note', text, ...(heading ? { title: heading } : {}) };
+    return causes.length
+        ? causes
+        : { kind: 'note', on, text, ...(heading ? { title: heading } : {}) };
 };
 
 /** What a page holds of the data card `id`, `widget` drawing `component`, or the causes it cannot.
@@ -158,8 +176,9 @@ const placedOf = (
         ? causes
         : {
               component,
+              on: id,
               ...(title ? { title } : {}),
-              ...(note.trim() ? { note: { on: id, text: note } } : {}),
+              ...(note.trim() ? { note } : {}),
               ...(asTable ? { asTable } : {}),
           };
 };
@@ -232,7 +251,7 @@ export const componentPageDraft = ({
 
             const renamed = asRecord(content.titles)?.[id];
 
-            item = noteOf(widget.body, String(renamed ?? widget.title ?? ''));
+            item = noteOf(id, widget.body, String(renamed ?? widget.title ?? ''));
         } else {
             const card = cards[slot];
 
@@ -275,7 +294,7 @@ type Draft = Parameters<typeof createComponent>[1];
  *  components, and a body that changed between tries makes a new one. */
 const creatorOf =
     (backend: ComponentBackend, token: string, action: string) =>
-    (place: number | 'page', draft: Draft): Promise<Component> =>
+    (place: number | 'page', draft: Draft, onMade: (id: string) => void): Promise<Component> =>
         createComponent(
             backend,
             draft,
@@ -283,6 +302,7 @@ const creatorOf =
             createHash('sha256')
                 .update(JSON.stringify([action, place, draft]))
                 .digest('base64url'),
+            onMade,
         );
 
 /** A chart's selection as a table takes it: a table has no value axis to scale or bound. */
@@ -301,14 +321,11 @@ const tableSelection = (selection: Component['selection']): Component['selection
 
 /** The text of `component` with its owner's note after it. */
 const textOf = (component: Component, { note }: Placed): string | null =>
-    note ? [component.text, note.text].filter(Boolean).join('\n\n') : component.text;
+    note ? [component.text, note].filter(Boolean).join('\n\n') : component.text;
 
-const shareItem = async (
-    create: (draft: Draft) => Promise<Component>,
-    component: Component,
-    placed: Placed,
-    latest: boolean,
-): Promise<Component> => {
+/** The copy a page needs of `component` to show it as `placed` does, or null when it can hold
+ *  the component itself. A fixed copy names the version the component draws. */
+const copyOf = (component: Component, placed: Placed, latest: boolean): Draft | null => {
     const kind = placed.asTable ? 'table' : component.kind;
     const selection = placed.asTable ? tableSelection(component.selection) : component.selection;
     const title = placed.title ?? (component.title || null);
@@ -316,12 +333,11 @@ const shareItem = async (
     const asMade =
         kind === component.kind && title === (component.title || null) && text === component.text;
 
-    if (latest && !component.sourceVersion && asMade) return component;
+    if (latest && !component.sourceVersion && asMade) return null;
 
     const version = latest ? null : drawnVersion(component);
-    if (!latest && component.dataset && !version) throw conflict();
 
-    const copy = await create({
+    return {
         kind,
         // A create takes a title of 1 character or more.
         ...(title ? { title } : {}),
@@ -330,22 +346,46 @@ const shareItem = async (
             ? { source: { dataset: component.dataset, ...(version ? { version } : {}) } }
             : {}),
         ...(selection ? { select: selection } : {}),
-    });
-
-    if (
-        !copy.published ||
-        copy.kind !== kind ||
-        copy.title !== title ||
-        copy.text !== text ||
-        copy.dataset !== component.dataset ||
-        copy.sourceVersion !== version ||
-        !isDeepStrictEqual(copy.selection, selection)
-    ) {
-        throw conflict();
-    }
-
-    return copy;
+    };
 };
+
+/** What a component cannot hold of `copy`, a card's own words or its owner's. A component mapped
+ *  from v1 can hold a longer title and text than a create takes. */
+const copyLimits = (copy: Draft, { on: id, note }: Placed): PageLimit[] => {
+    if (id === undefined) return [];
+
+    return [
+        ...(fits(copy.title ?? '', TITLE_MAX_CHARS) ? [] : [{ cause: 'title' as const, id }]),
+        ...(fits(copy.text ?? '', TEXT_MAX_CHARS)
+            ? []
+            : [{ cause: note ? ('note_and_text' as const) : ('own_text' as const), id }]),
+    ];
+};
+
+/** Whether `made` is the component `asked` for. */
+const isAsAsked = (made: Component, asked: Draft): boolean =>
+    made.published &&
+    made.kind === asked.kind &&
+    made.title === (asked.title ?? null) &&
+    made.text === (asked.text ?? null) &&
+    made.dataset === (asked.source?.dataset ?? null) &&
+    made.sourceVersion === (asked.source?.version ?? null) &&
+    isDeepStrictEqual(made.selection, asked.select ?? null);
+
+/** The codes that refuse one card. Any other refuses the caller, whichever card is asked for. */
+const CARD_CAUSES: Readonly<Record<string, RefusedCause>> = {
+    select_limit_exceeded: 'rows',
+    binding_invalid: 'no_rows',
+    dataset_unknown: 'unavailable',
+    version_expired: 'unavailable',
+    version_withdrawn: 'unavailable',
+    version_replaced: 'unavailable',
+    request_invalid: 'refused',
+};
+
+/** Why `error` refuses the card a call was for, or undefined when it does not. */
+const cardCause = (error: unknown): RefusedCause | undefined =>
+    error instanceof ComponentError && !error.retryable ? CARD_CAUSES[error.code] : undefined;
 
 const matchesPage = (page: Component, expected: readonly Component[], latest: boolean): boolean =>
     page.live === latest &&
@@ -362,11 +402,158 @@ const matchesPage = (page: Component, expected: readonly Component[], latest: bo
         );
     });
 
+const boundedBy = (backend: ComponentBackend): ComponentBackend => ({
+    ...backend,
+    signal: AbortSignal.any([
+        AbortSignal.timeout(10_000),
+        ...(backend.signal ? [backend.signal] : []),
+    ]),
+});
+
+/** `items` through `run`, SHARE_READ_CONCURRENCY at a time, in order. */
+const inGroups = async <Item, Result>(
+    items: readonly Item[],
+    run: (item: Item) => Promise<Result>,
+): Promise<Result[]> => {
+    const results: Result[] = [];
+
+    for (let start = 0; start < items.length; start += SHARE_READ_CONCURRENCY) {
+        results.push(
+            ...(await Promise.all(items.slice(start, start + SHARE_READ_CONCURRENCY).map(run))),
+        );
+    }
+
+    return results;
+};
+
+/** A card to read: its component, and its id on the canvas when it has one. */
+type CardToRead = { ref: CardRef; id?: string };
+
+/**
+ * The components `cards` draw, each published and at the revision its card names. The ones
+ * dfo-apis refuses, or holds at another revision, are thrown together as a `CardsRefusedError`. A
+ * read that gets no answer, or one the site cannot read, throws an error a retry can outlive.
+ */
+const readOriginals = async (
+    backend: ComponentBackend,
+    cards: readonly CardToRead[],
+    token?: string,
+): Promise<Component[]> => {
+    const reads = await inGroups(
+        cards,
+        async ({ ref, id }): Promise<Component | { refused: RefusedCause; id?: string }> => {
+            const read = await readComponent(backend, ref.component_id, { token }).catch(
+                (error: unknown) => {
+                    const cause = cardCause(error);
+
+                    if (cause) return { cause };
+                    if (error instanceof ComponentError && error.code === 'backend_invalid') {
+                        throw new ComponentError(error.code, error.status, true);
+                    }
+
+                    throw error;
+                },
+            );
+
+            if (read && 'cause' in read) return { refused: read.cause, id };
+            if (!read?.component.published || read.component.kind === 'page') {
+                return { refused: 'unavailable', id };
+            }
+
+            return read.component.revision === ref.revision
+                ? read.component
+                : { refused: 'changed', id };
+        },
+    );
+    const refused = reads.flatMap((read) => ('refused' in read ? [read] : []));
+
+    if (refused.length) {
+        const named = refused.flatMap(({ refused: cause, id }) =>
+            id === undefined ? [] : [{ cause, id }],
+        );
+
+        throw named.length ? new CardsRefusedError(named) : conflict();
+    }
+
+    return reads.flatMap((read) => ('refused' in read ? [] : [read]));
+};
+
+/** The cards of v2 components among `widgets`, a share's shown cards, that no slot draws, so the
+ *  share stores their values. */
+export const storedNativeCards = (widgets: readonly unknown[]): Required<CardToRead>[] =>
+    widgets.flatMap((raw) => {
+        const widget = asRecord(raw);
+        const ref = asRecord(widget?.ref);
+
+        return typeof widget?.id === 'string' &&
+            widget.slot === undefined &&
+            typeof ref?.component_id === 'string' &&
+            COMPONENT_ID.test(ref.component_id) &&
+            typeof ref.revision === 'number'
+            ? [
+                  {
+                      id: widget.id,
+                      ref: { component_id: ref.component_id, revision: ref.revision },
+                  },
+              ]
+            : [];
+    });
+
+/** Reads the components of `cards`, whose values a share is to store, and throws unless dfo-apis
+ *  serves each one (`readOriginals`). */
+export const checkStoredCards = async (
+    backend: ComponentBackend,
+    cards: readonly Required<CardToRead>[],
+    token?: string,
+): Promise<void> => {
+    await readOriginals(boundedBy(backend), cards, token).catch(asSharesError);
+};
+
+/** Withdraws the components `ids`, which a refused share made. It withdraws none when the share's
+ *  page `pageId` is published, as another submit under the same key may have done. One that cannot
+ *  be withdrawn is logged. */
+const withdrawCopies = async (
+    backend: ComponentBackend,
+    ids: readonly string[],
+    token: string,
+    pageId?: string,
+): Promise<void> => {
+    // The share's own deadline may have passed.
+    const bounded = boundedBy({ ...backend, signal: undefined });
+    const kept = (component: string) => (error: unknown) => {
+        console.error('share: a copy of a refused share was not withdrawn', {
+            component,
+            code: error instanceof ComponentError ? error.code : String(error),
+        });
+    };
+
+    if (pageId) {
+        try {
+            const page = await readComponent(bounded, pageId, { token });
+
+            if (page?.component.published) return;
+        } catch (error) {
+            kept(pageId)(error);
+
+            return;
+        }
+    }
+
+    await inGroups(ids, (id) => withdrawComponent(bounded, id, token).catch(kept(id)));
+};
+
+/** Whether trying the share again under its key can finish it, so that its copies are kept. */
+const canResume = (error: unknown): boolean =>
+    error instanceof ComponentError && error.retryable && error.code !== 'allowance_exhausted';
+
 /**
  * Makes the component page a share shows, with its notes and copies.
  * `action` names the submit that asked for it: a retry that repeats it gets
  * the same page, and a share submitted anew, which has another, gets a page
  * of its own (`creatorOf`).
+ *
+ * A share refused part-way withdraws what it made. One that a retry can
+ * finish keeps it, and the retry's creates answer the same components.
  */
 export const createComponentShare = async (
     backend: ComponentBackend,
@@ -380,77 +567,88 @@ export const createComponentShare = async (
         throw new SharesError('unsupported_kind', { status: 400 });
     }
 
-    const bounded = {
-        ...backend,
-        signal: AbortSignal.any([
-            AbortSignal.timeout(10_000),
-            ...(backend.signal ? [backend.signal] : []),
-        ]),
-    };
-
+    const bounded = boundedBy(backend);
     const create = creatorOf(bounded, token, action);
+    const made: string[] = [];
+    let pageId: string | undefined;
+    const onMade = (id: string) => void made.push(id);
 
     try {
-        const originals: Component[] = [];
-        for (let start = 0; start < body.cards.length; start += SHARE_READ_CONCURRENCY) {
-            const group = body.cards.slice(start, start + SHARE_READ_CONCURRENCY);
-            const found = await Promise.all(
-                group.map(async (ref) => {
-                    const read = await readComponent(bounded, ref.component_id, { token });
-
-                    if (
-                        !read?.component.published ||
-                        read.component.kind === 'page' ||
-                        read.component.revision !== ref.revision
-                    ) {
-                        throw conflict();
-                    }
-
-                    return read.component;
-                }),
-            );
-            originals.push(...found);
-        }
-        const items: Component[] = [];
-
+        const cardOf = new Map(
+            draft.items.flatMap((entry) =>
+                'component' in entry ? [[entry.component, entry.on]] : [],
+            ),
+        );
+        const originals = await readOriginals(
+            bounded,
+            body.cards.map((ref) => ({ ref, id: cardOf.get(ref.component_id) })),
+            token,
+        );
         const byId = new Map(originals.map((component) => [component.id, component]));
-        // Before the first create, so a refused share leaves no component.
-        const limits = draft.items.flatMap((entry): PageLimit[] => {
-            const original = 'component' in entry && byId.get(entry.component);
+        // Each item of the page in order: a component it holds as it is, or one to create.
+        const planned = draft.items.map(
+            (entry): { held: Component } | { asked: Draft; on?: string } => {
+                if (!('component' in entry)) {
+                    const { on, ...note } = entry;
 
-            return original && entry.note && !fits(textOf(original, entry) ?? '', TEXT_MAX_CHARS)
-                ? [{ cause: 'note_and_text', id: entry.note.on }]
-                : [];
+                    return { asked: note, on };
+                }
+
+                const original = byId.get(entry.component);
+
+                if (!original) throw conflict();
+
+                const asked = copyOf(original, entry, body.latest);
+
+                if (asked && !body.latest && original.dataset && !asked.source?.version) {
+                    throw conflict();
+                }
+
+                return asked ? { asked, on: entry.on } : { held: original };
+            },
+        );
+        // Before the first create, so a refused share leaves no component.
+        const limits = draft.items.flatMap((entry, place): PageLimit[] => {
+            const plan = planned[place]!;
+
+            return 'component' in entry && 'asked' in plan ? copyLimits(plan.asked, entry) : [];
         });
 
         if (limits.length) throw new PageLimitsError(limits);
 
-        for (const [place, entry] of draft.items.entries()) {
-            if ('component' in entry) {
-                const original = byId.get(entry.component);
-                if (!original) throw conflict();
-                items.push(
-                    await shareItem((copy) => create(place, copy), original, entry, body.latest),
-                );
-            } else {
-                const note = await create(place, entry);
-                if (
-                    !note.published ||
-                    note.kind !== 'note' ||
-                    note.text !== entry.text ||
-                    note.title !== (entry.title ?? null)
-                )
-                    throw conflict();
-                items.push(note);
+        const items: Component[] = [];
+
+        for (const [place, plan] of planned.entries()) {
+            if ('held' in plan) {
+                items.push(plan.held);
+                continue;
             }
+
+            const item = await create(place, plan.asked, onMade).catch((error: unknown) => {
+                const cause = cardCause(error);
+
+                throw cause && plan.on !== undefined
+                    ? new CardsRefusedError([{ cause, id: plan.on }])
+                    : error;
+            });
+
+            if (!isAsAsked(item, plan.asked)) throw conflict();
+
+            items.push(item);
         }
 
-        const page = await create('page', {
-            ...draft,
-            kind: 'page',
-            published: false,
-            items: items.map(({ id }) => id),
-        });
+        const page = await create(
+            'page',
+            {
+                ...draft,
+                kind: 'page',
+                published: false,
+                items: items.map(({ id }) => id),
+            },
+            onMade,
+        );
+
+        pageId = page.id;
 
         if (!body.latest && !page.published && page.revision === 1) {
             const fixed = await mutatePage(bounded, page.id, token, 'snapshot', {
@@ -483,6 +681,8 @@ export const createComponentShare = async (
 
         return { id: page.id };
     } catch (error) {
+        if (made.length && !canResume(error)) await withdrawCopies(backend, made, token, pageId);
+
         return asSharesError(error);
     }
 };

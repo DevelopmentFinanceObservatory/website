@@ -16,7 +16,12 @@ import {
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components/paths.ts';
 import { readSharedBundle } from '../components/shareDrawing.ts';
 import { componentShareCsv } from '../components/shareCsv.ts';
-import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
+import { SharesError } from '../chat/apisShares.ts';
+import {
+    CardsRefusedError,
+    componentPageDraft,
+    createComponentShare,
+} from '../components/sharePages.ts';
 import {
     CACHE,
     COMPONENT_BASE,
@@ -501,7 +506,10 @@ test('a native page carries its data items and notes, with conversations kept on
 
     assert.deepEqual(componentPageDraft({ ...input, kind: 'canvas' }), {
         title: 'A page',
-        items: [{ kind: 'note', text: 'Notes' }, { component: ITEM }],
+        items: [
+            { kind: 'note', on: 'notes', text: 'Notes' },
+            { component: ITEM, on: 'chart' },
+        ],
     });
     assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
 });
@@ -591,7 +599,6 @@ test('native shares reject omitted cards and what a page cannot hold before a wr
     for (const [status, code, retryable] of [
         [429, 'rate_limited', true],
         [503, 'service_unavailable', true],
-        [422, 'binding_invalid', false],
     ] as const) {
         await assert.rejects(
             createComponentShare(
@@ -603,11 +610,28 @@ test('native shares reject omitted cards and what a page cannot hold before a wr
             { code, status, retryable },
         );
     }
+    // A refusal of a card names it, whether its read says so or finds none.
+    for (const [status, code, cause] of [
+        [422, 'binding_invalid', 'no_rows'],
+        [410, 'component_withdrawn', 'unavailable'],
+    ] as const) {
+        await assert.rejects(
+            createComponentShare(
+                { base: APIS, fetch: async () => problemReply(status, code) },
+                base,
+                'token',
+                { action: 'one' },
+            ),
+            { code: 'share_cards_refused', retryable: false, cards: [{ cause, id: 'chart' }] },
+        );
+    }
     // The API refuses an empty title, so the page is sent without one.
-    assert.deepEqual(componentPageDraft({ ...base, title: '' }), { items: [{ component: ITEM }] });
+    assert.deepEqual(componentPageDraft({ ...base, title: '' }), {
+        items: [{ component: ITEM, on: 'chart' }],
+    });
     assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
         title: 'é'.repeat(120),
-        items: [{ component: ITEM }],
+        items: [{ component: ITEM, on: 'chart' }],
     });
 });
 
@@ -628,7 +652,12 @@ test('a page draft holds the words and table views of a canvas, and names each p
             ],
             payload: { widgets, ...extra },
         });
-    const note = { kind: 'note', title: 'Context', text: 'One «quoted».\n\nTwo\u00a0words.' };
+    const note = {
+        kind: 'note',
+        on: 'note',
+        title: 'Context',
+        text: 'One «quoted».\n\nTwo\u00a0words.',
+    };
 
     assert.deepEqual(
         draftOf({
@@ -641,8 +670,8 @@ test('a page draft holds the words and table views of a canvas, and names each p
         {
             title: 'Aid',
             items: [
-                { component: ITEM, title: 'My title', asTable: true },
-                { component: LAST, note: { on: 'bar', text: 'Read\nthis' } },
+                { component: ITEM, on: 'line', title: 'My title', asTable: true },
+                { component: LAST, on: 'bar', note: 'Read\nthis' },
                 note,
             ],
         },
@@ -694,40 +723,128 @@ test('a page draft holds the words and table views of a canvas, and names each p
     }
 });
 
-test("a note too long beside the card's own text names its card before anything is made", async () => {
-    const backend = {
-        base: APIS,
-        fetch: async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-            assert.notEqual(init?.method, 'POST');
+for (const [label, own, notes, cause] of [
+    [
+        'a note too long beside the text',
+        { text: 'x'.repeat(600) },
+        'y'.repeat(500),
+        'note_and_text',
+    ],
+    ['a text past the limit', { text: 'x'.repeat(1001) }, '', 'own_text'],
+    ['a title past the limit', { title: 'x'.repeat(121) }, 'Read this', 'title'],
+] as const) {
+    test(`a card mapped from v1 with ${label} is named before anything is made`, async () => {
+        const backend = {
+            base: APIS,
+            fetch: async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+                assert.notEqual(init?.method, 'POST');
 
-            return componentJson({
-                ...COMPONENT,
-                kind: 'line',
-                id: ITEM,
-                source: SOURCE,
-                text: 'x'.repeat(600),
-            });
-        },
-    };
+                return componentJson({
+                    ...COMPONENT,
+                    kind: 'line',
+                    id: ITEM,
+                    source: { ...SOURCE, version: CV_1 },
+                    ...own,
+                });
+            },
+        };
 
-    await assert.rejects(
-        createComponentShare(
+        await assert.rejects(
+            createComponentShare(
+                backend,
+                {
+                    kind: 'canvas',
+                    title: 'Aid',
+                    latest: true,
+                    cards: [{ component_id: ITEM, revision: 1 }],
+                    payload: {
+                        widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
+                        notes: { chart: notes },
+                    },
+                },
+                'token',
+                { action: 'share-one' },
+            ),
+            { limits: [{ cause, id: 'chart' }] },
+        );
+    });
+}
+
+test('a share refused at its third card withdraws the two copies it made and names the card', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const ids = [6, 7, 8].map((at) => `comp_${String(at).padStart(26, '0')}`);
+    const share = async (status: number, code: string) => {
+        const live = new Set<string>();
+        const backend = {
+            base: APIS,
+            fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+                const id = new URL(String(input)).pathname.split('/').at(-1)!;
+
+                if (init?.method === 'POST') {
+                    if (live.size === 2) return problemReply(status, code);
+
+                    const copy = `comp_${String(live.size + 20).padStart(26, '0')}`;
+
+                    live.add(copy);
+
+                    return componentJson(
+                        { ...COMPONENT, ...served(JSON.parse(String(init.body))), id: copy },
+                        { status: 201 },
+                    );
+                }
+                if (init?.method === 'DELETE') {
+                    assert.equal(new Headers(init.headers).get('if-match'), '"6f6e65"');
+                    live.delete(id);
+
+                    return new Response(null, {
+                        status: 204,
+                        headers: { 'cache-control': CACHE.noStore },
+                    });
+                }
+
+                return componentJson(
+                    { ...COMPONENT, kind: 'line', id, source: SOURCE },
+                    { headers: { etag: '"6f6e65"' } },
+                );
+            },
+        };
+        const error = await createComponentShare(
             backend,
             {
                 kind: 'canvas',
                 title: 'Aid',
                 latest: true,
-                cards: [{ component_id: ITEM, revision: 1 }],
+                cards: ids.map((component_id) => ({ component_id, revision: 1 })),
                 payload: {
-                    widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
-                    notes: { chart: 'y'.repeat(500) },
+                    widgets: ids.map((_, slot) => ({
+                        id: `c${slot}`,
+                        kind: 'chart',
+                        chartType: 'line',
+                        slot,
+                    })),
+                    notes: { c0: 'One', c1: 'Two', c2: 'Three' },
                 },
             },
-            'token',
+            'owner',
             { action: 'share-one' },
-        ),
-        { limits: [{ cause: 'note_and_text', id: 'chart' }] },
-    );
+        ).catch((caught: unknown) => caught);
+
+        return { error, left: live.size };
+    };
+
+    const refused = await share(422, 'select_limit_exceeded');
+
+    assert.ok(refused.error instanceof CardsRefusedError);
+    assert.deepEqual(refused.error.cards, [{ cause: 'rows', id: 'c2' }]);
+    assert.equal(refused.left, 0);
+
+    // A retry finishes this one with the copies it finds.
+    const busy = await share(503, 'service_unavailable');
+
+    assert.ok(busy.error instanceof SharesError);
+    assert.deepEqual([busy.error.code, busy.error.retryable], ['service_unavailable', true]);
+    assert.equal(busy.left, 2);
 });
 
 test('a retitled, noted chart shown as a table is shared as a table that holds them', async () => {

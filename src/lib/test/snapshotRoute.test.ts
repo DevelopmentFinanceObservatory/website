@@ -45,9 +45,9 @@ test('strict snapshot refusal stays nonretryable from the owner route to the dia
     const cases = [
         [PATCH, COMPONENT_ID, 'strict', 400, 'snapshot_unavailable', false, 'blocked'],
         [PATCH, COMPONENT_ID, 'transient', 502, 'transient_unavailable', true, 'failed'],
-        [PATCH, COMPONENT_ID, 'not_found', 404, 'not_found', false, 'failed'],
-        [PATCH, LEGACY_ID, 'strict', 502, 'share_refused', false, 'failed'],
-        [DELETE, COMPONENT_ID, 'strict', 502, 'share_refused', false, 'failed'],
+        [PATCH, COMPONENT_ID, 'not_found', 404, 'not_found', false, 'refused'],
+        [PATCH, LEGACY_ID, 'strict', 502, 'share_refused', false, 'refused'],
+        [DELETE, COMPONENT_ID, 'strict', 502, 'share_refused', false, 'refused'],
     ] as const;
 
     for (const [route, id, result, status, code, retryable, outcome] of cases) {
@@ -68,11 +68,7 @@ test('strict snapshot refusal stays nonretryable from the owner route to the dia
             return response;
         };
 
-        // A failure whose answer says a retry will not help is `refused`.
-        assert.equal(
-            await snapshotShare(fetcher, id),
-            outcome === 'failed' && !retryable ? 'refused' : outcome,
-        );
+        assert.equal(await snapshotShare(fetcher, id), outcome);
         assert.equal(responses.length, 1);
         assert.equal(responses[0].status, status);
         const problem = await responses[0].json();

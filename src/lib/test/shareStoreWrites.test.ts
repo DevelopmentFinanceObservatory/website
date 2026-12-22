@@ -264,3 +264,78 @@ test('a retried submit makes one page, and two shares of the same cards make two
     await submit();
     assert.equal(pages(), 5);
 });
+
+test('a snapshot that stores the values of v2 cards is made only when dfo-apis serves each card', async (t) => {
+    const refs = ['comp_0000000000000000000000000A', 'comp_0000000000000000000000000B'];
+    const saved = {
+        id: 'conv',
+        sessionId: null,
+        componentRefs: [],
+        title: 'T',
+        updatedAt: 1,
+        messages: [],
+        activity: [],
+        turnCount: 1,
+        pinnedIds: ['c0', 'c1'],
+        removedIds: [],
+        layout: {},
+        textCards: [],
+        widgets: refs.map((component_id, at) => ({
+            kind: 'chart',
+            id: `c${at}`,
+            turn: 1,
+            chartType: 'line',
+            title: 'Aid',
+            categories: ['2024'],
+            series: [{ label: 'Kenya', values: [1] }],
+            ref: { component_id, revision: 1 },
+        })),
+    };
+    const calls: string[] = [];
+    let second: () => Response;
+
+    t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
+        const { pathname } = new URL(input);
+        const id = pathname.split('/').at(-1);
+
+        calls.push(init?.method ?? 'GET');
+
+        return id === refs[1]
+            ? second()
+            : componentJson({ ...COMPONENT_BASE, id: refs[0], kind: 'line' });
+    });
+    Object.assign(process.env, {
+        V2_COMPONENTS_ENABLED: 'true',
+        V2_COMPONENT_SHARE_WRITES_ENABLED: 'true',
+    });
+    t.after(() => {
+        delete process.env.V2_COMPONENTS_ENABLED;
+        delete process.env.V2_COMPONENT_SHARE_WRITES_ENABLED;
+    });
+
+    for (const kind of ['conversation', 'canvas'] as const) {
+        const make = () =>
+            makeShare(new Headers(), null, {
+                kind,
+                latest: false,
+                title: 'T',
+                cards: [],
+                payload: saved,
+            });
+
+        second = () => problemReply(410, 'component_withdrawn');
+        await assert.rejects(make(), {
+            code: 'share_cards_refused',
+            cards: [{ cause: 'unavailable', id: 'c1' }],
+        });
+
+        second = () => problemReply(503, 'service_unavailable');
+        await assert.rejects(make(), { code: 'service_unavailable', retryable: true });
+        assert.deepEqual(calls.splice(0), ['GET', 'GET', 'GET', 'GET'], kind);
+
+        // Served, so the share is made.
+        second = () => componentJson({ ...COMPONENT_BASE, id: refs[1], kind: 'line' });
+        await make().catch(() => undefined);
+        assert.deepEqual(calls.splice(0), ['GET', 'GET', 'POST'], kind);
+    }
+});

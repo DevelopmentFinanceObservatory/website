@@ -7,7 +7,7 @@ import type { SavedConversation } from '../history.ts';
 
 const { buildStudioShare, studioShareRefusal } = await import('../studioShare.ts');
 const { makeStudioShare } = await import('../makeStudioShare.ts');
-const { PageLimitsError } = await import('../../components/sharePages.ts');
+const { CardsRefusedError, PageLimitsError } = await import('../../components/sharePages.ts');
 
 const FLAGS = ['V2_COMPONENTS_ENABLED', 'V2_COMPONENT_SHARE_WRITES_ENABLED'] as const;
 const before = FLAGS.map((name) => process.env[name]);
@@ -160,4 +160,41 @@ test('a snapshot is made of components only when its cards stand in the default 
     assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, row: 11 } } }), 2);
     // One card dragged wider.
     assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, row: 11, w: 30 } } }), 0);
+});
+
+test('an order that is no list is ignored', async () => {
+    for (const name of FLAGS) process.env[name] = 'true';
+
+    const share = await buildStudioShare(deps, {
+        saved: { ...saved, ratios: {}, order: {} } as unknown as SavedConversation,
+        kind: 'canvas',
+        cardId: undefined,
+        mode: 'snapshot',
+    });
+
+    assert.ok(!(share instanceof Response));
+    assert.equal(share.cards.length, 1);
+});
+
+test('a card dfo-apis refuses is named under the title its owner sees', async () => {
+    const answer = studioShareRefusal(
+        {
+            saved: { ...saved, titles: { c1: 'My title' } },
+            kind: 'conversation',
+            cardId: undefined,
+            mode: 'snapshot',
+        },
+        new CardsRefusedError([{ cause: 'unavailable', id: 'c1' }]),
+    );
+    const { code, cards, retryable } = await answer.json();
+
+    assert.deepEqual(
+        [answer.status, code, cards, retryable],
+        [
+            422,
+            'share_cards_refused',
+            [{ cause: 'unavailable', id: 'c1', title: 'My title' }],
+            false,
+        ],
+    );
 });

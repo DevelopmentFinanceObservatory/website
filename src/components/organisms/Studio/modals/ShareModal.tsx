@@ -22,6 +22,7 @@ import { downloadBlob } from '@/lib/download';
 import { track } from '@/lib/events/client';
 import { type ShareCopied, shareCopyProps } from '@/lib/events/shareCopy';
 import type { StudioDownloadProps } from '@/lib/events/studioDownload';
+import { refusedCardsText } from '@/lib/components/refusedCards';
 import { DATASET_FORMATS, type DatasetFormat } from '@/lib/search/searchClient';
 import {
     type CardDataOptions,
@@ -31,6 +32,7 @@ import {
 } from '@/lib/studio/cardDownload';
 import { embedFallbackPath, embedPageFallback, embedSnippet } from '@/lib/studio/embedSnippet';
 import {
+    canvasLinkText,
     openShareLink,
     type ShareLink,
     type ShareLinkDeps,
@@ -126,19 +128,9 @@ const COPY = {
         'Shares the full conversation and every chart it produced, including the canvas, exactly as it is right now. It opens read-only; whatever you do here afterwards stays with you.',
     conversationOnly:
         'Chat + Canvas is always a snapshot, because the conversation quotes its numbers.',
-    canvas: {
-        live: "Shares the canvas without the conversation, as a read-only page. Every card is in one column, in canvas order and in the site's own theme. Each data card shows the latest data whenever the link opens, and your titles, notes and text stay as written.",
-        snapshot:
-            'Shares the canvas as it looks right now — every card, its layout and your theme — without the conversation. Read-only, frozen at this moment.',
-    },
     card: {
         live: 'Shares this one card, read-only. It shows the latest data whenever the link opens.',
         snapshot: 'Shares this one card, read-only, as it looks right now.',
-    },
-    embed: {
-        live: "Drops the read-only page into any site, with its cards in one column and in this site's theme.",
-        snapshot:
-            'Drops the read-only canvas into any page. It follows the theme it was shared with.',
     },
     embedCard: {
         live: 'Drops this card, read-only, into any page. It shows the latest data whenever the page loads.',
@@ -292,7 +284,7 @@ const ShareModal = ({
     const id = link?.status === 'ready' ? link.id : undefined;
     const failed = link?.status === 'failed';
     const limited = link?.status === 'limited';
-    const refused = link?.status === 'refused' ? link.reason : null;
+    const refused = link?.status === 'refused' ? link : null;
     const withdrawal = link?.status === 'withdrawn' ? link.withdrawal : null;
 
     // Keys whose link is being made (a ref: no render churn, no double POST).
@@ -369,6 +361,7 @@ const ShareModal = ({
     const showLink = scope.kind === 'whole' ? tab !== 'data' : tab === 'link';
     // A live link made a snapshot keeps its tab and reads as a snapshot.
     const shownMode: ShareMode = link?.status === 'ready' ? link.mode : linkMode;
+    const canvasText = canvasLinkText(id, shownMode);
     const canSwitch = hasMode && !guest && link?.status === 'ready' && link.mode === 'live';
     const switchState = key ? switching[key] : undefined;
     const status = !hasMode
@@ -457,7 +450,7 @@ const ShareModal = ({
                                     ? COPY.embedCard[shownMode]
                                     : COPY.card[shownMode]
                                 : tab === 'canvas'
-                                  ? COPY.canvas[shownMode]
+                                  ? canvasText.link
                                   : COPY.conversation}
                         </p>
                         {offerLive && kind === 'conversation' && (
@@ -490,7 +483,11 @@ const ShareModal = ({
                         )}
                         {refused && (
                             <p className={styles.error} role="alert">
-                                {refused === 'too_large' ? COPY.tooLarge : COPY.refused}
+                                {refused.reason === 'cards'
+                                    ? refusedCardsText(refused.cards)
+                                    : refused.reason === 'too_large'
+                                      ? COPY.tooLarge
+                                      : COPY.refused}
                             </p>
                         )}
                         {withdrawal && (
@@ -521,7 +518,7 @@ const ShareModal = ({
                                             <Icon name="embed" className={styles.sectionIcon} />
                                             Embed
                                         </h3>
-                                        <p className={styles.copyText}>{COPY.embed[shownMode]}</p>
+                                        <p className={styles.copyText}>{canvasText.embed}</p>
                                     </>
                                 )}
                                 <CopyBox
