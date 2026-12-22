@@ -91,9 +91,11 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
         <div className={styles.results}>
             {opened.target.question && <p className={styles.eyebrow}>{opened.target.question}</p>}
             {facts.sentence && <p className={styles.resultsTitle}>{facts.sentence}</p>}
-            {opened.latestInstead && (
+            {opened.instead && (
                 <p className={styles.stepsLine}>
-                    The version this link names is no longer kept. This is the latest data.
+                    {opened.instead === 'latest'
+                        ? 'The version this link names is no longer kept. This is the latest data.'
+                        : 'This version was replaced. These are the figures of the version that replaced it.'}
                 </p>
             )}
             {series.length > 0 && (

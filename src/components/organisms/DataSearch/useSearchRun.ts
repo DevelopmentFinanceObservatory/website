@@ -204,6 +204,7 @@ import {
     type EntityRoleKey,
     type ExpectedPart,
     type FacetOptionsEntry,
+    hasDefiniteSpec,
     type HydratedPart,
     type IdentityFacetAxis,
     type IdentityFacetBinding,
@@ -237,7 +238,7 @@ import {
     sharedMethodEdit,
     withSharedEdit,
 } from '@/lib/search/sharedEdit';
-import { withoutWithdrawal } from '@/lib/search/withdrawn';
+import { previewPart } from '@/lib/search/withdrawn';
 
 export type SearchPhase = 'idle' | 'loading' | 'done' | 'error';
 
@@ -506,7 +507,7 @@ export const useSearchRun = () => {
         // All count as observations not yet arrived, the one window where
         // an empty preview must not read as a verdict (see
         // HydratedPart.observationsPending). The per-part frozen-case below
-        // also guards `hydratedSpec != null && observations == null`, so a
+        // also reads the observations the preview shows (previewPart), so a
         // part whose frozen bytes have already landed is never pending.
         const observationsStreamOpen = phase === 'loading' || editPostInFlight;
 
@@ -519,29 +520,36 @@ export const useSearchRun = () => {
                     ? frozenRefSpecId(snapshotBindings, index, definite.spec.spec_id)
                     : null;
             const pinned = frozenRef != null && !unreadableRefs.has(frozenRef);
+            const frozen = frozenRef ? frozenObsBySpec[frozenRef] : undefined;
             const hydratedSpec =
                 definite?.status === 'definite'
                     ? hydrateDefiniteSpec(
                           definite.spec,
                           streamedBySpec,
                           facetsBySpec,
-                          frozenRef ? frozenObsBySpec[frozenRef] : undefined,
+                          frozen,
                           pinned,
                       )
                     : null;
 
-            return {
+            const hydrated: HydratedPart = {
                 index,
                 variableText: wirePart?.variable_text ?? expectedParts[index]?.variableText ?? null,
-                part: wirePart && pinned ? withoutWithdrawal(wirePart) : wirePart,
+                part: wirePart,
                 hydratedSpec,
-                observationsPending:
-                    hydratedSpec != null &&
-                    hydratedSpec.observations == null &&
-                    (observationsStreamOpen ||
-                        (frozenRef != null && pendingSnapshotSpecs.has(frozenRef))),
+                ...(pinned && { captured: frozen ?? null }),
+                observationsPending: false,
                 phase: runtime.phase,
                 editError: runtime.editError,
+            };
+
+            return {
+                ...hydrated,
+                observationsPending:
+                    hasDefiniteSpec(hydrated) &&
+                    previewPart(hydrated).spec.observations == null &&
+                    (observationsStreamOpen ||
+                        (frozenRef != null && pendingSnapshotSpecs.has(frozenRef))),
             };
         });
     }, [

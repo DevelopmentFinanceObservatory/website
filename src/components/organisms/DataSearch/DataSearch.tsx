@@ -118,7 +118,13 @@ import {
     type VersionRetention,
 } from '@/lib/search/versionLink';
 import { observationsPendingText } from '@/lib/search/view';
-import { isWithdrawnPart, servedParts, WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
+import {
+    isWithdrawn,
+    isWithdrawnPart,
+    previewPart,
+    servedParts,
+    WITHDRAWN_TEXT,
+} from '@/lib/search/withdrawn';
 import { handoffPromptSource } from '@/lib/studio/examples';
 import {
     addGuestPrompts,
@@ -1256,15 +1262,18 @@ const DataSearch = ({
     // The ones whose data was not withdrawn: only these have a panel, a share,
     // a download and a Studio hand-off.
     const shownParts = servedParts(definiteParts);
+    // The ones with rows in the preview: a snapshot's captured rows show there
+    // though its latest data was withdrawn.
+    const previewedParts = definiteParts.filter((part) => !isWithdrawn(previewPart(part)));
     const allWithdrawn = parts.length > 0 && parts.every(isWithdrawnPart);
     const studioCard = studioOffered && !allWithdrawn;
     // True while any definite part's observations are still streaming in
     // (the base run still loading, or an edit post in flight). The preview
     // table shows its pending line instead of the omission copy while that
     // window is open.
-    const observationsPending = shownParts.some((part) => part.observationsPending);
+    const observationsPending = previewedParts.some((part) => part.observationsPending);
     const liveNote = snapshotLiveNote(
-        shownParts.map((part) => ({
+        previewedParts.map((part) => ({
             specId: part.hydratedSpec.spec_id,
             name: part.variableText ?? part.hydratedSpec.shape?.label ?? '—',
         })),
@@ -1461,7 +1470,7 @@ const DataSearch = ({
                                 edit turns it into live data. */}
                             {openedShare?.mode === 'snapshot' &&
                                 // Every dataset withdrawn: no figures to date.
-                                (shownParts.length > 0 || definiteParts.length === 0) &&
+                                (previewedParts.length > 0 || definiteParts.length === 0) &&
                                 edits.length === 0 &&
                                 (liveNote?.allLive ? (
                                     <p className={styles.shareNote} role="status">
@@ -1747,12 +1756,7 @@ const DataSearch = ({
 
                             {definiteParts.length > 0 && (
                                 <SearchTable
-                                    parts={definiteParts.map((part) => ({
-                                        index: part.index,
-                                        variableText: part.variableText,
-                                        spec: part.hydratedSpec,
-                                        warnings: part.part?.warnings,
-                                    }))}
+                                    parts={definiteParts.map(previewPart)}
                                     observationsPending={observationsPending}
                                 />
                             )}

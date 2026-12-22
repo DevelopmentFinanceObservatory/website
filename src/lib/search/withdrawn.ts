@@ -10,7 +10,7 @@
  *
  * The page draws a withdrawn part's sentence and its coverage line as the API
  * sends them, and relies on the API to leave out every count and year of the
- * data, in those and in the part's departures.
+ * data. It draws none of the part's departures (departureParts).
  *
  * A request for withdrawn data is refused, and `namedWithdrawal` gives every
  * such refusal one code and one sentence where its body is read.
@@ -97,16 +97,26 @@ export const isWithdrawnPart = ({
 }: Pick<HydratedPart, 'part' | 'hydratedSpec'>): boolean =>
     isWithdrawn({ warnings: part?.warnings, spec: hydratedSpec });
 
-/** `part` without its warning that the data was withdrawn. A snapshot's part
- *  shows its own pinned version, and the warning is about the latest one. */
-export const withoutWithdrawal = <TPart extends { warnings?: { code?: string }[] | null }>(
-    part: TPart,
-): TPart =>
-    part.warnings?.some(({ code }) => code === WITHDRAWN_CODE)
-        ? { ...part, warnings: part.warnings.filter(({ code }) => code !== WITHDRAWN_CODE) }
-        : part;
-
-/** The definite parts whose data the page may show, share, download or hand
- *  to Studio. */
+/** The definite parts whose data the page may count, share, download or hand
+ *  to Studio. The preview table reads previewPart. */
 export const servedParts = (parts: readonly HydratedPart[]): DefiniteHydratedPart[] =>
     parts.filter(hasDefiniteSpec).filter((part) => !isWithdrawnPart(part));
+
+/** What the preview table reads of a part. A snapshot whose own version is
+ *  served keeps its captured rows there after a later version was withdrawn,
+ *  counted by themselves: the Spec's coverage and the withdrawal are about
+ *  the latest version. Every other reader takes the part as withdrawn, since
+ *  a share, a download and Studio all ask for the latest version. */
+export const previewPart = (part: DefiniteHydratedPart) => {
+    const { index, variableText, captured, hydratedSpec: spec } = part;
+    const warnings = part.part?.warnings;
+
+    return captured !== undefined && isWithdrawnPart(part)
+        ? {
+              index,
+              variableText,
+              spec: { ...spec, observations: captured, coverage: undefined },
+              warnings: warnings?.filter(({ code }) => code !== WITHDRAWN_CODE),
+          }
+        : { index, variableText, spec, warnings };
+};

@@ -23,6 +23,7 @@ import {
     studioHref,
 } from '../studioHandoff.ts';
 import {
+    type DefiniteHydratedPart,
     type HydratedPart,
     knownPart,
     type Operation,
@@ -34,7 +35,8 @@ import {
 import { searchSharePart } from '../searchShareRequest.ts';
 import type { AnswerStep, Part as PartV2 } from '../v2/types.ts';
 import { sharedVersionParts } from '../v2/versionOpen.ts';
-import { servedParts } from '../withdrawn.ts';
+import { observationCount, withdrawnNotes } from '../view.ts';
+import { isWithdrawn, previewPart, servedParts, WITHDRAWN_TEXT } from '../withdrawn.ts';
 import { datasetRef } from '../../test/contractBodies.ts';
 import { readable, resolution } from './fixtures/resolution.ts';
 import { fixtures, type FixtureName } from './fixtures/index.ts';
@@ -614,6 +616,31 @@ byReason.hydratedSpec = {
         omitted: { reason: WITHDRAWN.code, message: WITHDRAWN.message },
     },
 };
+
+test("a snapshot's captured rows show after the latest data was withdrawn, and only there", () => {
+    const captured = { series: [], total_obs: 7, truncated: false };
+
+    for (const gone of [byReason, byWarning]) {
+        const saved = { ...gone, captured } as DefiniteHydratedPart;
+        const preview = previewPart(saved);
+
+        assert.equal(preview.spec.observations, captured);
+        assert.equal(observationCount(preview.spec), 7);
+        assert.equal(isWithdrawn(preview), false);
+        // Until they land they are pending, which is not a withdrawal either.
+        assert.equal(previewPart({ ...saved, captured: null }).spec.observations, null);
+
+        // The share takes the latest version of each part, so this one stays out.
+        assert.deepEqual(
+            servedParts([saved, kept]).map((part) => searchSharePart(part).specId),
+            ['spec_kept'],
+        );
+        // Without them the part has its withdrawn line.
+        assert.deepEqual(withdrawnNotes([previewPart(gone as DefiniteHydratedPart)]), [
+            WITHDRAWN_TEXT,
+        ]);
+    }
+});
 
 const v2Part = (id: string, index: number, warnings?: PartV2['warnings']): PartV2 => ({
     index,
