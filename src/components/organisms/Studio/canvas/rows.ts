@@ -369,6 +369,21 @@ const sameReport = (a: FitReport | undefined, b: FitReport) =>
     a.flex.ideal === b.flex.ideal &&
     a.flex.tidyMin === b.flex.tidyMin;
 
+/** Whether card `id` said, at the width `w` it is drawn at, that its height can
+ *  be asked for. Until it has measured itself there, what it said at its own
+ *  width holds. */
+export const shapedAt = (state: RowsState, id: string, w: number): boolean => {
+    const report = state.drawn[id];
+    return (report?.width === w ? report : state.size[id])?.shaped === true;
+};
+
+/** Whether card `id` has measured itself at the width `w` it is drawn at. */
+export const measuredAt = (state: RowsState, id: string, w: number): boolean => {
+    const size = state.size[id];
+    const report = state.drawn[id];
+    return size?.w === w ? size.fitAt === w : report?.width === w && report.settled;
+};
+
 const withoutDrawn = (state: RowsState, id: string): RowsState => {
     if (!(id in state.drawn)) return state;
     const drawn = { ...state.drawn };

@@ -12,7 +12,7 @@ import {
     snapWidth,
     widthRange,
 } from './layout';
-import { type Column, type RowsState, setHeight, setWidth, shownHeight } from './rows';
+import { type Column, type RowsState, setHeight, setWidth, shapedAt, shownHeight } from './rows';
 
 import type { Widget } from '@/lib/chat/widgets';
 import { estimatedRows } from '@/lib/studio/chartFit';
@@ -100,7 +100,7 @@ export const useCardResize = ({
     column = false,
 }: UseCardResizeArgs) => {
     const fills = (id: string) => typeof column === 'function' && column(id);
-    const canResize = (id: string) => !fills(id) || rows.size[id]?.shaped === true;
+    const canResize = (id: string) => !fills(id) || shapedAt(rows, id, cols);
     const startRef = useRef<{
         id: string;
         card: ResizeCard;

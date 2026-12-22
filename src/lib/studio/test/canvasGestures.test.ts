@@ -283,6 +283,41 @@ test("a card that fills a phone's column has no grip unless its height can chang
     assert.deepEqual(grips(), ['k', 'c']);
 });
 
+test('the grip of a card that fills the column follows what the card reported at the width on show', () => {
+    const flex = { min: 10, max: 36, ideal: 18 };
+    const at = (own: boolean | undefined, width: number, shown: boolean) => {
+        const state: RowsState = {
+            rows: [[['c']]],
+            size: { c: { w: 19, h: 15, flex, shaped: own } },
+            drawn: { c: { rows: 18, width, settled: true, shaped: shown, flex } },
+        };
+        const hook = renderHook(() =>
+            useCardResize({
+                boardRef: noBoard,
+                CELL,
+                f: 1,
+                rows: state,
+                cols: 21,
+                update: () => undefined,
+                settle: () => undefined,
+                height: 40,
+                column: () => true,
+            }),
+        );
+        const { canResize } = hook.result();
+
+        hook.unmount();
+
+        return canResize('c');
+    };
+
+    assert.equal(at(undefined, 21, true), true);
+    assert.equal(at(false, 21, true), true);
+    assert.equal(at(true, 21, false), false);
+    // A report from another width says nothing of this one.
+    assert.equal(at(false, 30, true), false);
+});
+
 test('a resize ends when its grip leaves the page, as a phone turned or the card removed takes it', async () => {
     const turned: Column = (id) => id === 'k';
 

@@ -299,6 +299,29 @@ export const undrawn = (opensOn: string | null = 'search'): Scenario => {
     );
 };
 
+// `followUp` whose drawing fails once it has announced its cards, and draws none.
+const failedDrawing = (): Scenario => {
+    const played = followUp(['line_chart']);
+    const segment = played.turns.at(-1)!.segments[0]!;
+    const { frames } = segment;
+    const drawing = frames.findIndex((frame) => Array.isArray(frame.coming));
+    const line = frames[drawing]!;
+    const rest = frames.filter((frame) => ['message.complete', 'done'].includes(frame.event));
+    const canvas = canvasAfter(twoCharts());
+
+    segment.frames = [
+        ...frames.slice(0, drawing + 1),
+        { ...line, status: 'failed', coming: undefined },
+        ...rest.map((frame) =>
+            frame.event === 'done'
+                ? { ...frame, composition: { ...canvas, revision: canvas.revision + 1 } }
+                : frame,
+        ),
+    ].map((frame, seq) => ({ ...frame, seq }));
+
+    return { ...played, name: 'failed-drawing' };
+};
+
 const CHART = 'cmp_replay_chart_c1';
 
 const FIVE = ['cmp_replay_five_c1', 'cmp_replay_five_c2', 'cmp_replay_five_c3'];
@@ -316,6 +339,9 @@ export const canvasView = (page: Page, id: string) =>
         };
     }, id);
 
+// The card of `followUp` on one chart that a narrower canvas moves furthest down.
+const HELD = FIVE[2]!;
+
 /** The card `eight`'s last turn draws below the view. */
 export const EIGHT_LAST = 'cmp_replay_eight_c7';
 
@@ -324,12 +350,110 @@ export const EIGHT_LAST = 'cmp_replay_eight_c7';
  *  run first. */
 export const todayView: { eight?: Awaited<ReturnType<typeof canvasView>> } = {};
 
+// Where the view stands against card `id`: how far the card's top is under the
+// view's, how far its foot is above the prompt, and its place on the board.
+const inView = (page: Page, id: string) =>
+    page.evaluate((card) => {
+        const foot = document.querySelector('[data-board-foot]')!;
+        const board = foot.parentElement!;
+        const view = board.parentElement!.getBoundingClientRect();
+        const box = document.querySelector(`[data-card-id="${card}"]`)!.getBoundingClientRect();
+
+        return {
+            above: Math.round(box.top - view.top),
+            below: Math.round(view.bottom - foot.getBoundingClientRect().height - box.bottom),
+            row: Math.round(box.top - board.getBoundingClientRect().top),
+        };
+    }, id);
+
+// The `Source` line of card HELD, in the first row, opens the panel its reader
+// had closed, whose width moves the card to the second row. `meanwhile` runs as
+// the panel opens. The view goes to the card in one move, or `stays` where the
+// reader put it.
+const moreInfo = (
+    name: string,
+    { stays = false, meanwhile }: { stays?: boolean; meanwhile?: (page: Page) => Promise<void> },
+): Regression => ({
+    name,
+    layout: 'prompt',
+    scenario: () => followUp(['line_chart'], undefined, loadScenario('chart')),
+    run: async (session) => {
+        const { page } = session;
+        const card = page.locator(`[data-card-id="${HELD}"]`);
+
+        await page.setViewportSize({ width: 1440, height: 700 });
+        await playTurn(session, 1);
+        await playTurn(session, 2, { segmentMs: 40_000 });
+        await page.getByRole('button', { name: 'Session panel' }).click();
+        await restedView(page);
+        await still(page);
+        await page.evaluate(() => {
+            document.querySelector('[data-board-foot]')!.parentElement!.parentElement!.scrollTop =
+                0;
+        });
+
+        const before = await inView(page, HELD);
+
+        // Each turn the view takes on its way, as the sign of its moves.
+        await page.evaluate(() => {
+            const view = document.querySelector('[data-board-foot]')!.parentElement!.parentElement!;
+            const turns: number[] = [];
+            let last = view.scrollTop;
+
+            view.addEventListener('scroll', () => {
+                const sign = Math.sign(view.scrollTop - last);
+
+                last = view.scrollTop;
+                if (sign !== 0 && turns.at(-1) !== sign) turns.push(sign);
+            });
+            Object.assign(window, { replayTurns: turns });
+        });
+
+        await card
+            .getByRole('button', { name: /^Source/ })
+            .first()
+            .click();
+        await meanwhile?.(page);
+
+        const left = await scrollTop(page);
+
+        // The columns follow the panel within 250 ms of its rest, and the
+        // cards measure themselves after that.
+        await page.waitForTimeout(1500);
+        await restedView(page);
+        await still(page);
+
+        const after = await inView(page, HELD);
+
+        assert.ok(
+            after.row > before.row + 100,
+            `the card moves down, ${before.row} to ${after.row}`,
+        );
+
+        if (stays) {
+            assert.equal(await scrollTop(page), left);
+            assert.ok(after.below < 0, 'the card is out of view');
+        } else {
+            assert.ok(after.above >= 0 && after.below >= 0, JSON.stringify(after));
+            assert.deepEqual(
+                await page.evaluate(
+                    () => (window as unknown as { replayTurns: number[] }).replayTurns,
+                ),
+                [1],
+            );
+        }
+
+        clean(session);
+    },
+});
+
 // A question on the canvas `twoCharts` left whose expected card never comes. Its
 // first tool is `opensOn`, or it runs none (null), which outlines nothing. The
 // outline scrolls the view, unless the window is tall enough to show it
 // (`unmoved`). The view starts at `from`. `meanwhile` runs while the
 // outline stands, and the turn then ends, or is stopped. The view then goes
-// `back` to where it was, or `stays`.
+// `back` to where it was, or `stays`. With `fails` the turn announces its cards,
+// which take the outline's place, and then draws none.
 const noCard = (
     name: string,
     {
@@ -338,6 +462,7 @@ const noCard = (
         from = 0,
         stop = false,
         opensOn,
+        fails = false,
         meanwhile,
     }: {
         view: 'back' | 'stays' | 'unmoved';
@@ -345,12 +470,13 @@ const noCard = (
         from?: number;
         stop?: boolean;
         opensOn?: string | null;
+        fails?: boolean;
         meanwhile?: (page: Page) => Promise<void>;
     },
 ): Regression => ({
     name,
     layout: 'prompt',
-    scenario: () => undrawn(opensOn),
+    scenario: () => (fails ? failedDrawing() : undrawn(opensOn)),
     run: async (session) => {
         const { page, player } = session;
 
@@ -377,7 +503,7 @@ const noCard = (
         await restedView(page);
         assert.deepEqual(
             (await ghosts(page)).map((ghost) => ghost.id),
-            opensOn === null ? [] : ['expected.0'],
+            fails ? ['s13.0', 's13.1', 's13.2'] : opensOn === null ? [] : ['expected.0'],
         );
 
         const moved = await scrollTop(page);
@@ -768,6 +894,20 @@ export const PLACEHOLDERS: Regression[] = [
     },
     noCard('an expected card that never comes gives back the view it took', { view: 'back' }),
     noCard('Stop gives back the view an expected card took', { view: 'back', stop: true }),
+    noCard('a drawing that fails gives back the view its outline took', {
+        view: 'back',
+        height: 600,
+        from: 60,
+        fails: true,
+    }),
+    noCard('a drawing that fails leaves a view the reader scrolled', {
+        view: 'stays',
+        fails: true,
+        meanwhile: async (page) => {
+            await page.mouse.move(700, 300);
+            await page.mouse.wheel(0, -120);
+        },
+    }),
     noCard('an expected card that never comes leaves a view the reader scrolled', {
         view: 'stays',
         meanwhile: async (page) => {
@@ -795,6 +935,15 @@ export const PLACEHOLDERS: Regression[] = [
     noCard('a follow-up that runs no tool outlines no expected card and moves nothing', {
         view: 'unmoved',
         opensOn: null,
+    }),
+    moreInfo('More Info brings its card into view on the rows the panel leaves', {}),
+    moreInfo('More Info leaves a view the reader scrolls as the panel opens', {
+        stays: true,
+        meanwhile: async (page) => {
+            await page.mouse.move(500, 300);
+            await page.mouse.wheel(0, 60);
+            await page.waitForTimeout(200);
+        },
     }),
     {
         // The outline comes with the search, not with the recall that starts

@@ -37,6 +37,7 @@ import {
     type FitReport,
     fit,
     type LoadedPads,
+    measuredAt,
     originOf,
     putAt,
     readingOrder,
@@ -1269,6 +1270,11 @@ export const useSlots = ({
         [],
     );
 
+    const levelled = useMemo(
+        () => (column ? board.rows : levelRows(board.rows, measuredRows(board.rows))),
+        [board.rows, column],
+    );
+
     // Levels each packed line once every card of it has measured itself at its
     // width. It runs only on the rows the cards were last drawn from. A card
     // answers a changed `ask` value only, so a report queued in the same commit
@@ -1276,7 +1282,6 @@ export const useSlots = ({
     // changes are queued it waits for their commit.
     useEffect(() => {
         const shown = board.rows;
-        const levelled = column ? shown : levelRows(shown, measuredRows(shown));
 
         if (levelled === shown) {
             return undefined;
@@ -1287,7 +1292,20 @@ export const useSlots = ({
         );
 
         return () => cancelAnimationFrame(frame);
-    }, [board.rows, column]);
+    }, [board.rows, levelled]);
+
+    // Whether the rows are at rest at the view's width: packed for it, every
+    // card measured at the width it is drawn at, and the lines levelled.
+    const settled = useMemo(
+        () =>
+            cols > 0 &&
+            cols === viewCols &&
+            levelled === board.rows &&
+            Object.entries(rects).every(
+                ([id, { w }]) => !board.widgets[id] || measuredAt(board.rows, id, w),
+            ),
+        [cols, viewCols, levelled, board.rows, board.widgets, rects],
+    );
 
     // Tidy canvas packs the whole board, the reader's lines too. The lines are
     // levelled once their cards have measured themselves.
@@ -1443,6 +1461,7 @@ export const useSlots = ({
         landing: board.landing,
         rows: board.rows,
         height,
+        settled,
         drawnColumn,
         canUndo: !!board.undo,
         fitCard,
