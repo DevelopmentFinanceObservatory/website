@@ -3,16 +3,12 @@ import { describe, test } from 'node:test';
 
 import { GAP, type Rect } from '../../../components/organisms/Studio/canvas/layout.ts';
 import {
-    type ArriveContext,
-    type ArrivingCard,
-    arrive,
     columnTarget,
     dragTarget,
     type DropTarget,
     emptyRows,
     type FitReport,
     fit,
-    gather,
     moveTo,
     originOf,
     readingOrder,
@@ -37,33 +33,8 @@ import {
     STAGGERED_LAYOUT,
 } from './fixtures/rows-recorded-board.ts';
 
-const TURNS: Record<string, number> = {
-    chart: 1,
-    s1: 1,
-    s2: 1,
-    bars: 1,
-    note: 1,
-    t2a: 2,
-    t2b: 2,
-};
 const SMALL = new Set(['s1', 's2', 'note', 't2b']);
 
-const ctxAt = (cols: number): ArriveContext => ({
-    cols,
-    turnOf: (id) => TURNS[id],
-    small: (id) => SMALL.has(id) || id.startsWith('k'),
-});
-const ctx = ctxAt(54);
-
-const MIXED: ArrivingCard[] = [
-    { id: 'chart', turn: 1, w: 26, h: 18, small: false },
-    { id: 's1', turn: 1, w: 17, h: 8, small: true },
-    { id: 's2', turn: 1, w: 17, h: 8, small: true },
-    { id: 'bars', turn: 1, w: 26, h: 14, small: false },
-    { id: 'note', turn: 1, w: 17, h: 6, small: true },
-    { id: 't2a', turn: 2, w: 26, h: 12, small: false },
-    { id: 't2b', turn: 2, w: 17, h: 9, small: true },
-];
 const MIXED_ROWS = [
     [['chart'], ['s1', 's2']],
     [['bars'], ['note']],
@@ -72,7 +43,19 @@ const MIXED_ROWS = [
 
 // A chart, a stack of two key numbers beside it, a row of a chart and a
 // note, and a second turn's table and key number.
-const mixed = () => arrive(emptyRows(), MIXED, ctx);
+const mixed = (): RowsState => ({
+    rows: MIXED_ROWS.map((row) => row.map((cell) => [...cell])),
+    size: {
+        chart: { w: 26, h: 18 },
+        s1: { w: 17, h: 8 },
+        s2: { w: 17, h: 8 },
+        bars: { w: 26, h: 14 },
+        note: { w: 17, h: 6 },
+        t2a: { w: 26, h: 12 },
+        t2b: { w: 17, h: 9 },
+    },
+    drawn: {},
+});
 
 // Seven cards: a chart above three rows of two key numbers, the last pair
 // staggered by a row.
@@ -397,7 +380,7 @@ describe('rowsFromOrder and saveOf', () => {
 
     test('a layout saved by the rows engine reads back into the same rows', () => {
         for (const state of [mixed(), seven()]) {
-            const cards = Object.keys(state.size).map((id) => ({ id, small: ctx.small(id) }));
+            const cards = Object.keys(state.size).map((id) => ({ id, small: SMALL.has(id) }));
             assert.deepEqual(rowsFromRects(cards, saveOf(state, 54).layout).rows, state.rows);
         }
     });
@@ -414,14 +397,11 @@ describe('rowsFromOrder and saveOf', () => {
     });
 
     test('a card wider than the view saves its own width alone on its line', () => {
-        const state = arrive(
-            emptyRows(),
-            [
-                { id: 'wide', turn: 5, w: 34, h: 20, small: false },
-                { id: 'k1', turn: 5, w: 18, h: 9, small: true },
-            ],
-            ctxAt(54),
-        );
+        const state: RowsState = {
+            rows: [[['wide'], ['k1']]],
+            size: { wide: { w: 34, h: 20 }, k1: { w: 18, h: 9 } },
+            drawn: {},
+        };
         const { layout } = saveOf(state, 30);
         assert.deepEqual(layout.wide, { col: 0, row: 0, w: 34, h: 20 });
         assert.deepEqual(layout.k1, { col: 0, row: 21, w: 18, h: 9 });
@@ -450,21 +430,20 @@ describe('rectsOf', () => {
     test('one column puts each card on a line of its own in reading order and leaves the rows', () => {
         // Two 10-cell sparklines and their gap fill 21 columns, then a chart
         // with two key numbers stacked beside it.
-        const state = arrive(
-            emptyRows(),
-            [
-                { id: 'a', turn: 1, w: 10, h: 7, small: false },
-                { id: 'b', turn: 1, w: 10, h: 7, small: false },
-                { id: 'chart', turn: 2, w: 26, h: 18, small: false },
-                { id: 'k1', turn: 2, w: 17, h: 8, small: true },
-                { id: 'k2', turn: 2, w: 17, h: 8, small: true },
+        const state: RowsState = {
+            rows: [
+                [['a'], ['b']],
+                [['chart'], ['k1', 'k2']],
             ],
-            ctxAt(46),
-        );
-        assert.deepEqual(state.rows, [
-            [['a'], ['b']],
-            [['chart'], ['k1', 'k2']],
-        ]);
+            size: {
+                a: { w: 10, h: 7 },
+                b: { w: 10, h: 7 },
+                chart: { w: 26, h: 18 },
+                k1: { w: 17, h: 8 },
+                k2: { w: 17, h: 8 },
+            },
+            drawn: {},
+        };
         const before = structuredClone(state);
         const saved = saveOf(state, 21);
         assert.equal(rectsOf(state, 21).rects.b.row, 0, 'wrapping by width shares the line');
@@ -485,126 +464,29 @@ describe('rectsOf', () => {
         assert.deepEqual(state, before);
         assert.deepEqual(saveOf(state, 21), saved);
     });
-});
 
-describe('arrive', () => {
-    test('a batch fills rows, stacks small cards beside a tall one, and starts a turn at the end', () => {
-        assert.deepEqual(mixed().rows, MIXED_ROWS);
-    });
-
-    test('cards arriving one at a time land as a batch does', () => {
-        const streamed = MIXED.reduce((state, card) => arrive(state, [card], ctx), emptyRows());
-        assert.deepEqual(streamed.rows, MIXED_ROWS);
-    });
-
-    const arrivals: { name: string; card: ArrivingCard; rows: string[][][] }[] = [
-        {
-            name: 'a card of an earlier turn that does not fit takes a row after its turn',
-            card: { id: 'x', turn: 1, w: 17, h: 8, small: true },
-            rows: MIXED_ROWS.toSpliced(2, 0, [['x']]),
-        },
-        {
-            name: 'a card with no turn takes a new row at the end',
-            card: { id: 'mine', w: 10, h: 6, small: true },
-            rows: [...MIXED_ROWS, [['mine']]],
-        },
-        {
-            name: 'a card already on the board is skipped',
-            card: { id: 'chart', turn: 3, w: 10, h: 6, small: false },
-            rows: MIXED_ROWS,
-        },
-    ];
-    for (const { name, card, rows } of arrivals) {
-        test(name, () => {
-            const state = arrive(mixed(), [card], ctx);
-            assert.deepEqual(state.rows, rows);
-            assertSpaced(rectsOf(state, 54).rects, name);
+    test('a card named to fill the column takes its width, and the height it last reported there', () => {
+        const state = rowsFromOrder(['spark', 'k1', 'k2'], [[['spark'], ['k1'], ['k2']]], {
+            spark: { w: 10, h: 7 },
+            k1: { w: 14, h: 10 },
+            k2: { w: 14, h: 10 },
         });
-    }
-});
-
-describe('arrive with an anchor', () => {
-    // A third turn asked about `bars`, the first card of the second row.
-    const ASKED: ArrivingCard[] = [
-        { id: 'a3', turn: 3, w: 26, h: 12, small: false },
-        { id: 'b3', turn: 3, w: 26, h: 12, small: false },
-    ];
-    const rowOf = (state: RowsState, id: string) =>
-        state.rows.findIndex((row) => row.some((cell) => cell.includes(id)));
-    const after = (state: RowsState, id: string) =>
-        state.rows.toSpliced(rowOf(state, id) + 1, 0, [['a3'], ['b3']]);
-
-    const boards: { name: string; board: () => RowsState; rows: (s: RowsState) => string[][][] }[] =
-        [
-            {
-                name: 'a turn with no card on the board starts after its anchor row',
-                board: mixed,
-                rows: (s) => after(s, 'bars'),
-            },
-            {
-                name: 'a moved anchor is followed to its new row',
-                board: () => moveTo(mixed(), 'bars', { type: 'row', index: 0 }),
-                rows: (s) => after(s, 'bars'),
-            },
-            {
-                name: 'an anchor gone from the board gives the end',
-                board: () => remove(mixed(), 'bars'),
-                rows: (s) => [...s.rows, [['a3'], ['b3']]],
-            },
-        ];
-    for (const { name, board, rows } of boards) {
-        test(name, () => {
-            const state = board();
-            const landed = arrive(state, ASKED, ctx, { 3: 'bars' });
-            assert.deepEqual(landed.rows, rows(state));
-            assertSpaced(rectsOf(landed, 54).rects, name);
+        const column = (id: string) => id !== 'spark';
+        const report = (width: number, rows: number) => ({
+            rows,
+            width,
+            settled: true,
+            shaped: false,
+            flex: { min: rows, max: 13, ideal: rows },
         });
-    }
-
-    test('no anchor gives the end', () => {
-        assert.deepEqual(arrive(mixed(), ASKED, ctx).rows, [...MIXED_ROWS, [['a3'], ['b3']]]);
-        assert.deepEqual(arrive(mixed(), ASKED, ctx, { 2: 'bars' }).rows, [
-            ...MIXED_ROWS,
-            [['a3'], ['b3']],
-        ]);
-    });
-
-    test('a turn with a card on the board ignores its anchor', () => {
-        const card: ArrivingCard = { id: 'x2', turn: 2, w: 10, h: 6, small: false };
-        assert.deepEqual(
-            arrive(mixed(), [card], ctx, { 2: 'chart' }).rows,
-            arrive(mixed(), [card], ctx).rows,
-        );
-        assert.equal(rowOf(arrive(mixed(), [card], ctx, { 2: 'chart' }), 'x2'), 3);
-    });
-
-    test('a placeholder as the first member takes the anchor place, and so does the next one after it leaves', () => {
-        const turnOf = (id: string) => (id.startsWith('coming:') ? 3 : TURNS[id]);
-        const local: ArriveContext = { ...ctx, turnOf };
-        const anchors = { 3: 'bars' };
-        const outline: ArrivingCard = { id: 'coming:p', turn: 3, w: 22, h: 10, small: false };
-        const waiting = arrive(mixed(), [outline], local, anchors);
-        assert.equal(rowOf(waiting, 'coming:p'), rowOf(waiting, 'bars') + 1);
-
-        // The card that follows the outline joins its row, so the anchor
-        // gives nothing more.
-        const joined = arrive(waiting, [{ ...ASKED[0] }], local, anchors);
-        assert.equal(rowOf(joined, 'a3'), rowOf(joined, 'coming:p'));
-
-        // A waiting outline leaves before the running one arrives. The turn has
-        // no member for that moment and starts after its anchor again.
-        const running = arrive(
-            remove(waiting, 'coming:p'),
-            [{ ...outline, id: 'coming:q' }],
-            local,
-            anchors,
-        );
-        assert.deepEqual(
-            running.rows,
-            waiting.rows.map((row) =>
-                row.map((cell) => cell.map((id) => (id === 'coming:p' ? 'coming:q' : id))),
-            ),
-        );
+        const saved = saveOf(state, 21);
+        // `k1` reported at the column's width, and `k2` at another column's.
+        const drawn = fit(fit(state, 'k1', report(21, 8)), 'k2', report(19, 9));
+        const { rects } = rectsOf(drawn, 21, { column });
+        assert.deepEqual(rects.spark, { col: 0, row: 0, w: 10, h: 7 });
+        assert.deepEqual(rects.k1, { col: 0, row: 8, w: 21, h: 8 });
+        assert.deepEqual(rects.k2, { col: 0, row: 17, w: 21, h: 10 });
+        assert.deepEqual(saveOf(drawn, 21), saved);
     });
 });
 
@@ -1012,7 +894,7 @@ describe('drag', () => {
         assert.notDeepEqual(dragTarget(state, 'avg', { col: 32, row: 21 }, first, 54), first);
     });
 
-    test('the drop equals the preview at sampled points, widths and boards', () => {
+    test('a target holds at its point, and a drop there keeps the cards apart', () => {
         const kinds = new Set<string>();
         for (const cols of [54, 40, 18]) {
             for (const state of [seven(), mixed()]) {
@@ -1244,28 +1126,4 @@ describe('step', () => {
         }
         assert.equal(checked, 12);
     });
-});
-
-describe('gather', () => {
-    const turnOne = ['chart', 's1', 's2', 'bars', 'note'];
-    const boards: { name: string; state: () => RowsState; rows: string[][][] }[] = [
-        {
-            name: 'scattered cards of a turn land together at the first of them',
-            state: () => moveTo(mixed(), 'note', { type: 'row', index: 3 }),
-            rows: MIXED_ROWS,
-        },
-        {
-            name: 'a card of another turn before the first keeps its row ahead of them',
-            state: () => moveTo(mixed(), 't2b', { type: 'cell', row: 0, index: 0 }),
-            rows: [[['t2b']], ...MIXED_ROWS.slice(0, 2), [['t2a']]],
-        },
-    ];
-    for (const { name, state, rows } of boards) {
-        test(name, () => {
-            const once = gather(state(), turnOne, ctx);
-            assert.deepEqual(once.rows, rows);
-            assert.deepEqual(gather(once, turnOne, ctx).rows, once.rows, 'idempotent');
-            assert.deepEqual(readingOrder(once.rows).toSorted(), Object.keys(once.size).toSorted());
-        });
-    }
 });

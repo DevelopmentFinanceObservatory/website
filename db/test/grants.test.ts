@@ -45,13 +45,7 @@ test('migration 0000 revokes function EXECUTE from PUBLIC but keeps table/sequen
     const runtimePool = database.runtimePool();
 
     await t.test('the runtime role cannot call the SECURITY DEFINER function', async () => {
-        await assert.rejects(
-            () => runtimePool.query('select probe_whoami()'),
-            (error: unknown) => {
-                assert.match(String(error), /permission denied for function probe_whoami/);
-                return true;
-            },
-        );
+        await assert.rejects(() => runtimePool.query('select probe_whoami()'), { code: '42501' });
     });
 
     await t.test('the runtime role can read and write the table', async () => {

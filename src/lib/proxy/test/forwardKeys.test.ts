@@ -17,7 +17,7 @@ import test, { mock } from 'node:test';
 
 import { defaultKeyHasher } from '@better-auth/api-key';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
+import { Pool } from '../../../../db/client.ts';
 import type { NextRequest } from 'next/server';
 
 import { applyMigrations } from '../../../../db/apply-migrations.ts';
@@ -343,9 +343,9 @@ test('forward: an anonymous answer a shared cache may keep varies on the credent
     assert.equal(res.headers.get('cache-control'), PUBLIC_CACHE);
     assert.equal(res.headers.get('vary'), 'Origin, Authorization, X-API-Key');
     assert.ok(res.headers.has('x-ratelimit-limit'));
-    // An answer no shared cache keeps carries no Vary.
+    // An answer only a browser may keep varies on the credential headers too.
     assert.equal(plain.headers.get('cache-control'), 'no-cache');
-    assert.equal(plain.headers.get('vary'), null);
+    assert.equal(plain.headers.get('vary'), 'Authorization, X-API-Key');
     assert.ok(plain.headers.has('x-ratelimit-limit'));
 });
 

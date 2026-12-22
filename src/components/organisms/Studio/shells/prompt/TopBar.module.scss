@@ -6,6 +6,7 @@
 .session {
     @include flex(row, flex-start, center);
 
+    position: relative;
     flex: 1 1 auto;
     gap: rem(10);
     min-width: 0;
@@ -43,6 +44,29 @@
     line-height: rem(20);
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+// A copy of the title that TitleSwap animates, out of the bar's layout.
+.copy {
+    position: absolute;
+    pointer-events: none;
+    user-select: none;
+}
+
+// A copy whose words move on their own, past its edges if need be. Nested to
+// outweigh `.compact .title`, which cuts at two lines.
+.session .words {
+    display: block;
+    overflow: visible;
+}
+
+.word {
+    display: inline-block;
+}
+
+// A copy uncovered from the left, behind an edge a fifth of the mask wide.
+.sweep {
+    mask: linear-gradient(90deg, #000 40%, transparent 60%) 0 0 / 250% 100% no-repeat;
 }
 
 // A 24 px hit area around the 20 px glyph.

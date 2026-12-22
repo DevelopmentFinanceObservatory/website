@@ -103,3 +103,63 @@ export const withComing = (scenario: Scenario): Scenario => ({
         })),
     })),
 });
+
+/** A kind of card the harness expects. */
+export type Expected = 'line_chart' | 'bar_chart' | 'stat_card' | 'table';
+
+/** `scenario` with its last question's stream opened by the line the harness
+ *  names the likely cards on: `Reading your question` runs, runs again with
+ *  `expected_cards`, and closes before the recorded frames, whose `seq` values
+ *  move up to follow it. `opensOn` names the tool of the stream's first tool
+ *  line in place of the recorded one, or takes every tool line out (null). Of
+ *  several, that line has the last, and the others run from just before it
+ *  starts until just after. */
+export const withExpected = (
+    scenario: Scenario,
+    types: readonly Expected[],
+    opensOn?: string | readonly string[] | null,
+): Scenario => {
+    const played = structuredClone(scenario);
+    const segment = played.turns.at(-1)!.segments[0]!;
+    let seq = (segment.frames.find((frame) => typeof frame.seq === 'number')?.seq as number) ?? 0;
+
+    if (opensOn === null) {
+        segment.frames = segment.frames.filter((frame) => frame.event !== 'activity.step');
+    } else if (opensOn) {
+        const ahead = [opensOn].flat();
+        const tool = ahead.pop();
+        const at = segment.frames.findIndex((frame) => isRunning(frame) && frame.tool);
+        const first = segment.frames[at]!;
+        const beside = (status: string): Frame[] =>
+            ahead.map((name, index) => ({
+                event: 'activity.step',
+                step_id: `s0.${index}`,
+                label: name,
+                status,
+                tool: name,
+            }));
+
+        for (const frame of segment.frames) {
+            if (frame.event === 'activity.step' && frame.step_id === first.step_id) {
+                frame.tool = tool;
+            }
+        }
+
+        segment.frames.splice(at, 1, ...beside('running'), first, ...beside('complete'));
+    }
+
+    const line = { event: 'activity.step', step_id: 's0', label: 'Reading your question' };
+    const opening: Frame[] = [
+        { ...line, status: 'running' },
+        { ...line, status: 'running', expected_cards: types.map((type) => ({ type })) },
+        { ...line, status: 'complete' },
+    ];
+
+    segment.frames.unshift(...opening);
+
+    for (const frame of segment.frames) {
+        frame.seq = seq++;
+    }
+
+    return { ...played, name: `${scenario.name}-expected` };
+};

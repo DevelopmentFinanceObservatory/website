@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import MoreMenu, { type MoreMenuItem } from '../../workspace/MoreMenu';
 import { useStudioModel } from '../../hooks/studioContext';
 import { usePromptShell } from './shellContext';
+import { TitleSwap } from './TitleSwap';
 import styles from './TopBar.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';
@@ -13,12 +14,16 @@ export const PANEL_ID = 'studio-session-panel';
 
 /**
  * The session title after `Studio` in the top bar, renamed in place: Enter
- * and blur commit, Escape cancels, and a blank name keeps the old one.
+ * and blur commit, Escape cancels, and a blank or unchanged name keeps the
+ * current title, including one that arrived while the field was open.
  * `compact` (a phone) drops the slash and lets the title take two lines.
  */
 export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
     const { title, doc } = useStudioModel();
     const [draft, setDraft] = useState<string | null>(null);
+    // The title the open field started from.
+    const openedOn = useRef('');
+    const text = useRef<HTMLSpanElement>(null);
     const pencil = useRef<HTMLButtonElement>(null);
     // Whether the open field has finished. Enter and Escape remove the
     // focused field, and the blur that removal can fire must not commit a
@@ -34,7 +39,7 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
 
         const next = draft?.trim();
 
-        if (commit && next && next !== title) {
+        if (commit && next && next !== openedOn.current) {
             doc.setConversationTitle(next);
         }
 
@@ -45,6 +50,13 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
 
     return (
         <div className={classNames(styles.session, compact && styles.compact)}>
+            <TitleSwap
+                title={title}
+                writes={doc.titleWrites}
+                editing={draft !== null}
+                textRef={text}
+                pencilRef={pencil}
+            />
             {!compact && (
                 <span className={styles.slash} aria-hidden="true">
                     /
@@ -52,7 +64,7 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
             )}
             {draft === null ? (
                 <>
-                    <span className={styles.title} title={title}>
+                    <span ref={text} className={styles.title} title={title}>
                         {title}
                     </span>
                     <button
@@ -62,6 +74,7 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
                         aria-label="Rename"
                         onClick={() => {
                             finished.current = false;
+                            openedOn.current = title;
                             setDraft(title);
                         }}
                     >

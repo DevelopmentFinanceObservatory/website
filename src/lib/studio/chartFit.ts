@@ -15,6 +15,8 @@
  */
 
 import type { ChartWidget } from '../chat/widgets';
+import { footPx } from './statFit.ts';
+import { CARD_INSET, CELL_PX, headPx } from './tableFit.ts';
 
 /** Cells of plot height one category takes in a ranking, by default. */
 export const ROW_PITCH = 1;
@@ -36,7 +38,7 @@ export const PLOT_RATIO = 16 / 9;
 
 /** The band of a plot's ratio, from the tallest plot to the flattest. */
 export const RATIO_MIN = 5 / 4;
-export const RATIO_MAX = 21 / 9;
+export const RATIO_MAX = 3;
 
 /** A sparkline's plot height in cells. */
 export const SPARK_PLOT_ROWS = 3;
@@ -240,35 +242,48 @@ export const shapeForRows = (
     return shape;
 };
 
-// Budgets in cells for what a card measures once it mounts: the title, the
-// left-out line and the source line; the legend's one line; the value axis
-// under a ranking; and the card's padding on either side of the plot.
-const CHROME_BUDGET = 7.5;
-const LEGEND_BUDGET = 1;
-const BAND_BUDGET = 2.5;
-const INSET_BUDGET = 1.7;
+// What a card measures once it mounts, in px at the design cell: the card's
+// 16 px gap (Card.module.scss) on either side of the plot, and a legend of one
+// line with its gap (ChartCard.module.scss). The band is the value axis and its
+// name under a ranking, as Chart.js lays them out.
+const CARD_GAP = 16;
+const LEGEND_PX = 10 * 1.3 + CARD_GAP;
+const BAND_BUDGET = 2.7;
+
+type Estimated = Shaped & Pick<ChartWidget, 'title' | 'series' | 'info'>;
+
+const estimatedMetrics = (
+    { title, info, series }: Estimated,
+    shape: PlotShape,
+    widthCells: number,
+): PlotMetrics => {
+    const inner = widthCells * CELL_PX - CARD_INSET;
+    const legend = shape.kind === 'ratio' && series.length > 1 ? LEGEND_PX : 0;
+    const chrome =
+        CARD_INSET + headPx(title, inner) + legend + 2 * CARD_GAP + footPx(info, inner, false);
+
+    return {
+        chrome: chrome / CELL_PX,
+        plotWidth: inner / CELL_PX,
+        band: BAND_BUDGET,
+        cell: 1,
+    };
+};
 
 /** The height in cells a fresh card spawns at, before anything is measured:
- *  the same rules over the budgets, so the measured fit moves the card by a
+ *  the same rules over the estimates, so the measured fit moves the card by a
  *  cell or two at most. */
-export const estimatedRows = (
-    chart: Shaped & Pick<ChartWidget, 'series'>,
-    line: boolean,
-    widthCells: number,
-): number => {
+export const estimatedRows = (chart: Estimated, line: boolean, widthCells: number): number => {
     const shape = plotShape(chart, line);
-    const legend = shape.kind === 'ratio' && chart.series.length > 1 ? LEGEND_BUDGET : 0;
 
-    return fittedRows({
-        chrome: CHROME_BUDGET + legend,
-        plot: plotHeight(shape, {
-            plotWidth: widthCells - INSET_BUDGET,
-            band: BAND_BUDGET,
-            cell: 1,
-        }),
-        cell: 1,
-        shape,
-    });
+    return fitOf(shape, estimatedMetrics(chart, shape, widthCells));
+};
+
+/** The heights a fresh card is estimated to take at a width (flexRows). */
+export const estimatedFlex = (chart: Estimated, line: boolean, widthCells: number) => {
+    const shape = plotShape(chart, line);
+
+    return flexRows(shape, estimatedMetrics(chart, shape, widthCells));
 };
 
 /**

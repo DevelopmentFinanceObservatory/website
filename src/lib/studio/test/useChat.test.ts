@@ -384,6 +384,49 @@ test('a resend answered as a conversation the harness lost leaves the session an
     page.unmount();
 });
 
+test('a conversation reopened without its session sends what the reader typed beside the recap, once', async (t) => {
+    const bodies: Record<string, unknown>[] = [];
+    const page = await reopen(
+        t,
+        {
+            sessionId: null,
+            messages: Array.from({ length: 12 }, (_, at) => [
+                { role: 'user' as const, text: `question ${at}`, turn: at + 1 },
+                { role: 'bot' as const, text: `reply ${at}` },
+            ]).flat(),
+            widgets: [],
+            turnCount: 12,
+        },
+        async (input, init) => {
+            if (!String(input).startsWith('/api/studio/turn')) {
+                return new Response('{}', { status: 404 });
+            }
+
+            bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+
+            return new Response('data: {"event":"done","seq":1,"trace_id":"t"}\n\n');
+        },
+    );
+
+    page.result().send('and in Kenya?');
+    await page.settle(60);
+    page.result().send('and in Mali?');
+    await page.settle(60);
+
+    assert.match(String(bodies[0]['message']), /reply 11[^]*and in Kenya\?$/);
+    assert.deepEqual(
+        bodies.map((body) => body['authored']),
+        [
+            {
+                message: 'and in Kenya?',
+                earlier: Array.from({ length: 10 }, (_, at) => `question ${at + 2}`),
+            },
+            undefined,
+        ],
+    );
+    page.unmount();
+});
+
 test('a picked example names its source on its own turn request alone, queued or not', async (t) => {
     const bodies: Record<string, unknown>[] = [];
     let endFirst = () => {};
@@ -2161,6 +2204,106 @@ test('Stop clears the cards on their way at once', async (t) => {
     page.unmount();
 });
 
+test('an expected card shows on an empty page and on one that holds cards, and Stop clears it', async (t) => {
+    const expecting = readFileSync(
+        new URL('./fixtures/event-25-activity-step-expected-cards.json', import.meta.url),
+        'utf8',
+    );
+    const frame = JSON.parse(expecting);
+    const search = { ...frame, step_id: 's8', tool: 'search', expected_cards: undefined };
+    // A page that holds cards outlines them once the turn looks for data.
+    let frames: unknown[] = [];
+
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+        if (String(input) !== '/api/studio/turn') return new Response('{}', { status: 404 });
+
+        // The frames arrive and the stream stays open.
+        return new Response(
+            new ReadableStream({
+                start(controller) {
+                    controller.enqueue(
+                        new TextEncoder().encode(
+                            frames.map((each) => `data: ${JSON.stringify(each)}\n\n`).join(''),
+                        ),
+                    );
+                },
+            }),
+            { headers: { 'x-dfo-turn-index': '0' } },
+        );
+    });
+    t.mock.method(console, 'warn', () => {});
+
+    for (const saved of [null, drawn()]) {
+        const page = renderHook(() => useChat());
+
+        frames = saved ? [frame, search] : [frame];
+
+        if (saved) page.result().hydrate(saved);
+
+        await page.settle();
+        page.result().send('Aid to Ethiopia');
+        await page.settle(20);
+        assert.deepEqual(
+            page.result().coming.map(({ id, expected }) => [id, expected]),
+            [['expected.0', true]],
+        );
+        page.result().stop();
+        await page.settle(20);
+        assert.deepEqual(page.result().coming, []);
+        page.unmount();
+    }
+});
+
+test('an expected card that comes after Stop on a switch, whose stream runs on, shows none', async (t) => {
+    const fixture = (name: string) =>
+        JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
+    const proposed = fixture('event-22-plan-proposed-unit.json');
+    const expecting = fixture('event-25-activity-step-expected-cards.json');
+    const { choice_id: choice } = proposed.decisions[0];
+    let send: (frame: unknown) => void = () => {};
+
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+        const url = String(input);
+
+        if (url === '/api/studio/turn') return chunk(2, [proposed]);
+        if (url !== '/api/studio/interrupt') return new Response('{}', { status: 404 });
+
+        return new Response(
+            new ReadableStream({
+                start(controller) {
+                    send = (frame) =>
+                        controller.enqueue(
+                            new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`),
+                        );
+                },
+            }),
+            { headers: { 'x-dfo-turn-index': '2' } },
+        );
+    });
+    t.mock.method(console, 'warn', () => {});
+
+    const page = renderHook(() => useChat(), { rendersLater: true });
+    const expected = () => page.result().coming.filter((card) => card.expected).length;
+
+    page.result().hydrate(drawn());
+    await page.settle();
+    page.result().send('Aid to Ethiopia');
+    await page.settle(40);
+    page.result().switchChoice(choice, 'EUR-current');
+    await page.settle(40);
+    send(expecting);
+    send({ ...expecting, step_id: 's8', tool: 'search', expected_cards: undefined });
+    await page.settle(20);
+    assert.equal(expected(), 1);
+    page.result().stop();
+    await page.settle(20);
+    assert.equal(expected(), 0);
+    send({ ...expecting, seq: 5 });
+    await page.settle(20);
+    assert.equal(expected(), 0);
+    page.unmount();
+});
+
 test('a page that holds removals asks it on every stream it starts, and one that does not leaves the member out', async (t) => {
     const proposed = JSON.parse(
         readFileSync(new URL('./fixtures/event-03-plan-proposed.json', import.meta.url), 'utf8'),
@@ -2403,3 +2546,105 @@ test('a held turn whose send New Chat overtakes before it runs is cancelled, and
     assert.deepEqual(routes, ['/api/studio/turn', '/api/studio/cancel']);
     page.unmount();
 });
+
+test('a title frame reaches the page while the turn runs and after Stop, and none from a conversation the page left', async (t) => {
+    const frame = JSON.parse(
+        readFileSync(new URL('./fixtures/event-26-session-title.json', import.meta.url), 'utf8'),
+    );
+    let send: (title: string) => void = () => {};
+
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+        if (String(input) !== '/api/studio/turn') return new Response('{}', { status: 404 });
+
+        return new Response(
+            new ReadableStream({
+                start(controller) {
+                    send = (title) => {
+                        try {
+                            controller.enqueue(
+                                new TextEncoder().encode(
+                                    `data: ${JSON.stringify({ ...frame, title })}\n\n`,
+                                ),
+                            );
+                        } catch {
+                            // The page closed the stream it left.
+                        }
+                    };
+                },
+            }),
+            { headers: { 'x-dfo-turn-index': '1' } },
+        );
+    });
+    t.mock.method(console, 'warn', () => {});
+
+    const titles: string[] = [];
+    const page = renderHook(() => useChat(undefined, { onTitle: (title) => titles.push(title) }));
+
+    page.result().send('How much health aid did Kenya get?');
+    await page.settle();
+    send(frame.title);
+    await page.settle();
+    assert.equal(page.result().thinking, true);
+    assert.deepEqual(titles, [frame.title]);
+
+    page.result().stop();
+    await page.settle();
+    send('After Stop');
+    await page.settle();
+    assert.deepEqual(titles, [frame.title, 'After Stop']);
+
+    // The frame is on its way as the page leaves for another conversation.
+    page.result().reset();
+    page.result().send('Debt in Ghana');
+    await page.settle();
+    titles.length = 0;
+
+    const sendOld = send;
+
+    sendOld('Too late');
+    page.result().hydrate(drawn());
+    await page.settle();
+    assert.deepEqual(titles, []);
+    page.unmount();
+});
+
+for (const [status, leaseLive, taken] of [
+    ['done', false, ['Health aid to Kenya']],
+    ['running', false, ['Health aid to Kenya']],
+    ['running', true, []],
+] as const) {
+    test(`a state read’s title is ${taken.length ? 'taken' : 'left'} with its turn ${status} and its lease ${leaseLive ? 'live' : 'free'}`, async (t) => {
+        const titles: string[] = [];
+
+        t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) =>
+            String(input).startsWith('/api/studio/state')
+                ? Response.json({
+                      conversation_id: 'conv_1',
+                      turn: {
+                          index: 1,
+                          status,
+                          trace_id: 'tr_1',
+                          user_message: 'Aid to Kenya',
+                          lease_live: leaseLive,
+                      },
+                      closed_since: [],
+                      closed_total: 0,
+                      title: 'Health aid to Kenya',
+                  })
+                : chunk(1, [done()]),
+        );
+        t.mock.method(console, 'warn', () => {});
+
+        const page = renderHook(() =>
+            useChat(undefined, { readsState: true, onTitle: (title) => titles.push(title) }),
+        );
+
+        page.result().hydrate(drawn());
+        await page.settle();
+        page.result().reattach();
+        await page.settle(60);
+
+        assert.deepEqual(titles, taken);
+        page.unmount();
+    });
+}

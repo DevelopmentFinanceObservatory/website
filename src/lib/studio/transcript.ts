@@ -185,10 +185,16 @@ export type RecordedPrompt = {
     card_change?: CardChangeMark | null;
 };
 
+// What the harness puts between a turn's prompt and each answer to its pauses.
+const ANSWER_HEAD = '\n(then: ';
+
 // Whether the harness recorded `recorded` for a prompt of `text`: the text
 // itself, followed by the `(then: …)` lines a paused turn's answers add.
 const recordsText = (recorded: string, text: string): boolean =>
-    recorded === text || recorded.startsWith(`${text}\n(then: `);
+    recorded === text || recorded.startsWith(`${text}${ANSWER_HEAD}`);
+
+/** A recorded prompt without the lines its turn's answers added. */
+export const withoutAnswers = (recorded: string): string => recorded.split(ANSWER_HEAD)[0];
 
 // The labels a chip prompt of `text` may name: a page shows a chip's prompt
 // as its action (chipAction) or, in an older save, as the option's bare

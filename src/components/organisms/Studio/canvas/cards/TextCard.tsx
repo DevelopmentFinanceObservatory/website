@@ -45,11 +45,12 @@ const TextCard = ({
         return contentFit(rows, rows + CONTENT_PAD);
     }, []);
 
-    // Measured on mount and whenever the text or title changes.
+    // Measured on mount and whenever the text, the title or the width changes,
+    // since the board waits for a report at each width it draws the card at.
     useFittedRows({
         cardRef,
         widthCells,
-        token: `${extras.title}\u0000${widget.body}`,
+        token: `${widthCells}\u0000${extras.title}\u0000${widget.body}`,
         measure,
         onFit,
     });

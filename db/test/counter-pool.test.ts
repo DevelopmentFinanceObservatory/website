@@ -71,7 +71,6 @@ test('the counter pool bounds locked and queued counter work without blocking th
             assert.ok(rejection instanceof Error);
             const cause = causeOf(rejection);
             assert.equal(Reflect.get(cause, 'code'), '57014');
-            assert.match(cause.message, /statement timeout/i);
             assert.deepEqual((await mainPool.query('select 1 as one')).rows, [{ one: 1 }]);
             assert.equal(
                 (

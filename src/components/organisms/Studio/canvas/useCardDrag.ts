@@ -6,6 +6,7 @@ import { dwellScrollSpeed, edgeScrollSpeed, scrollerOf } from './board';
 import { cardPressAction, dragLifts } from './cardPress';
 import { clamp, type Rect, type Slots } from './layout';
 import {
+    type Column,
     columnTarget,
     type DropTarget,
     dragTarget,
@@ -60,7 +61,7 @@ type UseCardDragArgs = {
     // The board is drawn in one column. A touch scrolls the canvas and never
     // drags a card (cardPress.ts), and a mouse or pen drop is read from the
     // column (columnTarget).
-    column?: boolean;
+    column?: Column;
 };
 
 const sameTarget = (a: DropTarget | null, b: DropTarget | null) =>
@@ -197,8 +198,9 @@ export const useCardDrag = ({
         };
         // One column is drawn from the rows without changing them, so its
         // target is read from the column and named in the rows.
-        const resolve = now.column ? columnTarget : dragTarget;
-        const next = resolve(now.rows, start.id, point, targetRef.current, now.cols);
+        const next = now.column
+            ? columnTarget(now.rows, start.id, point, targetRef.current, now.cols, now.column)
+            : dragTarget(now.rows, start.id, point, targetRef.current, now.cols);
 
         if (!sameTarget(next, targetRef.current)) {
             targetRef.current = next;
@@ -288,7 +290,7 @@ export const useCardDrag = ({
         // The board's pan handler reads the same decision, so a drag press
         // needs no stopPropagation. The press is left uncaptured and
         // unprevented until it lifts, so the content under it gets its click.
-        if (event.button !== 0 || cardPressAction(event, column) !== 'drag') {
+        if (event.button !== 0 || cardPressAction(event, !!column) !== 'drag') {
             return;
         }
 

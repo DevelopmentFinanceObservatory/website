@@ -3,22 +3,26 @@ import {
     BarElement,
     CategoryScale,
     Chart as ChartJS,
+    type ChartOptions,
     LinearScale,
     LineController,
     LineElement,
     Plugin,
     PointElement,
     Scale,
+    type ScriptableContext,
     Tooltip,
     TooltipModel,
 } from 'chart.js';
 import type { CSSProperties } from 'react';
 
 import styles from '../cards/ChartCard.module.scss';
+import { readSketch, type SketchEdge } from '../sketch';
 
 import { formatAxis } from '@/lib/chat/widgets';
 import { GUTTER_SHARE, LABEL_LINE_HEIGHT, labelFontSize, wrapLabel } from '@/lib/studio/chartFit';
 import { largestFirst, nearestPoint, separatingAxis } from '@/lib/studio/chartHover';
+import { fullHeightAxis, heldResize } from '@/lib/studio/chartLayout';
 import {
     tooltipUnit,
     tooltipValue,
@@ -107,13 +111,12 @@ const layoutReport: Plugin<'bar' | 'line', { onLayout?: (chart: ChartJS) => void
     afterLayout: (chart, _args, options) => options.onLayout?.(chart),
 };
 
-ChartJS.register(layoutReport);
+ChartJS.register(layoutReport, heldResize);
 
 // What a ranking's plot needs besides its rows, read off a finished layout
-// at `width`. `settled` is false while the plot is too short for Chart.js
-// to give the value axis its full height, which makes the band a low
-// reading. `wrapped` is whether any category name runs to two lines.
-export type RowsLayout = { width: number; band: number; settled: boolean; wrapped: boolean };
+// at `width`. The band is the same whatever height the plot has
+// (fullHeightAxis). `wrapped` is whether any category name runs to two lines.
+export type RowsLayout = { width: number; band: number; wrapped: boolean };
 
 // The bars' checkered weave — the same pattern the SCSS mixin paints on the
 // legend swatches, tiled from 3px squares of the series pair (scaled with
@@ -471,6 +474,66 @@ const seriesFocus: Plugin<'bar' | 'line', SeriesFocusOptions> = {
 
 ChartJS.register(seriesFocus);
 
+// The sketch a chart can land on, by how the chart is drawn.
+type LandingKind = 'line' | 'ranking';
+
+// How long a chart's line or bars take from the sketch they land on to the data.
+const LAND_DUR = 560;
+
+const landingAnimations = (kind: LandingKind, edge: SketchEdge): ChartOptions['animations'] => {
+    const [value, index] = kind === 'line' ? (['y', 'x'] as const) : (['x', 'y'] as const);
+
+    return {
+        [value]: {
+            type: 'number',
+            duration: LAND_DUR,
+            easing: 'easeInOutCubic',
+            from: ({ chart, dataIndex }: ScriptableContext<'line' | 'bar'>) => {
+                const at = chart.scales[index]?.getPixelForValue(dataIndex);
+
+                if (typeof at !== 'number') {
+                    return undefined;
+                }
+
+                const { left, top } = chart.canvas.getBoundingClientRect();
+                const [start, across] = kind === 'line' ? [top, left] : [left, top];
+
+                return edge(across + at) - start;
+            },
+        },
+    };
+};
+
+const drawn = new WeakSet<ChartJS>();
+
+// A chart's first draw over an outline. Its points, or a ranking's bars, start
+// where the outline's sketch stands (sketch.ts) and move to the data, in place
+// of growing from the axis. The chart holds the animation for its first update
+// alone. A property's own animation overrides the duration Chart.js gives each
+// kind of update, so one left in the options would animate every resize.
+const landing: Plugin<'bar' | 'line', { kind?: LandingKind }> = {
+    id: 'landing',
+    beforeUpdate: (chart, _args, { kind }) => {
+        if (!kind || drawn.has(chart)) {
+            return;
+        }
+
+        const edge = readSketch(chart.canvas, kind);
+
+        if (edge) {
+            chart.options.animations = landingAnimations(kind, edge);
+        }
+    },
+    afterUpdate: (chart) => {
+        if (!drawn.has(chart)) {
+            drawn.add(chart);
+            delete chart.options.animations;
+        }
+    },
+};
+
+ChartJS.register(landing);
+
 // Options are built per scale factor and theme — Chart.js draws in raw px,
 // so every font/padding rides the same fluid factor as the grid, and every
 // colour is the theme's resolved hex. The chart's unit sets how the value
@@ -495,6 +558,7 @@ export const buildChartOptions = (
         spark = false,
         onLayout,
         onFocus,
+        landsOn,
     }: {
         horizontal?: boolean;
         unit?: string;
@@ -507,6 +571,8 @@ export const buildChartOptions = (
         onLayout?: (layout: RowsLayout) => void;
         // Hears the series the hover names, null when none.
         onFocus?: (index: number | null) => void;
+        // The sketch the first draw starts from, where the chart lands on one.
+        landsOn?: LandingKind;
     } = {},
 ) => {
     // Small tick type on both axes — long names fit more text per line.
@@ -561,7 +627,6 @@ export const buildChartOptions = (
         onLayout({
             width: chart.width,
             band: axis.height + rowsInset(chart),
-            settled: axis.height < axis.maxHeight,
             wrapped: (chart.data.labels ?? []).some((label) =>
                 Array.isArray(gutterLabel(chart, String(label))),
             ),
@@ -599,6 +664,7 @@ export const buildChartOptions = (
             },
         },
         [horizontal ? 'x' : 'y']: {
+            ...(rows && fullHeightAxis),
             beginAtZero: true,
             // Chart.js's own tick mark and title padding, scaled like
             // the rest. The axis is part of a ranking card's height.
@@ -660,6 +726,7 @@ export const buildChartOptions = (
             legend: { display: false },
             hoverGuide: { color: theme.muted },
             layoutReport: { onLayout: rows ? reportLayout : undefined },
+            landing: { kind: landsOn },
             seriesFocus: { onFocus },
             // The house popup as HTML (Chart.js's external tooltip) gives full
             // control of type and wrapping. The series name wraps to two

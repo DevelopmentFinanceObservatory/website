@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { apikey, user } from '../../../db/schema.ts';
+import { boundedCache } from '../boundedCache.ts';
 import { hasKeyPrefix } from './apiKey.ts';
 
 /**
@@ -99,55 +100,10 @@ type Row = {
     dailyLimit: number | null;
 };
 
-type Entry = { verdict: KeyVerdict; until: number };
-
-// A bounded map of verdicts by key hash. Insertion order is age, so a full
-// map drops its oldest entry (after dropping whatever has expired).
-const boundedCache = (max: number, now: () => number) => {
-    const entries = new Map<string, Entry>();
-
-    return {
-        get(hash: string): KeyVerdict | undefined {
-            const entry = entries.get(hash);
-
-            if (!entry) {
-                return undefined;
-            }
-
-            if (entry.until <= now()) {
-                entries.delete(hash);
-
-                return undefined;
-            }
-
-            return entry.verdict;
-        },
-        set(hash: string, verdict: KeyVerdict, until: number): void {
-            entries.delete(hash);
-
-            if (entries.size >= max) {
-                for (const [key, entry] of entries) {
-                    if (entry.until <= now()) {
-                        entries.delete(key);
-                    }
-                }
-            }
-
-            if (entries.size >= max) {
-                entries.delete(entries.keys().next().value!);
-            }
-
-            entries.set(hash, { verdict, until });
-        },
-        size: () => entries.size,
-    };
-};
-
 /**
  * What went wrong, as a code and nothing more: the first `code` down the
  * error's cause chain (Postgres's SQLSTATE, Node's ECONNREFUSED), else its
- * name. Drizzle's DrizzleQueryError puts the query's parameters, the key's
- * hash among them, in its message, so the error itself is never logged.
+ * name.
  */
 export const errorCode = (error: unknown): string => {
     for (let e: unknown = error, depth = 0; e && depth < 5; depth += 1) {
@@ -196,8 +152,8 @@ export const createKeyVerifier = (
     } = {},
 ): KeyVerifier => {
     // Apart, so a flood of made-up keys cannot push real ones out.
-    const valid = boundedCache(maxEntries, now);
-    const invalid = boundedCache(maxEntries, now);
+    const valid = boundedCache<KeyVerdict>(maxEntries, now);
+    const invalid = boundedCache<KeyVerdict>(maxEntries, now);
     // One read per hash at a time: callers arriving during it share it.
     const reading = new Map<string, Promise<KeyVerdict>>();
 
