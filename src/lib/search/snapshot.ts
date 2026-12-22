@@ -24,7 +24,6 @@ import type {
 } from '@developmentfinance/client/wire';
 
 import { apisCall } from '../apis/call.ts';
-import { asRecord } from '../asRecord.ts';
 
 import { datasetsFetch } from './datasetsFetch.ts';
 import { operationPath, pollOperation } from './operationPoll.ts';
@@ -33,6 +32,7 @@ import type { ComponentCreateRequest, VersionFacts } from './v2/types.ts';
 import {
     isWithdrawal,
     isWithdrawnRefusal,
+    isWithdrawnVersion,
     namedWithdrawal,
     THIS_VERSION_WITHDRAWN,
     withdrawal,
@@ -203,7 +203,7 @@ export const pinArtifact = async ({
 const downloadWithdrawal = (body: unknown): Error | null =>
     isWithdrawnRefusal(body)
         ? withdrawal()
-        : asRecord(body)?.['code'] === 'version_replaced'
+        : isWithdrawnVersion(body)
           ? withdrawal(THIS_VERSION_WITHDRAWN)
           : null;
 

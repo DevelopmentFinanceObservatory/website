@@ -12,6 +12,7 @@ import {
 } from '../src/lib/chat/apisShares.ts';
 import { ComponentError, readComponent } from '../src/lib/components/client.ts';
 import { COMPONENT_ID } from '../src/lib/components/paths.ts';
+import { VERSION_WITHDRAWN } from '../src/lib/search/withdrawn.ts';
 import {
     type FailedLoad,
     failedLoad,
@@ -110,6 +111,9 @@ type ReadAt = Pick<Failure, 'read' | 'slot' | 'widget'>;
 
 const NO_ANSWER = new Set(['backend_unreachable', 'backend_timeout']);
 
+// `frame_unavailable`, by the name the site gives it when the data was withdrawn too.
+const DRAWS_NOTHING = new Set(['frame_unavailable', VERSION_WITHDRAWN]);
+
 // The failure a failed load (`failedLoad`, `readSlotTarget`) stands for, at
 // the read `at`. A read is made again when it met no answer, a 429, a
 // refusal dfo-apis marks `retryable`, a card other than the one its record
@@ -135,7 +139,7 @@ const loadFailure = (load: FailedLoad, at: ReadAt): Failure => {
         return failure('transient');
     }
 
-    if (status === 404 && load.code === 'frame_unavailable') {
+    if (status === 404 && DRAWS_NOTHING.has(load.code)) {
         return failure('frame_unavailable');
     }
 

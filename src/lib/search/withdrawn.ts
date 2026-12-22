@@ -77,6 +77,12 @@ export const namedWithdrawal = <TBody>(body: TBody): TBody =>
 export const isWithdrawnReply = async (response: Response): Promise<boolean> =>
     isWithdrawnRefusal(await response.json().catch(() => null));
 
+/** isWithdrawnRefusal for a request that names a stored version, which
+ *  `version_replaced` refuses too: that version was withdrawn and has a
+ *  successor. A build answers the same code for data that lost a period. */
+export const isWithdrawnVersion = (body: unknown): boolean =>
+    isWithdrawnRefusal(body) || asRecord(body)?.['code'] === 'version_replaced';
+
 /** What a link to withdrawn data says, by the version it names, if any. */
 export const withdrawnLinkText = (version: string | null | undefined): string =>
     version ? THIS_VERSION_WITHDRAWN : WITHDRAWN_TEXT;

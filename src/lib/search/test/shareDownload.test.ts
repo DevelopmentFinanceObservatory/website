@@ -811,12 +811,13 @@ test('a /v2 version listing no CSV and nothing under the digest answers 502, its
 
     assert.equal(gone.kind === 'reply' && gone.status, 404);
 
-    const withdrawn = await serveVersion(
-        apisReplies((async () =>
-            problemReply(410, 'version_withdrawn')) as unknown as typeof fetch),
-    );
+    for (const code of ['version_withdrawn', 'version_replaced']) {
+        const withdrawn = await serveVersion(
+            apisReplies((async () => problemReply(410, code)) as unknown as typeof fetch),
+        );
 
-    assert.deepEqual(withdrawn, { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN });
+        assert.deepEqual(withdrawn, { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN });
+    }
 
     // Withdrawn between the facts and the file's own link.
     assert.deepEqual(

@@ -68,7 +68,7 @@ import {
 import {
     isWithdrawal,
     isWithdrawnRefusal,
-    isWithdrawnReply,
+    isWithdrawnVersion,
     THIS_VERSION_WITHDRAWN,
     WITHDRAWN_TEXT,
 } from './withdrawn.ts';
@@ -828,7 +828,9 @@ const serveFileLink = async ({
     }
 
     if (dataRes?.status === 404 || dataRes?.status === 410) {
-        return (await isWithdrawnReply(dataRes)) ? withdrawn : reply(404, NO_VERSION);
+        return isWithdrawnVersion(await dataRes.json().catch(() => null))
+            ? withdrawn
+            : reply(404, NO_VERSION);
     }
 
     log('the file link failed', { status: dataRes?.status ?? 'unreachable' });
@@ -905,7 +907,9 @@ export const serveVersionDownload = async ({
     );
 
     if (factsRes?.status === 404 || factsRes?.status === 410) {
-        return (await isWithdrawnReply(factsRes)) ? STORED_WITHDRAWN : reply(404, NO_VERSION);
+        return isWithdrawnVersion(await factsRes.json().catch(() => null))
+            ? STORED_WITHDRAWN
+            : reply(404, NO_VERSION);
     }
 
     const facts = factsRes?.ok

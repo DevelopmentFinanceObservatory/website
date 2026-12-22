@@ -390,13 +390,19 @@ test('each read is classified by what dfo-apis answers', async (t) => {
         },
         {
             name: 'slot rows whose frame is revoked',
-            answers: { data: () => problem(404, 'frame_unavailable', false) },
+            answers: {
+                data: () =>
+                    Response.json(
+                        { code: 'frame_unavailable', cause: { code: 'revoked' }, retryable: false },
+                        { status: 404 },
+                    ),
+            },
             failures: [
                 {
                     ...dataRead,
                     class: 'frame_unavailable',
                     status: 404,
-                    code: 'frame_unavailable',
+                    code: 'version_withdrawn',
                     retryable: false,
                 },
             ],
