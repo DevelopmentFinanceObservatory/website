@@ -138,6 +138,9 @@ export type Slots = Record<string, Slot>;
 // How long a replaced card lingers while fading (matches the CSS opacity
 // transition, with margin).
 export const LEAVE_MS = 400;
+// How long a card that came in an outline's place is marked as landed. The wipe
+// that uncovers its content takes 420 ms (Card and TableCard's styles).
+export const WIPE_MS = 500;
 // How long a placeholder keeps its place once `coming` lists it no more. The
 // frame that creates a card ends its placeholder, and the canvas shows the card
 // from a later one, which the harness sends after a write to its store.

@@ -11,6 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { after, before, type TestContext, test } from 'node:test';
 
 import { ghostSpan } from '../../../components/organisms/Studio/canvas/comingGhosts.ts';
@@ -22,14 +23,24 @@ import {
     resolveCardView,
     SPARK_W,
     widthRange,
+    WIPE_MS,
 } from '../../../components/organisms/Studio/canvas/layout.ts';
 import {
     fit,
+    columnTarget,
+    dragTarget,
+    type DropTarget,
     moveTo,
+    rectsOf,
+    type RowsState,
     setHeight,
     setWidth,
 } from '../../../components/organisms/Studio/canvas/rows.ts';
-import type { useSlots as UseSlots } from '../../../components/organisms/Studio/canvas/useSlots.ts';
+import type {
+    SavedBoard,
+    useSlots as UseSlots,
+} from '../../../components/organisms/Studio/canvas/useSlots.ts';
+import type { ReaderMarks } from '../../chat/history.ts';
 import type { Widget } from '../../chat/widgets.ts';
 import {
     type ComingCard,
@@ -252,7 +263,7 @@ const card = (id: string, turn: number, placeholderId?: string): Widget =>
 type Props = {
     widgets: Widget[];
     coming: readonly ComingCard[];
-    saves?: { order: string[][][]; layout: Record<string, { row: number }> }[];
+    saves?: SavedBoard[];
     viewCols?: number;
     column?: boolean;
     anchors?: Record<number, string>;
@@ -260,6 +271,7 @@ type Props = {
     initialLayout?: Record<string, { col: number; row: number; w: number; h: number }>;
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
+    initialMine?: ReaderMarks;
 };
 
 const ghostBoard = (props: Props) =>
@@ -288,6 +300,7 @@ const ghostBoard = (props: Props) =>
                 initialLayout: props.initialLayout,
                 initialOrder: props.initialOrder,
                 initialPads: props.initialPads,
+                initialMine: props.initialMine,
                 onLayoutChange: saving(props),
             }),
         };
@@ -308,7 +321,7 @@ const saving = (props: Props) => {
     let save = savers.get(props);
 
     if (!save) {
-        save = (saved) => props.saves?.push(saved as NonNullable<Props['saves']>[number]);
+        save = (saved) => props.saves?.push(saved as SavedBoard);
         savers.set(props, save);
     }
 
@@ -1626,7 +1639,7 @@ test("a reader's change that moves no row ends Undo and keeps the tidied rows", 
     hook.unmount();
 });
 
-test('a replacement on the board before the save loads takes the saved card place, size and pad', async () => {
+test('a replacement on the board before the save loads takes the saved card place, size, pad and mark', async () => {
     const props: Props = {
         widgets: [card('a2', 1), card('b', 1), card('c', 2)],
         coming: [],
@@ -1638,6 +1651,7 @@ test('a replacement on the board before the save loads takes the saved card plac
         },
         initialOrder: [[['a'], ['b']], [['c']]],
         initialPads: { a: 3 },
+        initialMine: { a: 'moved' },
     };
     const hook = ghostBoard(props);
 
@@ -1651,5 +1665,315 @@ test('a replacement on the board before the save loads takes the saved card plac
     assert.equal(slots['a2']?.w, 20);
     assert.equal(slots['a2']?.h, 11);
     assert.equal(rows.size['a2']?.pad, 3);
+    assert.equal(rows.size['a2']?.mine, 'moved');
+    hook.unmount();
+});
+
+test('a placeholder takes the place of one whose cards are overdue, which leaves nothing behind', async (t) => {
+    timersOf(t);
+
+    const planned = outlineOf('planned:v1', null, 2);
+    const props: Props = { widgets: [card('a', 1)], coming: [planned] };
+    const hook = ghostBoard(props);
+    const step = async (change: Partial<Props>, n: number) => {
+        Object.assign(props, change);
+        hook.result().bump(n);
+        await hook.settle();
+    };
+
+    await hook.settle();
+    await step({ coming: [] }, 1);
+    // A card of another turn starts the wait for overdue placeholders again.
+    t.mock.timers.tick(LAND_MS - 50);
+    await step({ widgets: [card('a', 1), card('b', 1)] }, 2);
+    t.mock.timers.tick(LAND_MS - 50);
+    await step({ coming: [outlineOf('s9.0', 'line_chart', 2)] }, 3);
+
+    assert.deepEqual(
+        hook.result().slots.ghosts.map(({ key, leaving }) => [key, leaving]),
+        [['coming:2:s9.0', false]],
+    );
+    hook.unmount();
+});
+
+test('every drop leaves the board as its preview drew it', async () => {
+    const widgets = [
+        plot('c1', 1),
+        plot('c2', 1),
+        card('k1', 2),
+        plot('c3', 2),
+        card('k2', 3),
+        plot('c4', 3),
+    ];
+    let repacked = 0;
+
+    for (const { viewCols, column } of [
+        { viewCols: 46, column: false },
+        { viewCols: 70, column: false },
+        { viewCols: 20, column: true },
+    ]) {
+        const open = async () => {
+            const hook = ghostBoard({ widgets, coming: [], viewCols, column });
+
+            await hook.settle();
+
+            return hook;
+        };
+        const first = await open();
+        const { rows, height, drawnColumn } = first.result().slots;
+
+        for (const { id } of widgets) {
+            const targets = new Map<string, DropTarget>();
+
+            for (let row = 0; row < height + 2; row += 2) {
+                for (let col = 0; col < viewCols; col += 4) {
+                    const target = column
+                        ? columnTarget(rows, id, { col, row }, null, viewCols, drawnColumn)
+                        : dragTarget(rows, id, { col, row }, null, viewCols);
+
+                    assert.ok(target);
+                    targets.set(JSON.stringify(target), target);
+                }
+            }
+
+            for (const [name, target] of targets) {
+                const hook = await open();
+                const drop = (state: RowsState) => moveTo(state, id, target);
+                const { preview, update } = hook.result().slots;
+                const shown = preview(drop);
+
+                update(drop);
+                await hook.settle();
+
+                const after = hook.result().slots;
+                const rects = Object.fromEntries(
+                    Object.entries(after.slots).map(([card, { col, row, w, h }]) => [
+                        card,
+                        { col, row, w, h },
+                    ]),
+                );
+                const label = `${id} to ${name} at ${viewCols}`;
+
+                assert.deepEqual(shown, { rects, height: after.height }, label);
+
+                const alone = rectsOf(drop(rows), viewCols, { column: drawnColumn });
+
+                repacked += Number(!isDeepStrictEqual(alone, shown));
+                hook.unmount();
+            }
+        }
+
+        first.unmount();
+    }
+
+    // The boards hold drops that change more than the place of the card.
+    assert.ok(repacked > 20, `${repacked}`);
+});
+
+test('a reload keeps the marks the reader made, and claims no line the packer laid', async () => {
+    // A lone chart, which the packer widens past its start width to fill the
+    // line, and which the widths alone would name the reader's.
+    const opened = async (props: Props) => {
+        const saves: SavedBoard[] = [];
+        const hook = ghostBoard({ viewCols: 34, saves, ...props });
+
+        await hook.settle();
+
+        return { hook, saves };
+    };
+    const reopened = async (
+        widgets: Widget[],
+        { layout, order, pads, mine }: Partial<SavedBoard>,
+    ) =>
+        opened({
+            widgets,
+            coming: [],
+            initialLayout: layout,
+            initialOrder: order,
+            initialPads: pads,
+            initialMine: mine,
+        });
+    const marks = ({ hook }: Awaited<ReturnType<typeof opened>>) =>
+        Object.entries(hook.result().slots.rows.size)
+            .filter(([, size]) => size.mine)
+            .map(([id, size]) => [id, size.mine]);
+
+    const lone = [plot('c', 1)];
+    const packed = await opened({ widgets: lone, coming: [] });
+    const laid = packed.saves.at(-1)!;
+
+    assert.equal(laid.layout['c']?.w, 34);
+    assert.deepEqual(laid.mine, {});
+
+    const again = await reopened(lone, laid);
+
+    assert.deepEqual(marks(again), []);
+
+    // A save without the field has the marks read from its widths.
+    const { layout, order, pads } = laid;
+    const guessed = await reopened(lone, { layout, order, pads });
+
+    assert.deepEqual(marks(guessed), [['c', 'sized']]);
+
+    const pair = [plot('a', 1), plot('b', 2)];
+    const theirs = await opened({ widgets: pair, coming: [] });
+
+    theirs.hook.result().slots.update((rows) => setWidth(rows, 'a', 24));
+    await theirs.hook.settle();
+    theirs.hook.result().slots.update((rows) => moveTo(rows, 'b', { type: 'row', index: 0 }));
+    await theirs.hook.settle();
+
+    const kept = theirs.saves.at(-1)!;
+
+    assert.deepEqual(kept.mine, { a: 'sized', b: 'moved' });
+
+    const reload = await reopened(pair, kept);
+
+    assert.deepEqual(Object.fromEntries(marks(reload)), kept.mine);
+
+    for (const { hook } of [packed, again, guessed, theirs, reload]) {
+        hook.unmount();
+    }
+});
+
+test('a board and its reopened copy answer a new view width the same way', async () => {
+    const note = (id: string, turn: number): Widget =>
+        ({ kind: 'text', id, title: 'Note', body: NOTE, turn }) as Widget;
+    const notes = [note('n1', 1), note('n2', 1)];
+    const mixed = [card('k', 1), plot('c1', 1), plot('c2', 2), note('n1', 2), plot('c3', 3)];
+    const below = (id: string, index: number) => (rows: RowsState) =>
+        moveTo(rows, id, { type: 'row', index });
+    const cases: {
+        name: string;
+        widgets: Widget[];
+        from: number;
+        acts?: ((rows: RowsState) => RowsState)[];
+        // The rows at 80 cells, where the case names them.
+        wide?: string[][][];
+    }[] = [
+        {
+            name: 'two notes put on separate rows stay there',
+            widgets: notes,
+            from: 60,
+            acts: [below('n2', 1)],
+            wide: [[['n1']], [['n2']]],
+        },
+        {
+            name: 'two notes nobody moved share a line',
+            widgets: notes,
+            from: 20,
+            wide: [[['n1'], ['n2']]],
+        },
+        {
+            name: 'a chart the packer widened shares a line again',
+            widgets: [plot('c1', 1), plot('c2', 1)],
+            from: 34,
+            wide: [[['c1'], ['c2']]],
+        },
+        { name: 'nothing moved', widgets: mixed, from: 46 },
+        { name: 'a moved card', widgets: mixed, from: 46, acts: [below('c2', 0)] },
+        {
+            name: 'a sized card',
+            widgets: mixed,
+            from: 46,
+            acts: [(rows) => setWidth(rows, 'c1', 30)],
+        },
+        {
+            name: 'a card moved beside others, and one sized',
+            widgets: mixed,
+            from: 60,
+            acts: [
+                (rows) => moveTo(rows, 'c3', { type: 'cell', row: 0, index: 1 }),
+                (rows) => setWidth(rows, 'c2', 20),
+            ],
+        },
+    ];
+
+    for (const { name, widgets, from, acts = [], wide } of cases) {
+        for (const viewCols of [28, 36, 54, 80]) {
+            const live: Props = { widgets, coming: [], viewCols: from, saves: [] };
+            const board = ghostBoard(live);
+
+            await board.settle();
+
+            for (const act of acts) {
+                board.result().slots.update(act);
+                board.result().slots.settle();
+                await board.settle();
+            }
+
+            const { layout, order, pads, mine } = live.saves!.at(-1)!;
+            const copy: Props = {
+                widgets,
+                coming: [],
+                viewCols: from,
+                initialLayout: layout,
+                initialOrder: order,
+                initialPads: pads,
+                initialMine: mine,
+            };
+            const reopened = ghostBoard(copy);
+
+            await reopened.settle();
+
+            const resized = async (props: Props, hook: typeof board) => {
+                props.viewCols = viewCols;
+                hook.result().bump(1);
+                await hook.settle();
+
+                const { rows, slots } = hook.result().slots;
+
+                return {
+                    rows: rows.rows,
+                    places: Object.fromEntries(
+                        Object.entries(slots).map(([id, { col, row, w, h }]) => [
+                            id,
+                            [col, row, w, h],
+                        ]),
+                    ),
+                };
+            };
+            const stood = await resized(live, board);
+            const label = `${name}, at ${viewCols}`;
+
+            assert.deepEqual(await resized(copy, reopened), stood, label);
+
+            if (wide && viewCols === 80) {
+                assert.deepEqual(stood.rows, wide, label);
+            }
+
+            board.unmount();
+            reopened.unmount();
+        }
+    }
+});
+
+test('a card that comes in an outline is marked as landing while its wipe runs, and not after', async (t) => {
+    timersOf(t);
+
+    const props: Props = { widgets: [], coming: [outlineOf('k', 'stat_card', 1)] };
+    const hook = ghostBoard(props);
+    const landing = () => Object.keys(hook.result().slots.landing);
+
+    await hook.settle();
+    props.widgets = [card('k1', 1, 'k')];
+    props.coming = [];
+    hook.result().bump(1);
+    await hook.settle();
+    assert.deepEqual(landing(), ['k1']);
+
+    // Another card's coming does not hold the first one's mark.
+    t.mock.timers.tick(WIPE_MS - 100);
+    props.widgets = [...props.widgets, card('k2', 2, 'x')];
+    hook.result().bump(2);
+    await hook.settle();
+    assert.deepEqual(landing(), ['k1', 'k2']);
+    t.mock.timers.tick(100);
+    await hook.settle();
+    assert.deepEqual(landing(), ['k2']);
+    t.mock.timers.tick(WIPE_MS);
+    await hook.settle();
+    assert.deepEqual(landing(), []);
+    assert.ok(hook.result().slots.slots['k1']);
     hook.unmount();
 });

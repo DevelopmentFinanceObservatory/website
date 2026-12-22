@@ -15,6 +15,10 @@ import type { StudioTheme } from '@/lib/studio/theme';
 
 export type CardLayout = Record<string, { col: number; row: number; w: number; h: number }>;
 
+// The cards the reader moved or resized, by widget id. The board leaves their
+// lines as they are until the reader tidies it.
+export type ReaderMarks = Record<string, 'moved' | 'sized'>;
+
 export type SavedConversation = {
     id: string;
     // The agent's conversation id — restored so follow-ups keep the
@@ -63,6 +67,9 @@ export type SavedConversation = {
     // written. A save without it gives a key number its pad from its saved
     // height and every other card none.
     pads?: Record<string, number>;
+    // The cards the reader moved or resized. A save without it has them read
+    // from its widths (claimSizedRows).
+    mine?: ReaderMarks;
     // Canvas theme (Customize).
     theme?: StudioTheme;
     // Per-card visualisation picked in the kebab (chart↔table↔line).

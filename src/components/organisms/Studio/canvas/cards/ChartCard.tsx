@@ -18,7 +18,6 @@ import { barDatasets, legendShown, lineDatasets } from '../chart/chartDatasets';
 import {
     buildChartOptions,
     checkerPattern,
-    landingAnimations,
     type RowsLayout,
     seriesVars,
 } from '../chart/chartSetup';
@@ -333,31 +332,14 @@ const ChartCard = ({
             prev.includes(index) ? prev.filter((other) => other !== index) : [...prev, index],
         );
 
-    // The chart is made in its own effect, which runs before this one, so only
-    // its first draw starts from the sketch of an outline it lands on.
-    const [landing] = useState(() => {
-        let first = true;
-
-        return {
-            animations: line
-                ? landingAnimations('line', () => first)
-                : widget.horizontal && landingAnimations('ranking', () => first),
-            end: () => {
-                first = false;
-            },
-        };
-    });
-
-    useEffect(() => landing.end(), [landing]);
-
     // Memoized so re-renders (drag, pan) hand Chart.js the same object and it
     // never re-evaluates the chart mid-interaction.
     const options = useMemo(
         // Every category keeps its label; only a truly dense axis (long year
         // runs) falls back to skipping, and a ranking in a card too short
         // for its rows.
-        () => ({
-            ...buildChartOptions(scale, rows || widget.categories.length > 14, theme, {
+        () =>
+            buildChartOptions(scale, rows || widget.categories.length > 14, theme, {
                 horizontal: widget.horizontal,
                 unit: widget.unit,
                 rows,
@@ -366,10 +348,9 @@ const ChartCard = ({
                 spark,
                 onLayout,
                 onFocus: setFocusedSeries,
+                landsOn: line ? 'line' : widget.horizontal ? 'ranking' : undefined,
             }),
-            ...(landing.animations && { animations: landing.animations }),
-        }),
-        [landing, widget, scale, theme, rows, fontsReady, showLegend, spark, onLayout],
+        [line, widget, scale, theme, rows, fontsReady, showLegend, spark, onLayout],
     );
     const barData = useMemo(
         () => ({

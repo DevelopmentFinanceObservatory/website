@@ -29,7 +29,7 @@ import { DRAG_THRESHOLD, selectionAfter, type SelectTarget, selectTarget } from 
 import CardBody from './cards/CardBody';
 import type { CardExtras } from './cards/types';
 import ComingOutline from './ComingOutline';
-import { type Coming, comingNotice, placeholderOf, titledGhosts } from './comingGhosts';
+import { type Coming, comingNotice, titledGhosts } from './comingGhosts';
 import {
     type CardView,
     effectiveKind,
@@ -41,7 +41,7 @@ import {
 } from './layout';
 import { createOutlineView, takesOutline } from './outlineView';
 import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
-import { moveTo, rectsOf, step } from './rows';
+import { moveTo, step } from './rows';
 import { useArrivals } from './useArrivals';
 import { useBoardView } from './useBoardView';
 import { useCardDrag } from './useCardDrag';
@@ -59,7 +59,7 @@ import GridPattern, { GRID_CELL } from '@/components/atoms/GridPattern/GridPatte
 import { useGridCell } from '@/hooks/useGridCell';
 import { useIsPhone } from '@/hooks/useMediaQuery';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
-import type { CardLayout } from '@/lib/chat/history';
+import type { CardLayout, ReaderMarks } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { standingFor } from '@/lib/studio/cardIdentity';
 import { cardRefOf } from '@/lib/studio/cardDownload';
@@ -163,6 +163,7 @@ export type WhiteboardProps = {
     initialLayout?: CardLayout;
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
+    initialMine?: ReaderMarks;
     // Reports the board after every change, for persistence.
     onLayoutChange?: (saved: SavedBoard) => void;
     // The turn each harness card came in, so a turn's cards land together.
@@ -246,6 +247,7 @@ const Whiteboard = ({
     initialLayout,
     initialOrder,
     initialPads,
+    initialMine,
     onLayoutChange,
     turns,
     replacedIds,
@@ -314,12 +316,14 @@ const Whiteboard = ({
         ghosts,
         claimed,
         redrawn,
+        landing,
         rows,
         height,
         drawnColumn,
         canUndo,
         fitCard,
         update,
+        preview: previewOf,
         settle,
         endUndo,
         raise,
@@ -332,6 +336,7 @@ const Whiteboard = ({
         initialLayout,
         initialOrder,
         initialPads,
+        initialMine,
         viewCols,
         column,
         onLayoutChange,
@@ -392,17 +397,17 @@ const Whiteboard = ({
     });
 
     const { drag, grab, held } = dragging;
-    // While a card is held, the board shows the rows as the drop would leave
-    // them. The others part around the previewed place, and the marker sits
-    // in it.
+    // While a card is held, the board shows every other card and the marker
+    // at the place and size the drop would give them. It is worked out when
+    // the target or the board changes, and not as the card moves.
     const dragId = drag?.id;
     const dropTarget = drag?.target;
     const preview = useMemo(
         () =>
             dragId && dropTarget && viewCols
-                ? rectsOf(moveTo(rows, dragId, dropTarget), viewCols, { column: drawnColumn })
+                ? previewOf((state) => moveTo(state, dragId, dropTarget))
                 : null,
-        [rows, dragId, dropTarget, viewCols, drawnColumn],
+        [dragId, dropTarget, viewCols, previewOf],
     );
     const marker = drag && preview ? preview.rects[drag.id] : undefined;
 
@@ -1245,6 +1250,7 @@ const Whiteboard = ({
                     slot;
                 const x = origin.x + at.col * CELL + (isDragged && drag ? drag.dx : 0);
                 const y = origin.y + at.row * CELL + (isDragged && drag ? drag.dy : 0);
+                const box = (!isDragged && !isLeaving && preview?.rects[widget.id]) || slot;
                 const title = titleOf(widget);
                 const {
                     view: cardView,
@@ -1363,8 +1369,8 @@ const Whiteboard = ({
                         style={
                             {
                                 ...place,
-                                width: slot.w * CELL,
-                                height: slot.h * CELL,
+                                width: box.w * CELL,
+                                height: box.h * CELL,
                                 '--tilt': isDragged && drag ? `${drag.tilt}deg` : '0deg',
                                 ...(grab?.id === widget.id && {
                                     '--grab-x': `${grab.x}px`,
@@ -1386,9 +1392,11 @@ const Whiteboard = ({
                         <div
                             className={styles.cardBox}
                             data-card-box=""
-                            // A card that took an outline's place takes over
-                            // from its sketch (Card and TableCard's styles).
-                            data-landed={placeholderOf(widget) ? '' : undefined}
+                            // A card that comes in an outline's place takes
+                            // over from its sketch (Card and TableCard's
+                            // styles). The mark goes once the wipe has run, so
+                            // content that mounts again does not replay it.
+                            data-landed={landing[widget.id] === undefined ? undefined : ''}
                             // Read by cardPress.ts and the cursors: a read-only
                             // card or a fading one is not draggable, so a press
                             // on it pans the board.

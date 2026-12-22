@@ -978,8 +978,8 @@ export const measuredRows = (state: RowsState): number[] =>
 
 /**
  * Marks as the reader's each line of `ids` whose widths are neither those its
- * cards start at nor those the packer gives a line of that length. A save does
- * not hold the mark.
+ * cards start at nor those the packer gives a line of that length. It is for a
+ * save that does not hold the marks.
  */
 export const claimSizedRows = (
     state: RowsState,

@@ -82,7 +82,7 @@ test('pruneForShare: a card share keeps only that card', () => {
     assert.equal(pruned.turnCount, 1);
 });
 
-test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown, a card share only its own', () => {
+test('pruneForShare: a whole share keeps the rows, pads, marks, pitches and rows shown, a card share only its own', () => {
     const board: SavedConversation = {
         ...saved,
         layout: {
@@ -94,6 +94,7 @@ test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown,
         pitches: { cmp_rank: 1.2 },
         shownRows: { cmp_table: 8 },
         pads: { 'note-1': 2 },
+        mine: { 'note-1': 'moved', cmp_rank: 'sized' },
     };
 
     for (const kind of ['conversation', 'canvas'] as const) {
@@ -103,6 +104,7 @@ test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown,
         assert.deepEqual(pruned.pitches, board.pitches);
         assert.deepEqual(pruned.shownRows, board.shownRows);
         assert.deepEqual(pruned.pads, board.pads);
+        assert.deepEqual(pruned.mine, board.mine);
     }
 
     const ranking = pruneForShare(board, 'card', 'cmp_rank');
@@ -110,6 +112,7 @@ test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown,
     assert.deepEqual(ranking.order, [[['cmp_rank']]]);
     assert.deepEqual(ranking.pitches, { cmp_rank: 1.2 });
     assert.deepEqual(ranking.pads, {});
+    assert.deepEqual(ranking.mine, { cmp_rank: 'sized' });
     assert.deepEqual(ranking.shownRows, {});
 
     const table = pruneForShare(board, 'card', 'cmp_table');
@@ -124,6 +127,7 @@ test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown,
     assert.deepEqual(note.pads, { 'note-1': 2 });
     assert.equal('order' in pruneForShare(saved, 'card', 'note-1'), false);
     assert.equal('pads' in pruneForShare(saved, 'card', 'note-1'), false);
+    assert.equal('mine' in pruneForShare(saved, 'card', 'note-1'), false);
 });
 
 test('shareForViewer: a stored conversation, canvas or card share reaches a viewer without its sessionId', () => {
