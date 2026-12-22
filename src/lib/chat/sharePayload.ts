@@ -103,10 +103,10 @@ export const SHARE_MAX_CARDS = 24;
  * canvas shows (`savedCanvasWidgetsOf`) get a slot each, in that order, when
  * they have a ref. Two cards drawing the same revision get one each. A live
  * share needs a slot for every shown data card, and holds every data card,
- * shown or not, because live share pages show none of the numbers stored
- * with the share. A snapshot slots its first `maxSlots` shown cards with a
- * ref, and keeps the rest, a card with no ref, and every card it does not
- * show, as stored.
+ * because live share pages show none of the numbers stored with the share. A
+ * snapshot slots its first `maxSlots` shown cards with a ref, and keeps the
+ * rest and a card with no ref as stored, with the cards that only a
+ * conversation share's transcript shows.
  */
 export const slotCanvas = (
     saved: SavedConversation,
