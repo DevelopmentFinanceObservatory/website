@@ -31,7 +31,14 @@ import { cache } from 'react';
 import { libraryEnabled } from '../library/enabled.ts';
 import { type Card, SITE_CARD, SITE_NAME } from '../site.ts';
 
-import { cdnImageUrl, documentsOf, IMAGE_PATH, type SiteCopy, siteCopyOf } from './content.ts';
+import {
+    cdnImageUrl,
+    type Copies,
+    documentsOf,
+    IMAGE_PATH,
+    type SiteCopy,
+    siteCopyOf,
+} from './content.ts';
 import { type CmsCopy, type CmsCopyStatus, createCmsCopy } from './copy.ts';
 import { copyStatus } from './copyStatus.ts';
 import { type DraftCopy, draftClient, draftCopies, perspectiveOf, readDrafts } from './draft.ts';
@@ -67,12 +74,49 @@ const cmsCopy = (): CmsCopy =>
         sanity: building() ? null : cmsConfig(),
     }));
 
+// The address of each image a copy this process held shows, a few for each
+// publish, on globalThis as the copy is. A page rendered from an earlier
+// copy, the build's prerender included, is served until its next render, and
+// its images stay at their addresses.
+const HELD_IMAGES = Symbol.for('dfo.cms.heldImages');
+const heldImages = ((globalThis as { [HELD_IMAGES]?: Set<string> })[HELD_IMAGES] ??=
+    new Set<string>());
+
+/** This process's copy, its images added to heldImages. */
+const currentCopy = (): Copies => {
+    const copies = cmsCopy().current();
+    const images = [
+        copies.siteSettings.shareImage,
+        ...copies.publication.map(({ cover }) => cover),
+    ];
+
+    images.forEach((image) => image && heldImages.add(image.src));
+
+    return copies;
+};
+
+/** Whether a copy this process held shows the image at `src`, a path under
+ *  IMAGE_PATH with its query, for the image route (imageRoute.ts). */
+export const isHeldImage = (src: string): boolean => {
+    currentCopy();
+
+    return heldImages.has(src);
+};
+
 /**
  * Starts this process's copy and reads Sanity beside it, giving up after
  * `timeoutMs`, for `register()` in src/instrumentation.ts. It throws when the
  * file the copy starts from is missing or refused. The promise never rejects.
  */
-export const startCmsCopy = (timeoutMs: number): Promise<void> => cmsCopy().read(timeoutMs);
+export const startCmsCopy = (timeoutMs: number): Promise<void> => {
+    const reading = cmsCopy().read(timeoutMs);
+
+    // The read has started and not ended, so this holds the starting copy's
+    // images without starting another read.
+    currentCopy();
+
+    return reading;
+};
 
 /** This process's copy for GET /api/cms/copy, after the read that is due or
  *  running (copyStatus.ts). It throws as `startCmsCopy` does. */
@@ -95,7 +139,7 @@ export const exitWithoutCopy = (error: unknown): never => {
  * starts from is missing or refused. `cache` makes the header, the footer
  * and the page of one render share a single copy.
  */
-export const loadSiteCopy = cache((): SiteCopy => siteCopyOf(cmsCopy().current()));
+export const loadSiteCopy = cache((): SiteCopy => siteCopyOf(currentCopy()));
 
 /**
  * The copy of this render: the copy in memory, or in draft mode with
@@ -103,7 +147,7 @@ export const loadSiteCopy = cache((): SiteCopy => siteCopyOf(cmsCopy().current()
  * fails logs `cms_draft_read_failed` and gives the copy in memory.
  */
 export const loadDraft = cache(async (): Promise<DraftCopy> => {
-    const copies = cmsCopy().current();
+    const copies = currentCopy();
     const client = draftClient(cmsConfig());
 
     if (!client || !(await draftMode()).isEnabled) {
@@ -191,7 +235,7 @@ const SHARE_IMAGE_TIMEOUT_MS = 5_000;
  * Sanity's CDN itself, for shareCard.tsx.
  */
 export const loadShareImage = async (): Promise<ArrayBuffer | null> => {
-    const image = cmsCopy().current().siteSettings.shareImage;
+    const image = currentCopy().siteSettings.shareImage;
     const sanity = cmsConfig();
     const [file = '', query = ''] = image?.src.slice(`${IMAGE_PATH}/`.length).split('?') ?? [];
     const address = sanity && image && cdnImageUrl(file, query && `?${query}`, sanity);

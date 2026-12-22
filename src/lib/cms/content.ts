@@ -47,12 +47,14 @@ export type NavGroup = {
     links: (NavLink & { header: boolean })[];
 };
 
+/** The navigation document's copy, under the document's own field names,
+ *  which the preview's markers follow (draft.ts, `marked`). */
 export type Navigation = {
     groups: NavGroup[];
     /** The header's buttons, one or two, in their order. */
-    buttons: NavLink[];
+    headerButtons: NavLink[];
     /** The links of the footer's bottom row. */
-    legal: NavLink[];
+    legalLinks: NavLink[];
 };
 
 /** A page's title and description for search engines and previews. */
@@ -1241,13 +1243,13 @@ const navigation = (document: Record<string, unknown>): Navigation => {
 
     return {
         groups,
-        buttons: navLinks(
+        headerButtons: navLinks(
             document.headerButtons,
             'headerButtons',
             LIMITS.headerButtons,
             LIMITS.headerLabel,
         ),
-        legal: navLinks(document.legalLinks, 'legalLinks', LIMITS.legalLinks, LIMITS.navLabel),
+        legalLinks: navLinks(document.legalLinks, 'legalLinks', LIMITS.legalLinks, LIMITS.navLabel),
     };
 };
 
@@ -1589,8 +1591,8 @@ export const siteCopyOf = ({
                 ...group,
                 links: group.links.map(contact),
             })),
-            buttons: navigation.buttons.map(contact),
-            legal: navigation.legal.map(contact),
+            headerButtons: navigation.headerButtons.map(contact),
+            legalLinks: navigation.legalLinks.map(contact),
         },
         ...siteSettings,
         publicationsPage,

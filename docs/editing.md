@@ -26,7 +26,7 @@ The page documents also hold the title and description that search results and l
 ## Making a change
 
 1. **Edit.** Open the document and change a field. The Studio saves a draft as you type. Everyone in the same document shares the draft and sees each other's edits as they are made, and Publish sends the whole draft.
-2. **Check.** Open Presentation in the Studio's top bar. It shows the site beside the document with your draft in place, and a click on a piece of text opens its field. The menu at the top right switches the page between the drafts and the published site.
+2. **Check.** Open Presentation in the Studio's top bar. It shows the site beside the document with your draft in place, and a click on a piece of text opens its field. The menu at the top right switches the page between the drafts and the published site. Presentation is in the top bar once the site is set up for preview. Until then the Studio's own checks are the only check before Publish, and the site shows the change after it publishes.
 3. **Publish.** Press Publish at the foot of the document. Each document publishes on its own.
 
 A publish shows on the site within about two minutes. The first visitor to a page nobody has opened for a while can see the old text, and the visitors after them the new text a minute later. Someone with the site already open sees new menus after reloading the page. Search engines and link previews show a new title, description, or share image once they fetch the page again, which can take days.
@@ -47,7 +47,7 @@ The site checks every document with the same rules as the Studio. The Studio hol
 
 ![A headline line marked in red in the Studio, with the messages that it is too long and wider than the panel](editing/studio-refused-field.jpg)
 
-In Presentation, a draft that breaks a rule leaves the page on the published version, and a bar at the foot of the page names the document, the field, and the reason.
+In Presentation, a draft that breaks a rule leaves the page on the published version, and a bar at the foot of the page names the document, the field, and the reason. In a Studio without Presentation, the site's status page, `/api/cms/copy`, names a document the site refuses, as the last paragraph of this section describes.
 
 ![Presentation with an over-long headline draft. The page keeps the published headline, and a bar at its foot reads that the page leaves out the draft of homePage because hero.lines[0] is too-long](editing/preview-refused.jpg)
 

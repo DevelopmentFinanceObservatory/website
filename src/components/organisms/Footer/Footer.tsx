@@ -131,7 +131,7 @@ const Footer = ({ copy }: { copy: FooterCopy }) => {
                     ))}
                 </nav>
                 <div className={styles.policies} data-reveal="text">
-                    {copy.nav.legal.map(({ key, label, href }) => (
+                    {copy.nav.legalLinks.map(({ key, label, href }) => (
                         <CmsLink key={key} href={href}>
                             {label}
                         </CmsLink>

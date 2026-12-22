@@ -7,19 +7,26 @@ import '../../test/serverModules.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const { GET } = await import('../../../app/cms-images/[file]/route.ts');
+const { createImageHandler } = await import('../imageRoute.ts');
 
 const FILE = 'f1d2d2f924e986ac86fdf7b36c94bcdf32beec15-1000x800.jpg';
 const CDN = `https://cdn.sanity.io/images/abc123/development/${FILE}?rect=0,0,800,800&w=500`;
 
-/** The route's answer for FILE cut to a square, with the CDN answering
- *  through `cdn`. */
-const serve = async (cdn: (url: string, init: RequestInit) => Promise<Response>, file = FILE) => {
+/** The route's answer for `file` cut to a square, with the CDN answering
+ *  through `cdn`, the copy showing FILE so cut, and draft mode `previewing`. */
+const serve = async (
+    cdn: (url: string, init: RequestInit) => Promise<Response>,
+    file = FILE,
+    previewing = false,
+) => {
     const fetchBefore = globalThis.fetch;
     const urls: string[] = [];
+    const handler = createImageHandler({
+        sanity: () => ({ projectId: 'abc123', dataset: 'development' }),
+        held: (src) => src === `/cms-images/${FILE}?rect=0,0,800,800&w=500`,
+        previewing: async () => previewing,
+    });
 
-    process.env.SANITY_PROJECT_ID = 'abc123';
-    process.env.SANITY_DATASET = 'development';
     globalThis.fetch = ((url: string, init: RequestInit) => {
         urls.push(url);
 
@@ -27,11 +34,11 @@ const serve = async (cdn: (url: string, init: RequestInit) => Promise<Response>,
     }) as typeof fetch;
 
     try {
-        const res = await GET(
+        const res = await handler(
             new Request(
                 `https://developmentfinance.org/cms-images/${file}?rect=0%2C0%2C800%2C800&w=500`,
             ),
-            { params: Promise.resolve({ file }) },
+            file,
         );
 
         return { res, urls };
@@ -73,6 +80,14 @@ test('an address the readers would not ask for reaches no CDN', async () => {
 
     assert.equal(res.status, 404);
     assert.deepEqual(urls, []);
+});
+
+test('an image no copy shows is served in draft mode alone', async () => {
+    const other = 'e242ed3bffccdf271b7fbaf34ed72d089537b42f-1000x800.jpg';
+    const cdn = async () => new Response('jpeg', { headers: { 'Content-Type': 'image/jpeg' } });
+
+    assert.equal((await serve(cdn, other)).res.status, 404);
+    assert.equal((await serve(cdn, other, true)).res.status, 200);
 });
 
 test('a CDN that does not start its answer in 10 seconds is a 502', async (t) => {

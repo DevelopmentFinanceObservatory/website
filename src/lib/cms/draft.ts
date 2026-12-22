@@ -125,19 +125,28 @@ const UNMARKED = new Set([
 
 const unmarked = (field: string): boolean => UNMARKED.has(field) || /href$/i.test(field);
 
+/** The characters Sanity appended to `value`, a text it answered with, and
+ *  the text as typed and trimmed, or null for a value without them. */
+const markerOf = (value: unknown): { text: string; marker: string } | null => {
+    if (typeof value !== 'string') {
+        return null;
+    }
+
+    const typed = stegaClean(value);
+
+    return value !== typed && typed.trim() && value.startsWith(typed)
+        ? { text: typed.trim(), marker: value.slice(typed.length) }
+        : null;
+};
+
 /** The characters Sanity appended to each text of `document`, by the text as
  *  typed and trimmed. The first of two equal texts keeps its characters. */
 const markersOf = (value: unknown, markers = new Map<string, string>()): Map<string, string> => {
-    if (typeof value === 'string') {
-        const typed = stegaClean(value);
+    const own = markerOf(value);
 
-        if (
-            value !== typed &&
-            typed.trim() &&
-            value.startsWith(typed) &&
-            !markers.has(typed.trim())
-        ) {
-            markers.set(typed.trim(), value.slice(typed.length));
+    if (own) {
+        if (!markers.has(own.text)) {
+            markers.set(own.text, own.marker);
         }
     } else if (Array.isArray(value)) {
         value.forEach((item) => markersOf(item, markers));
@@ -150,33 +159,44 @@ const markersOf = (value: unknown, markers = new Map<string, string>()): Map<str
 
 /**
  * `copy` with each of its texts followed by the characters Sanity appended to
- * the same text in `document`, which the copy was read from. A text the reader
- * changed, or one of the UNMARKED fields, keeps none, and a text that appears
- * twice in the document opens the first field that holds it.
+ * the same text in `document`, which the copy was read from. A text takes the
+ * characters of the field at its own path when that field holds the text,
+ * else of the first field that does, so two fields of equal text each open
+ * their own where the copy keeps the document's path. A text the reader changed, or one of the
+ * UNMARKED fields, keeps none.
  */
 export const marked = <T>(copy: T, document: unknown): T => {
     const markers = markersOf(document);
-    const mark = (value: unknown): unknown => {
+    const mark = (value: unknown, source: unknown): unknown => {
         if (typeof value === 'string') {
-            return value + (markers.get(value.trim()) ?? '');
+            const own = markerOf(source);
+
+            return (
+                value +
+                (own?.text === value.trim() ? own.marker : (markers.get(value.trim()) ?? ''))
+            );
         }
 
         if (Array.isArray(value)) {
-            return value.map(mark);
+            return value.map((item, index) =>
+                mark(item, Array.isArray(source) ? source[index] : undefined),
+            );
         }
 
         return isRecord(value)
             ? Object.fromEntries(
                   Object.entries(value).map(([field, item]) => [
                       field,
-                      unmarked(field) ? item : mark(item),
+                      unmarked(field)
+                          ? item
+                          : mark(item, isRecord(source) ? source[field] : undefined),
                   ]),
               )
             : value;
     };
 
     // `mark` keeps the shape of what it is given.
-    return mark(copy) as T;
+    return mark(copy, document) as T;
 };
 
 /**

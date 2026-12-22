@@ -811,8 +811,8 @@ test('a contact link writes to the contact email of the settings', () => {
 
     const hrefs = [
         ...copy.nav.groups.flatMap(({ links }) => links),
-        ...copy.nav.buttons,
-        ...copy.nav.legal,
+        ...copy.nav.headerButtons,
+        ...copy.nav.legalLinks,
     ].map(({ href }) => href);
 
     assert.ok(hrefs.includes('mailto:press@one.org'));

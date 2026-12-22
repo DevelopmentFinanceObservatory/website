@@ -15,6 +15,11 @@ import { HeroTargetInput } from '../pageInput';
 const ruleOf = (document: { _type?: unknown } | undefined) =>
     typeof document?._type === 'string' ? heroRuleOf(document._type) : null;
 
+/** Whether the hero of the page document a field sits in shows the
+ *  introduction and its credit line. */
+const showsCredit = (document: { _type?: unknown } | undefined): boolean =>
+    Boolean(ruleOf(document)?.introduction);
+
 // What the Studio says about a line of the hero's headline that does not
 // fit its row (headlineMisfit).
 const MISFIT = {
@@ -144,27 +149,42 @@ export const hero = defineType({
             title: 'Credit line',
             description: 'The small line under the introduction, linking to another website.',
             type: 'object',
-            hidden: ({ document }) => !ruleOf(document)?.introduction,
-            // Sanity checks the label and the link only once the credit has
-            // a value.
+            hidden: ({ document }) => !showsCredit(document),
+            // Sanity checks the label and the link once the credit has a
+            // value, hidden or not, so each checks itself only where the
+            // credit shows.
             validation: (rule) =>
                 rule.custom((value, context) =>
-                    value || !ruleOf(context.document)?.introduction
-                        ? true
-                        : 'Write the credit line.',
+                    value || !showsCredit(context.document) ? true : 'Write the credit line.',
                 ),
             fields: [
                 defineField({
                     name: 'label',
                     title: 'Label',
                     type: 'string',
-                    validation: (rule) => rule.required().max(LIMITS.label).custom(filled),
+                    validation: (rule) =>
+                        rule.custom((value: string | undefined, context) => {
+                            if (!showsCredit(context.document)) {
+                                return true;
+                            }
+
+                            return (value?.length ?? 0) > LIMITS.label
+                                ? `Write ${LIMITS.label} characters or fewer.`
+                                : filled(value);
+                        }),
                 }),
                 defineField({
                     name: 'href',
                     title: 'Link',
                     type: 'url',
-                    validation: (rule) => rule.required().custom(websiteNotLibrary),
+                    validation: (rule) =>
+                        rule.custom((value: string | undefined, context) => {
+                            if (!showsCredit(context.document)) {
+                                return true;
+                            }
+
+                            return value === undefined ? 'Required' : websiteNotLibrary(value);
+                        }),
                 }),
             ],
         }),

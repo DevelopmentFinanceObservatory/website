@@ -103,6 +103,13 @@ test('drafts that pass show with the characters on their texts, checked as typed
     assert.ok(line !== PUBLISHED.homePage.hero.lines[0]);
     assert.equal(stegaClean(line), PUBLISHED.homePage.hero.lines[0]);
     assert.notEqual(copies.navigation.groups[0].label, PUBLISHED.navigation.groups[0].label);
+
+    // The Get Data button opens its own field, though a group link holds its text.
+    const [button] = copies.navigation.headerButtons;
+    const link = copies.navigation.groups[0]?.links.find(({ href }) => href === button?.href);
+
+    assert.equal(stegaClean(button?.label), stegaClean(link?.label));
+    assert.notEqual(button?.label, link?.label);
 });
 
 test('addresses, dates, searches, prompts and metadata keep no characters', () => {
@@ -132,7 +139,7 @@ test('addresses, dates, searches, prompts and metadata keep no characters', () =
     assert.deepEqual(unmarked, stegaClean(unmarked));
 });
 
-test('marked leaves a text the reader changed, and the first equal marked text names its field', () => {
+test('marked leaves a text the reader changed, and a text opens its own field, else the first equal one', () => {
     const document = {
         seo: { description: 'Same' },
         a: `Same${markerOf(1)}`,
@@ -141,8 +148,9 @@ test('marked leaves a text the reader changed, and the first equal marked text n
     };
 
     // A run of a paragraph keeps the spaces around it.
-    assert.deepEqual(marked({ x: 'Same', y: ' Padded ', z: 'Other' }, document), {
+    assert.deepEqual(marked({ x: 'Same', b: ['Same'], y: ' Padded ', z: 'Other' }, document), {
         x: `Same${markerOf(1)}`,
+        b: [`Same${markerOf(2)}`],
         y: ` Padded ${markerOf(3)}`,
         z: 'Other',
     });

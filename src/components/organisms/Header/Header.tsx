@@ -60,7 +60,7 @@ const navItemsOf = ({ groups }: Navigation): NavItem[] =>
         .filter((item) => item.menu.length > 0);
 
 // The Studio's bars (variant `studio`) draw no menu and are given none.
-const NO_NAVIGATION: Navigation = { groups: [], buttons: [], legal: [] };
+const NO_NAVIGATION: Navigation = { groups: [], headerButtons: [], legalLinks: [] };
 
 type IndicatorPosition = { left: number; width: number };
 
@@ -142,7 +142,7 @@ const Header = ({
     // pages they lead to, and a section left with none is left out. The docs'
     // action row shows in the dropdown and the footer only.
     const phoneHidden = new Set([
-        ...nav.buttons.map((button) => button.href),
+        ...nav.headerButtons.map((button) => button.href),
         DOCS_MENU_ACTION.href,
     ]);
     const phoneItems = navItems
@@ -489,7 +489,7 @@ const Header = ({
                 >
                     {/* The bar's own actions first (they hide on phone), then
                         the sections. */}
-                    {nav.buttons.map(({ key, label, href }) => (
+                    {nav.headerButtons.map(({ key, label, href }) => (
                         <DropdownMenu.Item key={key} asChild onSelect={() => setMenuInstant(true)}>
                             <CmsLink href={href} className={styles.menuItem}>
                                 {label}
@@ -612,8 +612,8 @@ const Header = ({
             <div className={styles.actions}>
                 {/* The first button is plain and the last one carries the
                     arrow, as the design sets Get Data and Open Studio. */}
-                {nav.buttons.map(({ key, label, href }, index) =>
-                    index < nav.buttons.length - 1 ? (
+                {nav.headerButtons.map(({ key, label, href }, index) =>
+                    index < nav.headerButtons.length - 1 ? (
                         <Button key={key} onClick={() => go(href)}>
                             {label}
                         </Button>

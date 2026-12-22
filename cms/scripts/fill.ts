@@ -1,7 +1,7 @@
 /**
  * Sets the fields a dataset's documents lack from a copy file, for a field
  * that became required after its document was written (docs/design/cms.md,
- * "Rollout and rollback", step 2). From cms/, with SANITY_STUDIO_PROJECT_ID
+ * "Rollout and rollback", step 3). From cms/, with SANITY_STUDIO_PROJECT_ID
  * and SANITY_STUDIO_DATASET set for the dataset:
  *
  *   pnpm exec sanity exec scripts/fill.ts --with-user-token -- <copy file> [<id>.<path> ...] [--write]

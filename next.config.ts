@@ -2,6 +2,7 @@ import { withSentryConfig } from '@sentry/nextjs/config';
 import path from 'path';
 import type { NextConfig } from 'next';
 
+import { draftFrameHeaders } from './src/lib/cms/framing.ts';
 import { noindexHeaders } from './src/lib/crawl.ts';
 
 const nextConfig: NextConfig = {
@@ -27,10 +28,12 @@ const nextConfig: NextConfig = {
         .filter(Boolean),
     // Share and embed links, the Studio, history and sign-in say noindex on
     // every response, redirects and errors included (src/lib/crawl.ts).
-    // src/proxy.ts sends /data's.
+    // src/proxy.ts sends /data's. In draft mode every response carries the
+    // frame policy of src/lib/cms/framing.ts.
     async headers() {
         return [
             ...noindexHeaders(),
+            ...draftFrameHeaders(),
             // src/proxy.ts answers an `Accept: text/markdown` request for a docs
             // page with its twin, and that answer carries the proxy's
             // `Vary: Accept`. The proxy matcher skips paths with an extension,
