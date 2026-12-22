@@ -37,8 +37,8 @@ const InfoTag = ({ label, content }: { label: string; content?: string }) =>
 // card cites. "Source:" is read out and not shown. A card DFO computed from
 // sources it credits none of reads "Source: DFO calculation". A click anywhere
 // on it opens the More Info panel, which lists every source in full. A card
-// that names no source shows the mark alone. Without the frame's info (a text card, an older save) the
-// bar keeps the plain tag.
+// that names no source shows the mark alone. Without the frame's info (a text
+// card, an older save) the bar keeps the plain tag.
 const SourceLine = ({ info, onInfo }: { info: CardInfo; onInfo: () => void }) => {
     const credit = sourceLine(info);
 
@@ -55,9 +55,7 @@ const SourceLine = ({ info, onInfo }: { info: CardInfo; onInfo: () => void }) =>
                 <span className={styles.creditText}>
                     <span className={credit.first ? styles.srOnly : undefined}>{credit.lead}</span>{' '}
                     {credit.first && <span className={styles.creditName}>{credit.first}</span>}
-                    {credit.more > 0 && (
-                        <span className={styles.creditMore}> +{credit.more} more</span>
-                    )}
+                    {credit.more > 0 && ` +${credit.more} more`}
                 </span>
             )}
         </button>
