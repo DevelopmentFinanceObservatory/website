@@ -894,7 +894,7 @@ describe('drag', () => {
         assert.notDeepEqual(dragTarget(state, 'avg', { col: 32, row: 21 }, first, 54), first);
     });
 
-    test('the drop equals the preview at sampled points, widths and boards', () => {
+    test('a target holds at its point, and a drop there keeps the cards apart', () => {
         const kinds = new Set<string>();
         for (const cols of [54, 40, 18]) {
             for (const state of [seven(), mixed()]) {

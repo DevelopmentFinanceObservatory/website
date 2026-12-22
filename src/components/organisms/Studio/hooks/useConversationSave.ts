@@ -6,7 +6,7 @@ import type { CanvasDocument } from './useCanvasDocument';
 import type { useChat } from './useChat';
 import type { SavedBoard } from '../canvas/useSlots';
 
-import type { CardLayout, SavedConversation } from '@/lib/chat/history';
+import type { CardLayout, ReaderMarks, SavedConversation } from '@/lib/chat/history';
 import { pushConversation } from '@/lib/chat/historyClient';
 import { savedTitle } from '@/lib/chat/sessionTitle';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
@@ -25,11 +25,17 @@ type UseConversationSaveArgs = {
     initialLayout?: CardLayout;
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
+    initialMine?: ReaderMarks;
 };
 
 // The board a conversation opens with. The canvas reads it once each time
 // its `layout` object changes.
-type OpenedBoard = { layout: CardLayout; order?: string[][][]; pads?: Record<string, number> };
+type OpenedBoard = {
+    layout: CardLayout;
+    order?: string[][][];
+    pads?: Record<string, number>;
+    mine?: ReaderMarks;
+};
 
 // No share was made, for a reason a second try may outlive.
 const SHARE_FAILED: ShareMint = { refusal: { code: 'failed' } };
@@ -48,15 +54,18 @@ export const useConversationSave = ({
     initialLayout,
     initialOrder,
     initialPads,
+    initialMine,
 }: UseConversationSaveArgs) => {
     const conversationIdRef = useRef<string | null>(null);
     const layoutRef = useRef<CardLayout>(initialLayout ?? {});
     const orderRef = useRef<string[][][] | undefined>(initialOrder);
     const padsRef = useRef<Record<string, number> | undefined>(initialPads);
+    const mineRef = useRef<ReaderMarks | undefined>(initialMine);
     const [opened, setOpened] = useState<OpenedBoard>(() => ({
         layout: initialLayout ?? {},
         order: initialOrder,
         pads: initialPads,
+        mine: initialMine,
     }));
     const saveTimer = useRef(0);
     const { snapshot: takeChatSnapshot, withStreamedReply } = chat;
@@ -118,6 +127,7 @@ export const useConversationSave = ({
             layout: layoutRef.current,
             order: orderRef.current,
             pads: padsRef.current,
+            mine: mineRef.current,
             theme: snap.doc.theme,
             views: snap.doc.views,
             ratios: snap.doc.ratios,
@@ -237,10 +247,11 @@ export const useConversationSave = ({
 
     // Card moves/resizes come straight from the canvas.
     const handleLayoutChange = useCallback(
-        ({ layout, order, pads }: SavedBoard) => {
+        ({ layout, order, pads, mine }: SavedBoard) => {
             layoutRef.current = layout;
             orderRef.current = order;
             padsRef.current = pads;
+            mineRef.current = mine;
             scheduleSave();
         },
         [scheduleSave],
@@ -300,12 +311,14 @@ export const useConversationSave = ({
             layout: CardLayout,
             order?: string[][][],
             pads?: Record<string, number>,
+            mine?: ReaderMarks,
         ) => {
             conversationIdRef.current = id;
             layoutRef.current = layout;
             orderRef.current = order;
             padsRef.current = pads;
-            setOpened({ layout, order, pads });
+            mineRef.current = mine;
+            setOpened({ layout, order, pads, mine });
             waiters.track(id);
         },
         [waiters],
@@ -315,6 +328,7 @@ export const useConversationSave = ({
         openedLayout: opened.layout,
         openedOrder: opened.order,
         openedPads: opened.pads,
+        openedMine: opened.mine,
         buildSnapshot,
         flush,
         handleLayoutChange,

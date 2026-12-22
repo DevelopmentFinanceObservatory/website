@@ -38,6 +38,11 @@
  * card is created, or when the stream ends or drops. Once they have ended, or
  * the reader has stopped the turn, the turn takes no others. The canvas
  * leaves one out where it would move a card (useSlots).
+ *
+ * A stream's end, a pause included, also ends the turn's guess. No later line
+ * outlines it, and a planned card's sketch keeps its kind. The stream that
+ * continues a paused turn opens the turn anew, so the cards that stream
+ * expects are outlined.
  */
 
 import { asRecord } from '../asRecord.ts';
@@ -76,9 +81,9 @@ export type ComingCard = {
  *  offered (`planTurn`), whose placeholders a waiting plan shows, the page
  *  turn that is opening with the ids of the tool lines it has run
  *  (`opening`), the kinds a turn was expected to draw with the line that
- *  said so (`guess`), the one that opened on a search or a fetch (`soughtTurn`),
- *  and the one that takes no expected card (`settledTurn`), since it opened
- *  on other tools, has announced or created a card, or was stopped. */
+ *  said so (`guess`, `spent` once its stream ended), the one that opened on a
+ *  search or a fetch (`soughtTurn`), and the one that takes no expected card (`settledTurn`), since it
+ *  opened on other tools, has announced or created a card, or was stopped. */
 export type ComingState = {
     announced: readonly ComingCard[];
     running: {
@@ -89,7 +94,12 @@ export type ComingState = {
     } | null;
     planTurn: number;
     opening: { turn: number; stepIds: readonly string[] };
-    guess: { turn: number; types: readonly ComingType[]; stepId: string } | null;
+    guess: {
+        turn: number;
+        types: readonly ComingType[];
+        stepId: string;
+        spent?: true;
+    } | null;
     soughtTurn: number;
     settledTurn: number;
 };
@@ -205,7 +215,8 @@ const toolCalled = (
 
     const { announced, guess, running } = state;
     // Placeholders of a drawing line or a running plan say more than a guess.
-    const starts = guess?.turn === turn && announced.length === 0 && running === null;
+    const starts =
+        guess?.turn === turn && !guess.spent && announced.length === 0 && running === null;
 
     return {
         ...state,
@@ -253,7 +264,7 @@ export const comingAfter = (state: ComingState, frame: StudioFrame, turn: number
                 // Placeholders of a drawing line or a running plan say more.
                 if (
                     types.length === 0 ||
-                    state.guess?.turn === turn ||
+                    (state.guess?.turn === turn && !state.guess.spent) ||
                     state.settledTurn === turn ||
                     state.announced.length > 0 ||
                     state.running
@@ -312,13 +323,14 @@ export const comingAfter = (state: ComingState, frame: StudioFrame, turn: number
                 },
             };
         case 'plan.proposed': {
-            const ended = comingEnded(state);
+            const ended = comingPaused(state, turn);
 
             return ended.planTurn === turn ? ended : { ...ended, planTurn: turn };
         }
+        case 'elicitation.request':
+            return comingPaused(state, turn);
         case 'done':
         case 'error':
-        case 'elicitation.request':
             return comingEnded(state);
         default:
             return state;
@@ -326,11 +338,34 @@ export const comingAfter = (state: ComingState, frame: StudioFrame, turn: number
 };
 
 /** The state once the stream ended or dropped: no announced placeholder
- *  and no running plan stays. */
-export const comingEnded = (state: ComingState): ComingState =>
-    state.announced.length === 0 && state.running === null
+ *  and no running plan stays, and the guess outlines nothing more. */
+export const comingEnded = (state: ComingState): ComingState => {
+    const { announced, running, guess } = state;
+    const live = guess !== null && !guess.spent;
+
+    return announced.length === 0 && running === null && !live
         ? state
-        : { ...state, announced: [], running: null };
+        : {
+              ...state,
+              announced: [],
+              running: null,
+              guess: guess && { ...guess, spent: true },
+          };
+};
+
+// The state once turn `turn` paused on the reader. The stream that continues it
+// opens as a turn does, and the turn still counts as looking for data.
+const comingPaused = (state: ComingState, turn: number): ComingState => {
+    const ended = comingEnded(state);
+
+    return ended.settledTurn !== turn && ended.opening.turn !== turn
+        ? ended
+        : {
+              ...ended,
+              opening: NO_COMING.opening,
+              settledTurn: ended.settledTurn === turn ? 0 : ended.settledTurn,
+          };
+};
 
 /** The state once the reader stopped turn `turn`. Its stream can still send
  *  frames, and none of them outlines an expected card. */

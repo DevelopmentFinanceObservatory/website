@@ -2,6 +2,8 @@
 import type { FitReport } from './cards/types.ts';
 import { clamp, GAP, type Rect } from './layout.ts';
 
+import type { ReaderMarks } from '../../../../lib/chat/history.ts';
+
 /**
  * The Rows layout of the whiteboard. The state is a list of rows; a row is a
  * list of cells, left to right; a cell is a stack of card ids, top to bottom.
@@ -367,6 +369,21 @@ const sameReport = (a: FitReport | undefined, b: FitReport) =>
     a.flex.ideal === b.flex.ideal &&
     a.flex.tidyMin === b.flex.tidyMin;
 
+/** Whether card `id` said, at the width `w` it is drawn at, that its height can
+ *  be asked for. Until it has measured itself there, what it said at its own
+ *  width holds. */
+export const shapedAt = (state: RowsState, id: string, w: number): boolean => {
+    const report = state.drawn[id];
+    return (report?.width === w ? report : state.size[id])?.shaped === true;
+};
+
+/** Whether card `id` has measured itself at the width `w` it is drawn at. */
+export const measuredAt = (state: RowsState, id: string, w: number): boolean => {
+    const size = state.size[id];
+    const report = state.drawn[id];
+    return size?.w === w ? size.fitAt === w : report?.width === w && report.settled;
+};
+
 const withoutDrawn = (state: RowsState, id: string): RowsState => {
     if (!(id in state.drawn)) return state;
     const drawn = { ...state.drawn };
@@ -722,7 +739,8 @@ const spareOf = (size: CardSize): number => {
 
 /**
  * The saved form: each card's place at `cols` with its own width and saved
- * height, the rows, and the cells each card is held over its need (spareOf).
+ * height, the rows, the cells each card is held over its need (spareOf), and
+ * the cards the reader moved or resized.
  * A card wider than `cols` sits alone on its line, so the rects keep `GAP`
  * apart.
  */
@@ -733,15 +751,18 @@ export const saveOf = (state: RowsState, cols: number) => {
         layout[id] = { ...layout[id], w: state.size[id].w };
     }
     const sizes = Object.entries(state.size);
+    const mine: ReaderMarks = Object.fromEntries(
+        sizes.flatMap(([id, size]) => (size.mine ? [[id, size.mine]] : [])),
+    );
     // A key number taking its pad from a save without pads has no pad to
     // write, so the save stays one without pads.
     if (sizes.some(([, size]) => size.padFromSaved)) {
-        return { layout, order: cloneRows(state.rows) };
+        return { layout, order: cloneRows(state.rows), mine };
     }
     const pads = Object.fromEntries(
         sizes.map(([id, size]) => [id, spareOf(size)] as const).filter(([, spare]) => spare),
     );
-    return { layout, order: cloneRows(state.rows), pads };
+    return { layout, order: cloneRows(state.rows), pads, mine };
 };
 
 // The raw target under a point, judged against the rows without the card.
@@ -895,6 +916,16 @@ export const sameLayout = (a: RowsState, b: RowsState): boolean => {
         sameRows(a.rows, b.rows)
     );
 };
+
+/** Gives the cards of `ids` the reader's marks a save holds. */
+export const withMarks = (
+    state: RowsState,
+    ids: readonly string[],
+    marks: ReaderMarks,
+): RowsState =>
+    ids
+        .filter((id) => marks[id])
+        .reduce((next, id) => withSize(next, id, { ...next.size[id], mine: marks[id] }), state);
 
 /** Marks a card the reader moved or resized. It leaves its line's height. */
 export const claim = (state: RowsState, id: string, mine: 'moved' | 'sized'): RowsState => {

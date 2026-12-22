@@ -3,6 +3,7 @@ import {
     BarElement,
     CategoryScale,
     Chart as ChartJS,
+    type ChartOptions,
     LinearScale,
     LineController,
     LineElement,
@@ -473,6 +474,66 @@ const seriesFocus: Plugin<'bar' | 'line', SeriesFocusOptions> = {
 
 ChartJS.register(seriesFocus);
 
+// The sketch a chart can land on, by how the chart is drawn.
+type LandingKind = 'line' | 'ranking';
+
+// How long a chart's line or bars take from the sketch they land on to the data.
+const LAND_DUR = 560;
+
+const landingAnimations = (kind: LandingKind, edge: SketchEdge): ChartOptions['animations'] => {
+    const [value, index] = kind === 'line' ? (['y', 'x'] as const) : (['x', 'y'] as const);
+
+    return {
+        [value]: {
+            type: 'number',
+            duration: LAND_DUR,
+            easing: 'easeInOutCubic',
+            from: ({ chart, dataIndex }: ScriptableContext<'line' | 'bar'>) => {
+                const at = chart.scales[index]?.getPixelForValue(dataIndex);
+
+                if (typeof at !== 'number') {
+                    return undefined;
+                }
+
+                const { left, top } = chart.canvas.getBoundingClientRect();
+                const [start, across] = kind === 'line' ? [top, left] : [left, top];
+
+                return edge(across + at) - start;
+            },
+        },
+    };
+};
+
+const drawn = new WeakSet<ChartJS>();
+
+// A chart's first draw over an outline. Its points, or a ranking's bars, start
+// where the outline's sketch stands (sketch.ts) and move to the data, in place
+// of growing from the axis. The chart holds the animation for its first update
+// alone. A property's own animation overrides the duration Chart.js gives each
+// kind of update, so one left in the options would animate every resize.
+const landing: Plugin<'bar' | 'line', { kind?: LandingKind }> = {
+    id: 'landing',
+    beforeUpdate: (chart, _args, { kind }) => {
+        if (!kind || drawn.has(chart)) {
+            return;
+        }
+
+        const edge = readSketch(chart.canvas, kind);
+
+        if (edge) {
+            chart.options.animations = landingAnimations(kind, edge);
+        }
+    },
+    afterUpdate: (chart) => {
+        if (!drawn.has(chart)) {
+            drawn.add(chart);
+            delete chart.options.animations;
+        }
+    },
+};
+
+ChartJS.register(landing);
+
 // Options are built per scale factor and theme — Chart.js draws in raw px,
 // so every font/padding rides the same fluid factor as the grid, and every
 // colour is the theme's resolved hex. The chart's unit sets how the value
@@ -497,6 +558,7 @@ export const buildChartOptions = (
         spark = false,
         onLayout,
         onFocus,
+        landsOn,
     }: {
         horizontal?: boolean;
         unit?: string;
@@ -509,6 +571,8 @@ export const buildChartOptions = (
         onLayout?: (layout: RowsLayout) => void;
         // Hears the series the hover names, null when none.
         onFocus?: (index: number | null) => void;
+        // The sketch the first draw starts from, where the chart lands on one.
+        landsOn?: LandingKind;
     } = {},
 ) => {
     // Small tick type on both axes — long names fit more text per line.
@@ -662,6 +726,7 @@ export const buildChartOptions = (
             legend: { display: false },
             hoverGuide: { color: theme.muted },
             layoutReport: { onLayout: rows ? reportLayout : undefined },
+            landing: { kind: landsOn },
             seriesFocus: { onFocus },
             // The house popup as HTML (Chart.js's external tooltip) gives full
             // control of type and wrapping. The series name wraps to two
@@ -675,57 +740,5 @@ export const buildChartOptions = (
         // A sparkline keeps room around the line for the hover dot.
         layout: { padding: spark ? 4 * scale : 0 },
         scales: spark ? sparkScales : readableScales,
-    };
-};
-
-// How long a chart's line or bars take from the sketch they land on to the data.
-const LAND_DUR = 560;
-
-// Chart.js's own.
-const ANIMATION_DUR = 1000;
-
-/**
- * A chart's first draw over an outline. Its points, or a ranking's bars, start
- * where the outline's sketch stands (sketch.ts) and move to the data, in place
- * of growing from the axis. `first` says whether the draw is the first, and
- * after it Chart.js's own animation applies.
- */
-export const landingAnimations = (kind: 'line' | 'ranking', first: () => boolean) => {
-    let sketch: SketchEdge | null | undefined;
-    const [value, index] = kind === 'line' ? (['y', 'x'] as const) : (['x', 'y'] as const);
-
-    const landing = ({ type, mode, chart }: ScriptableContext<'line' | 'bar'>) => {
-        if (type !== 'data' || mode !== 'default' || !first()) {
-            return null;
-        }
-
-        if (sketch === undefined) {
-            sketch = readSketch(chart.canvas, kind);
-        }
-
-        return sketch;
-    };
-
-    return {
-        [value]: {
-            type: 'number' as const,
-            duration: (ctx: ScriptableContext<'line' | 'bar'>) =>
-                landing(ctx) ? LAND_DUR : ANIMATION_DUR,
-            easing: (ctx: ScriptableContext<'line' | 'bar'>) =>
-                landing(ctx) ? ('easeInOutCubic' as const) : ('easeOutQuart' as const),
-            from: (ctx: ScriptableContext<'line' | 'bar'>) => {
-                const edge = landing(ctx);
-                const at = edge && ctx.chart.scales[index]?.getPixelForValue(ctx.dataIndex);
-
-                if (!edge || typeof at !== 'number') {
-                    return undefined;
-                }
-
-                const { left, top } = ctx.chart.canvas.getBoundingClientRect();
-                const [start, across] = kind === 'line' ? [top, left] : [left, top];
-
-                return edge(across + at) - start;
-            },
-        },
     };
 };

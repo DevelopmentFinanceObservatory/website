@@ -29,7 +29,11 @@ $breath: 1.8s;
     z-index: 0;
     box-sizing: border-box;
     pointer-events: none;
-    background-color: color-mix(in sRGB, var(--th-card, var(--color-white)) 60%, transparent);
+    background-color: color-mix(
+        in sRGB,
+        var(--th-card, var(--color-white)) var(--th-outline-face, 60%),
+        transparent
+    );
     border: 1px dashed var(--color-gray-1600);
     border-radius: rem(6);
     transform-origin: 0 0;
@@ -254,7 +258,7 @@ $breath: 1.8s;
     top: rem(14);
     right: rem(16);
     left: rem(16);
-    color: var(--color-stone);
+    color: var(--th-outline-label, var(--color-stone));
     transition: opacity $swap $ease-out;
 }
 

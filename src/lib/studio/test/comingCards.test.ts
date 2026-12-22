@@ -271,6 +271,46 @@ test('a later turn outlines its expected cards at its first search or fetch, wha
     assert.deepEqual(ids(comingAfter(after([expecting]), search, 3)), []);
 });
 
+test('a pause ends a guess, and a continuation that sends its own is outlined', () => {
+    const outlined = (state: ComingState) =>
+        state.announced.map(({ type, sought }) => [type, !!sought]);
+    const bars = {
+        ...expecting,
+        step_id: 's9',
+        expected_cards: [{ type: 'bar_chart' }],
+    } as ActivityStepFrame;
+    const recalled = (['running', 'complete'] as const).map(
+        (status) => ({ ...step(status, 's7'), tool: 'recall' }) as ActivityStepFrame,
+    );
+
+    for (const name of ['event-14-elicitation-questions.json', 'event-03-plan-proposed.json']) {
+        const pause = read<StudioFrame>(name);
+
+        for (const turn of [1, 2]) {
+            const paused = after([expecting, pause], NO_COMING, turn);
+
+            assert.deepEqual(outlined(after([search], paused, turn)), [], `${name} ${turn}`);
+            assert.deepEqual(outlined(after([bars, search], paused, turn)), [['bar_chart', true]]);
+        }
+
+        // Also where the turn had looked for data, or had opened on another tool.
+        for (const opened of [[search], recalled]) {
+            const paused = after([expecting, ...opened, pause], NO_COMING, 1);
+
+            assert.equal(outlined(after([bars], paused, 1)).length, 1);
+        }
+    }
+
+    for (const end of [
+        { event: 'done', seq: 9, trace_id: 't' },
+        { event: 'error', seq: 9, error: { error: 'internal', detail: 'x' } },
+    ] as StudioFrame[]) {
+        assert.deepEqual(outlined(after([expecting, end, search])), [], end.event);
+    }
+
+    assert.deepEqual(outlined(after([search], comingEnded(after([expecting])))), []);
+});
+
 // The recorded plan run's approval stream (e2e/studio-replay/fixtures/
 // plan.json), with `coming` added to its drawing line as the harness sends
 // it there and nowhere else.

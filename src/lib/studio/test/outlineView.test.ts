@@ -8,7 +8,7 @@ import {
 
 const BOARD = {};
 const glide = (top: number, holds = true) => ({ top: () => top, holds: () => holds });
-const quiet = { drew: false, readerAt: 0, cols: 46 };
+const quiet = { drew: false, waits: false, readerAt: 0, cols: 46 };
 
 // Turn 2's outline on BOARD, which took the view from 100 to `top`.
 const outlined = (top?: number, holds = true) => {
@@ -56,6 +56,47 @@ test('a turn that drew nothing goes back to where the outline found the view, un
 
     jumped.jumped();
     assert.equal(jumped.ended(2, BOARD, quiet), null);
+});
+
+test('a batch that takes the outline’s place keeps the way back until the turn ends', () => {
+    const failed = outlined(450);
+
+    failed.replaced(2, BOARD);
+    assert.equal(failed.ended(2, BOARD, quiet), 100);
+
+    // A batch that moves the view on from the outline goes back as far.
+    const again = outlined(450);
+
+    again.replaced(2, BOARD);
+    again.moved({ from: 450, cols: 46, at: 6, glide: glide(700) });
+    assert.equal(again.ended(2, BOARD, quiet), 100);
+
+    // It goes back only to where something else had put the view, and only
+    // while the rows wrap as they did then.
+    for (const [holds, cols] of [
+        [false, 46],
+        [true, 40],
+    ] as const) {
+        const moved = outlined(450, holds);
+
+        moved.replaced(2, BOARD);
+        moved.moved({ from: 300, cols, at: 6, glide: glide(700) });
+        assert.equal(moved.ended(2, BOARD, { ...quiet, cols }), 300);
+    }
+
+    // A batch with no outline ahead of it.
+    const alone = createOutlineView();
+
+    assert.equal(alone.replaced(2, BOARD), false);
+    alone.moved({ from: 60, cols: 46, at: 5, glide: glide(450) });
+    assert.equal(alone.ended(2, BOARD, quiet), 60);
+});
+
+test('a pause that leaves the turn’s outline standing keeps the way back for the turn’s end', () => {
+    const view = outlined(450);
+
+    assert.equal(view.ended(2, BOARD, { ...quiet, waits: true }), null);
+    assert.equal(view.ended(2, BOARD, quiet), 100);
 });
 
 test('an outline is forgotten on another conversation’s board, and once its turn ends with a card', () => {

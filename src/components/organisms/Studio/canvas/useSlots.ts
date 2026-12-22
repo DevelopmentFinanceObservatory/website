@@ -27,6 +27,7 @@ import {
     spawnSpan,
     tidyFloor,
     widthRange,
+    WIPE_MS,
 } from './layout';
 import {
     claim,
@@ -36,6 +37,7 @@ import {
     type FitReport,
     fit,
     type LoadedPads,
+    measuredAt,
     originOf,
     putAt,
     readingOrder,
@@ -49,6 +51,7 @@ import {
     sameLayout,
     saveOf,
     setWidth,
+    withMarks,
 } from './rows';
 import {
     claimSizedRows,
@@ -70,11 +73,16 @@ import {
 } from './rowsTidy';
 import type { CardShapes } from '../hooks/useCanvasDocument';
 
-import type { CardLayout } from '@/lib/chat/history';
+import type { CardLayout, ReaderMarks } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { standingFor } from '@/lib/studio/cardIdentity';
 
-export type SavedBoard = { layout: CardLayout; order: string[][][]; pads?: Record<string, number> };
+export type SavedBoard = {
+    layout: CardLayout;
+    order: string[][][];
+    pads?: Record<string, number>;
+    mine: ReaderMarks;
+};
 
 // What a board action did: 'unchanged' when the board was left as it was.
 export type BoardChange = 'changed' | 'unchanged';
@@ -100,6 +108,9 @@ type UseSlotsArgs = {
     // The saved cells each content card is held over its need. A save
     // without them predates pads (LoadedPads).
     initialPads?: Record<string, number>;
+    // The cards the reader moved or resized. A save without them has them read
+    // from the widths (claimSizedRows).
+    initialMine?: ReaderMarks;
     // The width in cells the rows wrap at.
     viewCols: number;
     // Draws every card on a line of its own in reading order (oneColumn),
@@ -224,6 +235,8 @@ type Board = {
     // while naming a placeholder of their turn, which left where it stood.
     // The view goes to them, since it went to the placeholder.
     redrawn: ReadonlySet<string>;
+    // When each card that names a placeholder came, for WIPE_MS.
+    landing: Readonly<Record<string, number>>;
     // The saved layout the board was last loaded from.
     opened?: CardLayout;
     // The board before the last Tidy or Gather press, for one level of
@@ -248,6 +261,7 @@ const EMPTY_BOARD: Board = {
     ghostsLeaving: {},
     claimed: NONE_CLAIMED,
     redrawn: NONE_CLAIMED,
+    landing: {},
 };
 
 // The rows with the placeholders of `keys` taken out and the lines they leave
@@ -368,7 +382,7 @@ type SyncArgs = Required<
         'widgets' | 'views' | 'notes' | 'turns' | 'replacedIds' | 'coming' | 'anchors'
     >
 > &
-    Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder' | 'initialPads'> & {
+    Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine'> & {
         // The width the board is drawn at.
         cols: number;
         column: Column;
@@ -400,13 +414,16 @@ const standingAnchors = (
 
 // The loading save with each saved card id followed to the card standing for
 // it on the board, so a replacement that reached the canvas before the save
-// loaded takes its predecessor's row, size and pad. An id with no standing
+// loaded takes its predecessor's row, size, pad and mark. An id with no standing
 // card keeps its saved id.
 const standingSave = (
-    args: Pick<SyncArgs, 'initialLayout' | 'initialOrder' | 'initialPads' | 'replacedIds'>,
+    args: Pick<
+        SyncArgs,
+        'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine' | 'replacedIds'
+    >,
     byId: Readonly<Record<string, Widget>>,
-): Pick<SyncArgs, 'initialLayout' | 'initialOrder' | 'initialPads'> => {
-    const { initialLayout, initialOrder, initialPads, replacedIds } = args;
+): Pick<SyncArgs, 'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine'> => {
+    const { initialLayout, initialOrder, initialPads, initialMine, replacedIds } = args;
     const onBoard = { has: (id: string) => !!byId[id] };
     const standing = (id: string) => standingFor(id, onBoard, replacedIds) ?? id;
     const rekey = <T>(record: Record<string, T> | undefined) =>
@@ -417,6 +434,7 @@ const standingSave = (
         initialLayout: rekey(initialLayout),
         initialOrder: initialOrder?.map((row) => row.map((cell) => cell.map(standing))),
         initialPads: rekey(initialPads),
+        initialMine: rekey(initialMine),
     };
 };
 
@@ -456,9 +474,9 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     const { widgets, views, notes, turns, replacedIds, coming, anchors, cols, column, at } = args;
     const byId: Record<string, Widget> = Object.fromEntries(widgets.map((w) => [w.id, w]));
     const loading = args.initialLayout !== prev.opened;
-    const { initialLayout, initialOrder, initialPads } = loading
+    const { initialLayout, initialOrder, initialPads, initialMine }: Partial<SyncArgs> = loading
         ? standingSave(args, byId)
-        : { initialLayout: undefined, initialOrder: undefined, initialPads: undefined };
+        : {};
     const viewOf = (widget: Widget) => viewIn(widget, views);
     const ghosts = { ...prev.ghosts };
     const ghostsLeaving = { ...prev.ghostsLeaving };
@@ -657,11 +675,14 @@ const sync = (prev: Board, args: SyncArgs): Board => {
                 drawn: rows.drawn,
             };
             cardsChanged = true;
-            // The save does not say which lines are the reader's.
-            rows = claimSizedRows(rows, Object.keys(loaded.size), ctx, (id) => [
-                newCard(byId[id], views).w,
-                SPAN_DEFAULT[byId[id].kind].w,
-            ]);
+            const loadedIds = Object.keys(loaded.size);
+
+            rows = initialMine
+                ? withMarks(rows, loadedIds, initialMine)
+                : claimSizedRows(rows, loadedIds, ctx, (id) => [
+                      newCard(byId[id], views).w,
+                      SPAN_DEFAULT[byId[id].kind].w,
+                  ]);
         }
     }
 
@@ -684,7 +705,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     const left = unlisted.filter(
         (key) => prev.missed[key] === undefined || ghosts[key].type === null,
     );
-    const departed = unlisted.filter((key) => at - (prev.missed[key] ?? at) >= LAND_MS);
     const leave = (key: string) => {
         const ghost = ghosts[key];
 
@@ -753,6 +773,12 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         stand(key, ghost);
         arriving.push(newGhost(ghost));
     }
+
+    // Read once the new placeholders have taken their places, so one that was
+    // taken over is not also taken off.
+    const departed = unlisted.filter(
+        (key) => ghosts[key] && at - (prev.missed[key] ?? at) >= LAND_MS,
+    );
 
     const anchorOf = (turn: number | undefined) =>
         turn === undefined ? undefined : standingAnchors(anchors, rows, replacedIds)[turn];
@@ -852,6 +878,10 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         }
     }
 
+    const naming = widgets.filter(
+        (widget) => placeholderOf(widget) && rows.size[widget.id] && !prev.rows.size[widget.id],
+    );
+
     const sameRefused =
         refused.size === prev.refused.size && [...refused].every((key) => prev.refused.has(key));
 
@@ -890,6 +920,9 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         ghostsLeaving: ghostsChanged ? ghostsLeaving : prev.ghostsLeaving,
         claimed: claimed.length ? new Set(claimed) : NONE_CLAIMED,
         redrawn: redrawn.length ? new Set(redrawn) : NONE_CLAIMED,
+        landing: naming.length
+            ? { ...prev.landing, ...Object.fromEntries(naming.map(({ id }) => [id, at])) }
+            : prev.landing,
         opened: args.initialLayout,
         undo: cardsChanged || widened ? undefined : prev.undo,
         changes: prev.changes + Number(cardsChanged),
@@ -912,6 +945,7 @@ export const useSlots = ({
     initialLayout,
     initialOrder,
     initialPads,
+    initialMine,
     viewCols,
     column = false,
     onLayoutChange,
@@ -945,6 +979,7 @@ export const useSlots = ({
                     initialLayout,
                     initialOrder,
                     initialPads,
+                    initialMine,
                     cols: viewCols,
                     // The cards this sync takes off the board are still
                     // drawn as they stood.
@@ -1016,10 +1051,36 @@ export const useSlots = ({
         initialLayout,
         initialOrder,
         initialPads,
+        initialMine,
         replacedIds,
         coming,
         anchors,
     ]);
+
+    // Ends each landing WIPE_MS after its card came.
+    useEffect(() => {
+        const came = Object.values(board.landing);
+
+        if (came.length === 0) {
+            return undefined;
+        }
+
+        const timer = window.setTimeout(
+            () => {
+                const now = performance.now();
+
+                setBoard((prev) => ({
+                    ...prev,
+                    landing: Object.fromEntries(
+                        Object.entries(prev.landing).filter(([, at]) => now - at < WIPE_MS),
+                    ),
+                }));
+            },
+            Math.min(...came) + WIPE_MS - performance.now(),
+        );
+
+        return () => window.clearTimeout(timer);
+    }, [board.landing]);
 
     const drawnColumn = useMemo<Column>(
         () =>
@@ -1149,37 +1210,50 @@ export const useSlots = ({
         }
     }, [board, cols, contextOf, onLayoutChange]);
 
-    // A reader's move or resize ends the chance to undo the last press. It
-    // makes the card's line the reader's, and a move packs the lines it broke
-    // at once. A resize packs them when it ends (`settle`).
+    // The rows as a reader's move or resize leaves them. It makes the card's
+    // line the reader's, and a move packs the lines it broke at once. A resize
+    // packs them when it ends (`settle`).
+    const changedBy = useCallback(
+        (from: Board, change: (rows: RowsState) => RowsState): RowsState => {
+            const changed = change(from.rows);
+
+            if (changed === from.rows) {
+                return changed;
+            }
+
+            const moved = changed.rows !== from.rows.rows;
+            const rows = releaseRows(
+                moved
+                    ? changed
+                    : Object.keys(changed.size)
+                          .filter((id) => changed.size[id] !== from.rows.size[id])
+                          .reduce((state, id) => claim(state, id, 'sized'), changed),
+            );
+
+            return column ? rows : (moved ? settleRows : giveWay)(rows, contextOf(from), from.rows);
+        },
+        [column, contextOf],
+    );
+
+    // A reader's move or resize ends the chance to undo the last press.
     const update = useCallback(
         (change: (rows: RowsState) => RowsState) =>
             setBoard((prev) => {
-                const changed = change(prev.rows);
+                const rows = changedBy(prev, change);
 
-                if (changed === prev.rows) {
-                    return prev;
-                }
-
-                const moved = changed.rows !== prev.rows.rows;
-                const rows = releaseRows(
-                    moved
-                        ? changed
-                        : Object.keys(changed.size)
-                              .filter((id) => changed.size[id] !== prev.rows.size[id])
-                              .reduce((state, id) => claim(state, id, 'sized'), changed),
-                );
-
-                return {
-                    ...prev,
-                    rows: column
-                        ? rows
-                        : (moved ? settleRows : giveWay)(rows, contextOf(prev), prev.rows),
-                    undo: undefined,
-                    changes: prev.changes + 1,
-                };
+                return rows === prev.rows
+                    ? prev
+                    : { ...prev, rows, undo: undefined, changes: prev.changes + 1 };
             }),
-        [column, contextOf],
+        [changedBy],
+    );
+
+    // Every rect, and the height of the sheet, as `update` with this change
+    // would leave them.
+    const preview = useCallback(
+        (change: (rows: RowsState) => RowsState) =>
+            rectsOf(changedBy(board, change), cols, { column: drawnColumn }),
+        [board, changedBy, cols, drawnColumn],
     );
 
     const settle = useCallback(
@@ -1196,6 +1270,11 @@ export const useSlots = ({
         [],
     );
 
+    const levelled = useMemo(
+        () => (column ? board.rows : levelRows(board.rows, measuredRows(board.rows))),
+        [board.rows, column],
+    );
+
     // Levels each packed line once every card of it has measured itself at its
     // width. It runs only on the rows the cards were last drawn from. A card
     // answers a changed `ask` value only, so a report queued in the same commit
@@ -1203,7 +1282,6 @@ export const useSlots = ({
     // changes are queued it waits for their commit.
     useEffect(() => {
         const shown = board.rows;
-        const levelled = column ? shown : levelRows(shown, measuredRows(shown));
 
         if (levelled === shown) {
             return undefined;
@@ -1214,7 +1292,20 @@ export const useSlots = ({
         );
 
         return () => cancelAnimationFrame(frame);
-    }, [board.rows, column]);
+    }, [board.rows, levelled]);
+
+    // Whether the rows are at rest at the view's width: packed for it, every
+    // card measured at the width it is drawn at, and the lines levelled.
+    const settled = useMemo(
+        () =>
+            cols > 0 &&
+            cols === viewCols &&
+            levelled === board.rows &&
+            Object.entries(rects).every(
+                ([id, { w }]) => !board.widgets[id] || measuredAt(board.rows, id, w),
+            ),
+        [cols, viewCols, levelled, board.rows, board.widgets, rects],
+    );
 
     // Tidy canvas packs the whole board, the reader's lines too. The lines are
     // levelled once their cards have measured themselves.
@@ -1366,12 +1457,16 @@ export const useSlots = ({
         ghosts,
         claimed: board.claimed,
         redrawn: board.redrawn,
+        // The cards whose wipe is running, or about to end.
+        landing: board.landing,
         rows: board.rows,
         height,
+        settled,
         drawnColumn,
         canUndo: !!board.undo,
         fitCard,
         update,
+        preview,
         settle,
         endUndo,
         raise,

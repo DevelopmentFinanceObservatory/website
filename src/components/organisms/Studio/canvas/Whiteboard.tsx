@@ -29,7 +29,7 @@ import { DRAG_THRESHOLD, selectionAfter, type SelectTarget, selectTarget } from 
 import CardBody from './cards/CardBody';
 import type { CardExtras } from './cards/types';
 import ComingOutline from './ComingOutline';
-import { type Coming, comingNotice, placeholderOf, titledGhosts } from './comingGhosts';
+import { type Coming, comingNotice, titledGhosts } from './comingGhosts';
 import {
     type CardView,
     effectiveKind,
@@ -41,7 +41,7 @@ import {
 } from './layout';
 import { createOutlineView, takesOutline } from './outlineView';
 import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
-import { moveTo, rectsOf, step } from './rows';
+import { moveTo, shapedAt, step } from './rows';
 import { useArrivals } from './useArrivals';
 import { useBoardView } from './useBoardView';
 import { useCardDrag } from './useCardDrag';
@@ -59,7 +59,7 @@ import GridPattern, { GRID_CELL } from '@/components/atoms/GridPattern/GridPatte
 import { useGridCell } from '@/hooks/useGridCell';
 import { useIsPhone } from '@/hooks/useMediaQuery';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
-import type { CardLayout } from '@/lib/chat/history';
+import type { CardLayout, ReaderMarks } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { standingFor } from '@/lib/studio/cardIdentity';
 import { cardRefOf } from '@/lib/studio/cardDownload';
@@ -82,6 +82,10 @@ export type BoardActions = {
 // The pause between emptying the placeholders' status and filling it, so a
 // batch that reads like the last is heard again.
 const NOTICE_GAP_MS = 60;
+
+// The longest wait, in ms, for the rows to come to rest before the held card is
+// brought into view.
+const REVEAL_WAIT_MS = 1000;
 
 const scrollBehavior = (): ScrollBehavior =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -106,6 +110,8 @@ export type PromptCanvas = {
     onSelect: (id: string | null) => void;
     // The card the session panel shows, outlined and brought into view.
     heldId: string | null;
+    // Whether the session panel stands beside the canvas and takes its width.
+    panelBeside: boolean;
     // Cards outlined faintly as the same plan's cards.
     litIds: readonly string[];
     // The card the pointer or keyboard focus rests on, after POINT_REST_MS.
@@ -163,6 +169,7 @@ export type WhiteboardProps = {
     initialLayout?: CardLayout;
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
+    initialMine?: ReaderMarks;
     // Reports the board after every change, for persistence.
     onLayoutChange?: (saved: SavedBoard) => void;
     // The turn each harness card came in, so a turn's cards land together.
@@ -246,6 +253,7 @@ const Whiteboard = ({
     initialLayout,
     initialOrder,
     initialPads,
+    initialMine,
     onLayoutChange,
     turns,
     replacedIds,
@@ -282,6 +290,7 @@ const Whiteboard = ({
     const selectedId = prompt?.selectedId ?? null;
     const onSelect = prompt?.onSelect;
     const heldId = prompt?.heldId ?? null;
+    const panelBeside = prompt?.panelBeside ?? false;
     const litIds = prompt?.litIds;
     const onPoint = prompt?.onPoint;
     const viewPlanIds = prompt?.viewPlanIds;
@@ -297,7 +306,12 @@ const Whiteboard = ({
         () => (inset ? { inset, reserveRight } : undefined),
         [inset, reserveRight],
     );
-    const { view, origin: gridOrigin, viewCols } = useBoardView(boardRef, CELL, frame);
+    const {
+        view,
+        origin: gridOrigin,
+        viewCols,
+        moving: widthMoving,
+    } = useBoardView(boardRef, CELL, frame);
     // Where cell (0, 0) of the rows sits on the sheet: the grid's origin, and
     // under Prompt the frame's inset in from it.
     const origin = useMemo(
@@ -314,12 +328,15 @@ const Whiteboard = ({
         ghosts,
         claimed,
         redrawn,
+        landing,
         rows,
         height,
+        settled,
         drawnColumn,
         canUndo,
         fitCard,
         update,
+        preview: previewOf,
         settle,
         endUndo,
         raise,
@@ -332,6 +349,7 @@ const Whiteboard = ({
         initialLayout,
         initialOrder,
         initialPads,
+        initialMine,
         viewCols,
         column,
         onLayoutChange,
@@ -392,17 +410,17 @@ const Whiteboard = ({
     });
 
     const { drag, grab, held } = dragging;
-    // While a card is held, the board shows the rows as the drop would leave
-    // them. The others part around the previewed place, and the marker sits
-    // in it.
+    // While a card is held, the board shows every other card and the marker
+    // at the place and size the drop would give them. It is worked out when
+    // the target or the board changes, and not as the card moves.
     const dragId = drag?.id;
     const dropTarget = drag?.target;
     const preview = useMemo(
         () =>
             dragId && dropTarget && viewCols
-                ? rectsOf(moveTo(rows, dragId, dropTarget), viewCols, { column: drawnColumn })
+                ? previewOf((state) => moveTo(state, dragId, dropTarget))
                 : null,
-        [rows, dragId, dropTarget, viewCols, drawnColumn],
+        [dragId, dropTarget, viewCols, previewOf],
     );
     const marker = drag && preview ? preview.rects[drag.id] : undefined;
 
@@ -654,22 +672,21 @@ const Whiteboard = ({
             const from = restingTop(scroller);
             const glide = scrollView(scroller, target);
 
-            if (first.expected) {
-                outlineView.moved({ from, cols: viewCols, at: performance.now(), glide });
-            }
+            outlineView.moved({ from, cols: viewCols, at: performance.now(), glide });
         }
     });
 
-    // An expected card's outline whose turn ends or pauses with no card gives
-    // back the view it took. It waits for the turn's end because a created
-    // card reaches the canvas after its outline goes. It reads the props,
-    // which the board follows some frames later.
+    // The outlines of a turn that ends or pauses with no card give back the
+    // view they took. It waits for the turn's end because a created card
+    // reaches the canvas after its outline goes, and a failed drawing may be
+    // drawn again. It reads the props, which the board follows some frames
+    // later. Only the outline of a plan that waits (`type` null) outlives the
+    // stream, and an announced card is no card yet.
     const giveViewBack = useEffectEvent((ended: number) => {
         const scroller = scrollerOf(boardRef);
         const top = outlineView.ended(ended, initialLayout, {
-            drew:
-                widgets.some((widget) => questionTurn(widget) === ended) ||
-                !!coming?.some((card) => card.turn === ended),
+            drew: widgets.some((widget) => questionTurn(widget) === ended),
+            waits: !!coming?.some((card) => card.turn === ended && card.type === null),
             readerAt: readerAt.current,
             cols: viewCols,
         });
@@ -919,17 +936,32 @@ const Whiteboard = ({
         return () => frames.forEach((frame) => cancelAnimationFrame(frame));
     }, []);
 
-    // The held card comes into view when it changes, and again when the rows
-    // rewrap while it is held: the session panel that holds it changes the
-    // canvas's width, and the committed columns follow once the width holds
-    // (useBoardView).
-    const revealHeld = useEffectEvent(() => {
-        outlineView.jumped();
+    // The held card comes into view when it changes, and when the rows rewrap
+    // while it is held. Each is one move, on the rows as they come to rest at
+    // the width on show, and none once the reader has used the canvas. `at` is
+    // when the card was held or the width began to change. `leaves` is the
+    // columns of a width the panel is about to take from, which the reveal
+    // waits to see replaced.
+    const reveal = useRef<{ at: number; leaves: number | null } | null>(null);
+    const heldFor = useRef<{ id: string | null; beside: boolean; reserved: boolean }>({
+        id: null,
+        beside: false,
+        reserved: false,
+    });
+    const widthMovedAt = useRef(0);
+    const revealHeld = useEffectEvent((ready: boolean) => {
+        const due = reveal.current;
+
+        if (!due || !ready || due.leaves === viewCols) {
+            return;
+        }
+
+        reveal.current = null;
 
         const slot = heldId ? slots[heldId] : undefined;
         const scroller = scrollerOf(boardRef);
 
-        if (!slot || slot.leaving || !scroller) {
+        if (!slot || slot.leaving || !scroller || readerAt.current > due.at) {
             return;
         }
 
@@ -939,12 +971,56 @@ const Whiteboard = ({
             scrollView(scroller, target);
         }
     });
+    const holdCard = useEffectEvent(() => {
+        const was = heldFor.current;
+
+        if (!heldId) {
+            reveal.current = null;
+        } else if (was.id !== heldId) {
+            outlineView.jumped();
+            // Columns that kept room for the panel stay as they are.
+            reveal.current = {
+                at: performance.now(),
+                leaves: panelBeside && !was.beside && !was.reserved ? viewCols : null,
+            };
+        } else {
+            reveal.current ??= { at: widthMovedAt.current, leaves: null };
+        }
+
+        revealHeld(settled);
+    });
 
     useEffect(() => {
-        if (heldId) {
-            revealHeld();
+        if (widthMoving) {
+            widthMovedAt.current = performance.now();
         }
+    }, [widthMoving]);
+
+    useEffect(() => {
+        holdCard();
+
+        // A card that never measures itself, or a width that never changes,
+        // holds the reveal up no longer.
+        const timer = window.setTimeout(() => {
+            if (reveal.current) {
+                reveal.current.leaves = null;
+            }
+
+            revealHeld(true);
+        }, REVEAL_WAIT_MS);
+
+        return () => window.clearTimeout(timer);
     }, [heldId, viewCols]);
+
+    useEffect(() => {
+        if (settled) {
+            revealHeld(true);
+        }
+    }, [settled]);
+
+    useEffect(() => {
+        heldFor.current = { id: heldId, beside: panelBeside, reserved: reserveRight > 0 };
+    }, [heldId, panelBeside, reserveRight]);
 
     const { pointLater, unpoint, menuOpenChange, menuOpen, pointedId, forgetGone } =
         usePointing(onPoint);
@@ -976,6 +1052,7 @@ const Whiteboard = ({
         const scroller = scrollerOf(boardRef);
 
         outlineView.jumped();
+        reveal.current = null;
 
         // The Prompt canvas moves on its one glide, which also honours
         // reduced motion.
@@ -1245,6 +1322,7 @@ const Whiteboard = ({
                     slot;
                 const x = origin.x + at.col * CELL + (isDragged && drag ? drag.dx : 0);
                 const y = origin.y + at.row * CELL + (isDragged && drag ? drag.dy : 0);
+                const box = (!isDragged && !isLeaving && preview?.rects[widget.id]) || slot;
                 const title = titleOf(widget);
                 const {
                     view: cardView,
@@ -1259,7 +1337,7 @@ const Whiteboard = ({
                 const widthOnly =
                     isText ||
                     (effectiveKind(widget, cardView ?? undefined) === 'table' &&
-                        size?.shaped !== true);
+                        !shapedAt(rows, widget.id, slot.w));
                 const dimmed = !!dimKind && effectiveKind(widget, views[widget.id]) !== dimKind;
                 const noted = !isText && !!notes[widget.id];
                 // The chart a sparkline card draws, for its image (ReadableImage).
@@ -1363,8 +1441,8 @@ const Whiteboard = ({
                         style={
                             {
                                 ...place,
-                                width: slot.w * CELL,
-                                height: slot.h * CELL,
+                                width: box.w * CELL,
+                                height: box.h * CELL,
                                 '--tilt': isDragged && drag ? `${drag.tilt}deg` : '0deg',
                                 ...(grab?.id === widget.id && {
                                     '--grab-x': `${grab.x}px`,
@@ -1386,9 +1464,11 @@ const Whiteboard = ({
                         <div
                             className={styles.cardBox}
                             data-card-box=""
-                            // A card that took an outline's place takes over
-                            // from its sketch (Card and TableCard's styles).
-                            data-landed={placeholderOf(widget) ? '' : undefined}
+                            // A card that comes in an outline's place takes
+                            // over from its sketch (Card and TableCard's
+                            // styles). The mark goes once the wipe has run, so
+                            // content that mounts again does not replay it.
+                            data-landed={landing[widget.id] === undefined ? undefined : ''}
                             // Read by cardPress.ts and the cursors: a read-only
                             // card or a fading one is not draggable, so a press
                             // on it pans the board.
