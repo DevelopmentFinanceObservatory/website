@@ -69,7 +69,11 @@ const shareSearch = async (body: unknown, headers: Headers) => {
         // read — say which, don't store a link that can't open. The log
         // names the datasets and the cause.
         const { message, cause } = error as Error;
-        const code = (error as { code?: unknown }).code;
+        const { code } = error as { code?: unknown };
+        // A code of the API's or of the capture, and no other error's words.
+        const refused = [code, message].find(
+            (word) => typeof word === 'string' && /^\w+$/.test(word),
+        );
         const retryable = isRetryable(error as Error);
 
         console.error('share: search share capture failed', {
@@ -92,8 +96,8 @@ const shareSearch = async (body: unknown, headers: Headers) => {
             // viewer: `platform_code` on the v1 page, `upstream_code` on the v2
             // page, which reads it from every share refusal.
             extra: {
-                platform_code: typeof code === 'string' ? code : message,
-                upstream_code: typeof code === 'string' ? code : message,
+                platform_code: refused ?? 'platform_refused',
+                upstream_code: refused ?? 'platform_refused',
             },
         });
     }

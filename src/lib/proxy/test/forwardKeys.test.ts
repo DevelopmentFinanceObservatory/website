@@ -17,7 +17,7 @@ import test, { mock } from 'node:test';
 
 import { defaultKeyHasher } from '@better-auth/api-key';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
+import { Pool } from '../../../../db/client.ts';
 import type { NextRequest } from 'next/server';
 
 import { applyMigrations } from '../../../../db/apply-migrations.ts';
