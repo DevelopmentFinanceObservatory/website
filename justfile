@@ -413,6 +413,7 @@ bundles:
     pnpm build:migrate-shares
     pnpm build:check-library-shares
     pnpm build:backfill-card-cites
+    pnpm build:collect-identity-references
     scripts/check-bundles.sh
 
 # Checks vendor/developmentfinance-client.provenance.json against the commit
