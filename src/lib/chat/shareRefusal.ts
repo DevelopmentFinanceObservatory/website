@@ -6,9 +6,12 @@ import type { SharesError } from './apisShares.ts';
  * fails a call. No path-alias dependency, so `node --test` imports it.
  */
 
-// Whether asking again can succeed: what the error says, and else whether
-// dfo-apis gave no answer.
-const isRetryable = (error: SharesError): boolean => error.retryable ?? error.status === undefined;
+/** Whether asking again can succeed: what the error says, and else whether
+ *  it names no status, as one does when dfo-apis gave no readable answer. */
+export const isRetryable = ({
+    retryable,
+    status,
+}: Pick<SharesError, 'retryable' | 'status'>): boolean => retryable ?? status === undefined;
 
 /**
  * What `POST /api/share` answers when dfo-apis refuses a share create. A

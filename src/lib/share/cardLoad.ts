@@ -148,7 +148,7 @@ export const failedLoad = (error: SharesError | BackendError): FailedLoad =>
               retryAfterS: error instanceof SharesError ? error.retryAfterS : undefined,
           };
 
-const MISMATCH: FailedLoad = { state: 'unavailable', code: 'backend_invalid' };
+const MISMATCH: FailedLoad = { state: 'unavailable', code: 'backend_invalid', retryable: true };
 
 /** Whether `read`, whose body holds `card`, is `target`'s card drawn on its
  *  frame. A target with no frame, a live slot's, takes any reply. */

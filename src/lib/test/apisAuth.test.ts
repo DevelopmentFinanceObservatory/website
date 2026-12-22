@@ -412,8 +412,12 @@ for (const [label, metadata] of [
     test(`a request to apis fails, logged and unsent, when the metadata server ${label}`, async () => {
         const { apisFetch, mints, sent, logged } = stubbed({ metadata });
 
-        await assert.rejects(apisFetch(`${APIS}/api/datasets`), /apis auth: no ID token/);
-        await assert.rejects(apisFetch(`${APIS}/api/datasets`), /apis auth: no ID token/);
+        for (let asked = 0; asked < 2; asked++) {
+            await assert.rejects(apisFetch(`${APIS}/api/datasets`), {
+                message: /apis auth: no ID token/,
+                retryable: true,
+            });
+        }
 
         assert.equal(sent.length, 0);
         assert.equal(logged.length, 2);

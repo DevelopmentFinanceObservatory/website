@@ -15,6 +15,7 @@ import {
 import { type CanvasCard, type CanvasState, shownCardsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { StudioShareKind } from '../chat/shareMode.ts';
+import { isRetryable } from '../chat/shareRefusal.ts';
 import {
     type CardRef,
     type FrameRef,
@@ -1025,7 +1026,7 @@ export const readFailureResponse = ({
                 : answer === 502
                   ? "The card's data file could not be read."
                   : 'The card has no data file to serve.',
-        retryable: retryable === true,
+        retryable: isRetryable({ retryable, status }),
         headers: {
             ...NO_STORE,
             ...(answer === 429 && retryAfterS !== undefined
