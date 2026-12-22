@@ -285,6 +285,54 @@ for (const [label, reply] of [
     });
 }
 
+test('a stored withdrawal is asked about on every view, stands an hour without a verdict, and gives way to a served card', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00Z') });
+
+    const etag = '"a1"';
+    const revoked = refusal(404, 'frame_unavailable', { cause: { code: 'revoked' } });
+    const down = refusal(503, 'service_unavailable');
+    const serves = async () =>
+        Response.json(largeSlotRead(CARD.component_id), { headers: { etag } });
+    const asked: (string | null)[] = [];
+    let reply: (signal: AbortSignal) => Promise<Response> = revoked;
+    const backend: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: async (_input, init) => {
+            asked.push(new Headers(init?.headers).get('if-none-match'));
+
+            return reply(init?.signal as AbortSignal);
+        },
+    };
+    const view = async (next: typeof reply) => {
+        reply = next;
+
+        const load = await cachedCardLoad(backend, SHARE, LIVE, held, {
+            confirm: AbortSignal.timeout(20),
+        });
+
+        return load.state === 'drawn' ? load.state : 'code' in load && load.code;
+    };
+
+    for (const next of [revoked, revoked, down, hung]) {
+        assert.equal(await view(next), 'version_withdrawn');
+    }
+
+    t.mock.timers.tick(UNCONFIRMED_CARD_MAX_AGE_MS);
+    assert.equal(await view(down), 'version_withdrawn');
+    t.mock.timers.tick(1);
+    assert.equal(await view(down), 'service_unavailable');
+
+    // The card is served again, and what was served stands from then on.
+    nextCache.clear();
+    assert.equal(await view(revoked), 'version_withdrawn');
+    asked.length = 0;
+    assert.equal(await view(serves), 'drawn');
+    assert.equal(await view(down), 'drawn');
+    assert.equal(await view(revoked), 'version_withdrawn');
+    assert.deepEqual(asked, [null, etag, etag]);
+});
+
 test('a page of three cached cards asks about each on every view', async () => {
     let asked = 0;
     const { backend } = apisOf(() => {

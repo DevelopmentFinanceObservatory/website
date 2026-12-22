@@ -20,7 +20,8 @@
  * entry. Each view asks dfo-apis whether the entry's card still stands before
  * it is drawn, so a card dfo-apis has withdrawn is not drawn. When dfo-apis
  * gives no verdict, the entry is drawn for an hour from the read that filled
- * it (`UNCONFIRMED_CARD_MAX_AGE_MS`). Reads of one reference in flight at
+ * it (`UNCONFIRMED_CARD_MAX_AGE_MS`). A stored withdrawal is asked about in
+ * the same way, so a card dfo-apis serves again is drawn at the next view. Reads of one reference in flight at
  * once on an instance share one request under its own deadline (`sharedRead`).
  * `loadCards` runs a batch of reads four at a time under one deadline.
  *
@@ -45,6 +46,7 @@ import {
     sameFrame,
     type Widget,
 } from '../chat/widgets.ts';
+import { VERSION_WITHDRAWN } from '../search/withdrawn.ts';
 import { gateOf } from '../studio/gate.ts';
 import { BackendError, componentReadOf, drawnFrame, type LiveCard } from '../studio/liveBackend.ts';
 import { liveCardValuesOf, widgetFromLiveCard } from '../studio/liveCards.ts';
@@ -208,6 +210,9 @@ export type CardEntry =
     | Extract<FailedLoad, { state: 'refused' }>;
 
 type ReadEntry = Extract<CardEntry, { state: 'read' }>;
+
+// A refusal as the cache keeps it, with the moment it was read.
+type StoredRefusal = { state: 'refusal'; load: Exclude<CardEntry, ReadEntry>; readAt: number };
 
 // One slot read: what it gave, or a failed load. With `named`, the read
 // names the target's card and frame (`SlotPin`). `known` is an entry of the
@@ -464,7 +469,18 @@ class Unstored extends Error {
 // The version of what a cached `CardEntry` holds. A change to what an entry
 // stores takes a new version, so an entry written before it is read by no
 // page.
-const CARD_ENTRY_VERSION = 'v5';
+const CARD_ENTRY_VERSION = 'v6';
+
+// Whether an entry read at `readAt` may stand with no verdict from dfo-apis.
+const standsUnconfirmed = ({ readAt }: { readAt: number }): boolean =>
+    Date.now() - readAt <= UNCONFIRMED_CARD_MAX_AGE_MS;
+
+// `backend`, whose calls end when `confirm` aborts too.
+const endingBy = (backend: SharesBackend, confirm: AbortSignal | undefined): SharesBackend => {
+    const signals = [backend.signal, confirm].filter((signal) => !!signal);
+
+    return { ...backend, signal: signals.length ? AbortSignal.any(signals) : undefined };
+};
 
 // `entry` once dfo-apis confirms it, or what its answer gives in its place.
 // With no verdict (`noVerdict`), by the time `confirm` aborts when one is
@@ -477,10 +493,9 @@ const confirmedEntry = async (
     entry: ReadEntry,
     confirm: AbortSignal | undefined,
 ): Promise<CardEntry | FailedLoad> => {
-    const drawable = Date.now() - entry.readAt <= UNCONFIRMED_CARD_MAX_AGE_MS;
-    const signals = [backend.signal, drawable ? confirm : undefined].filter((signal) => !!signal);
+    const drawable = standsUnconfirmed(entry);
     const read = await sharedRead(
-        { ...backend, signal: signals.length ? AbortSignal.any(signals) : undefined },
+        drawable ? endingBy(backend, confirm) : backend,
         shareId,
         target,
         named,
@@ -491,25 +506,28 @@ const confirmedEntry = async (
 };
 
 // What `cachedCardLoad` draws from: the entry the cache holds for `target`,
-// as `confirmedEntry` gives it, or what this call's own read gave.
+// as `confirmedEntry` gives it, or what this call's own read gave. A stored
+// withdrawal cannot be written over during a render, so a card dfo-apis serves
+// after it fills an entry of its own, keyed by the withdrawal it follows (`past`).
 const cachedEntry = async (
     backend: SharesBackend,
     shareId: string,
     target: SlotTarget,
     named: boolean,
     confirm: AbortSignal | undefined,
+    past?: StoredRefusal,
 ): Promise<CardEntry | FailedLoad> => {
     // What this call read, which needs no second read to confirm it.
     const own: { read?: CardEntry } = {};
 
     try {
         const entry = await unstable_cache(
-            async (): Promise<CardEntry> => {
+            async (): Promise<ReadEntry | StoredRefusal> => {
                 const read = await sharedRead(backend, shareId, target, named);
 
                 if (
                     read.state === 'unavailable' ||
-                    (named && read.state === 'refused') ||
+                    ((named || past) && read.state === 'refused') ||
                     (read.state === 'read' && !sameCard(read.card, target.card))
                 ) {
                     throw new Unstored(read);
@@ -517,9 +535,16 @@ const cachedEntry = async (
 
                 own.read = read;
 
-                return read;
+                return read.state === 'read'
+                    ? read
+                    : { state: 'refusal', load: read, readAt: Date.now() };
             },
-            ['share-card', CARD_ENTRY_VERSION, ...referenceKey(shareId, target)],
+            [
+                'share-card',
+                CARD_ENTRY_VERSION,
+                ...referenceKey(shareId, target),
+                ...(past ? [`past-${past.readAt}`] : []),
+            ],
             { revalidate: REVALIDATE_SECONDS, tags: [shareCacheTag(shareId)] },
         )();
 
@@ -527,9 +552,19 @@ const cachedEntry = async (
             return own.read;
         }
 
-        return entry.state === 'read'
-            ? await confirmedEntry(backend, shareId, target, named, entry, confirm)
-            : entry;
+        if (entry.state === 'read') {
+            return await confirmedEntry(backend, shareId, target, named, entry, confirm);
+        }
+
+        if (entry.load.code !== VERSION_WITHDRAWN) {
+            return entry.load;
+        }
+
+        const stands = standsUnconfirmed(entry);
+        const bounded = stands ? endingBy(backend, confirm) : backend;
+        const read = await cachedEntry(bounded, shareId, target, named, confirm, entry);
+
+        return stands && read.state !== 'read' && noVerdict(read) ? entry.load : read;
     } catch (error) {
         if (!(error instanceof Unstored)) {
             throw error;
@@ -560,7 +595,8 @@ const cachedEntry = async (
  * (`noVerdict`), before `confirm` aborts when one is given, the entry is drawn
  * while it is at most `UNCONFIRMED_CARD_MAX_AGE_MS` old, a card
  * withdrawn since its read included, and the failed read stands in its place
- * past that. A 304 writes no entry, so the age runs from the read that
+ * past that. A stored withdrawal stands on the same terms, and gives way to any
+ * other answer. A 304 writes no entry, so the age runs from the read that
  * filled the entry, which a page in use makes every `REVALIDATE_SECONDS`.
  */
 export const cachedCardLoad = async (

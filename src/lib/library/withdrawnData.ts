@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { after } from 'next/server';
 import { cache } from 'react';
@@ -7,9 +8,9 @@ import { cache } from 'react';
 import { getLibraryComponent, sharesBackendFor } from '@/lib/chat/shareStore';
 import type { Component } from '@/lib/components/client';
 import { COMPONENT_ID } from '@/lib/components/paths';
-import { SITE_ORIGIN } from '@/lib/site';
+import { pageOpenGraph, SITE_ORIGIN } from '@/lib/site';
 
-import type { LibraryArtifact } from './artifact';
+import { artifactPath, type LibraryArtifact } from './artifact';
 import { libraryPageData, type LibraryPageData } from './chartData';
 import { citedBy } from './citableAddress';
 import { componentCards } from './citation';
@@ -68,3 +69,30 @@ export const artifactData = cache(
         };
     },
 );
+
+/** The metadata of `artifact`'s page, from the read its page makes
+ *  (`artifactData`). A page whose data was withdrawn takes the site's own
+ *  title, description and card, and asks search engines to drop it. While the
+ *  Library is not `open`, admins see each artifact under its own title,
+ *  unindexed. The card is opengraph-image.tsx, beside the page. */
+export const artifactMetadata = async (
+    artifact: LibraryArtifact,
+    open: boolean,
+    seenRevision: number,
+): Promise<Metadata> => {
+    const unindexed = { robots: { index: false, follow: false } };
+
+    if ((await artifactData(artifact, open, seenRevision)).withdrawn) {
+        return unindexed;
+    }
+
+    const { title, description, slug } = artifact;
+
+    return {
+        title: `${title} — DFO Library`,
+        description,
+        alternates: { canonical: artifactPath(slug) },
+        openGraph: pageOpenGraph({ title, description, image: null }),
+        ...(open ? {} : unindexed),
+    };
+};

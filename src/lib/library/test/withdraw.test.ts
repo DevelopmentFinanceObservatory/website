@@ -197,15 +197,27 @@ test("a page whose data dfo-apis withdrew is taken down by the admin's withdrawa
             },
         };
 
-        assert.equal(
-            await takeDownShare(
-                () => backend,
-                share,
-                () => 'token',
-            ),
-            'done',
-            label,
-        );
+        const { deps, cleanup, row } = fakes({});
+        const { outcome } = (await withdraw(
+            {
+                ...deps,
+                share: async () => ({
+                    slug: SHARE.slug,
+                    shareId: share.shareId,
+                    shareWriteToken: share.writeToken,
+                }),
+                takeDown: (held) =>
+                    takeDownShare(
+                        () => backend,
+                        held,
+                        () => 'token',
+                    ),
+            },
+            'artifact',
+            'admin',
+        )) as { outcome: WithdrawOutcome };
+
+        assert.deepEqual([outcome, row, cleanup], ['withdrawn', WITHDRAWN, []], label);
         assert.deepEqual(asked, calls, label);
     }
 });

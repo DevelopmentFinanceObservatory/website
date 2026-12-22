@@ -564,18 +564,19 @@ test('an item with no answer hides no other withdrawal of a Library page, and it
         { withdrawnItems: ids.slice(1), reads: 5 },
     );
 
-    // The deadline comes while the second group is read.
+    // One item has no answer, and then the caller's time ends in the second group.
     const deadline = new AbortController();
 
     assert.deepEqual(
         await read((id) => {
+            if (id === ids[0]) return problemReply(503, 'service_unavailable');
             if (id === ids[3]) deadline.abort(new DOMException('late', 'TimeoutError'));
 
             return id === ids[3] || id === ids[4]
                 ? Promise.reject(new Error('late'))
                 : problemReply(410, 'version_withdrawn');
         }, deadline.signal),
-        { withdrawnItems: ids.slice(0, 3), reads: 5 },
+        { withdrawnItems: ids.slice(1, 3), reads: 5 },
     );
 });
 
