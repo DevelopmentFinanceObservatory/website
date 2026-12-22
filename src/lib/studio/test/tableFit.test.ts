@@ -19,10 +19,10 @@ import {
     tableRows,
     tableUnit,
     tableWidthCells,
-    textWidth,
     transposed,
     unitFitsHeader,
 } from '../tableFit.ts';
+import { textWidth } from '../textFit.ts';
 
 const FONTS = fileURLToPath(
     new URL('../../../../node_modules/@fontsource/outfit/files', import.meta.url),
@@ -387,6 +387,22 @@ test('a title that wraps in the card title type adds the row its second line tak
         rows('Health aid per person in the lowest income countries over the') - rows('Health aid'),
         1,
     );
+});
+
+test('a table makes room for every line of its source, under a left-out line too', () => {
+    const rows = (sourceName: string, leftOut?: string[]) =>
+        tableRows({
+            widget: { ...recipients(2), info: { ...info(null), sourceName, leftOut } },
+            widthCells: 22,
+        });
+    // Four lines beside the mark, three more than the short name's, at 14.85 px each.
+    const long = 'Multilateral development banks '.repeat(7);
+
+    for (const leftOut of [undefined, ['No figures for Italy.']]) {
+        const more = rows(long, leftOut) - rows('OECD DAC1', leftOut);
+
+        assert.ok(more === 2 || more === 3, `${more} cells`);
+    }
 });
 
 test('a table wider than its card makes room for the scrollbar', () => {

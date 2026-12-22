@@ -1,6 +1,5 @@
 'use client';
 
-import classNames from 'classnames';
 import { useEffect, useState } from 'react';
 
 import BuiltWithMark from './BuiltWithMark';
@@ -34,12 +33,12 @@ const InfoTag = ({ label, content }: { label: string; content?: string }) =>
     );
 
 // The attribution line: the info mark, the first source's full name dotted
-// underlined as a link, and how many more the card cites. "Source:" is read
-// out and not shown. A card DFO computed from sources it credits none of
-// reads "Source: DFO calculation". A click anywhere on it opens the More Info
-// panel, which lists every source in full. A card that names no source shows
-// the mark alone. Without the frame's info (a text card, an older save) the
-// bar keeps the plain tag.
+// underlined as a link, over as many lines as it takes, and how many more the
+// card cites. "Source:" is read out and not shown. A card DFO computed from
+// sources it credits none of reads "Source: DFO calculation". A click anywhere
+// on it opens the More Info panel, which lists every source in full. A card
+// that names no source shows the mark alone. Without the frame's info (a text
+// card, an older save) the bar keeps the plain tag.
 const SourceLine = ({ info, onInfo }: { info: CardInfo; onInfo: () => void }) => {
     const credit = sourceLine(info);
 
@@ -56,9 +55,7 @@ const SourceLine = ({ info, onInfo }: { info: CardInfo; onInfo: () => void }) =>
                 <span className={styles.creditText}>
                     <span className={credit.first ? styles.srOnly : undefined}>{credit.lead}</span>{' '}
                     {credit.first && <span className={styles.creditName}>{credit.first}</span>}
-                    {credit.more > 0 && (
-                        <span className={styles.creditMore}> +{credit.more} more</span>
-                    )}
+                    {credit.more > 0 && ` +${credit.more} more`}
                 </span>
             )}
         </button>
@@ -130,10 +127,10 @@ const NoteLine = ({ note }: { note: string }) => {
     );
 };
 
-// What the card's data leaves out, on one line above the source. It shows
-// the first gap in the platform's words, clipped to the card's width, and
-// how many more there are. A click opens More Info, which lists every one in
-// full.
+// What the card's data leaves out, on one line above the source, or wrapped on
+// a narrow stat card. It shows the first gap in the platform's words, clipped
+// to the card's width, and how many more there are. A click opens More Info,
+// which lists every one in full.
 const LeftOutLine = ({ leftOut, onInfo }: { leftOut: string[]; onInfo?: (() => void) | null }) => {
     const line = (
         <>
@@ -168,7 +165,7 @@ const CardChrome = ({ note, ...bar }: CardChromeProps) => {
     const leftOut = faceCaveatsOf(bar.info);
 
     return leftOut.length > 0 || note ? (
-        <div className={classNames(styles.foot, leftOut.length > 0 && styles.footLeftOut)}>
+        <div className={styles.foot}>
             {leftOut.length > 0 && <LeftOutLine leftOut={leftOut} onInfo={bar.onInfo} />}
             <ChromeBar {...bar} />
             {note && <NoteLine note={note} />}
@@ -178,7 +175,7 @@ const CardChrome = ({ note, ...bar }: CardChromeProps) => {
     );
 };
 
-// The source tag, and Built with on the right.
+// The source, and Built with on the right.
 const ChromeBar = ({ source, info, onInfo }: Omit<CardChromeProps, 'note'>) => (
     <div className={styles.chrome}>
         <span className={styles.chromeTags}>
