@@ -773,9 +773,9 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         const code = refusalBody ? problemCode(refusalBody) : 'body_unread';
 
         // `not_found` answers for a component that is not there or not the caller's to read, and
-        // also for the route itself where the API mounts another /v2 group and not components, so
-        // that misconfiguration logs nothing here. A 404 with no such code is a route no /v2 app
-        // claims.
+        // also for the route itself where the API mounts its service or datasets group and not
+        // components, so that misconfiguration logs nothing here. A 404 with no such code is a
+        // route no /v2 app claims.
         if (code !== 'not_found' && !req.signal.aborted) {
             logFirstPartyFailure(options.target, { status, code });
         }

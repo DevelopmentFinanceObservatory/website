@@ -752,9 +752,9 @@ const nextDataset = (href: string): SpecId | null => {
 const NODES_PATH = '/v2/graph/node';
 const MEMBERS_PATH = '/v2/graph/node/members';
 
-/** The catalogue a `next` request reads: a GET of the source nodes is the
- *  whole catalogue, and a GET of route 15 for a node's variables is the
- *  catalogue at that place. Null for any other request. */
+/** The catalogue a `next` request reads: a GET of the source nodes
+ *  with no other parameter is the whole catalogue, and a GET of route 15 for a
+ *  node's variables is the catalogue at that place. Null for any other request. */
 const nextCatalogue = (request: NextRequest): CalloutCatalogue | null => {
     if (request.method !== 'GET') return null;
 
@@ -766,7 +766,7 @@ const nextCatalogue = (request: NextRequest): CalloutCatalogue | null => {
         return null;
     }
 
-    if (url.pathname === NODES_PATH && url.searchParams.get('kind') === 'source') {
+    if (url.pathname === NODES_PATH && url.search === '?kind=source') {
         return { place: null };
     }
 

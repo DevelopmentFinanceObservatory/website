@@ -1825,7 +1825,7 @@ test('ambiguousWordingGroup finds each slot its own group when two wordings are 
     const [from, to] = congoToCongoWordings;
     const menu = (token: SentenceToken) =>
         ambiguousWordingGroup(token, congoToCongoNoData)?.options.map((option) =>
-            option.data_query.parts[0]?.entities?.map((entity) => entity.dcid ?? null),
+            option.data_query.parts?.[0]?.entities?.map((entity) => entity.dcid ?? null),
         );
 
     // The "from" slot pins the origin, the "to" slot the destination.

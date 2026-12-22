@@ -998,13 +998,16 @@ test("a catalogue question's callout keeps the place its next reads, in place of
         })?.catalogue,
         { place: null },
     );
-    // Another listing of nodes is no catalogue.
-    assert.equal(
-        answerCallout({
-            refusal: refusal({ next: [{ method: 'GET', href: '/v2/graph/node?kind=place' }] }),
-        })?.kind,
-        'studio',
-    );
+    // Another listing of nodes, or a page of the sources, is no whole catalogue.
+    for (const query of ['kind=place', 'kind=source&page_size=5', 'page_token=t&kind=source']) {
+        assert.equal(
+            answerCallout({
+                refusal: refusal({ next: [{ method: 'GET', href: `/v2/graph/node?${query}` }] }),
+            })?.kind,
+            'studio',
+            query,
+        );
+    }
 });
 
 test('Also available lists the related measures before the alternates and scope options', () => {

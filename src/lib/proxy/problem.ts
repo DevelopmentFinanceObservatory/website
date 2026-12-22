@@ -50,6 +50,8 @@ const registryCodes: ReadonlySet<string> = new Set(REGISTRY_CODES);
 
 type ProblemInit = {
     status: ProblemStatus;
+    /** The status's own title when absent. */
+    title?: string;
     code: string;
     detail: string;
     retryable: boolean;
@@ -63,6 +65,7 @@ type ProblemInit = {
 /** A problem document for `code`, with a fresh trace id. */
 export const problem = ({
     status,
+    title = TITLES[status],
     code,
     detail,
     retryable,
@@ -75,7 +78,7 @@ export const problem = ({
         {
             ...extra,
             type: registryCodes.has(code) ? `/codes/${code}` : 'about:blank',
-            title: TITLES[status],
+            title,
             status,
             detail,
             code,
@@ -292,16 +295,18 @@ export const unreachableProblem = (
 /**
  * `upstreamStatus` with a problem document of the proxy's own, for a refusal
  * whose body did not arrive whole in time. It is worth a retry on 429 and 5xx
- * alone. A status with no title here goes out as unreachableProblem's 502.
+ * alone. A 4xx with no title in TITLES keeps its status; any other status with
+ * none goes out as unreachableProblem's 502.
  */
 export const unreadRefusalProblem = (
     detail: string,
     headers: Record<string, string>,
     upstreamStatus: number,
 ): Response =>
-    upstreamStatus in TITLES
+    upstreamStatus in TITLES || (upstreamStatus >= 400 && upstreamStatus < 500)
         ? problem({
               status: upstreamStatus as ProblemStatus,
+              title: TITLES[upstreamStatus as ProblemStatus] ?? 'Request Refused',
               code: 'transient_unavailable',
               detail,
               retryable: upstreamStatus === 429 || upstreamStatus >= 500,

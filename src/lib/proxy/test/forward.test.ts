@@ -151,7 +151,10 @@ const upstream = createServer((req, res) => {
             res.write('{"code":');
             break;
         case '/internal/forbidden-stalls':
-            res.writeHead(403, { 'content-type': 'application/problem+json' });
+        case '/internal/precondition-stalls':
+            res.writeHead(req.url === '/internal/forbidden-stalls' ? 403 : 412, {
+                'content-type': 'application/problem+json',
+            });
             res.write('{"code":');
             break;
         default:
@@ -589,12 +592,15 @@ test(
             ['/internal/long', 503, true, null],
             ['/internal/stalls', 503, true, '7'],
             ['/internal/forbidden-stalls', 403, false, null],
+            // A 4xx the proxy has no title of its own for.
+            ['/internal/precondition-stalls', 412, false, null],
         ] as const) {
             const res = await firstParty(path);
-            const { status, code, upstream_status, retryable } = await res.json();
+            const { status, title, code, upstream_status, retryable } = await res.json();
 
             assert.equal(res.status, refused);
             assert.equal(res.headers.get('retry-after'), wait);
+            assert.ok(title);
             assert.deepEqual(
                 [status, code, upstream_status, retryable],
                 [refused, 'transient_unavailable', refused, retry],

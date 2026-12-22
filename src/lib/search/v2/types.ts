@@ -99,7 +99,8 @@ export type NextRequest =
 /** The Studio offer, present when the request set `route: true`. */
 export type Route = {
     mode: 'auto' | 'offer';
-    probability: number;
+    /** The router's; absent when it gives none and `mode` is the engine's. */
+    probability?: number;
 };
 
 /** The stretch of a part's sentence a token sits in: `heading` states what
@@ -172,8 +173,8 @@ export type Name = NodeName | CodeName;
 
 /** An operation the question asked for. */
 export type AnswerStep = {
-    verb?: string;
-    phrase?: string;
+    verb: string;
+    phrase: string;
     over?: unknown;
     period?: unknown;
 };
