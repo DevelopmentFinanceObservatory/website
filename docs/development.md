@@ -552,11 +552,12 @@ The tarball carries the statuses of the codes the proxy raises itself. `src/lib/
 
 ## Component switches
 
-`.env.example` describes each `V2_*` switch. All are off when unset, and three depend on each other:
+`.env.example` describes each `V2_*` switch. All are off when unset, and four depend on each other:
 
 - `V2_VERSIONS_ENABLED` opens the `/v2` gateway and the citation links `/v/{cv}` and `/v/{cv}/data`. Creating a component through it (`POST /v2/components`) needs an identity, so the call answers `401` unless `V2_VISITOR_TOKENS_ENABLED` is on too. It also needs an `Idempotency-Key` header, which the gateway passes through unchanged.
+- `V2_VISITOR_TOKENS_ENABLED` needs `V2_COMPONENT_ACCOUNTS_ENABLED`, and through it a migrated database. With the first on and the second off, the server logs the error, answers every request with 500 and fails its startup probe: a token lets an account create components, which its deletion must remove.
 - `V2_COMPONENT_SHARE_WRITES_ENABLED` covers creation only. With it off, owners can edit and withdraw their component pages while `V2_COMPONENTS_ENABLED` and `V2_VISITOR_TOKENS_ENABLED` are on.
-- `V2_COMPONENT_ACCOUNTS_ENABLED` moves a guest's pages to the account that signs in. With it off, the sign-in keeps the move in a signed cookie for 30 days, and the first session read after it is turned on makes the move.
+- `V2_COMPONENT_ACCOUNTS_ENABLED` moves a guest's pages to the account that signs in. With it off, the sign-in keeps the move in a signed cookie for 30 days, and the first session read after it is turned on makes the move. Turning it off does not undo it: a server that starts with it on first records that in `component_accounts_served`, and from then on every account deletion asks the API to delete the account's components, because they stay public after the setting is off. If the API refuses, the account is kept. The database holds the same rule for every way a `user` row can be deleted: from that first start, the `user_components_deleted` trigger refuses the delete until `components_deleted_at` says that the API confirmed. The API call needs the identity of a Cloud Run service, so a local database that has once run with the setting on cannot delete an account until `just db-reset`.
 
 ## Legacy API retirement
 

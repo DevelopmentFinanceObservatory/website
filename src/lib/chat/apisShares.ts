@@ -739,52 +739,36 @@ export const ownerShareWrite = async (
 /**
  * Take down every share `userId` keeps a write token for, before their
  * account is deleted, dropping each token once its share is gone. First the
- * attempt fences the account (`fenceShareTokens`), so a share made meanwhile
- * either stores its token before the list is read or is taken down by its
- * own create. It sets its fence afresh before each take-down, so the fence
- * does not lapse however long the list is, and stops when another attempt
- * has replaced it. Once the list is done it reads the list again, until it
- * comes back empty. A share dfo-apis no longer has (`not_found`) counts as
- * taken down. A share whose token dfo-apis refuses (`write_token_*`) is kept
- * in `share_cleanup` with that token and logged, for an operator to take
- * down with dfo-apis' `datasets-maintenance take-down-share <id>`, and does
- * not block the deletion. Any other failure lifts the attempt's own fence
- * and throws, and the shares not yet taken down keep their tokens, so the
- * account can be deleted again later and no share is left without one.
+ * attempt fences the account (`fenceShareTokens`), so a share made
+ * meanwhile either stores its token before the list is read or is taken
+ * down by its own create. `deleteComponents` runs next, before any
+ * take-down, so a refusal there leaves every share up. It also takes down
+ * the shares whose pages are edited as components, which dfo-apis' share
+ * route alone refuses with `edit_conflict`. The attempt sets its fence
+ * afresh before each take-down, so the fence does not lapse however long
+ * the list is, and stops when another attempt has replaced it. Once the
+ * list is done it reads the list again, until it comes back empty. A share
+ * dfo-apis no longer has (`not_found`) counts as taken down. A share whose
+ * token dfo-apis refuses (`write_token_*`) is kept in `share_cleanup` with
+ * that token and logged, for an operator to take down with dfo-apis'
+ * `datasets-maintenance take-down-share <id>`, and does not block the
+ * deletion. Any other failure lifts the attempt's own fence and throws, and
+ * the shares not yet taken down keep their tokens, so the account can be
+ * deleted again later and no share is left without one.
  */
 export const takeDownUserShares = async (
     {
         db,
         backend,
-        finish,
-    }: { db: ShareTokenDb; backend: SharesBackend; finish?: () => Promise<void> },
+        deleteComponents,
+    }: { db: ShareTokenDb; backend: SharesBackend; deleteComponents: () => Promise<void> },
     userId: string,
 ): Promise<void> => {
     let fence = await fenceShareTokens(db, userId);
 
-    let componentsDeleted = false;
-    const remove = async (id: string, token: string) => {
-        try {
-            await takeDown(backend, id, token);
-        } catch (error) {
-            if (!(
-                error instanceof SharesError &&
-                error.code === 'edit_conflict' &&
-                finish &&
-                !componentsDeleted
-            )) {
-                throw error;
-            }
-
-            // A mapped page can already belong to v2. Withdraw it there, then
-            // require the original share to acknowledge deletion as well.
-            await finish();
-            componentsDeleted = true;
-            await takeDown(backend, id, token);
-        }
-    };
-
     try {
+        await deleteComponents();
+
         for (
             let tokens = await listShareTokens(db, userId);
             tokens.length > 0;
@@ -797,7 +781,7 @@ export const takeDownUserShares = async (
                     throw new Error('another deletion attempt holds the account fence');
                 }
 
-                await remove(shareId, writeToken).catch(async (error: unknown) => {
+                await takeDown(backend, shareId, writeToken).catch(async (error: unknown) => {
                     if (!(error instanceof SharesError && isLostShare(error))) {
                         throw error;
                     }
@@ -814,8 +798,6 @@ export const takeDownUserShares = async (
                 await deleteShareToken(db, { shareId, userId });
             }
         }
-
-        if (!componentsDeleted) await finish?.();
     } catch (error) {
         await unfenceShareTokens(db, { userId, fence }).catch((cause: unknown) => {
             console.error('share: the account stays fenced after its deletion stopped', {

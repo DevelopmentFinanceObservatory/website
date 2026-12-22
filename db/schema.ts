@@ -2,6 +2,7 @@ import type { Assumption, EntityGroup, RequestedOperation } from '@developmentfi
 import { sql } from 'drizzle-orm';
 import {
     bigint,
+    boolean,
     check,
     customType,
     date,
@@ -182,6 +183,24 @@ export const shareCleanup = pgTable('share_cleanup', {
     reason: text('reason').notNull(),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * One row once any server of this database has started with
+ * V2_COMPONENT_ACCOUNTS_ENABLED on, and none before. Its accounts may own
+ * components in dfo-apis from then on, so every account deletion asks
+ * dfo-apis to delete them (`deleteAccountComponents`), and the
+ * `user_components_deleted` trigger (migration 0036) refuses to delete a
+ * `user` row without `components_deleted_at`. The runtime role may read and
+ * insert the row, and cannot change or delete it.
+ */
+export const componentAccountsServed = pgTable(
+    'component_accounts_served',
+    {
+        id: boolean('id').primaryKey().default(true),
+        firstServedAt: timestamp('first_served_at', { withTimezone: true }).defaultNow().notNull(),
+    },
+    (table) => [check('component_accounts_served_one_row', sql`${table.id}`)],
+);
 
 /**
  * One row per (user, roadmap entry) vote: the "Under consideration" items
