@@ -51,7 +51,7 @@ import { posthogConfigured, sendEventToPosthog } from './posthog';
  *                     versions, host site, the viewer's caller digest)
  * - page.view         a page shown, on first load and on each in-app navigation, sent
  *                     whatever the visitor's consent (the path, as `page`)
- * - docs.search       a docs search, sent when its results close or one opens (the query,
+ * - docs.search       a docs search, sent when its answer stands for a second or a result opens (the query,
  *                     the result count, whether it failed, the opened result's URL and rank)
  * - docs.action       a docs page action (copy the page or an address, open the page in an
  *                     assistant, view it as Markdown, open the RSS feed), with a copy's outcome

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { isBrowserEventName } from '../events/browserEvents.ts';
-import { recordCopy, shouldRecordSearch } from '../events/docsRecord.ts';
+import { recordCopy, SEARCH_STANDS_MS, searchRecorder } from '../events/docsRecord.ts';
 import { type LayoutEventName, layoutEventProblem } from '../events/studioLayoutEvents.ts';
 
 // POST /api/events takes a name only when isBrowserEventName passes it.
@@ -73,22 +73,117 @@ test('a Prompt layout event takes its listed members and nothing else', async (t
     }
 });
 
-test('a docs search records the answer the reader left on, once', async (t) => {
-    // [name, last recorded query, text in the box, result opened, recorded]
-    const cases: [string, string | null, string, boolean, boolean][] = [
-        ['closed on the answer', null, 'aid', false, true],
-        ['closed while a newer query loads', null, 'aid to', false, false],
-        ['box emptied', null, '', false, true],
-        ['already recorded', 'aid', 'aid', false, false],
-        ['result opened after a record', 'aid', 'aid', true, true],
+// A recorder on a clock the test moves, with what it sent.
+const searches = () => {
+    let now = 0;
+    let due: { at: number; run: () => void }[] = [];
+    const sent: [string, string | null][] = [];
+    const recorder = searchRecorder<{ name: string }>(
+        (answer, _page, opened) => sent.push([answer.name, opened?.url ?? null]),
+        (run, ms) => {
+            const timer = { at: now + ms, run };
+
+            due.push(timer);
+
+            return () => {
+                due = due.filter((other) => other !== timer);
+            };
+        },
+    );
+    const wait = (ms: number) => {
+        now += ms;
+
+        const ready = due.filter((timer) => timer.at <= now);
+
+        due = due.filter((timer) => timer.at > now);
+        ready.forEach((timer) => timer.run());
+    };
+
+    return { recorder, sent, wait };
+};
+
+test('a docs search is recorded when its answer stands or a result opens', async (t) => {
+    const short = SEARCH_STANDS_MS - 1;
+    const first = { name: 'first' };
+    const second = { name: 'second' };
+    const opened = { url: '/docs/a', rank: 0 };
+    type Run = (search: ReturnType<typeof searches>) => void;
+    const cases: [string, Run, [string, string | null][]][] = [
+        [
+            'an answer that stands is sent once',
+            ({ recorder, wait }) => {
+                recorder.shown(first, '/docs');
+                wait(SEARCH_STANDS_MS);
+                recorder.shown(first, '/docs');
+                wait(SEARCH_STANDS_MS);
+            },
+            [['first', null]],
+        ],
+        [
+            'quick typing sends the settled query',
+            ({ recorder, wait }) => {
+                recorder.shown(first, '/docs');
+                wait(short);
+                recorder.shown(second, '/docs');
+                wait(SEARCH_STANDS_MS);
+            },
+            [['second', null]],
+        ],
+        [
+            'a failure then a success are both sent',
+            ({ recorder, wait }) => {
+                recorder.shown(first, '/docs');
+                wait(SEARCH_STANDS_MS);
+                recorder.shown(second, '/docs');
+                wait(SEARCH_STANDS_MS);
+            },
+            [
+                ['first', null],
+                ['second', null],
+            ],
+        ],
+        [
+            'closed inside the second',
+            ({ recorder, wait }) => {
+                const leave = recorder.shown(first, '/docs');
+
+                wait(short);
+                leave();
+                wait(SEARCH_STANDS_MS);
+            },
+            [],
+        ],
+        [
+            'opened inside the second',
+            ({ recorder, wait }) => {
+                recorder.shown(first, '/docs');
+                wait(short);
+                recorder.opened(first, '/docs', opened);
+                wait(SEARCH_STANDS_MS);
+            },
+            [['first', '/docs/a']],
+        ],
+        [
+            'opened after the second',
+            ({ recorder, wait }) => {
+                recorder.shown(first, '/docs');
+                wait(SEARCH_STANDS_MS);
+                recorder.opened(first, '/docs', opened);
+            },
+            [
+                ['first', null],
+                ['first', '/docs/a'],
+            ],
+        ],
     ];
 
-    for (const [name, recorded, typed, opened, expected] of cases) {
+    for (const [name, run, expected] of cases) {
         await t.test(name, () => {
-            assert.equal(
-                shouldRecordSearch({ answered: 'aid', recorded, typed, opened }),
-                expected,
-            );
+            const search = searches();
+
+            run(search);
+
+            assert.deepEqual(search.sent, expected);
         });
     }
 });

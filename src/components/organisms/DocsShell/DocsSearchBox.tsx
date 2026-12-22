@@ -15,7 +15,7 @@ import {
 import Icon from '@/components/atoms/Icon/Icon';
 import type { DocsSearchResponse } from '@/lib/docs/search/handler';
 import { sendsTypedQuery, track } from '@/lib/events/client';
-import { shouldRecordSearch } from '@/lib/events/docsRecord';
+import { searchRecorder, type OpenedResult } from '@/lib/events/docsRecord';
 import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text';
 
 /**
@@ -28,19 +28,20 @@ import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text
  * phone the box heads the contents drawer, and its panel takes the drawer's
  * width.
  *
- * A search records `docs.search` when the reader opens one of its results,
- * and when the panel closes or the page is hidden on an answered query not yet
- * recorded, unless a newer query is still loading.
+ * A search records `docs.search` when its answer, or its failure, has stood in
+ * the open panel for a second, and when the reader opens one of its results.
+ * A newer query, a closed panel or leaving the box inside that second records
+ * nothing.
  */
 
 const DELAY_MS = 100;
 const RETRY_FALLBACK_SECONDS = 30;
 
 type Row = { key: string; url: string; kind: 'page' | 'section'; title: string; path?: string };
-type State =
-    | { status: 'idle' }
+type Answer =
     | { status: 'done'; query: string; rows: Row[] }
     | { status: 'failed'; query: string; text: string };
+type State = { status: 'idle' } | Answer;
 
 /** Why the last search gave no results, in words for the reader. */
 const failureText = (response: Response | undefined): string => {
@@ -154,6 +155,19 @@ const useDocsSearch = (text: string): State => {
     return query === '' ? { status: 'idle' } : state;
 };
 
+const trackSearch = (answer: Answer, page: string, opened?: OpenedResult) =>
+    track(
+        'docs.search',
+        {
+            query: sendsTypedQuery() ? answer.query : null,
+            results: answer.status === 'done' ? answer.rows.length : 0,
+            failed: answer.status === 'failed',
+            opened: opened?.url ?? null,
+            rank: opened?.rank ?? null,
+        },
+        page,
+    );
+
 export const DocsSearchBox = () => {
     const router = useRouter();
     const listId = useId();
@@ -171,63 +185,15 @@ export const DocsSearchBox = () => {
     const shownRows = state.status === 'done' ? state.rows : [];
     const showPanel = open && state.status !== 'idle';
 
-    // The last answered query, and the last one `docs.search` recorded.
-    const answered = useRef<{ query: string; results: number; failed: boolean } | null>(null);
-    const recorded = useRef<string | null>(null);
-    const typed = useRef('');
+    const [recorder] = useState(() => searchRecorder(trackSearch));
 
+    // The cleanup runs when a newer query or answer arrives, the panel closes
+    // or the box unmounts.
     useEffect(() => {
-        typed.current = searchQuery(text);
-    }, [text]);
-
-    useEffect(() => {
-        if (state.status !== 'idle') {
-            answered.current = {
-                query: state.query,
-                results: state.status === 'done' ? state.rows.length : 0,
-                failed: state.status === 'failed',
-            };
+        if (showPanel && !stale) {
+            return recorder.shown(state, location.pathname);
         }
-    }, [state]);
-
-    const record = useCallback((opened?: { url: string; rank: number }) => {
-        const last = answered.current;
-
-        if (
-            !last ||
-            !shouldRecordSearch({
-                answered: last.query,
-                recorded: recorded.current,
-                typed: typed.current,
-                opened: opened !== undefined,
-            })
-        ) {
-            return;
-        }
-
-        recorded.current = last.query;
-        track('docs.search', {
-            ...last,
-            query: sendsTypedQuery() ? last.query : null,
-            opened: opened?.url ?? null,
-            rank: opened?.rank ?? null,
-        });
-    }, []);
-
-    useEffect(() => {
-        if (!showPanel) {
-            record();
-        }
-    }, [showPanel, record]);
-
-    // A reload or a closed tab never closes the panel. `record` skips a query already recorded.
-    useEffect(() => {
-        const onHide = () => record();
-
-        window.addEventListener('pagehide', onHide);
-
-        return () => window.removeEventListener('pagehide', onHide);
-    }, [record]);
+    }, [showPanel, stale, state, recorder]);
 
     // Cmd-K, Ctrl-K or "/" outside a text field puts the cursor in the box.
     useEffect(() => {
@@ -276,16 +242,16 @@ export const DocsSearchBox = () => {
 
     const go = useCallback(
         (row: Row | undefined, rank: number) => {
-            if (!row) {
+            if (!row || state.status === 'idle') {
                 return;
             }
 
-            record({ url: row.url, rank });
+            recorder.opened(state, location.pathname, { url: row.url, rank });
             setOpen(false);
             inputRef.current?.blur();
             router.push(row.url);
         },
-        [router, record],
+        [router, recorder, state],
     );
 
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

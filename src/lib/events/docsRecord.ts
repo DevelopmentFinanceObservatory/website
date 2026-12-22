@@ -2,23 +2,56 @@
 // path-alias imports, so src/lib/test/events-browser.test.ts runs it under
 // plain node.
 
+/** How long an answer stays on screen before its search counts. */
+export const SEARCH_STANDS_MS = 1000;
+
+/** Call `run` after `ms`; the returned function cancels it. */
+export type Schedule = (run: () => void, ms: number) => () => void;
+
+const withTimeout: Schedule = (run, ms) => {
+    const timer = setTimeout(run, ms);
+
+    return () => clearTimeout(timer);
+};
+
+export type OpenedResult = { url: string; rank: number };
+
 /**
- * Whether to record `docs.search` for the last answered query. An opened
- * result always records. Otherwise a query records once, and not while the box
- * holds a newer one, whose answer is still loading. An emptied box (`typed` is
- * '') still records the last answer.
+ * When a docs search is recorded: its answer has stood on screen for
+ * SEARCH_STANDS_MS, or one of its results is opened. An answer is one object
+ * per response, and stands once however often it is shown; an opened result
+ * always records.
  */
-export const shouldRecordSearch = ({
-    answered,
-    recorded,
-    typed,
-    opened,
-}: {
-    answered: string;
-    recorded: string | null;
-    typed: string;
-    opened: boolean;
-}): boolean => opened || (recorded !== answered && (typed === '' || typed === answered));
+export const searchRecorder = <Answer extends object>(
+    send: (answer: Answer, page: string, opened?: OpenedResult) => void,
+    schedule: Schedule = withTimeout,
+) => {
+    const sent = new WeakSet<Answer>();
+    let cancel = () => {};
+
+    const record = (answer: Answer, page: string, opened?: OpenedResult) => {
+        cancel();
+        sent.add(answer);
+        send(answer, page, opened);
+    };
+
+    return {
+        /**
+         * `answer` is on screen on `page`. Call the returned function when it
+         * leaves the screen.
+         */
+        shown: (answer: Answer, page: string): (() => void) => {
+            cancel();
+            cancel = sent.has(answer)
+                ? () => {}
+                : schedule(() => record(answer, page), SEARCH_STANDS_MS);
+
+            return cancel;
+        },
+        opened: (answer: Answer, page: string, opened: OpenedResult) =>
+            record(answer, page, opened),
+    };
+};
 
 /**
  * Run `copy` and record its outcome against the page it started on, read
