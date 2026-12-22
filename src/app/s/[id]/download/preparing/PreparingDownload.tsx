@@ -6,13 +6,13 @@ import { useEffect, useState } from 'react';
 import styles from './PreparingDownload.module.scss';
 
 import { operationPath, pollOperation, type OperationProgress } from '@/lib/search/operationPoll';
-import { artifactHref, pinDownloadedVersion } from '@/lib/search/searchClient';
+import { artifactHref, PIN_FAILED_NOTE, pinDownloadedVersion } from '@/lib/search/searchClient';
 import { renderedFile } from '@/lib/search/shareDownload';
 import type { FileRendering } from '@/lib/search/snapshot';
 
 type Stage =
     | { kind: 'preparing'; progress: OperationProgress | null }
-    | { kind: 'started'; url: string }
+    | { kind: 'started'; url: string; pinFailed: boolean }
     | { kind: 'failed' };
 
 /**
@@ -65,17 +65,27 @@ const PreparingDownload = ({
 
                 const specId = manifest.definition?.spec_id;
 
+                let pinFailed = false;
+
                 if (specId && manifest.content_version) {
-                    pinDownloadedVersion({
-                        specId,
-                        contentVersion: manifest.content_version,
-                        definition: null,
-                    });
+                    pinFailed =
+                        (await pinDownloadedVersion(
+                            {
+                                specId,
+                                contentVersion: manifest.content_version,
+                                definition: null,
+                            },
+                            { signal: controller.signal },
+                        )) === 'failed';
+
+                    if (controller.signal.aborted) {
+                        return;
+                    }
                 }
 
                 const href = artifactHref(file.url);
 
-                setStage({ kind: 'started', url: href });
+                setStage({ kind: 'started', url: href, pinFailed });
                 window.location.assign(href);
             } catch (error) {
                 if (controller.signal.aborted) {
@@ -115,14 +125,17 @@ const PreparingDownload = ({
                     <p className={styles.lead}>
                         If it has not, <a href={stage.url}>download the file</a>.
                     </p>
+                    {stage.pinFailed && <p className={styles.lead}>{PIN_FAILED_NOTE}</p>}
                 </>
             )}
             {stage.kind === 'failed' && (
                 <>
                     <h1 className={styles.title}>The download could not be prepared</h1>
                     <p className={styles.lead}>
-                        <Link href={`/s/${encodeURIComponent(shareId)}`}>Open the share</Link> to
-                        download the data from the page.
+                        <Link href={`/s/${encodeURIComponent(shareId)}`} prefetch={false}>
+                            Open the share
+                        </Link>{' '}
+                        to download the data from the page.
                     </p>
                 </>
             )}

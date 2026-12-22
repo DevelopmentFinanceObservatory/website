@@ -1,0 +1,56 @@
+diff --git a/errors.cjs b/errors.cjs
+index b593f0d..e955711 100644
+--- a/errors.cjs
++++ b/errors.cjs
+@@ -34,10 +34,8 @@ class DrizzleError extends Error {
+ }
+ class DrizzleQueryError extends Error {
+   constructor(query, params, cause) {
+-    super(`Failed query: ${query}
+-params: ${params}`);
++    super(`Failed query: ${query}${cause ? `\n${cause.message || cause.code}` : ""}`);
+     this.query = query;
+-    this.params = params;
+     this.cause = cause;
+     Error.captureStackTrace(this, DrizzleQueryError);
+     if (cause) this.cause = cause;
+diff --git a/errors.d.cts b/errors.d.cts
+index dc885a7..81941d7 100644
+--- a/errors.d.cts
++++ b/errors.d.cts
+@@ -8,7 +8,6 @@ export declare class DrizzleError extends Error {
+ }
+ export declare class DrizzleQueryError extends Error {
+     query: string;
+-    params: any[];
+     cause?: Error | undefined;
+     constructor(query: string, params: any[], cause?: Error | undefined);
+ }
+diff --git a/errors.d.ts b/errors.d.ts
+index c3d95cf..e591d47 100644
+--- a/errors.d.ts
++++ b/errors.d.ts
+@@ -8,7 +8,6 @@ export declare class DrizzleError extends Error {
+ }
+ export declare class DrizzleQueryError extends Error {
+     query: string;
+-    params: any[];
+     cause?: Error | undefined;
+     constructor(query: string, params: any[], cause?: Error | undefined);
+ }
+diff --git a/errors.js b/errors.js
+index 6db8b63..a12de42 100644
+--- a/errors.js
++++ b/errors.js
+@@ -9,10 +9,8 @@ class DrizzleError extends Error {
+ }
+ class DrizzleQueryError extends Error {
+   constructor(query, params, cause) {
+-    super(`Failed query: ${query}
+-params: ${params}`);
++    super(`Failed query: ${query}${cause ? `\n${cause.message || cause.code}` : ""}`);
+     this.query = query;
+-    this.params = params;
+     this.cause = cause;
+     Error.captureStackTrace(this, DrizzleQueryError);
+     if (cause) this.cause = cause;

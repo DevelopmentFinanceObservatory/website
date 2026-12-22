@@ -13,10 +13,10 @@
  * back to the title alone, which is the minimum the ticket asks for.
  */
 
+import { type ChartWidget, firstCreditName } from '../chat/widgets.ts';
+
 import { legendLabels } from './seriesLabels.ts';
 import { compact } from './statFace.ts';
-
-import type { ChartWidget } from '@/lib/chat/widgets';
 
 // Series read out in full before the rest are counted. Past this a listener
 // is being read a spreadsheet, not a description.
@@ -124,13 +124,14 @@ export const chartAlt = (widget: ChartWidget, line: boolean): string => {
                 ) ?? [],
         );
     const rest = named.length - SERIES_READ;
+    const source = widget.info ? firstCreditName(widget.info) : null;
 
     return [
         head,
         scope.length ? sentence(scope.join(', ')) : null,
         read.length ? sentence(read.join('. ')) : null,
         rest > 0 ? sentence(`And ${rest} more series`) : null,
-        widget.info?.sourceName ? sentence(`Source: ${widget.info.sourceName}`) : null,
+        source ? sentence(`Source: ${source}`) : null,
     ]
         .filter(Boolean)
         .join(' ');

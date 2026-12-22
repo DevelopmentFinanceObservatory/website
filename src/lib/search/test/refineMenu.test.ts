@@ -29,7 +29,7 @@ const refineOf = (answer: ServedAnswer, entityOptionsBySpec: EntityOptionsBySpec
     refineItems({ ...answer, entityOptionsBySpec });
 
 const keysOf = (items: RefineItem[]) =>
-    items.map((item) => [item.key, item.kind === 'entity' ? null : item.current]);
+    items.map((item) => [item.key, 'current' in item ? item.current : null]);
 
 // A plan from a wire before `states`: each token states its own
 // binding_ref alone.

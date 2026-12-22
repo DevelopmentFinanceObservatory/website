@@ -8,18 +8,27 @@
 #
 #   docker buildx build -f deploy/Dockerfile -t <image> .
 
-FROM node:24-slim AS builder
-
-# Pinned to package.json's packageManager version so this build and CI's
-# pnpm/action-setup (which reads that field) can't drift.
-RUN npm install -g pnpm@10.5.2
+# Both stages pin node:26-slim to its multi-arch index digest, which resolves
+# to the amd64 image on CI and the arm64 image on an Apple silicon Mac.
+# node:26-slim
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS builder
 
 WORKDIR /app
 
-# Manifest, lockfile and the vendored tarballs they name (`file:vendor/...`)
-# first, so the dependency layer caches across source-only changes.
-COPY package.json pnpm-lock.yaml ./
+# Manifest, lockfile, pnpm settings (overrides and the build-script allowlist
+# the frozen install checks against the lockfile), the vendored tarballs they
+# name (`file:vendor/...`) and the patches first, so the dependency layer
+# caches across source-only changes.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY vendor ./vendor
+COPY patches ./patches
+
+# Installs the pnpm version package.json's packageManager names, so this build
+# and CI's pnpm/action-setup (which reads that field) use the same one. Any
+# `+sha512...` suffix is dropped, since npm takes a bare version.
+RUN version="$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '').split('+')[0]")" \
+    && npm install -g "pnpm@$version" \
+    && pnpm --version
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile
 
@@ -51,9 +60,33 @@ RUN pnpm run build:export-events
 # same way and for the same reason.
 RUN pnpm run build:migrate-shares
 
-FROM node:24-slim AS runtime
+# The Library share check Job's command (db/check-library-shares.ts),
+# bundled the same way and for the same reason.
+RUN pnpm run build:check-library-shares
 
-# node:24-slim already ships a `node` user at UID 1000, so let useradd pick
+# The card citation backfill (db/backfill-card-cites.ts), run by hand as an
+# execution of the Library share check Job, bundled the same way and for the
+# same reason.
+RUN pnpm run build:backfill-card-cites
+
+# node:26-slim
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
+
+# The runtime never runs npm, npx or corepack: the start command is
+# `node server.js` and every Job command is a bundled `node dist/*.cjs`.
+# Removing them drops the npm that node:26-slim bundles, whose tar carries
+# CVE-2026-140230 to CVE-2026-140252.
+#
+# The base image's openssl (3.5.x, CVE-2026-107494 and CVE-2026-124709) and
+# libzstd1 (CVE-2026-124851) lag their fixed Debian builds, so upgrade
+# them here. Drop the upgrade once the base image digest carries the fixes.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        openssl libssl3t64 openssl-provider-legacy libzstd1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# node:26-slim already ships a `node` user at UID 1000, so let useradd pick
 # a free system UID rather than asking for one that is taken.
 RUN groupadd --system app \
     && useradd --system --gid app --home-dir /app --no-create-home app
@@ -81,6 +114,14 @@ COPY --from=builder --chown=app:app /app/dist/export-events.cjs ./dist/export-ev
 # The share migration Job's `command` override runs this bundle, which also
 # reads no file at runtime.
 COPY --from=builder --chown=app:app /app/dist/migrate-shares.cjs ./dist/migrate-shares.cjs
+
+# The Library share check Job's `command` override runs this bundle, which
+# reads no file at runtime either.
+COPY --from=builder --chown=app:app /app/dist/check-library-shares.cjs ./dist/check-library-shares.cjs
+
+# An execution of that Job with its arguments overridden runs the card
+# citation backfill bundle, which reads no file at runtime either.
+COPY --from=builder --chown=app:app /app/dist/backfill-card-cites.cjs ./dist/backfill-card-cites.cjs
 
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

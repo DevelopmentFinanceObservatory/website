@@ -3,29 +3,76 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 
 import { apisFetch } from '@/lib/apisAuth';
+import { keyDb } from '@/lib/db';
+
+import { hasValidTag, tagSecrets } from '@/lib/auth/keyTag';
 
 import { setAccount } from './account';
-import { limiterKeyFor, setApisCaller, setCaller, trustedHops } from './caller';
+import {
+    decideAccess,
+    honorsKeys as surfaceHonorsKeys,
+    limitHeaders as limitHeadersOf,
+    LIMIT_TIER_HEADER,
+    type Access,
+    type AccessDeps,
+} from './access';
+import { API_KEY_HEADER, carriesKey } from './apiKey';
+import { accountCaller, limiterKeyFor, setApisCaller, setCaller, trustedHops } from './caller';
 import {
     clientResponseHeaders,
     dropEncodedLength,
     pick,
+    PUBLIC_READ_CORS,
     upstreamRequestHeaders,
     type HeaderPass,
 } from './headers';
-import { rateLimitedProblem, unreachableProblem } from './problem';
-import { rateHeaders, type RateVerdict } from './rateHeaders';
-import { hit, type Surface } from './rateLimit';
+import { cacheLifetimes, createKeyVerifier } from './keyVerifier';
+import { keysEnabled } from './keysSwitch';
+import { DOCS_PLAYGROUND_SOURCE, isDocsPlaygroundCall, SOURCE_HEADER } from './playground';
+import { unreachableProblem } from './problem';
+import {
+    admit,
+    hit,
+    hitDaily,
+    hitKey,
+    refundDaily,
+    ACCOUNT_DAILY_LIMIT,
+    ADDRESS_DAILY_LIMITS,
+    ANONYMOUS_DAILY_LIMITS,
+    BACKSTOP_LIMITS,
+    COOKIELESS_LIMITS,
+    KEYED_LIMIT,
+    LIMITS,
+    type Surface,
+} from './rateLimit';
+import { readVisitor, visitorLimitsOn } from './visitor';
 
 /**
  * The platform proxy: the DFO APIs and the MCP servers mirrored 1:1 under
  * the site's own domain, so one public host serves the browser and outside
- * callers alike (the engines ship no CORS headers, and the harness token
- * must not reach a client). An /api/*, /openapi.json or /mcp call, and a
+ * callers alike (most engine routes ship no CORS headers, and the harness
+ * token must not reach a client). An /api/*, /openapi.json or /mcp call, and a
  * /codes call the route forwards, is rate-limited per IP: /mcp and the
  * Datasets API's routes below /api/v1/datasets/ each on their own
  * allowance, the rest on 'api' (src/lib/proxy/rateLimit; the X-RateLimit-*
- * headers go out only on a counted call). A call is forwarded with its
+ * headers and x-dfo-limit-tier go out only on a counted call). While visitor
+ * limits are on, an anonymous 'api' or 'datasets' call with the site's
+ * visitor token is counted per visitor instead (src/lib/proxy/access). Each
+ * anonymous 'api' or 'datasets' call is also counted on a daily allowance,
+ * the visitor's or the address's cookieless one, and on its address's daily
+ * ceiling (src/lib/proxy/rateLimit's ANONYMOUS_DAILY_LIMITS and
+ * ADDRESS_DAILY_LIMITS). A call on the 'api' or 'datasets'
+ * surface may carry an API key, as `Authorization: Bearer dfo_…` or `X-API-Key: dfo_…`
+ * (src/lib/proxy/apiKey), and is then counted against the key's account at
+ * the account's limit on that surface and against the account's daily quota,
+ * or refused with a 401 when the key is not valid (src/lib/proxy/access). A
+ * Datasets API read the edge cache answers never reaches the proxy, so it is
+ * neither counted nor checked. A CORS preflight (an OPTIONS with Origin and
+ * Access-Control-Request-Method) that forward() counts spends the 'preflight'
+ * allowance of its address, apart from the call it clears, with no key,
+ * visitor or daily count. On /mcp and on the Studio route a key is ignored: the call is anonymous and counted by
+ * address. The key is never forwarded, on any route, in any header or scheme.
+ * dfo-apis gets no caller Authorization at all. A call is forwarded with its
  * method, query, body, content headers, user-agent, x-dfo-client and every
  * mcp-* header (src/lib/proxy/headers), and the upstream's response streamed back: SSE
  * (search resolve, studio turns, MCP) and file downloads both depend on
@@ -33,6 +80,19 @@ import { hit, type Surface } from './rateLimit';
  * decoded it. Next drops the Content-Encoding and Content-Length of a route
  * handler's Response and does not compress one, so compression for clients
  * comes from Cloudflare in front of production.
+ *
+ * An answer to a call that carries an Authorization or X-API-Key header,
+ * whatever its value and whatever the status (a 304, 401 or 429 included),
+ * goes out `Cache-Control: private, no-store` with its X-RateLimit-*
+ * headers, so no browser or shared cache can hand it to a later call that
+ * skips the key check and the count. Cloudflare's cache skips such a call by
+ * the same test (dfo-infra, infra/stacks/edge/cloudflare_rules.tf). Any other
+ * answer keeps the upstream's Cache-Control, or `no-cache` when it sends
+ * none, and adds Authorization and X-API-Key to its Vary unless it is
+ * `no-store`, so no cache, a browser's private one included, answers a keyed
+ * call from a keyless copy (cacheForCaller). One a shared cache may store
+ * (sharedCacheable) drops its X-RateLimit-* headers, since every later reader
+ * would get them.
  *
  * The first chunk of a body is read before the response goes out, so a body
  * that fails before its first byte is answered with a logged 502 problem
@@ -53,14 +113,19 @@ import { hit, type Surface } from './rateLimit';
  * (src/lib/apisAuth matches on the target's origin), and names the caller in
  * x-dfo-caller and its surface in x-dfo-surface beside the
  * x-dfo-caller-principal secret (setApisCaller in src/lib/proxy/caller),
- * matched on the same origin. The other upstreams get none of them. A route
- * names the caller to one in x-dfo-caller and x-dfo-account instead.
+ * matched on the same origin. A call the docs playground built
+ * (src/lib/proxy/playground) also carries `x-dfo-source: docs-playground`.
+ * The caller is `ip:` and a digest of the address, or `user:` and a digest of
+ * the account for a call with a valid key. The other upstreams get none of
+ * them. A route names the caller to one in x-dfo-caller and x-dfo-account
+ * instead.
  *
  * The unversioned /api/search|datasets|graph|studio/* paths rewrite onto the
  * same handlers (next.config.ts), so both addresses answer alike.
  *   /mcp, /mcp/*                   → STUDIO_API_BASE/mcp/ (dfo-ai's combined
  *                                    MCP server), MCP_API_TOKEN, x-dfo-caller
- *   /mcp/presentation/theme-*.css  → STUDIO_API_BASE, no token (forwardAsset)
+ *   /mcp/presentation/theme-*.css, prefab-<version>/*, fonts/*
+ *                                  → STUDIO_API_BASE, no token (forwardAsset)
  *
  * The public MCP URL is `/mcp`. Next redirects `/mcp/` to `/mcp` with a 308,
  * which keeps the method and body, so a client that follows redirects works
@@ -74,13 +139,89 @@ const limiterKey = limiterKeyFor(trustedHops(process.env));
 export const clientIp = (req: NextRequest): string =>
     limiterKey(req.headers.get('x-forwarded-for'));
 
+// The tag secrets, read per call so a test can set them. Unset, no key is
+// accepted: src/instrumentation.ts refuses to start in production without
+// them while keys are on, and otherwise every key is a 401.
+const keyTagValid = (key: string): boolean => {
+    let secrets: string[];
+
+    try {
+        secrets = tagSecrets();
+    } catch {
+        return false;
+    }
+
+    return hasValidTag(key, secrets);
+};
+
+// The accounts' counts and key lookups, as forward() reaches them. A test
+// swaps a field for a fake.
+export const accessDeps: AccessDeps = {
+    verifier: createKeyVerifier(keyDb, cacheLifetimes(process.env.API_KEY_CACHE_S)),
+    tagValid: keyTagValid,
+    hitAddress: hit,
+    admit,
+    anonymousLimits: {
+        address: LIMITS,
+        cookieless: COOKIELESS_LIMITS,
+        backstop: BACKSTOP_LIMITS,
+        daily: ANONYMOUS_DAILY_LIMITS,
+        dailyAddress: ADDRESS_DAILY_LIMITS,
+    },
+    visitorLimits: visitorLimitsOn,
+    visitor: readVisitor,
+    hitAccount: (surface, accountId, limit) => hitKey(surface, `acct:${accountId}`, limit),
+    hitDaily,
+    refundDaily,
+    defaultLimit: KEYED_LIMIT,
+    defaultDailyLimit: ACCOUNT_DAILY_LIMIT,
+};
+
+// One structured line per call that carried a key. The key's public id and
+// the account are named; the key and its hash never are.
+const logKeyUse = (surface: Surface | undefined, { identity, outcome }: Access): void => {
+    if (!outcome) {
+        return;
+    }
+
+    console.log(
+        JSON.stringify({
+            severity: 'INFO',
+            message: 'api key call',
+            surface: surface ?? null,
+            outcome,
+            keyId: identity.kind === 'keyed' ? identity.keyId : null,
+            accountId: identity.kind === 'keyed' ? identity.accountId : null,
+        }),
+    );
+};
+
+/**
+ * Count an anonymous call on `surface` from `req` as forward() does, by
+ * visitor or by address (src/lib/proxy/access), any key ignored. For a
+ * caller that counts before forward() runs and passes the result as
+ * `counted`. `daily` says whether the call spends the daily allowances.
+ */
+export const countAnonymous = (
+    req: NextRequest,
+    surface: Surface,
+    { daily }: { daily: boolean },
+): Promise<Access> =>
+    decideAccess(accessDeps, {
+        surface,
+        keys: false,
+        headers: req.headers,
+        ip: clientIp(req),
+        daily,
+    });
+
 export type ForwardOptions = {
     // Which allowance applies (see rateLimit's LIMITS); unset, no limit.
     surface?: Surface;
-    // The verdict of a call the caller has already counted against `surface`
-    // (the Studio proxy counts before it reads a body), so forward() counts
-    // nothing more.
-    counted?: RateVerdict;
+    // The decision on a call the caller has already counted as anonymous
+    // (the Studio proxy counts before it reads a body, with countAnonymous),
+    // so forward() counts nothing more: a key on it is stripped and ignored.
+    counted?: Access;
     // The upstream URL to hit (path + query already resolved).
     target: string;
     // A bearer the proxy attaches on the caller's behalf; when unset, the
@@ -105,10 +246,20 @@ export type ForwardOptions = {
     // Runs after the rate limit and before the upstream call; a Response it
     // returns is the answer instead (the Studio's prompt allowance).
     admit?: () => Promise<Response | null>;
-    // Reshapes the upstream response before it is relayed (/openapi.json's
-    // public document). A throw, such as a body that fails while it is read,
-    // answers as an unreachable upstream.
-    rewrite?: (upstream: Response) => Promise<Response>;
+    // Whether the call is a read any origin may make (the Graph route's GET or
+    // HEAD of a PUBLIC_GRAPH_PATHS path): the proxy's own answers to it, a
+    // refusal or an unreachable upstream, carry PUBLIC_READ_CORS. The
+    // upstream's answers carry the CORS headers it sends.
+    publicRead?: boolean;
+    // Runs before the upstream call, with the headers that call goes with, so a
+    // read it makes names the same caller. A Response it returns is relayed as
+    // the upstream's own, in place of the call, and a throw answers as an
+    // unreachable upstream.
+    guard?: (headers: Headers) => Promise<Response | null>;
+    // Reshapes the upstream response, answered to a call sent with `headers`,
+    // before it is relayed (/openapi.json's public document). A throw, such as
+    // a body that fails while it is read, answers as an unreachable upstream.
+    rewrite?: (upstream: Response, headers: Headers) => Promise<Response>;
 };
 
 // Whether `target` is on dfo-apis, read from SEARCH_API_BASE at call time as
@@ -152,60 +303,226 @@ const peeked = async (body: ReadableStream<Uint8Array>): Promise<ReadableStream<
     });
 };
 
-export const forward = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
-    const verdict =
-        options.counted ??
-        (options.surface ? await hit(options.surface, clientIp(req)) : undefined);
-    const limitHeaders = verdict ? rateHeaders(verdict) : {};
-
-    if (verdict && !verdict.allowed) {
-        return rateLimitedProblem(verdict, limitHeaders);
+/**
+ * `refusal` with the call's x-dfo-limit-tier, which `admit` answers after the
+ * call spent its count: the Studio's prompt allowance, for one, answers a 429
+ * of its own. The rate headers stay off, since they describe a count other
+ * than the one that refused. A refusal that names a tier keeps its own.
+ */
+const withTier = (refusal: Response, { tier }: Access): Response => {
+    if (!tier || refusal.headers.has(LIMIT_TIER_HEADER)) {
+        return refusal;
     }
+
+    const headers = new Headers(refusal.headers);
+
+    headers.set(LIMIT_TIER_HEADER, tier);
+
+    return new Response(refusal.body, {
+        status: refusal.status,
+        statusText: refusal.statusText,
+        headers,
+    });
+};
+
+/** `answer`, which the proxy made itself, with PUBLIC_READ_CORS added. */
+const withPublicCors = (answer: Response): Response => {
+    const headers = new Headers(answer.headers);
+
+    for (const [name, value] of Object.entries(PUBLIC_READ_CORS)) {
+        headers.set(name, value);
+    }
+
+    return new Response(answer.body, {
+        status: answer.status,
+        statusText: answer.statusText,
+        headers,
+    });
+};
+
+const KEYED_CACHE = 'private, no-store';
+const CREDENTIAL_VARY = ['Authorization', 'X-API-Key'];
+
+/** Whether a call carries a credential header, whatever its value. */
+export const carriesCredential = (headers: Headers): boolean =>
+    headers.has('authorization') || headers.has(API_KEY_HEADER);
+
+const directivesOf = (cacheControl: string | null): Set<string> =>
+    new Set(
+        (cacheControl ?? '').split(',').map((part) => part.split('=')[0]!.trim().toLowerCase()),
+    );
+
+/**
+ * Whether any cache, a browser's private one included, may store an answer
+ * that has `cacheControl`. An answer with none is the proxy's own refusal,
+ * since a relayed answer gets `no-cache` at least.
+ */
+const anyCacheable = (cacheControl: string | null): boolean =>
+    cacheControl !== null && !directivesOf(cacheControl).has('no-store');
+
+/** Whether a shared cache may store an answer that has `cacheControl`. */
+export const sharedCacheable = (cacheControl: string | null): boolean => {
+    const directives = directivesOf(cacheControl);
+
+    if (directives.has('no-store') || directives.has('private')) {
+        return false;
+    }
+
+    return ['public', 's-maxage', 'max-age'].some((name) => directives.has(name));
+};
+
+const appendVary = (headers: Headers, names: readonly string[]): void => {
+    const present = new Set(
+        (headers.get('vary') ?? '').split(',').map((name) => name.trim().toLowerCase()),
+    );
+
+    if (present.has('*')) {
+        return;
+    }
+
+    for (const name of names) {
+        if (!present.has(name.toLowerCase())) {
+            headers.append('Vary', name);
+        }
+    }
+};
+
+/**
+ * Apply the module comment's caching rule to `response`, the headers of the
+ * answer to a call with `request` headers. Returns whether a shared cache may store the
+ * answer.
+ */
+export const cacheForCaller = (request: Headers, response: Headers): boolean => {
+    if (carriesCredential(request)) {
+        response.set('Cache-Control', KEYED_CACHE);
+
+        return false;
+    }
+
+    const cacheControl = response.get('cache-control');
+
+    if (anyCacheable(cacheControl)) {
+        appendVary(response, CREDENTIAL_VARY);
+    }
+
+    return sharedCacheable(cacheControl);
+};
+
+/**
+ * forward() before the caching rule, for forwardDatasets, which sets a read's
+ * Cache-Control itself and then applies the rule (cacheForCaller).
+ */
+export const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
+    // An answer the proxy makes itself, rather than relays.
+    const own = (answer: Response): Response =>
+        options.publicRead ? withPublicCors(answer) : answer;
+    // A CORS preflight (an OPTIONS that carries both Origin and
+    // Access-Control-Request-Method) spends the 'preflight' allowance, so it
+    // cannot spend the last call of the allowance of the read it clears, and it
+    // goes upstream with no body. Any other OPTIONS counts on its surface and
+    // is forwarded as it came.
+    const isPreflight =
+        req.method === 'OPTIONS' &&
+        req.headers.has('origin') &&
+        req.headers.has('access-control-request-method');
+    const surface: Surface | undefined =
+        options.surface !== undefined && isPreflight ? 'preflight' : options.surface;
+    // Who the caller is and whether it is within its allowance, decided once.
+    const honorsKeys = options.counted === undefined && surfaceHonorsKeys(surface);
+    const keysOn = keysEnabled();
+    const access: Access =
+        options.counted ??
+        (await decideAccess(accessDeps, {
+            surface,
+            keys: honorsKeys && keysOn,
+            headers: req.headers,
+            ip: clientIp(req),
+            daily: true,
+        }));
+
+    logKeyUse(surface, access);
+
+    if (access.refusal) {
+        return own(access.refusal);
+    }
+
+    const limitHeaders = limitHeadersOf(access);
 
     const refusal = await options.admit?.();
 
     if (refusal) {
-        return refusal;
+        return own(withTier(refusal, access));
     }
 
     const headers = upstreamRequestHeaders(req.headers, new Headers(), options.pass?.request);
 
     const callerAuth = req.headers.get('authorization');
+    const apisTarget = isApisTarget(options.target);
 
     if (options.bearer) {
         headers.set('authorization', `Bearer ${options.bearer}`);
-    } else if (callerAuth) {
+    } else if (callerAuth && !apisTarget && !carriesKey(callerAuth)) {
+        // Any other credential passes through, to the MCP harness say.
+        // dfo-apis reads no caller's Authorization on a route the proxy
+        // serves, so it gets none. A value holding one of our keys, in any
+        // scheme, goes no further, verified or not.
         headers.set('authorization', callerAuth);
     }
 
-    if (isApisTarget(options.target)) {
-        setApisCaller(headers, req.headers);
+    headers.delete(API_KEY_HEADER);
+
+    const accountName =
+        access.identity.kind === 'keyed' ? accountCaller(access.identity.accountId) : undefined;
+
+    if (apisTarget) {
+        setApisCaller(headers, req.headers, undefined, accountName);
+
+        if (isDocsPlaygroundCall(req)) {
+            headers.set(SOURCE_HEADER, DOCS_PLAYGROUND_SOURCE);
+        }
     } else {
         setCaller(headers, options.caller);
         setAccount(headers, await options.account?.());
     }
 
-    const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+    const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && !isPreflight;
     const streamed = hasBody && options.body === undefined;
     let upstream: Response;
+    const guarded = async () => {
+        try {
+            return await options.guard?.(headers);
+        } catch (error) {
+            // A client that left aborted the call itself.
+            if (!req.signal.aborted) {
+                console.error(
+                    `relay failed before the upstream call: ${new URL(options.target).pathname}`,
+                    error,
+                );
+            }
+
+            throw error;
+        }
+    };
 
     try {
-        upstream = await apisFetch(options.target, {
-            method: req.method,
-            headers,
-            body: hasBody ? (options.body ?? req.body) : undefined,
-            // A streamed request body needs this in Node's fetch.
-            ...(streamed ? { duplex: 'half' } : {}),
-            cache: 'no-store',
-            redirect: 'manual',
-            // A client that leaves takes the upstream call with it, a body
-            // that has gone quiet included.
-            signal: req.signal,
-        } as RequestInit);
+        upstream =
+            (await guarded()) ??
+            (await apisFetch(options.target, {
+                method: req.method,
+                headers,
+                body: hasBody ? (options.body ?? req.body) : undefined,
+                // A streamed request body needs this in Node's fetch.
+                ...(streamed ? { duplex: 'half' } : {}),
+                cache: 'no-store',
+                redirect: 'manual',
+                // A client that leaves takes the upstream call with it, a body
+                // that has gone quiet included.
+                signal: req.signal,
+            } as RequestInit));
     } catch {
         // No response, so the upstream is taken not to have received the
         // call: a connection reset after the body went out reads the same.
-        return unreachableProblem(options.unreachable, limitHeaders);
+        return own(unreachableProblem(options.unreachable, limitHeaders));
     }
 
     // The upstream answered `status`, so it received the call, and the
@@ -219,14 +536,14 @@ export const forward = async (req: NextRequest, options: ForwardOptions): Promis
             );
         }
 
-        return unreachableProblem(options.unreachable, limitHeaders, status);
+        return own(unreachableProblem(options.unreachable, limitHeaders, status));
     };
 
     if (options.rewrite) {
         const { status } = upstream;
 
         try {
-            upstream = await options.rewrite(upstream);
+            upstream = await options.rewrite(upstream, headers);
         } catch (error) {
             return earlyFailure(error, status);
         }
@@ -249,6 +566,26 @@ export const forward = async (req: NextRequest, options: ForwardOptions): Promis
     }
 
     return new Response(body, { status: upstream.status, headers: out });
+};
+
+/** forward() with the caching rule applied to whatever it answers. */
+export const forward = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
+    const answer = await relay(req, options);
+
+    // The rule changes nothing, so the answer goes out as it is.
+    if (!carriesCredential(req.headers) && !anyCacheable(answer.headers.get('cache-control'))) {
+        return answer;
+    }
+
+    const headers = new Headers(answer.headers);
+
+    cacheForCaller(req.headers, headers);
+
+    return new Response(answer.body, {
+        status: answer.status,
+        statusText: answer.statusText,
+        headers,
+    });
 };
 
 // A static asset's request and response headers: conditional requests out,

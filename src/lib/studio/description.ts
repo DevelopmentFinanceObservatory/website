@@ -155,8 +155,8 @@ export type ServedStep = {
 
 /** A fact about the data, naming what it applies to, with the composer's
  *  sentence for it. The panel shows every caveat by its `text`, whatever
- *  its kind; the card face reads the kind to keep the ones that say what
- *  the data leaves out (`leftOutOf`). */
+ *  its kind; the card face reads the kind to keep the coverage gaps and
+ *  summed or combined reporters (`faceCaveatsOf`). */
 export type Caveat = {
     kind: string;
     text: string;
@@ -182,6 +182,9 @@ export type Cite = {
 export type Description = {
     describes: Describes;
     title: string;
+    /** The sentence that says what the card shows; absent when the description
+     *  has none. */
+    lead?: string | null;
     about: About;
     sources: DescriptionSource[];
     freshness: DescriptionFreshness;
@@ -662,5 +665,7 @@ export const readDescription = (
         return { refused: rendering };
     }
 
-    return { description: { ...blocks, ...rendering } };
+    return {
+        description: { ...blocks, ...optional(record, 'lead', orNull(asText)), ...rendering },
+    };
 };

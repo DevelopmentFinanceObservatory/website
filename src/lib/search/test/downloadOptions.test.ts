@@ -5,6 +5,8 @@ import {
     type BoundEntity,
     choicesNeedOptions,
     DEFAULT_DOWNLOAD_CHOICES,
+    downloadAriaLabel,
+    downloadButtonLabel,
     enrichmentGroups,
     inFileNote,
     mintColumns,
@@ -12,6 +14,7 @@ import {
     resolveChoices,
     totalsNote,
 } from '../downloadOptions.ts';
+import { operationProgressText } from '../operationPoll.ts';
 import type { DatasetEnrichment, DatasetOutputOptions } from '../searchClient.ts';
 
 const enrichment = (
@@ -463,5 +466,63 @@ test.describe('totalsNote says where the totals of the roles in long_layout_tota
                 assert.equal(note, null);
             }
         });
+    }
+});
+
+const choices = { formatLabel: 'CSV', bundleOffered: true, bundle: true };
+
+test('downloadButtonLabel names the file that arrives', () => {
+    const base = { ...choices, downloading: false, progress: null };
+    const progress = { rows_written: 1234, estimate_rows: 2500000 };
+    const rows: {
+        name: string;
+        args: Parameters<typeof downloadButtonLabel>[0];
+        label: string;
+    }[] = [
+        { name: 'bundle on', args: base, label: 'Download CSV (zip)' },
+        { name: 'bundle off', args: { ...base, bundle: false }, label: 'Download CSV' },
+        {
+            name: 'bundle not offered',
+            args: { ...base, bundleOffered: false },
+            label: 'Download CSV',
+        },
+        {
+            name: 'downloading without progress',
+            args: { ...base, downloading: true },
+            label: 'Preparing…',
+        },
+        {
+            name: 'downloading with progress',
+            args: { ...base, downloading: true, progress },
+            label: operationProgressText(progress),
+        },
+    ];
+
+    for (const row of rows) {
+        assert.equal(downloadButtonLabel(row.args), row.label, row.name);
+    }
+});
+
+test('downloadAriaLabel says the zip only while the bundle is on', () => {
+    const rows: { name: string; args: Parameters<typeof downloadAriaLabel>[0]; label: string }[] = [
+        {
+            name: 'bundle on',
+            args: { ...choices, name: 'Aid' },
+            label: 'Download CSV of Aid as a zip',
+        },
+        {
+            name: 'bundle off',
+            args: { ...choices, bundle: false, name: 'Aid' },
+            label: 'Download CSV of Aid',
+        },
+        {
+            name: 'bundle not offered',
+            args: { ...choices, bundleOffered: false, name: 'Aid' },
+            label: 'Download CSV of Aid',
+        },
+    ];
+
+    for (const row of rows) {
+        assert.equal(downloadAriaLabel(row.args), row.label, row.name);
     }
 });

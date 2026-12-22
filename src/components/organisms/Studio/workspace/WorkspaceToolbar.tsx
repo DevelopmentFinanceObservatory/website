@@ -3,6 +3,7 @@
 import classNames from 'classnames';
 import { useEffect, useRef, useState } from 'react';
 
+import { TIDY_LABELS, type TidyButton } from '../hooks/useTidyButton';
 import type { ChatTab } from './ChatPanel';
 import MoreMenu, { type MoreMenuItem } from './MoreMenu';
 import styles from './WorkspaceToolbar.module.scss';
@@ -100,7 +101,56 @@ type WorkspaceToolbarProps = {
     // A live share's caption (see LiveNote), placed after the title or alone
     // in the phone's tools row, which a canvas or card share leaves empty.
     note?: React.ReactNode;
+    // Tidy canvas, absent on a read-only page and with fewer than two cards.
+    // A phone shows no Tidy, since every row wraps to one card per line there
+    // and a tidy would size each card for a line of its own.
+    tidy?: TidyButton;
+    // True while the board holds the snapshot the button's Undo restores. The
+    // reader moving a card, or a card arriving, drops it.
+    canUndo: boolean;
+    // The polite live region's line after the last Tidy, Gather or Undo.
+    tidyMessage?: string;
 };
+
+// A quiet text button beside the filter pills. Every label sits in one grid
+// cell, so the button keeps the width of the longest and the pills stay put.
+const TidyControl = ({
+    tidy,
+    canUndo,
+    message,
+}: {
+    tidy: TidyButton;
+    canUndo: boolean;
+    message: string;
+}) => {
+    const shown = tidy.face === 'undo' && !canUndo ? 'tidy' : tidy.face;
+
+    return (
+        <>
+            <button
+                type="button"
+                className={styles.tidy}
+                onClick={() => tidy.press(canUndo)}
+                aria-disabled={shown === 'tidied' || undefined}
+            >
+                {Object.entries(TIDY_LABELS).map(([face, label]) => (
+                    <span key={face} className={styles.tidyLabel} data-shown={face === shown}>
+                        {label}
+                    </span>
+                ))}
+            </button>
+            <TidyStatus message={message} />
+        </>
+    );
+};
+
+// The phone renders it without the button, for a gather and its Undo in the
+// chat's card group menu.
+const TidyStatus = ({ message }: { message: string }) => (
+    <span className={styles.tidyStatus} aria-live="polite">
+        {message}
+    </span>
+);
 
 /**
  * The tools row over the workspace: the Chat/Activity pill and the collapse
@@ -126,6 +176,9 @@ const WorkspaceToolbar = ({
     onCustomize,
     onShare,
     note,
+    tidy,
+    canUndo,
+    tidyMessage = '',
 }: WorkspaceToolbarProps) => {
     if (phone) {
         const view = chatCollapsed ? 'canvas' : chatTab;
@@ -154,6 +207,7 @@ const WorkspaceToolbar = ({
                     )}
                     {note}
                     {!readOnly && <MoreMenu items={items} />}
+                    {tidy && <TidyStatus message={tidyMessage} />}
                 </div>
                 {/* The filters ride a strip over the sheet's top edge — only
                     while the sheet is what's on screen. */}
@@ -214,9 +268,12 @@ const WorkspaceToolbar = ({
                 )}
                 {note && <span className={styles.titleNote}>{note}</span>}
             </p>
-            {cardTabs && (
+            {(cardTabs || tidy) && (
                 <div className={styles.cardTabs}>
-                    <SegmentedTabs tabs={cardTabs} value={cardsTab} onChange={onCardsTab} />
+                    {tidy && <TidyControl tidy={tidy} canUndo={canUndo} message={tidyMessage} />}
+                    {cardTabs && (
+                        <SegmentedTabs tabs={cardTabs} value={cardsTab} onChange={onCardsTab} />
+                    )}
                 </div>
             )}
         </div>

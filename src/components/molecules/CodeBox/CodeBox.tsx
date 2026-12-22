@@ -13,6 +13,8 @@ export type CodeBoxProps = {
     link?: { label: string; href: string };
     // Mono by default; `mono={false}` for prose-like values (citations).
     mono?: boolean;
+    // The Copy square's accessible name, "Copy" by default.
+    copyLabel?: string;
     className?: string;
 };
 
@@ -20,7 +22,7 @@ export type CodeBoxProps = {
  * A code / URL box: mono text on white with a hairline, a Copy square (and
  * an optional trailing link) at right. Used by the source pages.
  */
-const CodeBox = ({ value, link, mono = true, className }: CodeBoxProps) => {
+const CodeBox = ({ value, link, mono = true, copyLabel = 'Copy', className }: CodeBoxProps) => {
     const [copied, setCopied] = useState(false);
 
     useEffect(() => {
@@ -55,7 +57,7 @@ const CodeBox = ({ value, link, mono = true, className }: CodeBoxProps) => {
                     type="button"
                     className={classNames(styles.copy, copied && styles.copied)}
                     onClick={copy}
-                    aria-label={copied ? 'Copied' : 'Copy'}
+                    aria-label={copied ? 'Copied' : copyLabel}
                 >
                     <Icon name={copied ? 'check' : 'copy'} />
                 </button>

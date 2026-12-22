@@ -6,12 +6,14 @@ import NoteModal from './NoteModal';
 import ShareModal, { type ShareDatum } from './ShareModal';
 import TextCardModal from './TextCardModal';
 import type { StudioModalsState } from './useStudioModals';
-import { widgetTitle } from '../canvas/layout';
 import type { CanvasDocument } from '../hooks/useCanvasDocument';
 
+import { useAdmin } from '@/hooks/useAdmin';
+import type { SavedConversation } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { isLiveDataCard } from '@/lib/studio/liveCards';
 import type { ShareLinkDeps } from '@/lib/studio/shareDialog';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 type StudioModalsProps = {
     modals: StudioModalsState;
@@ -23,8 +25,12 @@ type StudioModalsProps = {
     firstPrompt: string;
     shareData: ShareDatum[];
     createShare: ShareLinkDeps['createShare'];
+    // The conversation as it is saved, which a Library publish sends.
+    buildSnapshot: () => SavedConversation | null;
     // Signed out: the share dialog makes unowned snapshots only.
     guest?: boolean;
+    // A card's title as its face shows it (the Publish tab's list).
+    cardTitleOf: (id: string) => string;
 };
 
 /**
@@ -41,8 +47,11 @@ const StudioModals = ({
     firstPrompt,
     shareData,
     createShare,
+    buildSnapshot,
     guest = false,
+    cardTitleOf,
 }: StudioModalsProps) => {
+    const admin = useAdmin(!guest);
     const { seq } = modals;
     const editingText = modals.textCard.editingId
         ? doc.textCards.find((card) => card.id === modals.textCard.editingId)
@@ -107,10 +116,13 @@ const StudioModals = ({
                     }
                 }}
                 current={title}
-                // Reset = back to the first prompt (a restored conversation's
-                // display title may already be a rename).
-                original={firstPrompt}
-                onSubmit={doc.setConversationTitle}
+                // Reset = back to the harness's title, or the first prompt.
+                original={doc.conversationTitle.written ?? firstPrompt}
+                onSubmit={(next, { opened, reset }) => {
+                    if (reset || next !== opened) {
+                        doc.setConversationTitle(reset ? null : next);
+                    }
+                }}
             />
             <NoteModal
                 key={`note-${seq}`}
@@ -126,17 +138,28 @@ const StudioModals = ({
                         doc.setNote(modals.note.editingId, note);
                     }
                 }}
+                onRemove={() => {
+                    if (modals.note.editingId) {
+                        doc.removeNote(modals.note.editingId);
+                    }
+                }}
             />
             <ShareModal
                 key={`share-${seq}`}
                 open={modals.share.open}
                 onOpenChange={modals.share.setOpen}
                 scope={modals.share.scope}
-                title={title}
+                // An unnamed conversation is shared under its first prompt.
+                title={doc.conversationName ?? firstPrompt}
                 data={shareData}
                 offerLive={sharesData}
                 createShare={createShare}
                 guest={guest}
+                publish={
+                    admin
+                        ? { widgets: visibleWidgets, titleOf: cardTitleOf, snapshot: buildSnapshot }
+                        : undefined
+                }
             />
         </>
     );

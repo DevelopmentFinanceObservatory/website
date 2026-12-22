@@ -27,6 +27,7 @@ import {
     unitHealth,
 } from './fixtures/unit-conversion.ts';
 import { partialSpec } from './fixtures/partial.ts';
+import { withOwnEntry } from './fixtures/partEntry.ts';
 import { definite, readable, resolution } from './fixtures/resolution.ts';
 
 const specOf = (body: unknown) => readable(definite(resolution(body).parts[0]).spec);
@@ -36,7 +37,7 @@ const hydratedParts = (body: unknown): HydratedPart[] =>
     resolution(body).parts.map((part, index) => ({
         index,
         variableText: part.variable_text ?? null,
-        part,
+        part: withOwnEntry(part),
         hydratedSpec: knownPart(part)?.status === 'definite' ? definite(part).spec : null,
         observationsPending: false,
         phase: 'done',
@@ -336,7 +337,7 @@ test('a pick on the shared unit token applies to every part that converts', () =
     const request = { currency: 'EUR', prices: 'constant', base_year: 2020 } as const;
     const edit = sharedUnitEdit(parts, request)!;
     const units = (rows: HydratedPart[], override = edit.override) =>
-        buildDatasetEntries(rows, override).map((entry) =>
+        buildDatasetEntries(rows, override)!.map((entry) =>
             entry.entry_kind === 'identity' ? entry.identity.facets?.unit : undefined,
         );
 

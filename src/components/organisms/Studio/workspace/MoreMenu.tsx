@@ -1,6 +1,7 @@
 'use client';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import classNames from 'classnames';
 
 import styles from './MoreMenu.module.scss';
 
@@ -13,10 +14,21 @@ export type MoreMenuItem = { label: string; icon: IconProps['name']; onSelect: (
  * (New Chat, Customize, Share) plus Add Text Card, behind one ⋮ button —
  * the house popup, like the card menu.
  */
-const MoreMenu = ({ items }: { items: MoreMenuItem[] }) => (
+const MoreMenu = ({
+    items,
+    triggerClassName,
+}: {
+    items: MoreMenuItem[];
+    /** Added to the trigger's own class, for a bar that styles it to match its controls. */
+    triggerClassName?: string;
+}) => (
     <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger asChild>
-            <button type="button" className={styles.trigger} aria-label="More actions">
+            <button
+                type="button"
+                className={classNames(styles.trigger, triggerClassName)}
+                aria-label="More actions"
+            >
                 <Icon name="kebab" className={styles.triggerIcon} />
             </button>
         </DropdownMenu.Trigger>

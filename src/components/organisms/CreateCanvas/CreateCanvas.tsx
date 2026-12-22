@@ -14,7 +14,6 @@ import SectionHeading from '@/components/molecules/SectionHeading/SectionHeading
 import { useGridCell } from '@/hooks/useGridCell';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
-import { GALLERY_PUBLISHED } from '@/lib/gallery/published';
 
 // The showcase renders real Studio cards (Chart.js and all) — loaded after
 // the page, browser-only, so the homepage's own bundle stays light.
@@ -170,7 +169,13 @@ const CreateCanvas = () => {
                 title="Work with AI agents on an interactive canvas to go from questions to insights without weeks of data processing."
                 className={styles.headingBlock}
             />
-            <div ref={boxRef} className={styles.canvas} data-reveal style={revealIndex(3)}>
+            <div
+                ref={boxRef}
+                className={styles.canvas}
+                data-reveal
+                data-visual-noise
+                style={revealIndex(3)}
+            >
                 <div className={styles.patternClip} aria-hidden="true">
                     <div className={styles.patternLayer}>
                         <GridPattern variant="dark" cell={cell} />
@@ -206,21 +211,11 @@ const CreateCanvas = () => {
                         insights without weeks of data processing.
                     </p>
                     <div className={styles.actions}>
-                        {GALLERY_PUBLISHED && (
-                            <Button
-                                variant="dark"
-                                data-reveal
-                                style={revealIndex(1)}
-                                onClick={() => router.push('/insights/gallery')}
-                            >
-                                Browse Gallery
-                            </Button>
-                        )}
                         <Button
                             icon="arrow-up-right"
                             wide
                             data-reveal
-                            style={revealIndex(GALLERY_PUBLISHED ? 2 : 1)}
+                            style={revealIndex(1)}
                             onClick={() => router.push('/studio')}
                         >
                             Open Studio

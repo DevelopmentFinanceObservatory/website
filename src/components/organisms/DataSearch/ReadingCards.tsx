@@ -25,12 +25,15 @@ import { statVarsUnreadable } from '@/lib/search/view';
 const ReadingCards = ({
     part,
     prefix,
+    canPick,
     onPick,
     onRetry,
 }: {
     part: CandidatesPart;
     // The part's variable text, when the answer has several parts.
     prefix: string | null;
+    // Whether a pick of the reading posts; its button is disabled otherwise.
+    canPick: (spec: Spec) => boolean;
     onPick: (spec: Spec) => void;
     // Re-runs the question, for a reading the client could not read.
     onRetry: () => void;
@@ -107,6 +110,7 @@ const ReadingCards = ({
                                     small
                                     className={styles.cardRetry}
                                     aria-label={`Use this reading: ${reading.heading}`}
+                                    disabled={!canPick(spec)}
                                     onClick={() => onPick(spec)}
                                 >
                                     Use this reading

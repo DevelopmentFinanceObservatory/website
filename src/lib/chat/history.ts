@@ -1,6 +1,7 @@
 import type { CardView } from '@/components/organisms/Studio/canvas/layout';
 import type { OwedRemoval } from '@/lib/studio/owedRemovals';
 import type { ChatMessage, TurnWidget } from '@/components/organisms/Studio/hooks/useChat';
+import type { SessionTitle } from '@/lib/chat/sessionTitle';
 import type { CardRef, TextWidget } from '@/lib/chat/widgets';
 import type { ActivityEntry } from '@/lib/studio/activity';
 import type { CanvasBaseline } from '@/lib/studio/composition';
@@ -15,6 +16,10 @@ import type { StudioTheme } from '@/lib/studio/theme';
 
 export type CardLayout = Record<string, { col: number; row: number; w: number; h: number }>;
 
+// The cards the reader moved or resized, by widget id. The board leaves their
+// lines as they are until the reader tidies it.
+export type ReaderMarks = Record<string, 'moved' | 'sized'>;
+
 export type SavedConversation = {
     id: string;
     // The agent's conversation id — restored so follow-ups keep the
@@ -23,6 +28,9 @@ export type SavedConversation = {
     // Refs known to this session; inherited cards in a shared copy are excluded.
     componentRefs?: CardRef[];
     title: string;
+    // The names `title` was chosen from. titleOfSave reads a save without
+    // them.
+    sessionTitle?: SessionTitle;
     updatedAt: number;
     messages: ChatMessage[];
     widgets: TurnWidget[];
@@ -51,7 +59,21 @@ export type SavedConversation = {
     // made it stale). Only the legacy rule reads them (legacyCanvasWidgetsOf).
     graceIds?: string[];
     graceTurn?: number;
+    // Each card's `col` and `row` at the owner's view width when saved, and
+    // its own `w` and `h`. A save with `order` loads from `order`. A reader
+    // without `order` uses these rects, which keep the cards apart.
     layout: CardLayout;
+    // The board's rows, left to right, each a list of cells, each a stack of
+    // card ids, top to bottom. A save without it loads from `layout`.
+    order?: string[][][];
+    // The cells a content card (table, key number, note) is held over the
+    // height its content needs, by widget id. Only non-zero entries are
+    // written. A save without it gives a key number its pad from its saved
+    // height and every other card none.
+    pads?: Record<string, number>;
+    // The cards the reader moved or resized. A save without it has them read
+    // from its widths (claimSizedRows).
+    mine?: ReaderMarks;
     // Canvas theme (Customize).
     theme?: StudioTheme;
     // Per-card visualisation picked in the kebab (chart↔table↔line).
@@ -59,6 +81,12 @@ export type SavedConversation = {
     // The plot ratio (width over height) a card's dragged height set, by
     // widget id; a card without one holds the default (chartFit).
     ratios?: Record<string, number>;
+    // The row pitch (cells per bar) a ranking's height set, by widget id. A
+    // card without one holds the default (chartFit).
+    pitches?: Record<string, number>;
+    // The body rows a table card shows, by widget id. A card without one
+    // shows the default (TableCard).
+    shownRows?: Record<string, number>;
     // User-authored text cards (Add Text Card).
     textCards?: TextWidget[];
     // Renamed card titles (menu → Edit Title), by widget id.

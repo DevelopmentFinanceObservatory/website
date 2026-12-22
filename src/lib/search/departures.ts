@@ -132,6 +132,20 @@ export function statingTokenIndex(
     );
 }
 
+/** The plan index of the visible slot token of part `partIndex` (its own or
+ *  a shared one) whose axis is `axis`, whatever refs it states. -1 when none
+ *  shows. */
+export function axisTokenIndex(
+    plan: readonly SentenceToken[] | null | undefined,
+    partCount: number,
+    partIndex: number,
+    axis: NonNullable<SentenceToken['axis']>,
+): number {
+    return (plan ?? []).findIndex(
+        (token) => isVisibleSlotOf(token, partCount, partIndex) && token.axis === axis,
+    );
+}
+
 /** The refs the visible slot tokens of `token`'s part state, `token`'s
  *  own left out: what the sentence says about the answer besides `token`
  *  ("axis:measurementQualifier", which the unit token states beside the

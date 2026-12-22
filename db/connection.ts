@@ -4,7 +4,9 @@ import {
     IpAddressTypes,
     type DriverOptions,
 } from '@google-cloud/cloud-sql-connector';
-import { Pool, type PoolConfig } from 'pg';
+import type { PoolConfig } from 'pg';
+
+import { Pool } from './client.ts';
 
 /**
  * The env var contract the migrate entrypoint and dfo-infra's Terraform
@@ -262,6 +264,38 @@ export function buildCounterPool(env: EnvLike = process.env): Pool {
     return buildRuntimePool(env, {
         max: 2,
         connectionTimeoutMillis: 2_000,
+        query_timeout: 500,
+        statement_timeout: 400,
+    });
+}
+
+/**
+ * A small, bounded pool for the proxy's API key lookups (src/lib/proxy/
+ * keyVerifier), apart from the counters' so a slow key store does not slow
+ * the counts, and the other way round. A lookup gives up in 400 ms in
+ * Postgres, 500 ms in the client, or 1 s waiting for a connection, and the
+ * proxy then treats the key store as unavailable.
+ */
+export function buildKeyPool(env: EnvLike = process.env): Pool {
+    return buildRuntimePool(env, {
+        max: 2,
+        connectionTimeoutMillis: 1_000,
+        query_timeout: 500,
+        statement_timeout: 400,
+    });
+}
+
+/**
+ * A small, bounded pool for the Library lookups public share pages, embeds,
+ * share CSVs and embed text make (`publishedSlugOfShare` and
+ * `publishedArtifactOfShare` in src/lib/library/store.ts), apart from the
+ * main pool so a slow lookup holds none of its five connections. A lookup gives up in 400 ms in
+ * Postgres, 500 ms in the client, or 1 s waiting for a connection.
+ */
+export function buildLibraryLookupPool(env: EnvLike = process.env): Pool {
+    return buildRuntimePool(env, {
+        max: 2,
+        connectionTimeoutMillis: 1_000,
         query_timeout: 500,
         statement_timeout: 400,
     });

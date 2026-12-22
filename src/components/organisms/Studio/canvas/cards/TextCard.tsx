@@ -1,12 +1,12 @@
 'use client';
 
-import classNames from 'classnames';
 import { useCallback, useRef } from 'react';
 
 import styles from './Card.module.scss';
 import CardHead from './CardHead';
-import type { CardExtras } from './types';
-import { cardEdges, type Fit, useFittedRows } from './useFittedRows';
+import type { CardExtras, FitReport } from './types';
+import { cardEdges, contentFit, type Fit, useFittedRows } from './useFittedRows';
+import { CONTENT_PAD } from '../layout';
 
 import type { TextWidget } from '@/lib/chat/widgets';
 
@@ -21,7 +21,7 @@ const TextCard = ({
 }: {
     widget: TextWidget;
     widthCells: number;
-    onFit: (rows: number) => void;
+    onFit: (report: FitReport) => void;
 } & CardExtras) => {
     const cardRef = useRef<HTMLElement>(null);
     const innerRef = useRef<HTMLDivElement>(null);
@@ -40,24 +40,30 @@ const TextCard = ({
         // fluid rounding.
         const need = (inner.offsetHeight + chrome) / cell;
 
-        return { rows: Math.max(1, Math.ceil(need - 0.2)), settled: true };
+        const rows = Math.max(1, Math.ceil(need - 0.2));
+
+        return contentFit(rows, rows + CONTENT_PAD);
     }, []);
 
-    // Measured on mount and whenever the text or title changes.
+    // Measured on mount and whenever the text, the title or the width changes,
+    // since the board waits for a report at each width it draws the card at.
     useFittedRows({
         cardRef,
         widthCells,
-        token: `${extras.title}\u0000${widget.body}`,
+        token: `${widthCells}\u0000${extras.title}\u0000${widget.body}`,
         measure,
         onFit,
     });
 
     return (
-        <article ref={cardRef} className={classNames(styles.card, styles.cardText)}>
-            {/* data-card-frame: a press in the gaps between head and body moves the card (cardPress.ts). */}
+        <article ref={cardRef} className={styles.card}>
+            {/* data-card-frame: a press in the gaps between head and body moves the card;
+                data-selectable: a mouse press on the body selects its text (cardPress.ts). */}
             <div ref={innerRef} className={styles.textInner} data-card-frame="">
                 <CardHead {...extras} />
-                <p className={styles.textBody}>{widget.body}</p>
+                <p className={styles.textBody} data-selectable="">
+                    {widget.body}
+                </p>
             </div>
         </article>
     );

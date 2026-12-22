@@ -6,9 +6,15 @@
 
 import type { ChatMessage, ChatState } from '@/components/organisms/Studio/hooks/useChat';
 
-import { withoutUnitChanges } from './cardUnit.ts';
+import { withoutCardOffers } from './cardUnit.ts';
 import { withoutChips } from './chips.ts';
-import { forkRecap, isPrompt, isRefundedPrompt, withSessionLeft } from './transcript.ts';
+import {
+    forkRecap,
+    isPrompt,
+    isRefundedPrompt,
+    withoutAnswers,
+    withSessionLeft,
+} from './transcript.ts';
 
 /**
  * The chat once its session is left: the transcript inherited from `turn`'s
@@ -19,7 +25,7 @@ import { forkRecap, isPrompt, isRefundedPrompt, withSessionLeft } from './transc
 export const sessionLeftChat = (prev: ChatState, turn?: number): ChatState => ({
     ...prev,
     messages: withoutChips(withSessionLeft(prev.messages, turn)),
-    widgets: withoutUnitChanges(prev.widgets),
+    widgets: withoutCardOffers(prev.widgets),
     plan: null,
     clarify: null,
 });
@@ -40,6 +46,15 @@ const withoutRefundedTurns = (messages: readonly ChatMessage[]): ChatMessage[] =
     });
 };
 
+/** What the next turn opens a new session with. `text` is the recap its message
+ *  starts with. `questions` are the ones in the recap that the user typed,
+ *  oldest first, without the replies. */
+export type SessionRecap = { text: string; questions: string[] };
+
+// The most questions sent beside a recap. The harness names the session from
+// them.
+const RECAP_QUESTIONS = 10;
+
 /**
  * The recap the next turn opens a new session with (forkRecap), for a
  * conversation the page left or reopened without its session. With
@@ -48,7 +63,10 @@ const withoutRefundedTurns = (messages: readonly ChatMessage[]): ChatMessage[] =
  * recap would carry it twice. Refunded prompts and their replies stay out
  * for the same reason.
  */
-export const sessionRecap = (messages: readonly ChatMessage[], refused?: number): string | null => {
+export const sessionRecap = (
+    messages: readonly ChatMessage[],
+    refused?: number,
+): SessionRecap | null => {
     const at =
         refused === undefined
             ? -1
@@ -57,5 +75,21 @@ export const sessionRecap = (messages: readonly ChatMessage[], refused?: number)
                       message.role === 'user' && !message.answer && message.turn === refused,
               );
 
-    return forkRecap(withoutRefundedTurns(at < 0 ? messages : messages.slice(0, at)));
+    const kept = withoutRefundedTurns(at < 0 ? messages : messages.slice(0, at));
+    const text = forkRecap(kept);
+
+    return text === null
+        ? null
+        : {
+              text,
+              questions: kept
+                  // The page wrote the words of a card change or a chip.
+                  .filter(
+                      (message) =>
+                          isPrompt(message) && !('edit' in message) && !('chip' in message),
+                  )
+                  .map((message) => withoutAnswers(message.text).trim())
+                  .filter(Boolean)
+                  .slice(-RECAP_QUESTIONS),
+          };
 };

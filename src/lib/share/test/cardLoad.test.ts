@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import test, { beforeEach } from 'node:test';
+
+// Before cardLoad.ts, which loads next/cache.
+import { nextCache } from '../../test/nextCacheStub.ts';
+
+import type { SharesBackend } from '../../chat/apisShares.ts';
+import { heldDataCard } from '../../studio/liveCards.ts';
+import { DATASET_FRAME } from '../../studio/test/fixtures/component-read.ts';
+import { cachedCardLoad, type SlotTarget } from '../cardLoad.ts';
+import { LARGE_POINTS, LARGE_SERIES, largeSlotRead } from './fixtures/largeCard.ts';
+
+beforeEach(nextCache.clear);
+
+// The most `IncrementalCache.set` stores for one entry: the length of the
+// entry's JSON, 2 MiB.
+const NEXT_ENTRY_LIMIT = 2 * 1024 * 1024;
+
+const SHARE = 'Ab3dEf7h';
+const CARD = { component_id: 'cmp_big', revision: 2 };
+const LIVE: SlotTarget = { slot: 1, card: CARD, frame: null };
+const held = heldDataCard({ kind: 'chart', id: 'c1', turn: 1, chartType: 'line' }, CARD);
+
+/** A dfo-apis whose slot reads answer `reply` after `delayMs`, counting
+ *  them. */
+const apisOf = (reply: () => Response, delayMs = 5) => {
+    const reads: string[] = [];
+    const backend: SharesBackend = {
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        fetch: async (input) => {
+            reads.push(String(input));
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+
+            return reply();
+        },
+    };
+
+    return { backend, reads };
+};
+
+test('a card at the size cap is cached in one entry of its values, well under the cache limit', async () => {
+    const body = largeSlotRead(CARD.component_id);
+    const { backend, reads } = apisOf(() => Response.json(body));
+    const first = await cachedCardLoad(backend, SHARE, LIVE, held);
+
+    assert.ok(first.state === 'drawn' && first.widget.kind === 'chart');
+    assert.equal(first.widget.data?.rows.length, LARGE_SERIES * LARGE_POINTS);
+
+    const entries = [...nextCache.stored.values()];
+
+    assert.equal(entries.length, 1);
+
+    // What Next measures against its limit: the entry's JSON, whose body is
+    // the stored value's own JSON.
+    const size = JSON.stringify(entries[0]).length;
+    const upstream = JSON.stringify(body).length;
+
+    assert.ok(size < NEXT_ENTRY_LIMIT / 2, `${size} characters`);
+    assert.ok(size < 1.5 * upstream, `${size} characters for ${upstream} upstream`);
+
+    // A second view draws the card from the entry, with no read.
+    const second = await cachedCardLoad(backend, SHARE, LIVE, held);
+
+    assert.deepEqual(second, first);
+    assert.equal(reads.length, 1);
+});
+
+test('concurrent cold reads of one card make one request, and a failure reaches every caller and is kept nowhere', async () => {
+    let failing = true;
+    const { backend, reads } = apisOf(() =>
+        failing
+            ? Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 })
+            : Response.json(largeSlotRead(CARD.component_id)),
+    );
+    const eight = () =>
+        Promise.all(Array.from({ length: 8 }, () => cachedCardLoad(backend, SHARE, LIVE, held)));
+
+    const failed = await eight();
+
+    assert.equal(reads.length, 1);
+    assert.deepEqual(new Set(failed.map((load) => load.state)), new Set(['unavailable']));
+    assert.equal(nextCache.stored.size, 0);
+
+    failing = false;
+
+    const drawn = await eight();
+
+    assert.equal(reads.length, 2);
+    assert.deepEqual(new Set(drawn.map((load) => load.state)), new Set(['drawn']));
+
+    // Another frame of the card is another reference, read on its own.
+    const named = { ...LIVE, frame: DATASET_FRAME };
+
+    await Promise.all([
+        cachedCardLoad(backend, SHARE, named, held, { named: true }),
+        cachedCardLoad(backend, SHARE, LIVE, held),
+    ]);
+
+    assert.equal(reads.length, 3);
+});
+
+test('a joined read runs under its own deadline: a caller that stops waiting leaves it to fill the cache for the others, and the last one to leave stops it', async () => {
+    const reads: AbortSignal[] = [];
+    const backendOf = (signal: AbortSignal): SharesBackend => ({
+        base: 'https://apis.example',
+        nameCaller: () => {},
+        signal,
+        fetch: async (_input, init) => {
+            const upstream = init?.signal as AbortSignal;
+
+            reads.push(upstream);
+            await new Promise((resolve, reject) => {
+                const timer = setTimeout(resolve, 200);
+
+                upstream.addEventListener('abort', () => {
+                    clearTimeout(timer);
+                    reject(upstream.reason);
+                });
+            });
+
+            return Response.json(largeSlotRead(CARD.component_id));
+        },
+    });
+    // A share page's 4 s budget and a Library fill's 10 s, shortened.
+    const [page, fill] = await Promise.all([
+        cachedCardLoad(backendOf(AbortSignal.timeout(50)), SHARE, LIVE, held),
+        cachedCardLoad(backendOf(AbortSignal.timeout(10_000)), SHARE, LIVE, held),
+    ]);
+
+    assert.equal(reads.length, 1);
+    assert.deepEqual(
+        [page.state, page.state === 'unavailable' && page.code],
+        ['unavailable', 'backend_timeout'],
+    );
+    assert.equal(fill.state, 'drawn');
+    assert.equal(reads[0]?.aborted, false);
+    assert.equal(nextCache.stored.size, 1);
+
+    // The entry answers the next view with no read.
+    assert.equal(
+        (await cachedCardLoad(backendOf(AbortSignal.timeout(50)), SHARE, LIVE, held)).state,
+        'drawn',
+    );
+    assert.equal(reads.length, 1);
+
+    // Another card, whose every caller stops waiting: the read is stopped.
+    const other = { ...LIVE, slot: 2 };
+    const loads = await Promise.all([
+        cachedCardLoad(backendOf(AbortSignal.timeout(20)), SHARE, other, held),
+        cachedCardLoad(backendOf(AbortSignal.timeout(40)), SHARE, other, held),
+    ]);
+
+    assert.deepEqual(new Set(loads.map((load) => load.state)), new Set(['unavailable']));
+    assert.equal(reads.length, 2);
+    assert.equal(reads[1]?.aborted, true);
+    assert.equal(nextCache.stored.size, 1);
+});
+
+test('a copy of the module, as each route Next bundles holds one, joins the reads in flight of the others', async () => {
+    const { backend, reads } = apisOf(() => Response.json(largeSlotRead(CARD.component_id)), 20);
+    const copy = (await import(
+        `../cardLoad.ts?copy=${Date.now()}`
+    )) as typeof import('../cardLoad.ts');
+
+    assert.notEqual(copy.cachedCardLoad, cachedCardLoad);
+
+    const loads = await Promise.all([
+        cachedCardLoad(backend, SHARE, LIVE, held),
+        copy.cachedCardLoad(backend, SHARE, LIVE, held),
+    ]);
+
+    assert.deepEqual(
+        loads.map(({ state }) => state),
+        ['drawn', 'drawn'],
+    );
+    assert.equal(reads.length, 1);
+});
+
+test("a live reply of another card than the target's is drawn and stored nowhere", async () => {
+    const { backend, reads } = apisOf(() =>
+        Response.json(largeSlotRead(CARD.component_id, CARD.revision + 1)),
+    );
+    const load = await cachedCardLoad(backend, SHARE, LIVE, held);
+
+    assert.ok(load.state === 'drawn');
+    assert.deepEqual(load.target.card, { ...CARD, revision: CARD.revision + 1 });
+    assert.equal(nextCache.stored.size, 0);
+
+    await cachedCardLoad(backend, SHARE, LIVE, held);
+
+    assert.equal(reads.length, 2);
+});

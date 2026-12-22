@@ -1,22 +1,26 @@
 /**
  * Which view the More Info panel shows. A card that carries a description
  * renders it (`describedPanel`). A card without one, which covers cards
- * issued before descriptions existed, conversations saved with them and the
- * gallery's curated canvases, renders the legacy view from its `CardInfo`.
+ * issued before descriptions existed and conversations saved with them,
+ * renders the legacy view from its `CardInfo`.
  */
 
 import type { CardInfo, CardSource, Widget } from '../chat/widgets.ts';
 import { readDescription, type Description } from './description.ts';
 import {
     describedPanel,
+    describedSpan,
     type LegacyView,
     type PanelBlock,
     type PanelOptions,
+    type PanelSource,
     type PanelView,
+    sourceEntries,
 } from './descriptionBlocks.ts';
-import { formatWindow } from './period.ts';
+import { periodRow } from './period.ts';
 import { warnDescriptionRefused } from './payload.ts';
 import type { ShareMint } from './shareDialog.ts';
+import type { HeldPeriod } from './wire.ts';
 
 // A `spec_` or `ops_` id names the card's own frame, a sum of indicators,
 // which no reader can look up.
@@ -27,7 +31,7 @@ const readable = (text: string): boolean => !!text && !/^[a-z_]+=/.test(text);
 
 // The sources a legacy card cites: its list, or the one source a card saved
 // before its sources were recorded kept.
-const legacySources = (info: CardInfo): CardSource[] =>
+export const legacySources = (info: CardInfo): CardSource[] =>
     info.sources ??
     (info.sourceId && info.sourceName
         ? [
@@ -41,6 +45,44 @@ const legacySources = (info: CardInfo): CardSource[] =>
           ]
         : []);
 
+// A share as a percentage: one decimal below 10%, whole above, "<0.1%" under.
+const percent = (share: number): string => {
+    const value = share * 100;
+
+    if (value > 0 && value < 0.05) {
+        return '<0.1%';
+    }
+
+    return `${value < 10 ? Number(value.toFixed(1)) : Math.round(value)}%`;
+};
+
+const span = ({ start, end }: HeldPeriod): string => (start === end ? start : `${start} to ${end}`);
+
+/** One label per served held period; a period held back shows nothing.
+ *  "2025 partial: 0.1% of 2024 value reported", or for a projection
+ *  "Reported to 2025 · projected 2026 to 2030". */
+export const heldLabels = (
+    held: readonly HeldPeriod[] | undefined,
+    dataThrough: string | null,
+): string[] =>
+    (held ?? [])
+        .filter((entry) => entry.served)
+        .map((entry) => {
+            if (entry.status === 'projected') {
+                return dataThrough
+                    ? `Reported to ${dataThrough} · projected ${span(entry)}`
+                    : `Projected ${span(entry)}`;
+            }
+
+            if (entry.share === null || !entry.against) {
+                return `${span(entry)} partial`;
+            }
+
+            const noun = entry.basis === 'series' ? 'series' : 'value';
+
+            return `${span(entry)} partial: ${percent(entry.share)} of ${entry.against} ${noun} reported`;
+        });
+
 /**
  * The legacy view: the citation, every source (whose graph name and link
  * the panel looks up by id on open), the years, indicator count, unit and
@@ -48,17 +90,18 @@ const legacySources = (info: CardInfo): CardSource[] =>
  * card holds, with its id and description where a reader can use them.
  */
 export const legacyPanel = (info: CardInfo): LegacyView => {
+    const when = cardPeriodRow(info);
     const facts: PanelBlock = {
         key: 'facts',
         label: null,
         rows: [
-            ...(info.years ? [{ label: 'Years', value: formatWindow(info.years) }] : []),
+            ...(when ? [when] : []),
             { label: 'Indicators', value: String(info.indicatorCount) },
             ...(info.unit ? [{ label: 'Unit', value: info.unit }] : []),
             ...(info.dataThrough ? [{ label: 'Data through', value: info.dataThrough }] : []),
             ...(info.lastRefreshed ? [{ label: 'Last refreshed', value: info.lastRefreshed }] : []),
         ],
-        items: [],
+        items: heldLabels(info.held, info.dataThrough),
     };
     const leftOut: PanelBlock = {
         key: 'left_out',
@@ -88,22 +131,78 @@ export const legacyPanel = (info: CardInfo): LegacyView => {
     };
 };
 
+const readStored = (value: unknown): Description | undefined => {
+    const result = readDescription(value);
+
+    return 'description' in result ? result.description : undefined;
+};
+
+// Each stored description object read once: the card face, its foot's
+// layout and More Info read the same object on every render. A saved
+// description is never mutated after it loads.
+const readByObject = new WeakMap<object, Description | undefined>();
+
 /** A card's stored description, read again as the panel and card face take
- *  it: a saved conversation, share or gallery card holds whatever JSON was
+ *  it: a saved conversation or share card holds whatever JSON was
  *  saved. Undefined when the card has none or the reader refuses it, and the
  *  card shows the legacy view. */
 export const cardDescription = (info: Pick<CardInfo, 'description'>): Description | undefined => {
-    if (info.description === undefined) {
-        return undefined;
+    const { description } = info;
+
+    if (typeof description !== 'object' || description === null) {
+        return description === undefined ? undefined : readStored(description);
     }
 
-    const read = readDescription(info.description);
+    if (!readByObject.has(description)) {
+        readByObject.set(description, readStored(description));
+    }
 
-    return 'description' in read ? read.description : undefined;
+    return readByObject.get(description);
+};
+
+/** The id a source opens under and is known by across cards and a Library
+ *  artifact's stored citations: a described source's documentation page,
+ *  else a legacy source's id (`lookup`), else its name. */
+export const sourceKey = (entry: Pick<PanelSource, 'name' | 'page' | 'lookup'>): string =>
+    entry.page ?? entry.lookup ?? entry.name;
+
+/** One source a card credits: its `sourceKey`, its name, its page on this
+ *  site (a described source's dcid), its outside page and its licence. */
+export type CardSourceEntry = {
+    key: string;
+    name: string;
+    page: string | null;
+    url: string | null;
+    licence: string | null;
+};
+
+/** The sources `info` credits, as its More Info panel names them: a
+ *  described card's credited sources, named publisher first
+ *  (`sourceEntries`), else its legacy sources. */
+export const cardSources = (info: CardInfo): CardSourceEntry[] => {
+    const description = cardDescription(info);
+
+    if (!description) {
+        return legacySources(info).map((source) => ({
+            key: sourceKey({ page: null, lookup: source.id, name: source.name }),
+            name: source.name,
+            page: null,
+            url: source.url,
+            licence: source.licence,
+        }));
+    }
+
+    return sourceEntries(description).map((entry) => ({
+        key: sourceKey(entry),
+        name: entry.name,
+        page: entry.page,
+        url: entry.url,
+        licence: entry.meta,
+    }));
 };
 
 /** Logs each saved card whose description the reader refuses, once per card
- *  revision. A conversation, share, embed or gallery canvas calls it as it
+ *  revision. A conversation, share or embed canvas calls it as it
  *  loads: `cardDescription` falls back to the legacy view on every render
  *  without a word, so this is where the refusal is seen. */
 export const logRefusedDescriptions = (widgets: readonly Widget[]): void => {
@@ -125,12 +224,41 @@ export const logRefusedDescriptions = (widgets: readonly Widget[]): void => {
     }
 };
 
+/** A card's period row, as Download Data, the legacy panel and the
+ *  described panel show it: from its period fields (`periodRow`), or for a
+ *  card saved without them, from the span its description draws when the
+ *  reader accepts one, else the window it was saved with. */
+export const cardPeriodRow = (info: CardInfo): ReturnType<typeof periodRow> =>
+    periodRow(info, savedSpan(info));
+
+/** The span a card saved without period fields shows: its description's when
+ *  the reader accepts one that states a span, else the window it was saved
+ *  with. */
+const savedSpan = (info: CardInfo): { start: string; end: string; grain?: string } | null => {
+    const description = cardDescription(info);
+
+    return (description && describedSpan(description)) ?? info.years;
+};
+
 /** The panel's view of a card: its description when it carries one the
  *  reader accepts, else the legacy view. */
 export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView => {
     const description = cardDescription(info);
 
-    return description ? describedPanel(description, options) : legacyPanel(info);
+    if (!description) {
+        return legacyPanel(info);
+    }
+
+    const view = describedPanel(description, {
+        ...options,
+        period: info,
+        savedSpan: savedSpan(info),
+    });
+
+    return {
+        ...view,
+        keepInMind: [...view.keepInMind, ...heldLabels(info.held, info.dataThrough)],
+    };
 };
 
 /** What asking for a snapshot link to cite came to: the snapshot share's

@@ -1,6 +1,7 @@
 @use "variables" as *;
 @use "mixins" as *;
 @use "shared" as *;
+@use "../slotMotion" as *;
 
 // The sizes here are the ones lib/studio/tableFit estimates a card from:
 // the row pitch, the header's padding and label width, the caption's pull
@@ -35,12 +36,14 @@ $tint: color-mix(
 
 // Holds the scrolling table and the fade on its right edge, which stops
 // above the sideways scrollbar (its height comes inline as --scrollbar).
-// Its width is the container a row label's cap is measured against.
+// Its width is the container a row label's cap is measured against. It
+// keeps the table's own height, so space the card holds past it gathers at
+// the foot and the scrollbar stays under the last row.
 .tableFrame {
     position: relative;
     container-type: inline-size;
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     flex-direction: column;
     min-height: 0;
 
@@ -59,17 +62,38 @@ $tint: color-mix(
     }
 }
 
+// On a card that took an outline's place, the rows are uncovered from the top
+// down, over the outline's sketch of them.
+
+@media (prefers-reduced-motion: no-preference) {
+    [data-landed] .tableFrame {
+        animation: rows-in 420ms $slot-ease backwards;
+    }
+}
+
+@keyframes rows-in {
+    0% {
+        clip-path: inset(0 0 100%);
+    }
+
+    100% {
+        clip-path: inset(0);
+    }
+}
+
 // Only while more columns lie to the right.
 .fadeRight::after {
     opacity: 1;
 }
 
-// Rows past the card's height scroll inside it; columns past its width
-// scroll sideways under a thin bar.
+// Columns past the card's width scroll sideways under a thin bar. On the
+// canvas the card is as tall as the rows it shows (TableCard), so nothing
+// scrolls up and down. A frame that fixes the card's height sets
+// --table-scroll-y to auto (a one-card embed), and the rows scroll there.
 .tableWrap {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: auto;
+    overflow: auto var(--table-scroll-y, hidden);
     scrollbar-color: var(--th-caption, var(--color-gray-1500)) $tint;
     scrollbar-width: thin;
 

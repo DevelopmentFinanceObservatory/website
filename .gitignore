@@ -23,6 +23,9 @@ dist/
 # misc
 .DS_Store
 *.pem
+
+# the local mail catcher's certificate and key (just mail-cert)
+/.mailpit/
 npm-debug.log*
 
 /.claude/*
@@ -36,3 +39,4 @@ npm-debug.log*
 # python
 __pycache__/
 .pytest_cache/
+/visual-report/

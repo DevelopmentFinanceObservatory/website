@@ -24,7 +24,7 @@ import type {
 import { capitalise } from '../capitalise.ts';
 import { groupSourceCodes, type SourceCodeGroups } from '../sourceCodes.ts';
 import { shortDateText } from '../sources/updateDates.ts';
-import { formatPeriod, formatWindow } from './period.ts';
+import { type CardPeriod, formatPeriod, formatWindow, periodRow } from './period.ts';
 
 export type PanelRow = { label: string; value: string };
 
@@ -149,8 +149,6 @@ export const gapsOf = (description: Description): Gaps => {
 
     return { unknown: (path) => gaps.has(path) };
 };
-
-const spanLabel = (span: Span): string => (span.grain === 'year' ? 'Years' : 'Period');
 
 /** A property's name as a plural label: "sector" reads "Sectors", "flow
  *  type" "Flow types", "country" "Countries". */
@@ -310,13 +308,28 @@ export const inputsOf = (description: Description): string[] => [
     ...new Set(description.sources.filter(isInputSource).map((source) => source.label)),
 ];
 
+/** The span a description says its card draws: the drawn period, else the
+ *  period it covers. A card saved before the platform stated period fields
+ *  shows it as its period row (`periodRow`). */
+export const describedSpan = (description: Description): Span | null =>
+    description.about.drawn?.period ?? description.about.period ?? null;
+
 /** How many values the card draws on each dimension that does not list
  *  them (a card stored without them, or one drawing more than 50),
- *  then the years and the unit, each only when known. A card's years are the
- *  ones it draws. */
-export const aboutRows = (description: Description): PanelRow[] => {
+ *  then the card's period and the unit, each only when known. The period
+ *  row reads the card's period fields (`periodRow`), the window the
+ *  platform resolved, which can start before the first value the
+ *  description's drawn span counts. A card saved before the platform stated
+ *  them shows `saved`: the description's span, or the window the card was
+ *  saved with when the description states none (`infoPanel.ts`
+ *  `cardPeriodRow`). */
+export const aboutRows = (
+    description: Description,
+    period: CardPeriod = {},
+    saved: { start: string; end: string; grain?: string } | null = describedSpan(description),
+): PanelRow[] => {
     const { about } = description;
-    const period = about.drawn?.period ?? about.period;
+    const when = periodRow(period, saved);
 
     return [
         ...(about.drawn?.dimensions ?? []).flatMap(({ property, count, values }) =>
@@ -324,7 +337,7 @@ export const aboutRows = (description: Description): PanelRow[] => {
                 ? []
                 : [{ label: pluralLabel(property.label), value: String(count) }],
         ),
-        ...(period ? [{ label: spanLabel(period), value: formatWindow(period) }] : []),
+        ...(when ? [when] : []),
         ...(about.unit ? [{ label: 'Unit', value: unitWords(about.unit) }] : []),
     ];
 };
@@ -501,21 +514,44 @@ const LIVE_NOTE = 'A live link can show new numbers later.';
  *  Cited from a snapshot share (`snapshotUrl`), the short form ends `.
  *  {url}` and the full form ` from {url} (snapshot, data as of {date}).`,
  *  the date the snapshot captured its data (`snapshotAsOf`), or
- *  `(snapshot)` alone when that date is unknown. Only the card's owner
- *  (`canShare`), who can make a snapshot, is offered one while the citation
- *  names none. */
+ *  `(snapshot)` alone when that date is unknown. Cited from a live page
+ *  (`pageUrl`), both forms name its address as they name a snapshot's,
+ *  with no snapshot note. Only the card's owner (`canShare`), who can make
+ *  a snapshot, is offered one while the citation names none. A citation
+ *  with no author (`text` empty) gives its quoted title in place of both,
+ *  as `"{title}". Retrieved {date}.`. It reads the description's `cite` and
+ *  `rendering` alone, so a citation the Library stored cites through it
+ *  too. */
 export const citeForms = (
-    description: Description,
-    { retrievedOn, snapshotUrl, snapshotAsOf, canShare }: Required<PanelOptions>,
+    description: {
+        cite: Pick<Description['cite'], 'text' | 'title'>;
+        rendering?: Description['rendering'];
+    },
+    {
+        retrievedOn,
+        snapshotUrl = null,
+        snapshotAsOf = null,
+        pageUrl = null,
+        canShare = false,
+    }: PanelOptions,
 ): PanelCite => {
     const { cite } = description;
     const asOf = snapshotAsOf && calendarDate(snapshotAsOf);
     const snapshot = asOf ? `snapshot, data as of ${shortDateText(asOf)}` : 'snapshot';
-    const from = snapshotUrl ? ` from ${snapshotUrl} (${snapshot})` : '';
+    const url = snapshotUrl || pageUrl;
+    const from = snapshotUrl
+        ? ` from ${snapshotUrl} (${snapshot})`
+        : pageUrl
+          ? ` from ${pageUrl}`
+          : '';
+
+    // A citation that names no author (`text` empty) is its title alone.
+    const lead = cite.text || `"${cite.title}"`;
+    const work = cite.text ? `${cite.text}. "${cite.title}" [dataset]` : lead;
 
     return {
-        short: snapshotUrl ? `${cite.text}. ${snapshotUrl}` : cite.text,
-        full: `${cite.text}. "${cite.title}" [dataset]. Retrieved ${dateWords(retrievedOn)}${from}.`,
+        short: url ? `${lead}. ${url}` : lead,
+        full: `${work}. Retrieved ${dateWords(retrievedOn)}${from}.`,
         offer:
             canShare && !snapshotUrl
                 ? { note: description.rendering === 'live' ? LIVE_NOTE : null }
@@ -665,16 +701,31 @@ export type PanelOptions = {
     snapshotUrl?: string | null;
     // The day that snapshot captured its data (`2026-09-28`), when known.
     snapshotAsOf?: string | null;
+    // The address of the live page the card is cited from, which both
+    // forms name. A snapshot's link (`snapshotUrl`) takes its place.
+    pageUrl?: string | null;
     // Whether the viewer owns the card and can share it, so is told how to
     // get a link to cite.
     canShare?: boolean;
+    // The card's period fields, which the period row reads (`periodRow`).
+    period?: CardPeriod;
+    // The span a card saved without period fields shows (`infoPanel.ts`
+    // `cardPeriodRow`); the description's own span when absent.
+    savedSpan?: { start: string; end: string; grain?: string } | null;
 };
 
 /** The panel's view of a described card. It makes no request: every name,
  *  link and figure comes from the description. */
 export const describedPanel = (
     description: Description,
-    { retrievedOn, snapshotUrl = null, snapshotAsOf = null, canShare = false }: PanelOptions,
+    {
+        retrievedOn,
+        snapshotUrl = null,
+        snapshotAsOf = null,
+        canShare = false,
+        period = {},
+        savedSpan,
+    }: PanelOptions,
 ): DescribedView => {
     const { measure } = description.about;
     const calculation = calculationOf(description);
@@ -688,7 +739,7 @@ export const describedPanel = (
             ? { label: capitalise(measure.label), definition: measure.definition }
             : null,
         codes: unlistedCodes(description),
-        rows: aboutRows(description),
+        rows: aboutRows(description, period, savedSpan ?? describedSpan(description)),
         terms,
         keepInMind: keepInMind(description),
         from: isComputed(description) ? COMPUTED_BY : null,

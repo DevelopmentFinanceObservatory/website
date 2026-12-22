@@ -20,7 +20,13 @@
  */
 
 import { asRecord } from '../asRecord.ts';
-import type { CardData, CardRef, FrameRef, Widget } from '../chat/widgets';
+import {
+    type CardData,
+    type CardRef,
+    type FrameRef,
+    sameFrame,
+    type Widget,
+} from '../chat/widgets.ts';
 import { payloadFrameRef, payloadTitle } from './payload.ts';
 import { widgetFromComponent } from './widgets.ts';
 import type { ComponentCreated, ComponentType, FactSummary, Provenance } from './wire';
@@ -349,9 +355,6 @@ export type Validated = {
     outcome: MatchOutcome;
     verdict: Verdict;
 };
-
-const sameFrame = (a: FrameRef, b: FrameRef): boolean =>
-    a.spec_id === b.spec_id && a.content_version === b.content_version;
 
 /**
  * Runs the match on a card whose revision is known, with `ref` and `frame`

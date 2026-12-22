@@ -1,0 +1,41 @@
+# Build context for deploy/Dockerfile, sent from the repository root.
+#
+# `next build` type-checks every file tsconfig.json includes (**/*.ts), and
+# tests under src/ import scripts/ and motion-kit/, so scripts/, motion-kit/
+# and e2e/ stay in the context.
+
+# Installs and build output, which the image makes for itself
+**/node_modules
+.next
+dist
+out
+build
+coverage
+**/*.tsbuildinfo
+
+# Version control, CI and local tool state (.claude holds worktrees with their
+# own node_modules)
+.git
+.github
+.claude
+.codegraph
+.idea
+.playwright-mcp
+.pytest_cache
+.wrangler
+.mailpit
+visual-report
+demo-pack
+.pr-body-backup
+**/.DS_Store
+
+# Secrets. The build reads no env file. google-github-actions/auth writes
+# gha-creds-*.json to the workspace root before the image builds, and the
+# builder's `COPY . .` would carry it into a layer the GitHub Actions cache
+# exports.
+.env*
+gha-creds-*.json
+
+# Parts of the repository the image does not build
+prototypes
+docs

@@ -5,6 +5,9 @@
  * answer offers, grouped by the entity column they join onto and headed by
  * the role that column plays.
  *
+ * It also words the Download button's label and accessible name from the
+ * format and the bundle choice.
+ *
  * This module has no DOM dependency, so `node --test` can import it directly.
  */
 
@@ -16,6 +19,7 @@ import {
     type DatasetFormat,
     type DatasetOutputOptions,
 } from './searchClient.ts';
+import { type OperationProgress, operationProgressText } from './operationPoll.ts';
 
 export type DownloadChoices = {
     format: DatasetFormat;
@@ -151,6 +155,37 @@ export const formatChoicesFor = (options: DatasetOutputOptions | null | undefine
         ? DATASET_FORMATS.filter((entry) => live.includes(entry.id))
         : DATASET_FORMATS;
 };
+
+type ButtonChoices = { formatLabel: string; bundleOffered: boolean; bundle: boolean };
+
+/** True when the file that arrives is the bundle's zip. */
+const arrivesZipped = ({ bundleOffered, bundle }: ButtonChoices): boolean =>
+    bundleOffered && bundle;
+
+/**
+ * The Download button's label: the progress or "Preparing…" while a download
+ * runs, otherwise "Download <format label>", with " (zip)" while the bundle
+ * is offered and on, since the file that arrives is a zip.
+ */
+export const downloadButtonLabel = ({
+    downloading,
+    progress,
+    ...choices
+}: ButtonChoices & {
+    downloading: boolean;
+    progress: OperationProgress | null;
+}): string => {
+    if (downloading) {
+        return progress ? operationProgressText(progress) : 'Preparing…';
+    }
+
+    return `Download ${choices.formatLabel}${arrivesZipped(choices) ? ' (zip)' : ''}`;
+};
+
+/** The Download button's accessible name for the data called `name`:
+ *  "Download CSV of <name>", with " as a zip" while the bundle is on. */
+export const downloadAriaLabel = ({ name, ...choices }: ButtonChoices & { name: string }): string =>
+    `Download ${choices.formatLabel} of ${name}${arrivesZipped(choices) ? ' as a zip' : ''}`;
 
 /**
  * The remembered choices narrowed to what this answer offers: a format it

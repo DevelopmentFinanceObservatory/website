@@ -9,18 +9,24 @@ import styles from './ChatPanel.module.scss';
 import ClarifyPicker from './ClarifyPicker';
 import PlanCard from './PlanCard';
 import StatusLine from './StatusLine';
-import { iconOf } from './WidgetChips';
-import { widgetTitle, type CardView } from '../canvas/layout';
+import { type GatherAction, iconOf } from './WidgetChips';
+import type { CardView } from '../canvas/layout';
 import type { useChat } from '../hooks/useChat';
 import CharCount from '../prompt/CharCount';
 import PromptForm, { type PromptField } from '../prompt/PromptForm';
 
-import Button from '@/components/atoms/Button/Button';
 import Icon from '@/components/atoms/Icon/Icon';
 import type { ShareMark } from '@/lib/chat/history';
 import { messageTurns, plansByTurn } from '@/lib/studio/activityView';
-import { interruptTextCount } from '@/lib/studio/interruptText';
-import { shareMarkAfter } from '@/lib/studio/transcript';
+import {
+    amendmentCount as countAmendment,
+    composerField,
+    composerMode,
+    type EditTarget,
+    followUpAction,
+} from '@/lib/studio/composer';
+import { pageTurnReplyAt, shareMarkAfter } from '@/lib/studio/transcript';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 export type ChatTab = 'chat' | 'activity';
 
@@ -39,9 +45,8 @@ type ChatPanelProps = {
     autoFocus?: boolean;
     // A guest past the free prompts: shown in place of the follow-up input.
     wall?: React.ReactNode;
-    // A gallery session: the one thing a reader can do here.
-    onContinue?: (() => void) | null;
-    continuing?: boolean;
+    // A line above the transcript, such as why a routed question opened here.
+    arrival?: React.ReactNode;
     shareMarks: ShareMark[];
     titles: Record<string, string>;
     views: Record<string, CardView>;
@@ -49,9 +54,11 @@ type ChatPanelProps = {
     onGo: (id: string) => void;
     onAdd: (id: string) => void;
     onRemove: (id: string) => void;
+    // A turn's card group menu → Gather on the canvas; absent on a share.
+    gather?: GatherAction;
     // Set by a card's "Ask follow up": the next message carries the card's
     // component_ref, so the agent answers about (or reworks) that card.
-    editTarget: { id: string; title: string } | null;
+    editTarget: EditTarget | null;
     onClearEditTarget: () => void;
     // The follow-up field's text, held by the Studio so text typed into the
     // landing as it leaves carries into it.
@@ -72,8 +79,7 @@ const ChatPanel = ({
     readOnly,
     autoFocus = false,
     wall,
-    onContinue,
-    continuing = false,
+    arrival,
     shareMarks,
     titles,
     views,
@@ -81,6 +87,7 @@ const ChatPanel = ({
     onGo,
     onAdd,
     onRemove,
+    gather,
     editTarget,
     onClearEditTarget,
     draft: follow,
@@ -117,30 +124,51 @@ const ChatPanel = ({
         }
     }, [chat.messages, chat.queued, chat.status, chat.statusDetail, follow]);
 
-    // The text of a plan's "Propose changes" travels as an amendment, which
-    // the harness caps; a follow-up turn has no such cap here.
-    const amendmentCount = interruptTextCount(chat.plan?.live ? follow.trim() : '');
+    // The view follows the streaming reply's words as they arrive. They
+    // re-render only the reply's own message (useStreamedText), so the scroll
+    // runs a frame later, after it has.
+    const { store: replyStore } = chat.replyStream;
+
+    useEffect(() => {
+        let frame = 0;
+        const unsubscribe = replyStore.subscribe(() => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                const el = scrollRef.current;
+
+                if (el) {
+                    el.scrollTop = el.scrollHeight;
+                }
+            });
+        });
+
+        return () => {
+            unsubscribe();
+            cancelAnimationFrame(frame);
+        };
+    }, [replyStore]);
+
+    // The rules live in src/lib/studio/composer.ts.
+    const amendmentCount = countAmendment(follow, chat.plan);
+    const mode = composerMode({ walled: !!wall, plan: chat.plan, clarify: !!chat.clarify });
+    const field = composerField({ plan: chat.plan, editTarget });
 
     const sendFollow = () => {
-        // A plan switch in flight has the pause, so the text waits in the input.
-        if (!follow.trim() || chat.plan?.switching || amendmentCount.over) {
-            return;
-        }
+        const action = followUpAction({ draft: follow, plan: chat.plan, editTarget });
 
-        // While a plan awaits review, the input is the "Propose changes"
-        // channel, and the text travels as an amendment, not a new turn. A
-        // read-only card awaits nothing, so the text asks again.
-        if (chat.plan?.live) {
-            chat.respondPlan('amend', follow.trim());
-        } else if (editTarget) {
-            chat.send(follow, {
-                componentId: editTarget.id,
-                intent: 'follow_up',
-                title: editTarget.title,
-            });
-            onClearEditTarget();
-        } else {
-            chat.send(follow);
+        switch (action.kind) {
+            case 'hold':
+                return;
+            case 'amend':
+                chat.respondPlan('amend', action.text);
+                break;
+            case 'card':
+                chat.send(action.text, action.options);
+                onClearEditTarget();
+                break;
+            case 'send':
+                chat.send(action.text);
+                break;
         }
 
         setFollow('');
@@ -157,6 +185,12 @@ const ChatPanel = ({
     // Each message's turn, as its Activity entry and its cards number it.
     const turns = messageTurns(chat.messages, chat.activity);
     const plans = plansByTurn(chat.messages, turns);
+
+    // Each turn's reply, which a stream writes into (pageTurnReplyAt), adds
+    // the words streamed in since the transcript's last commit.
+    const isReply = (index: number) =>
+        chat.messages[index]?.role === 'bot' &&
+        pageTurnReplyAt(chat.messages, turns[index]) === index;
 
     // A Chat + Canvas share point sits after message `index`?
     const sharedAfter = (index: number) =>
@@ -176,6 +210,7 @@ const ChatPanel = ({
                     aria-hidden={tab === 'activity'}
                 >
                     <div ref={scrollRef} className={styles.chatScroll}>
+                        {arrival}
                         {chat.messages.map((message, index) => {
                             const turn = turns[index];
 
@@ -183,6 +218,7 @@ const ChatPanel = ({
                                 <Fragment key={index}>
                                     <ChatMessage
                                         message={message}
+                                        stream={isReply(index) ? chat.replyStream : undefined}
                                         isLast={index === chat.messages.length - 1}
                                         turnWidgets={chat.widgets.filter(
                                             (widget) => widget.turn === turn,
@@ -197,6 +233,7 @@ const ChatPanel = ({
                                         onFollowup={chat.send}
                                         onApplyChoice={chat.applyChoice}
                                         readOnly={readOnly}
+                                        gather={gather}
                                     />
                                     {sharedAfter(index) && (
                                         <p className={styles.shareMark}>
@@ -239,17 +276,6 @@ const ChatPanel = ({
                             </div>
                         ))}
                     </div>
-                    {readOnly && onContinue && (
-                        <div className={styles.chatFoot}>
-                            <Button full onClick={onContinue} disabled={continuing}>
-                                {continuing ? 'Opening…' : 'Continue this session'}
-                            </Button>
-                            <p className={styles.chatNote}>
-                                Opens a copy in your own Studio — ask follow-ups, change the cards,
-                                keep the canvas.
-                            </p>
-                        </div>
-                    )}
                     {!readOnly && (
                         <div className={styles.chatFoot}>
                             {chat.plan && (
@@ -262,9 +288,9 @@ const ChatPanel = ({
                                     onSwitch={wall ? undefined : chat.switchChoice}
                                 />
                             )}
-                            {wall ? (
+                            {mode === 'wall' ? (
                                 wall
-                            ) : !chat.plan && chat.clarify ? (
+                            ) : mode === 'clarify' && chat.clarify ? (
                                 <ClarifyPicker
                                     clarify={chat.clarify}
                                     onAnswer={chat.answerClarify}
@@ -294,20 +320,8 @@ const ChatPanel = ({
                                         value={follow}
                                         onChange={setFollow}
                                         onSubmit={sendFollow}
-                                        placeholder={
-                                            chat.plan?.live
-                                                ? 'Propose changes or ask a follow up...'
-                                                : editTarget
-                                                  ? 'Ask about this card...'
-                                                  : 'Ask a follow up...'
-                                        }
-                                        label={
-                                            chat.plan?.live
-                                                ? 'Propose changes'
-                                                : editTarget
-                                                  ? 'Ask about this card'
-                                                  : 'Ask a follow up'
-                                        }
+                                        placeholder={field.placeholder}
+                                        label={field.label}
                                         submitLabel="Send"
                                         invalid={amendmentCount.over}
                                         describedBy={countId}

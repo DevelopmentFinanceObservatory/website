@@ -45,12 +45,14 @@ export const CAPTION_WARNING_CODES: ReadonlySet<string> = new Set([
 export const DOWNLOAD_WARNING_CODES: ReadonlySet<string> = new Set(['membership_unverified']);
 
 /** Codes the "About this answer" panel explains: a year the question left
- *  open (the Years row's note, from view.ts's buildWhySummary), and UN reads
- *  that failed. The place, role and slot defaults it states come from the
+ *  open (the Years row's note, from view.ts's buildWhySummary), UN reads
+ *  that failed, and a scope choice the question stated that the answer
+ *  leaves out (the API's own sentence). The place, role and slot defaults it states come from the
  *  part's `assumptions`. */
 export const ABOUT_WARNING_CODES: ReadonlySet<string> = new Set([
     'time_window_defaulted',
     'un_system_unavailable',
+    'stated_choice_not_applied',
 ]);
 
 type CaptionPart = {
@@ -169,11 +171,13 @@ export type AboutAnswerNotes = {
     variance: string[];
     /** UN reads that failed */
     unavailable: string[];
+    /** the API's sentence for each stated choice the answer leaves out */
+    statedChoices: string[];
 };
 
 /** The notes "About this answer" shows for one definite part beside its
- *  facts: the answer line, what varies, and the UN reads
- *  `ABOUT_WARNING_CODES` names. What the part assumed sits on the fact
+ *  facts: the answer line, what varies, the UN reads and the stated
+ *  choices left out that `ABOUT_WARNING_CODES` names. What the part assumed sits on the fact
  *  rows (view.ts's buildWhySummary). */
 export function aboutAnswerNotes(
     spec: MeasureMenuSpec,
@@ -186,6 +190,14 @@ export function aboutAnswerNotes(
         coverage: coverageSentence(spec),
         variance: measureVarianceNotes(spec, optionsBySpec),
         unavailable: unSystemFailedReads(about),
+        statedChoices: [
+            ...new Set(
+                about
+                    .filter((warning) => warning.code === 'stated_choice_not_applied')
+                    .map((warning) => asSentence(warning.message))
+                    .filter(Boolean),
+            ),
+        ],
     };
 }
 
@@ -233,15 +245,18 @@ export function offersStudioCallout(part: unknown, question?: string | null): bo
 }
 
 /** Collapses every no_data part whose callout is the generic 'studio'
- *  hand-off down to the first. A flagged/alternate callout, the
- *  nearest_real fallback, or a part offersAmbiguousPicker accepts (its own
- *  "Choose a Match" picker, not the generic panel) keeps rendering once per
- *  part since each carries that part's own text or its own picker. */
+ *  hand-off down to the first, or to none when the page already offers
+ *  Studio (`studioOffered`, the search API's route offer). A flagged/alternate
+ *  callout, the nearest_real fallback, or a part offersAmbiguousPicker
+ *  accepts (its own "Choose a Match" picker, not the generic panel) keeps
+ *  rendering once per part since each carries that part's own text or its
+ *  own picker. */
 export function studioHandoffParts<T extends { part: unknown }>(
     noDataParts: T[],
     question?: string | null,
+    studioOffered = false,
 ): T[] {
-    let seenStudio = false;
+    let seenStudio = studioOffered;
 
     return noDataParts.filter((entry) => {
         if (!offersStudioCallout(entry.part, question)) return true;

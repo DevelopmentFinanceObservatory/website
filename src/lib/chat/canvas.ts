@@ -1,11 +1,16 @@
 import { owedIds, owedRemovalsOf } from '../studio/owedRemovals.ts';
 import type { SavedConversation } from './history.ts';
-import type { Widget } from './widgets.ts';
+import type { CardRef, TextWidget } from './widgets.ts';
 
-/** The part of a conversation that decides which cards its canvas shows. */
-export type CanvasState = Pick<
+/** What the canvas rules read of a card: its id, its turn and its revision. */
+export type CanvasCard = { id: string; turn: number; ref?: CardRef };
+
+/** The part of a conversation that decides which cards its canvas shows,
+ *  with cards of type `Card`, by default the conversation's own. */
+export type CanvasState<Card extends CanvasCard = SavedConversation['widgets'][number]> = {
+    widgets: Card[];
+} & Pick<
     SavedConversation,
-    | 'widgets'
     | 'pinnedIds'
     | 'removedIds'
     | 'graceIds'
@@ -21,12 +26,12 @@ export type CanvasState = Pick<
  * the latest turn's widgets plus every widget pinned or on grace. A grace set
  * stamped with an older turn is one the latest turn replaced.
  */
-export const legacyCanvasWidgetsOf = ({
+export const legacyCanvasWidgetsOf = <Card extends CanvasCard>({
     widgets,
     pinnedIds,
     graceIds = [],
     graceTurn = 0,
-}: Pick<CanvasState, 'widgets' | 'pinnedIds' | 'graceIds' | 'graceTurn'>): Widget[] => {
+}: Pick<CanvasState<Card>, 'widgets' | 'pinnedIds' | 'graceIds' | 'graceTurn'>): Card[] => {
     const latestTurn = widgets.reduce((max, widget) => Math.max(max, widget.turn), 0);
     const grace = graceTurn === latestTurn ? graceIds : [];
 
@@ -46,17 +51,20 @@ export const legacyCanvasWidgetsOf = ({
  * off and draws again shows again. `removedIds` decides for the cards the
  * harness never held: `localIds` (a fork's inherited cards) and the text
  * cards. A save with neither `canvas` nor `localIds`, one from before the
- * page kept the manifest or a one-card share, keeps the rule it was drawn
- * under (`legacyCanvasWidgetsOf`), so an old conversation does not show every
- * card it ever drew. A harness card owed removal (owedRemovalsOf) stays off
- * whatever the manifest holds, until the harness confirms the removal. The
- * owner's Studio, a share viewer, an embed, a share's slots and the
- * live-share checks all read the canvas through this function.
+ * page kept the manifest or a one-card share that names no local card, keeps
+ * the rule it was drawn under (`legacyCanvasWidgetsOf`), so an old
+ * conversation does not show every card it ever drew. A harness card owed
+ * removal (owedRemovalsOf) stays off whatever the manifest holds, until the
+ * harness confirms the removal. The owner's Studio, a share viewer, an embed,
+ * a share's slots and the live-share checks all read the canvas through this
+ * function.
  */
-export const canvasWidgetsOf = (state: CanvasState): Widget[] => {
+export const canvasWidgetsOf = <Card extends CanvasCard>(
+    state: CanvasState<Card>,
+): (Card | TextWidget)[] => {
     const { widgets, removedIds, textCards = [], canvas, localIds = [] } = state;
     const removed = new Set(removedIds);
-    const shown = (widget: Widget) => !removed.has(widget.id);
+    const shown = (widget: { id: string }) => !removed.has(widget.id);
     const local = new Set(localIds);
     const held = new Set(canvas?.ids ?? []);
     const owed = owedIds(owedRemovalsOf(state));
@@ -87,7 +95,9 @@ export const canvasWidgetsOf = (state: CanvasState): Widget[] => {
  * slots (savedCanvasWidgetsOf) all read a stored conversation through it,
  * so each shows the cards the page that saved it showed.
  */
-export const withUnheldShownCards = <State extends CanvasState>(saved: State): State => {
+export const withUnheldShownCards = <State extends CanvasState<CanvasCard>>(
+    saved: State,
+): State => {
     const { canvas } = saved;
 
     if (!canvas || canvas.compositionId === null || canvas.pinned) {
@@ -107,8 +117,27 @@ export const withUnheldShownCards = <State extends CanvasState>(saved: State): S
 /** The cards a stored conversation's canvas shows (canvasWidgetsOf), with
  *  the cards its page showed that its harness never held kept
  *  (withUnheldShownCards). */
-export const savedCanvasWidgetsOf = (saved: CanvasState): Widget[] =>
-    canvasWidgetsOf(withUnheldShownCards(saved));
+export const savedCanvasWidgetsOf = <Card extends CanvasCard>(
+    saved: CanvasState<Card>,
+): (Card | TextWidget)[] => canvasWidgetsOf(withUnheldShownCards(saved));
+
+/** The cards a share of `kind` over `saved` shows, in its canvas's order: the
+ *  first card its canvas shows for a card share, and every card it shows
+ *  (`savedCanvasWidgetsOf`) for any other. The embed, the Library page, a
+ *  publish, the Library share check and the share page's view of a card
+ *  share read a share's cards here; the Studio a share page draws shows its
+ *  whole canvas (`dataCardsOf`). */
+export const shownCardsOf = <Card extends CanvasCard>({
+    kind,
+    saved,
+}: {
+    kind: string;
+    saved: CanvasState<Card>;
+}): (Card | TextWidget)[] => {
+    const shown = savedCanvasWidgetsOf(saved);
+
+    return kind === 'card' ? shown.slice(0, 1) : shown;
+};
 
 /**
  * Whether the harness holds card `id`, so its canvas edits go to the

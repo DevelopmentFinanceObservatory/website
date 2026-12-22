@@ -6,9 +6,16 @@
  * all describe the data the user sees.
  */
 
+import {
+    HANDOFF_EXAMPLE_PARAM,
+    HANDOFF_HOLD_PARAM,
+    HANDOFF_TRACE_PARAM,
+    HANDOFF_VIA_PARAM,
+} from '../studio/examples.ts';
 import type { Seed, SeedOperation } from '../studio/wire.ts';
 
 import { unflattenSpec } from './searchClient.ts';
+import type { SearchSource } from './searchEvents.ts';
 import { type HydratedPart, knownPart, type Operation } from './types.ts';
 import { statVarsUnreadable } from './view.ts';
 
@@ -100,13 +107,101 @@ const isSeedOperation = (op: Operation): op is Operation & SeedOperation =>
 const operationKey = ({ verb, phrase, over, target_year }: Operation): string =>
     JSON.stringify([verb, phrase, over ?? null, target_year ?? null]);
 
-/** Studio's URL for a handoff: the question, and the token the seeds are
- *  stored under when there are any. */
-export function studioHref(question: string, token: string | null): string {
+/** Whether a search asks a Data search example's text: it was picked as
+ *  an example, or it reruns the same question of a search that was, as a
+ *  Retry or as the data search a reader stays on instead of the router's
+ *  move to Studio (`route_stay`). `previous` is the search it replaces. */
+export function searchFromExample(source: SearchSource, previous: boolean): boolean {
+    return source === 'example' || ((source === 'retry' || source === 'route_stay') && previous);
+}
+
+/** Whether the question handed to Studio is a Data search example's text:
+ *  the search on screen asks an example (searchFromExample) and no part was
+ *  edited, so the question is the example as offered. */
+export function handoffFromExample({
+    fromExample,
+    edited,
+}: {
+    fromExample: boolean;
+    edited: boolean;
+}): boolean {
+    return fromExample && !edited;
+}
+
+/** What started a Studio handoff: the search API's automatic move (`auto`),
+ *  a click on its Studio offer (`offer`), a click on the Studio card a
+ *  guest with no free prompt left gets in place of the move
+ *  (`out_of_prompts`), or a click on any other Studio action (`button`). */
+export type HandoffTrigger = 'auto' | 'offer' | 'out_of_prompts' | 'button';
+
+/** How a handed-over question came from search, as Studio's `via` param. */
+export type HandoffVia = 'example' | 'route_auto' | 'route_offer';
+
+/** The `via` a handoff carries: the route's own value for a routed one, and
+ *  `example` for a button click on a search example's question. */
+export function handoffVia({
+    trigger,
+    fromExample,
+}: {
+    trigger: HandoffTrigger;
+    fromExample: boolean;
+}): HandoffVia | null {
+    if (trigger === 'auto') return 'route_auto';
+    if (trigger === 'offer' || trigger === 'out_of_prompts') return 'route_offer';
+    return fromExample ? 'example' : null;
+}
+
+/** The navigation transition types of every Get Data handoff to Studio
+ *  (the router's automatic move, its offer, and the other Studio actions)
+ *  and of Studio's way back to the data search. RouteMove, around the site
+ *  layout and the /studio page, animates only these
+ *  (src/styles/_route-move.scss). */
+export const ROUTE_TO_STUDIO = 'route-to-studio';
+export const ROUTE_TO_DATA = 'route-to-data';
+
+/** Studio's URL for a handoff: the question, the token the seeds are
+ *  stored under when there are any, how the question came (`via`), the
+ *  search's trace id for a routed one, `example=1` for a routed question
+ *  that is a Data search example's text (handoffFromExample), and the token
+ *  of the turn the automatic move started for Studio to adopt
+ *  (`holdToken`, HANDOFF_HOLD_PARAM). */
+export function studioHref(
+    question: string,
+    token: string | null,
+    {
+        via = null,
+        traceId = null,
+        fromExample = false,
+        holdToken = null,
+    }: {
+        via?: HandoffVia | null;
+        traceId?: string | null;
+        fromExample?: boolean;
+        holdToken?: string | null;
+    } = {},
+): string {
     const params = new URLSearchParams({ q: question });
 
     if (token) {
         params.set('seed', token);
+    }
+
+    if (via) {
+        params.set(HANDOFF_VIA_PARAM, via);
+    }
+
+    if (via === 'route_auto' || via === 'route_offer') {
+        if (traceId) {
+            params.set(HANDOFF_TRACE_PARAM, traceId);
+        }
+
+        if (fromExample) {
+            params.set(HANDOFF_EXAMPLE_PARAM, '1');
+        }
+    }
+
+    if (holdToken) {
+        params.set(HANDOFF_HOLD_PARAM, holdToken);
     }
 
     return `/studio?${params}`;

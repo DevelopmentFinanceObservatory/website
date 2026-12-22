@@ -7,31 +7,28 @@ import styles from './BuildTools.module.scss';
 import Button from '@/components/atoms/Button/Button';
 import SectionHeading from '@/components/molecules/SectionHeading/SectionHeading';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
-import { docsPageHref, docsSectionHref } from '@/lib/docs/nav';
+import { linkedDocsHref } from '@/lib/docs/nav';
 
-// Each box opens its docs page by corpus id, so a moved page keeps its link and
-// a removed one fails the build. Python packages open the section holding
-// oda_reader's pages, whatever its heading.
 const boxes = [
     {
         title: 'REST API',
         text: 'Turn a plain-English question into a dataset in CSV, Excel, or Parquet, with its sources and citation. Look up names and codes.',
-        href: docsPageHref('dfo-apis/quickstart'),
+        href: linkedDocsHref('start/quickstart'),
     },
     {
         title: 'Python Packages',
         text: 'Load OECD, IMF, and TOSSD data into pandas straight from the publisher, with our open-source packages.',
-        href: docsSectionHref('oda_reader'),
+        href: linkedDocsHref('tools/oda-reader'),
     },
     {
         title: 'MCP Server',
         text: 'Connect the DFO to Claude, ChatGPT, or Gemini. Your assistant answers from DFO data and names the source of each number.',
-        href: docsPageHref('dfo-ai/connect'),
+        href: linkedDocsHref('start/connect-an-assistant'),
     },
     {
         title: 'Embed Anywhere',
         text: 'Paste iframe code from Studio into any web page to show a whole canvas or a single chart, on live data or as a snapshot.',
-        href: docsPageHref('hub/build/embed'),
+        href: linkedDocsHref('build/embed'),
     },
 ];
 
@@ -42,7 +39,9 @@ const renderBox = (index: number) => {
         // The zone is the box: hovering anywhere on it flies the button's arrow
         // (see the Button atom), and the link fills it.
         <article className={styles.box} data-reveal-group="soft" data-button-zone>
-            <Link href={href} className={styles.boxLink}>
+            {/* Every box opens a docs page, and docs pages render per request
+                (isDocsHref), so neither link prefetches. */}
+            <Link href={href} prefetch={false} className={styles.boxLink}>
                 <h3 className={styles.boxTitle} data-reveal="text" style={revealIndex(0)}>
                     {title}
                 </h3>
@@ -55,6 +54,7 @@ const renderBox = (index: number) => {
                 accessibility tree. */}
             <Button
                 href={href}
+                prefetch={false}
                 className={styles.boxButton}
                 icon="arrow"
                 tabIndex={-1}

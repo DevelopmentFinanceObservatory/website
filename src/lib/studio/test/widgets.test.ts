@@ -15,6 +15,7 @@ import {
     type TableWidget,
     type TextWidget,
 } from '../../chat/widgets.ts';
+import { periodRow } from '../period.ts';
 import { keyNumberFace } from '../statFace.ts';
 import { tableDisplay } from '../tableFit.ts';
 import { reviseWidget, widgetFromComponent } from '../widgets.ts';
@@ -1066,7 +1067,7 @@ test('unit change: the offer goes when the redrawn frame reads another spec than
     assert.ok(asTable(reviseWidget(drawn, revisedFrame(2, table('spec_b')))).unitChange);
 });
 
-test('unit change: a created card keeps its offer while revisions read its frame', () => {
+test('card offers: a revision that names card_changes sets that offer, null removes it, and one that names none keeps the created offers while they read its frame', () => {
     const offer = {
         currencies: [{ code: 'USD', name: 'US dollars', prices: ['current' as const] }],
         presets: ['USD'],
@@ -1085,20 +1086,104 @@ test('unit change: a created card keeps its offer while revisions read its frame
         widgetFromComponent({
             ...frame('table', table('spec_a')),
             unit_change: { spec_id: 'spec_a', offer },
+            card_changes: { spec_id: 'spec_a' },
         }),
     );
 
     assert.deepEqual(drawn.unitChange, { spec_id: 'spec_a', offer });
+    assert.deepEqual(drawn.cardChanges, { spec_id: 'spec_a' });
     assert.equal(
         asTable(widgetFromComponent(frame('table', table('spec_a')))).unitChange,
         undefined,
     );
-    assert.deepEqual(
-        asTable(reviseWidget(drawn, revisedFrame(2, table('spec_a')))).unitChange,
-        drawn.unitChange,
+
+    for (const [name, reads, members, unitChange, cardChanges] of [
+        ['absent, same spec', 'spec_a', {}, drawn.unitChange, drawn.cardChanges],
+        ['absent, another spec', 'spec_b', {}, undefined, undefined],
+        [
+            'present',
+            'spec_b',
+            { card_changes: { spec_id: 'spec_b' } },
+            undefined,
+            { spec_id: 'spec_b' },
+        ],
+        // `null` removes the years and places offer and leaves the unit offer.
+        ['null', 'spec_a', { card_changes: null }, drawn.unitChange, undefined],
+        // A card_changes without a spec_id, as read off the wire, narrows to
+        // none, so it removes the offer.
+        [
+            'malformed',
+            'spec_a',
+            JSON.parse('{"card_changes": {"window": {}}}'),
+            drawn.unitChange,
+            undefined,
+        ],
+    ] as const) {
+        const revised = asTable(
+            reviseWidget(drawn, { ...revisedFrame(2, table(reads)), ...members }),
+        );
+
+        assert.deepEqual(revised.unitChange, unitChange, name);
+        assert.deepEqual(revised.cardChanges, cardChanges, name);
+    }
+});
+
+test("a revise takes its period fields from the frame's fact summary", () => {
+    const latestFive: FactSummary = {
+        ...facts,
+        window: null,
+        period_mode: 'rolling',
+        period_start: '2020',
+        period_end: '2024',
+        latest_periods: 5,
+        period_grain: 'year',
+    };
+    const fixed: FactSummary = {
+        ...facts,
+        window: null,
+        period_mode: 'fixed',
+        period_start: '2015',
+        period_end: '2024',
+        period_grain: 'year',
+    };
+    const columns = [
+        { key: 'donor', label: 'Donor' },
+        { key: 'period', label: 'Period' },
+        { key: 'value', label: 'Value' },
+    ];
+    const table = envelope({
+        type: 'table',
+        title,
+        columns,
+        rows: [{ dimensions: { donor: 'Germany' }, period: '2024', unit: 'USD', value: 1 }],
+    });
+    const drawn = asTable(
+        widgetFromComponent({ ...frame('table', table), fact_summary: latestFive }),
     );
-    assert.equal(
-        asTable(reviseWidget(drawn, revisedFrame(2, table('spec_b')))).unitChange,
-        undefined,
+
+    assert.deepEqual(drawn.info && periodRow(drawn.info), {
+        label: 'Years',
+        value: 'Latest 5 years (2020–2024)',
+    });
+
+    // The revise's payload carries no provenance, so the card keeps its info
+    // with the new frame's period fields in place of its own.
+    const revised = asTable(
+        reviseWidget(drawn, { ...revisedFrame(2, table), fact_summary: fixed }),
     );
+
+    assert.equal(revised.info?.latestPeriods, undefined);
+    assert.deepEqual(revised.info && periodRow(revised.info), {
+        label: 'Years',
+        value: '2015–2024',
+    });
+
+    const back = asTable(
+        reviseWidget(revised, { ...revisedFrame(3, table), fact_summary: latestFive }),
+    );
+
+    assert.deepEqual(back.info && periodRow(back.info), {
+        label: 'Years',
+        value: 'Latest 5 years (2020–2024)',
+    });
 });

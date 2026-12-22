@@ -56,6 +56,9 @@ type UnitReading = {
     // A composed unit's denominator; null for every other unit.
     per: UnitReading | null;
     percent: boolean;
+    // A relative change: stored as a fraction, read as a per cent by scaling
+    // by 100. It also sets `percent`, so a difference reads in points.
+    relative: boolean;
     // The magnitude in words ("millions"), null for none and for "units".
     magnitude: string | null;
     basis: string | null;
@@ -69,6 +72,8 @@ const MAGNITUDES: Record<string, number> = {
     trillions: 1e12,
 };
 const PERCENT = /^(%|percent|percentage)$/i;
+// The platform's growth unit, the ref or its label.
+const RELATIVE_CHANGE = /^relative[ _-]?change$/i;
 const ISO_CURRENCY = /^[A-Z]{3}$/;
 // The platform's currency unit ref: "Currency" and an ISO 4217 code.
 const CURRENCY_REF = /^Currency([A-Z]{3})$/;
@@ -103,10 +108,16 @@ const priceBasis = ({ prices, base_year, deflation_basis }: StructuredUnit): str
 export const isPercentUnit = (unit: string | null | undefined): boolean =>
     unit != null && PERCENT.test(unit);
 
+/** Whether a unit is a relative change, stored as a fraction (0.3158 is
+ *  +31.6%): "RelativeChange" or its label. */
+export const isRelativeChangeUnit = (unit: string | null | undefined): boolean =>
+    unit != null && RELATIVE_CHANGE.test(unit);
+
 const NO_UNIT: UnitReading = {
     words: null,
     per: null,
     percent: false,
+    relative: false,
     magnitude: null,
     basis: null,
     scale: 1,
@@ -157,6 +168,10 @@ const readUnit = (unit: PayloadUnit | null | undefined): UnitReading => {
     }
 
     if (typeof unit === 'string') {
+        if (isRelativeChangeUnit(unit)) {
+            return { ...NO_UNIT, percent: true, relative: true, scale: 100 };
+        }
+
         const percent = isPercentUnit(unit);
 
         return { ...NO_UNIT, words: percent ? null : unitName(unit), percent };
@@ -281,10 +296,8 @@ const changeText = (
  *  null. */
 export const unitDescription = (unit: PayloadUnit | null | undefined): string | null => {
     const reading = readUnit(unit);
-    const parts = unitPieces(reading.percent ? 'Percent' : reading.words, reading, [
-        reading.magnitude,
-        reading.basis,
-    ]).filter(Boolean);
+    const name = reading.relative ? 'Relative change' : reading.percent ? 'Percent' : reading.words;
+    const parts = unitPieces(name, reading, [reading.magnitude, reading.basis]).filter(Boolean);
 
     return parts.length ? parts.join(', ') : null;
 };
@@ -305,7 +318,9 @@ export const statFace = ({ value, period, unit, change }: StatValue): StatFace =
     const scaled = value * reading.scale;
 
     return {
-        amount: typographicMinus(reading.percent ? percentNumber(scaled) : compact(scaled)),
+        amount: reading.relative
+            ? signed(scaled, oneDecimal.format(Math.abs(scaled)))
+            : typographicMinus(reading.percent ? percentNumber(scaled) : compact(scaled)),
         suffix: reading.percent ? '%' : '',
         caption: [
             ...unitPieces(reading.words, reading, [reading.basis]),
@@ -328,7 +343,7 @@ export const keyNumberFace = (widget: KeyNumberWidget): StatFace => {
 
     return {
         amount: widget.value,
-        suffix: reading.percent ? '%' : '',
+        suffix: reading.percent && !reading.relative ? '%' : '',
         caption: [reading.words, widget.period, widget.change].filter(Boolean).join(' · '),
     };
 };

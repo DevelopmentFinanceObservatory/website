@@ -1,0 +1,19 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+.section {
+    @include page-band(rem(10));
+
+    padding-block: rem(40);
+    color: var(--color-charcoal);
+    background-color: var(--color-bg);
+}
+
+.heading {
+    @include font-size(22px, 1.1);
+
+    margin-bottom: rem(18);
+    font-family: var(--font-outfit);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+}
