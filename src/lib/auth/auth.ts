@@ -1,4 +1,3 @@
-import { DrizzleQueryError } from 'drizzle-orm';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
@@ -41,22 +40,12 @@ export const providersEnabled: Provider[] = [
     ...(microsoft ? (['microsoft'] as const) : []),
 ];
 
-// What the log says of a deletion that stopped. The message of a failed query
-// holds its parameters, so only the database's error code is kept.
+// What the log says of a deletion that stopped.
 const deletionFailure = (error: unknown): { cause: string; status?: number; code?: string } => {
     if (error instanceof SharesError) return { cause: error.code };
 
     if (error instanceof ComponentAccountError) {
         return { cause: error.name, status: error.status, code: error.code };
-    }
-
-    if (error instanceof DrizzleQueryError) {
-        const { cause } = error;
-
-        return {
-            cause: 'DrizzleQueryError',
-            code: cause && 'code' in cause ? String(cause.code) : undefined,
-        };
     }
 
     return { cause: String(error) };

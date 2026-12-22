@@ -54,7 +54,7 @@ const refusal = (status: number | undefined, list: ErrorList): Error =>
                 ...reasonsOf(list),
             ].join(', '),
         ),
-        { code: status },
+        { code: status, errors: reasonsOf(list).map((reason) => ({ reason })) },
     );
 
 /** The refusal an error of the client's stands for, or the error itself when
@@ -62,9 +62,13 @@ const refusal = (status: number | undefined, list: ErrorList): Error =>
 export const withoutRows = (error: unknown): unknown => {
     const { code, errors, response } = Object(error) as Record<string, unknown>;
 
-    return Array.isArray(errors) || response
-        ? refusal(typeof code === 'number' ? code : undefined, { errors })
-        : error;
+    // Node's AggregateError of refused connections has `errors` too, with no reason.
+    const answered =
+        response ||
+        typeof code === 'number' ||
+        (Array.isArray(errors) && errors.some((entry) => Object(entry).reason !== undefined));
+
+    return answered ? refusal(typeof code === 'number' ? code : undefined, { errors }) : error;
 };
 
 const refusalOf = (status: number, body: string): Error => {

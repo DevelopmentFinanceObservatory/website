@@ -223,9 +223,12 @@ export async function applyMigrations(pool: Pool, options: ApplyMigrationsOption
         });
     } catch (error) {
         if (error instanceof DrizzleQueryError) {
-            throw new MigrationStatementError(placeOf(error.query, scratchDir), {
-                cause: error.cause,
-            });
+            const { cause } = error;
+
+            throw new MigrationStatementError(
+                [placeOf(error.query, scratchDir), cause?.message].filter(Boolean).join('\n'),
+                { cause },
+            );
         }
 
         throw error;

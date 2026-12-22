@@ -136,7 +136,7 @@ const placeStudio = (
 
     if ('unslotted' in slotted) {
         return {
-            refusal: `a live card has no component ref in dfo-apis' form`,
+            refusal: `live card ${slotted.unslotted[0]} has no component ref in dfo-apis' form`,
         };
     }
 

@@ -18,11 +18,18 @@ const KEPT = [
     'routine',
 ];
 
+// No such table, no such column, permission denied: Postgres names the object
+// in its message alone, and quotes no value there.
+const NAMED_IN_MESSAGE = ['42P01', '42703', '42501'];
+
 const NAMES = ['schema', 'table', 'column', 'constraint'] as const;
 
 // Rewrites `error` in place: its message becomes the code and the names, and
-// every field that can quote a value goes.
+// every field that can quote a value goes. The drizzle-orm patch puts this
+// message in its own error, so it must hold no value.
 const dropValues = (error: pg.DatabaseError): void => {
+    const { message } = error;
+
     for (const key of Object.getOwnPropertyNames(error)) {
         if (!KEPT.includes(key)) {
             Reflect.deleteProperty(error, key);
@@ -34,6 +41,7 @@ const dropValues = (error: pg.DatabaseError): void => {
         writable: true,
         value: [
             `Postgres error ${error.code}`,
+            ...(NAMED_IN_MESSAGE.includes(error.code ?? '') ? [message] : []),
             ...NAMES.flatMap((name) => (error[name] ? [`${name} "${error[name]}"`] : [])),
         ].join(', '),
     });

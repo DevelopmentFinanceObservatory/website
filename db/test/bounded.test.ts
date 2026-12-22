@@ -19,9 +19,8 @@ import {
     type Load,
     loadWithin,
 } from '../bounded.ts';
-import { type LoadRequest, loadUpload } from '../load-upload.ts';
+import { type LoadRequest, loadUpload, withoutRows } from '../load-upload.ts';
 import { createTestDatabase } from './harness.ts';
-import { withoutRows } from '../load-upload.ts';
 
 type JobState = { status: { state: string; errorResult?: { reason: string } } };
 
@@ -384,6 +383,23 @@ test(
             [
                 'an upload whose host is not found, after its file was read to its end',
                 { upload: failWith('ENOTFOUND'), states: [RUNNING] },
+                'kept',
+                (calls, ms) => {
+                    assert.deepEqual(calls, ['load']);
+                    assert.ok(ms < BOUNDS.timeoutMs);
+                },
+            ],
+            [
+                'an upload every address of the host refused, after its file was read to its end',
+                {
+                    upload: async () => {
+                        throw Object.assign(
+                            new AggregateError([new Error('connect ECONNREFUSED 127.0.0.1:1')]),
+                            { code: 'ECONNREFUSED' },
+                        );
+                    },
+                    states: [RUNNING],
+                },
                 'kept',
                 (calls, ms) => {
                     assert.deepEqual(calls, ['load']);
@@ -1202,7 +1218,5 @@ test("BigQuery's refusal keeps its status and reasons, and none of its words", (
     assert.equal(error.message, 'BigQuery answered with HTTP 400, invalid');
     assert.equal(error.code, 400);
 
-    const lost = new Error('connect ECONNREFUSED');
-
-    assert.equal(withoutRows(lost), lost);
+    assert.equal((withoutRows(error) as Error).message, error.message);
 });

@@ -74,10 +74,11 @@ test('a failed migration is named by file and statement, without its query', asy
             () => assert.fail('the migration applied'),
             (reason: unknown) => reason,
         );
-        const text = inspect(error);
+        // The migrate job prints the stack, which shows no cause.
+        const stack = (error as Error).stack ?? '';
 
-        assert.match(text, place);
-        assert.match(text, /Postgres error 23514/);
-        assert.doesNotMatch(text, /ana@example|insert into|alter table/);
+        assert.match(stack, place);
+        assert.match(stack, /Postgres error 23514/);
+        assert.doesNotMatch(inspect(error), /ana@example|insert into|alter table/);
     }
 });

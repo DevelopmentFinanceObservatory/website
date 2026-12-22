@@ -8,7 +8,7 @@ index b593f0d..e955711 100644
    constructor(query, params, cause) {
 -    super(`Failed query: ${query}
 -params: ${params}`);
-+    super(`Failed query: ${query}`);
++    super(`Failed query: ${query}${cause ? `\n${cause.message}` : ""}`);
      this.query = query;
 -    this.params = params;
      this.cause = cause;
@@ -48,7 +48,7 @@ index 6db8b63..a12de42 100644
    constructor(query, params, cause) {
 -    super(`Failed query: ${query}
 -params: ${params}`);
-+    super(`Failed query: ${query}`);
++    super(`Failed query: ${query}${cause ? `\n${cause.message}` : ""}`);
      this.query = query;
 -    this.params = params;
      this.cause = cause;

@@ -54,13 +54,27 @@ const holdsNoValue = (error: unknown) => {
     return chain.at(-1) as Error & Record<string, unknown>;
 };
 
-const CASES: { kind: string; query: SQL; text: string; code: string; names?: object }[] = [
+const CASES: {
+    kind: string;
+    query: SQL;
+    text: string;
+    code: string;
+    names?: object;
+    says?: RegExp;
+}[] = [
     {
         kind: 'a constraint',
         query: sql`insert into probe values (${VALUE})`,
         text: 'insert into probe values ($1)',
         code: '23514',
         names: { schema: 'public', table: 'probe', constraint: 'probe_short' },
+    },
+    {
+        kind: 'no such column',
+        query: sql`select missing from probe where mail = ${VALUE}`,
+        text: 'select missing from probe where mail = $1',
+        code: '42703',
+        says: /"missing"/,
     },
     {
         kind: 'a bad cast',
@@ -86,7 +100,7 @@ test('a failed query gives no value away', async (t) => {
     await database
         .adminPool()
         .query(
-            'create table probe (mail text constraint probe_short check (length(mail) < 5)); grant insert on probe to public',
+            'create table probe (mail text constraint probe_short check (length(mail) < 5)); grant insert, select on probe to public',
         );
 
     const pool = new Pool({
@@ -98,7 +112,7 @@ test('a failed query gives no value away', async (t) => {
     pool.on('error', holdsNoValue);
     t.after(() => pool.end());
 
-    for (const { kind, query, text, code, names } of CASES) {
+    for (const { kind, query, text, code, names, says } of CASES) {
         const forms: [string, () => Promise<unknown>][] = [
             ['drizzle', () => drizzle(pool).execute(query)],
             ['a promise', () => pool.query(text, [VALUE])],
@@ -116,10 +130,13 @@ test('a failed query gives no value away', async (t) => {
 
         for (const [form, run] of forms) {
             await t.test(`${kind}, through ${form}`, async () => {
-                const error = holdsNoValue(await rejection(run()));
+                const thrown = await rejection(run());
+                const error = holdsNoValue(thrown);
 
                 assert.equal(error.code, code);
-                assert.match(error.message, new RegExp(code));
+                // The jobs print the stack, which shows no cause.
+                assert.match((thrown as Error).stack ?? '', new RegExp(`Postgres error ${code}`));
+                assert.match(error.message, says ?? /./);
 
                 for (const [name, value] of Object.entries(names ?? {})) {
                     assert.equal(error[name], value);
