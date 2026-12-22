@@ -333,7 +333,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     empty = true;
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
     empty = false;
-    payload = { textCards: [{ id: 'note', body: 'Keep this text' }] };
+    payload = { textCards: [{ id: 'note', kind: 'text', body: 'Keep this text' }] };
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
     payload = null;
     for (kind of ['search', 'conversation']) {

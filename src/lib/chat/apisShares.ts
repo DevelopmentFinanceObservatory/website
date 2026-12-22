@@ -3,7 +3,7 @@ import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { namedWithdrawal } from '../search/withdrawn.ts';
 import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
 import type { ShareMode } from './shareMode.ts';
-import type { ShareKind } from './sharePrune.ts';
+import { shareForViewer, type ShareKind } from './sharePrune.ts';
 import {
     deleteShareToken,
     fenceShareTokens,
@@ -473,7 +473,9 @@ export const readShare = (backend: SharesBackend, id: string): Promise<ShareReco
     });
 
 /** A share. No share under this id is a 404 SharesError with dfo-apis'
- *  code. */
+ *  code. Every page and route of the site's own reads a stored share here, as
+ *  a viewer receives it (`shareForViewer`). The public shares route relays its
+ *  own read and cuts it in src/lib/proxy/shareRead.ts. */
 export const readShareRecord = async (backend: SharesBackend, id: string): Promise<ShareRecord> => {
     const body = await json(await send(backend, sharePath(id)));
     const { kind, mode, title, slots, payload, created_at: createdAt, revision } = body;
@@ -490,7 +492,7 @@ export const readShareRecord = async (backend: SharesBackend, id: string): Promi
         throw new SharesError('backend_invalid');
     }
 
-    return {
+    return shareForViewer<ShareRecord>({
         id,
         kind: kind as ShareKind,
         mode,
@@ -502,7 +504,7 @@ export const readShareRecord = async (backend: SharesBackend, id: string): Promi
         slots: slots.map(slotOf),
         payload: payload ?? null,
         createdAt,
-    };
+    });
 };
 
 /** One page of what each slot of a share showed, newest first, an entry
