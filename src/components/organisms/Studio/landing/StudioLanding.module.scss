@@ -94,8 +94,8 @@
 
 // The two landing panels (Try one of these / My History) share one grid cell,
 // so the box is always as tall as the taller one and the vertically centred
-// stage stays put while they cross-fade. The closed panel is hidden from the
-// eye, the pointer and the Tab key.
+// stage stays put while they cross-fade. The closed panel is `inert`, so it
+// takes no click or Tab stop while it fades.
 .panels {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -104,7 +104,6 @@
 
 .panel {
     grid-area: 1 / 1;
-    pointer-events: none;
     opacity: 0;
     visibility: hidden;
     transition:
@@ -113,7 +112,6 @@
 }
 
 .panelOpen {
-    pointer-events: auto;
     opacity: 1;
     visibility: visible;
     transition-delay: 0s;

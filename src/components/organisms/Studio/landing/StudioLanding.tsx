@@ -146,6 +146,7 @@ const StudioLanding = ({
                     <div className={styles.panels}>
                         <div
                             className={classNames(styles.panel, tab === 'try' && styles.panelOpen)}
+                            inert={tab !== 'try'}
                         >
                             <div
                                 className={styles.suggestions}
@@ -172,6 +173,7 @@ const StudioLanding = ({
                                     styles.panel,
                                     tab === 'history' && styles.panelOpen,
                                 )}
+                                inert={tab !== 'history'}
                             >
                                 {history.length === 0 ? (
                                     <p className={styles.historyEmpty}>
