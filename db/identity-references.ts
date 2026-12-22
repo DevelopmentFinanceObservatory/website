@@ -326,6 +326,8 @@ export type Trailer = {
     text_ids: Record<string, TextIds>;
     /** Each version no line names, as `<id>@<version>` where its id is known. */
     unextracted_versions: string[];
+    /** The columns each of `unextracted_versions` was found in. */
+    version_columns: Record<string, string[]>;
     usage_log: Record<typeof USAGE_LOG.name, UsageLog>;
     /** The ids of the `share_ref` identities left out for not reading as one
      *  (`identityDocument`). */
@@ -634,7 +636,7 @@ const collectIn = async (
 
     const columns: Trailer['columns'] = {};
     const textIds: Trailer['text_ids'] = {};
-    const unextractedVersions = new Set<string>();
+    const versionColumns: Trailer['version_columns'] = {};
     const usageLog: UsageLog = { references: 0, ids: [], versions: [] };
     const unnamed = (values: Set<string>) =>
         [...values].filter((value) => !named.has(value)).sort();
@@ -691,7 +693,7 @@ const collectIn = async (
                 occurrences,
                 ...(unextracted.length > 0 && { unextracted }),
             };
-            unnamed(versions).forEach((version) => unextractedVersions.add(version));
+            unnamed(versions).forEach((version) => (versionColumns[version] ??= []).push(column));
         }
     }
 
@@ -702,7 +704,8 @@ const collectIn = async (
         schemas: ['public'],
         columns,
         text_ids: textIds,
-        unextracted_versions: [...unextractedVersions].sort(),
+        unextracted_versions: Object.keys(versionColumns).sort(),
+        version_columns: versionColumns,
         usage_log: { [USAGE_LOG.name]: usageLog },
         definitions_withheld: [...withheld].sort(),
         read_at: { website: [startedAt, new Date().toISOString()] },

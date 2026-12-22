@@ -190,7 +190,7 @@ test('every stored id is a reference or is reported, and only ids leave', async 
             id: 'studio01',
             kind: 'conversation',
             mode: 'snapshot',
-            title: 'Aid',
+            title: `Aid ${cv('5')}`,
             data: pruneForShare(canvas, 'conversation'),
         },
         { id: 'search01', kind: 'search', mode: 'live', title: 'aid', data: { query: 'aid' } },
@@ -270,6 +270,11 @@ test('every stored id is a reference or is reported, and only ids leave', async 
         `${spec('1')}@${cv('6')}`,
         `${spec('5')}@${cv('3')}`,
         'spec_8f3a1c5e9d2b4a7c6e0f1a2b3c4d5e6f@cv_2c9a01ff34',
+    ]);
+    assert.deepEqual(Object.keys(trailer.version_columns).sort(), trailer.unextracted_versions);
+    assert.deepEqual(trailer.version_columns[cv('5')], [
+        'public.conversation.data',
+        'public.share.title',
     ]);
     assert.deepEqual(trailer.usage_log, {
         'event.props': { references: 3, ids: [TYPED, spec('e')], versions: [cv('e')] },

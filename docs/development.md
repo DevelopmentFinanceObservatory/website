@@ -339,6 +339,7 @@ The last line is the trailer:
 - `columns` says how each column was treated (`read`, `unread`, `type` or `ungranted`) and why.
 - `text_ids` gives, for each searched column, the distinct ids `found`, their `occurrences`, and in `unextracted` the ids no reference names.
 - `unextracted_versions` lists each version no reference names together with its id, as `<id>@<version>` where the text shows the id and as the version alone elsewhere. A version that stands alone counts as named when any reference has that version, whatever its id.
+- `version_columns` names, for each entry of `unextracted_versions`, the columns it was found in.
 - `usage_log` gives, for `event.props` alone, the count of ids recorded (`references`) and the `ids` and `versions` no reference names, which open nothing and so do not stop the assembly.
 - `definitions_withheld` lists the ids whose stored identity did not read as an identity document and was left out.
 - `read_at` is when the run began and finished reading.
