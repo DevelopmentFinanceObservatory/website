@@ -4,8 +4,9 @@
 # then exit non-zero with stderr naming its first required setting. A bundle
 # that fails to load at all (a broken import, a bundling target mismatch)
 # also exits non-zero, so only the named setting tells the two apart, and an
-# exit of 0 fails the check. The card citation backfill runs by hand, so it
-# must print its usage for --help, before it reads any setting.
+# exit of 0 fails the check. The card citation backfill and the identity
+# reference collector run by hand, so each must print its usage for --help,
+# before it reads any setting.
 #
 # Usage: scripts/check-bundles.sh  (from the repository root)
 set -uo pipefail
@@ -55,20 +56,34 @@ check_env export-events EXPORT_BQ_PROJECT
 check_env migrate-shares PRESENTATION_SHARE_IMPORT_PRINCIPAL
 check_env check-library-shares SEARCH_API_BASE
 
-checked=$((checked + 1))
-echo "-- dist/backfill-card-cites.cjs --help"
-if [ ! -f dist/backfill-card-cites.cjs ]; then
-    fail "dist/backfill-card-cites.cjs is missing. Run its pnpm build:backfill-card-cites script first."
-elif ! stdout_output=$(env -i PATH="$PATH" node dist/backfill-card-cites.cjs --help); then
+# check_help <bundle> <option its usage names>
+check_help() {
+    local bundle="dist/$1.cjs" option="$2" stdout_output
+
+    checked=$((checked + 1))
+    echo "-- $bundle --help"
+
+    if [ ! -f "$bundle" ]; then
+        fail "$bundle is missing. Run its pnpm build:$1 script first."
+        return
+    fi
+
+    if ! stdout_output=$(env -i PATH="$PATH" node "$bundle" --help); then
+        echo "$stdout_output"
+        fail "$bundle --help exited non-zero."
+        return
+    fi
+
     echo "$stdout_output"
-    fail "dist/backfill-card-cites.cjs --help exited non-zero."
-else
-    echo "$stdout_output"
+
     case "$stdout_output" in
-    *"--write"*) ;;
-    *) fail "dist/backfill-card-cites.cjs --help did not print its usage." ;;
+    *"$option"*) ;;
+    *) fail "$bundle --help did not print its usage." ;;
     esac
-fi
+}
+
+check_help backfill-card-cites --write
+check_help collect-identity-references --release
 
 if [ "$failed" -ne 0 ]; then
     echo "Bundle smoke test failed ($checked bundles checked)." >&2

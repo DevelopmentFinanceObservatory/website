@@ -28,7 +28,8 @@
     "build:export-events": "esbuild db/export-events.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/export-events.cjs --external:pg-native",
     "build:migrate-shares": "esbuild db/migrate-shares.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/migrate-shares.cjs --external:pg-native",
     "build:check-library-shares": "esbuild db/check-library-shares.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/check-library-shares.cjs --external:pg-native",
-    "build:backfill-card-cites": "esbuild db/backfill-card-cites.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/backfill-card-cites.cjs --external:pg-native"
+    "build:backfill-card-cites": "esbuild db/backfill-card-cites.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/backfill-card-cites.cjs --external:pg-native",
+    "build:collect-identity-references": "esbuild db/collect-identity-references.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/collect-identity-references.cjs --external:pg-native"
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "3.1150.0",
