@@ -157,7 +157,7 @@ const A_MINUTE_S = 60;
 
 /** A message that already asks for a retry, as the API's "...failed; retry"
  *  and pendingRefusal's do. */
-const ASKS_RETRY = /\b(retry|(try|ask) again)\b/i;
+const ASKS_RETRY = /\b(retry|(try|ask|search) again)\b/i;
 
 /** What a refusal says: its own message as a sentence, then when to try
  *  again, where asking again can succeed and the message does not say. A
