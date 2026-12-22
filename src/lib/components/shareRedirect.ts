@@ -10,6 +10,7 @@ import {
     readComponent,
     resolveComponentAlias,
 } from './client.ts';
+import { everyInThrees } from './everyInThrees.ts';
 import { everyCardDraws } from './shareChart.ts';
 
 const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
@@ -151,20 +152,14 @@ export const legacyShareRedirect = async (
 
         if (!equivalent(share, slots, target.component)) return null;
 
-        const cards: Component[] = [];
+        const cards = target.component.items.filter((item) => typeof item !== 'string');
+        const sameFrames = await everyInThrees(cards, probe.signal, (card, index, signal) =>
+            equivalentFrame({ ...probe, signal }, slots[index]?.card?.frame, card),
+        );
 
-        for (const [index, item] of target.component.items.entries()) {
-            if (
-                typeof item === 'string' ||
-                !(await equivalentFrame(probe, slots[index]?.card?.frame, item))
-            ) {
-                return null;
-            }
-
-            cards.push(item);
+        if (!sameFrames || !(await everyCardDraws({ ...probe, fetch: drawingFetch }, cards))) {
+            return null;
         }
-
-        if (!(await everyCardDraws({ ...probe, fetch: drawingFetch }, cards))) return null;
 
         return `/${match?.[1]}/${alias.id}`;
     } catch (error) {

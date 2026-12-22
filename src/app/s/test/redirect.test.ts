@@ -3,6 +3,7 @@ import '../../../lib/test/serverModules.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerHooks } from 'node:module';
+import { setImmediate } from 'node:timers/promises';
 import {
     apisReplies,
     CACHE,
@@ -18,6 +19,8 @@ const PAGE = 'comp_00000000000000000000000001';
 // The ids of the cards, short of their last character.
 const ITEM = 'comp_0000000000000000000000000';
 const OLD_CARD = 'cmp_0000000000000000000000000';
+// The old frame of each card, short of its last character.
+const OLD_FRAME = 'cv_0000000000000000000000000000007';
 const APIS = 'http://127.0.0.1:29996';
 
 process.env.SEARCH_API_BASE = APIS;
@@ -43,6 +46,11 @@ test('issued share and embed URLs redirect only to readable equivalent component
     let undrawn: Record<number, () => Response> = {};
     let mode = 'snapshot';
     let legacyVersion = 'cv_00000000000000000000000000000061';
+    // Whether the old frame of the card at a place leads to the one its component draws. When
+    // set, each card has an old frame of its own.
+    let sameFrame: ((at: number) => boolean) | null = null;
+    let underWay = 0;
+    let mostUnderWay = 0;
     let empty = false;
     let pageLive: boolean | null = null;
     let mapped = true;
@@ -116,7 +124,9 @@ test('issued share and embed URLs redirect only to readable equivalent component
                                   revision: 1,
                                   frame: {
                                       spec_id: 'spec_00000000000000000000000000000061',
-                                      content_version: legacyVersion,
+                                      content_version: sameFrame
+                                          ? `${OLD_FRAME}${at}`
+                                          : legacyVersion,
                                   },
                               },
                     })),
@@ -160,6 +170,27 @@ test('issued share and embed URLs redirect only to readable equivalent component
                         },
                     })
                 );
+            }
+
+            if (sameFrame && pathname.includes(OLD_FRAME)) {
+                const same = sameFrame(Number(pathname.at(-1)));
+
+                mostUnderWay = Math.max(mostUnderWay, ++underWay);
+                await setImmediate();
+                underWay--;
+
+                return same
+                    ? new Response(null, {
+                          status: 308,
+                          headers: {
+                              'cache-control': CACHE.short,
+                              Location: pathname.replace(
+                                  /[^/]+$/,
+                                  'cv_00000000000000000000000000000061',
+                              ),
+                          },
+                      })
+                    : problemReply(404, 'not_found');
             }
 
             assert.equal(
@@ -236,6 +267,18 @@ test('issued share and embed URLs redirect only to readable equivalent component
         assert.equal(drawings.length, 3, label);
     }
     undrawn = {};
+
+    // The old frames are asked about three at a time, before any drawing, up to the first that
+    // is another.
+    const frameChecks = () => calls.filter((path) => path.includes(OLD_FRAME)).length;
+
+    sameFrame = () => true;
+    assert.equal((await moves()).moved, true);
+    assert.deepEqual([frameChecks(), mostUnderWay], [5, 3]);
+    sameFrame = (at) => at !== 1;
+    assert.deepEqual(await moves(), { moved: false, drawings: [] });
+    assert.equal(frameChecks(), 3);
+    sameFrame = null;
     cards = [['line', true]];
 
     mode = 'live';
