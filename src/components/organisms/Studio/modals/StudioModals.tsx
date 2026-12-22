@@ -149,7 +149,8 @@ const StudioModals = ({
                 open={modals.share.open}
                 onOpenChange={modals.share.setOpen}
                 scope={modals.share.scope}
-                title={title}
+                // An unnamed conversation is shared under its first prompt.
+                title={doc.conversationTitle?.text ?? firstPrompt}
                 data={shareData}
                 offerLive={sharesData}
                 createShare={createShare}

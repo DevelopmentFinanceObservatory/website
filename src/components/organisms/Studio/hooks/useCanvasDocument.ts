@@ -75,9 +75,16 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     // Canvas theme (Customize drawer) — per conversation.
     const [theme, setTheme] = useState<StudioTheme>(initial?.theme ?? DEFAULT_THEME);
     // The conversation's title (header) and who gave it, null while it is
-    // unnamed and shows its first question.
-    const [conversationTitle, setTitleState] = useState<SessionTitle | null>(() =>
-        initial ? titleOfSave(initial) : null,
+    // unnamed (liveTitle), and how many times a running turn has replaced it,
+    // which tells the top bar the changes to animate.
+    const [{ conversationTitle, titleWrites }, setTitleState] = useState<{
+        conversationTitle: SessionTitle | null;
+        titleWrites: number;
+    }>(() => ({ conversationTitle: initial ? titleOfSave(initial) : null, titleWrites: 0 }));
+    const putTitle = useCallback(
+        (next: SessionTitle | null) =>
+            setTitleState((prev) => ({ ...prev, conversationTitle: next })),
+        [],
     );
     // Chat + Canvas share points (see ShareMark).
     const [shareMarks, setShareMarks] = useState<ShareMark[]>([]);
@@ -97,41 +104,55 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setTitles({});
         setNotes({});
         setTheme(DEFAULT_THEME);
-        setTitleState(null);
+        putTitle(null);
         setShareMarks([]);
         setReplacedIds({});
-    }, []);
+    }, [putTitle]);
 
     // A saved conversation, exactly as it was left.
-    const load = useCallback((saved: SavedConversation) => {
-        setMarks({
-            pinnedIds: saved.pinnedIds,
-            removedIds: saved.removedIds,
-            localIds: saved.localIds ?? [],
-        });
-        setGrace({ ids: saved.graceIds ?? [], turn: saved.graceTurn ?? 0 });
-        setViews(saved.views ?? {});
-        setRatios(saved.ratios ?? {});
-        setPitches(saved.pitches ?? {});
-        setShownRowsMap(saved.shownRows ?? {});
-        setTextCards(saved.textCards ?? []);
-        setTitles(saved.titles ?? {});
-        setNotes(saved.notes ?? {});
-        setTheme(saved.theme ?? DEFAULT_THEME);
-        setTitleState(titleOfSave(saved));
-        setShareMarks(saved.shareMarks ?? []);
-        setReplacedIds(replacementsOf(saved.widgets));
-    }, []);
+    const load = useCallback(
+        (saved: SavedConversation) => {
+            setMarks({
+                pinnedIds: saved.pinnedIds,
+                removedIds: saved.removedIds,
+                localIds: saved.localIds ?? [],
+            });
+            setGrace({ ids: saved.graceIds ?? [], turn: saved.graceTurn ?? 0 });
+            setViews(saved.views ?? {});
+            setRatios(saved.ratios ?? {});
+            setPitches(saved.pitches ?? {});
+            setShownRowsMap(saved.shownRows ?? {});
+            setTextCards(saved.textCards ?? []);
+            setTitles(saved.titles ?? {});
+            setNotes(saved.notes ?? {});
+            setTheme(saved.theme ?? DEFAULT_THEME);
+            putTitle(titleOfSave(saved));
+            setShareMarks(saved.shareMarks ?? []);
+            setReplacedIds(replacementsOf(saved.widgets));
+        },
+        [putTitle],
+    );
 
     // The reader's own name for the conversation, or null to unname it.
     const setConversationTitle = useCallback(
-        (text: string | null) => setTitleState(text === null ? null : { text, by: 'reader' }),
-        [],
+        (text: string | null) => putTitle(text === null ? null : { text, by: 'reader' }),
+        [putTitle],
     );
 
     // A title the harness wrote, which leaves one the reader typed alone.
+    // `streamed` is one a running turn sent, not one read with the state.
     const takeWrittenTitle = useCallback(
-        (text: string) => setTitleState((prev) => withWrittenTitle(prev, text)),
+        (text: string, streamed: boolean) =>
+            setTitleState((prev) => {
+                const next = withWrittenTitle(prev.conversationTitle, text);
+
+                return next === prev.conversationTitle
+                    ? prev
+                    : {
+                          conversationTitle: next,
+                          titleWrites: prev.titleWrites + (streamed ? 1 : 0),
+                      };
+            }),
         [],
     );
 
@@ -331,6 +352,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         notes,
         theme,
         conversationTitle,
+        titleWrites,
         shareMarks,
         replacedIds,
         setTheme,

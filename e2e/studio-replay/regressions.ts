@@ -916,6 +916,34 @@ export const REGRESSIONS: Regression[] = [
                     .catch(() => {});
                 assert.equal(await title(), text);
             };
+            // The page load's animations in the title's bar, counted from
+            // the first script on.
+            await page.addInitScript(() => {
+                const animate = Element.prototype.animate;
+                const seen = window as unknown as { titleMotion: number };
+
+                seen.titleMotion = 0;
+                Element.prototype.animate = function counted(...args) {
+                    if (this.parentElement?.querySelector(':scope > button[aria-label="Rename"]')) {
+                        seen.titleMotion += 1;
+                    }
+
+                    return animate.apply(this, args);
+                };
+            });
+            await page.reload({ waitUntil: 'load' });
+
+            const motion = () =>
+                page.evaluate(() => (window as unknown as { titleMotion: number }).titleMotion);
+            // At rest the bar holds the one title, after its slash.
+            const restsOn = async (text: string) => {
+                await titleIs(text);
+                await settle(page);
+                assert.equal(
+                    await rename.evaluate((button) => button.parentElement?.textContent),
+                    `/${text}`,
+                );
+            };
             // Plays turn `at`, stopped at the first frame `where` matches
             // while `meanwhile` runs.
             const turnHeld = async (
@@ -935,8 +963,12 @@ export const REGRESSIONS: Regression[] = [
             const isTitle = (frame: Frame) => frame.event === 'session.title';
             const isReply = (frame: Frame) => frame.event === 'message.delta';
 
-            await turnHeld(1, isTitle, () => titleIs(player.scenario.turns[0]!.question));
-            await titleIs('Datasets held');
+            await turnHeld(1, isTitle, () => titleIs('New session'));
+            await restsOn('Datasets held');
+
+            const swapped = await motion();
+
+            assert.ok(swapped > 0, 'the written title is animated');
 
             // Mid-turn, with an open field that closes unchanged.
             await turnHeld(2, isTitle, async () => {
@@ -948,23 +980,30 @@ export const REGRESSIONS: Regression[] = [
             let changed = Date.now();
 
             await field.press('Enter');
-            await titleIs('Data sources');
+            await restsOn('Data sources');
+            assert.equal(await motion(), swapped);
             await reopen(page, saved, changed);
-            await titleIs('Data sources');
+            await restsOn('Data sources');
+            assert.equal(await motion(), 0);
 
             // The reloaded title is still the harness's, and the next one
             // shows while the turn runs.
-            await turnHeld(3, isReply, () => titleIs('Data on health'));
+            await turnHeld(3, isReply, () => restsOn('Data on health'));
 
+            const written = await motion();
+
+            assert.ok(written > 0, 'the next written title is animated');
             changed = Date.now();
             await rename.click();
             await field.fill('My notes');
             await field.press('Enter');
-            await titleIs('My notes');
+            await restsOn('My notes');
+            assert.equal(await motion(), written);
             await reopen(page, saved, changed);
             await titleIs('My notes');
             await playTurn(session, 4);
-            await titleIs('My notes');
+            await restsOn('My notes');
+            assert.equal(await motion(), 0);
             clean(session);
         },
     },

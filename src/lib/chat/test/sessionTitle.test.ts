@@ -1,6 +1,7 @@
 /**
  * `sessionTitle.ts`: which titles the harness may replace, also once saved,
- * shared, forked or kept through a guest's sign-in.
+ * shared, forked or kept through a guest's sign-in, and what an unnamed
+ * session shows.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -8,8 +9,16 @@ import test from 'node:test';
 import { stashGuestSession, takeGuestSession } from '../../studio/guestStash.ts';
 import { forkOf, openedSave } from '../fork.ts';
 import type { SavedConversation } from '../history.ts';
-import { savedTitle, type SessionTitle, titleOfSave, withWrittenTitle } from '../sessionTitle.ts';
+import {
+    liveTitle,
+    savedTitle,
+    type SessionTitle,
+    titleOfSave,
+    withWrittenTitle,
+} from '../sessionTitle.ts';
 import { pruneForShare } from '../sharePrune.ts';
+
+import type { ChatState } from '@/components/organisms/Studio/hooks/useChat';
 
 const QUESTION = 'How much health aid did Kenya get?';
 const LONG = 'How much aid? '.repeat(40).trim();
@@ -97,4 +106,41 @@ test('a written title replaces every title but the reader’s', () => {
     assert.deepEqual(withWrittenTitle(null, 'Debt'), harness('Debt'));
     assert.deepEqual(withWrittenTitle(harness('Aid'), 'Debt'), harness('Debt'));
     assert.deepEqual(withWrittenTitle(reader('Aid'), 'Debt'), reader('Aid'));
+});
+
+test('an unnamed session shows a placeholder until its first turn ends', () => {
+    type Chat = Parameters<typeof liveTitle>[2];
+    const user = { role: 'user', text: QUESTION } as const;
+    const chat = (fields: Partial<Chat>): Chat => ({
+        messages: [user, { role: 'bot', text: '' }],
+        thinking: false,
+        clarify: null,
+        plan: null,
+        ...fields,
+    });
+    const plan = (live: boolean) => ({ live }) as ChatState['plan'];
+    const running = chat({ thinking: true });
+
+    for (const [state, shown] of [
+        [running, 'New session'],
+        [chat({ plan: plan(true) }), 'New session'],
+        [chat({ clarify: {} as ChatState['clarify'] }), 'New session'],
+        // An answer to a pause continues the first turn.
+        [
+            chat({
+                thinking: true,
+                messages: [...running.messages, { ...user, answer: true }],
+            }),
+            'New session',
+        ],
+        [chat({}), QUESTION],
+        [chat({ plan: plan(false) }), QUESTION],
+        [chat({ thinking: true, messages: [...running.messages, user] }), QUESTION],
+        [chat({ thinking: true, messages: [] }), QUESTION],
+    ] as const) {
+        assert.equal(liveTitle(null, QUESTION, state), shown);
+    }
+
+    assert.equal(liveTitle(reader('My notes'), QUESTION, running), 'My notes');
+    assert.equal(liveTitle(harness('Debt'), QUESTION, running), 'Debt');
 });

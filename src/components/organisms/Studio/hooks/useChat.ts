@@ -537,7 +537,8 @@ const restoredWidgets = (saved: ChatSnapshot): TurnWidget[] =>
  * instead of an empty chat. `onCardReplaced` hears of a card the harness
  * redrew under a new id (`replaces`), in the same update that swaps it, so
  * the canvas moves the old card's settings across. `onTitle` hears each
- * title the harness holds for the conversation, from a stream or a read.
+ * title the harness holds for the conversation, from a stream (`streamed`)
+ * or a read.
  */
 export const useChat = (
     initial?: ChatSnapshot,
@@ -551,7 +552,7 @@ export const useChat = (
         holdRemovals = false,
     }: {
         onCardReplaced?: (from: string, to: string) => void;
-        onTitle?: (title: string) => void;
+        onTitle?: (title: string, streamed: boolean) => void;
         // The page may read the harness's state (reattach): a signed-in
         // user's own conversation. A guest's read is refused.
         readsState?: boolean;
@@ -1523,7 +1524,7 @@ export const useChat = (
                 // The title is the conversation's, so a stopped turn's
                 // counts too.
                 if (frame.event === 'session.title') {
-                    onTitleRef.current?.(frame.title);
+                    onTitleRef.current?.(frame.title, true);
                 }
 
                 if (muted) {
@@ -3544,7 +3545,7 @@ export const useChat = (
             // stored. A turn no stream holds has stored its own, which a
             // resume does not send again.
             if (read.title && !(read.turn?.status === 'running' && read.turn.lease_live)) {
-                onTitleRef.current?.(read.title);
+                onTitleRef.current?.(read.title, false);
             }
 
             if (read.manifest) {

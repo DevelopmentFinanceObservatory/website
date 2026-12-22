@@ -1,4 +1,8 @@
+import { isPrompt } from '../studio/transcript.ts';
+
 import type { SavedConversation } from './history.ts';
+
+import type { ChatState } from '@/components/organisms/Studio/hooks/useChat';
 
 /**
  * A session's title and who gave it: the reader, whose title nothing
@@ -9,6 +13,25 @@ export type SessionTitle = { text: string; by: 'reader' | 'harness' };
 
 // The most characters of a title a save keeps.
 const SAVED_CHARS = 400;
+
+/** What an unnamed session is called while its first turn runs. */
+export const PLACEHOLDER_TITLE = 'New session';
+
+/** The title the open session shows. An unnamed one shows a placeholder until
+ *  its first turn ends, since the harness writes a title during that turn,
+ *  and its first question after. A turn paused on a plan or a question has
+ *  not ended. */
+export const liveTitle = (
+    title: SessionTitle | null,
+    firstQuestion: string,
+    chat: Pick<ChatState, 'messages' | 'thinking' | 'clarify' | 'plan'>,
+): string => {
+    if (title) return title.text;
+
+    const open = chat.thinking || chat.clarify !== null || !!chat.plan?.live;
+
+    return open && chat.messages.filter(isPrompt).length === 1 ? PLACEHOLDER_TITLE : firstQuestion;
+};
 
 /** The title fields a save of a session holds. An unnamed session is saved
  *  under its first question. */

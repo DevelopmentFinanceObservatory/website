@@ -6,6 +6,7 @@
 .session {
     @include flex(row, flex-start, center);
 
+    position: relative;
     flex: 1 1 auto;
     gap: rem(10);
     min-width: 0;
@@ -43,6 +44,13 @@
     line-height: rem(20);
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+// The outgoing copy of a replaced title (TitleSwap), out of the bar's layout.
+.leaving {
+    position: absolute;
+    pointer-events: none;
+    user-select: none;
 }
 
 // A 24 px hit area around the 20 px glyph.

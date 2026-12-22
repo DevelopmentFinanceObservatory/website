@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import MoreMenu, { type MoreMenuItem } from '../../workspace/MoreMenu';
 import { useStudioModel } from '../../hooks/studioContext';
 import { usePromptShell } from './shellContext';
+import { TitleSwap } from './TitleSwap';
 import styles from './TopBar.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';
@@ -22,6 +23,7 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
     const [draft, setDraft] = useState<string | null>(null);
     // The title the open field started from.
     const openedOn = useRef('');
+    const text = useRef<HTMLSpanElement>(null);
     const pencil = useRef<HTMLButtonElement>(null);
     // Whether the open field has finished. Enter and Escape remove the
     // focused field, and the blur that removal can fire must not commit a
@@ -48,6 +50,13 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
 
     return (
         <div className={classNames(styles.session, compact && styles.compact)}>
+            <TitleSwap
+                title={title}
+                writes={doc.titleWrites}
+                editing={draft !== null}
+                textRef={text}
+                pencilRef={pencil}
+            />
             {!compact && (
                 <span className={styles.slash} aria-hidden="true">
                     /
@@ -55,7 +64,7 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
             )}
             {draft === null ? (
                 <>
-                    <span className={styles.title} title={title}>
+                    <span ref={text} className={styles.title} title={title}>
                         {title}
                     </span>
                     <button
