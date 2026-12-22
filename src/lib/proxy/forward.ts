@@ -289,10 +289,15 @@ export type ForwardOptions = {
     // refusal or an unreachable upstream, carry PUBLIC_READ_CORS. The
     // upstream's answers carry the CORS headers it sends.
     publicRead?: boolean;
-    // Reshapes the upstream response before it is relayed (/openapi.json's
-    // public document). A throw, such as a body that fails while it is read,
-    // answers as an unreachable upstream.
-    rewrite?: (upstream: Response) => Promise<Response>;
+    // Runs before the upstream call, with the headers that call goes with, so a
+    // read it makes names the same caller. A Response it returns is relayed as
+    // the upstream's own, in place of the call, and a throw answers as an
+    // unreachable upstream.
+    guard?: (headers: Headers) => Promise<Response | null>;
+    // Reshapes the upstream response, answered to a call sent with `headers`,
+    // before it is relayed (/openapi.json's public document). A throw, such as
+    // a body that fails while it is read, answers as an unreachable upstream.
+    rewrite?: (upstream: Response, headers: Headers) => Promise<Response>;
     // The signed-in user's id for a call with no valid API key, null for a
     // guest. dfo-apis counts a relayed caller in the tier the site vouches
     // for, so a call to it from a signed-in browser names the user's account
@@ -730,15 +735,29 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
           )
         : undefined;
     let upstream: Response;
+    const guarded = async () => {
+        try {
+            return await options.guard?.(headers);
+        } catch (error) {
+            // A client that left aborted the call itself.
+            if (!req.signal.aborted) {
+                console.error(
+                    `relay failed before the upstream call: ${new URL(options.target).pathname}`,
+                    error,
+                );
+            }
+
+            throw error;
+        }
+    };
 
     if (req.signal.aborted) leave();
     req.signal.addEventListener('abort', leave, { once: true });
 
     try {
-        upstream = await apisCall(
-            options.firstParty ? apisFirstPartyFetch : apisFetch,
-            options.target,
-            {
+        upstream =
+            (await guarded()) ??
+            (await apisCall(options.firstParty ? apisFirstPartyFetch : apisFetch, options.target, {
                 method: req.method,
                 headers,
                 body: hasBody ? (options.body ?? req.body) : undefined,
@@ -749,8 +768,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
                 // A client that leaves takes the upstream call with it, a body
                 // that has gone quiet included.
                 signal: call.signal,
-            } as RequestInit,
-        );
+            } as RequestInit));
     } catch (error) {
         if (options.firstParty && !req.signal.aborted) {
             const refused = error instanceof ApisProofError || error instanceof ApisRedirectError;
@@ -817,7 +835,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         const { status } = upstream;
 
         try {
-            upstream = await options.rewrite(upstream);
+            upstream = await options.rewrite(upstream, headers);
         } catch (error) {
             return earlyFailure(error, status);
         }

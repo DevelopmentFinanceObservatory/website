@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { rowsFromOrder } from '../../../components/organisms/Studio/canvas/rows.ts';
+import { rowsFromOrder, rowsFromRects } from '../../../components/organisms/Studio/canvas/rows.ts';
 import { savedCanvasWidgetsOf } from '../canvas.ts';
 import { openedSave } from '../fork.ts';
 import type { SavedConversation } from '../history.ts';
@@ -139,34 +139,6 @@ test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown,
     assert.equal('pads' in pruneForShare(saved, 'card', 'note-1'), false);
 });
 
-test('shareForViewer: a stored conversation, canvas or card share reaches a viewer without its sessionId', () => {
-    for (const kind of ['conversation', 'canvas', 'card'] as const) {
-        const row = {
-            id: 'abcd1234',
-            kind,
-            data: {
-                sessionId: 'harness-1',
-                componentRefs: saved.componentRefs,
-                title: 'Chat',
-                turnCount: 2,
-            },
-        };
-
-        assert.deepEqual(shareForViewer(row), {
-            id: 'abcd1234',
-            kind,
-            data: { sessionId: null, componentRefs: [], title: 'Chat', turnCount: 2 },
-        });
-        assert.equal(row.data.sessionId, 'harness-1');
-    }
-});
-
-test('shareForViewer: a search share passes through', () => {
-    const row = { id: 'srch0001', kind: 'search', data: { query: 'child mortality' } };
-
-    assert.equal(shareForViewer(row), row);
-});
-
 test('pruneForShare: canvas and card shares store each card with its component revision', () => {
     const card = (id: string, revision: number) => ({
         kind: 'key_number' as const,
@@ -210,7 +182,7 @@ const board: SavedConversation = {
     widgets: [
         keyNumber('cmp_old', 1),
         keyNumber('cmp_grace', 1),
-        keyNumber('cmp_new', 2, { replaced: ['cmp_gone'] }),
+        keyNumber('cmp_new', 2, { replaced: ['cmp_gone'], before: { Year: 'Taken off' } }),
         keyNumber('cmp_gone', 3),
     ],
     textCards: [
@@ -287,6 +259,55 @@ for (const [label, state, shown] of [
             assert.deepEqual(new Set(Object.keys(pruned[key]!)), new Set(shown), key);
         }
     });
+
+    for (const kind of ['canvas', 'card'] as const) {
+        test(`shareForViewer: a stored ${kind} share of ${label} gives the cards its page shows and nothing of another`, () => {
+            // As a share made before the cut holds it, with the slots of the
+            // first cards and one more for a card taken off.
+            const slotOf: Record<string, number> = { cmp_new: 0, cmp_gone: 1 };
+            // A card share's page draws a slotted card only where it is first.
+            const drawn = shown.filter((id) => kind === 'canvas' || id !== 'cmp_new');
+            const payload = {
+                ...board,
+                ...state,
+                sessionId: null,
+                widgets: board.widgets.map((widget) => ({ ...widget, slot: slotOf[widget.id] })),
+            } as unknown as SavedConversation;
+            const slots = [
+                { slot: 1, card: { component_id: 'cmp_new', revision: 1 } },
+                { slot: 2, card: { component_id: 'cmp_gone', revision: 1 } },
+            ];
+            const share = JSON.parse(JSON.stringify({ id: 'Ab3dEf7h', kind, payload, slots })) as {
+                id: string;
+                kind: string;
+                payload: SavedConversation;
+                slots: typeof slots;
+            };
+            const viewed = shareForViewer(share);
+            const text = JSON.stringify(viewed);
+            const ids = savedCanvasWidgetsOf(viewed.payload).map(({ id }) => id);
+
+            assert.deepEqual(ids, drawn);
+            assert.deepEqual(
+                savedCanvasWidgetsOf(share.payload).map(({ id }) => id),
+                shown,
+            );
+
+            for (const gone of [...REMOVED, 'Taken off', 'Other123']) {
+                assert.equal(text.includes(gone), false, gone);
+            }
+
+            assert.deepEqual(viewed.slots, [
+                kind === 'canvas' ? slots[0] : { slot: 1, card: null },
+                { slot: 2, card: null },
+            ]);
+            assert.deepEqual(
+                rowsFromOrder(ids, viewed.payload.order!, viewed.payload.layout),
+                rowsFromOrder(ids, share.payload.order!, share.payload.layout),
+            );
+            assert.equal(JSON.stringify(shareForViewer(viewed)), text);
+        });
+    }
 }
 
 test('pruneForShare: a canvas share keeps the rows of its cards, less the ones taken off', () => {
@@ -300,4 +321,163 @@ test('pruneForShare: a canvas share keeps the rows of its cards, less the ones t
         rowsFromOrder(ids, pruned.order!, pruned.layout),
         rowsFromOrder(ids, board.order!, board.layout),
     );
+});
+
+const slots = [{ slot: 1, card: { component_id: 'cmp_a', revision: 1 } }];
+
+test('shareForViewer: a share whose payload lists no canvas passes through', () => {
+    for (const share of [
+        // Its transcript shows every card.
+        { kind: 'conversation', payload: { ...board, removedIds: REMOVED }, slots },
+        { kind: 'search', payload: { query: 'child mortality' }, slots: [] },
+        // The SDK's, whose author put every slot there.
+        { kind: 'canvas', payload: null, slots },
+        { kind: 'card', payload: { widgets: [] }, slots },
+        { kind: 'card', payload: null, slots: [...slots, { ...slots[0], slot: 2 }] },
+    ]) {
+        assert.equal(shareForViewer(share), share, share.kind);
+    }
+});
+
+test('shareForViewer: a canvas whose every card was taken off leaves no slot to draw', () => {
+    const { payload, slots: left } = shareForViewer({
+        kind: 'canvas',
+        payload: { widgets: [{ ...keyNumber('c1', 1), slot: 0 }], removedIds: ['c1'] },
+        slots,
+    });
+
+    assert.deepEqual((payload as unknown as SavedConversation).widgets, []);
+    assert.deepEqual(left, [{ slot: 1, card: null }]);
+});
+
+test('a hidden card under the id of a shown one is neither stored nor read', () => {
+    const doubled = {
+        ...saved,
+        widgets: [keyNumber('c1', 1, { value: 'old' }), keyNumber('c1', 2)],
+    };
+    const values = (of: unknown) =>
+        (of as SavedConversation).widgets.map((card) => card.kind === 'key_number' && card.value);
+
+    for (const kept of [
+        pruneForShare(doubled, 'canvas'),
+        pruneForShare(doubled, 'card', 'c1'),
+        shareForViewer({ kind: 'canvas', payload: doubled, slots: [] }).payload,
+    ]) {
+        assert.deepEqual(values(kept), ['value of c1']);
+    }
+});
+
+test('pruneForShare: a body with no canvas fields, or malformed ones, still gives its one card', () => {
+    const widgets = [keyNumber('c1', 1), null, keyNumber('c2', 2)];
+    const junk = { pinnedIds: 'c1', textCards: {}, removedIds: 5, canvas: { ids: 5 } };
+
+    for (const fields of [{}, junk]) {
+        const body = { id: 'conv', widgets, ...fields } as unknown as SavedConversation;
+
+        assert.deepEqual(
+            pruneForShare(body, 'card', 'c1').widgets.map(({ id }) => id),
+            ['c1'],
+        );
+        assert.deepEqual(
+            pruneForShare(body, 'canvas').widgets.map(({ id }) => id),
+            ['c2'],
+        );
+    }
+});
+
+test('shareForViewer: a payload whose cards are all malformed gives none of them', () => {
+    for (const list of ['widgets', 'textCards']) {
+        const { payload } = shareForViewer({
+            kind: 'canvas',
+            payload: {
+                [list]: [{ kind: 'chart', title: 'Taken off' }],
+                titles: { gone: 'Taken off' },
+                removedIds: ['gone'],
+            },
+            slots: [],
+        });
+
+        assert.doesNotMatch(JSON.stringify(payload), /gone|Taken off/, list);
+    }
+});
+
+test('shareForViewer: a card share of several cards gives the ones its page draws', () => {
+    const three = [1, 2, 3].map((slot) => ({
+        slot,
+        card: slot === 1 ? null : { component_id: `cmp_${slot}`, revision: 1 },
+    }));
+    const filled = ({ slots: left }: { slots: readonly { slot: number; card: unknown }[] }) =>
+        left.filter(({ card }) => card !== null).map(({ slot }) => slot);
+
+    const share = shareForViewer({
+        kind: 'card',
+        payload: {
+            widgets: [
+                { ...keyNumber('c2', 1), slot: 1 },
+                { ...keyNumber('c3', 1), slot: 2 },
+                // Stored with its values, so the page draws it as it is.
+                keyNumber('kept', 1),
+            ],
+        },
+        slots: three,
+    });
+
+    assert.deepEqual(filled(share), [2]);
+    assert.deepEqual(
+        (share.payload as unknown as SavedConversation).widgets.map(({ id }) => id),
+        ['c2', 'kept'],
+    );
+});
+
+test('shareForViewer: malformed fields read as a canvas without them', () => {
+    const card = keyNumber('c1', 1);
+
+    for (const field of [
+        'pinnedIds',
+        'removedIds',
+        'graceIds',
+        'graceTurn',
+        'textCards',
+        'canvas',
+        'localIds',
+        'owedRemovals',
+        'layout',
+        'order',
+        'pads',
+        'titles',
+        'notes',
+        'views',
+        'ratios',
+        'pitches',
+        'shownRows',
+    ]) {
+        for (const value of [null, 7, 'text', [null], [[null, 'c1', ['c1']]], { c1: null }]) {
+            const { payload } = shareForViewer({
+                kind: 'canvas',
+                payload: { widgets: [null, 'x', { id: 4 }, card], [field]: value },
+                slots: [],
+            });
+
+            assert.deepEqual(
+                (payload as unknown as SavedConversation).widgets,
+                [card],
+                `${field} ${JSON.stringify(value)}`,
+            );
+        }
+    }
+});
+
+test('shareForViewer: a board saved as free rects keeps its rows', () => {
+    const layout = {
+        cmp_old: { col: 0, row: 0, w: 14, h: 4 },
+        cmp_gone: { col: 15, row: 0, w: 14, h: 9 },
+        cmp_new: { col: 0, row: 10, w: 14, h: 4 },
+    };
+    const payload = { ...board, order: undefined, removedIds: REMOVED, layout };
+    const cards = savedCanvasWidgetsOf(payload)
+        .filter(({ id }) => id in layout)
+        .map(({ id }) => ({ id, small: false }));
+    const viewed = shareForViewer({ kind: 'canvas', payload, slots: [] }).payload;
+
+    assert.deepEqual(rowsFromRects(cards, viewed.layout), rowsFromRects(cards, layout));
 });
