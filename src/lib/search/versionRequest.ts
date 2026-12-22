@@ -17,6 +17,7 @@ import { apisCall, globalFetch } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 
 import type { OperationProgress } from './operationPoll.ts';
+import { refusalRetryable } from './refusalRetryable.ts';
 import { isProblem } from './v2/problem.ts';
 import type { FileDigest, Job, Problem, VersionFacts } from './v2/types.ts';
 
@@ -139,11 +140,13 @@ export const fileFor = (
 /** A refusal on the version path: the problem's `code`, `status` and
  *  `detail` as the message, read as downloadFailureMessage reads any
  *  Datasets refusal. A refusal the API sent as a problem document carries it
- *  whole as `problem`, with its `action` and `next`. A file not written yet
+ *  whole as `problem`, with its `action` and `next`. `retryable` says whether
+ *  asking again can succeed (refusalRetryable). A file not written yet
  *  also carries `retryAfter`, the seconds to wait as a `Retry-After` value. */
 export type VersionPathError = Error & {
     status: number;
     code: string | null;
+    retryable: boolean;
     problem?: Problem;
     retryAfter?: string;
 };
@@ -160,6 +163,7 @@ const refusal = (body: unknown, status: number): VersionPathError => {
     return Object.assign(new Error(message), {
         status,
         code: typeof record.code === 'string' ? record.code : null,
+        retryable: refusalRetryable(body, status),
         ...(isProblem(body) ? { problem: body } : {}),
     });
 };
@@ -169,6 +173,7 @@ const unreadable = (what: string, status: number): VersionPathError =>
     Object.assign(new Error(`${what} answered ${status} with a body the site cannot read.`), {
         status,
         code: null,
+        retryable: false,
     });
 
 const isFacts = (value: unknown): value is VersionFacts => {
@@ -202,7 +207,7 @@ const pendingRefusal = (name: string, retryAfter: string): VersionPathError =>
         new Error(
             `This version's ${name} file is not ready yet. Try again in ${retryAfter} seconds.`,
         ),
-        { status: 503, code: 'file_pending', retryAfter },
+        { status: 503, code: 'file_pending', retryable: true, retryAfter },
     );
 
 /** A file the version cannot make: 422 `format_unavailable`, with nothing to
@@ -214,7 +219,7 @@ const absentRefusal = (name: string): VersionPathError =>
                 ? 'This version has no README, sources and citation to zip with the CSV. Untick README to download the CSV alone.'
                 : `This version has no ${name} file. Choose another format.`,
         ),
-        { status: 422, code: 'format_unavailable' },
+        { status: 422, code: 'format_unavailable', retryable: false },
     );
 
 /** The download of the file `choice` names, or its refusal (pendingRefusal,
@@ -242,6 +247,7 @@ const download = (
             {
                 status: 502,
                 code: null,
+                retryable: false,
             },
         ) satisfies VersionPathError;
     }
@@ -360,6 +366,7 @@ export async function requestVersionFacts(
         Object.assign(new Error('The build is taking too long. Try again later.'), {
             status: 504,
             code: 'job_deadline',
+            retryable: true,
         }) satisfies VersionPathError;
     const read = async (url: string, init: RequestInit = {}) => {
         if (now() > deadline) {

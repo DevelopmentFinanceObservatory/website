@@ -1342,6 +1342,12 @@ const columnText = (row: Record<string, unknown>, key: string): string | null =>
     cellText(row[key], key) ??
     (key.endsWith(LABEL_SUFFIX) ? cellText(row[key.slice(0, -LABEL_SUFFIX.length)], key) : null);
 
+/** What a cell names, by which rows are told apart: a label column's id,
+ *  since two ids can share one label. */
+const columnIdentity = (row: Record<string, unknown>, key: string): string | null =>
+    (key.endsWith(LABEL_SUFFIX) ? cellText(row[key.slice(0, -LABEL_SUFFIX.length)], key) : null) ??
+    cellText(row[key], key);
+
 /** The columns a label column stands in for: the id it names (`stat_var` or
  *  FrameRow's `<role>`), and a role's code and party columns. */
 const labelledAway = (label: string): string[] => {
@@ -1378,7 +1384,8 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
     );
     const always = (key: string) => PERIODS.includes(key) || key === 'value';
     const varies = (key: string) =>
-        page.items.length < 2 || new Set(page.items.map((row) => columnText(row, key))).size > 1;
+        page.items.length < 2 ||
+        new Set(page.items.map((row) => columnIdentity(row, key))).size > 1;
     const keys = present.filter((key) => !replaced.has(key) && (always(key) || varies(key)));
     const heading = (key: string) =>
         columnLabel(key.endsWith(LABEL_SUFFIX) ? key.slice(0, -LABEL_SUFFIX.length) : key);

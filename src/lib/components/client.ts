@@ -33,6 +33,9 @@ export type Component = {
      *  every other kind. */
     live: boolean | null;
     rows: FrameRow[];
+    /** How many of the drawing's rows are not frame rows (isFrameRow), and so
+     *  are left out of `rows`. */
+    droppedRows: number;
     /** A line or bar card's drawing, which only the first-party drawing route
      *  serves (`withCharts`). Null from every other read. */
     chart: ChartWidget | null;
@@ -86,6 +89,8 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
     const links = asRecord(body.links);
     const path = componentPath(body.id);
     const items: Component['items'] = [];
+    const served: unknown[] = Array.isArray(payload?.rows) ? payload.rows : [];
+    const rows = served.filter(isFrameRow);
 
     if (Array.isArray(body.items)) {
         for (const raw of body.items) {
@@ -126,7 +131,8 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
             : [],
         items,
         live: body.kind === 'page' ? (body.live as boolean) : null,
-        rows: Array.isArray(payload?.rows) ? payload.rows.filter(isFrameRow) : [],
+        rows,
+        droppedRows: served.length - rows.length,
         chart: null,
         citeAs: text(body.cite_as),
         rowsHref: links?.rows === `${path}?format=csv` ? links.rows : null,
@@ -199,6 +205,19 @@ const readBody = async (res: Response, id?: string): Promise<Component> => {
 
     if (!component || (id && component.id !== id)) {
         throw new ComponentError('backend_invalid');
+    }
+
+    const dropped = [component, ...component.items].reduce(
+        (sum, card) => sum + (typeof card === 'string' ? 0 : card.droppedRows),
+        0,
+    );
+
+    if (dropped > 0) {
+        console.error('component rows dropped', {
+            component: component.id,
+            dropped,
+            reason: 'not_a_frame_row',
+        });
     }
 
     return component;

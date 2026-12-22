@@ -305,7 +305,7 @@ test('a refused version request and a failed job throw the problem code', async 
 
     await assert.rejects(
         requestVersionFile(SPEC, { format: 'csv', bundle: false }, { fetchImpl: throughGateway }),
-        { code: 'too_many_rows', status: 422, message: 'Too many rows.' },
+        { code: 'too_many_rows', status: 422, retryable: false, message: 'Too many rows.' },
     );
 
     fresh();
@@ -591,7 +591,7 @@ test('a format the version does not list refuses 422 format_unavailable, with no
             { format: 'csv', bundle: false },
             { fetchImpl: throughGateway, sleep: noSleep },
         ),
-        { status: 503, code: 'file_pending', retryAfter: '30' },
+        { status: 503, code: 'file_pending', retryable: true, retryAfter: '30' },
     );
 });
 
@@ -630,7 +630,7 @@ test('a job read that outlasts the deadline is aborted and refused job_deadline'
             { format: 'csv', bundle: false },
             { fetchImpl: stalledJobRead(signals), sleep: noSleep, deadlineMs: 20 },
         ),
-        { status: 504, code: 'job_deadline' },
+        { status: 504, code: 'job_deadline', retryable: true },
     );
     assert.equal(signals.length, 1);
     assert.equal(signals[0]!.aborted, true);
@@ -666,7 +666,7 @@ test('a job read that answers succeeded past the deadline is refused job_deadlin
             { format: 'csv', bundle: false },
             { fetchImpl: lateSuccess, sleep: noSleep, now: () => clock, deadlineMs: 1_000 },
         ),
-        { status: 504, code: 'job_deadline' },
+        { status: 504, code: 'job_deadline', retryable: true },
     );
     // The facts are never read.
     assert.deepEqual(reads, [`/v2/datasets/${SPEC}/versions`, `/v2/jobs/${JOB}`]);

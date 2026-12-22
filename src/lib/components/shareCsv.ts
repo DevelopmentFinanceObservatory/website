@@ -37,6 +37,9 @@ export const componentShareCsv = async (
                 ? await readSlotDrawing(backend, id, query)
                 : await readSharedDrawing(backend, id, query);
 
+        // A file short of rows would read as whole.
+        if (card?.droppedRows) throw new ComponentError('backend_invalid');
+
         if (!card || !card.rows.some((row) => Object.keys(row).length)) return missing();
 
         return new Response(rowsCsv(card.rows), {

@@ -1116,6 +1116,12 @@ test('a preview table shows a variable by its name, and by its id where it has n
         ['Amount_A'],
         ['Amount_B'],
     ]);
+    // Two variables of one name are still two variables.
+    assert.deepEqual(variables([row('Amount_A', 'Aid'), row('Amount_B', 'Aid')]), [
+        ['Aid'],
+        ['Aid'],
+    ]);
+    assert.deepEqual(variables([row('Amount_A', 'Aid'), row('Amount_A', 'Aid')]), [[], []]);
 });
 
 test('the unit token opens a picker only when the answer states unit scope alternatives', () => {

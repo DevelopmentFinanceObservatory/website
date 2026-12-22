@@ -31,6 +31,7 @@ import type {
 } from '@developmentfinance/client/wire';
 
 import { datasetsFetch } from './datasetsFetch.ts';
+import { refusalRetryable } from './refusalRetryable.ts';
 
 export type { OperationEnvelope, OperationProgress };
 
@@ -155,6 +156,8 @@ const raceAbort = <T>(promise: Promise<T>, signal: AbortSignal | undefined): Pro
 export type OperationPollError = Error & {
     status: number;
     code: string | null;
+    /** Whether asking again can succeed (refusalRetryable). */
+    retryable: boolean;
 };
 
 const pollError = (body: unknown, status: number): OperationPollError => {
@@ -164,6 +167,7 @@ const pollError = (body: unknown, status: number): OperationPollError => {
 
     err.status = status;
     err.code = record.code ?? null;
+    err.retryable = refusalRetryable(body, status);
     return err;
 };
 
@@ -201,7 +205,7 @@ export async function pollOperation(
             new Error(
                 `operation ${envelope.operation_id} did not reach a terminal state within ${deadlineMs}ms`,
             ),
-            { code: OPERATION_DEADLINE },
+            { code: OPERATION_DEADLINE, retryable: true },
         );
 
     while (now() < deadline) {

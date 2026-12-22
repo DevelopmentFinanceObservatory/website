@@ -802,7 +802,7 @@ test('alias and component probes can preserve withdrawal as a terminal refusal',
     });
 });
 
-test('a slot-only CSV link follows freezes and replacements, and refuses empty and hidden slots and notes', async () => {
+test('a slot-only CSV link follows freezes and replacements, and refuses empty and hidden slots and notes', async (t) => {
     const other = 'comp_00000000000000000000000003';
     const live = {
         ...COMPONENT,
@@ -828,7 +828,7 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
                 : malformed
                   ? contractExempt(
                         componentJson(body),
-                        'a page item with no id proves the CSV link refuses a broken page with 502',
+                        'a page item with no id, or with an unnamed row, proves the CSV link refuses a broken page with 502',
                     )
                   : componentJson(body);
         },
@@ -879,6 +879,23 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
     body = { ...PAYLOAD, items: [{ ...replaced, id: undefined }, replaced] };
     malformed = true;
     assert.equal((await read()).status, 502);
+
+    // Rows the site cannot read are a broken reply, logged once for the page.
+    const logged = t.mock.method(console, 'error', () => {});
+    const unnamed = { ...row(5), stat_var_label: undefined };
+
+    for (const rows of [[unnamed], [row(5), unnamed]]) {
+        const card = { ...replaced, payload: { rows } };
+
+        body = { ...PAYLOAD, items: [card, { ...card, id: ITEM }] };
+        logged.mock.resetCalls();
+        assert.equal((await read()).status, 502);
+        assert.deepEqual(
+            logged.mock.calls.map((call) => call.arguments[1]),
+            [{ component: ID, dropped: 2, reason: 'not_a_frame_row' }],
+        );
+    }
+
     withdrawn = true;
     const terminal = await read();
     assert.equal(terminal.status, 410);

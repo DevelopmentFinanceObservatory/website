@@ -41,6 +41,17 @@ test('shareFailureText asks for a retry only where one can succeed', () => {
         assert.doesNotMatch(textOf(mode, shareRefused({ retryable: false }, null)), again);
     }
 
+    const detail = 'Wait a minute.';
+
+    assert.equal(
+        textOf('snapshot', shareRefused({ retryable: true, detail }, 'backend_timeout')),
+        detail,
+    );
+    assert.doesNotMatch(
+        textOf('snapshot', shareRefused({ retryable: false, detail }, 'backend_timeout')),
+        again,
+    );
+
     // The code apis gives a request it refuses 400.
     assert.doesNotMatch(
         textOf('live', shareRefused({ retryable: false }, 'request_invalid')),

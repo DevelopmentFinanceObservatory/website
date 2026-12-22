@@ -418,7 +418,8 @@ test('fetchCardData: a card dfo-apis cannot write as a file is not offered a ret
             (error: Error) => error.message,
         );
 
-    assert.notEqual(await failure(), cardDownloadMessage(null));
+    assert.equal(await failure(), cardDownloadMessage('constraint_violation', { status: 422 }));
+    assert.doesNotMatch(String(await failure()), /try again/i);
     status = 502;
     assert.equal(await failure(), cardDownloadMessage(null));
 });

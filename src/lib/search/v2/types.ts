@@ -322,7 +322,10 @@ export type Members = {
     digest?: string;
 };
 
-/** A part's first value, shown before any data is read. */
+/** The latest reading of the one series a definite part serves. Absent when
+ *  the part serves more than one series, when that number is not known, and
+ *  when the answer read no point of it, so a part whose `coverage.series` is
+ *  1 can have none. */
 export type PartPreview = {
     label?: string;
     period: string;

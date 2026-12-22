@@ -143,7 +143,31 @@ test('captureSnapshot fails when the mint lists no plain CSV bundle', async () =
 test('captureSnapshot fails when the pin is refused', async () => {
     const { fetchImpl } = datasetsApi(403);
 
-    await assert.rejects(capture(fetchImpl, 'site'), { message: PIN_REFUSED });
+    await assert.rejects(capture(fetchImpl, 'site'), { message: PIN_REFUSED, retryable: false });
+});
+
+test('captureSnapshot says whether a refused mint can be asked again', async () => {
+    for (const [status, body, retryable] of [
+        [429, { code: 'refused' }, true],
+        [503, { code: 'refused' }, true],
+        [422, { code: 'refused' }, false],
+        [503, { code: 'refused', retryable: false }, false],
+    ] as const) {
+        const fetchImpl = (async () => Response.json(body, { status })) as typeof fetch;
+
+        await assert.rejects(capture(fetchImpl, 'site'), { message: 'refused', retryable });
+    }
+});
+
+test('captureSnapshot says a pin door it cannot reach can be asked again', async () => {
+    const { fetchImpl } = datasetsApi(200);
+    const unreachable = (async (url: string, init: RequestInit) => {
+        if (url.endsWith('/pin')) throw new TypeError('fetch failed');
+
+        return fetchImpl(url, init);
+    }) as typeof fetch;
+
+    await assert.rejects(capture(unreachable, 'site'), { message: PIN_REFUSED, retryable: true });
 });
 
 for (const status of [429, 503]) {
@@ -152,6 +176,7 @@ for (const status of [429, 503]) {
 
         await assert.rejects(capture(fetchImpl, 'site'), {
             message: PIN_UNAVAILABLE,
+            retryable: true,
             cause: new Error(`refused with ${status}`),
         });
     });
@@ -481,7 +506,10 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' 
                   })
                 : json(
                       route8Status,
-                      problemBody(route8Status, 'too_many_rows', { detail: 'Too many rows.' }),
+                      route8Status === 422
+                          ? problemBody(422, 'too_many_rows', { detail: 'Too many rows.' })
+                          : problemBody(route8Status, 'service_unavailable'),
+                      route8Status === 503 ? { 'retry-after': '5' } : {},
                   );
         }
 
@@ -585,8 +613,16 @@ test('a share capture with V2_VERSIONS_ENABLED on requests the version once and 
 test('a refused version request fails the capture with its code and keeps nothing', async () => {
     const { calls, fetchImpl } = versionsApi({ route8Status: 422 });
 
-    await assert.rejects(shareCapture(fetchImpl, true), { message: 'too_many_rows' });
+    await assert.rejects(shareCapture(fetchImpl, true), {
+        message: 'too_many_rows',
+        retryable: false,
+    });
     assert.equal(calls.length, 1);
+
+    await assert.rejects(shareCapture(versionsApi({ route8Status: 503 }).fetchImpl, true), {
+        message: 'service_unavailable',
+        retryable: true,
+    });
 });
 
 test('a refused keep fails the version capture', async () => {

@@ -77,7 +77,7 @@ export const shareFailureText = (
 
     if (known) return known;
 
-    if (mode === 'snapshot' && refused) {
+    if (mode === 'snapshot' && refused && !retryable) {
         return "The data platform couldn't capture this result. Share it as live data instead.";
     }
 
