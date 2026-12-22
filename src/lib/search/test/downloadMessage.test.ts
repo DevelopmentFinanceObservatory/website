@@ -29,3 +29,16 @@ test('a 422 member_not_resolvable on download says the data has changed', async 
 test('an unmapped refusal shows its own detail', () => {
     assert.equal(downloadFailureMessage(new Error('boom')), 'boom.');
 });
+
+test('a failed build asks for another try only where the API says one can succeed', () => {
+    const said = 'This download failed while it was being prepared.';
+
+    for (const [retryable, message] of [
+        [true, `${said} Try again in a minute.`],
+        [false, said],
+    ] as const) {
+        const error = Object.assign(new Error('boom'), { code: 'operation_failed', retryable });
+
+        assert.equal(downloadFailureMessage(error), message);
+    }
+});

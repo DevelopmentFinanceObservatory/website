@@ -66,8 +66,18 @@ const storedVersion = () =>
         files: { csv: { href: V2_FILE, bytes: 8, sha256: 'c5'.repeat(32), state: 'stored' } },
     });
 
+const unreachable = () =>
+    Response.json({ detail: 'The Datasets API is unreachable.' }, { status: 502 });
+
 for (const [name, versions, version, opened, refused] of [
     ['/api', false, null, [V1_FILE], null],
+    [
+        'a refused /api',
+        false,
+        unreachable,
+        [],
+        'The Datasets API is unreachable. Try again in a minute.',
+    ],
     ['/v2', true, storedVersion, [V2_FILE], null],
     [
         'a refused /v2',
@@ -123,6 +133,8 @@ for (const [name, versions, version, opened, refused] of [
                 requests.push(`${init?.method ?? 'GET'} ${path}`);
 
                 if (path === '/api/datasets') {
+                    if (!versions && version) return version();
+
                     return Response.json({
                         content_version: CV,
                         artifacts: [{ url: V1_FILE, bytes: 8 }],

@@ -45,6 +45,7 @@ import { datasetsFetch } from './datasetsFetch.ts';
 import { pollOperation } from './operationPoll.ts';
 import type { OperationProgress } from './operationPoll';
 import { parsePlaceCatalogue, type PlaceCatalogue } from './catalogue.ts';
+import { refusalRetryable } from './refusalRetryable.ts';
 import { studioRoute } from './studioRoute.ts';
 import {
     outcomeFromDocument,
@@ -770,6 +771,8 @@ export type ApiError = Error & {
      *  re-deriving it from the message text. */
     status?: number;
     code?: ProblemDetails['code'] | null;
+    /** Whether asking again can succeed (refusalRetryable). */
+    retryable?: boolean;
     pointer?: ProblemDetails['pointer'];
     /** `over_ceiling` only: which ceiling was hit, and the two numbers that
      *  let the message say so plainly instead of in prose. `candidate_window`
@@ -790,6 +793,7 @@ function apiError(answer: any, status: number): ApiError {
     const err = new Error(detailText(body, status)) as ApiError;
     err.status = status;
     err.code = body?.code ?? null;
+    err.retryable = refusalRetryable(body, status);
     err.pointer = body?.pointer ?? null;
     err.ceilingKind = body?.ceiling_kind ?? null;
     err.count = typeof body?.count === 'number' ? body.count : null;

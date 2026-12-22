@@ -12,7 +12,7 @@ const DATASET_REFUSALS: Record<string, string> = {
     excel_limit: 'This result is too large for Excel — download it as CSV or Parquet.',
     facet_not_available: 'No observations exist under the selected source / method / unit.',
     upstream_version_changed: 'The source refreshed while the file was being built — try again.',
-    operation_failed: 'This download failed while it was being prepared — try again.',
+    operation_failed: 'This download failed while it was being prepared.',
     member_not_resolvable: 'This data has changed since you searched. Search again to download it.',
 };
 
@@ -32,15 +32,16 @@ const suggested = (error: ApiError): string | null => {
 };
 
 /** The sentence shown when a download fails: the user's terms for a refusal that
- *  concerns the definition, else the refusal's own message (refusalSentence). */
+ *  concerns the definition, else the refusal's own message, with when to try
+ *  again (refusalSentence). */
 export const downloadFailureMessage = (error: unknown): string => {
     const refusal = error as ApiError;
-    const code = refusal?.code ?? null;
+    const own = refusal?.code ? DATASET_REFUSALS[refusal.code] : undefined;
 
     return (
         measuredMessage(refusal) ??
         suggested(refusal) ??
-        (code ? DATASET_REFUSALS[code] : undefined) ??
+        (own ? refusalSentence(Object.assign(new Error(own), refusal)) : undefined) ??
         (error instanceof Error && error.message
             ? refusalSentence(error)
             : 'Download unavailable right now — try again.')
