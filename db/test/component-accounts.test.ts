@@ -77,8 +77,10 @@ test('account deletion and the components in dfo-apis', async (t) => {
     const db = drizzle(database.runtimePool());
     const admin = database.adminPool();
 
-    // What dfo-apis answers a component deletion, and every call it was sent.
+    // What dfo-apis answers a component deletion and a share take-down, and
+    // every call it was sent.
     let components = () => Response.json({ withdrawn: 1, cancelled: 0 });
+    let share = () => new Response(null, { status: 204 });
     let calls: string[] = [];
 
     t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
@@ -90,7 +92,7 @@ test('account deletion and the components in dfo-apis', async (t) => {
 
         calls.push(call);
 
-        return call === DELETE_COMPONENTS ? components() : new Response(null, { status: 204 });
+        return call === DELETE_COMPONENTS ? components() : share();
     });
 
     const start = async (setting: 'true' | 'false') => {
@@ -209,6 +211,57 @@ test('account deletion and the components in dfo-apis', async (t) => {
             await assert.rejects(database.runtimePool().query(change), { code: '42501' });
         }
     });
+
+    await t.test(
+        'with the setting on, a share edited as a component goes down after the components',
+        async () => {
+            await account('mapped01');
+
+            // dfo-apis refuses the share alone until its page is withdrawn.
+            share = () =>
+                calls.includes(DELETE_COMPONENTS)
+                    ? new Response(null, { status: 204 })
+                    : Response.json({ code: 'edit_conflict' }, { status: 409 });
+
+            assert.equal((await remove('mapped01')).status, 200);
+            assert.deepEqual(calls, [
+                DELETE_COMPONENTS,
+                'DELETE /api/presentation/shares/mapped01',
+            ]);
+            assert.equal((await kept('mapped01')).accounts, 0);
+        },
+    );
+
+    await t.test(
+        'a share that stays up after the components are gone keeps the account, and a repeat finishes',
+        async () => {
+            await account('repeat01');
+            share = () => Response.json({ code: 'service_unavailable' }, { status: 503 });
+
+            assert.deepEqual(await remove('repeat01'), {
+                status: 503,
+                code: 'SHARES_NOT_REMOVED',
+            });
+            assert.equal(
+                (
+                    await admin.query(
+                        `select 1 from "user" where id = 'repeat01' and components_deleted_at is not null`,
+                    )
+                ).rowCount,
+                1,
+            );
+            assert.deepEqual(await kept('repeat01'), {
+                accounts: 1,
+                shares: 1,
+                sessions: 1,
+                providers: 1,
+            });
+
+            share = () => new Response(null, { status: 204 });
+            assert.equal((await remove('repeat01')).status, 200);
+            assert.equal((await kept('repeat01')).accounts, 0);
+        },
+    );
 
     await t.test(
         'with the setting off again, a refusal keeps the account and its shares, and a later deletion takes the components first',

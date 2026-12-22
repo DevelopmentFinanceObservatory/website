@@ -1,3 +1,5 @@
+-- Altering "user" waits for every open reader of it, and each session check queues behind that wait, so a wait over 10 s fails the migration and the deploy can run it again.
+SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 CREATE TABLE "component_accounts_served" (
 	"id" boolean PRIMARY KEY DEFAULT true NOT NULL,
 	"first_served_at" timestamp with time zone DEFAULT now() NOT NULL,
