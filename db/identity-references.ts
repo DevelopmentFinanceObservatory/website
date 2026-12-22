@@ -4,6 +4,7 @@ import { copyFile, mkdtemp, open, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
+import { z } from 'zod';
 
 import { asRecord } from '../src/lib/asRecord.ts';
 
@@ -25,15 +26,19 @@ import { asRecord } from '../src/lib/asRecord.ts';
  *   description describes, cites, draws on and read as input;
  * - an id inside any other string or member name that has no whitespace: a
  *   scope choice (`spec_…:sector`), a slot or step name (`source_spec_…`),
- *   and a data link (`/api/datasets/spec_…/cv_…`), whose version it takes.
+ *   and a link (`/api/datasets/spec_…/cv_…`, `/data?spec=spec_…&v=cv_…`),
+ *   whose version it takes.
  *
- * An id in a string with whitespace, such as a message a person typed, is no
- * reference. The search below still reports it.
+ * An id in a string with whitespace, such as a link in a reply or a message a
+ * person typed, makes no reference line. The search below reports it, and its
+ * version, where no line names them.
  *
  * The run accounts for every column of the database. Each is read by a
  * source, declared in UNREAD, or of a type that cannot hold an id, and any
  * other stops the run. Every read and unread column is then searched whole
- * for ids. The matching runs in the database, so ids, versions and, from
+ * for ids and versions, and what no line names goes into the trailer: under
+ * `usage_log` from USAGE_LOG, and under `unextracted` and
+ * `unextracted_versions` from the rest. The matching runs in the database, so ids, versions and, from
  * `share_ref`, identity documents are all that leave it.
  */
 
@@ -44,7 +49,13 @@ const CONTENT_VERSION = '^(cv_[0-9a-f]{32}|ocv_[0-9a-f]{6,64})$';
 const COLLECTION_ID = '^col_[0-9a-zA-Z_]{1,64}$';
 
 // An id and the version that follows it in a link or a pin, if one does.
-const PAIR_IN_TEXT = `${ID_IN_TEXT}(?:(?:[/@:,|]|&content_version=)(o?cv_[0-9A-Za-z_-]+))?`;
+// `","content_version":"` is a pair in JSON packed into a string.
+const PAIR_IN_TEXT = `${ID_IN_TEXT}(?:(?:[/@:,|]|/versions/|[?&](?:v|version|content_version)=|","content_version":")(o?cv_[0-9A-Za-z_-]+))?`;
+
+// A version anywhere in a text, with the id before it where at most 60
+// characters part them and none is a bracket, an id or a version, so the two
+// belong together. An id further off is taken as unknown.
+const VERSION_IN_TEXT = `(?:${ID_IN_TEXT}(?:(?!spec_|ops_|o?cv_)[^][{}]){1,60})?(o?cv_[0-9a-f]{6,64})(?![0-9a-f])`;
 
 /** The rows one `FETCH` reads. A saved conversation can run to megabytes. */
 const FETCH_ROWS = 50;
@@ -118,7 +129,8 @@ const documentRows = (table: string): string => `
                         THEN member.value #>> '{}' END AS word,
                     coalesce(jsonb_typeof(member.value) = 'string' AND (
                         member.key = 'spec_id'
-                        OR member.key IN ('id', 'ref') AND NOT node ? 'spec_id'
+                        OR member.key IN ('id', 'ref')
+                            AND jsonb_typeof(node -> 'spec_id') IS DISTINCT FROM 'string'
                             AND jsonb_typeof(node -> 'content_version') = 'string'), false) AS stated
             ) AS held,
             LATERAL (
@@ -152,7 +164,7 @@ const documentCount = (table: string): string => `
             UNION ALL
             SELECT o ->> name FROM unnest(ARRAY['id', 'ref']) AS name, jsonb_path_query(
                 t.data, 'strict $.** ? (@.content_version.type() == "string")') AS o
-            WHERE NOT o ? 'spec_id' AND jsonb_typeof(o -> name) = 'string'
+            WHERE jsonb_typeof(o -> 'spec_id') IS DISTINCT FROM 'string' AND jsonb_typeof(o -> name) = 'string'
         ) AS stated
     ) AS n
     FROM ${table} t`;
@@ -212,7 +224,7 @@ const UNREAD_COLUMNS: readonly (readonly [table: string, columns: string, reason
     ],
     ['feedback', 'message', TYPED],
     ['feedback', 'email user_agent', PERSON],
-    ['feedback', 'page', OWN],
+    ['feedback', 'page', 'the address, query included, a person sent feedback from'],
     ['library_artifact', 'id slug publish_key share_id kind mode replaced_by', OWN],
     ['library_artifact', 'share_write_token', SECRET],
     ['library_artifact', 'published_by', PERSON],
@@ -258,6 +270,10 @@ export const UNREAD: ReadonlyMap<string, string> = new Map(
     ),
 );
 
+/** The column of usage records, whose ids open nothing. Its unnamed ids and
+ *  versions are reported apart, under its name in the part. */
+const USAGE_LOG = { column: 'public.event.props', name: 'event.props' } as const;
+
 /** The one column the runtime role may lack a grant on: migration 0000 grants
  *  it the tables created after it, and drizzle creates this one first. */
 const UNGRANTED = 'public.__drizzle_migrations.hash';
@@ -299,6 +315,8 @@ type Treatment =
 
 type TextIds = { found: number; occurrences: number; unextracted?: string[] };
 
+type UsageLog = { references: number; ids: string[]; versions: string[] };
+
 export type Trailer = {
     counts: Record<SourceName, number>;
     collections: Partial<Record<SourceName, number>>;
@@ -306,12 +324,14 @@ export type Trailer = {
     schemas: string[];
     columns: Record<string, Treatment>;
     text_ids: Record<string, TextIds>;
+    /** Each version no line names, as `<id>@<version>` where its id is known. */
+    unextracted_versions: string[];
+    usage_log: Record<typeof USAGE_LOG.name, UsageLog>;
+    /** The ids of the `share_ref` identities left out for not reading as one
+     *  (`identityDocument`). */
+    definitions_withheld: string[];
     read_at: { website: [string, string] };
 };
-
-/** What a finished run reports: the trailer, and how many `share_ref`
- *  identities it left out for not reading as one (`identityDocument`). */
-export type Collected = { trailer: Trailer; definitionsWithheld: number };
 
 const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
@@ -321,41 +341,79 @@ const bump = (counts: Partial<Record<SourceName, number>>, source: SourceName): 
     counts[source] = (counts[source] ?? 0) + 1;
 };
 
-const IDENTITY_MEMBERS = new Set([
-    'identity_version',
-    'shape',
-    'slots',
-    'entities',
-    'requested_window',
-    'open_roles',
-    'facets',
-]);
-
-// Names in an identity are graph ids, codes and years, none of which has
+// A name in an identity is a graph id or a code, neither of which has
 // whitespace or an `@`, so a sentence or an address is not one.
-const isIdentityValue = (value: unknown): boolean => {
-    if (typeof value === 'string') {
-        return value.length <= 1024 && !/[\s@\p{Cc}]/u.test(value);
-    }
+const name = z
+    .string()
+    .max(1024)
+    .regex(/^[^\s@\p{Cc}]*$/u);
+const year = z.int().min(1).max(9999);
+const currencyRole = z.strictObject({
+    role: z.enum(['observationAbout', 'origin', 'destination']),
+});
+const facet = z.strictObject({
+    state: z.enum(['value', 'set']),
+    ref: name.nullable().optional(),
+    refs: z.array(name).optional(),
+    request: z
+        .strictObject({
+            currency: z.union([z.string().regex(/^[A-Z]{3}$/), currencyRole]),
+            prices: z.enum(['current', 'constant']),
+            base_year: year.optional(),
+        })
+        .optional(),
+    national_currency: currencyRole.optional(),
+});
 
-    return value !== null && typeof value === 'object'
-        ? Object.entries(value).every(
-              ([key, item]) => isIdentityValue(key) && isIdentityValue(item),
-          )
-        : true;
-};
+// The members and closed values of a version 1 identity.
+const identitySchema = z.strictObject({
+    identity_version: z.literal('spec1'),
+    shape: z.strictObject({
+        kind: z.enum(['statvar_schema', 'stat_var']),
+        id: name.optional(),
+        population_type: name.optional(),
+        measured_property: name.optional(),
+        stat_type: name.optional(),
+        measurement_qualifier: name.optional(),
+        measurement_denominator: z
+            .strictObject({ ref: name.optional(), unresolved: z.literal(true).optional() })
+            .optional(),
+    }),
+    slots: z.array(
+        z.strictObject({
+            property: name,
+            binding: z.strictObject({
+                state: z.enum(['value', 'set', 'exact', 'unbound']),
+                ref: name.optional(),
+                refs: z.array(name).optional(),
+            }),
+        }),
+    ),
+    entities: z.record(name, z.array(name)),
+    open_roles: z.array(z.enum(['origin', 'destination'])).optional(),
+    facets: z
+        .strictObject({
+            provenance: facet.optional(),
+            measurementMethod: facet.optional(),
+            unit: facet.optional(),
+        })
+        .optional(),
+    requested_window: z.strictObject({
+        kind: z.enum(['all', 'latest', 'range']),
+        start_year: year.optional(),
+        end_year: year.optional(),
+        include: z.array(z.enum(['partial', 'projected'])).optional(),
+    }),
+});
 
 /** A stored identity as a line may carry it: a version 1 identity document,
  *  or null. The browser sent it, and the share route checked only that it is
- *  an object, so one that could hold a person's words is left out. */
+ *  an object, so one with any other member, or a value that could be a
+ *  person's words, is left out. */
 export const identityDocument = (value: unknown): Record<string, unknown> | null => {
     const identity = asRecord(value);
 
-    return identity?.['identity_version'] === 'spec1' &&
-        Object.keys(identity).every((key) => IDENTITY_MEMBERS.has(key)) &&
-        isIdentityValue(identity)
-        ? identity
-        : null;
+    return identity && identitySchema.safeParse(identity).success ? identity : null;
 };
 
 // The rows of `sql`, FETCH_ROWS a statement.
@@ -454,13 +512,17 @@ const treatColumns = async (client: PoolClient): Promise<Map<string, Map<string,
     return tables;
 };
 
-// The ids in the text of each of `columns`, repeats included, as `c0`, `c1`…
+// The ids and the versions in the text of each of `columns`, repeats
+// included, as `i0`, `v0`, `i1`, `v1`…
 const searchSql = (table: string, columns: string[]): string =>
     `SELECT ${columns
-        .map(
-            (name, index) =>
-                `ARRAY(SELECT m[1] FROM regexp_matches(t.${quoted(name)}::text, '${ID_IN_TEXT}', 'g') AS m) AS c${index}`,
-        )
+        .map((name, index) => {
+            const text = `t.${quoted(name)}::text`;
+
+            return `ARRAY(SELECT m[1] FROM regexp_matches(${text}, '${ID_IN_TEXT}', 'g') AS m) AS i${index},
+                ARRAY(SELECT coalesce(m[1] || '@', '') || m[2]
+                    FROM regexp_matches(${text}, '${VERSION_IN_TEXT}', 'g') AS m) AS v${index}`;
+        })
         .join(', ')} FROM ${table.split('.').map(quoted).join('.')} t`;
 
 /**
@@ -472,7 +534,7 @@ const searchSql = (table: string, columns: string[]): string =>
 export const collectPart = async (
     pool: Pool,
     { release, write }: { release: string; write: (line: string) => Promise<void> },
-): Promise<Collected> => {
+): Promise<Trailer> => {
     const client = await pool.connect();
     // A connection lost between statements fails the next one, which reports it.
     const ignore = () => {};
@@ -492,17 +554,15 @@ export const collectPart = async (
         // Makes `::text` print the characters bytes hold, so the search reads them.
         await client.query("SET LOCAL bytea_output = 'escape'");
 
-        const collected = await collectIn(client, startedAt, write);
+        const trailer = await collectIn(client, startedAt, write);
 
         await client.query('COMMIT');
-        await write(JSON.stringify(collected.trailer));
-        client.off('error', ignore);
-        client.release();
+        await write(JSON.stringify(trailer));
 
-        return collected;
-    } catch (error) {
+        return trailer;
+    } finally {
+        // Closed, not kept idle: the pool logs an idle client's error whole.
         client.release(true);
-        throw error;
     }
 };
 
@@ -510,14 +570,15 @@ const collectIn = async (
     client: PoolClient,
     startedAt: string,
     write: (line: string) => Promise<void>,
-): Promise<Collected> => {
+): Promise<Trailer> => {
     const tables = await treatColumns(client);
     const counts: Trailer['counts'] = { share_ref: 0, 'conversation.data': 0, 'share.data': 0 };
     const written: Trailer['counts'] = { ...counts };
     const collections: Trailer['collections'] = {};
     const otherIds: Trailer['other_ids'] = {};
+    // Each id, each version and each `<id>@<version>` a line holds.
     const named = new Set<string>();
-    let definitionsWithheld = 0;
+    const withheld = new Set<string>();
 
     for (const source of sourceNames) {
         for await (const { refs } of rowsOf<{ refs: Found[] | null }>(
@@ -533,7 +594,7 @@ const collectIn = async (
                 const definition = stored === undefined ? null : identityDocument(stored);
 
                 if (stored !== undefined && !definition) {
-                    definitionsWithheld += 1;
+                    withheld.add(id);
                 }
 
                 await write(
@@ -548,6 +609,10 @@ const collectIn = async (
                 );
                 written[source] += 1;
                 named.add(id);
+
+                if (version !== null) {
+                    named.add(version).add(`${id}@${version}`);
+                }
             }
         }
 
@@ -569,15 +634,24 @@ const collectIn = async (
 
     const columns: Trailer['columns'] = {};
     const textIds: Trailer['text_ids'] = {};
+    const unextractedVersions = new Set<string>();
+    const usageLog: UsageLog = { references: 0, ids: [], versions: [] };
+    const unnamed = (values: Set<string>) =>
+        [...values].filter((value) => !named.has(value)).sort();
 
     for (const [table, treatments] of tables) {
-        const searched: { name: string; ids: Set<string>; occurrences: number }[] = [];
+        const searched: {
+            name: string;
+            ids: Set<string>;
+            versions: Set<string>;
+            occurrences: number;
+        }[] = [];
 
         for (const [name, treated] of treatments) {
             columns[`${table}.${name}`] = treated;
 
             if (treated.treatment === 'read' || treated.treatment === 'unread') {
-                searched.push({ name, ids: new Set(), occurrences: 0 });
+                searched.push({ name, ids: new Set(), versions: new Set(), occurrences: 0 });
             }
         }
 
@@ -592,35 +666,46 @@ const collectIn = async (
 
         for await (const row of rowsOf<Record<string, string[]>>(client, sql)) {
             searched.forEach((column, index) => {
-                const ids = row[`c${index}`]!;
+                const ids = row[`i${index}`]!;
 
                 ids.forEach((id) => column.ids.add(id));
+                row[`v${index}`]!.forEach((version) => column.versions.add(version));
                 column.occurrences += ids.length;
             });
         }
 
-        for (const { name, ids, occurrences } of searched) {
-            const unextracted = [...ids].filter((id) => !named.has(id)).sort();
+        for (const { name, ids, versions, occurrences } of searched) {
+            const column = `${table}.${name}`;
+            const unextracted = unnamed(ids);
 
-            textIds[`${table}.${name}`] = {
+            if (column === USAGE_LOG.column) {
+                usageLog.references = occurrences;
+                usageLog.ids = unextracted;
+                usageLog.versions = unnamed(versions);
+                textIds[column] = { found: ids.size, occurrences };
+                continue;
+            }
+
+            textIds[column] = {
                 found: ids.size,
                 occurrences,
                 ...(unextracted.length > 0 && { unextracted }),
             };
+            unnamed(versions).forEach((version) => unextractedVersions.add(version));
         }
     }
 
     return {
-        trailer: {
-            counts,
-            collections,
-            other_ids: otherIds,
-            schemas: ['public'],
-            columns,
-            text_ids: textIds,
-            read_at: { website: [startedAt, new Date().toISOString()] },
-        },
-        definitionsWithheld,
+        counts,
+        collections,
+        other_ids: otherIds,
+        schemas: ['public'],
+        columns,
+        text_ids: textIds,
+        unextracted_versions: [...unextractedVersions].sort(),
+        usage_log: { [USAGE_LOG.name]: usageLog },
+        definitions_withheld: [...withheld].sort(),
+        read_at: { website: [startedAt, new Date().toISOString()] },
     };
 };
 
@@ -716,7 +801,7 @@ const copyTo = async (scratch: string, file: string): Promise<void> => {
 export const writePart = async (
     pool: Pool,
     { release, target, fetchImpl = fetch }: { release: string; target: Target; fetchImpl?: Fetch },
-): Promise<Collected> => {
+): Promise<Trailer> => {
     if ('file' in target && (await exists(target.file))) {
         throw new CollectionRefused('the output file exists; name a new one');
     }
@@ -726,10 +811,10 @@ export const writePart = async (
 
     try {
         const file = await open(scratch, 'wx');
-        let collected: Collected;
+        let trailer: Trailer;
 
         try {
-            collected = await collectPart(pool, {
+            trailer = await collectPart(pool, {
                 release,
                 write: (line) => file.appendFile(`${line}\n`),
             });
@@ -743,7 +828,7 @@ export const writePart = async (
             await upload(scratch, target, fetchImpl);
         }
 
-        return collected;
+        return trailer;
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
@@ -752,10 +837,11 @@ export const writePart = async (
 /** The one line a run ends with. A database or file error can quote a stored
  *  value, a role or a path, so its class, code and code lines stand for it. */
 export const outcomeLine = (
-    outcome: { release: string; collected: Collected } | { error: unknown },
+    outcome: { release: string; trailer: Trailer } | { error: unknown },
 ): Record<string, unknown> => {
-    if ('collected' in outcome) {
-        const { trailer, definitionsWithheld } = outcome.collected;
+    if ('trailer' in outcome) {
+        const { trailer } = outcome;
+        const usage = trailer.usage_log[USAGE_LOG.name];
         const unextracted = Object.fromEntries(
             Object.entries(trailer.text_ids).flatMap(([column, ids]) =>
                 ids.unextracted ? [[column, ids.unextracted.length]] : [],
@@ -766,7 +852,7 @@ export const outcomeLine = (
         );
         const warns =
             Object.keys({ ...unextracted, ...trailer.other_ids }).length > 0 ||
-            definitionsWithheld > 0;
+            trailer.unextracted_versions.length + trailer.definitions_withheld.length > 0;
 
         return {
             event: 'identity_references_collected',
@@ -776,8 +862,16 @@ export const outcomeLine = (
             collections: trailer.collections,
             other_ids: trailer.other_ids,
             unextracted,
+            unextracted_versions: trailer.unextracted_versions.length,
+            usage_log: {
+                [USAGE_LOG.name]: {
+                    references: usage.references,
+                    ids: usage.ids.length,
+                    versions: usage.versions.length,
+                },
+            },
             ungranted,
-            definitions_withheld: definitionsWithheld,
+            definitions_withheld: trailer.definitions_withheld,
         };
     }
 

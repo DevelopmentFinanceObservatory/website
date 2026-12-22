@@ -72,9 +72,9 @@ const main = async (): Promise<0 | 1> => {
     const { pool, close } = await openPool();
 
     try {
-        const collected = await writePart(pool, run);
+        const trailer = await writePart(pool, run);
 
-        console.log(JSON.stringify(outcomeLine({ release: run.release, collected })));
+        console.log(JSON.stringify(outcomeLine({ release: run.release, trailer })));
 
         return 0;
     } finally {

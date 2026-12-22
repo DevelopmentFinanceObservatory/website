@@ -60,14 +60,13 @@ const database = async (t: TestContext) => {
 };
 
 const collect = async (pool: Pool, file: string) => {
-    const collected = await writePart(pool, { release: 'r1', target: { file } });
+    await writePart(pool, { release: 'r1', target: { file } });
     const lines = (await readFile(file, 'utf8'))
         .trimEnd()
         .split('\n')
         .map((line) => JSON.parse(line));
 
     return {
-        ...collected,
         header: lines[0],
         references: lines.slice(1, -1) as Line[],
         trailer: lines.at(-1) as Trailer,
@@ -100,7 +99,7 @@ const saved = (id: string, parts: Record<string, unknown>): SavedConversation =>
 
 const identity = {
     identity_version: 'spec1',
-    shape: { kind: 'stat_var', stat_var: 'dcid1' },
+    shape: { kind: 'stat_var', id: 'dcid1' },
     slots: [],
     entities: { recipient: ['country/KEN'] },
     requested_window: { kind: 'all' },
@@ -139,7 +138,8 @@ test('every stored id is a reference or is reported, and only ids leave', async 
                 { role: 'user', text: `Why does ${TYPED} "stop" in 2020?\n${spec('1')}` },
                 {
                     role: 'agent',
-                    text: 'Pick one.',
+                    // The first card names this dataset at another version.
+                    text: `Pick one. See [the data](/api/datasets/${spec('1')}/${cv('6')}).`,
                     chips: [
                         { label: 'Health', choice_id: `${spec('2')}:sector`, spec_id: spec('3') },
                     ],
@@ -165,6 +165,14 @@ test('every stored id is a reference or is reported, and only ids leave', async 
                                 ids: [spec('5'), `${spec('5')}@${cv('b')}`],
                                 by: { [spec('6')]: { scale: 2 } },
                                 note: `a "quoted" \\ ${spec('6')}`,
+                                link: `/data?spec=${spec('5')}&v=${cv('1')}`,
+                                packed: JSON.stringify({
+                                    spec_id: spec('5'),
+                                    content_version: cv('2'),
+                                }),
+                                spaced: `{"spec_id": "${spec('5')}", "content_version": "${cv('3')}"}`,
+                                input: { spec_id: null, id: spec('5'), content_version: cv('4') },
+                                apart: { source_spec_id: spec('5'), at: [{ version: cv('5') }] },
                             },
                         },
                     ],
@@ -197,14 +205,18 @@ test('every stored id is a reference or is reported, and only ids leave', async 
             identity: { ...identity, entities: { recipient: ['Ana Diaz, ana@example.org'] } },
         },
     ]);
-    await orm.insert(event).values({ name: 'data.view', props: { specIds: [spec('e')] } });
+    // An id no line names, in the usage log alone and in another column too.
+    await orm.insert(event).values({
+        name: 'data.view',
+        props: {
+            specIds: [spec('e'), TYPED, spec('1')],
+            contentVersions: [cv('e'), cv('a')],
+        },
+    });
     await orm.insert(daySalt).values({ day: '2026-12-01', salt: Buffer.from(spec('f')) });
 
     const file = path.join(db.directory, 'part.jsonl');
-    const { header, references, trailer, definitionsWithheld } = await collect(
-        db.runtimePool(),
-        file,
-    );
+    const { header, references, trailer } = await collect(db.runtimePool(), file);
     const [first, second] = [
         `spec_4b1f0c2d9e8a7b6c5d4e3f2a1b0c9d8e cv_0f1e2d3c4b5a69788796a5b4c3d2e1f0`,
         `spec_7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d cv_1a2b3c4d5e6f708192a3b4c5d6e7f809`,
@@ -228,6 +240,9 @@ test('every stored id is a reference or is reported, and only ids leave', async 
             `${spec('4')} -`,
             `${spec('5')} -`,
             `${spec('5')} ${cv('b')}`,
+            `${spec('5')} ${cv('1')}`,
+            `${spec('5')} ${cv('2')}`,
+            `${spec('5')} ${cv('4')}`,
             `${spec('6')} -`,
             'ops_0a1b2c -',
         ]),
@@ -240,7 +255,7 @@ test('every stored id is a reference or is reported, and only ids leave', async 
         references.flatMap((line) => (line.definition ? [line.definition] : [])),
         [identity],
     );
-    assert.equal(definitionsWithheld, 1);
+    assert.deepEqual(trailer.definitions_withheld, [spec('8')]);
     assert.deepEqual(trailer.counts, {
         share_ref: 2,
         'conversation.data': conversations.length + 2,
@@ -249,7 +264,23 @@ test('every stored id is a reference or is reported, and only ids leave', async 
     assert.deepEqual(trailer.collections, { 'conversation.data': 1 });
     assert.deepEqual(trailer.other_ids, { 'conversation.data': 1 });
     assert.deepEqual(trailer.text_ids['public.conversation.data']?.unextracted, [TYPED]);
-    assert.deepEqual(trailer.text_ids['public.event.props']?.unextracted, [spec('e')]);
+    // The fixture's card frame has a version outside the grammar, which no line holds.
+    assert.deepEqual(trailer.unextracted_versions, [
+        cv('5'),
+        `${spec('1')}@${cv('6')}`,
+        `${spec('5')}@${cv('3')}`,
+        'spec_8f3a1c5e9d2b4a7c6e0f1a2b3c4d5e6f@cv_2c9a01ff34',
+    ]);
+    assert.deepEqual(trailer.usage_log, {
+        'event.props': { references: 3, ids: [TYPED, spec('e')], versions: [cv('e')] },
+    });
+    assert.deepEqual(trailer.text_ids['public.event.props'], { found: 3, occurrences: 3 });
+
+    const line = outcomeLine({ release: 'r1', trailer });
+
+    assert.equal(line['unextracted_versions'], 4);
+    assert.deepEqual(line['definitions_withheld'], [spec('8')]);
+    assert.ok(!JSON.stringify(line).includes('definition"'));
     assert.deepEqual(trailer.text_ids['public.day_salt.salt']?.unextracted, [spec('f')]);
     assert.equal(trailer.columns['public.__drizzle_migrations.hash']?.treatment, 'ungranted');
 
@@ -262,7 +293,8 @@ test('every stored id is a reference or is reported, and only ids leave', async 
         'Pick one',
         'conv-',
         'user-ana',
-        '01"',
+        'studio01',
+        'search01',
     ]) {
         assert.ok(!written.includes(value), `the part holds ${value}`);
     }
@@ -306,27 +338,49 @@ test('a run that cannot account for the database writes nothing and says why', a
     assert.deepEqual(await readdir(db.directory), []);
     await admin.query('alter table "feedback" disable row level security');
 
-    // One count query answered wrong.
-    const pool = db.runtimePool();
-    const miscounted = {
-        connect: async () => {
-            const client = await pool.connect();
+    // One count query answered wrong. The document's one id is read either way.
+    const orm = drizzle(db.runtimePool());
 
-            return new Proxy(client, {
-                get: (held, name) =>
-                    name === 'query'
-                        ? (sql: string) =>
-                              held.query(
-                                  sql.replace('count(*) AS n FROM public.share_ref', '7 AS n'),
-                              )
-                        : typeof held[name as keyof PoolClient] === 'function'
-                          ? (held[name as keyof PoolClient] as () => unknown).bind(held)
-                          : held[name as keyof PoolClient],
-            });
-        },
-    } as unknown as Pool;
+    await orm.insert(user).values({ id: 'user-ana', name: 'Ana', email: 'ana@example.org' });
+    await saveConversation(
+        orm,
+        'user-ana',
+        saved('conv-one', { widgets: [{ id: 'w1', cardChanges: { spec_id: spec('1') } }] }),
+    );
 
-    await refusal(/share_ref read 0, counted 7/, miscounted);
+    const miscounted = (counted: string, wrong: string) => {
+        const pool = db.runtimePool();
+
+        return {
+            connect: async () => {
+                const client = await pool.connect();
+
+                return new Proxy(client, {
+                    get: (held, name) => {
+                        const member = held[name as keyof PoolClient] as unknown;
+
+                        if (name === 'query') {
+                            return (sql: string) => held.query(sql.replace(counted, wrong));
+                        }
+
+                        return typeof member === 'function' ? member.bind(held) : member;
+                    },
+                });
+            },
+        } as unknown as Pool;
+    };
+
+    await refusal(
+        /share_ref read 0, counted 7/,
+        miscounted('count(*) AS n FROM public.share_ref', '7 AS n'),
+    );
+    await refusal(
+        /conversation\.data read 1, counted 2/,
+        miscounted(
+            ') AS n\n    FROM public.conversation t',
+            ') + 1 AS n FROM public.conversation t',
+        ),
+    );
 
     // A column a source reads is gone.
     await admin.query('alter table "share_ref" rename column "identity" to "slots"');
@@ -370,7 +424,12 @@ test('a part goes to a new object as the runtime service account', async (t) => 
     };
 
     assert.ok(target);
-    await writePart(db.runtimePool(), { release: 'r1', target, fetchImpl });
+
+    const pool = db.runtimePool();
+
+    await writePart(pool, { release: 'r1', target, fetchImpl });
+    // No client stays idle, whose error the pool would log whole.
+    assert.equal(pool.totalCount, 0);
 
     const { url, init } = requests[1]!;
     const body = await (init?.body as Blob).text().catch(() => null);
@@ -399,6 +458,40 @@ test('an output is a path or an object, and an identity is a document of names',
     assert.equal(identityDocument({ ...identity, note: 'x' }), null);
     assert.equal(identityDocument({ ...identity, slots: [{ property: 'my own words' }] }), null);
     assert.equal(identityDocument([identity]), null);
+
+    // Each arm of the document, and one word where a closed value belongs.
+    const full = {
+        identity_version: 'spec1',
+        shape: {
+            kind: 'statvar_schema',
+            population_type: 'Aid',
+            measurement_denominator: { unresolved: true },
+        },
+        slots: [{ property: 'sector', binding: { state: 'set', refs: ['a', 'b'] } }],
+        entities: { recipient: ['country/KEN'] },
+        open_roles: ['origin'],
+        facets: {
+            measurementMethod: { state: 'value', ref: null },
+            unit: {
+                state: 'value',
+                request: { currency: 'USD', prices: 'constant', base_year: 2023 },
+            },
+        },
+        requested_window: { kind: 'range', start_year: 2016, include: ['partial'] },
+    };
+
+    assert.equal(identityDocument(full), full);
+
+    for (const held of [
+        { shape: { ...full.shape, note: 'ana' } },
+        { shape: 'ana' },
+        { slots: [{ property: 'sector', binding: { state: 'ana' } }] },
+        { open_roles: ['ana'] },
+        { facets: { unit: { state: 'value', request: { currency: 'ana' } } } },
+        { requested_window: { kind: 'range', start_year: 5_551_234_567 } },
+    ]) {
+        assert.equal(identityDocument({ ...full, ...held }), null, JSON.stringify(held));
+    }
 });
 
 test('the command refuses a run without a release', async (t) => {
