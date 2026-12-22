@@ -559,6 +559,22 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
             code: 'unsupported_kind',
         });
     }
+    // A refusal of the API's keeps whether a retry can outlive it.
+    for (const [status, code, retryable] of [
+        [429, 'rate_limited', true],
+        [503, 'service_unavailable', true],
+        [422, 'binding_invalid', false],
+    ] as const) {
+        await assert.rejects(
+            createComponentShare(
+                { base: APIS, fetch: async () => problemReply(status, code) },
+                base,
+                'token',
+                { action: 'one' },
+            ),
+            { code, status, retryable },
+        );
+    }
     // The API refuses an empty title, so the page is sent without one.
     assert.deepEqual(componentPageDraft({ ...base, title: '' }), { items: [ITEM] });
     assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
@@ -889,12 +905,24 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
 
         body = { ...PAYLOAD, items: [card, { ...card, id: ITEM }] };
         logged.mock.resetCalls();
-        assert.equal((await read()).status, 502);
+        const refused = await read();
+        assert.equal(refused.status, 502);
+        const { code, retryable } = await refused.json();
+        assert.deepEqual({ code, retryable }, { code: 'backend_invalid', retryable: false });
         assert.deepEqual(
             logged.mock.calls.map((call) => call.arguments[1]),
             [{ component: ID, dropped: 2, reason: 'not_a_frame_row' }],
         );
     }
+
+    const unreachable = await componentShareCsv(
+        { ...backend, fetch: async () => Promise.reject(new TypeError('fetch failed')) },
+        ID,
+        new URLSearchParams('slot=1'),
+        async () => '',
+    );
+    assert.equal(unreachable.status, 502);
+    assert.equal((await unreachable.json()).retryable, true);
 
     withdrawn = true;
     const terminal = await read();

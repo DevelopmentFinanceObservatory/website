@@ -491,6 +491,18 @@ test('/v2: every refusal the gateway makes is a v2 problem with its action', asy
     );
     assert.deepEqual([key.code, key.action], ['invalid_api_key', 'fix']);
     assert.equal(seen.length, 0);
+
+    // A code the registry has no entry for takes its action from `retryable`.
+    for (const [retryable, action] of [
+        [true, 'retry'],
+        [false, 'stop'],
+    ] as const) {
+        const unlisted = await v2ProblemOf(
+            problem({ status: 503, code: 'some_new_refusal', detail: 'No.', retryable }),
+        );
+
+        assert.equal((await unlisted.json()).action, action);
+    }
 });
 
 // Every 401 the gateway makes itself, and the challenge the contract's

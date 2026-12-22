@@ -1116,10 +1116,10 @@ test('a preview table shows a variable by its name, and by its id where it has n
         ['Amount_A'],
         ['Amount_B'],
     ]);
-    // Two variables of one name are still two variables.
+    // Two variables of one name are told apart by their ids.
     assert.deepEqual(variables([row('Amount_A', 'Aid'), row('Amount_B', 'Aid')]), [
-        ['Aid'],
-        ['Aid'],
+        ['Aid (Amount_A)'],
+        ['Aid (Amount_B)'],
     ]);
     assert.deepEqual(variables([row('Amount_A', 'Aid'), row('Amount_A', 'Aid')]), [[], []]);
 });

@@ -1177,6 +1177,11 @@ test('runPlaceOptions reads a card role’s places, and says which failures a re
             },
         ],
         [
+            'a request that ran out of time, with no body',
+            () => new Response(null, { status: 408 }),
+            { kind: 'failed', status: 408, code: null, detail: null, retry: true },
+        ],
+        [
             'a card off the canvas',
             () =>
                 problem(422, {

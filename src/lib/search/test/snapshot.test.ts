@@ -5,6 +5,7 @@ import { bindSnapshotParts, frozenRefSpecId, unreadableSpecIds } from '../frozen
 import {
     captureShareSnapshot,
     captureSnapshot,
+    citeDownloadedVersion,
     keepDownloadedVersion,
     parseDownloadPin,
     PIN_REFUSED,
@@ -13,8 +14,15 @@ import {
     renderingArtifact,
     VERSION_NOT_KEPT,
 } from '../snapshot.ts';
+import { shareFailure, shareRefused, SNAPSHOT_REFUSALS } from '../shareMessage.ts';
 import { artifact } from './fixtures/dataset-documents.ts';
-import { apisReplies, jobBody, problemBody, versionFacts } from '../../test/contractBodies.ts';
+import {
+    apisReplies,
+    jobBody,
+    problemBody,
+    problemReply,
+    versionFacts,
+} from '../../test/contractBodies.ts';
 
 // The manifest lists a statistics artifact, a Parquet frame, a
 // column-enriched CSV bundle, then the plain CSV bundle a mint without
@@ -159,28 +167,90 @@ test('captureSnapshot says whether a refused mint can be asked again', async () 
     }
 });
 
-test('captureSnapshot says a pin door it cannot reach can be asked again', async () => {
+// A pin that failed, from the door's answer to the share box's sentence.
+const pinFailure = async (pin: () => Response) => {
     const { fetchImpl } = datasetsApi(200);
-    const unreachable = (async (url: string, init: RequestInit) => {
-        if (url.endsWith('/pin')) throw new TypeError('fetch failed');
+    const refused = await capture(
+        (async (url: string, init: RequestInit) =>
+            url.endsWith('/pin') ? pin() : fetchImpl(url, init)) as typeof fetch,
+        'site',
+    ).catch((error: unknown) => error as Error & { retryable: boolean });
 
-        return fetchImpl(url, init);
-    }) as typeof fetch;
+    assert.ok(refused instanceof Error);
 
-    await assert.rejects(capture(unreachable, 'site'), { message: PIN_REFUSED, retryable: true });
+    return {
+        code: refused.message,
+        cause: (refused.cause as Error).message,
+        shown: shareFailure(
+            'snapshot',
+            shareRefused({ retryable: refused.retryable }, refused.message),
+        ),
+    };
+};
+
+test('a pin a later try can outlive offers one, and a pin refused for good does not', async () => {
+    const rows: [string, () => Response, boolean, string][] = [
+        ...[408, 429, 500, 502, 503, 504].map(
+            (status): [string, () => Response, boolean, string] => [
+                String(status),
+                () => new Response(null, { status }),
+                true,
+                `pin ${status}`,
+            ],
+        ),
+        [
+            'no answer',
+            () => {
+                throw new TypeError('fetch failed');
+            },
+            true,
+            'pin 0',
+        ],
+        [
+            'a 503 for good',
+            () =>
+                Response.json(
+                    { code: 'refused', detail: 'Not here.', retryable: false },
+                    { status: 503 },
+                ),
+            false,
+            'Not here.',
+        ],
+    ];
+
+    for (const [name, pin, passing, cause] of rows) {
+        const failure = await pinFailure(pin);
+
+        assert.equal(failure.code, passing ? PIN_UNAVAILABLE : PIN_REFUSED, name);
+        assert.equal(failure.cause, cause, name);
+        assert.deepEqual(
+            failure.shown,
+            passing
+                ? { text: SNAPSHOT_REFUSALS.pin_unavailable!.retry, asksRetry: true }
+                : { text: SNAPSHOT_REFUSALS.pin_refused!.final, asksRetry: false },
+            name,
+        );
+    }
 });
 
-for (const status of [429, 503]) {
-    test(`captureSnapshot reports a pin refused with ${status} as unavailable`, async () => {
-        const { fetchImpl } = datasetsApi(status);
-
-        await assert.rejects(capture(fetchImpl, 'site'), {
-            message: PIN_UNAVAILABLE,
-            retryable: true,
-            cause: new Error(`refused with ${status}`),
+test('citeDownloadedVersion says a version read that failed for now can be asked again', async () => {
+    const cite = (status: number) =>
+        citeDownloadedVersion({
+            base: 'https://api',
+            specId: V2_SPEC,
+            contentVersion: V2_CV,
+            artifactDigest: `sha256:${CSV_SHA}`,
+            mintToken: () => 'token',
+            fetchImpl: apisReplies((async () =>
+                problemReply(
+                    status,
+                    status === 429 ? 'capacity_exhausted' : 'not_found',
+                )) as unknown as typeof fetch),
         });
-    });
-}
+
+    await assert.rejects(cite(429), { message: PIN_UNAVAILABLE });
+    await assert.rejects(cite(404), { message: VERSION_NOT_KEPT });
+});
 
 test('captureSnapshot fails before minting when no principal is configured', async () => {
     const { calls, fetchImpl } = datasetsApi(200);

@@ -417,7 +417,7 @@ export const versionShareBody = (
 /** Posts a v2 answer's share: its id, or dfo-apis' refusal code from the
  *  route's `upstream_code`, as `code:cause` when the refusal names a cause
  *  (`frame_unavailable:expired`), and whether a retry can succeed, which
- *  shareFailureText words. */
+ *  shareFailure words. */
 export const postVersionShare = async (
     body: ReturnType<typeof versionShareBody>,
     fetchImpl: Fetch = globalFetch,

@@ -671,6 +671,12 @@ test('failureOf keeps the status and code of a refusal with no problem document'
         code: 'file_pending',
     });
 
+    // A refusal that says a retry cannot outlive it is believed over its status.
+    const refused = failureOf(
+        Object.assign(new Error('Bad link.'), { status: 502, code: 'x', retryable: false }),
+    );
+
+    assert.equal(refused.kind === 'problem' && refused.problem.action, 'stop');
     assert.deepEqual(failureOf(versionPathError), {
         kind: 'problem',
         problem: {

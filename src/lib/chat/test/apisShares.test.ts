@@ -246,6 +246,7 @@ test('a cleanup row that cannot be written keeps the retryable token_not_kept', 
 test('a create is sent at most twice, and a refusal of the request or a spent allowance once', async () => {
     const rows: [Response, number][] = [
         [Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }), 2],
+        [new Response('Bad gateway', { status: 502 }), 2],
         [Response.json({ code: 'internal_error', retryable: false }, { status: 500 }), 1],
         [Response.json({ code: 'allowance_exhausted', retryable: true }, { status: 429 }), 1],
         [Response.json({ code: 'payload_too_large', retryable: false }, { status: 413 }), 1],

@@ -12,6 +12,7 @@
  * the route so `node --test` can load it.
  */
 import { linkedDocsHref } from '../docs/nav.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
 
 export const TITLES = {
     400: 'Bad Request',
@@ -294,9 +295,9 @@ export const unreachableProblem = (
 
 /**
  * `upstreamStatus` with a problem document of the proxy's own, for a refusal
- * whose body did not arrive whole in time. It is worth a retry on 408, 429 and
- * 5xx alone, the contract's rule for a reply with no problem body. A 4xx with no title in TITLES keeps its status; any other status with
- * none goes out as unreachableProblem's 502.
+ * whose body did not arrive whole in time. Its status says whether it is worth
+ * a retry (refusalRetryable). A 4xx with no title in TITLES keeps its status;
+ * any other status with none goes out as unreachableProblem's 502.
  */
 export const unreadRefusalProblem = (
     detail: string,
@@ -309,7 +310,7 @@ export const unreadRefusalProblem = (
               title: TITLES[upstreamStatus as ProblemStatus] ?? 'Request Refused',
               code: 'transient_unavailable',
               detail,
-              retryable: upstreamStatus === 408 || upstreamStatus === 429 || upstreamStatus >= 500,
+              retryable: refusalRetryable(null, upstreamStatus),
               headers,
               extra: { upstream_status: upstreamStatus },
           })
@@ -369,9 +370,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * the headers, except `Cache-Control: no-store` and, on a `retry` problem, a
  * `Retry-After` the answer lacks, and on a 401 the `invalid_token` challenge
  * (v2Challenge) when the answer names none, so every 401 carries
- * `WWW-Authenticate`. A code the v2 registry has no entry for keeps its code and takes the
- * action its status implies: `retry` for 429 and 5xx, else `stop`. An answer
- * that is not a problem document goes out unchanged.
+ * `WWW-Authenticate`. A code the v2 registry has no entry for keeps its code,
+ * and its action is `retry` where a retry can outlive it (refusalRetryable),
+ * else `stop`. An answer that is not a problem document goes out unchanged.
  */
 export const v2ProblemOf = async (answer: Response): Promise<Response> => {
     if (!/^application\/problem\+json\b/i.test(answer.headers.get('content-type') ?? '')) {
@@ -386,7 +387,7 @@ export const v2ProblemOf = async (answer: Response): Promise<Response> => {
 
     const { code, action } = V2_CODES[body.code] ?? {
         code: body.code,
-        action: answer.status === 429 || answer.status >= 500 ? 'retry' : 'stop',
+        action: refusalRetryable(body, answer.status) ? 'retry' : 'stop',
     };
     const retryAfter = Number.parseInt(answer.headers.get('retry-after') ?? '', 10);
     const v2 = {

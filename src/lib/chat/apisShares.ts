@@ -1,4 +1,5 @@
 import { asRecord } from '../asRecord.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
 import type { ShareMode } from './shareMode.ts';
 import type { ShareKind } from './sharePrune.ts';
@@ -181,7 +182,7 @@ const refusalOf = async (res: Response): Promise<SharesError> => {
 
     return new SharesError(typeof code === 'string' && CODE.test(code) ? code : 'backend_refused', {
         status: res.status,
-        retryable: body?.['retryable'] === true,
+        retryable: refusalRetryable(body, res.status),
         ...(typeof cause === 'string' && CODE.test(cause) ? { causeCode: cause } : {}),
         ...(Number.isFinite(wait) && wait > 0 ? { retryAfterS: wait } : {}),
     });
@@ -365,8 +366,8 @@ const servedOf = (raw: unknown): ServedEntry => {
 export const mintWriteToken = (): string =>
     `${WRITE_TOKEN_PREFIX}${Buffer.from(crypto.getRandomValues(new Uint8Array(WRITE_TOKEN_BYTES))).toString('base64url')}`;
 
-// A create worth sending again: no answer, or a server fault dfo-apis calls
-// passing. A refusal of the request itself, and a spent allowance, would
+// A create worth sending again: no answer, or a server fault a retry can
+// outlive. A refusal of the request itself, and a spent allowance, would
 // meet the same answer.
 const isRetryableCreate = (error: unknown): boolean =>
     error instanceof SharesError &&

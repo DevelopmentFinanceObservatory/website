@@ -63,8 +63,9 @@ import {
     shownParts,
     routeMoveV2,
 } from './run.ts';
+import { refusalRetryable } from '../refusalRetryable.ts';
 import { AnswerStreamError, resolveStreamV2 } from './stream.ts';
-import type { Action, AnswerRequest, Edit, Problem, SpecId } from './types.ts';
+import type { AnswerRequest, Edit, Problem, SpecId } from './types.ts';
 
 /** The longest a preview's version request and rows read take together. */
 export const PREVIEW_DEADLINE_MS = 10_000;
@@ -120,10 +121,6 @@ const isStatusError = (
 ): error is Error & { status: number; code: unknown; problem?: Problem } =>
     error instanceof Error && 'status' in error && typeof error.status === 'number';
 
-/** The action a problem carrying only a status and code asks of the reader. */
-const actionOfStatus = (status: number): Action =>
-    status === 408 || status === 429 || status >= 500 ? 'retry' : 'stop';
-
 /**
  * `error` as a RunFailure: the problem when the API sent one, or a status
  * and code; an unreadable failure with the status for a response with
@@ -157,7 +154,7 @@ export const failureOf = (error: unknown): RunFailure => {
                   problem: {
                       type: 'about:blank',
                       code,
-                      action: actionOfStatus(status),
+                      action: refusalRetryable(error, status) ? 'retry' : 'stop',
                       status,
                       detail: error.message,
                   },

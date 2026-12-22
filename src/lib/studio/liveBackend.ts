@@ -29,6 +29,7 @@ import type { CardRef, FrameRef } from '../chat/widgets.ts';
 import { readComponent as readV2Component } from '../components/client.ts';
 import { readLegacyDrawing } from '../components/legacyDrawing.ts';
 import { COMPONENT_ID as V2_COMPONENT_ID, componentPagesEnabled } from '../components/paths.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -116,8 +117,8 @@ export type DrawnCard = { card: LiveCard; frame: FrameRef | null };
 
 /** What a failed back-end call came to. `status` is the HTTP status of a
  *  refusal, and absent when no response arrived or it could not be read.
- *  `retryable` is what the refusal itself says about asking again. dfo-apis'
- *  problem body carries it, and a refusal without it is not retryable. */
+ *  `retryable` says whether a retry can outlive the refusal
+ *  (refusalRetryable). */
 export class BackendError extends Error {
     readonly code: string;
     readonly status?: number;
@@ -159,7 +160,7 @@ const refusalOf = async (res: Response): Promise<{ code: string; retryable: bool
 
     return {
         code: typeof code === 'string' && CODE.test(code) ? code : 'backend_refused',
-        retryable: body?.['retryable'] === true,
+        retryable: refusalRetryable(body, res.status),
     };
 };
 

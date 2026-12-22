@@ -62,6 +62,16 @@ export const componentShareCsv = async (
             });
         }
 
+        if (!error.retryable) {
+            return problem({
+                status: 502,
+                code: error.code,
+                detail: 'The component drawing cannot be read.',
+                retryable: false,
+                headers: { 'Cache-Control': 'no-store' },
+            });
+        }
+
         return problem({
             status: 502,
             code: 'transient_unavailable',

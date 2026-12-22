@@ -1394,9 +1394,20 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
         .toSorted((a, b) => rank(a) - rank(b))
         .map((key) => ({ key, label: heading(key) }));
 
+    // A name that two ids share is told apart by the id beside it.
+    const shown = (row: Record<string, unknown>, key: string): string => {
+        const text = columnText(row, key);
+        const id = columnIdentity(row, key);
+        const shared = page.items.some(
+            (other) => columnText(other, key) === text && columnIdentity(other, key) !== id,
+        );
+
+        return shared ? `${text} (${id})` : (text ?? '—');
+    };
+
     return {
         columns,
-        rows: page.items.map((row) => columns.map(({ key }) => columnText(row, key) ?? '—')),
+        rows: page.items.map((row) => columns.map(({ key }) => shown(row, key))),
         more: page.next_page_token !== undefined,
     };
 };

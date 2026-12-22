@@ -74,17 +74,16 @@ export const renderingArtifact = <
             RESHAPES.every((key) => !rendering[key]),
     );
 
-/** The pin failed or cannot be attempted, so the snapshot would expire with
- *  the working tier. POST /api/share answers this code as the `platform_code`
- *  of its `platform_refused` problem. */
+/** The pin was refused for good or cannot be attempted, so the snapshot would
+ *  expire with the working tier. POST /api/share answers this code as the
+ *  `platform_code` of its `platform_refused` problem. */
 export const PIN_REFUSED = 'pin_refused';
 
-/** The pin door is pinning nothing right now (429 or 503) because its daily
- *  allowance is spent or it is busy. POST /api/share answers this code as
+/** The pin did not happen for a reason a later try can outlive
+ *  (refusalRetryable): the door's daily allowance is spent, it is busy or at
+ *  fault, or it cannot be reached. POST /api/share answers this code as
  *  the `platform_code` of its `platform_refused` problem. */
 export const PIN_UNAVAILABLE = 'pin_unavailable';
-
-const UNAVAILABLE_STATUSES = new Set([429, 503]);
 
 /** The first artifact the manifest lists with a digest, or undefined. */
 const firstArtifact = (manifest: SnapshotManifest) =>
@@ -135,11 +134,10 @@ type PinOptions = {
 
 /**
  * Pins one artifact of a version, so it outlives the working tier's 30 days.
- * Throws `PIN_UNAVAILABLE` when the pin door is pinning nothing right now,
- * and `PIN_REFUSED` when it refuses otherwise or cannot be reached; either
+ * Throws `PIN_UNAVAILABLE` when a later try can succeed, a door that cannot
+ * be reached included, and `PIN_REFUSED` when it refuses for good; either
  * carries the platform's `detail` (else its code) as the cause, its code as
- * `platformCode`, and whether asking again can succeed as `retryable`, true
- * for a door that cannot be reached.
+ * `platformCode`, and whether asking again can succeed as `retryable`.
  */
 export const pinArtifact = async ({
     base,
@@ -164,15 +162,17 @@ export const pinArtifact = async ({
     ).catch((error: unknown) => ({ ok: false, status: 0, body: { retryable: true }, error }));
 
     if (!pinned.ok) {
+        const retryable = refusalRetryable(pinned.body, pinned.status);
+
         throw Object.assign(
-            new Error(UNAVAILABLE_STATUSES.has(pinned.status) ? PIN_UNAVAILABLE : PIN_REFUSED, {
+            new Error(retryable ? PIN_UNAVAILABLE : PIN_REFUSED, {
                 cause: new Error(
                     pinned.body?.detail ?? pinned.body?.code ?? `pin ${pinned.status}`,
                 ),
             }),
             {
                 platformCode: pinned.body?.code ?? null,
-                retryable: refusalRetryable(pinned.body, pinned.status),
+                retryable,
             },
         );
     }
@@ -227,9 +227,10 @@ export const citeDownloadedVersion = async ({
         cache: 'no-store',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
     });
-    const facts = res.ok ? ((await res.json().catch(() => null)) as VersionFacts | null) : null;
+    const answer: unknown = await res.json().catch(() => null);
+    const facts = res.ok ? (answer as VersionFacts | null) : null;
 
-    if (!facts && res.status >= 500) {
+    if (!res.ok && refusalRetryable(answer, res.status)) {
         throw new Error(PIN_UNAVAILABLE);
     }
 

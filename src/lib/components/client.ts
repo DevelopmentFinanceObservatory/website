@@ -2,6 +2,7 @@ import { apisCall } from '../apis/call.ts';
 import { ApisProofError, ApisRedirectError } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import type { ChartWidget } from '../chat/widgets.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
 import type { ComponentKind, FrameRow } from '../search/v2/types.ts';
 import { shareChartOf } from './shareChart.ts';
@@ -53,12 +54,16 @@ const STRONG_ETAG = /^"[^"\x00-\x20\x7f]+"$/;
 export class ComponentError extends Error {
     readonly code: string;
     readonly status?: number;
+    /** Whether asking again can succeed: a call that got no answer, or a
+     *  refusal a retry can outlive (refusalRetryable). */
+    readonly retryable: boolean;
 
-    constructor(code: string, status?: number) {
+    constructor(code: string, status?: number, retryable = false) {
         super(`dfo-apis components: ${code}`);
         this.name = 'ComponentError';
         this.code = code;
         this.status = status;
+        this.retryable = retryable;
     }
 }
 
@@ -184,7 +189,7 @@ const send = async (
         ...init,
         headers,
     }).catch((error: unknown) => {
-        throw new ComponentError(unsentCode(error));
+        throw new ComponentError(unsentCode(error), undefined, true);
     });
 };
 
@@ -195,6 +200,7 @@ export const refusal = async (res: Response): Promise<ComponentError> => {
     return new ComponentError(
         typeof code === 'string' && ERROR_CODE.test(code) ? code : 'backend_refused',
         res.status,
+        refusalRetryable(body, res.status),
     );
 };
 
