@@ -32,6 +32,7 @@ import {
     widgetFromLiveCard,
 } from '../liveCards.ts';
 import { widgetFromComponent } from '../widgets.ts';
+import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../../search/withdrawn.ts';
 import type { ComponentCreated, ComponentType, FactSummary } from '../wire.ts';
 import { bodyOf } from './fixtures/recorded-wire.ts';
 
@@ -777,6 +778,16 @@ test('a refusal its back end calls retryable is transient whatever its code', ()
         assert.equal(liveFailureKind({ code, retryable: false }), 'permanent', code);
         assert.equal(liveCardFailure({ code, retryable: true }).retry, true, code);
     }
+});
+
+test('a card whose data was withdrawn says so and offers no retry, whatever its back end says', () => {
+    const error = { code: 'version_withdrawn', retryable: true };
+
+    assert.deepEqual(liveCardFailure(error), { message: WITHDRAWN_TEXT, retry: false });
+    assert.deepEqual(liveCardFailure(error, { snapshot: true }), {
+        message: THIS_VERSION_WITHDRAWN,
+        retry: false,
+    });
 });
 
 test('the live note dates the text by the UTC day the share was made', () => {

@@ -30,6 +30,7 @@ import { readComponent as readV2Component } from '../components/client.ts';
 import { readLegacyDrawing } from '../components/legacyDrawing.ts';
 import { COMPONENT_ID as V2_COMPONENT_ID, componentPagesEnabled } from '../components/paths.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
+import { namedWithdrawal } from '../search/withdrawn.ts';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -155,7 +156,7 @@ const asFrameRef = (value: unknown): FrameRef | null => {
 };
 
 const refusalOf = async (res: Response): Promise<{ code: string; retryable: boolean }> => {
-    const body = asRecord(await res.json().catch(() => null));
+    const body = namedWithdrawal(asRecord(await res.json().catch(() => null)));
     const code = body?.['code'] ?? body?.['error'];
 
     return {

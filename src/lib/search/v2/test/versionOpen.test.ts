@@ -192,7 +192,7 @@ test('a dataset with no version opens its latest on route 8, and a refusal rejec
     assert.deepEqual(latest.calls, [`POST /v2/datasets/${SPEC}/versions`]);
 
     const refused = problemBody(422, 'too_many_rows');
-    const gone = problemBody(410, 'version_withdrawn');
+    const gone = problemBody(410, 'version_expired');
 
     for (const [version, status, problem] of [
         [CV, 410, gone],
@@ -281,6 +281,13 @@ test('a replaced version of a link that names no successor reads as withdrawn', 
 
     assert.deepEqual(await openVersions([target], { base: '', fetchImpl }), [
         { target, facts: null, failure: null },
+    ]);
+
+    // Nothing was withdrawn when the link names no version.
+    const latest = { ...target, version: null };
+
+    assert.deepEqual(await openVersions([latest], { base: '', fetchImpl }), [
+        { target: latest, facts: null, failure: 'The data could not be read.' },
     ]);
 });
 

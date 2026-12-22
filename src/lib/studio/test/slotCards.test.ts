@@ -1018,6 +1018,31 @@ test("the browser's If-None-Match reaches dfo-apis, and its 304 comes back", asy
     assert.equal(calls.at(-1)?.headers.get('if-none-match'), ETAG);
 });
 
+test('a withdrawn card is named by one code in its error and its data file', async () => {
+    const revoked = () =>
+        Response.json(
+            { code: 'frame_unavailable', cause: { code: 'revoked' }, retryable: false },
+            { status: 404 },
+        );
+    const { deps } = depsOf(recordOf('live'), DATASET_FRAME, revoked);
+    const refresh = await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot);
+
+    assert.deepEqual(await refresh.json(), {
+        status: 'error',
+        code: 'version_withdrawn',
+    });
+
+    const file = await slotDataResponse(
+        fileDeps(revoked),
+        'Ab3dEf7h',
+        new URLSearchParams({ slot: '1' }),
+        checkSlot,
+    );
+
+    assert.equal(file.status, 404);
+    assert.equal((await file.json()).code, 'version_withdrawn');
+});
+
 test("a slot card refusal is the card's error, not stored", async () => {
     const { deps } = depsOf(recordOf('live'), DATASET_FRAME, () =>
         Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),

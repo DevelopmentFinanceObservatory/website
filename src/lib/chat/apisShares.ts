@@ -1,5 +1,6 @@
 import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
+import { namedWithdrawal } from '../search/withdrawn.ts';
 import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
 import type { ShareMode } from './shareMode.ts';
 import type { ShareKind } from './sharePrune.ts';
@@ -218,7 +219,7 @@ const issueCards = (
 };
 
 const refusalOf = async (res: Response, sent?: unknown): Promise<SharesError> => {
-    const body = asRecord(await res.json().catch(() => null));
+    const body = namedWithdrawal(asRecord(await res.json().catch(() => null)));
     const code = body?.['code'];
     const wait = Number(res.headers.get('retry-after'));
     const cause = asRecord(body?.['cause'])?.['code'];

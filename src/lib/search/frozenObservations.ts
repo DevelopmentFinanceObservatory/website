@@ -54,19 +54,27 @@ export const frozenRefSpecId = (
     return binding?.replayedSpecId === specId ? binding.refSpecId : null;
 };
 
-/** The spec_ids the page shows whose frozen read failed, including parts no
- *  ref owns. `unreadableRefs` holds share ref spec_ids; with no bindings yet
- *  the set passes through. */
+/** Why a share ref's frozen rows are not on the page: its version's data was
+ *  withdrawn, or the read failed in any other way. */
+export type UnreadableReason = 'withdrawn' | 'failed';
+
+/** The spec_ids the page shows whose frozen read failed, each with its reason,
+ *  including parts no ref owns. `unreadableRefs` holds share ref spec_ids;
+ *  with no bindings yet the map passes through. */
 export const unreadableSpecIds = (
     bindings: readonly SnapshotBinding[],
-    unreadableRefs: ReadonlySet<string>,
-): ReadonlySet<string> =>
+    unreadableRefs: ReadonlyMap<string, UnreadableReason>,
+): ReadonlyMap<string, UnreadableReason> =>
     bindings.length === 0
         ? unreadableRefs
-        : new Set(
-              bindings.flatMap((binding) =>
-                  binding && (binding.refSpecId === null || unreadableRefs.has(binding.refSpecId))
-                      ? [binding.replayedSpecId]
-                      : [],
-              ),
+        : new Map(
+              bindings.flatMap((binding) => {
+                  const reason =
+                      binding &&
+                      (binding.refSpecId === null
+                          ? 'failed'
+                          : unreadableRefs.get(binding.refSpecId));
+
+                  return reason ? [[binding.replayedSpecId, reason] as const] : [];
+              }),
           );

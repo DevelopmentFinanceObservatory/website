@@ -20,6 +20,7 @@ import {
 import {
     askChangesPart,
     canRetry,
+    canRetryPreview,
     datasetRequest,
     definiteDatasets,
     IDLE_RUN,
@@ -455,4 +456,19 @@ test('canRetry: a problem is sent again only when its action is retry', () => {
     assert.equal(canRetry(problem('fix')), false);
     assert.equal(canRetry(problem('stop')), false);
     assert.equal(canRetry({ kind: 'transport', code: 'cut', message: 'cut' }), true);
+});
+
+test('canRetryPreview: every failed preview can be asked for again but one of withdrawn data', () => {
+    for (const [code, action, again] of [
+        ['version_expired', 'fix', true],
+        ['version_replaced', 'fix', true],
+        ['request_invalid', 'stop', true],
+        ['version_withdrawn', 'stop', false],
+    ] as const) {
+        const problem = { type: 'about:blank', code, action, status: 410 };
+
+        assert.equal(canRetryPreview({ kind: 'problem', problem, status: 410 }), again, code);
+    }
+
+    assert.equal(canRetryPreview({ kind: 'transport', code: 'cut', message: 'cut' }), true);
 });

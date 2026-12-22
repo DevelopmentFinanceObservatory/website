@@ -30,6 +30,7 @@
  */
 
 import type { RouteMove } from '../studioRoute.ts';
+import { VERSION_WITHDRAWN } from '../withdrawn.ts';
 
 import {
     type AnswerStreamFailure,
@@ -75,6 +76,12 @@ export type RunFailure =
  */
 export const canRetry = (failure: RunFailure): boolean =>
     failure.kind !== 'problem' || failure.problem.action === 'retry';
+
+/** Whether the reader may ask for a preview again: always but for withdrawn
+ *  data. A new ask starts at the dataset's latest version (route 8), so one
+ *  refused for an expired or replaced version can succeed. */
+export const canRetryPreview = (failure: RunFailure): boolean =>
+    failure.kind !== 'problem' || failure.problem.code !== VERSION_WITHDRAWN;
 
 /** The dataset route 5 stored for an edit: the members this module reads. */
 export type StoredDataset = { id?: SpecId; sentence?: string };

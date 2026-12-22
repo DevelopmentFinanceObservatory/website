@@ -1,6 +1,6 @@
 /**
  * GET /api/version-download/<spec>/<cv> counts the click before it reads the
- * version, so its 400, 404 and 502 refusals carry the tier for the request
+ * version, so its 400, 404, 410 and 502 refusals carry the tier for the request
  * log, which removes the header before the response reaches the client.
  */
 import '../../test/serverModules.ts';
@@ -46,6 +46,10 @@ test('version-download refusals after the count are logged with their tier, whic
             return Promise.resolve(new Response(null, { status: 404 }));
         }
 
+        if (url.startsWith('http://apis.test/api/datasets/spec_revoked/')) {
+            return Promise.resolve(Response.json({ code: 'snapshot_revoked' }, { status: 410 }));
+        }
+
         if (url.startsWith('http://apis.test/')) {
             return Promise.resolve(new Response('not json', { status: 200 }));
         }
@@ -82,6 +86,7 @@ test('version-download refusals after the count are logged with their tier, whic
     const paths = [
         '/api/version-download/not-a-spec/cv_1',
         '/api/version-download/spec_gone/cv_1',
+        '/api/version-download/spec_revoked/cv_1',
         '/api/version-download/spec_bad/cv_1',
     ];
     const seen: { status: number; tier: string | null }[] = [];
@@ -99,10 +104,15 @@ test('version-download refusals after the count are logged with their tier, whic
     assert.deepEqual(seen, [
         { status: 400, tier: null },
         { status: 404, tier: null },
+        { status: 410, tier: null },
         { status: 502, tier: null },
     ]);
     assert.deepEqual(
         lines.map(({ path, status, tier }) => ({ path, status, tier })),
-        paths.map((path, index) => ({ path, status: [400, 404, 502][index], tier: 'address' })),
+        paths.map((path, index) => ({
+            path,
+            status: [400, 404, 410, 502][index],
+            tier: 'address',
+        })),
     );
 });
