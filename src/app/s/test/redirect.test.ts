@@ -13,8 +13,9 @@ import {
 
 const SHARE = 'Abcd1234';
 const PAGE = 'comp_00000000000000000000000001';
-const ITEM = 'comp_00000000000000000000000002';
-const OLD_CARD = 'cmp_00000000000000000000000002';
+// The ids of the cards, short of their last character.
+const ITEM = 'comp_0000000000000000000000000';
+const OLD_CARD = 'cmp_0000000000000000000000000';
 const APIS = 'http://127.0.0.1:29996';
 
 process.env.SEARCH_API_BASE = APIS;
@@ -30,7 +31,8 @@ const { NextRequest } = await import('next/server.js');
 
 test('issued share and embed URLs redirect only to readable equivalent component pages', async (t) => {
     let kind = 'canvas';
-    let itemKind = 'table';
+    // Each card of the share: its kind, and whether its selection holds an intent.
+    let cards: [kind: string, intent: boolean][] = [['table', true]];
     let mode = 'snapshot';
     let legacyVersion = 'cv_00000000000000000000000000000061';
     let empty = false;
@@ -69,21 +71,19 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     created_at: '2026-12-17T00:00:00Z',
                     revision: 1,
                     payload,
-                    slots: [
-                        {
-                            slot: 1,
-                            card: empty
-                                ? null
-                                : {
-                                      component_id: OLD_CARD,
-                                      revision: 1,
-                                      frame: {
-                                          spec_id: 'spec_00000000000000000000000000000061',
-                                          content_version: legacyVersion,
-                                      },
+                    slots: cards.map((_, at) => ({
+                        slot: at + 1,
+                        card: empty
+                            ? null
+                            : {
+                                  component_id: `${OLD_CARD}${at + 2}`,
+                                  revision: 1,
+                                  frame: {
+                                      spec_id: 'spec_00000000000000000000000000000061',
+                                      content_version: legacyVersion,
                                   },
-                        },
-                    ],
+                              },
+                    })),
                 });
             }
 
@@ -94,33 +94,32 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     kind: 'page',
                     title: 'Pinned data',
                     live: pageLive ?? mode === 'live',
-                    items: [
-                        {
-                            ...COMPONENT_BASE,
-                            id: ITEM,
-                            kind: itemKind,
-                            source: {
-                                dataset: datasetRef('spec_00000000000000000000000000000061'),
-                                ...(mode === 'snapshot'
-                                    ? { version: 'cv_00000000000000000000000000000061' }
-                                    : {}),
-                            },
-                            drawn_on: {
-                                version: 'cv_00000000000000000000000000000061',
-                                ...(mode === 'live' ? { since: COMPONENT_BASE.created_at } : {}),
-                            },
-                            payload: {
-                                rows: [
-                                    {
-                                        stat_var: 'sv',
-                                        stat_var_label: 'Aid',
-                                        time_period: '2020',
-                                        value: 1,
-                                    },
-                                ],
-                            },
+                    items: cards.map(([itemKind, intent], at) => ({
+                        ...COMPONENT_BASE,
+                        id: `${ITEM}${at + 2}`,
+                        kind: itemKind,
+                        ...(intent && { select: { intent: {} } }),
+                        source: {
+                            dataset: datasetRef('spec_00000000000000000000000000000061'),
+                            ...(mode === 'snapshot'
+                                ? { version: 'cv_00000000000000000000000000000061' }
+                                : {}),
                         },
-                    ],
+                        drawn_on: {
+                            version: 'cv_00000000000000000000000000000061',
+                            ...(mode === 'live' ? { since: COMPONENT_BASE.created_at } : {}),
+                        },
+                        payload: {
+                            rows: [
+                                {
+                                    stat_var: 'sv',
+                                    stat_var_label: 'Aid',
+                                    time_period: '2020',
+                                    value: 1,
+                                },
+                            ],
+                        },
+                    })),
                 });
             }
 
@@ -161,9 +160,22 @@ test('issued share and embed URLs redirect only to readable equivalent component
     assert.equal((await call(`/s/${SHARE}`, 'POST')).headers.get('x-middleware-next'), '1');
     assert.deepEqual(calls, [`/v2/components/${SHARE}`]);
 
-    itemKind = 'line';
-    assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
-    itemKind = 'table';
+    // A link moves only when every card of its page can draw.
+    for (const itemKind of ['line', 'bar', 'table', 'key_number']) {
+        cards = [[itemKind, true]];
+        assert.equal((await call(`/s/${SHARE}`)).status, 308, itemKind);
+        cards = [[itemKind, false]];
+        assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1', itemKind);
+    }
+
+    for (const intent of [true, false]) {
+        cards = [
+            ['line', true],
+            ['table', intent],
+        ];
+        assert.equal((await call(`/s/${SHARE}`)).status, intent ? 308 : 200);
+    }
+    cards = [['table', true]];
 
     mode = 'live';
     assert.equal((await call(`/embed/${SHARE}`)).status, 308);

@@ -54,6 +54,18 @@ export type Component = {
     imageHref: string | null;
 };
 
+const DRAWN_KINDS = ['line', 'bar', 'table', 'key_number'] as const;
+
+export type DrawnKind = (typeof DRAWN_KINDS)[number];
+
+export const isDrawn = (kind: unknown): kind is DrawnKind =>
+    DRAWN_KINDS.some((drawn) => drawn === kind);
+
+/** Whether dfo-apis draws a card: a data component whose selection has an `intent`. One chosen
+ *  without it is rows alone. */
+export const hasDrawing = ({ kind, selection }: Pick<Component, 'kind' | 'selection'>): boolean =>
+    isDrawn(kind) && asRecord(selection?.intent) !== undefined;
+
 const VERSION_DATA = /^\/v2\/datasets\/spec_[a-z0-9]+\/versions\/cv_[a-z0-9]+\/data\?format=csv$/;
 const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 const STRONG_ETAG = /^"[^"\x00-\x20\x7f]+"$/;

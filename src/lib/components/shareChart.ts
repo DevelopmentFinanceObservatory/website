@@ -14,6 +14,9 @@ import {
     type Component,
     type ComponentBackend,
     ComponentError,
+    type DrawnKind,
+    hasDrawing,
+    isDrawn,
     logDrawingFailure,
     READ_TIMEOUT_MS,
     refusal,
@@ -32,10 +35,7 @@ const DRAWINGS = {
     bar: { type: 'bar_chart', resolves: payloadChart, widget: chartWidget },
     table: { type: 'table', resolves: payloadTable, widget: tableWidget },
     key_number: { type: 'stat_card', resolves: payloadStat, widget: statWidget },
-} as const;
-
-const isDrawn = (kind: unknown): kind is keyof typeof DRAWINGS =>
-    typeof kind === 'string' && Object.hasOwn(DRAWINGS, kind);
+} as const satisfies Record<DrawnKind, unknown>;
 
 /**
  * The card a component's first-party drawing draws, or null for a drawing of another component,
@@ -89,11 +89,6 @@ type DrawnCard = Pick<
     Component,
     'id' | 'revision' | 'kind' | 'selection' | 'drawnVersion' | 'since'
 >;
-
-/** Whether dfo-apis draws a card: a data component whose selection has an `intent`. One chosen
- *  without it is rows alone. */
-const hasDrawing = ({ kind, selection }: Pick<Component, 'kind' | 'selection'>): boolean =>
-    isDrawn(kind) && asRecord(selection?.intent) !== undefined;
 
 /** Whether `card`'s drawing was not read although dfo-apis makes one for it. */
 export const drawingUnread = (card: Pick<Component, 'kind' | 'selection' | 'chart'>): boolean =>

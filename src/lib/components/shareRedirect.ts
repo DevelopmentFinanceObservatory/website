@@ -3,7 +3,13 @@ import { asRecord } from '../asRecord.ts';
 import { SHARE_ID, readShare, type ShareRecord, type SharesBackend } from '../chat/apisShares.ts';
 import type { FrameRef } from '../chat/widgets.ts';
 import { failedOperation } from '../proxy/failedOperation.ts';
-import { ComponentError, readComponent, resolveComponentAlias, type Component } from './client.ts';
+import {
+    type Component,
+    ComponentError,
+    hasDrawing,
+    readComponent,
+    resolveComponentAlias,
+} from './client.ts';
 
 const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
 // What a v1 share says of its cards that their components do not hold, so a
@@ -54,13 +60,8 @@ const equivalent = (
     component.text === null &&
     component.items.length === slots.length &&
     component.items.every((item, index) => {
-        // An expanded legacy chart carries rows without its saved drawing.
-        if (
-            typeof item === 'string' ||
-            item.rows.length === 0 ||
-            item.kind === 'line' ||
-            item.kind === 'bar'
-        ) {
+        // A card with no intent has no drawing, so its page would show bare rows.
+        if (typeof item === 'string' || item.rows.length === 0 || !hasDrawing(item)) {
             return false;
         }
 
