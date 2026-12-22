@@ -1087,6 +1087,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         schemas.FrameRow,
         {
             stat_var: true,
+            stat_var_label: true,
             time_period: true,
             value: true,
             unit: true,

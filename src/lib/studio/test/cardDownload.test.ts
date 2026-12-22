@@ -404,6 +404,37 @@ test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as
     }
 });
 
+test('fetchCardData: a refusal with no sentence of its own offers a retry only where one can succeed', async (t) => {
+    const final = cardDownloadMessage(null, { retryable: false });
+
+    assert.notEqual(final, cardDownloadMessage(null));
+
+    // A spent allowance says so, and says nothing of the card.
+    const spent = cardDownloadMessage('allowance_exhausted', { retryable: false });
+    const unmatched = cardDownloadMessage('internal_error', { retryable: false });
+
+    assert.notEqual(spent, final);
+    assert.notEqual(unmatched, cardDownloadMessage('internal_error'));
+
+    for (const [status, body, shown] of [
+        [429, { code: 'allowance_exhausted', retryable: false }, spent],
+        [500, { code: 'internal_error', retryable: false }, unmatched],
+        [500, { code: 'internal_error' }, cardDownloadMessage('internal_error')],
+        [422, { code: 'constraint_violation' }, final],
+        [502, { code: 'constraint_violation' }, cardDownloadMessage(null)],
+        [502, { code: 'constraint_violation', retryable: false }, final],
+        [404, { code: 'constraint_violation', retryable: true }, cardDownloadMessage(null)],
+    ] as const) {
+        t.mock.method(globalThis, 'fetch', async () => Response.json(body, { status }));
+
+        await assert.rejects(
+            fetchCardData(REF, { format: 'csv', bundle: false }, { shared: SHARED }),
+            { message: shown },
+            `${status} ${JSON.stringify(body)}`,
+        );
+    }
+});
+
 test('cardDownloadMessage: a stalled export says what happened', () => {
     assert.match(cardDownloadMessage('backend_timeout'), /took too long/);
 });

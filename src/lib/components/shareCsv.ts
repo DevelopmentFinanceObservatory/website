@@ -37,6 +37,9 @@ export const componentShareCsv = async (
                 ? await readSlotDrawing(backend, id, query)
                 : await readSharedDrawing(backend, id, query);
 
+        // A file short of rows would read as whole.
+        if (card?.droppedRows) throw new ComponentError('backend_invalid');
+
         if (!card || !card.rows.some((row) => Object.keys(row).length)) return missing();
 
         return new Response(rowsCsv(card.rows), {
@@ -54,6 +57,16 @@ export const componentShareCsv = async (
                 status: 410,
                 code: 'component_withdrawn',
                 detail: 'The component page was withdrawn.',
+                retryable: false,
+                headers: { 'Cache-Control': 'no-store' },
+            });
+        }
+
+        if (!error.retryable) {
+            return problem({
+                status: 502,
+                code: error.code,
+                detail: 'The component drawing cannot be read.',
                 retryable: false,
                 headers: { 'Cache-Control': 'no-store' },
             });

@@ -200,7 +200,7 @@ test('each read is classified by what dfo-apis answers', async (t) => {
                     class: 'refused',
                     status: null,
                     code: 'backend_invalid',
-                    retryable: false,
+                    retryable: true,
                 },
             ],
         },
@@ -218,7 +218,7 @@ test('each read is classified by what dfo-apis answers', async (t) => {
                     class: 'refused',
                     status: null,
                     code: 'backend_invalid',
-                    retryable: false,
+                    retryable: true,
                 },
             ],
         },
@@ -236,7 +236,7 @@ test('each read is classified by what dfo-apis answers', async (t) => {
                     class: 'refused',
                     status: null,
                     code: 'backend_invalid',
-                    retryable: false,
+                    retryable: true,
                 },
             ],
         },
@@ -1046,7 +1046,12 @@ test('a native Library page validates the expanded component rows and reports an
                                         },
                                         payload: {
                                             rows: [
-                                                { stat_var: 'sv', time_period: '2020', value: 1 },
+                                                {
+                                                    stat_var: 'sv',
+                                                    stat_var_label: 'Aid',
+                                                    time_period: '2020',
+                                                    value: 1,
+                                                },
                                             ],
                                         },
                                     }

@@ -468,7 +468,7 @@ const ShareModal = ({
                         {failed && (
                             <>
                                 <p className={styles.error} role="alert">
-                                    Couldn&apos;t create the link — try again.
+                                    Couldn&apos;t create the link. Try again.
                                 </p>
                                 <div className={styles.actions}>
                                     <Button variant="bordered" small onClick={retryFailed}>

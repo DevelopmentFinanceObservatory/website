@@ -22,8 +22,9 @@ import { dataCardsOf } from './liveCards.ts';
 /** A data card a share holds: its widget id and the title its owner sees. */
 export type SharedCard = { id: string; title: string };
 
-/** Why the site made no share. `payload_too_large` and `share_refused` are
- *  refusals a second try would meet again. `idempotency_key_reused` is one a
+/** Why the site made no share. `payload_too_large`, `share_refused`, and
+ *  `not_retryable`, any other refusal that says so in `retryable`, are ones a
+ *  second try would meet again. `idempotency_key_reused` is one a
  *  try under a new key outlives. `failed` is every fault a second
  *  try can outlive: the network, a 5xx, a session that lapsed. */
 export type ShareRefusal =
@@ -32,6 +33,7 @@ export type ShareRefusal =
     | { code: 'share_limit' }
     | { code: 'payload_too_large' }
     | { code: 'share_refused' }
+    | { code: 'not_retryable' }
     | { code: 'idempotency_key_reused' }
     | { code: 'failed' };
 
@@ -131,9 +133,13 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
     }
 
     // A permanent refusal says so in `retryable`.
-    return (code === 'payload_too_large' || code === 'share_refused') && body['retryable'] === false
+    if (body['retryable'] !== false) {
+        return FAILED;
+    }
+
+    return code === 'payload_too_large' || code === 'share_refused'
         ? { refusal: { code } }
-        : FAILED;
+        : { refusal: { code: 'not_retryable' } };
 };
 
 /**
@@ -165,6 +171,7 @@ const withdrawalOf = (refusal: ShareRefusal, cards: SharedCard[]): Withdrawal | 
         case 'share_limit':
         case 'payload_too_large':
         case 'share_refused':
+        case 'not_retryable':
         case 'idempotency_key_reused':
         case 'failed':
             return null;
@@ -232,6 +239,7 @@ const unmadeLink = (refusal: ShareRefusal): ShareLink => {
         case 'payload_too_large':
             return { status: 'refused', reason: 'too_large' };
         case 'share_refused':
+        case 'not_retryable':
             return { status: 'refused', reason: 'refused' };
         default:
             return { status: 'failed' };

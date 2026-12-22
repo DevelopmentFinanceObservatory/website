@@ -39,6 +39,7 @@ import type {
 } from '@developmentfinance/client/wire';
 
 import { asRecord } from '../asRecord.ts';
+import { shareRefused, type ShareRefused } from './shareMessage.ts';
 import type { SearchShareRef } from './searchShare.ts';
 import { datasetsFetch } from './datasetsFetch.ts';
 import { pollOperation } from './operationPoll.ts';
@@ -1251,7 +1252,7 @@ export type OpenedSearchShare = {
 /** Mints a share link for the definite parts on screen: its id, or the
  *  platform's refusal code (`over_ceiling`, …), read from the
  *  `platform_code` of a `platform_refused` problem document — `null` code
- *  for any other failure of the request. */
+ *  for any other failure of the request — and whether a retry can succeed. */
 export async function createSearchShare(req: {
     mode: SearchShareMode;
     query: string;
@@ -1264,7 +1265,7 @@ export async function createSearchShare(req: {
         operations: Operation[];
         definition: unknown;
     }[];
-}): Promise<{ id: string } | { refused: string | null }> {
+}): Promise<{ id: string } | ShareRefused> {
     try {
         const res = await fetch('/api/share', {
             method: 'POST',
@@ -1278,14 +1279,14 @@ export async function createSearchShare(req: {
         }
 
         // Only a `platform_refused` problem carries the platform's code.
-        return {
-            refused:
-                body?.code === 'platform_refused' && typeof body.platform_code === 'string'
-                    ? body.platform_code
-                    : null,
-        };
+        return shareRefused(
+            body,
+            body?.code === 'platform_refused' && typeof body.platform_code === 'string'
+                ? body.platform_code
+                : null,
+        );
     } catch {
-        return { refused: null };
+        return shareRefused(null, null);
     }
 }
 

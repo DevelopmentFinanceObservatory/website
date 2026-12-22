@@ -27,6 +27,7 @@ import { apisCall } from '../apis/call.ts';
 
 import { datasetsFetch } from './datasetsFetch.ts';
 import { operationPath, pollOperation } from './operationPoll.ts';
+import { refusalRetryable } from './refusalRetryable.ts';
 import type { ComponentCreateRequest, VersionFacts } from './v2/types.ts';
 import { SPEC_SHAPE, VERSION_SHAPE } from './versionLink.ts';
 import { keepDigest, requestVersionFile, type VersionPathError } from './versionRequest.ts';
@@ -73,17 +74,16 @@ export const renderingArtifact = <
             RESHAPES.every((key) => !rendering[key]),
     );
 
-/** The pin failed or cannot be attempted, so the snapshot would expire with
- *  the working tier. POST /api/share answers this code as the `platform_code`
- *  of its `platform_refused` problem. */
+/** The pin was refused for good or cannot be attempted, so the snapshot would
+ *  expire with the working tier. POST /api/share answers this code as the
+ *  `platform_code` of its `platform_refused` problem. */
 export const PIN_REFUSED = 'pin_refused';
 
-/** The pin door is pinning nothing right now (429 or 503) because its daily
- *  allowance is spent or it is busy. POST /api/share answers this code as
+/** The pin did not happen for a reason a later try can outlive
+ *  (refusalRetryable): the door's daily allowance is spent, it is busy or at
+ *  fault, or it cannot be reached. POST /api/share answers this code as
  *  the `platform_code` of its `platform_refused` problem. */
 export const PIN_UNAVAILABLE = 'pin_unavailable';
-
-const UNAVAILABLE_STATUSES = new Set([429, 503]);
 
 /** The first artifact the manifest lists with a digest, or undefined. */
 const firstArtifact = (manifest: SnapshotManifest) =>
@@ -134,10 +134,10 @@ type PinOptions = {
 
 /**
  * Pins one artifact of a version, so it outlives the working tier's 30 days.
- * Throws `PIN_UNAVAILABLE` when the pin door is pinning nothing right now,
- * and `PIN_REFUSED` when it refuses otherwise or cannot be reached; either
- * carries the platform's `detail` (else its code) as the cause, and its
- * code as `platformCode`.
+ * Throws `PIN_UNAVAILABLE` when a later try can succeed, a door that cannot
+ * be reached included, and `PIN_REFUSED` when it refuses for good; either
+ * carries the platform's `detail` (else its code) as the cause, its code as
+ * `platformCode`, and whether asking again can succeed as `retryable`.
  */
 export const pinArtifact = async ({
     base,
@@ -159,16 +159,21 @@ export const pinArtifact = async ({
             headers: { ...Object.fromEntries(caller), 'x-dfo-principal': principal },
             timeoutMs: DOOR_TIMEOUT_MS,
         },
-    ).catch((error: unknown) => ({ ok: false, status: 0, body: null, error }));
+    ).catch((error: unknown) => ({ ok: false, status: 0, body: { retryable: true }, error }));
 
     if (!pinned.ok) {
+        const retryable = refusalRetryable(pinned.body, pinned.status);
+
         throw Object.assign(
-            new Error(UNAVAILABLE_STATUSES.has(pinned.status) ? PIN_UNAVAILABLE : PIN_REFUSED, {
+            new Error(retryable ? PIN_UNAVAILABLE : PIN_REFUSED, {
                 cause: new Error(
                     pinned.body?.detail ?? pinned.body?.code ?? `pin ${pinned.status}`,
                 ),
             }),
-            { platformCode: pinned.body?.code ?? null },
+            {
+                platformCode: pinned.body?.code ?? null,
+                retryable,
+            },
         );
     }
 };
@@ -222,9 +227,10 @@ export const citeDownloadedVersion = async ({
         cache: 'no-store',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
     });
-    const facts = res.ok ? ((await res.json().catch(() => null)) as VersionFacts | null) : null;
+    const answer: unknown = await res.json().catch(() => null);
+    const facts = res.ok ? (answer as VersionFacts | null) : null;
 
-    if (!facts && res.status >= 500) {
+    if (!res.ok && refusalRetryable(answer, res.status)) {
         throw new Error(PIN_UNAVAILABLE);
     }
 
@@ -296,8 +302,8 @@ type CaptureOptions = {
  * Mints the part with the default options and pins the file they render
  * (MINT_DEFAULT_RENDERING), which a snapshot share's download link serves.
  * Resolves to the version and the digest it pinned. Throws on a refused mint
- * (the platform's code as the message), `PIN_REFUSED` when the manifest
- * lists no such file, and `PIN_REFUSED` or `PIN_UNAVAILABLE` when the pin
+ * (the platform's code as the message, and `retryable`), `PIN_REFUSED` when
+ * the manifest lists no such file, and `PIN_REFUSED` or `PIN_UNAVAILABLE` when the pin
  * cannot be made, so no unpinned snapshot is ever stored.
  */
 export const captureSnapshot = async ({
@@ -330,7 +336,9 @@ export const captureSnapshot = async ({
     );
 
     if (!minted.ok) {
-        throw new Error(minted.body?.code ?? `mint ${minted.status}`);
+        throw Object.assign(new Error(minted.body?.code ?? `mint ${minted.status}`), {
+            retryable: refusalRetryable(minted.body, minted.status),
+        });
     }
 
     // An over-budget mint answers 202 with an operation envelope; a done
@@ -417,9 +425,9 @@ type VersionCaptureOptions = Omit<CaptureOptions, 'definition' | 'expectedConten
  * the version and `sha256:<csv sha256>` as the digest, which dfo-apis
  * takes as a keep of the v2 version. Resolves to the version and digest it
  * kept, which the v1 version and observations doors also read, so a share
- * stored here opens on either path. Throws the problem's code on a refused
- * request or failed build, `PIN_REFUSED` when the facts list no CSV
- * digest, and `PIN_REFUSED` or `PIN_UNAVAILABLE` when the keep cannot be
+ * stored here opens on either path. Throws the problem's code, with its
+ * `retryable`, on a refused request or failed build, `PIN_REFUSED` when the
+ * facts list no CSV digest, and `PIN_REFUSED` or `PIN_UNAVAILABLE` when the keep cannot be
  * made.
  */
 export const captureVersion = async ({
@@ -442,7 +450,10 @@ export const captureVersion = async ({
         const refused = error as Partial<VersionPathError>;
 
         throw typeof refused.status === 'number'
-            ? new Error(refused.code ?? `version ${refused.status}`, { cause: error })
+            ? Object.assign(
+                  new Error(refused.code ?? `version ${refused.status}`, { cause: error }),
+                  { retryable: refused.retryable },
+              )
             : error;
     });
     const sha256 = requested.file.sha256;

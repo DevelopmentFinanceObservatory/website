@@ -35,10 +35,12 @@ const SOURCE = { dataset: datasetRef('spec_00000000000000000000000000000061') };
 /** One frame row of `stat_var` `sv`, and the CSV a slot of such rows serves. */
 const row = (value: number | null, time_period = '2020') => ({
     stat_var: 'sv',
+    stat_var_label: 'Aid',
     time_period,
     value,
 });
-const rowsCsv = (value: number) => `stat_var,time_period,value\r\nsv,2020,${value}\r\n`;
+const rowsCsv = (value: number) =>
+    `stat_var,stat_var_label,time_period,value\r\nsv,Aid,2020,${value}\r\n`;
 /** A create's answer: the request's dataset id becomes the served reference. */
 const served = (body: { source?: { dataset: string; version?: string } }) =>
     body.source
@@ -81,7 +83,15 @@ test('a component page reads ordered items, version history, and only its checke
                     },
                 ],
                 source: SOURCE,
-                payload: { rows: [row(3), null, { value: 4 }] },
+                payload: {
+                    rows: [
+                        row(3),
+                        null,
+                        { value: 4 },
+                        { ...row(4), stat_var_label: 7 },
+                        { stat_var: 'sv', time_period: '2020', value: 5 },
+                    ],
+                },
                 links: {
                     rows: `/v2/components/${ITEM}?format=csv`,
                     image: 'https://other.invalid/image',
@@ -98,7 +108,8 @@ test('a component page reads ordered items, version history, and only its checke
     assert.equal(item.since, '2026-12-17T01:00:00Z');
     assert.equal(item.history[0]?.version, 'cv_00000000000000000000000000006131');
     assert.equal(item.dataset, 'spec_00000000000000000000000000000061');
-    assert.deepEqual(item.rows, [row(3)]);
+    assert.deepEqual(item.rows, [row(3), { stat_var: 'sv', time_period: '2020', value: 5 }]);
+    assert.equal(item.droppedRows, 3);
     assert.equal(
         item.versionDataHref,
         '/v2/datasets/spec_00000000000000000000000000000061/versions/cv_00000000000000000000000000006131/data?format=csv',
@@ -550,6 +561,22 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
             code: 'unsupported_kind',
         });
     }
+    // A refusal of the API's keeps whether a retry can outlive it.
+    for (const [status, code, retryable] of [
+        [429, 'rate_limited', true],
+        [503, 'service_unavailable', true],
+        [422, 'binding_invalid', false],
+    ] as const) {
+        await assert.rejects(
+            createComponentShare(
+                { base: APIS, fetch: async () => problemReply(status, code) },
+                base,
+                'token',
+                { action: 'one' },
+            ),
+            { code, status, retryable },
+        );
+    }
     // The API refuses an empty title, so the page is sent without one.
     assert.deepEqual(componentPageDraft({ ...base, title: '' }), { items: [ITEM] });
     assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
@@ -723,7 +750,7 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
     );
     assert.equal(
         await exported.text(),
-        `stat_var,time_period,value,label,unit\r\nsv,2020,-7,'=1+2,USD\r\nsv,2021,,"a,""b""",USD\r\n`,
+        `stat_var,stat_var_label,time_period,value,label,unit\r\nsv,Aid,2020,-7,'=1+2,USD\r\nsv,Aid,2021,,"a,""b""",USD\r\n`,
     );
 
     for (const changed of [
@@ -793,7 +820,7 @@ test('alias and component probes can preserve withdrawal as a terminal refusal',
     });
 });
 
-test('a slot-only CSV link follows freezes and replacements, and refuses empty and hidden slots and notes', async () => {
+test('a slot-only CSV link follows freezes and replacements, and refuses empty and hidden slots and notes', async (t) => {
     const other = 'comp_00000000000000000000000003';
     const live = {
         ...COMPONENT,
@@ -819,7 +846,7 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
                 : malformed
                   ? contractExempt(
                         componentJson(body),
-                        'a page item with no id proves the CSV link refuses a broken page with 502',
+                        'a page item with no id, or with an unnamed row, proves the CSV link refuses a broken page with 502',
                     )
                   : componentJson(body);
         },
@@ -870,6 +897,43 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
     body = { ...PAYLOAD, items: [{ ...replaced, id: undefined }, replaced] };
     malformed = true;
     assert.equal((await read()).status, 502);
+
+    // Rows the site cannot read are a broken reply, logged once for the page.
+    const logged = t.mock.method(console, 'error', () => {});
+    const mislabelled = { ...row(5), stat_var_label: 7 };
+    const undated = { ...row(5), time_period: undefined };
+
+    for (const rows of [[mislabelled], [undated], [row(5), undated]]) {
+        const card = { ...replaced, payload: { rows } };
+
+        body = { ...PAYLOAD, items: [card, { ...card, id: ITEM }] };
+        logged.mock.resetCalls();
+        const refused = await read();
+        assert.equal(refused.status, 502);
+        const { code, retryable } = await refused.json();
+        assert.deepEqual({ code, retryable }, { code: 'backend_invalid', retryable: false });
+        assert.deepEqual(
+            logged.mock.calls.map((call) => call.arguments[1]),
+            [{ component: ID, dropped: 2, reason: 'not_a_frame_row' }],
+        );
+    }
+
+    // A row of an API that sends no variable name is whole.
+    body = {
+        ...PAYLOAD,
+        items: [{ ...replaced, payload: { rows: [{ ...row(5), stat_var_label: undefined }] } }],
+    };
+    assert.equal(await (await read()).text(), 'stat_var,time_period,value\r\nsv,2020,5\r\n');
+
+    const unreachable = await componentShareCsv(
+        { ...backend, fetch: async () => Promise.reject(new TypeError('fetch failed')) },
+        ID,
+        new URLSearchParams('slot=1'),
+        async () => '',
+    );
+    assert.equal(unreachable.status, 502);
+    assert.equal((await unreachable.json()).retryable, true);
+
     withdrawn = true;
     const terminal = await read();
     assert.equal(terminal.status, 410);

@@ -11,6 +11,7 @@
 import type { ProblemDetails } from '@developmentfinance/client/wire';
 
 import { apisFetch } from '../apisAuth.ts';
+import { refusalRetryable } from './refusalRetryable.ts';
 
 const REGISTER_TIMEOUT_MS = 20_000;
 
@@ -24,7 +25,8 @@ type RegisterOptions = {
  * Registers each definition in turn: the door's write capacity is a few
  * slots, and a share holds at most six parts, so parallel calls could trip
  * its retryable 503 where sequential ones do not. Throws on the first
- * refusal, with the platform's code as the message.
+ * refusal, with the platform's code as the message and whether a retry can
+ * outlive it as `retryable`.
  */
 export const registerDefinitions = async ({
     base,
@@ -43,7 +45,9 @@ export const registerDefinitions = async ({
         if (!res.ok) {
             const body: Partial<ProblemDetails> | null = await res.json().catch(() => null);
 
-            throw new Error(body?.code ?? `register ${res.status}`);
+            throw Object.assign(new Error(body?.code ?? `register ${res.status}`), {
+                retryable: refusalRetryable(body, res.status),
+            });
         }
 
         // The answer is not read; cancel it so the connection and its buffered body are freed.

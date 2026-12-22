@@ -1,4 +1,5 @@
 import { asRecord } from '../asRecord.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
 import type { ShareMode } from './shareMode.ts';
 import type { ShareKind } from './sharePrune.ts';
@@ -62,7 +63,9 @@ export type SharesBackend = {
 export class SharesError extends Error {
     readonly code: string;
     readonly status?: number;
-    readonly retryable: boolean;
+    /** Whether asking again can succeed. Absent only from an error that states
+     *  neither this nor a status. */
+    readonly retryable?: boolean;
     readonly retryAfterS?: number;
     /** The problem body's `cause.code`, such as `expired` on a `frame_unavailable`. */
     readonly causeCode?: string;
@@ -71,7 +74,7 @@ export class SharesError extends Error {
         code: string,
         {
             status,
-            retryable = false,
+            retryable,
             retryAfterS,
             causeCode,
         }: { status?: number; retryable?: boolean; retryAfterS?: number; causeCode?: string } = {},
@@ -80,7 +83,7 @@ export class SharesError extends Error {
         this.name = 'SharesError';
         this.code = code;
         this.status = status;
-        this.retryable = retryable;
+        this.retryable = retryable ?? (status === undefined ? undefined : false);
         this.retryAfterS = retryAfterS;
         this.causeCode = causeCode;
     }
@@ -181,7 +184,7 @@ const refusalOf = async (res: Response): Promise<SharesError> => {
 
     return new SharesError(typeof code === 'string' && CODE.test(code) ? code : 'backend_refused', {
         status: res.status,
-        retryable: body?.['retryable'] === true,
+        retryable: refusalRetryable(body, res.status),
         ...(typeof cause === 'string' && CODE.test(cause) ? { causeCode: cause } : {}),
         ...(Number.isFinite(wait) && wait > 0 ? { retryAfterS: wait } : {}),
     });
@@ -241,7 +244,9 @@ const send = async (
                 ]),
             });
         } catch (error) {
-            throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable');
+            throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable', {
+                retryable: true,
+            });
         }
 
         // A 304 answers a request that sent `If-None-Match`.
@@ -267,7 +272,9 @@ const drained = async <T>(read: () => Promise<T>): Promise<T> => {
     try {
         return await read();
     } catch (error) {
-        throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable');
+        throw new SharesError(timedOut(error) ? 'backend_timeout' : 'backend_unreachable', {
+            retryable: true,
+        });
     }
 };
 
@@ -365,12 +372,12 @@ const servedOf = (raw: unknown): ServedEntry => {
 export const mintWriteToken = (): string =>
     `${WRITE_TOKEN_PREFIX}${Buffer.from(crypto.getRandomValues(new Uint8Array(WRITE_TOKEN_BYTES))).toString('base64url')}`;
 
-// A create worth sending again: no answer, or a server fault dfo-apis calls
-// passing. A refusal of the request itself, and a spent allowance, would
+// A create worth sending again: no answer, or a server fault a retry can
+// outlive. A refusal of the request itself, and a spent allowance, would
 // meet the same answer.
 const isRetryableCreate = (error: unknown): boolean =>
     error instanceof SharesError &&
-    (error.status === undefined || (error.retryable && error.status >= 500));
+    (error.status === undefined || (error.retryable === true && error.status >= 500));
 
 /** Make a share under a write token minted here. A create that fails in a
  *  way a second try can outlive is sent once more, with the same token and

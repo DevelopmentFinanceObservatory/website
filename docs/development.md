@@ -562,10 +562,10 @@ The tarball carries the statuses of the codes the proxy raises itself. `src/lib/
 
 `V1_ROUTE_NOTICES` maps each route group to an explicit UTC `deprecated_at`
 and an optional `sunset_at`. Review 30 days of website traffic for each group.
-Allow six months of notice when outside callers use the group and 30 days
-from production activation otherwise. Record a week of zero first-party
-calls and verify the replacement before adding the group to
-`V1_ROUTE_RETIREMENTS`. An empty list leaves the mirrors in service.
+Give each `/api/v1` route group 60 days of notice from production
+activation. Record a week of zero first-party calls and verify the
+replacement before adding the group to `V1_ROUTE_RETIREMENTS`. An empty
+list leaves the mirrors in service.
 
 The route table in `src/lib/proxy/route-tombstones.json` comes from the API
 client contract. Each retired route returns `410 route_removed` with a

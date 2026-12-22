@@ -46,8 +46,8 @@ test('strict snapshot refusal stays nonretryable from the owner route to the dia
         [PATCH, COMPONENT_ID, 'strict', 400, 'snapshot_unavailable', false, 'blocked'],
         [PATCH, COMPONENT_ID, 'transient', 502, 'transient_unavailable', true, 'failed'],
         [PATCH, COMPONENT_ID, 'not_found', 404, 'not_found', false, 'failed'],
-        [PATCH, LEGACY_ID, 'strict', 502, 'transient_unavailable', true, 'failed'],
-        [DELETE, COMPONENT_ID, 'strict', 502, 'transient_unavailable', true, 'failed'],
+        [PATCH, LEGACY_ID, 'strict', 502, 'share_refused', false, 'failed'],
+        [DELETE, COMPONENT_ID, 'strict', 502, 'share_refused', false, 'failed'],
     ] as const;
 
     for (const [route, id, result, status, code, retryable, outcome] of cases) {

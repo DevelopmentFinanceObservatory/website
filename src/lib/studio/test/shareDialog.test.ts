@@ -132,6 +132,11 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
             { code: 'share_refused', retryable: false, upstream_code: 'binding_invalid' },
             { refusal: { code: 'share_refused' } },
         ],
+        [
+            false,
+            { code: 'account_deleting', retryable: false },
+            { refusal: { code: 'not_retryable' } },
+        ],
         [false, { code: 'share_refused', retryable: true }, { refusal: { code: 'failed' } }],
         [false, { code: 'payload_too_large' }, { refusal: { code: 'failed' } }],
         // What a second try can outlive, and every answer outside the contract.
@@ -223,6 +228,7 @@ test('a share the site refuses to make is withdrawn, failed, limited or refused'
         [{ refusal: { code: 'share_limit' } }, { status: 'limited' }],
         [{ refusal: { code: 'payload_too_large' } }, { status: 'refused', reason: 'too_large' }],
         [{ refusal: { code: 'share_refused' } }, { status: 'refused', reason: 'refused' }],
+        [{ refusal: { code: 'not_retryable' } }, { status: 'refused', reason: 'refused' }],
     ];
 
     for (const [mint, expected] of rows) {

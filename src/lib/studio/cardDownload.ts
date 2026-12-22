@@ -19,6 +19,7 @@
 
 import { COMPONENT_ID } from '../components/paths.ts';
 import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
 import type { DatasetFormat } from '../search/searchClient.ts';
 import { type ServedCard, servedPin } from '../share/servedCard.ts';
 import { type LiveCardState, liveFailureKind } from './liveCards.ts';
@@ -196,13 +197,18 @@ export const attachmentName = (header: string | null, fallback: string): string 
 
 const UNAVAILABLE = 'The data behind this card is no longer available.';
 
-// The export route's refusals, in the user's terms.
-const REFUSALS: Record<string, string> = {
+const UNMATCHED = 'The file did not match the card, so it was not served.';
+
+// The export route's refusals, in the user's terms. One with two sentences
+// asks for a retry (`retry`) only where one can succeed.
+const REFUSALS: Record<string, string | { retry: string; final: string }> = {
+    // The site's proxy counts a day's downloads, by address among others.
+    allowance_exhausted: "Today's downloads from this network are used up. Try again tomorrow.",
     not_found: 'This card has no rows to download.',
     frame_unavailable: UNAVAILABLE,
     request_invalid:
         "This card's data cannot be written as Excel. Download it as CSV or Parquet instead.",
-    internal_error: 'The file did not match the card, so it was not served. Try again later.',
+    internal_error: { retry: `${UNMATCHED} Try again later.`, final: UNMATCHED },
     backend_timeout: 'The data took too long to prepare. Try again.',
 };
 
@@ -214,25 +220,36 @@ const STALE_CODES = new Set(['frame_expired', 'frame_not_served']);
 const STALE_LIVE =
     "This version of the card's data is no longer available. Reload the page for the newest data.";
 
-/** The sentence shown when a card's download fails, by refusal code. `live`
- *  is true for a card of a live share. */
+/** What a refusal's sentence depends on beside its code: whether the card is
+ *  on a live share, and whether a retry can outlive the refusal
+ *  (refusalRetryable), as it can a call that got no whole answer. */
+type RefusalContext = { live?: boolean; retryable?: boolean };
+
+/** The sentence shown when a card's download fails, by refusal code. A
+ *  code with no sentence of its own asks for a retry only where one can
+ *  succeed. */
 export const cardDownloadMessage = (
     code: string | null,
-    { live = false }: { live?: boolean } = {},
+    { live = false, retryable = true }: RefusalContext = {},
 ): string => {
     if (code && STALE_CODES.has(code)) {
         return live ? STALE_LIVE : UNAVAILABLE;
     }
 
-    return (code && REFUSALS[code]) || 'Download unavailable right now. Try again.';
+    const sentence = (code && REFUSALS[code]) || {
+        retry: 'Download unavailable right now. Try again.',
+        final: "This card's data cannot be made into a file.",
+    };
+
+    return typeof sentence === 'string' ? sentence : sentence[retryable ? 'retry' : 'final'];
 };
 
 /** A refused download, with the route's machine-readable code. */
 export class CardDownloadError extends Error {
     readonly code: string | null;
 
-    constructor(code: string | null, { live = false }: { live?: boolean } = {}) {
-        super(cardDownloadMessage(code, { live }));
+    constructor(code: string | null, context: RefusalContext = {}) {
+        super(cardDownloadMessage(code, context));
         this.name = 'CardDownloadError';
         this.code = code;
     }
@@ -273,6 +290,7 @@ export const fetchCardData = async (
 
         throw new CardDownloadError(typeof body?.['code'] === 'string' ? body['code'] : null, {
             live: shared?.live ?? false,
+            retryable: refusalRetryable(body, res.status),
         });
     }
 

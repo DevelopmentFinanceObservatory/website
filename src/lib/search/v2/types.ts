@@ -291,6 +291,7 @@ export type Coverage = {
     places?: number;
     from?: number | null;
     to?: number | null;
+    /** Absent on a part when the count is not known. */
     series?: number;
     rows?: number;
     rows_exact?: boolean;
@@ -321,7 +322,11 @@ export type Members = {
     digest?: string;
 };
 
-/** A part's first value, shown before any data is read. */
+/** The latest reading of the one series a definite part serves. Absent when
+ *  the part serves more than one series, when that number is not known, and
+ *  when the answer read no observations, read a cut list of the part's series,
+ *  or found no point in the one it read, so a part whose `coverage.series` is
+ *  1 can have none. */
 export type PartPreview = {
     label?: string;
     period: string;
@@ -948,7 +953,9 @@ export type Job = JobQueued | JobRunning | JobSucceeded | JobFailed | JobOther;
 
 /** One row of a version as route 11's `format=json` pages and a component's
  *  `payload.rows` serve it, with the CSV's columns. `stat_var` is the
- *  variable's id without the `dcid:` prefix. Each role of the dataset, such
+ *  variable's id without the `dcid:` prefix, and `stat_var_label` its name,
+ *  null where the graph has none and absent from an older API (isFrameRow).
+ *  Each role of the dataset, such
  *  as `financingRecipient`, is a column holding the entity's node id, beside
  *  `<role>_label`, `<role>_code`, `<role>_code_system` and the party columns
  *  `<role>_party_kind`, `<role>_type`, `<role>_party_class` and
@@ -956,6 +963,7 @@ export type Job = JobQueued | JobRunning | JobSucceeded | JobFailed | JobOther;
  *  dimension of the row. */
 export type FrameRow = {
     stat_var: string;
+    stat_var_label?: string | null;
     time_period: string;
     value: number | null;
     unit?: string | null;

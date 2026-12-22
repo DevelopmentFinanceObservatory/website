@@ -425,17 +425,17 @@ test('Why rows: unique keys, no loose_match, and words for a warning with no det
 });
 
 test('a warning whose code the page does not know shows its detail', () => {
-    const detail = 'Three series were cut to their latest ten years.';
+    const detail = 'The match is weak.';
     const rows = whyRows({
         index: 0,
         status: 'no_data',
         refusal: { code: 'variable_not_resolved', action: 'fix' },
-        warnings: [{ code: 'observations_series_truncated', severity: 'warn', detail }],
+        warnings: [{ code: 'retrieval_score_weak', severity: 'info', detail }],
     } as Part);
 
     assert.deepEqual(
         rows.map((row) => [row.key, row.text]),
-        [['warning:observations_series_truncated', detail]],
+        [['warning:retrieval_score_weak', detail]],
     );
 });
 
@@ -1096,6 +1096,32 @@ test("a preview table shows a role's label in place of its id, code and party co
         table.rows.map((cells) => cells[1]),
         ['Kenya', 'Uganda'],
     );
+});
+
+test('a preview table shows a variable by its name, and by its id where it has none', () => {
+    const row = (stat_var: string, stat_var_label: string | null) => ({
+        stat_var,
+        stat_var_label,
+        time_period: '2024',
+        value: 1,
+    });
+    const variables = (items: ReturnType<typeof row>[]) =>
+        previewTable({ items }).rows.map((cells) => cells.slice(1, -1));
+
+    assert.deepEqual(variables([row('Amount_A', 'Aid'), row('Amount_B', null)]), [
+        ['Aid'],
+        ['Amount_B'],
+    ]);
+    assert.deepEqual(variables([row('Amount_A', null), row('Amount_B', null)]), [
+        ['Amount_A'],
+        ['Amount_B'],
+    ]);
+    // Two variables of one name are told apart by their ids.
+    assert.deepEqual(variables([row('Amount_A', 'Aid'), row('Amount_B', 'Aid')]), [
+        ['Aid (Amount_A)'],
+        ['Aid (Amount_B)'],
+    ]);
+    assert.deepEqual(variables([row('Amount_A', 'Aid'), row('Amount_A', 'Aid')]), [[], []]);
 });
 
 test('the unit token opens a picker only when the answer states unit scope alternatives', () => {

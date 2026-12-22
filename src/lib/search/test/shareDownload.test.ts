@@ -794,6 +794,51 @@ test('a live link whose dataset route 8 does not know answers 404', async () => 
     assert.equal(answer.kind === 'reply' && answer.status, 404);
 });
 
+// The page of a live share requests the same latest version, so it meets every
+// refusal route 8 gives.
+test('a live link sends the reader to the share only where its page can draw the data', async () => {
+    const toShare = /Open the share/;
+    const latest = (fetchImpl: typeof fetch) =>
+        serveLatestVersionDownload({
+            base: 'https://api',
+            specId: 'spec_old',
+            rendering: { format: 'xlsx', bundle: false },
+            gate: createWaitGate(MAX_UPSTREAM_WAITS),
+            fetchImpl,
+        });
+    const refused = (answer: Awaited<ReturnType<typeof serveLatestVersionDownload>>) => {
+        assert.ok(answer.kind === 'reply');
+        assert.equal(answer.status, 422);
+
+        return toShare.test(answer.text);
+    };
+
+    for (const code of [
+        'population_empty',
+        'excluded_by_registry',
+        'scope_too_broad',
+        'too_many_rows',
+    ]) {
+        const route8 = apisReplies((async () =>
+            problemReply(422, code)) as unknown as typeof fetch);
+
+        assert.equal(refused(await latest(route8)), false, code);
+    }
+
+    assert.equal(refused(await latest(latestPath({ csv: V2_CSV }).fetchImpl)), true);
+
+    for (const [code, sent] of [
+        ['excel_limit', true],
+        ['over_ceiling', true],
+        ['excluded_by_registry', false],
+        ['facet_not_available', false],
+    ] as const) {
+        const door = (async () => json(422, { code })) as unknown as typeof fetch;
+
+        assert.equal(refused(await serveLive({ fetchImpl: door }).answer), sent, code);
+    }
+});
+
 test('a live v2 link past the waits cap answers 503 at once, and frees nothing it did not take', async () => {
     const gate = createWaitGate(1);
     const held = gate.tryEnter();

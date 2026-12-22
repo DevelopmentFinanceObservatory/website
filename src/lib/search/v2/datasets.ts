@@ -144,10 +144,13 @@ const optionPageOf = (value: unknown): OptionPage | null => {
     return { ...(value as OptionPage), items };
 };
 
-/** Whether `value` holds the members every frame row carries. */
+/** Whether `value` holds the members a frame row's figure needs. An API
+ *  older than `stat_var_label` leaves it out, which reads as a null one does:
+ *  the row shows its variable's id. */
 export const isFrameRow = (value: unknown): value is FrameRow =>
     isRecord(value) &&
     typeof value.stat_var === 'string' &&
+    (value.stat_var_label == null || typeof value.stat_var_label === 'string') &&
     typeof value.time_period === 'string' &&
     (value.value === null || typeof value.value === 'number');
 

@@ -50,7 +50,7 @@ const slotItem = (id: string, value: number, live: boolean) => ({
     kind: 'table',
     source: { dataset: datasetRef(SLOT_SPEC), ...(live ? {} : { version: SLOT_CV }) },
     drawn_on: { version: SLOT_CV, ...(live ? { since: COMPONENT_BASE.created_at } : {}) },
-    payload: { rows: [{ stat_var: 'sv', time_period: '2020', value }] },
+    payload: { rows: [{ stat_var: 'sv', stat_var_label: 'Aid', time_period: '2020', value }] },
 });
 // What PAGE shows, or null once its owner withdrew it.
 let pageItems: object[] | null = [];
@@ -478,7 +478,10 @@ test(
             const file = await csv();
 
             assert.equal(file.status, 200);
-            assert.equal(file.body, `stat_var,time_period,value\r\nsv,2020,${value}\r\n`);
+            assert.equal(
+                file.body,
+                `stat_var,stat_var_label,time_period,value\r\nsv,Aid,2020,${value}\r\n`,
+            );
             assert.match((await embed()).body, new RegExp(`<td>${value}</td>`));
         }
 

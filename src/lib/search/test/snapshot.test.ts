@@ -5,6 +5,7 @@ import { bindSnapshotParts, frozenRefSpecId, unreadableSpecIds } from '../frozen
 import {
     captureShareSnapshot,
     captureSnapshot,
+    citeDownloadedVersion,
     keepDownloadedVersion,
     parseDownloadPin,
     PIN_REFUSED,
@@ -13,8 +14,15 @@ import {
     renderingArtifact,
     VERSION_NOT_KEPT,
 } from '../snapshot.ts';
+import { shareFailure, shareRefused, SNAPSHOT_REFUSALS } from '../shareMessage.ts';
 import { artifact } from './fixtures/dataset-documents.ts';
-import { apisReplies, jobBody, problemBody, versionFacts } from '../../test/contractBodies.ts';
+import {
+    apisReplies,
+    jobBody,
+    problemBody,
+    problemReply,
+    versionFacts,
+} from '../../test/contractBodies.ts';
 
 // The manifest lists a statistics artifact, a Parquet frame, a
 // column-enriched CSV bundle, then the plain CSV bundle a mint without
@@ -143,19 +151,106 @@ test('captureSnapshot fails when the mint lists no plain CSV bundle', async () =
 test('captureSnapshot fails when the pin is refused', async () => {
     const { fetchImpl } = datasetsApi(403);
 
-    await assert.rejects(capture(fetchImpl, 'site'), { message: PIN_REFUSED });
+    await assert.rejects(capture(fetchImpl, 'site'), { message: PIN_REFUSED, retryable: false });
 });
 
-for (const status of [429, 503]) {
-    test(`captureSnapshot reports a pin refused with ${status} as unavailable`, async () => {
-        const { fetchImpl } = datasetsApi(status);
+test('captureSnapshot says whether a refused mint can be asked again', async () => {
+    for (const [status, body, retryable] of [
+        [429, { code: 'refused' }, true],
+        [503, { code: 'refused' }, true],
+        [422, { code: 'refused' }, false],
+        [503, { code: 'refused', retryable: false }, false],
+    ] as const) {
+        const fetchImpl = (async () => Response.json(body, { status })) as typeof fetch;
 
-        await assert.rejects(capture(fetchImpl, 'site'), {
-            message: PIN_UNAVAILABLE,
-            cause: new Error(`refused with ${status}`),
+        await assert.rejects(capture(fetchImpl, 'site'), { message: 'refused', retryable });
+    }
+});
+
+// A pin that failed, from the door's answer to the share box's sentence.
+const pinFailure = async (pin: () => Response) => {
+    const { fetchImpl } = datasetsApi(200);
+    const refused = await capture(
+        (async (url: string, init: RequestInit) =>
+            url.endsWith('/pin') ? pin() : fetchImpl(url, init)) as typeof fetch,
+        'site',
+    ).catch((error: unknown) => error as Error & { retryable: boolean });
+
+    assert.ok(refused instanceof Error);
+
+    return {
+        code: refused.message,
+        cause: (refused.cause as Error).message,
+        shown: shareFailure(
+            'snapshot',
+            shareRefused({ retryable: refused.retryable }, refused.message),
+        ),
+    };
+};
+
+test('a pin a later try can outlive offers one, and a pin refused for good does not', async () => {
+    const rows: [string, () => Response, boolean, string][] = [
+        ...[408, 429, 500, 502, 503, 504].map(
+            (status): [string, () => Response, boolean, string] => [
+                String(status),
+                () => new Response(null, { status }),
+                true,
+                `pin ${status}`,
+            ],
+        ),
+        [
+            'no answer',
+            () => {
+                throw new TypeError('fetch failed');
+            },
+            true,
+            'pin 0',
+        ],
+        [
+            'a 503 for good',
+            () =>
+                Response.json(
+                    { code: 'refused', detail: 'Not here.', retryable: false },
+                    { status: 503 },
+                ),
+            false,
+            'Not here.',
+        ],
+    ];
+
+    for (const [name, pin, passing, cause] of rows) {
+        const failure = await pinFailure(pin);
+
+        assert.equal(failure.code, passing ? PIN_UNAVAILABLE : PIN_REFUSED, name);
+        assert.equal(failure.cause, cause, name);
+        assert.deepEqual(
+            failure.shown,
+            passing
+                ? { text: SNAPSHOT_REFUSALS.pin_unavailable!.retry, asksRetry: true }
+                : { text: SNAPSHOT_REFUSALS.pin_refused!.final, asksRetry: false },
+            name,
+        );
+    }
+});
+
+test('citeDownloadedVersion says a version read that failed for now can be asked again', async () => {
+    const cite = (status: number) =>
+        citeDownloadedVersion({
+            base: 'https://api',
+            specId: V2_SPEC,
+            contentVersion: V2_CV,
+            artifactDigest: `sha256:${CSV_SHA}`,
+            mintToken: () => 'token',
+            fetchImpl: apisReplies((async () =>
+                problemReply(
+                    status,
+                    status === 429 ? 'capacity_exhausted' : 'not_found',
+                )) as unknown as typeof fetch),
         });
-    });
-}
+
+    await assert.rejects(cite(429), { message: PIN_UNAVAILABLE });
+    await assert.rejects(cite(404), { message: VERSION_NOT_KEPT });
+});
 
 test('captureSnapshot fails before minting when no principal is configured', async () => {
     const { calls, fetchImpl } = datasetsApi(200);
@@ -481,7 +576,10 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' 
                   })
                 : json(
                       route8Status,
-                      problemBody(route8Status, 'too_many_rows', { detail: 'Too many rows.' }),
+                      route8Status === 422
+                          ? problemBody(422, 'too_many_rows', { detail: 'Too many rows.' })
+                          : problemBody(route8Status, 'service_unavailable'),
+                      route8Status === 503 ? { 'retry-after': '5' } : {},
                   );
         }
 
@@ -585,8 +683,16 @@ test('a share capture with V2_VERSIONS_ENABLED on requests the version once and 
 test('a refused version request fails the capture with its code and keeps nothing', async () => {
     const { calls, fetchImpl } = versionsApi({ route8Status: 422 });
 
-    await assert.rejects(shareCapture(fetchImpl, true), { message: 'too_many_rows' });
+    await assert.rejects(shareCapture(fetchImpl, true), {
+        message: 'too_many_rows',
+        retryable: false,
+    });
     assert.equal(calls.length, 1);
+
+    await assert.rejects(shareCapture(versionsApi({ route8Status: 503 }).fetchImpl, true), {
+        message: 'service_unavailable',
+        retryable: true,
+    });
 });
 
 test('a refused keep fails the version capture', async () => {

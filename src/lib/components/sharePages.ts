@@ -27,7 +27,7 @@ export const asSharesError = (error: unknown): never => {
     if (error instanceof ComponentError) {
         throw new SharesError(error.code, {
             status: error.status,
-            retryable: !error.status || error.status >= 500,
+            retryable: error.retryable,
         });
     }
 

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { getUser } from '@/lib/auth/session';
 import { SHARE_ID, SharesError } from '@/lib/chat/apisShares';
-import { sharesReadFailure } from '@/lib/chat/shareRefusal';
+import { isRetryable, sharesReadFailure } from '@/lib/chat/shareRefusal';
 import { writeOwnShare } from '@/lib/chat/shareStore';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import {
@@ -102,11 +102,15 @@ const ownerWrite = async (
             status: error.status,
         });
 
+        const retryable = isRetryable(error);
+
         return problem({
             status: 502,
-            code: 'transient_unavailable',
-            detail: 'The share could not be changed right now. Try again in a minute.',
-            retryable: true,
+            code: retryable ? 'transient_unavailable' : 'share_refused',
+            detail: retryable
+                ? 'The share could not be changed right now. Try again in a minute.'
+                : 'The share could not be changed.',
+            retryable,
         });
     }
 };

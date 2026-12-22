@@ -425,6 +425,23 @@ const reply = (status: number, text: string, retryAfter?: string): DownloadAnswe
     ...(retryAfter ? { retryAfter } : {}),
 });
 
+// The definition door's refusals of the file asked for or of its size. The
+// share's page draws its data without that file. Any other 400 or 422 refuses
+// the dataset itself.
+const FILE_REFUSALS: ReadonlySet<string> = new Set([
+    'over_ceiling',
+    'excel_limit',
+    'excel_illegal_character',
+    'parquet_size_bound',
+]);
+
+const OPEN_SHARE = 'Open the share to see its data and the files it offers.';
+
+/** The API refuses to build the dataset, in any format. `reason` is the
+ *  refusal's code, else its status. */
+const refusedDataset = (status: number, reason: string | number, detail?: string): DownloadAnswer =>
+    reply(status, `This data cannot be downloaded (${reason}).${detail ? ` ${detail}` : ''}`);
+
 /** The answer once the client has gone, 499 (nginx's "client closed
  *  request"), which only the server's own log sees. */
 export const CANCELLED: DownloadAnswer = reply(499, 'The request was cancelled.');
@@ -833,7 +850,9 @@ export const serveVersionDownload = async ({
  * file the link's `format` and `bundle` name through fileFor, and answers
  * its route 11 302 as a 302. A file not written yet answers 503 with its
  * wait, and one the version cannot make 422. A refusal of route 8 answers as
- * the definition door's does. The read holds a slot of `gate`, the cap the
+ * the definition door's does, except that no 400 or 422 of it sends the reader
+ * to the share. A file the version cannot make does, and so does a request
+ * that got no answer or failed in any other way (NOT_PREPARED). The read holds a slot of `gate`, the cap the
  * definition door's waits share (serveLiveDownload), and a full gate answers
  * 503 at once.
  */
@@ -918,9 +937,12 @@ const serveLatestVersion = async ({
         }
 
         if (refused.status === 400 || refused.status === 422) {
-            return reply(
+            // A live share's page makes this same request, so every refusal of
+            // it, one for size included, meets the reader there too.
+            return refusedDataset(
                 refused.status,
-                `The Datasets API cannot build this file (${refused.code ?? refused.status}). Open the share to download it from the page.`,
+                refused.code ?? refused.status,
+                refused.problem?.detail,
             );
         }
 
@@ -934,7 +956,7 @@ const serveLatestVersion = async ({
     if (found.kind === 'absent') {
         return reply(
             422,
-            'The Datasets API cannot build this file (format_unavailable). Open the share to download it from the page.',
+            `The Datasets API cannot build this file (format_unavailable). ${OPEN_SHARE}`,
         );
     }
 
@@ -962,17 +984,20 @@ const doorRefusal = ({
     log: (message: string, fields: Record<string, unknown>) => void;
 }): DownloadAnswer => {
     const problem = body as Partial<ProblemDetails> | null;
-    const detail = problem?.detail ? ` ${problem.detail}` : '';
 
     if (res.status === 404 || res.status === 410) {
         return reply(404, 'The Datasets API does not serve this dataset.');
     }
 
     if (res.status === 400 || res.status === 422) {
-        return reply(
-            res.status,
-            `The Datasets API cannot build this file (${problem?.code ?? res.status}).${detail} Open the share to download it from the page.`,
-        );
+        const { code, detail } = problem ?? {};
+
+        return code && FILE_REFUSALS.has(code)
+            ? reply(
+                  res.status,
+                  `The Datasets API cannot build this file (${code}).${detail ? ` ${detail}` : ''} ${OPEN_SHARE}`,
+              )
+            : refusedDataset(res.status, code ?? res.status, detail);
     }
 
     if (res.status === 429 || res.status === 503) {

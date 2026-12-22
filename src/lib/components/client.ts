@@ -2,6 +2,7 @@ import { apisCall } from '../apis/call.ts';
 import { ApisProofError, ApisRedirectError } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import type { ChartWidget } from '../chat/widgets.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
 import type { ComponentKind, FrameRow } from '../search/v2/types.ts';
 import { shareChartOf } from './shareChart.ts';
@@ -33,6 +34,9 @@ export type Component = {
      *  every other kind. */
     live: boolean | null;
     rows: FrameRow[];
+    /** How many of the drawing's rows are not frame rows (isFrameRow), and so
+     *  are left out of `rows`. */
+    droppedRows: number;
     /** A line or bar card's drawing, which only the first-party drawing route
      *  serves (`withCharts`). Null from every other read. */
     chart: ChartWidget | null;
@@ -50,12 +54,16 @@ const STRONG_ETAG = /^"[^"\x00-\x20\x7f]+"$/;
 export class ComponentError extends Error {
     readonly code: string;
     readonly status?: number;
+    /** Whether asking again can succeed: a call that got no answer, or a
+     *  refusal a retry can outlive (refusalRetryable). */
+    readonly retryable: boolean;
 
-    constructor(code: string, status?: number) {
+    constructor(code: string, status?: number, retryable = false) {
         super(`dfo-apis components: ${code}`);
         this.name = 'ComponentError';
         this.code = code;
         this.status = status;
+        this.retryable = retryable;
     }
 }
 
@@ -86,6 +94,8 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
     const links = asRecord(body.links);
     const path = componentPath(body.id);
     const items: Component['items'] = [];
+    const served: unknown[] = Array.isArray(payload?.rows) ? payload.rows : [];
+    const rows = served.filter(isFrameRow);
 
     if (Array.isArray(body.items)) {
         for (const raw of body.items) {
@@ -126,7 +136,8 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
             : [],
         items,
         live: body.kind === 'page' ? (body.live as boolean) : null,
-        rows: Array.isArray(payload?.rows) ? payload.rows.filter(isFrameRow) : [],
+        rows,
+        droppedRows: served.length - rows.length,
         chart: null,
         citeAs: text(body.cite_as),
         rowsHref: links?.rows === `${path}?format=csv` ? links.rows : null,
@@ -178,7 +189,7 @@ const send = async (
         ...init,
         headers,
     }).catch((error: unknown) => {
-        throw new ComponentError(unsentCode(error));
+        throw new ComponentError(unsentCode(error), undefined, true);
     });
 };
 
@@ -189,6 +200,7 @@ export const refusal = async (res: Response): Promise<ComponentError> => {
     return new ComponentError(
         typeof code === 'string' && ERROR_CODE.test(code) ? code : 'backend_refused',
         res.status,
+        refusalRetryable(body, res.status),
     );
 };
 
@@ -199,6 +211,19 @@ const readBody = async (res: Response, id?: string): Promise<Component> => {
 
     if (!component || (id && component.id !== id)) {
         throw new ComponentError('backend_invalid');
+    }
+
+    const dropped = [component, ...component.items].reduce(
+        (sum, card) => sum + (typeof card === 'string' ? 0 : card.droppedRows),
+        0,
+    );
+
+    if (dropped > 0) {
+        console.error('component rows dropped', {
+            component: component.id,
+            dropped,
+            reason: 'not_a_frame_row',
+        });
     }
 
     return component;

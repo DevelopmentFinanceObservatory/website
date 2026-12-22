@@ -15,6 +15,15 @@ import { readSearchShareRequest } from '@/lib/search/searchShareRequest';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { isVersionShareBody, readVersionShareRequest } from '@/lib/search/versionShare';
 
+// Whether asking again can succeed after a failed register or capture: the
+// error's own `retryable`, which is the platform's or a failed identity
+// token's (apisAuth), or true for a call the platform never answered, which
+// `fetch` rejects as a TypeError with a cause or a TimeoutError.
+const isRetryable = (error: Error & { retryable?: unknown }): boolean =>
+    error.retryable === true ||
+    error.name === 'TimeoutError' ||
+    (error instanceof TypeError && error.cause !== undefined);
+
 // POST /api/share { kind: 'search', mode, query, parts } → { id }
 // A search result's link: dataset references only, no numbers. The search
 // page is public, so an account is optional here. A signed-in sharer's
@@ -61,6 +70,7 @@ const shareSearch = async (body: unknown, headers: Headers) => {
         // names the datasets and the cause.
         const { message, cause } = error as Error;
         const code = (error as { code?: unknown }).code;
+        const retryable = isRetryable(error as Error);
 
         console.error('share: search share capture failed', {
             mode: request.mode,
@@ -74,8 +84,10 @@ const shareSearch = async (body: unknown, headers: Headers) => {
         return problem({
             status: 502,
             code: 'platform_refused',
-            detail: 'The data platform could not capture this result.',
-            retryable: false,
+            detail: retryable
+                ? 'The data platform could not take this result right now. Try again in a minute.'
+                : 'The data platform could not capture this result.',
+            retryable,
             // The platform's own code, which the share box words for the
             // viewer: `platform_code` on the v1 page, `upstream_code` on the v2
             // page, which reads it from every share refusal.

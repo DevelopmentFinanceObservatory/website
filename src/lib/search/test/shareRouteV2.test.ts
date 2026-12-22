@@ -33,12 +33,12 @@ const STUBS: Record<string, string> = {
         export const buildStudioShare = async () => null;
         export const readShareJson = async (body) => JSON.parse(await new Response(body).text());`,
     '@/lib/proxy/problem': `
-        export const problem = ({ status, code, extra }) => new Response(JSON.stringify({ code, ...extra }), { status });
+        export const problem = ({ status, code, detail, retryable, extra }) => new Response(JSON.stringify({ code, detail, retryable, ...extra }), { status });
         export const requestInvalidProblem = (detail) => new Response(JSON.stringify({ code: 'request_invalid', detail }), { status: 400 });`,
     '@/lib/proxy/requestLog': 'export const logAccount = async () => {};',
     '@/lib/events/track': 'export const track = async () => {}; export const userWho = () => ({});',
     '@/lib/search/searchShare': `
-        export const createSearchShare = async () => ({ id: 'v1' });
+        export const createSearchShare = async () => { throw globalThis.shareRouteFailure; };
         export const createSearchVersionShare = async (_headers, _user, request) => {
             if (request.query === 'refused on route 8') {
                 throw Object.assign(new Error('The version request answered 422'), {
@@ -171,5 +171,45 @@ test("a route 8 refusal in the share's retry reaches the share box as its upstre
         (url, init) => POST(new Request(`https://site${url}`, init)),
     );
 
-    assert.deepEqual(result, { refused: 'too_many_rows' });
+    assert.ok('refused' in result);
+    assert.equal(result.refused, 'too_many_rows');
+    assert.equal(result.retryable, false);
+});
+
+const V1_PART = {
+    partIndex: 0,
+    variableText: 'aid',
+    specId: `spec_${'0'.repeat(32)}`,
+    identity: {},
+    operations: [],
+    definition: {},
+};
+
+test('a failed register says whether asking again can succeed', async () => {
+    const rows: [Error, boolean][] = [
+        [Object.assign(new Error('spec_id_mismatch'), { retryable: false }), false],
+        [Object.assign(new Error('transient_unavailable'), { retryable: true }), true],
+        [new DOMException('The call timed out.', 'TimeoutError'), true],
+        [new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') }), true],
+        [new TypeError('x is not a function'), false],
+    ];
+
+    for (const [failure, retryable] of rows) {
+        (globalThis as { shareRouteFailure?: Error }).shareRouteFailure = failure;
+
+        const res = await POST(
+            new Request('https://site/api/share', {
+                method: 'POST',
+                body: JSON.stringify({
+                    kind: 'search',
+                    mode: 'live',
+                    query: 'aid',
+                    parts: [V1_PART],
+                }),
+            }),
+        );
+
+        assert.equal(res.status, 502, failure.message);
+        assert.equal(((await res.json()) as { retryable: boolean }).retryable, retryable);
+    }
 });

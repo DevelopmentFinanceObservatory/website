@@ -1336,8 +1336,41 @@ const PERIODS = ['time_period', 'period'];
 
 const LABEL_SUFFIX = '_label';
 
-/** The columns a role's label column stands in for: FrameRow's `<role>`
- *  node id, its code columns and its party columns. */
+/** The text of a row's cell in column `key`. A label column (a role's, or
+ *  `stat_var_label`) with no name in it reads the id beside it. */
+const columnText = (row: Record<string, unknown>, key: string): string | null =>
+    cellText(row[key], key) ??
+    (key.endsWith(LABEL_SUFFIX) ? cellText(row[key.slice(0, -LABEL_SUFFIX.length)], key) : null);
+
+/** What a cell names, by which rows are told apart: a label column's id,
+ *  since two ids can share one label. */
+const columnIdentity = (row: Record<string, unknown>, key: string): string | null =>
+    (key.endsWith(LABEL_SUFFIX) ? cellText(row[key.slice(0, -LABEL_SUFFIX.length)], key) : null) ??
+    cellText(row[key], key);
+
+/** Reads the text of each of `rows` in column `key`, with the id beside a
+ *  name that two ids share. */
+export const columnReader = (
+    rows: readonly Record<string, unknown>[],
+    key: string,
+): ((row: Record<string, unknown>) => string | null) => {
+    const ids = new Map<string | null, Set<string | null>>();
+
+    for (const row of rows) {
+        const text = columnText(row, key);
+
+        ids.set(text, (ids.get(text) ?? new Set()).add(columnIdentity(row, key)));
+    }
+
+    return (row) => {
+        const text = columnText(row, key);
+
+        return (ids.get(text)?.size ?? 0) > 1 ? `${text} (${columnIdentity(row, key)})` : text;
+    };
+};
+
+/** The columns a label column stands in for: the id it names (`stat_var` or
+ *  FrameRow's `<role>`), and a role's code and party columns. */
 const labelledAway = (label: string): string[] => {
     const role = label.slice(0, -LABEL_SUFFIX.length);
 
@@ -1358,8 +1391,9 @@ const labelledAway = (label: string): string[] => {
  *  and, on a page of two or more rows, its text differs between rows: a fact
  *  every row shares is the part's sentence, unit or source, which the page
  *  states above the table. A role shows by its `<role>_label`, under the
- *  role's heading, in place of its id, code and party columns. The period
- *  and value columns always show. */
+ *  role's heading, in place of its id, code and party columns, and a
+ *  variable by its `stat_var_label` in place of its id. A row whose label is
+ *  null shows the id. The period and value columns always show. */
 export const previewTable = (page: PreviewPage): PreviewTable => {
     const present = [...new Set(page.items.flatMap((row) => Object.keys(row)))].filter((key) =>
         page.items.some((row) => cellText(row[key], key) !== null),
@@ -1371,7 +1405,8 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
     );
     const always = (key: string) => PERIODS.includes(key) || key === 'value';
     const varies = (key: string) =>
-        page.items.length < 2 || new Set(page.items.map((row) => cellText(row[key], key))).size > 1;
+        page.items.length < 2 ||
+        new Set(page.items.map((row) => columnIdentity(row, key))).size > 1;
     const keys = present.filter((key) => !replaced.has(key) && (always(key) || varies(key)));
     const heading = (key: string) =>
         columnLabel(key.endsWith(LABEL_SUFFIX) ? key.slice(0, -LABEL_SUFFIX.length) : key);
@@ -1380,9 +1415,11 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
         .toSorted((a, b) => rank(a) - rank(b))
         .map((key) => ({ key, label: heading(key) }));
 
+    const readers = columns.map(({ key }) => columnReader(page.items, key));
+
     return {
         columns,
-        rows: page.items.map((row) => columns.map(({ key }) => cellText(row[key], key) ?? '—')),
+        rows: page.items.map((row) => readers.map((read) => read(row) ?? '—')),
         more: page.next_page_token !== undefined,
     };
 };

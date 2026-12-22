@@ -37,6 +37,7 @@ import type {
 } from './wire';
 
 import { asRecord } from '../asRecord.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { SIGN_IN_REQUIRED } from './studioAccess.ts';
 import { isTextTooLong, TEXT_TOO_LONG_MESSAGE } from './interruptText.ts';
 import { type LiveCard, periodFieldsOf } from './liveBackend.ts';
@@ -971,11 +972,12 @@ const isAbort = (error: unknown): boolean => error instanceof Error && error.nam
 
 /**
  * Read the places role `role` of card `componentId` can change to. The read
- * spends no prompt. A 5xx, a 429 or no answer may succeed later, unless the
- * refusal says `do_not_retry` (`capability_unavailable` from a deployment
- * that lists no places); the harness's 4xx refusals (`scope_choice_stale`
- * for a card off the canvas, `change_not_offered` for a role it does not
- * offer, `not_found` for the conversation) will not.
+ * spends no prompt. A status a retry can outlive (refusalRetryable) or no
+ * answer may succeed later, unless the refusal says `do_not_retry`
+ * (`capability_unavailable` from a deployment that lists no places); the
+ * harness's other 4xx refusals (`scope_choice_stale` for a card off the canvas,
+ * `change_not_offered` for a role it does not offer, `not_found` for the
+ * conversation) will not.
  */
 export const runPlaceOptions = async (
     conversationId: string,
@@ -1044,7 +1046,7 @@ export const runPlaceOptions = async (
         status: res.status,
         code: error?.constraint_id ?? error?.error ?? proxy?.code ?? null,
         detail: error?.detail ?? null,
-        retry: error?.retry !== 'do_not_retry' && (res.status >= 500 || res.status === 429),
+        retry: error?.retry !== 'do_not_retry' && refusalRetryable(null, res.status),
     };
 };
 
