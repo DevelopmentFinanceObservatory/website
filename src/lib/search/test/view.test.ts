@@ -32,6 +32,7 @@ import {
     missingPlaceOptionScopes,
     noDataCallout,
     noDataText,
+    observationCount,
     observationsOmissionText,
     openEntityEntry,
     operationProgressText,
@@ -1107,6 +1108,19 @@ test('withdrawnNotes names the withdrawn part of several, and a lone one not at 
     assert.deepEqual(withdrawnNotes([good]), []);
 });
 
+test('data whose figures are left out over a withdrawal has no count, and other data keeps its zero', () => {
+    const count = (reason: string) =>
+        observationCount(
+            partialSpec({
+                observations: { series: [], total_obs: 0, omitted: { reason, message: 'm' } },
+            }),
+        );
+
+    assert.equal(count('observations_withdrawn'), null);
+    assert.equal(count('withdrawal_check_failed'), null);
+    assert.equal(count('observations_no_points'), 0);
+});
+
 // --- observationsOmissionText ---------------------------------------------
 
 test('observationsOmissionText for observations_no_points states the recorded count instead of asserting the selection is empty', () => {
@@ -1153,6 +1167,7 @@ test('observationsOmissionText renders distinct, accurate text for every other k
         'observations_probe_failed',
         'observations_nothing_to_probe',
         'observations_clients_unavailable',
+        'withdrawal_check_failed',
     ] as const;
 
     // The substantive claim each reason's copy must make: a time-out reason
@@ -1169,6 +1184,7 @@ test('observationsOmissionText renders distinct, accurate text for every other k
         observations_probe_failed: /fetch failed/,
         observations_nothing_to_probe: /nothing for the preview to fetch/,
         observations_clients_unavailable: /unavailable/,
+        withdrawal_check_failed: /could not check whether/,
     };
 
     const texts = reasons.map((reason) => observationsOmissionText({ reason }, 0));

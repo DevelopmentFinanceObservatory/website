@@ -604,7 +604,9 @@ const WITHDRAWN = {
     severity: 'warn',
     message: 'withdrawn',
 };
-const kept = partOf('spec_kept');
+const aboutGone = { ...WITHDRAWN, spec_id: 'spec_gone' };
+// A warning about another dataset, such as an equivalent reading, leaves it served.
+const kept = partOf('spec_kept', [aboutGone]);
 const byWarning = partOf('spec_gone', [WITHDRAWN]);
 const byReason = partOf('spec_gone');
 byReason.hydratedSpec = {
@@ -651,7 +653,10 @@ const v2Part = (id: string, index: number, warnings?: PartV2['warnings']): PartV
 });
 const v2Parts = [
     v2Part('spec_gone', 0, [{ code: WITHDRAWN.code, severity: 'warn' }]),
-    v2Part('spec_kept', 1),
+    // A warning about another dataset leaves the part as it is.
+    v2Part('spec_kept', 1, [
+        { code: WITHDRAWN.code, severity: 'warn', dataset: datasetRef('spec_gone') },
+    ]),
 ];
 
 const controls: [string, () => string[]][] = [
@@ -679,6 +684,18 @@ const controls: [string, () => string[]][] = [
     ],
     ['the v2 Studio seeds', () => handoffSeedsV2(v2Parts).map(({ dataset }) => dataset.id)],
 ];
+
+test('a candidates part is not withdrawn, and each of its readings is by its own dataset', () => {
+    const warnings = [aboutGone];
+    const spec = (spec_id: string) => ({ spec_id });
+
+    assert.equal(isWithdrawn({ status: 'candidates', warnings }), false);
+    assert.equal(isWithdrawn({ status: 'candidates', warnings: [WITHDRAWN] }), false);
+    assert.deepEqual(
+        ['spec_gone', 'spec_kept'].map((id) => isWithdrawn({ warnings, spec: spec(id) })),
+        [true, false],
+    );
+});
 
 for (const [control, carried] of controls) {
     test(`a withdrawn part is left out of ${control}, and the part beside it is kept`, () => {

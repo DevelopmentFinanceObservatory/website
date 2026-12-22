@@ -456,6 +456,19 @@ export const latestFileHref = async (
 ): Promise<string> =>
     (await requestVersionFile(dataset, fileChoice(format), { base: SEARCH_BASE, ...options })).open;
 
+/** What a failed read or download of a version says: the refusal's own
+ *  message, and to try again where asking again can succeed and the message
+ *  gives no wait of its own (`retryAfter`, or the poll's `job_deadline`). */
+export const versionFailureText = (error: unknown): string => {
+    if (!(error instanceof Error) || !error.message) return 'The data could not be read.';
+
+    const { retryable, retryAfter, code } = error as Partial<VersionPathError>;
+
+    return retryable && !retryAfter && code !== 'job_deadline'
+        ? `${error.message} Try again in a minute.`
+        : error.message;
+};
+
 /** One definite part of a v2 answer a share names, with the `cv_` its
  *  chart was drawn from, null when none was drawn. */
 export type VersionSharePart = {

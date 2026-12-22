@@ -56,6 +56,7 @@ import type {
     Warning,
 } from './types.ts';
 import type { EditKind } from '../searchEvents.ts';
+import { isWithdrawn, WITHDRAWN_CODE } from '../withdrawn.ts';
 
 /** What a pick does: one of useSearchRunV2's three actions. */
 export type ViewAction =
@@ -1180,7 +1181,8 @@ const whyLines = (part: Part): WhyLine[] => [
         action: null,
     })),
     ...(part.warnings ?? []).flatMap((warning): WhyLine[] =>
-        warning.code === 'loose_match'
+        warning.code === 'loose_match' ||
+        (warning.code === WITHDRAWN_CODE && part.status === 'candidates')
             ? []
             : [
                   {
@@ -1203,7 +1205,8 @@ const whyLines = (part: Part): WhyLine[] => [
  *  what settled each rule axis's active scope option, the axes it leaves
  *  open, what the answer assumed, where it departs from the question, the runs it
  *  held back, its warnings, but for loose_match, which the Closest match
- *  notice states (looseMatch), the publisher codes of its data, then its
+ *  notice states (looseMatch), and a candidates part's withdrawal, which the
+ *  reading's card states (candidateCard), the publisher codes of its data, then its
  *  licence. */
 export const whyRows = (part: Part): WhyLine[] => uniqueKeys(whyLines(part));
 
@@ -1216,6 +1219,8 @@ export type CandidateCard = {
     /** the reading's sentence, or its dataset id when it has none */
     label: string;
     reason: string | null;
+    /** whether the reading's data was withdrawn */
+    withdrawn: boolean;
     action: ViewAction;
 };
 
@@ -1232,6 +1237,7 @@ const candidateCard = (candidate: Candidate): CandidateCard => {
         key: actionKey(action),
         label: candidate.sentence ?? candidate.dataset.id,
         reason: candidate.reason ?? null,
+        withdrawn: isWithdrawn(candidate),
         action,
     };
 };

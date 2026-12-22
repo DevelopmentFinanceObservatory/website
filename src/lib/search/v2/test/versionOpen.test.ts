@@ -19,6 +19,7 @@ import {
     shareTargets,
     sharedVersionParts,
     versionDownloads,
+    versionFailureText,
     versionShareBody,
     type OpenedShare,
 } from '../versionOpen.ts';
@@ -344,6 +345,24 @@ test("a part's download requests the latest version and opens the file the facts
     await assert.rejects(latestFileHref(SPEC, 'bundle', { base: '', fetchImpl }), {
         code: 'file_pending',
     });
+});
+
+test('a failed download says to try again only where that can help, and once', () => {
+    const said = (fields: object) =>
+        versionFailureText(Object.assign(new Error('The store could not be read.'), fields));
+
+    assert.equal(
+        said({ retryable: true, code: 'service_unavailable' }),
+        'The store could not be read. Try again in a minute.',
+    );
+
+    for (const fields of [
+        { retryable: false },
+        { retryable: true, retryAfter: '30' },
+        { retryable: true, code: 'job_deadline' },
+    ]) {
+        assert.equal(said(fields), 'The store could not be read.', JSON.stringify(fields));
+    }
 });
 
 test('the facts give the series rows and the preview table', () => {

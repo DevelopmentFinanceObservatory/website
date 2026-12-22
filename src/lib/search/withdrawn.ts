@@ -6,7 +6,9 @@
  *
  * Both answer shapes name the withdrawal with one code: `/api` as the reason
  * its observations are omitted and as a warning, `/v2` as a warning on the
- * part.
+ * part. A part's warnings may name another dataset, such as a reading a
+ * candidates part offers, so a part counts as withdrawn only by its own
+ * dataset, and each reading's card says so for itself.
  *
  * The page draws a withdrawn part's sentence and its coverage line as the API
  * sends them, and relies on the API to leave out every count and year of the
@@ -25,6 +27,10 @@ import { hasDefiniteSpec, type DefiniteHydratedPart, type HydratedPart } from '.
 /** The omission reason and warning code of withdrawn data. The pinned wire
  *  type leaves `reason` open and does not list it. */
 export const WITHDRAWN_CODE = 'observations_withdrawn';
+
+/** The omission reason and warning code of data whose figures the API leaves
+ *  out because it could not check whether they were withdrawn. */
+export const WITHDRAWAL_CHECK_FAILED = 'withdrawal_check_failed';
 
 /** What stands where withdrawn data's figures would. */
 export const WITHDRAWN_TEXT =
@@ -103,23 +109,44 @@ type Observations = { omitted?: { reason?: string } | null } | null | undefined;
 export const observationsWithdrawn = (observations: Observations): boolean =>
     observations?.omitted?.reason === WITHDRAWN_CODE;
 
-/** Whether a part's data was withdrawn, by its warnings or its Spec. */
+/** Whether the data of a definite part, or of one reading a candidates part
+ *  offers, was withdrawn: its Spec says so, or a warning about its dataset
+ *  does (`spec_id` on `/api`, `dataset` on `/v2`). A warning that names no
+ *  dataset counts as its own. False for a part of any other status; a reading
+ *  has none. */
 export const isWithdrawn = ({
+    status,
+    dataset,
     warnings,
     spec,
 }: {
-    warnings?: readonly { code?: string }[] | null;
-    spec?: { observations?: Observations } | null;
-}): boolean =>
-    observationsWithdrawn(spec?.observations) ||
-    (warnings ?? []).some((warning) => warning.code === WITHDRAWN_CODE);
+    status?: string;
+    dataset?: { id: string } | null;
+    warnings?:
+        | readonly { code?: string; spec_id?: string | null; dataset?: { id: string } | null }[]
+        | null;
+    spec?: { spec_id?: string; observations?: Observations } | null;
+}): boolean => {
+    if (status !== undefined && status !== 'definite') return false;
+
+    const own = dataset?.id ?? spec?.spec_id;
+
+    return (
+        observationsWithdrawn(spec?.observations) ||
+        (warnings ?? []).some((warning) => {
+            const about = warning.dataset?.id ?? warning.spec_id;
+
+            return warning.code === WITHDRAWN_CODE && (!about || !own || about === own);
+        })
+    );
+};
 
 /** isWithdrawn for a part as the v1 page holds it. */
 export const isWithdrawnPart = ({
     part,
     hydratedSpec,
 }: Pick<HydratedPart, 'part' | 'hydratedSpec'>): boolean =>
-    isWithdrawn({ warnings: part?.warnings, spec: hydratedSpec });
+    isWithdrawn({ status: part?.status, warnings: part?.warnings, spec: hydratedSpec });
 
 /** The definite parts whose data the page may count, share, download or hand
  *  to Studio. The preview table reads previewPart. */

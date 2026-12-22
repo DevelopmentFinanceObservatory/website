@@ -235,6 +235,7 @@ test('a candidate pick records pick_reading, asks for its dataset, and settles a
         key: `dataset:${picked}`,
         label: picked,
         reason: null,
+        withdrawn: false,
         action: { kind: 'dataset', dataset: picked },
     });
     await hook.settle();

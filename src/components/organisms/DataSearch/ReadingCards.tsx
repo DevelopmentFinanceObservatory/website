@@ -11,13 +11,15 @@ import { basisNote, readingOf, readingsSummary } from '@/lib/search/readings';
 import { tokenAbout } from '@/lib/search/tokenAbout';
 import type { CandidatesPart, Spec } from '@/lib/search/types';
 import { statVarsUnreadable } from '@/lib/search/view';
+import { isWithdrawn, WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
 /**
  * A candidates part's readings, one card per candidate spec: the reading's
  * heading and byline as plain text, since an edit to a reading the reader
  * has not chosen has nothing to apply to, and its measure's About block
  * shown open, since the definition is what tells two readings apart. A
- * rival reading leads with why the part offers it (`basis`). The card's
+ * rival reading leads with why the part offers it (`basis`). A reading whose
+ * data was withdrawn says so under its heading. The card's
  * one action picks the reading. The part's own summary plan is the
  * block's screen-reader text, and a closest-match part draws its lead once
  * above the cards.
@@ -54,10 +56,11 @@ const ReadingCards = ({
                     spec,
                     reading,
                     note: basisNote(spec.basis),
+                    withdrawn: isWithdrawn({ warnings: part.warnings, spec }),
                     about: tokenAbout(measure, spec, reading.statedElsewhere),
                 };
             }),
-        [specs],
+        [specs, part.warnings],
     );
 
     return (
@@ -73,7 +76,7 @@ const ReadingCards = ({
                 {readingsSummary(part.sentence_plan)}
             </p>
             <ul className={styles.cards}>
-                {readings.map(({ spec, reading, note, about }, index) => (
+                {readings.map(({ spec, reading, note, withdrawn, about }, index) => (
                     <li
                         key={spec.spec_id}
                         className={styles.readingCard}
@@ -102,6 +105,7 @@ const ReadingCards = ({
                                         <p className={styles.cardMeta}>{reading.byline}</p>
                                     )}
                                 </div>
+                                {withdrawn && <p className={styles.cardMeta}>{WITHDRAWN_TEXT}</p>}
                                 <div className={styles.readingAbout}>
                                     <TokenAbout about={about} />
                                 </div>

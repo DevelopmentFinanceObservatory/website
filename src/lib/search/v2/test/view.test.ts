@@ -35,7 +35,7 @@ import { measureAlternatives, relatedMeasures } from '../../measureMenu.ts';
 import { normalizeResponse } from '../../searchClient.ts';
 import { partSourceRows } from '../../sources.ts';
 import { datasetRef } from '../../../test/contractBodies.ts';
-import type { Answer, AnswerRequest, Edit, Part, Refusal } from '../types.ts';
+import type { Answer, AnswerRequest, Edit, Part, Refusal, Warning } from '../types.ts';
 import {
     alsoAvailable,
     answerCallout,
@@ -161,6 +161,33 @@ test('a part with no alternatives builds empty surfaces', () => {
     assert.equal(noDataCallout(part), null);
     assert.equal(candidateCards(part), null);
     assert.equal(looseMatch(part), null);
+});
+
+test('a withdrawn reading is marked on its own card, and the part lists no line for it', () => {
+    const gone: Warning = {
+        code: 'observations_withdrawn',
+        severity: 'warn',
+        dataset: datasetRef('spec_gone'),
+    };
+    const part: Part = {
+        index: 0,
+        status: 'candidates',
+        candidates: [
+            { dataset: datasetRef('spec_gone'), warnings: [gone] },
+            { dataset: datasetRef('spec_kept') },
+        ],
+        candidates_total: 2,
+        warnings: [gone],
+    };
+
+    assert.deepEqual(
+        candidateCards(part)?.cards.map(({ label, withdrawn }) => [label, withdrawn]),
+        [
+            ['spec_gone', true],
+            ['spec_kept', false],
+        ],
+    );
+    assert.deepEqual(whyRows(part), []);
 });
 
 test('scope options group by axis, and only an inactive option with an edit is offered', () => {
