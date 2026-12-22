@@ -6,7 +6,7 @@ import { nextCookies } from 'better-auth/next-js';
 import { counterDb, db } from '@/lib/db';
 import * as schema from '../../../db/schema';
 import { API_KEY_PATHS, apiKeyPlugin } from '@/lib/auth/apiKeyOptions';
-import { authErrors, authLogger } from '@/lib/auth/authLog';
+import { authErrors } from '@/lib/auth/authErrors';
 import { CLIENT_IP_HEADER } from '@/lib/auth/clientIp';
 import { TOKEN_PATHS } from '@/lib/auth/closedPaths';
 import { takeCodeAllowance } from '@/lib/auth/codeLimit';
@@ -72,7 +72,6 @@ export const auth = betterAuth({
     database: drizzleAdapter(db, { provider: 'pg', schema }),
     baseURL: process.env.BETTER_AUTH_URL,
     secret: process.env.BETTER_AUTH_SECRET,
-    logger: authLogger,
     onAPIError: authErrors,
     // Sign-in from a LAN device in dev (see DEV_ORIGINS in next.config): the
     // request origin isn't the baseURL, so it has to be trusted explicitly.

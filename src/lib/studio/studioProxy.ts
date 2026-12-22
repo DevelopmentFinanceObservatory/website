@@ -3,7 +3,6 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 
 import { counterDb } from '@/lib/db';
-import { failureText } from '@/lib/failure';
 import { readBoundedText } from '@/lib/proxy/boundedBody';
 import { limitHeaders as limitHeadersOf } from '@/lib/proxy/access';
 import { clientIp, countAnonymous, forward, STUDIO_API_BASE } from '@/lib/proxy/forward';
@@ -51,7 +50,7 @@ const queryOf = (search: URLSearchParams): string => {
 
 const giveBack = (receipt: Parameters<typeof refundPrompt>[1]) =>
     refundPrompt(counterDb, receipt).catch((error) =>
-        console.error('studio: a prompt was not given back', failureText(error)),
+        console.error('studio: a prompt was not given back', error),
     );
 
 const notFoundWith = (detail: string, headers: Record<string, string>): Response =>
@@ -190,7 +189,7 @@ export const studioProxy =
                 );
             }
 
-            console.error('studio: the request body was not read', failureText(error));
+            console.error('studio: the request body was not read', error);
 
             return problem({
                 status: 503,

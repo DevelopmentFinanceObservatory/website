@@ -1,8 +1,6 @@
 // Notification half of the feedback backend: posts each submission to a Slack channel through an incoming webhook.
 // FEEDBACK_SLACK_WEBHOOK_URL is mounted from Secret Manager by dfo-infra; its placeholder version holds the literal `disabled`, which is why configured means "is a URL" rather than "is set". Non-Slack URLs stay accepted on purpose so a request bin or a test server can stand in for Slack.
 
-import { ReportedError } from '../failure.ts';
-
 export const slackConfigured = (): boolean =>
     /^https?:\/\//.test(process.env.FEEDBACK_SLACK_WEBHOOK_URL ?? '');
 
@@ -30,6 +28,6 @@ export const sendFeedbackSlack = async (note: FeedbackNotification): Promise<voi
     });
 
     if (!response.ok) {
-        throw new ReportedError(`Slack webhook answered ${response.status}`);
+        throw new Error(`Slack webhook answered ${response.status}`);
     }
 };

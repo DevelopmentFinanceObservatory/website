@@ -1,8 +1,6 @@
 // The log half of src/lib/events, in its own module (no db or server-only imports) so
 // src/lib/test/events-log.test.ts can exercise it under plain node.
 
-import { failureText } from '../failure.ts';
-
 export type EventLogEntry = {
     severity: 'INFO';
     message: 'event';
@@ -47,6 +45,6 @@ export const logEvent = (
     try {
         console.log(JSON.stringify(eventLogEntry(name, props, who)));
     } catch (error) {
-        console.error('event log failed', name, failureText(error));
+        console.error('event log failed', name, error);
     }
 };

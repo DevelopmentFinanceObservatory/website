@@ -6,8 +6,6 @@ import {
 } from '@google-cloud/cloud-sql-connector';
 import { Pool, type PoolConfig } from 'pg';
 
-import { failureText } from '../src/lib/failure.ts';
-
 /**
  * The env var contract the migrate entrypoint and dfo-infra's Terraform
  * agree on. Only the names the Job actually reads live here.
@@ -253,7 +251,7 @@ export function buildRuntimePool(
           });
 
     pool.on('error', (error) => {
-        console.error(`idle database client failed: ${failureText(error)}`);
+        console.error('idle database client failed:', error);
     });
 
     return pool;

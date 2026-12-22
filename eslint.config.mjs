@@ -4,21 +4,6 @@ import nextTs from "eslint-config-next/typescript";
 
 import { dfoPlugin } from "./scripts/eslint/apisCall.mjs";
 
-// A database error's text quotes stored values, so a console call takes an error through
-// src/lib/failure.ts. An error is known here by its variable's name.
-const LOGGED = "CallExpression[callee.object.name='console']";
-const AN_ERROR = "/^(error|err|e|cause|refusal|failure)$/";
-const loggedErrors = [
-  `${LOGGED} > Identifier[name=${AN_ERROR}]`,
-  `${LOGGED} > ObjectExpression > Property > Identifier.value[name=${AN_ERROR}]`,
-  `${LOGGED} TemplateLiteral > Identifier[name=${AN_ERROR}]`,
-  `${LOGGED} CallExpression[callee.name='String'] > Identifier[name=${AN_ERROR}]`,
-  `${LOGGED} MemberExpression[object.name=${AN_ERROR}][property.name=/^(message|stack|detail|cause)$/]`,
-].map((selector) => ({
-  selector,
-  message: "Log failureText(error) or failureLine(error) from src/lib/failure.ts.",
-}));
-
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -85,40 +70,6 @@ const eslintConfig = defineConfig([
     languageOptions: { parserOptions: { projectService: true } },
     rules: { "dfo/apis-call": "error" },
   },
-  // Each module ignored here runs in the browser or logs no database error.
-  {
-    files: ["{src,db,scripts}/**/*.{ts,tsx}"],
-    ignores: [
-      "**/test/**",
-      // The browser.
-      "src/app/graph-explorer/error.tsx",
-      "src/app/s/[[]id[]]/download/preparing/PreparingDownload.tsx",
-      "src/components/**",
-      "src/hooks/**",
-      "src/lib/chat/historyClient.ts",
-      "src/lib/search/searchClient.ts",
-      "src/lib/studio/composition.ts",
-      "src/lib/studio/infoPanel.ts",
-      "src/lib/studio/studioClient.ts",
-      // Settings, the docs corpus, the cache, ID tokens and dfo-apis.
-      "src/app/api/data-availability/sources/route.ts",
-      "src/app/api/source-doc/**",
-      "src/app/docs-files/**",
-      "src/instrumentation.ts",
-      "src/lib/apisAuth.ts",
-      "src/lib/docs/**",
-      "src/lib/graphExplorer/load.ts",
-      "src/lib/library/admin.ts",
-      "src/lib/proxy/forward.ts",
-      "src/lib/search/catalogueLoader.ts",
-      "src/lib/share/cachedReads.ts",
-      "src/lib/share/embedPlan.ts",
-      "src/lib/studio/embedFallback.ts",
-      "src/lib/studio/shareData.ts",
-      "src/lib/studio/slotCards.ts",
-    ],
-    rules: { "no-restricted-syntax": ["error", ...loggedErrors] },
-  },
   // The export Job reaches Postgres and BigQuery only through db/bounded.ts,
   // whose clients bound every call in time. It imports the Cloud SQL
   // connector's setup from db/connection.ts and none of its pool builders,
@@ -145,7 +96,6 @@ const eslintConfig = defineConfig([
       ],
       "no-restricted-syntax": [
         "error",
-        ...loggedErrors,
         {
           selector: "ImportExpression",
           message: "Import statically, so no-restricted-imports checks the module.",

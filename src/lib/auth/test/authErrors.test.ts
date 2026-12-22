@@ -1,12 +1,16 @@
 /** A database error in a sign-in reaches neither the log nor the answer whole. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { format } from 'node:util';
 
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthEndpoint } from 'better-auth/api';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 
-import { authErrors, authLogger } from '../authLog.ts';
+import { hideQuotedValues } from '../../consoleErrors.ts';
+import { authErrors } from '../authErrors.ts';
+
+hideQuotedValues();
 
 const VALUE = 'ana@example.org';
 
@@ -23,7 +27,6 @@ const refused = () =>
 const auth = betterAuth({
     baseURL: 'http://site.test',
     secret: 'x'.repeat(40),
-    logger: authLogger,
     onAPIError: authErrors,
     plugins: [
         {
@@ -42,10 +45,10 @@ const auth = betterAuth({
 });
 
 test('a database error is logged by its class and code', async (t) => {
-    const lines: unknown[] = [];
+    const lines: string[] = [];
 
     for (const level of ['error', 'warn'] as const) {
-        t.mock.method(console, level, (...args: unknown[]) => lines.push(...args));
+        t.mock.method(console, level, (...args: unknown[]) => lines.push(format(...args)));
     }
 
     for (const [path, status] of [
@@ -57,7 +60,6 @@ test('a database error is logged by its class and code', async (t) => {
 
         assert.equal(response.status, status);
         assert.ok(!(await response.text()).includes(VALUE));
-        assert.ok(lines.every((line) => typeof line === 'string'));
         assert.match(lines.join('\n'), /DrizzleQueryError[\s\S]*DatabaseError code 23505/);
         assert.ok(!lines.join('\n').includes(VALUE));
     }

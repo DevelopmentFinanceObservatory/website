@@ -1,5 +1,3 @@
-import { failureText, ReportedError } from '../failure.ts';
-
 /**
  * Who may call the harness about a conversation. The proxy sends every Studio
  * call with one shared token, so the harness holds no per-user identity and a
@@ -286,7 +284,7 @@ const withinTimeout = async <T>(work: Promise<T>, timeoutMs: number): Promise<T>
             work,
             new Promise<never>((_, reject) => {
                 timer = setTimeout(
-                    () => reject(new ReportedError(`no answer within ${timeoutMs} ms`)),
+                    () => reject(new Error(`no answer within ${timeoutMs} ms`)),
                     timeoutMs,
                 );
             }),
@@ -352,7 +350,7 @@ export const checkStudioOwner = async <R>({
             timeoutMs,
         );
     } catch (error) {
-        console.error('studio: the conversation owner was not read', failureText(error));
+        console.error('studio: the conversation owner was not read', error);
 
         return refuse('unavailable');
     }
@@ -376,7 +374,7 @@ export const checkStudioOwner = async <R>({
     try {
         owners = await withinTimeout(claimOwner(conversationId, userId), timeoutMs);
     } catch (error) {
-        console.error('studio: the conversation owner was not claimed', failureText(error));
+        console.error('studio: the conversation owner was not claimed', error);
 
         return refuse('unavailable');
     }

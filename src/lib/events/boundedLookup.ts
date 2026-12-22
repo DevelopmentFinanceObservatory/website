@@ -1,8 +1,6 @@
 // No db or server-only imports, so src/lib/test/events-bounded-lookup.test.ts
 // can run it under plain node.
 
-import { failureText } from '../failure.ts';
-
 /** How long an event waits on one session or share-owner read before it is
  *  recorded without that read's answer. The database pool holds 5
  *  connections, so a stalled pool would otherwise hold the event forever. */
@@ -31,7 +29,7 @@ export const boundedLookup = async <T>(
     const answered = Promise.resolve()
         .then(lookup)
         .catch((error: unknown) => {
-            console.warn(`${label} failed`, failureText(error));
+            console.warn(`${label} failed`, error);
             return fallback;
         });
 

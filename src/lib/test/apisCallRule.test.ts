@@ -1,7 +1,6 @@
 /**
  * The `dfo/apis-call` lint rule (scripts/eslint/apisCall.mjs) under the repository's own ESLint
- * configuration: a module that reads dfo-apis calls no fetch directly, whatever its name. The last
- * test covers the rule that a console call takes an error through src/lib/failure.ts.
+ * configuration: a module that reads dfo-apis calls no fetch directly, whatever its name.
  *
  * The run type-checks the project, so this file takes several seconds.
  */
@@ -16,11 +15,7 @@ const cwd = fileURLToPath(new URL('../../../', import.meta.url));
 const eslint = new ESLint({ cwd });
 
 /** The callees the rule refuses in `source`, read as the module `file`. */
-const refused = async (
-    source: string,
-    file = 'src/lib/search/graphReads.ts',
-    rule = 'dfo/apis-call',
-) => {
+const refused = async (source: string, file = 'src/lib/search/graphReads.ts') => {
     const [result] = await eslint.lintText(source, { filePath: `${cwd}${file}` });
 
     assert.ok(result);
@@ -32,7 +27,7 @@ const refused = async (
     const lines = source.split('\n');
 
     return result.messages
-        .filter(({ ruleId }) => ruleId === rule)
+        .filter(({ ruleId }) => ruleId === 'dfo/apis-call')
         .map(({ line, column, endColumn }) =>
             lines[line - 1]?.slice(column - 1, (endColumn ?? 0) - 1),
         );
@@ -87,23 +82,4 @@ test("a call that names the site's /api routes passes, and one that names anothe
     ].join('\n');
 
     assert.deepEqual(await refused(source), ['fetch', 'fetch', 'fetch']);
-});
-
-test('a console call logs no error as it stands', async () => {
-    const source = [
-        "import { failureText } from '../failure.ts';",
-        'export const log = (error: Error) => {',
-        "    console.error('read failed', error);",
-        "    console.warn('read failed', { error });",
-        '    console.error(`read failed: ${error}`);',
-        "    console.error('read failed', { error: String(error) });",
-        '    console.error(JSON.stringify({ reason: error.message }));',
-        "    console.error('read failed', failureText(error), error.name);",
-        '};',
-    ].join('\n');
-    const errors = ['error', 'error', 'error', 'error', 'error.message'];
-
-    for (const file of ['src/lib/library/withdraw.ts', 'db/connection.ts', 'db/event-export.ts']) {
-        assert.deepEqual(await refused(source, file, 'no-restricted-syntax'), errors);
-    }
 });

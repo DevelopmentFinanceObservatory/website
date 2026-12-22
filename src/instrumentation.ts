@@ -1,5 +1,10 @@
 import * as Sentry from '@sentry/nextjs';
 
+import { hideQuotedValues } from './lib/consoleErrors';
+
+// Next.js loads this module, in each runtime, before it serves a request.
+hideQuotedValues();
+
 // The longest register() waits for the docs corpus to load. A load on
 // startup CPU takes 2 to 5 s. While register() waits, the startup probe keeps
 // the instance out of traffic, and during a scale-out Cloud Run queues

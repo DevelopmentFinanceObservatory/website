@@ -233,7 +233,7 @@ A job's own text prints when its error is a `ReportedError`, whose message holds
 
 A failed migration names its file and the statement's place in it (`0036_name.sql, statement 2 of 5`), and both files when two hold the statement.
 
-The server follows the same rule line by line. `src/lib/failure.ts` holds `failureText` and `failureLine`, and a `console` call takes an error through one of them; ESLint refuses an error logged as it stands, outside the modules `eslint.config.mjs` lists. Better Auth logs through `src/lib/auth/authLog.ts`. Sentry gets `failureLine` in place of a database error's messages (`src/lib/sentryOptions.ts`). Next.js prints an error no route catches whole, so catch a database error that can quote a value.
+The server's console prints a database, query or parser error the same way, and any error with one in its cause chain. `src/instrumentation.ts` sets that format (`src/lib/consoleErrors.ts`) for every error logged whole, including those Next.js and Better Auth log. Other errors print as Node prints them. The format cannot see an error's text inside a string, so take that text from `failureLine` or `messageOrFailure` (`src/lib/failure.ts`) for a log field, a stored reason or an answer. Sentry gets `failureLine` in place of a database error's messages (`src/lib/sentryOptions.ts`).
 
 ### Card reference backfill
 

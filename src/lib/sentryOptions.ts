@@ -71,11 +71,18 @@ const withoutValues = (event: ErrorEvent, { originalException }: EventHint): Err
     return event;
 };
 
+// Whether a console argument is such an error or an object that holds one.
+const holdsValues = (logged: unknown): boolean =>
+    quotesValues(logged) ||
+    (typeof logged === 'object' &&
+        logged !== null &&
+        Object.values(logged).some((value) => quotesValues(value)));
+
 /** Does the same for a console line that was given such an error. */
 const breadcrumbWithoutValues = (breadcrumb: Breadcrumb, hint?: BreadcrumbHint): Breadcrumb => {
     const input: unknown = hint?.input;
 
-    if (!Array.isArray(input) || !input.some((value) => quotesValues(value))) {
+    if (!Array.isArray(input) || !input.some(holdsValues)) {
         return breadcrumb;
     }
 

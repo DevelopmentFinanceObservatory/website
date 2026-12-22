@@ -2,8 +2,6 @@ import 'server-only';
 
 import { createPrivateKey, randomBytes, sign, type KeyObject } from 'node:crypto';
 
-import { ReportedError } from '../failure.ts';
-
 type Scope = 'builds' | 'components' | 'listed';
 type TokenContext =
     | { tier: 'user'; sub: string }
@@ -39,7 +37,7 @@ const parsedKey = (source: string): Pick<Signer, 'key' | 'kid'> => {
         !('d' in jwk) ||
         typeof jwk.d !== 'string'
     ) {
-        throw new ReportedError(INVALID_KEY);
+        throw new Error(INVALID_KEY);
     }
 
     const { kid, kty, crv, x, y, d } = jwk;
@@ -53,7 +51,7 @@ const readKey = (source: string): Pick<Signer, 'key' | 'kid'> => {
     try {
         return parsedKey(source);
     } catch {
-        throw new ReportedError(INVALID_KEY);
+        throw new Error(INVALID_KEY);
     }
 };
 

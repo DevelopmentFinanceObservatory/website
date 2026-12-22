@@ -28,8 +28,7 @@ test('a dropped idle connection is logged and the pool keeps serving', async (t)
 
     await database.adminPool().query('select pg_terminate_backend($1)', [pid]);
 
-    const lines = await logged.promise;
-    assert.ok(lines.every((line) => typeof line === 'string'));
-    assert.match(lines.join(' '), /DatabaseError code 57P01/);
+    const [, error] = await logged.promise;
+    assert.ok(error instanceof Error);
     assert.deepEqual((await pool.query('select 1 as one')).rows, [{ one: 1 }]);
 });

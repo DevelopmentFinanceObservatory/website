@@ -1,6 +1,5 @@
 import nodemailer, { type SendMailOptions, type Transporter } from 'nodemailer';
 
-import { ReportedError } from '../failure.ts';
 import { mailTransport } from './settings.ts';
 import { sesTransport, type SesDeps } from './ses.ts';
 import { transportOptions } from './smtp.ts';
@@ -11,7 +10,7 @@ const buildTransport = (env: Env, deps: SesDeps): Transporter => {
     const transport = mailTransport(env);
 
     if ('missing' in transport) {
-        throw new ReportedError(`mail is off: ${transport.missing.join(', ')} unset`);
+        throw new Error(`mail is off: ${transport.missing.join(', ')} unset`);
     }
 
     return transport.kind === 'ses'

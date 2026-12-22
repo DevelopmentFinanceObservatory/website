@@ -6,7 +6,6 @@ import { auth } from '@/lib/auth/auth';
 import { boundedLookup } from '@/lib/events/boundedLookup';
 import { anonymousWho } from '@/lib/events/internalEng';
 import { track } from '@/lib/events/track';
-import { failureText } from '@/lib/failure';
 
 // Feedback intake (POST /api/feedback). Three independent sinks, each active only when configured: storage in the website tenant database, a Slack channel via incoming webhook, and email through the site's mail transport (src/lib/mail). Any subset is a valid deployment phase.
 // The frontend contract is documented in docs/feedback.md. Responses mirror the brochure site's newsletter endpoint's { ok, message } shape so form code can treat them alike.
@@ -73,7 +72,7 @@ export const POST = async (req: NextRequest) => {
             });
             stored = true;
         } catch (err) {
-            console.error('feedback: store failed', failureText(err));
+            console.error('feedback: store failed', err);
         }
     }
 
@@ -83,7 +82,7 @@ export const POST = async (req: NextRequest) => {
             await sendFeedbackSlack({ message, email, page });
             notified = true;
         } catch (err) {
-            console.error('feedback: slack failed', failureText(err));
+            console.error('feedback: slack failed', err);
         }
     }
 
@@ -93,7 +92,7 @@ export const POST = async (req: NextRequest) => {
             await sendFeedbackEmail({ message, email, page });
             mailed = true;
         } catch (err) {
-            console.error('feedback: email failed', failureText(err));
+            console.error('feedback: email failed', err);
         }
     }
 
