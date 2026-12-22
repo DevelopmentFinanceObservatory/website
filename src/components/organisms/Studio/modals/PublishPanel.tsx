@@ -84,11 +84,20 @@ type PublishPanelProps = {
     // The conversation as it is saved, which the publish sends, or null when
     // there is none to send.
     snapshot: () => SavedConversation | null;
-    // The conversation as the dialog's opening found it.
+    // The conversation as the dialog last read it, and a call to read it again.
     saved: SavedConversation | null;
+    readSaved: () => void;
 };
 
-const PublishPanel = ({ scope, title, widgets, titleOf, snapshot, saved }: PublishPanelProps) => {
+const PublishPanel = ({
+    scope,
+    title,
+    widgets,
+    titleOf,
+    snapshot,
+    saved,
+    readSaved,
+}: PublishPanelProps) => {
     const cards = widgets.filter((widget) => widget.kind !== 'text');
     const publishable = widgets.filter(isPublishable);
     const options =
@@ -324,6 +333,7 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot, saved }: Publi
                                 const next = event.target.value;
 
                                 setPicked(next);
+                                readSaved();
                                 // The URL follows the new artifact's title.
                                 setSlug(null);
                                 setSlugError(null);
@@ -377,7 +387,11 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot, saved }: Publi
                     </div>
                 </div>
             </ArtifactFields>
-            {ownWords && <p className={styles.addressNote}>{OWN_WORDS_TEXT}</p>}
+            {ownWords && (
+                <p id={`${ids}-own-words`} className={styles.addressNote}>
+                    {OWN_WORDS_TEXT}
+                </p>
+            )}
             {error && (
                 <p className={styles.error} role="alert">
                     {error}
@@ -388,6 +402,7 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot, saved }: Publi
                 full
                 icon="arrow"
                 type="submit"
+                aria-describedby={ownWords ? `${ids}-own-words` : undefined}
                 disabled={busy || !isComplete(text)}
             >
                 {busy ? 'Publishing…' : 'Publish to Library'}

@@ -258,8 +258,10 @@ const ShareModal = ({
     // survives a look at another tab.
     const [published, setPublished] = useState(false);
     const [mode, setMode] = useState<ShareMode>('live');
-    // The conversation as this opening found it, read for its owner's words.
-    const [saved] = useState(() => (open ? snapshot() : null));
+    // The conversation, read for its owner's words on opening and again
+    // whenever a link can be made, since an answer can redraw a card meanwhile.
+    const [saved, setSaved] = useState(() => (open ? snapshot() : null));
+    const readSaved = () => setSaved(snapshot());
     // The links of this opening, by kind, card, and mode (`shareLinkKey`).
     // A key with no entry is being made.
     const [links, setLinks] = useState<Record<string, ShareLink>>({});
@@ -312,12 +314,14 @@ const ShareModal = ({
 
     // A link that failed is made again on "Try again" and on coming back to
     // its tab or mode.
-    const retryFailed = () =>
+    const retryFailed = () => {
+        readSaved();
         setLinks((prev) =>
             Object.fromEntries(
                 Object.entries(prev).filter(([, other]) => other.status !== 'failed'),
             ),
         );
+    };
 
     const switchTab = (next: string) => {
         setTab(next);
@@ -402,6 +406,7 @@ const ShareModal = ({
                             titleOf={publish.titleOf}
                             snapshot={snapshot}
                             saved={saved}
+                            readSaved={readSaved}
                         />
                     </div>
                 )}

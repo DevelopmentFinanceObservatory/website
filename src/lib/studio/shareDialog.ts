@@ -203,7 +203,7 @@ export const sharedDataCards = (
 
 /** What the dialog says when `sharesOwnWords`. */
 export const OWN_WORDS_TEXT =
-    'Your titles and notes stay as you wrote them when the data changes. Check them before you share.';
+    'Your titles and notes are shared as you wrote them and do not change with the data. Check them before you share.';
 
 /** Whether a share of `kind` holds a data card whose title or note its owner
  *  wrote. The words of a card the share leaves out do not count, and neither
