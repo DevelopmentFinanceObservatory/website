@@ -257,9 +257,11 @@
     list-style: none;
 
     li {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
+
+        & + & {
+            margin-top: rem(4);
+        }
     }
 }
 

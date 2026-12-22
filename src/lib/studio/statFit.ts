@@ -5,10 +5,10 @@
  * placeholder has the announced title alone.
  *
  * Every px figure is at the 20 px design cell (a 16 px root), as the card's
- * rem sizes are, and mirrors `Card.module.scss` and `CardChrome.module.scss`
- * at desktop width. A change to one changes the other. The phone stylesheet
- * shrinks the padding, the gaps and the number, so there a card can land
- * a row shorter than its placeholder.
+ * rem sizes are, and mirrors `Card.module.scss` at desktop width. A change to
+ * one changes the other. The phone stylesheet shrinks the padding, the gaps
+ * and the number, so there a card can land a row shorter than its
+ * placeholder.
  *
  * How far a card may move on arrival from the placeholder that held its
  * place:
@@ -19,21 +19,21 @@
  *   of its width can count a line the browser saves, and the card lands a
  *   row shorter. It never lands taller for its title.
  * - The placeholder reserves one line of caption under the number and a
- *   one-line foot. A caption that wraps, a source that leaves no room beside
- *   it for the Built with mark, or a left-out line makes the card taller by
- *   the rows those lines take, which the card's own estimate counts. A note
- *   grows the card too and is in neither estimate. A card with no caption
- *   lands up to a row shorter.
+ *   one-line foot. A caption or a source that wraps, or a left-out line,
+ *   makes the card taller by the rows those lines take, which the card's own
+ *   estimate counts (`footPx`). A note grows the card too and is in neither
+ *   estimate. A card with no caption lands up to a row shorter.
  */
 
-import { type CardInfo, sourceLine } from '../chat/widgets.ts';
-import { faceCaveatsOf } from './liveCards.ts';
-import { CARD_INSET, CELL_PX, headPx, textWidth, wrappedLines } from './tableFit.ts';
+import type { CardInfo } from '../chat/widgets.ts';
+import { footPx } from './footFit.ts';
+import { CARD_INSET, CELL_PX, headPx } from './tableFit.ts';
+import { wrappedLines } from './textFit.ts';
 
-/** The width in cells from which a key number's foot holds its Built with
- *  mark beside the source. Under it the mark may drop to a line of its own.
- *  The stylesheet states the same width as $stat-narrow-below in
- *  CardChrome.module.scss. A change to one changes the other. */
+/** The width in cells from which a key number keeps its left-out line to one
+ *  line. Under it the line wraps. The stylesheet states the same width as
+ *  $stat-narrow-below in CardChrome.module.scss. A change to one changes the
+ *  other. */
 export const KEY_NUMBER_ONE_LINE_W = 18;
 
 // .cardStat: 20 px between the head, the face and the foot, and the title no
@@ -46,56 +46,6 @@ const STAT_TITLE_MAX = 280;
 const FIGURE_PX = 28 * 0.95 + 6;
 const CAPTION_TYPE = 12;
 const CAPTION_LINE = CAPTION_TYPE * 1.3;
-
-// .chrome: the source at 11 px, line height 1.35, after a 10 px icon and 6 px.
-// The mark is "Built with" at 8 px, 4 px, and a logo 26 px wide in the shape
-// of logo.svg. It stands 10 px from the source, or 6 px under it.
-const SOURCE_TYPE = 11;
-const SOURCE_LINE = SOURCE_TYPE * 1.35;
-const SOURCE_ICON = 10 + 6;
-const MARK_GAP = 10;
-const MARK_ROW_GAP = 6;
-const MARK_HEIGHT = (26 * 22) / 58;
-const markWidth = () => textWidth('Built with', 300, 8) + 4 + 26;
-
-// .leftOut: 12 px at line height 1.3, 8 px above the source, its count 6 px
-// after it.
-const LEFT_OUT_TYPE = 12;
-const LEFT_OUT_LINE = LEFT_OUT_TYPE * 1.3;
-const LEFT_OUT_GAP = 8;
-const LEFT_OUT_MORE_GAP = 6;
-
-/** A card's foot in px: what the data leaves out, the source, and the mark
- *  beside the source or under it. `narrow` is a stat card under
- *  KEY_NUMBER_ONE_LINE_W, and any other card cuts the left-out line and the
- *  source under it to one line each. */
-export const footPx = (info: CardInfo | undefined, inner: number, narrow: boolean): number => {
-    const credit = info ? sourceLine(info) : null;
-    const more = credit?.more ? ` +${credit.more} more` : '';
-    const text = credit ? `${credit.first ?? credit.lead}${more}` : '';
-    const leftOut = faceCaveatsOf(info);
-    const beside = inner - MARK_GAP - markWidth();
-    const drops = narrow && SOURCE_ICON + textWidth(text, 300, SOURCE_TYPE) > beside;
-    const linesIn = (room: number) =>
-        Math.max(1, wrappedLines(text, room - SOURCE_ICON, 300, SOURCE_TYPE, 'anywhere'));
-    const bar = drops
-        ? linesIn(inner) * SOURCE_LINE + MARK_ROW_GAP + MARK_HEIGHT
-        : (leftOut.length ? 1 : linesIn(beside)) * SOURCE_LINE;
-
-    if (!leftOut.length) {
-        return bar;
-    }
-
-    const count =
-        leftOut.length > 1
-            ? LEFT_OUT_MORE_GAP + textWidth(`+${leftOut.length - 1} more`, 300, LEFT_OUT_TYPE)
-            : 0;
-    const lines = narrow
-        ? wrappedLines(leftOut[0], inner - count, 300, LEFT_OUT_TYPE, 'anywhere')
-        : 1;
-
-    return lines * LEFT_OUT_LINE + LEFT_OUT_GAP + bar;
-};
 
 /** The whole cells `px` of content takes at `cell` px a cell. A fifth of a
  *  cell of slack falls inside the card's bottom padding. */
@@ -125,7 +75,7 @@ export const keyNumberRows = ({
         FIGURE_PX +
         captionLines * CAPTION_LINE +
         STAT_GAP +
-        footPx(info, inner, widthCells < KEY_NUMBER_ONE_LINE_W);
+        footPx(info, inner, { leftOutWraps: widthCells < KEY_NUMBER_ONE_LINE_W });
 
     return contentRows(px, CELL_PX);
 };

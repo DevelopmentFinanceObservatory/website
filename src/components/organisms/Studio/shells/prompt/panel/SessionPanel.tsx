@@ -174,6 +174,7 @@ const SessionPanel = () => {
                 report('studio.panel_page', { view: behind?.kind ?? 'overview', from: 'panel' });
             },
             backLabel,
+            backToSource: behind?.kind === 'source',
             fly: (id) => flyTo.current(id),
         }),
         [trail.length, backLabel, behind?.kind, dispatch, report],

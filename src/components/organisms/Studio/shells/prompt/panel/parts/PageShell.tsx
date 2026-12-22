@@ -22,7 +22,7 @@ type PageShellProps = {
  * the sections.
  */
 export const PageShell = ({ kind, title, meta, children }: PageShellProps) => {
-    const { back, backLabel } = usePanelNav();
+    const { back, backLabel, backToSource } = usePanelNav();
 
     return (
         <div className={styles.page} data-sp-page={kind}>
@@ -36,7 +36,7 @@ export const PageShell = ({ kind, title, meta, children }: PageShellProps) => {
                     onClick={back}
                 >
                     <Chevron direction="left" />
-                    <span className={styles.backLabel}>{backLabel}</span>
+                    <span className={backToSource ? undefined : styles.backLabel}>{backLabel}</span>
                 </button>
             </div>
             <h2 className={styles.title}>{title}</h2>

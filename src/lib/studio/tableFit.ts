@@ -11,13 +11,14 @@
  * Every px figure is at the 20 px design cell (a 16 px root), as the card's
  * rem sizes are, so the cell counts hold at every window width. The figures
  * mirror `TableCard.module.scss`, `Card.module.scss` and
- * `CardChrome.module.scss`. A change to one changes the other.
+ * `CardChrome.module.scss` (the foot, in `footFit.ts`). A change to one
+ * changes the other.
  */
 
-import { type CardData, sourceLine, type TableWidget } from '../chat/widgets.ts';
-import { faceCaveatsOf } from './liveCards.ts';
-import { OUTFIT_ADVANCES, OUTFIT_CHARS } from './outfitAdvances.ts';
+import type { CardData, TableWidget } from '../chat/widgets.ts';
+import { footPx } from './footFit.ts';
 import { tableView, type TableUnit, type TableView } from './tableView.ts';
+import { textWidth, wrappedLines } from './textFit.ts';
 
 /** The design cell in px. */
 export const CELL_PX = 20;
@@ -46,16 +47,13 @@ export const HEADER_LABEL_MAX = 84;
 export const ROW_LABEL_MAX = 160;
 
 // Type: 10 px Outfit in the table at line height 1.3, and the caption at 1.35.
-// The title is weight 500 at 14 px, line height 1.2, and the source line
-// weight 300 at 12 px.
+// The title is weight 500 at 14 px, line height 1.2.
 const TABLE_TYPE = 10;
 const TABLE_LINE = 13;
 const CAPTION_LINE = 13.5;
 const TITLE_WEIGHT = 500;
 const TITLE_TYPE = 14;
 const TITLE_LINE = 16.8;
-const FOOT_TYPE = 12;
-const FOOT_LINE = 15.6;
 
 // The card: 1 px border, 16 px padding and 16 px between its blocks.
 const CARD_BORDER = 1;
@@ -93,97 +91,9 @@ export const SHOW_ALL_PX = 1 + 7 + TABLE_LINE;
 // 4 px and Firefox's thin bar is 8 px. The larger is budgeted.
 const SCROLLBAR = 8;
 
-// The foot: what the data leaves out on one line, 8 px above the source line,
-// and "Built with" and its mark beside the source line.
-const LEFT_OUT_GAP = 8;
-const BUILT_WITH_WIDTH = 80;
-const BUILT_WITH_GAP = 10;
-const SOURCE_ICON = 14;
-
 // px added to the natural width before it is taken in whole cells, for the
 // letter-spacing, subpixel rounding and fallback faces the advances miss.
 const WIDTH_SLACK = 4;
-
-type Weight = keyof typeof OUTFIT_ADVANCES;
-
-const advanceTables = new Map<Weight, Map<string, number>>();
-
-const advancesOf = (weight: Weight): Map<string, number> => {
-    let table = advanceTables.get(weight);
-
-    if (!table) {
-        const advances = OUTFIT_ADVANCES[weight];
-        const chars = [...OUTFIT_CHARS];
-        const widest = Math.max(...advances);
-        // Table figures are tabular: every digit takes the widest digit's room.
-        const digit = Math.max(...[...'0123456789'].map((char) => advances[chars.indexOf(char)]!));
-
-        table = new Map(chars.map((char, at) => [char, /\d/.test(char) ? digit : advances[at]!]));
-        // A character outside the table counts as the widest one.
-        table.set('', widest);
-        advanceTables.set(weight, table);
-    }
-
-    return table;
-};
-
-/** `text`'s width in px in Outfit at `weight` and `size` px, digits tabular,
- *  kerning left out. A character the table lacks counts as the widest. */
-export const textWidth = (text: string, weight: Weight, size: number): number => {
-    const advances = advancesOf(weight);
-    let units = 0;
-
-    for (const char of text) {
-        units += advances.get(char) ?? advances.get('')!;
-    }
-
-    return (units / 1000) * size;
-};
-
-/** The lines `text` breaks into at spaces within `width` px. A word wider
- *  than the width starts a line of its own. It stays whole there, or with
- *  `breaks` set to `anywhere`, as `overflow-wrap: anywhere` does, runs on over
- *  as many lines as it fills. Blank text takes no line. */
-export const wrappedLines = (
-    text: string,
-    width: number,
-    weight: Weight,
-    size: number,
-    breaks: 'spaces' | 'anywhere' = 'spaces',
-): number => {
-    const words = text.split(/\s+/).filter(Boolean);
-    const space = textWidth(' ', weight, size);
-    let lines = 0;
-    let line = Infinity;
-
-    for (const word of words) {
-        const wide = textWidth(word, weight, size);
-
-        if (line + space + wide <= width) {
-            line += space + wide;
-        } else {
-            lines += 1;
-            line = wide;
-        }
-
-        if (breaks === 'anywhere' && wide > width) {
-            line = 0;
-
-            for (const char of word) {
-                const step = textWidth(char, weight, size);
-
-                if (line > 0 && line + step > width) {
-                    lines += 1;
-                    line = 0;
-                }
-
-                line += step;
-            }
-        }
-    }
-
-    return lines;
-};
 
 const arrowBlock = (): number => ARROW_GAP + textWidth(ARROW, 400, TABLE_TYPE);
 
@@ -487,26 +397,6 @@ export const shownFit = (
     return { rows: own + kept, shown, spare: kept, flex: flex(shown) };
 };
 
-// The foot's height: the left-out line over a one-line source line, or the
-// source line alone, which wraps under its lead to a second line when the
-// line does not fit beside "Built with".
-const footPx = (widget: Pick<TableWidget, 'info' | 'source'>, inner: number): number => {
-    const { info } = widget;
-
-    if (faceCaveatsOf(info).length > 0) {
-        return FOOT_LINE + LEFT_OUT_GAP + FOOT_LINE;
-    }
-
-    const credit = info ? sourceLine(info) : null;
-    const text = credit
-        ? `${credit.lead} ${credit.first ?? ''} ${credit.more ? `+${credit.more} more` : ''}`
-        : 'Source Name';
-    const fits =
-        textWidth(text, 300, FOOT_TYPE) + SOURCE_ICON <= inner - BUILT_WITH_WIDTH - BUILT_WITH_GAP;
-
-    return fits ? FOOT_LINE : 2 * FOOT_LINE;
-};
-
 /**
  * The card's height in whole cells at `widthCells` wide, before anything is
  * measured: the head with its wrapped title, the caption, the header (its
@@ -550,7 +440,14 @@ export const tableRows = ({
     const showAll = showControl(view.rows.length, count) ? SHOW_ALL_PX : 0;
 
     const px =
-        CARD_INSET + head + CARD_GAP + caption + table + showAll + CARD_GAP + footPx(widget, inner);
+        CARD_INSET +
+        head +
+        CARD_GAP +
+        caption +
+        table +
+        showAll +
+        CARD_GAP +
+        footPx(widget.info, inner);
 
     return Math.ceil(px / CELL_PX);
 };

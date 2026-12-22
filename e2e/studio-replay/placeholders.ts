@@ -130,8 +130,7 @@ const placeOf = (page: Page, id: string) =>
         };
     }, id);
 
-// Whether key number `id`'s caption or source takes more than one line, or its
-// source leaves the Built with mark no room beside it.
+// Whether key number `id`'s caption or source takes more than one line.
 const footWraps = (page: Page, id: string) =>
     page.evaluate((card) => {
         const lines = (element: Element) => {
@@ -144,14 +143,8 @@ const footWraps = (page: Page, id: string) =>
 
         const find = (name: string) =>
             document.querySelector(`[data-card-id="${card}"] [class*="${name}"]`);
-        const source = find('creditName');
-        const mark = find('builtWith');
-        const drops =
-            !!source &&
-            !!mark &&
-            mark.getBoundingClientRect().top >= source.getBoundingClientRect().bottom;
 
-        return drops || [find('keyContext'), source].some((text) => !!text && lines(text) > 1);
+        return [find('keyContext'), find('creditName')].some((text) => !!text && lines(text) > 1);
     }, id);
 
 // Counts every placeholder the page ever draws, from now on.
@@ -592,9 +585,8 @@ export const PLACEHOLDERS: Regression[] = [
         // placeholder stood, at its width, and none is left once the turn
         // ends. A key number's placeholder holds one line each of caption and
         // source (src/lib/studio/statFit.ts states the rule), so the card lands
-        // a row taller where one of them wraps or the Built with mark drops
-        // under the source, and the rows under it move down by as much as the
-        // rows above them grew.
+        // a row taller where one of them wraps, and the rows under it move down
+        // by as much as the rows above them grew.
         name: 'each card lands in its placeholder and none is left',
         layout: 'prompt',
         scenario: () => withComing(loadScenario('five')),

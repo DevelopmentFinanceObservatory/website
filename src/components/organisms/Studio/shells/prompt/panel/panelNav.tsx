@@ -12,6 +12,8 @@ export type PanelNav = {
     back: () => void;
     /** The title of the page behind this one, `Session` over the overview. */
     backLabel: string;
+    /** The page behind this one is a source's, so `backLabel` is its name. */
+    backToSource: boolean;
     /** Moves the canvas to the card. */
     fly: (id: string) => void;
 };

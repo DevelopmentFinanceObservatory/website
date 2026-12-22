@@ -21,6 +21,8 @@ export type Regression = {
     // conversation and reads the harness's state.
     signedIn?: boolean;
     reducedMotion?: 'reduce';
+    // The window's size, 1440 by 900 when it is not given.
+    viewport?: { width: number; height: number };
     scenario: () => Scenario;
     run: (session: Session) => Promise<void>;
 };
