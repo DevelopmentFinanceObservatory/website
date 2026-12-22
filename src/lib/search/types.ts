@@ -580,6 +580,9 @@ export interface HydratedPart {
     /** `part.spec` with its trailing observations/facet_options merged in;
      *  populated only when `part.status === 'definite'`. */
     hydratedSpec: PartSpec | null;
+    /** The rows a snapshot saved of this part, null until they land. Absent
+     *  for live data, and once the snapshot's version cannot be read. */
+    captured?: Spec['observations'];
     /** True while this part's hydrated spec exists, its `observations` is
      *  still null, and one of the run's streams is open (the base run is
      *  loading, or an edit post is in flight): "the observations have not
