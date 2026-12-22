@@ -1,4 +1,5 @@
-import type { SavedConversation } from './history';
+import type { SavedConversation } from './history.ts';
+import { sharedTitle } from './sessionTitle.ts';
 
 // 'search' shares live in lib/search/searchShare.ts — same table, no conversation.
 export type ShareKind = 'conversation' | 'canvas' | 'card' | 'search';
@@ -16,7 +17,7 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     sessionId: true,
     componentRefs: true,
     title: true,
-    titleWritten: true,
+    sessionTitle: true,
     updatedAt: true,
     messages: true,
     widgets: true,
@@ -46,12 +47,14 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     saveSeq: false,
 };
 
-const savedFields = (saved: SavedConversation): SavedConversation =>
-    Object.fromEntries(
+const savedFields = (saved: SavedConversation): SavedConversation => ({
+    ...(Object.fromEntries(
         Object.entries(saved).filter(
             ([key]) => SAVED_FIELDS[key as keyof SavedConversation] === true,
         ),
-    ) as SavedConversation;
+    ) as SavedConversation),
+    ...(saved.sessionTitle && { sessionTitle: sharedTitle(saved.sessionTitle) }),
+});
 
 /**
  * The part of a conversation a share of `kind` exposes. No kind carries the

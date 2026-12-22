@@ -43,12 +43,23 @@ const hasSaveOrder = ({ saveWriter, saveSeq }: SavedConversation & SaveOrder): b
           Number.isSafeInteger(saveSeq) &&
           saveSeq >= 0;
 
+/** Whether a document's `sessionTitle` is absent or well formed. */
+const hasSessionTitle = ({ sessionTitle: title }: SavedConversation): boolean =>
+    title === undefined ||
+    (typeof title === 'object' &&
+        title !== null &&
+        !Array.isArray(title) &&
+        [title.typed, title.written].every(
+            (name) => name === undefined || typeof name === 'string',
+        ) &&
+        (title.typedAt === undefined || typeof title.typedAt === 'number'));
+
 /**
  * Whether `body` is a saveable document for the conversation `id`. It names
  * `id`, has a title and a list of messages, its ids pass isConversationId,
- * and it carries both save order fields (SaveOrder) or neither: `saveWriter`
- * a string of 1 to 64 characters with no control characters, and `saveSeq`
- * a non-negative safe integer.
+ * its `sessionTitle` is well formed or absent, and it carries both save order
+ * fields (SaveOrder) or neither: `saveWriter` a string of 1 to 64 characters
+ * with no control characters, and `saveSeq` a non-negative safe integer.
  */
 export const isSaveableConversation = (
     id: string,
@@ -60,6 +71,7 @@ export const isSaveableConversation = (
     typeof body.title === 'string' &&
     Array.isArray(body.messages) &&
     hasSaveOrder(body) &&
+    hasSessionTitle(body) &&
     (body.sessionId == null ||
         (typeof body.sessionId === 'string' && isConversationId(body.sessionId)));
 
@@ -139,16 +151,30 @@ const readOwners = async (db: OwnerDb, agentSessionId: string) => {
     return rows.map((row) => row.userId);
 };
 
+// The names of the stored save and of the one sent (SessionTitle).
+const kept = sql`(${conversation.data} -> 'sessionTitle')`;
+const sent = sql`coalesce(excluded.data -> 'sessionTitle', '{}')`;
+// Whether the stored names stand: the reader typed or cleared one after the one
+// the save sent knows, or the save is from a page that knows none of them.
+const keepsName = sql`coalesce(
+    ${kept} is not null and excluded.data -> 'sessionTitle' is null
+        or (${kept} -> 'typedAt') > coalesce(${sent} -> 'typedAt', '0'),
+    false
+)`;
+const keptName = sql`coalesce(${kept} ->> 'typed', ${sent} ->> 'written', ${conversation.title})`;
+
 /**
  * Insert or replace `userId`'s saved conversation. The client owns the id and
  * sends the full document. A save writes unless the stored row has the same
  * `saveWriter` and a higher `saveSeq` (SaveOrder), so one page's older
  * snapshot that arrives last changes nothing and still succeeds. A save from
- * another writer, or from a document without the fields, always writes. In the
- * same transaction, a save that writes the row gives the harness
- * conversation it names an owner if it has none (bindSessionOwner). A save
- * refused because the id is another account's, or because it is older,
- * claims nothing.
+ * another writer, or from a document without the fields, always writes, but
+ * leaves the name the reader typed or cleared last (SessionTitle), which a tab
+ * open since before that would undo. A save that holds no `sessionTitle`, from
+ * a page of a release before the field, leaves the stored names. In the same transaction, a save that
+ * writes the row gives the harness conversation it names an owner if it has
+ * none (bindSessionOwner). A save refused because the id is another account's,
+ * or because it is older, claims nothing.
  */
 export const saveConversation = async <TSchema extends Record<string, unknown>>(
     db: SaveDb<TSchema>,
@@ -172,10 +198,15 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
             .onConflictDoUpdate({
                 target: conversation.id,
                 set: {
-                    title: values.title,
+                    title: sql`case when ${keepsName} then ${keptName} else excluded.title end`,
                     agentSessionId: values.agentSessionId,
                     turnCount: values.turnCount,
-                    data: values.data,
+                    data: sql`case when ${keepsName}
+                        then excluded.data || jsonb_build_object(
+                            'title', ${keptName},
+                            'sessionTitle', ${kept} || (${sent} - 'typed' - 'typedAt')
+                        )
+                        else excluded.data end`,
                     updatedAt: values.updatedAt,
                 },
                 // A conflict on someone else's id must not overwrite their

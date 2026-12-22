@@ -53,8 +53,9 @@
     user-select: none;
 }
 
-// One whose words move on their own, past its edges if need be.
-.words {
+// One whose words move on their own, past its edges if need be. Nested to
+// outweigh `.compact .title`, which cuts at two lines.
+.session .words {
     display: block;
     overflow: visible;
 }

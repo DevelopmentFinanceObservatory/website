@@ -61,10 +61,10 @@ test('sessionLeftChat: the plan and question cards go with the session, and the 
 test('sessionRecap: a turn refused for want of the session leaves its prompt out of the recap', () => {
     const recap = sessionRecap(transcript, 2);
 
-    assert.equal(recap, forkRecap(transcript.slice(0, 2)));
-    assert.ok(!recap?.includes('and in 2021?'));
+    assert.equal(recap?.text, forkRecap(transcript.slice(0, 2)));
+    assert.ok(!recap?.text.includes('and in 2021?'));
     // A session left for any other reason recaps the whole transcript.
-    assert.ok(sessionRecap(transcript)?.includes('and in 2021?'));
+    assert.ok(sessionRecap(transcript)?.text.includes('and in 2021?'));
 });
 
 test('sessionRecap: a refunded prompt and its note stay out of the recap', () => {
@@ -75,10 +75,18 @@ test('sessionRecap: a refunded prompt and its note stay out of the recap', () =>
         { role: 'bot', text: 'Studio is busy. Try again.' },
         { role: 'user', text: 'and in Kenya?', turn: 3 },
         { role: 'bot', text: 'Kenya fell.' },
+        {
+            role: 'user',
+            text: 'Change the years to 2015',
+            turn: 4,
+            edit: { card: 'c1', row: 'years' },
+        },
     ];
 
     assert.equal(
-        sessionRecap(reopened),
+        sessionRecap(reopened)?.text,
         forkRecap([...reopened.slice(0, 2), ...reopened.slice(4)]),
     );
+    // The questions beside it are the user's alone.
+    assert.deepEqual(sessionRecap(reopened)?.questions, ['Health aid to Ghana', 'and in Kenya?']);
 });

@@ -65,7 +65,7 @@ test('a reopened board and its next save hold every part of the board', async (t
         withStreamedReply: () => messages,
     } as unknown as Args['chat'];
     // Read-only, so no save is sent.
-    const args: Args = { chat, doc: {} as Args['doc'], readOnly: true };
+    const args: Args = { chat, doc: { conversationTitle: {} } as Args['doc'], readOnly: true };
     const hook = renderHook(() => useConversationSave(args));
     const saved = () => {
         const { layout, order, pads, mine } = hook.result().buildSnapshot()!;

@@ -220,7 +220,7 @@ import {
     type StreamRefusal,
 } from '@/lib/studio/studioClient';
 import { createReplyStore, type ReplyStream } from '@/lib/studio/replyStream';
-import { sessionLeftChat, sessionRecap } from '@/lib/studio/sessionLeft';
+import { sessionLeftChat, type SessionRecap, sessionRecap } from '@/lib/studio/sessionLeft';
 import { reviseWidget, widgetFromComponent } from '@/lib/studio/widgets';
 import type {
     ApplyChoiceSuggestion,
@@ -789,7 +789,7 @@ export const useChat = (
         widgetsRef.current = widgets;
         setState((prev) => ({ ...prev, widgets }));
     }, []);
-    const recapRef = useRef<string | null>(
+    const recapRef = useRef<SessionRecap | null>(
         initial && !initial.sessionId ? sessionRecap(initial.messages) : null,
     );
     // The pending pause's addressing (interrupt_id) with, for elicitations,
@@ -2416,11 +2416,12 @@ export const useChat = (
             const run = (handlers: StreamHandlers, signal: AbortSignal, afterTurn?: number) =>
                 runTurn(
                     conversation,
-                    recap ? `${recap}${text}` : text,
+                    recap ? `${recap.text}${text}` : text,
                     handlers,
                     signal,
                     {
                         ...(componentRef && { component_ref: componentRef }),
+                        ...(recap && { authored: { message: text, earlier: recap.questions } }),
                         ...handoffExtras(seeds, source),
                         ...(afterTurn !== undefined && { after_turn: afterTurn }),
                     },

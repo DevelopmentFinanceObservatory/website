@@ -1,7 +1,6 @@
 /**
- * `sessionTitle.ts`: which titles the harness may replace, also once saved,
- * shared, forked or kept through a guest's sign-in, and what an unnamed
- * session shows.
+ * `sessionTitle.ts`: a session's names once saved, shared, forked or kept
+ * through a guest's sign-in, and what it shows.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -9,13 +8,7 @@ import test from 'node:test';
 import { stashGuestSession, takeGuestSession } from '../../studio/guestStash.ts';
 import { forkOf, openedSave } from '../fork.ts';
 import type { SavedConversation } from '../history.ts';
-import {
-    liveTitle,
-    savedTitle,
-    type SessionTitle,
-    titleOfSave,
-    withWrittenTitle,
-} from '../sessionTitle.ts';
+import { liveTitle, savedTitle, type SessionTitle, titleOfSave } from '../sessionTitle.ts';
 import { pruneForShare } from '../sharePrune.ts';
 
 import type { ChatState } from '@/components/organisms/Studio/hooks/useChat';
@@ -24,7 +17,7 @@ const QUESTION = 'How much health aid did Kenya get?';
 const LONG = 'How much aid? '.repeat(40).trim();
 
 const save = (
-    fields: Pick<SavedConversation, 'title' | 'titleWritten'>,
+    fields: Pick<SavedConversation, 'title' | 'sessionTitle'>,
     question = QUESTION,
 ): SavedConversation => ({
     id: 'conv-1',
@@ -42,8 +35,8 @@ const save = (
     layout: {},
 });
 
-const reader = (text: string): SessionTitle => ({ text, by: 'reader' });
-const harness = (text: string): SessionTitle => ({ text, by: 'harness' });
+const reader = (text: string): SessionTitle => ({ typed: text });
+const harness = (text: string): SessionTitle => ({ written: text });
 
 // The ways a save is read back.
 const guestTrip = (saved: SavedConversation) => {
@@ -70,10 +63,10 @@ const READS: Record<string, (saved: SavedConversation) => SavedConversation> = {
 };
 
 for (const [name, read] of Object.entries(READS)) {
-    test(`a title and who gave it come back from ${name}`, () => {
+    test(`a session’s names come back from ${name}`, () => {
         for (const [title, question] of [
-            [null, QUESTION],
-            [null, LONG],
+            [{}, QUESTION],
+            [{}, LONG],
             [harness('Health aid to Kenya'), QUESTION],
             [reader('My notes'), QUESTION],
             // Typed out by the reader, the first question is a name too.
@@ -96,16 +89,18 @@ test('a canvas share keeps who gave the title, with no transcript to tell it by'
     assert.deepEqual(titleOfSave(shared), harness('Health aid to Kenya'));
 });
 
-test('a save with no origin is the reader’s unless its title is the first question', () => {
+test('a save that names no owner of its title is the reader’s unless its title is the first question', () => {
     assert.deepEqual(titleOfSave(save({ title: 'My notes' })), reader('My notes'));
-    assert.equal(titleOfSave(save({ title: QUESTION })), null);
-    assert.equal(titleOfSave(save({ title: LONG.slice(0, 400) }, LONG)), null);
+    assert.deepEqual(titleOfSave(save({ title: QUESTION })), {});
+    assert.deepEqual(titleOfSave(save({ title: LONG.slice(0, 400) }, LONG)), {});
 });
 
-test('a written title replaces every title but the reader’s', () => {
-    assert.deepEqual(withWrittenTitle(null, 'Debt'), harness('Debt'));
-    assert.deepEqual(withWrittenTitle(harness('Aid'), 'Debt'), harness('Debt'));
-    assert.deepEqual(withWrittenTitle(reader('Aid'), 'Debt'), reader('Aid'));
+test('a share tells the name a session shows and none it replaced', () => {
+    const names = { typed: 'My notes', written: 'Health aid to Kenya', typedAt: 5 };
+    const shared = pruneForShare(save(savedTitle(names, QUESTION)), 'canvas');
+
+    assert.equal(shared.title, 'My notes');
+    assert.deepEqual(shared.sessionTitle, reader('My notes'));
 });
 
 test('an unnamed session shows a placeholder until its first turn ends', () => {
@@ -138,7 +133,7 @@ test('an unnamed session shows a placeholder until its first turn ends', () => {
         [chat({ thinking: true, messages: [...running.messages, user] }), QUESTION],
         [chat({ thinking: true, messages: [] }), QUESTION],
     ] as const) {
-        assert.equal(liveTitle(null, QUESTION, state), shown);
+        assert.equal(liveTitle({}, QUESTION, state), shown);
     }
 
     assert.equal(liveTitle(reader('My notes'), QUESTION, running), 'My notes');

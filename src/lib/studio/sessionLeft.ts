@@ -40,6 +40,15 @@ const withoutRefundedTurns = (messages: readonly ChatMessage[]): ChatMessage[] =
     });
 };
 
+/** What the next turn opens a new session with: the recap its message starts
+ *  with, and the questions in it the user typed, oldest first, without the
+ *  replies the recap holds beside them. */
+export type SessionRecap = { text: string; questions: string[] };
+
+// The most questions sent beside a recap, which the harness reads the
+// session's title from.
+const RECAP_QUESTIONS = 10;
+
 /**
  * The recap the next turn opens a new session with (forkRecap), for a
  * conversation the page left or reopened without its session. With
@@ -48,7 +57,10 @@ const withoutRefundedTurns = (messages: readonly ChatMessage[]): ChatMessage[] =
  * recap would carry it twice. Refunded prompts and their replies stay out
  * for the same reason.
  */
-export const sessionRecap = (messages: readonly ChatMessage[], refused?: number): string | null => {
+export const sessionRecap = (
+    messages: readonly ChatMessage[],
+    refused?: number,
+): SessionRecap | null => {
     const at =
         refused === undefined
             ? -1
@@ -57,5 +69,18 @@ export const sessionRecap = (messages: readonly ChatMessage[], refused?: number)
                       message.role === 'user' && !message.answer && message.turn === refused,
               );
 
-    return forkRecap(withoutRefundedTurns(at < 0 ? messages : messages.slice(0, at)));
+    const kept = withoutRefundedTurns(at < 0 ? messages : messages.slice(0, at));
+    const text = forkRecap(kept);
+
+    return text === null
+        ? null
+        : {
+              text,
+              questions: kept
+                  // A card change's words are the page's.
+                  .filter((message) => isPrompt(message) && !('edit' in message))
+                  .map((message) => message.text.trim())
+                  .filter(Boolean)
+                  .slice(-RECAP_QUESTIONS),
+          };
 };

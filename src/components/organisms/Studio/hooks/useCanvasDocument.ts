@@ -7,7 +7,7 @@ import type { TurnWidget } from './useChat';
 
 import { canvasWidgetsOf } from '@/lib/chat/canvas';
 import type { SavedConversation, ShareMark } from '@/lib/chat/history';
-import { type SessionTitle, titleOfSave, withWrittenTitle } from '@/lib/chat/sessionTitle';
+import { nameOf, type SessionTitle, titleOfSave } from '@/lib/chat/sessionTitle';
 import type { TextWidget, Widget } from '@/lib/chat/widgets';
 import { replacementsOf } from '@/lib/studio/cardIdentity';
 import { renameId, renameKey } from '@/lib/studio/cardReplace';
@@ -74,16 +74,14 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
     const [notes, setNotes] = useState<Record<string, string>>(initial?.notes ?? {});
     // Canvas theme (Customize drawer) — per conversation.
     const [theme, setTheme] = useState<StudioTheme>(initial?.theme ?? DEFAULT_THEME);
-    // The conversation's title (header) and who gave it, null while it is
-    // unnamed (liveTitle), and how many times a running turn has replaced it,
+    // The conversation's names (header), and how many times a running turn has replaced it,
     // which tells the top bar the changes to animate.
     const [{ conversationTitle, titleWrites }, setTitleState] = useState<{
-        conversationTitle: SessionTitle | null;
+        conversationTitle: SessionTitle;
         titleWrites: number;
-    }>(() => ({ conversationTitle: initial ? titleOfSave(initial) : null, titleWrites: 0 }));
+    }>(() => ({ conversationTitle: initial ? titleOfSave(initial) : {}, titleWrites: 0 }));
     const putTitle = useCallback(
-        (next: SessionTitle | null) =>
-            setTitleState((prev) => ({ ...prev, conversationTitle: next })),
+        (next: SessionTitle) => setTitleState((prev) => ({ ...prev, conversationTitle: next })),
         [],
     );
     // Chat + Canvas share points (see ShareMark).
@@ -104,7 +102,7 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setTitles({});
         setNotes({});
         setTheme(DEFAULT_THEME);
-        putTitle(null);
+        putTitle({});
         setShareMarks([]);
         setReplacedIds({});
     }, [putTitle]);
@@ -133,26 +131,33 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [putTitle],
     );
 
-    // The reader's own name for the conversation, or null to unname it.
+    // The reader's own name for the conversation, or null to go back to the
+    // harness's.
     const setConversationTitle = useCallback(
-        (text: string | null) => putTitle(text === null ? null : { text, by: 'reader' }),
-        [putTitle],
+        (text: string | null) =>
+            setTitleState((prev) => ({
+                ...prev,
+                conversationTitle: {
+                    ...prev.conversationTitle,
+                    typed: text ?? undefined,
+                    typedAt: Date.now(),
+                },
+            })),
+        [],
     );
 
-    // A title the harness wrote, which leaves one the reader typed alone.
+    // A title the harness wrote, which shows unless the reader typed one.
     // `streamed` is one a running turn sent, not one read with the state.
     const takeWrittenTitle = useCallback(
         (text: string, streamed: boolean) =>
-            setTitleState((prev) => {
-                const next = withWrittenTitle(prev.conversationTitle, text);
-
-                return next === prev.conversationTitle
+            setTitleState((prev) =>
+                text === prev.conversationTitle.written
                     ? prev
                     : {
-                          conversationTitle: next,
+                          conversationTitle: { ...prev.conversationTitle, written: text },
                           titleWrites: prev.titleWrites + (streamed ? 1 : 0),
-                      };
-            }),
+                      },
+            ),
         [],
     );
 
@@ -352,6 +357,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         notes,
         theme,
         conversationTitle,
+        // The name it shows, or null while it is unnamed.
+        conversationName: nameOf(conversationTitle),
         titleWrites,
         shareMarks,
         replacedIds,

@@ -116,11 +116,11 @@ const StudioModals = ({
                     }
                 }}
                 current={title}
-                // Reset = back to the first prompt, which unnames it.
-                original={firstPrompt}
-                onSubmit={(next, opened) => {
-                    if (next !== opened) {
-                        doc.setConversationTitle(next === firstPrompt ? null : next);
+                // Reset = back to the harness's title, or the first prompt.
+                original={doc.conversationTitle.written ?? firstPrompt}
+                onSubmit={(next, { opened, reset }) => {
+                    if (reset || next !== opened) {
+                        doc.setConversationTitle(reset ? null : next);
                     }
                 }}
             />
@@ -150,7 +150,7 @@ const StudioModals = ({
                 onOpenChange={modals.share.setOpen}
                 scope={modals.share.scope}
                 // An unnamed conversation is shared under its first prompt.
-                title={doc.conversationTitle?.text ?? firstPrompt}
+                title={doc.conversationName ?? firstPrompt}
                 data={shareData}
                 offerLive={sharesData}
                 createShare={createShare}

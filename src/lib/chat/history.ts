@@ -1,6 +1,7 @@
 import type { CardView } from '@/components/organisms/Studio/canvas/layout';
 import type { OwedRemoval } from '@/lib/studio/owedRemovals';
 import type { ChatMessage, TurnWidget } from '@/components/organisms/Studio/hooks/useChat';
+import type { SessionTitle } from '@/lib/chat/sessionTitle';
 import type { CardRef, TextWidget } from '@/lib/chat/widgets';
 import type { ActivityEntry } from '@/lib/studio/activity';
 import type { CanvasBaseline } from '@/lib/studio/composition';
@@ -27,10 +28,9 @@ export type SavedConversation = {
     // Refs known to this session; inherited cards in a shared copy are excluded.
     componentRefs?: CardRef[];
     title: string;
-    // Whether the harness wrote `title` (true) or the reader typed it
-    // (false). Absent on an unnamed session, whose title is its first
-    // question, and on saves from before this (titleOfSave).
-    titleWritten?: boolean;
+    // The names `title` was chosen from. Absent on saves from before this
+    // (titleOfSave).
+    sessionTitle?: SessionTitle;
     updatedAt: number;
     messages: ChatMessage[];
     widgets: TurnWidget[];

@@ -27,11 +27,13 @@ const EditTitleModal = ({
     current: string;
     // The widget's own title — Reset goes back to it.
     original: string;
-    // `opened` is the title the dialog opened on.
-    onSubmit: (title: string, opened: string) => void;
+    // `opened` is the title the dialog opened on. `reset` is whether `title`
+    // came from Reset, with nothing typed since.
+    onSubmit: (title: string, from: { opened: string; reset: boolean }) => void;
 }) => {
     const [title, setTitle] = useState(current);
     const [opened] = useState(current);
+    const [reset, setReset] = useState(false);
     const field = useOpenFocus<HTMLTextAreaElement>(open);
     const canSave = title.trim().length > 0;
 
@@ -42,7 +44,7 @@ const EditTitleModal = ({
             return;
         }
 
-        onSubmit(title.trim(), opened);
+        onSubmit(title.trim(), { opened, reset });
         onOpenChange(false);
     };
 
@@ -53,7 +55,13 @@ const EditTitleModal = ({
             title="Edit Title"
             fit
             actions={
-                <Button variant="paper" onClick={() => setTitle(original)}>
+                <Button
+                    variant="paper"
+                    onClick={() => {
+                        setTitle(original);
+                        setReset(true);
+                    }}
+                >
                     Reset
                 </Button>
             }
@@ -70,7 +78,10 @@ const EditTitleModal = ({
                         value={title}
                         placeholder="Enter title…"
                         rows={2}
-                        onChange={(event) => setTitle(event.target.value.replace(/\n/g, ' '))}
+                        onChange={(event) => {
+                            setTitle(event.target.value.replace(/\n/g, ' '));
+                            setReset(false);
+                        }}
                         onKeyDown={(event) => {
                             if (event.key === 'Enter') {
                                 event.preventDefault();

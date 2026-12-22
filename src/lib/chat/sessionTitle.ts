@@ -5,14 +5,19 @@ import type { SavedConversation } from './history.ts';
 import type { ChatState } from '@/components/organisms/Studio/hooks/useChat';
 
 /**
- * A session's title and who gave it: the reader, whose title nothing
- * replaces, or the harness, whose next one replaces it. A session with
- * neither is null, and shows its first question.
+ * The names a session has: the one the reader `typed`, which it shows, and the
+ * last one the harness wrote (`written`), which it shows otherwise. With
+ * neither it is unnamed, and shows its first question. `typedAt` is when the
+ * reader last typed or cleared a name, in ms since the epoch, so of two tabs'
+ * saves the later choice stands (saveConversation).
  */
-export type SessionTitle = { text: string; by: 'reader' | 'harness' };
+export type SessionTitle = { typed?: string; written?: string; typedAt?: number };
 
 // The most characters of a title a save keeps.
 const SAVED_CHARS = 400;
+
+/** The name a session shows, or null while it is unnamed. */
+export const nameOf = ({ typed, written }: SessionTitle): string | null => typed ?? written ?? null;
 
 /** What an unnamed session is called while its first turn runs. */
 export const PLACEHOLDER_TITLE = 'New session';
@@ -22,11 +27,13 @@ export const PLACEHOLDER_TITLE = 'New session';
  *  and its first question after. A turn paused on a plan or a question has
  *  not ended. */
 export const liveTitle = (
-    title: SessionTitle | null,
+    title: SessionTitle,
     firstQuestion: string,
     chat: Pick<ChatState, 'messages' | 'thinking' | 'clarify' | 'plan'>,
 ): string => {
-    if (title) return title.text;
+    const name = nameOf(title);
+
+    if (name !== null) return name;
 
     const open = chat.thinking || chat.clarify !== null || !!chat.plan?.live;
 
@@ -36,29 +43,31 @@ export const liveTitle = (
 /** The title fields a save of a session holds. An unnamed session is saved
  *  under its first question. */
 export const savedTitle = (
-    title: SessionTitle | null,
+    title: SessionTitle,
     firstQuestion: string,
-): Pick<SavedConversation, 'title' | 'titleWritten'> => ({
-    title: (title?.text ?? firstQuestion).slice(0, SAVED_CHARS),
-    ...(title && { titleWritten: title.by === 'harness' }),
+): Pick<SavedConversation, 'title' | 'sessionTitle'> => ({
+    title: (nameOf(title) ?? firstQuestion).slice(0, SAVED_CHARS),
+    sessionTitle: {
+        ...title,
+        ...(title.typed !== undefined && { typed: title.typed.slice(0, SAVED_CHARS) }),
+    },
 });
 
-/** The title a save, a share or a fork of one holds. Without `titleWritten`
- *  it is the reader's, unless it is the first question. */
+/** The names a save, a share or a fork of one holds. Without `sessionTitle`
+ *  the reader typed its title, unless that is the first question. */
 export const titleOfSave = ({
     title,
-    titleWritten,
+    sessionTitle,
     messages,
-}: Pick<SavedConversation, 'title' | 'titleWritten' | 'messages'>): SessionTitle | null => {
-    if (typeof titleWritten === 'boolean') {
-        return { text: title, by: titleWritten ? 'harness' : 'reader' };
-    }
+}: Pick<SavedConversation, 'title' | 'sessionTitle' | 'messages'>): SessionTitle => {
+    if (sessionTitle) return sessionTitle;
 
     const first = messages.find((message) => message.role === 'user')?.text;
 
-    return first?.slice(0, SAVED_CHARS) === title ? null : { text: title, by: 'reader' };
+    return first?.slice(0, SAVED_CHARS) === title ? {} : { typed: title };
 };
 
-/** The title once the harness has written `text`. */
-export const withWrittenTitle = (title: SessionTitle | null, text: string): SessionTitle =>
-    title && (title.by === 'reader' || title.text === text) ? title : { text, by: 'harness' };
+/** What a share tells of a session's names: the one it shows. */
+export const sharedTitle = ({ typed, written }: SessionTitle): SessionTitle => ({
+    ...(typed !== undefined ? { typed } : written !== undefined && { written }),
+});

@@ -43,7 +43,7 @@ type Props = {
 };
 
 /** The title as drawn just before React commits a new one. */
-type Snapshot = { copy: HTMLElement; cut: boolean; pencil: DOMRect };
+type Snapshot = { copy: HTMLElement; box: DOMRect; cut: boolean; pencil: DOMRect };
 
 const changed = (from: Props, to: Props) => from.title !== to.title || from.editing !== to.editing;
 
@@ -55,22 +55,29 @@ const written = (from: Props, to: Props) =>
     !from.editing &&
     !to.editing;
 
-/** A copy of the title `text` to lay over it, out of the bar's layout. */
-const copyOf = (text: HTMLElement, bar: HTMLElement): HTMLElement => {
+/** A copy of the title `text` to lay over it. */
+const copyOf = (text: HTMLElement): HTMLElement => {
     const copy = document.createElement('span');
-    const from = bar.getBoundingClientRect();
-    const box = text.getBoundingClientRect();
 
     copy.className = `${text.className} ${styles.copy}`;
     copy.textContent = text.textContent;
     copy.setAttribute('aria-hidden', 'true');
+
+    return copy;
+};
+
+/** Puts `copy` in the bar, out of its layout, where `box` was on the page. The
+ *  bar moves when a title wraps onto another number of lines, so it is measured
+ *  as it is with the new one. */
+const lay = (copy: HTMLElement, box: DOMRect, bar: HTMLElement) => {
+    const from = bar.getBoundingClientRect();
+
     Object.assign(copy.style, {
         top: `${box.top - from.top}px`,
         left: `${box.left - from.left}px`,
         width: `${box.width}px`,
     });
-
-    return copy;
+    bar.prepend(copy);
 };
 
 // Glyphs may overhang the last line by a pixel or two, and a line cut by more.
@@ -124,7 +131,12 @@ export class TitleSwap extends Component<Props> {
         const bar = text?.parentElement;
 
         return written(previous, this.props) && text && pencil && bar
-            ? { copy: copyOf(text, bar), cut: isCut(text), pencil: pencil.getBoundingClientRect() }
+            ? {
+                  copy: copyOf(text),
+                  box: text.getBoundingClientRect(),
+                  cut: isCut(text),
+                  pencil: pencil.getBoundingClientRect(),
+              }
             : null;
     }
 
@@ -145,16 +157,17 @@ export class TitleSwap extends Component<Props> {
         this.copies = [];
     }
 
-    private play({ copy: leaving, cut, pencil: from }: Snapshot, last: string) {
+    private play({ copy: leaving, box, cut, pencil: from }: Snapshot, last: string) {
         const text = this.props.textRef.current;
         const pencil = this.props.pencilRef.current;
         const bar = text?.parentElement;
 
         if (!text || !pencil || !bar) return;
 
-        const arriving = copyOf(text, bar);
+        const arriving = copyOf(text);
 
-        bar.prepend(leaving, arriving);
+        lay(arriving, text.getBoundingClientRect(), bar);
+        lay(leaving, box, bar);
         this.copies = [leaving, arriving];
 
         const kept =

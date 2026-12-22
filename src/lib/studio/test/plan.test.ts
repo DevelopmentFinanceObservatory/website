@@ -1765,7 +1765,7 @@ test('a unit row switches to any unit its offer serves, posting the harness fixt
     });
     assert.deepEqual(
         JSON.parse((fetch.mock.calls[0]?.arguments[1] as RequestInit).body as string),
-        { ...request, client_features: ['unit_question', 'multi_select'] },
+        { ...request, client_features: ['unit_question', 'multi_select', 'session_title'] },
     );
 
     // The unit it starts on, and units the offer does not serve, send
