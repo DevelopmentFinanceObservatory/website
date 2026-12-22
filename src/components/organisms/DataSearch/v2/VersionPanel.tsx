@@ -59,7 +59,7 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
             {DOWNLOAD_FORMATS.map(({ format, label }) => (
                 <Button
                     key={format}
-                    variant="bordered"
+                    variant="outline"
                     small
                     disabled={state.phase === 'loading'}
                     onClick={() => void download(format)}
@@ -67,7 +67,7 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
                     {`Download ${label}`}
                 </Button>
             ))}
-            <Button variant="bordered" small onClick={() => void copyLink()}>
+            <Button variant="outline" small onClick={() => void copyLink()}>
                 {copied ? 'Link Copied' : 'Copy Link'}
             </Button>
             {state.phase === 'loading' && (
@@ -121,7 +121,7 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                 {downloads.map((link) => (
                     <Button
                         key={link.format}
-                        variant="bordered"
+                        variant="outline"
                         small
                         href={link.href}
                         prefetch={false}

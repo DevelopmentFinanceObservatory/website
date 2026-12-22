@@ -8,7 +8,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { componentOf, type Component } from '../../../lib/components/client.ts';
 
-test('an unavailable saved component occupies its page slot without exposing its ID', async () => {
+let ComponentShare: FunctionComponent<{ component: Component }>;
+
+test.before(async () => {
     const { outputFiles } = await build({
         entryPoints: [
             fileURLToPath(
@@ -36,19 +38,32 @@ test('an unavailable saved component occupies its page slot without exposing its
                         }),
                     );
                     build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-                        contents:
-                            'export const SharedChart = () => null; export default SharedChart;',
+                        resolveDir: import.meta.dirname,
+                        contents: `import { createElement } from 'react';
+                            export const SharedChart = () => null;
+                            export default ({ src, alt }) => createElement('img', { src, alt });`,
                     }));
                 },
             },
         ],
     });
     const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`;
-    const { ComponentShare }: { ComponentShare: FunctionComponent<{ component: Component }> } =
-        await import(moduleUrl);
+
+    ({ ComponentShare } = await import(moduleUrl));
+});
+
+const common = { revision: 1, published: true, created_at: '2026-12-17T00:00:00Z' };
+const rendered = (body: object): string => {
+    const component = componentOf(body);
+
+    assert.ok(component);
+
+    return renderToStaticMarkup(createElement(ComponentShare, { component }));
+};
+
+test('an unavailable saved component occupies its page slot without exposing its ID', () => {
     const unavailableId = 'comp_00000000000000000000000002';
-    const common = { revision: 1, published: true, created_at: '2026-12-17T00:00:00Z' };
-    const component = componentOf({
+    const html = rendered({
         ...common,
         id: 'comp_00000000000000000000000001',
         kind: 'page',
@@ -62,14 +77,36 @@ test('an unavailable saved component occupies its page slot without exposing its
                 kind: 'table',
                 title: 'Last card',
                 source: { version: 'cv_a1' },
-                payload: { rows: [{ value: 42 }] },
+                payload: { rows: [{ stat_var: 'sv', time_period: '2020', value: 42 }] },
             },
         ],
     });
-    assert.ok(component);
 
-    const html = renderToStaticMarkup(createElement(ComponentShare, { component }));
     assert.ok(!html.includes(unavailableId));
     assert.match(html, /First card<\/h2><\/section><p>[^<]+<\/p><section><h2>Last card/);
     assert.match(html, /href="[^"]*slot=3"/);
+});
+
+test('a component of a kind the site does not know shows its image, or its id without one', () => {
+    const id = 'comp_00000000000000000000000005';
+    const image = `/v2/components/${id}?format=png`;
+    const unknown = { ...common, id, kind: 'map' };
+
+    assert.match(
+        rendered({ ...unknown, links: { image } }),
+        new RegExp(`<img src="${image.replace('?', '\\?')}" alt="${id}"/>`),
+    );
+    assert.match(rendered(unknown), new RegExp(`<p>${id}</p>`));
+    // A known kind shows its own members, and neither.
+    const note = rendered({ ...unknown, kind: 'note', text: 'Notes', links: { image } });
+
+    assert.ok(note.includes('Notes') && !note.includes(id));
+});
+
+test('a citation links the version it cites, at an http address alone', () => {
+    const citation = { ...common, id: 'comp_00000000000000000000000006', kind: 'citation' };
+    const cite = 'https://site.test/v/cv_a1';
+
+    assert.ok(rendered({ ...citation, cite_as: cite }).includes(`<a href="${cite}">${cite}</a>`));
+    assert.ok(!rendered({ ...citation, cite_as: 'javascript:alert(1)' }).includes('alert'));
 });

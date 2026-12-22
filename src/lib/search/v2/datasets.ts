@@ -4,15 +4,16 @@
  *
  * - route 5, `POST /v2/datasets` with an edit (`{base, set, clear}`), stores
  *   the edited dataset and answers it, 200 when already stored, 201 when new;
- * - route 7, `GET /v2/datasets/{id}/options?role=`, a page of a role's
- *   options, `page_token` naming the next page; `role=currency` lists the
- *   currencies the dataset converts to, and `role=base_year&currency=` one
- *   currency's base years;
+ * - route 7, `GET /v2/datasets/{id}/options?axis=`, a page of an axis's
+ *   options, OPTIONS_PAGE_SIZE at a time, `page_token` naming the next page;
+ *   `axis=currency` lists the currencies the dataset converts to, and
+ *   `axis=base_year&currency=` one currency's base years;
  * - route 8, `POST /v2/datasets/{id}/versions` with `{}`, the version a
  *   preview reads, waiting a few seconds for a stored one and never
  *   following a build's job;
  * - route 11, `GET /v2/datasets/{id}/versions/{cv}/data?format=json`, a page
- *   of a version's rows.
+ *   of a version's rows;
+ * - route 12, `GET /v2/jobs/{id}`, a preview's pending build.
  *
  * A non-2xx answer rejects with a DatasetsRequestError carrying the problem
  * the API sent, when it sent one, and so does a 2xx body of the wrong shape,
@@ -21,10 +22,22 @@
  * No DOM or Node dependency, so `node --test` imports it directly.
  */
 
+import { apisCall, globalFetch } from '../../apis/call.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 
-import type { RowPage, StoredDataset } from './run.ts';
-import type { ConversionPrices, Edit, OptionPage, Problem, SpecId } from './types.ts';
+import { isProblem } from './problem.ts';
+import type { StoredDataset } from './run.ts';
+import type {
+    ConversionPrices,
+    Edit,
+    FrameRow,
+    OptionItem,
+    OptionOther,
+    OptionPage,
+    Problem,
+    RowPage,
+    SpecId,
+} from './types.ts';
 
 export const DATASETS_PATH = '/v2/datasets';
 
@@ -47,12 +60,6 @@ export class DatasetsRequestError extends Error {
     }
 }
 
-const isProblem = (value: unknown): value is Problem =>
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as Record<string, unknown>).code === 'string' &&
-    typeof (value as Record<string, unknown>).action === 'string';
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -72,39 +79,95 @@ const isConversionPrices = (value: unknown): value is ConversionPrices =>
     (value.base_year === undefined || Number.isInteger(value.base_year)) &&
     (value.edit === undefined || isRecord(value.edit));
 
-const isOptionPage = (value: unknown): value is OptionPage =>
+const OPTION_KINDS = new Set<string>(['entity', 'facet', 'slot', 'currency', 'base_year']);
+
+const isEdit = (value: unknown): boolean => value === undefined || isRecord(value);
+
+/** One route 7 item of a kind the contract lists, with the members a picker
+ *  reads in their types. */
+const isKnownOption = (item: Record<string, unknown>): item is OptionItem => {
+    switch (item.kind) {
+        case 'entity':
+            return isEdit(item.edit) && isEdit(item.add) && isEdit(item.remove);
+        case 'facet':
+        case 'slot':
+            return isEdit(item.edit);
+        case 'currency':
+            return (
+                (item.roles === undefined || Array.isArray(item.roles)) &&
+                (item.current === undefined || isConversionPrices(item.current)) &&
+                (item.constant === undefined || isConversionPrices(item.constant))
+            );
+        case 'base_year':
+            return (
+                isEdit(item.edit) && (item.active === undefined || typeof item.active === 'boolean')
+            );
+        default:
+            return false;
+    }
+};
+
+/** Route 7's page as the picker reads it, or null for a body of the wrong
+ *  shape. An item of a kind the contract does not list keeps its `kind`,
+ *  `id` and `label` alone, which is all a picker shows of it. */
+const optionPageOf = (value: unknown): OptionPage | null => {
+    if (
+        !isRecord(value) ||
+        typeof value.partial !== 'boolean' ||
+        !Array.isArray(value.items) ||
+        !(value.clear === undefined || isRecord(value.clear)) ||
+        !(value.next_page_token === undefined || typeof value.next_page_token === 'string')
+    ) {
+        return null;
+    }
+
+    const items: (OptionItem | OptionOther)[] = [];
+
+    for (const item of value.items as unknown[]) {
+        if (
+            !isRecord(item) ||
+            typeof item.kind !== 'string' ||
+            typeof item.id !== 'string' ||
+            typeof item.label !== 'string'
+        ) {
+            return null;
+        }
+        if (!OPTION_KINDS.has(item.kind)) {
+            items.push({ kind: item.kind, id: item.id, label: item.label });
+        } else if (isKnownOption(item)) {
+            items.push(item);
+        } else {
+            return null;
+        }
+    }
+
+    return { ...(value as OptionPage), items };
+};
+
+/** Whether `value` holds the members every frame row carries. */
+export const isFrameRow = (value: unknown): value is FrameRow =>
     isRecord(value) &&
-    typeof value.partial === 'boolean' &&
-    Array.isArray(value.items) &&
-    value.items.every(
-        (item) =>
-            isRecord(item) &&
-            typeof item.id === 'string' &&
-            typeof item.label === 'string' &&
-            (item.add === undefined || isRecord(item.add)) &&
-            (item.remove === undefined || isRecord(item.remove)) &&
-            (item.active === undefined || typeof item.active === 'boolean') &&
-            (item.roles === undefined || Array.isArray(item.roles)) &&
-            (item.current === undefined || isConversionPrices(item.current)) &&
-            (item.constant === undefined || isConversionPrices(item.constant)),
-    ) &&
-    (value.clear === undefined || isRecord(value.clear)) &&
-    (value.next_page_token === undefined || typeof value.next_page_token === 'string');
+    typeof value.stat_var === 'string' &&
+    typeof value.time_period === 'string' &&
+    (value.value === null || typeof value.value === 'number');
 
 const isRowPage = (value: unknown): value is RowPage =>
     isRecord(value) &&
     Array.isArray(value.items) &&
-    value.items.every(isRecord) &&
+    value.items.every(isFrameRow) &&
     (value.next_page_token === undefined || typeof value.next_page_token === 'string');
 
-/** The members of route 8's version facts a preview reads. */
-export type PreviewVersion = { id: string; dataset?: SpecId };
+/** The members of route 8's version facts a preview reads: the version and
+ *  the dataset whose rows it holds. */
+export type PreviewVersion = { id: string; dataset: { id: SpecId } };
 
 const isPreviewVersion = (value: unknown): value is PreviewVersion =>
     isRecord(value) &&
     typeof value.id === 'string' &&
     value.id !== '' &&
-    (value.dataset === undefined || typeof value.dataset === 'string');
+    isRecord(value.dataset) &&
+    typeof value.dataset.id === 'string' &&
+    value.dataset.id !== '';
 
 /** `response`'s body as `T`, or a DatasetsRequestError: with the problem
  *  for a non-2xx answer, and with none for a 2xx body `isShape` rejects. */
@@ -140,14 +203,12 @@ const readJson = async <T>(
     return body;
 };
 
-const defaultFetch: Fetch = (url, init) => fetch(url, init);
-
 /** Route 5: store `edit` and answer the edited dataset. */
 export const postEdit = async (
     edit: Edit,
-    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
+    { signal, fetchImpl = globalFetch }: DatasetsRequestOptions = {},
 ): Promise<StoredDataset> => {
-    const response = await fetchImpl(`${SEARCH_BASE}${DATASETS_PATH}`, {
+    const response = await apisCall(fetchImpl, `${SEARCH_BASE}${DATASETS_PATH}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(edit),
@@ -157,15 +218,19 @@ export const postEdit = async (
     return readJson(response, 'The edit', isStoredDataset, signal);
 };
 
-/** Route 7's address for `role`'s options of `dataset`, at `pageToken`;
- *  `currency` names the currency whose base years `role=base_year` lists. */
+/** The options route 7 answers per page: the contract's maximum, so one
+ *  read holds every option of most axes and a filter sees them all. */
+export const OPTIONS_PAGE_SIZE = 500;
+
+/** Route 7's address for `axis`'s options of `dataset`, at `pageToken`;
+ *  `currency` names the currency whose base years `axis=base_year` lists. */
 export const optionsHref = (
     dataset: SpecId,
-    role: string,
+    axis: string,
     pageToken?: string,
     currency?: string,
 ): string => {
-    const query = new URLSearchParams({ role });
+    const query = new URLSearchParams({ axis, page_size: String(OPTIONS_PAGE_SIZE) });
 
     if (currency) {
         query.set('currency', currency);
@@ -180,14 +245,14 @@ export const optionsHref = (
 
 type OptionsReadOptions = DatasetsRequestOptions & { currency?: string };
 
-/** Route 7: one page of `role`'s options of `dataset`, of `currency`'s
- *  base years for `role=base_year`. */
+/** Route 7: one page of `axis`'s options of `dataset`, of `currency`'s
+ *  base years for `axis=base_year`. */
 export const readOptions = async (
     dataset: SpecId,
-    role: string,
+    axis: string,
     pageToken: string | undefined,
     options: OptionsReadOptions = {},
-): Promise<OptionPage> => (await readOptionsPage(dataset, role, pageToken, options)).page;
+): Promise<OptionPage> => (await readOptionsPage(dataset, axis, pageToken, options)).page;
 
 /** Route 7's page and whether it is `complete`: false for a page whose body
  *  says `partial: true`, one cut short by a read that did not finish, which
@@ -197,15 +262,25 @@ export type OptionsRead = { page: OptionPage; complete: boolean };
 /** Route 7's page, as readOptions reads it, and whether it is complete. */
 export const readOptionsPage = async (
     dataset: SpecId,
-    role: string,
+    axis: string,
     pageToken: string | undefined,
-    { signal, fetchImpl = defaultFetch, currency }: OptionsReadOptions = {},
+    { signal, fetchImpl = globalFetch, currency }: OptionsReadOptions = {},
 ): Promise<OptionsRead> => {
-    const response = await fetchImpl(
-        `${SEARCH_BASE}${optionsHref(dataset, role, pageToken, currency)}`,
+    const response = await apisCall(
+        fetchImpl,
+        `${SEARCH_BASE}${optionsHref(dataset, axis, pageToken, currency)}`,
         { signal },
     );
-    const page = await readJson(response, 'The options read', isOptionPage, signal);
+    const body = await readJson(response, 'The options read', isRecord, signal);
+    const page = optionPageOf(body);
+
+    if (!page) {
+        throw new DatasetsRequestError(
+            `The options read answered ${response.status} with a body the page cannot read.`,
+            response.status,
+            null,
+        );
+    }
 
     return { page, complete: !page.partial };
 };
@@ -223,9 +298,11 @@ export const rowsHref = (dataset: SpecId, version: string): string =>
 export const readRows = async (
     dataset: SpecId,
     version: string,
-    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
+    { signal, fetchImpl = globalFetch }: DatasetsRequestOptions = {},
 ): Promise<RowPage> => {
-    const response = await fetchImpl(`${SEARCH_BASE}${rowsHref(dataset, version)}`, { signal });
+    const response = await apisCall(fetchImpl, `${SEARCH_BASE}${rowsHref(dataset, version)}`, {
+        signal,
+    });
 
     return readJson(response, 'The rows read', isRowPage, signal);
 };
@@ -285,9 +362,10 @@ const jobPathOf = (response: Response, body: unknown): string | null => {
  */
 export const requestPreviewVersion = async (
     dataset: SpecId,
-    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
+    { signal, fetchImpl = globalFetch }: DatasetsRequestOptions = {},
 ): Promise<PreviewVersion> => {
-    const response = await fetchImpl(
+    const response = await apisCall(
+        fetchImpl,
         `${SEARCH_BASE}${DATASETS_PATH}/${encodeURIComponent(dataset)}/versions`,
         {
             method: 'POST',
@@ -315,35 +393,41 @@ export const requestPreviewVersion = async (
 };
 
 /** A job read: `succeeded` with the version it made and the dataset its
- *  result's `href` names (null when it names none), `failed`, or still
- *  running, to be read again after `retryAfterMs`. */
+ *  result's `href` names (null when it names none), or still running, to be
+ *  read again after `retryAfterMs`. */
 export type PreviewJob =
     | { state: 'succeeded'; version: string; dataset: SpecId | null }
     | { state: 'running'; retryAfterMs: number };
 
 const VERSION_HREF = /^\/v2\/datasets\/([A-Za-z0-9_]+)\/versions\/[^/?#]+$/;
 
+const isJob = (value: unknown): value is Record<string, unknown> =>
+    isRecord(value) && typeof value.status === 'string' && typeof value.done === 'boolean';
+
 /** Route 12: one read of the job at `path`, a preview's pending version.
- *  A failed job rejects with a DatasetsRequestError carrying its problem. */
+ *  A job is final when `done`: it made a version when it carries a `result`
+ *  and failed when it carries a `problem`, whatever its status, so a status
+ *  the contract adds reads the same. A failed job rejects with a
+ *  DatasetsRequestError carrying its problem. */
 export const readPreviewJob = async (
     path: string,
-    { signal, fetchImpl = defaultFetch }: DatasetsRequestOptions = {},
+    { signal, fetchImpl = globalFetch }: DatasetsRequestOptions = {},
 ): Promise<PreviewJob> => {
-    const response = await fetchImpl(`${SEARCH_BASE}${path}`, { cache: 'no-store', signal });
-    const job = await readJson(
-        response,
-        'The job read',
-        (value): value is Record<string, unknown> =>
-            isRecord(value) && typeof value.status === 'string',
+    const response = await apisCall(fetchImpl, `${SEARCH_BASE}${path}`, {
+        cache: 'no-store',
         signal,
-    );
+    });
+    const job = await readJson(response, 'The job read', isJob, signal);
 
-    if (job.status === 'succeeded') {
-        const version = isRecord(job.result) ? job.result.version : undefined;
-        const href = isRecord(job.result) ? job.result.href : undefined;
+    if (!job.done) {
+        return { state: 'running', retryAfterMs: retryWaitMs(response.headers.get('retry-after')) };
+    }
+
+    if (isRecord(job.result)) {
+        const { kind, version, href } = job.result;
         const named = typeof href === 'string' ? VERSION_HREF.exec(href)?.[1] : undefined;
 
-        if (typeof version !== 'string' || version === '') {
+        if (kind !== 'version' || typeof version !== 'string' || version === '') {
             throw new DatasetsRequestError(
                 'The job read answered a version the page cannot read.',
                 response.status,
@@ -351,22 +435,14 @@ export const readPreviewJob = async (
             );
         }
 
-        return {
-            state: 'succeeded',
-            version,
-            dataset: named ?? null,
-        };
+        return { state: 'succeeded', version, dataset: named ?? null };
     }
 
-    if (job.status === 'failed') {
-        const problem = isProblem(job.problem) ? job.problem : null;
+    const problem = isProblem(job.problem) ? job.problem : null;
 
-        throw new DatasetsRequestError(
-            problem?.detail ?? 'The version could not be built.',
-            problem?.status ?? 500,
-            problem,
-        );
-    }
-
-    return { state: 'running', retryAfterMs: retryWaitMs(response.headers.get('retry-after')) };
+    throw new DatasetsRequestError(
+        problem?.detail ?? 'The version could not be built.',
+        problem?.status ?? 500,
+        problem,
+    );
 };

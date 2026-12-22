@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { applyMigrations } from '../../../../db/apply-migrations.ts';
 import { user } from '../../../../db/schema.ts';
 import { createTestDatabase } from '../../../../db/test/harness.ts';
+import { CACHE, COMPONENT_BASE, componentJson, datasetRef } from '../../test/contractBodies.ts';
 
 // Types only: the modules load after ../../test/serverModules.ts below.
 import type { LibraryAdminDeps, LibraryStore } from '../admin.ts';
@@ -454,13 +455,15 @@ test('library admin handlers', async (t) => {
             Object.assign(process.env, settings);
             st.after(() => Object.keys(settings).forEach((name) => delete process.env[name]));
 
-            const stamped = { created_at: '2026-12-17T00:00:00Z', published: true, revision: 1 };
             const card = {
-                ...stamped,
+                ...COMPONENT_BASE,
                 id: 'comp_0000000000000000000000000C',
                 kind: 'line',
                 title: 'Chart native',
-                source: { dataset: 'spec_a', version: 'cv_a' },
+                source: {
+                    dataset: datasetRef(`spec_${'a'.repeat(32)}`),
+                    version: `cv_${'a'.repeat(32)}`,
+                },
             };
             const copy = { ...card, id: 'comp_0000000000000000000000000D' };
             const pages = new Map<string, string>();
@@ -474,28 +477,33 @@ test('library admin handlers', async (t) => {
                 if (init?.method === 'DELETE') {
                     withdrawn.push(id);
 
-                    return new Response(null, { status: 204 });
+                    return new Response(null, {
+                        status: 204,
+                        headers: { 'cache-control': CACHE.noStore },
+                    });
                 }
 
-                if (id === card.id) return Response.json(card);
-                if (sent?.kind === 'line') return Response.json(copy);
+                if (id === card.id) return componentJson(card);
+                if (sent?.kind === 'line') return componentJson(copy, { status: 201 });
 
                 const key = new Headers(init?.headers).get('idempotency-key');
 
-                if (key && !pages.has(key)) {
+                const made = key !== null && !pages.has(key);
+
+                if (made) {
                     pages.set(key, `comp_${String(pages.size + 1).padStart(26, '0')}`);
                 }
 
-                return Response.json(
+                return componentJson(
                     {
-                        ...stamped,
+                        ...COMPONENT_BASE,
                         id: key ? pages.get(key) : id,
                         kind: 'page',
                         title: 'Aid',
                         live: false,
                         items: [copy],
                     },
-                    { headers: { etag: '"one"' } },
+                    { status: made ? 201 : 200, headers: { etag: '"0e"' } },
                 );
             };
             const publish = (key: string, patch: Partial<LibraryStore> = {}) => {

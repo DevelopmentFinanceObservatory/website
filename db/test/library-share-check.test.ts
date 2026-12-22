@@ -23,6 +23,7 @@ import {
     type LiveArtifact,
 } from '../library-share-check.ts';
 import { createTestDatabase } from './harness.ts';
+import { apisReplies, COMPONENT_BASE, componentJson } from '../../src/lib/test/contractBodies.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 const APIS = 'https://apis.example';
@@ -119,7 +120,7 @@ const backendOf = (answers: Answers = {}) => {
     const backend: SharesBackend = {
         base: APIS,
         nameCaller: () => {},
-        fetch: async (input, init) => {
+        fetch: apisReplies(async (input, init) => {
             if (init?.signal?.aborted) {
                 throw init.signal.reason;
             }
@@ -143,7 +144,7 @@ const backendOf = (answers: Answers = {}) => {
             }
 
             return answer;
-        },
+        }),
     };
 
     return { backend, reads: () => [...reads] };
@@ -1014,7 +1015,6 @@ test('the runtime role lists every published artifact and no withdrawn one', asy
 test('a native Library page validates the expanded component rows and reports an unavailable item', async () => {
     const id = 'comp_00000000000000000000000001';
     const item = 'comp_00000000000000000000000002';
-    const stamped = { published: true, revision: 1, created_at: '2026-12-17T00:00:00Z' };
     let available = true;
     let live = true;
     let note = false;
@@ -1022,11 +1022,11 @@ test('a native Library page validates the expanded component rows and reports an
     const backend: SharesBackend = {
         base: APIS,
         nameCaller: () => {},
-        fetch: async (target) => {
+        fetch: apisReplies(async (target) => {
             assert.equal(String(target), `${APIS}/v2/components/${id}?expand=items`);
 
-            return Response.json({
-                ...stamped,
+            return componentJson({
+                ...COMPONENT_BASE,
                 id,
                 kind: 'page',
                 live,
@@ -1035,18 +1035,25 @@ test('a native Library page validates the expanded component rows and reports an
                     : [
                           available
                               ? note
-                                  ? { ...stamped, id: item, kind: 'note', text: 'Context' }
+                                  ? { ...COMPONENT_BASE, id: item, kind: 'note', text: 'Context' }
                                   : {
-                                        ...stamped,
+                                        ...COMPONENT_BASE,
                                         id: item,
                                         kind: 'table',
-                                        drawn_on: { version: 'cv_a', since: stamped.created_at },
-                                        payload: { rows: [{ value: 1 }] },
+                                        drawn_on: {
+                                            version: 'cv_00000000000000000000000000000061',
+                                            since: COMPONENT_BASE.created_at,
+                                        },
+                                        payload: {
+                                            rows: [
+                                                { stat_var: 'sv', time_period: '2020', value: 1 },
+                                            ],
+                                        },
                                     }
                               : item,
                       ],
             });
-        },
+        }),
     };
 
     const artifact = { ...ARTIFACT, shareId: id };

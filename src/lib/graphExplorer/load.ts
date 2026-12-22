@@ -10,8 +10,15 @@
  * wrong, including a response whose shape the guard refuses.
  */
 import { asRecord } from '../asRecord.ts';
-import { graphNodeDetailPath } from '../graph/v2Paths.ts';
 import { readNodeView, WireShapeError, type SchemaNodeView } from './wire.ts';
+
+/** The documents the Explorer loads, each a path on the site's Graph API proxy. */
+export const SCHEMA_URL = '/api/graph/schema';
+export const USAGE_URL = '/api/graph/schema/usage';
+export const BASE_USAGE_URL = '/api/graph/schema/usage/base';
+export const UN_USAGE_URL = '/api/graph/schema/usage/un_system';
+export const TERMS_URL = '/api/graph/schema/terms';
+export const UN_TERMS_URL = '/api/graph/schema/terms/un_system';
 
 /** How long one request keeps asking while the Graph API is building or the proxy refuses. */
 export const RETRY_WAIT_MS = 60_000;
@@ -206,13 +213,8 @@ export const readProblem = async (response: Response): Promise<Problem> => {
         return {
             text: nonEmpty(body?.detail) ?? nonEmpty(body?.title),
             pointer: nonEmpty(body?.pointer),
-            cause: nonEmpty(body?.cause) ?? nonEmpty(asRecord(body?.cause)?.code),
-            retryable:
-                typeof body?.retryable === 'boolean'
-                    ? body.retryable
-                    : typeof body?.action === 'string'
-                      ? body.action === 'retry'
-                      : null,
+            cause: nonEmpty(asRecord(body?.cause)?.code),
+            retryable: typeof body?.retryable === 'boolean' ? body.retryable : null,
         };
     } catch {
         return NO_PROBLEM;
@@ -494,10 +496,9 @@ export async function loadServed<TDocument>(
  * a dot segment against the path before it is sent, encoded as `%2E` or
  * not, so no path names such a dcid.
  */
-export const nodeViewUrl = (dcid: string, v2 = false): string | null => {
+export const nodeViewUrl = (dcid: string): string | null => {
     const segments = dcid.split('/');
     if (segments.some((segment) => segment === '.' || segment === '..')) return null;
-    if (v2) return graphNodeDetailPath(dcid, 'model');
     return `/api/graph/schema/node/${segments.map(encodeURIComponent).join('/')}`;
 };
 
@@ -516,24 +517,22 @@ export const nodeViewName = (dcid: string): string => `The graph's view of ${dci
  */
 export async function loadNodeView(
     dcid: string,
-    options: LoadOptions & { readonly v2?: boolean } = {},
+    options: LoadOptions = {},
 ): Promise<SchemaNodeView | Refusal> {
-    const v2 = options.v2 === true;
-    const url = nodeViewUrl(dcid, v2);
+    const url = nodeViewUrl(dcid);
     if (url === null) return NOT_HELD;
     return load<SchemaNodeView | Refusal>(
         nodeViewName(dcid),
         {
             url,
-            read: (answer) => readNodeView(v2 ? asRecord(answer)?.neighbours : answer),
+            read: readNodeView,
             refusal: (status, problem) => {
                 if (status === 500 && problem.cause === 'node_view_too_large') return TOO_LARGE;
                 if (status === 500 && problem.cause === 'graph_not_advancing') {
                     return NOT_ADVANCING;
                 }
                 if (status !== 404) return null;
-                if (problem.cause === 'node_not_held' || (v2 && problem.pointer === '/id'))
-                    return NOT_HELD;
+                if (problem.cause === 'node_not_held') return NOT_HELD;
                 return problem.cause === ORIGIN_NOT_SERVED_CODE ? ORIGIN_NOT_SERVED : NOT_SERVED;
             },
         },

@@ -1,8 +1,10 @@
+import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
 import { accountCaller, countedBucket, setApisCaller } from '../proxy/caller.ts';
 import type { SearchShareMode } from './searchShareRequest.ts';
 import { SEARCH_SHARE_MAX_PARTS } from './searchShareRequest.ts';
+import type { VersionFacts } from './v2/types.ts';
 import { requestVersionFacts } from './versionRequest.ts';
 
 /**
@@ -106,7 +108,7 @@ export const readVersionShareRequest = (body: unknown): VersionShareRequest | nu
 export type VersionShareDeps = {
     /** Route 8, as the end caller: the latest version of `dataset`, and the
      *  dataset its facts name. */
-    requestVersion: (dataset: string) => Promise<{ id: string; dataset?: string }>;
+    requestVersion: (dataset: string) => Promise<Pick<VersionFacts, 'id' | 'dataset'>>;
     /** The create on the shares door, as the end caller. */
     makeShare: (body: CreateShareBody) => Promise<{ id: string }>;
 };
@@ -149,7 +151,7 @@ const withVersions = async (
     return parts.map((part) => {
         const read = part.version ? undefined : byDataset.get(part.dataset);
 
-        return read ? { ...part, dataset: read.dataset ?? part.dataset, version: read.id } : part;
+        return read ? { ...part, dataset: read.dataset.id, version: read.id } : part;
     });
 };
 
@@ -214,13 +216,12 @@ export const versionShareDeps = ({
         requestVersionFacts(dataset, {
             base,
             deadlineMs,
-            opensFile: false,
             fetchImpl: (url, init) => {
                 const headers = new Headers(init?.headers);
 
                 nameCaller(headers);
 
-                return fetchImpl(url, { ...init, headers });
+                return apisCall(fetchImpl, url, { ...init, headers });
             },
         }),
     makeShare,

@@ -13,6 +13,7 @@ import { sharedRefEntry } from '../datasetEntries.ts';
 import { selectShareDownload } from '../shareDownload.ts';
 import { searchShareOf } from '../searchSharePayload.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
+import { apisReplies, storedVersionReply } from '../../test/contractBodies.ts';
 
 // The caller settings caller.ts reads at import, which versionShare.ts imports.
 process.env.DFO_CALLER_PRINCIPAL = 'principal-secret';
@@ -37,7 +38,7 @@ type Sent = { url: string; method: string; headers: Headers; body: unknown };
 /** A counting fetch: each request recorded, each answered by `answer`. */
 const countingFetch = (answer: (sent: Sent, index: number) => Response) => {
     const sent: Sent[] = [];
-    const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+    const fetchImpl = apisReplies(async (input: string | URL | Request, init?: RequestInit) => {
         const call = {
             url: String(input),
             method: init?.method ?? 'GET',
@@ -48,7 +49,7 @@ const countingFetch = (answer: (sent: Sent, index: number) => Response) => {
         sent.push(call);
 
         return answer(call, sent.length - 1);
-    };
+    });
 
     return { sent, fetchImpl };
 };
@@ -193,7 +194,7 @@ test('a long Unicode answer keeps the whole query and sends a title of 300 code 
 test('a snapshot refused version_required reads route 8 once per dataset and creates once more', async () => {
     const { sent, fetchImpl } = countingFetch((call, index) => {
         if (call.url.endsWith('/versions')) {
-            return Response.json({ id: LATEST_CV, dataset: SPEC }, { status: 200 });
+            return storedVersionReply({ id: LATEST_CV, dataset: SPEC });
         }
 
         return index === 0 ? versionRequired() : created(call);
@@ -220,18 +221,23 @@ test('a snapshot refused version_required reads route 8 once per dataset and cre
             `POST ${BASE}/api/presentation/shares`,
         ],
     );
+    // Each part takes the version and the id of the dataset ref the facts name.
     assert.deepEqual(
-        (sent[2]!.body as { answer: { parts: { version?: string }[] } }).answer.parts.map(
-            (part) => part.version,
-        ),
-        [LATEST_CV, LATEST_CV, CV],
+        (
+            sent[2]!.body as { answer: { parts: { dataset: string; version?: string }[] } }
+        ).answer.parts.map(({ dataset, version }) => [dataset, version]),
+        [
+            [SPEC, LATEST_CV],
+            [SPEC, LATEST_CV],
+            [OTHER_SPEC, CV],
+        ],
     );
 });
 
 test('a second version_required rejects with its code, so the create is retried once only', async () => {
     const { sent, fetchImpl } = countingFetch((call) =>
         call.url.endsWith('/versions')
-            ? Response.json({ id: LATEST_CV }, { status: 200 })
+            ? storedVersionReply({ id: LATEST_CV, dataset: SPEC })
             : versionRequired(),
     );
 
@@ -256,7 +262,7 @@ for (const [who, userId] of [
     test(`every server-side call of ${who} share names the end caller`, async () => {
         const { sent, fetchImpl } = countingFetch((call, index) => {
             if (call.url.endsWith('/versions')) {
-                return Response.json({ id: LATEST_CV }, { status: 200 });
+                return storedVersionReply({ id: LATEST_CV, dataset: SPEC });
             }
 
             return index === 0 ? versionRequired() : created(call);
@@ -373,7 +379,7 @@ test("an edited v2 snapshot reopens the captured version's rows with the version
               : new Response(null, { status: 404 }),
     );
 
-    t.mock.method(globalThis, 'fetch', fetchImpl);
+    t.mock.method(globalThis, 'fetch', apisReplies(fetchImpl));
 
     // V2_VERSIONS_ENABLED off: the v1 page opens the share (fetchSearchShare).
     const opened = (await fetchSearchShare(SHARE_ID))!;

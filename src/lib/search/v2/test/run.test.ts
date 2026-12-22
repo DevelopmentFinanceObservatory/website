@@ -7,6 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { apisReplies } from '../../../test/contractBodies.ts';
+import { contractExempt } from '../../../test/contractReplies.ts';
 import {
     DatasetsRequestError,
     optionsHref,
@@ -31,6 +33,7 @@ import {
 } from '../run.ts';
 import { AnswerStreamError, readAnswerStream } from '../stream.ts';
 import type { Answer, AnswerEvent, AnswerRequest, Route } from '../types.ts';
+import { isKnownOption } from '../view.ts';
 import {
     answerEvents,
     generatedAnswer,
@@ -294,14 +297,19 @@ test('requests: each body fits the contract', () => {
 test('addresses: route 7 and route 11 take their parameters in the query', () => {
     const options = new URL(optionsHref('spec_a', 'recipient', 'tok/1'), 'https://x');
     assert.equal(options.pathname, '/v2/datasets/spec_a/options');
+    // Route 7 answers its maximum page, so one read holds most axes whole.
     assert.deepEqual(Object.fromEntries(options.searchParams), {
-        role: 'recipient',
+        axis: 'recipient',
+        page_size: '500',
         page_token: 'tok/1',
     });
-    assert.equal(new URL(optionsHref('spec_a', 'source'), 'https://x').search, '?role=source');
+    assert.equal(
+        new URL(optionsHref('spec_a', 'source'), 'https://x').search,
+        '?axis=source&page_size=500',
+    );
     assert.equal(
         new URL(optionsHref('spec_a', 'base_year', undefined, 'GTQ'), 'https://x').search,
-        '?role=base_year&currency=GTQ',
+        '?axis=base_year&page_size=500&currency=GTQ',
     );
 
     const rows = new URL(rowsHref('spec_a', 'cv_b'), 'https://x');
@@ -311,7 +319,16 @@ test('addresses: route 7 and route 11 take their parameters in the query', () =>
 });
 
 /** A fetch that answers every request with `body` as JSON, status 200. */
-const answering = (body: unknown) => async () => Response.json(body);
+const answering = (body: unknown) => {
+    const answer: (url: string, init?: RequestInit) => Promise<Response> = async () =>
+        Response.json(body);
+
+    return apisReplies(answer);
+};
+
+/** A fetch whose `body` the contract refuses, to prove a read rejects it. */
+const malformed = (body: unknown) => async (url: string, init?: RequestInit) =>
+    contractExempt(await answering(body)(url, init), 'a malformed body proves the read rejects it');
 
 const rejectsUnreadable = async (read: Promise<unknown>) =>
     assert.rejects(read, (error: unknown) => {
@@ -328,23 +345,23 @@ for (const [name, body] of [
     ['no items', { partial: false, next_page_token: 'p2' }],
 ] as const) {
     test(`datasets: a 2xx body of ${name} is unreadable to every read that expects a page`, async () => {
-        await rejectsUnreadable(readRows('spec_a', 'cv_b', { fetchImpl: answering(body) }));
+        await rejectsUnreadable(readRows('spec_a', 'cv_b', { fetchImpl: malformed(body) }));
         await rejectsUnreadable(
-            readOptions('spec_a', 'recipient', undefined, { fetchImpl: answering(body) }),
+            readOptions('spec_a', 'recipient', undefined, { fetchImpl: malformed(body) }),
         );
     });
 }
 
 test('datasets: an options page with no partial member is unreadable', async () => {
     await rejectsUnreadable(
-        readOptions('spec_a', 'recipient', undefined, { fetchImpl: answering({ items: [] }) }),
+        readOptions('spec_a', 'recipient', undefined, { fetchImpl: malformed({ items: [] }) }),
     );
 });
 
 test('datasets: an option without an id or label is unreadable', async () => {
     await rejectsUnreadable(
         readOptions('spec_a', 'recipient', undefined, {
-            fetchImpl: answering({ partial: false, items: [{ label: 'Kenya' }] }),
+            fetchImpl: malformed({ partial: false, items: [{ label: 'Kenya' }] }),
         }),
     );
 });
@@ -352,28 +369,30 @@ test('datasets: an option without an id or label is unreadable', async () => {
 test('datasets: a currency whose price basis has no coverage years or no active flag is unreadable', async () => {
     const currency = (current: unknown) => ({
         partial: false,
-        items: [{ id: 'EUR', label: 'euros', current }],
+        items: [{ kind: 'currency', id: 'EUR', label: 'euros', current }],
     });
 
     await rejectsUnreadable(
         readOptions('spec_a', 'currency', undefined, {
-            fetchImpl: answering(currency({ coverage: { from: 2000 } })),
+            fetchImpl: malformed(currency({ coverage: { from: 2000 } })),
         }),
     );
     await rejectsUnreadable(
         readOptions('spec_a', 'currency', undefined, {
-            fetchImpl: answering(currency({ coverage: { from: 2000, to: 2024 } })),
+            fetchImpl: malformed(currency({ coverage: { from: 2000, to: 2024 } })),
         }),
     );
     const page = await readOptions('spec_a', 'currency', undefined, {
         fetchImpl: answering(currency({ coverage: { from: 2000, to: 2024 }, active: false })),
     });
-    assert.deepEqual(page.items[0]?.current?.coverage, { from: 2000, to: 2024 });
+    const [euros] = page.items;
+    assert.ok(euros && isKnownOption(euros) && euros.kind === 'currency');
+    assert.deepEqual(euros.current?.coverage, { from: 2000, to: 2024 });
 });
 
 test('datasets: route 5 answering null, or an id that is not a string, is unreadable', async () => {
-    await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: answering(null) }));
-    await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: answering({ id: 7 }) }));
+    await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: malformed(null) }));
+    await rejectsUnreadable(postEdit(fixtureEdit(), { fetchImpl: malformed({ id: 7 }) }));
 });
 
 test('an ask on one part answers that part and keeps every other part', () => {
@@ -428,7 +447,7 @@ test('askChangesPart: a base or a one-part request changes a part; a question or
 test('canRetry: a problem is sent again only when its action is retry', () => {
     const problem = (action: 'retry' | 'fix' | 'stop') => ({
         kind: 'problem' as const,
-        problem: { code: 'rate_limited', action },
+        problem: { type: 'about:blank', code: 'rate_limited', action, status: 429 },
         status: 429,
     });
 

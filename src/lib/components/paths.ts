@@ -5,6 +5,14 @@ export const componentPath = (id: string): string => `/v2/components/${encodeURI
 
 export const legacyComponentId = (id: string): boolean => LEGACY_ID.test(id);
 
+/** The drawing of a component revision on its recorded version, a first-party read. */
+export const componentDrawingPath = (id: string): string =>
+    `/internal/presentation/components/${encodeURIComponent(id)}/drawing`;
+
+/** The exact saved drawing of a card mapped from v1, in the card format, a first-party read. */
+export const legacyDrawingPath = (id: string): string =>
+    `/internal/presentation/components/${encodeURIComponent(id)}/legacy`;
+
 export const componentCsvHref = (id: string, revision?: number): string =>
     `${componentPath(id)}?${new URLSearchParams({
         format: 'csv',

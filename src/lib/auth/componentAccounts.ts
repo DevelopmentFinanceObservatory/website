@@ -1,3 +1,4 @@
+import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { apisServiceFetch, type Fetch } from '../apisAuth.ts';
 import { searchApiBase } from '../searchApi.ts';
@@ -54,7 +55,7 @@ export const syncComponentAccount = async (
     const path = new URL(`/internal/components/${operation.kind}`, base);
 
     for (let attempt = 1; attempt <= attempts; attempt++) {
-        const response = await fetchImpl(path.href, {
+        const response = await apisCall(fetchImpl, path.href, {
             method: 'POST',
             body,
             headers: { 'content-type': 'application/json' },

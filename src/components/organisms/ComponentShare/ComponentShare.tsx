@@ -2,12 +2,24 @@ import Image from 'next/image';
 
 import type { Component } from '@/lib/components/client';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
+import type { ComponentKindKnown } from '@/lib/search/v2/types';
+import { httpUrl } from '@/lib/structuredData';
 
 import { SharedChart } from './SharedChart';
 import styles from './ComponentShare.module.scss';
 
-const isChart = (component: Component): boolean =>
-    component.kind === 'line' || component.kind === 'bar';
+// The kinds a card shows by its own members. A kind outside them is one this site does not know,
+// which the API gives as an image, or as its id alone.
+const KNOWN_KINDS: ReadonlySet<string> = new Set([
+    'line',
+    'bar',
+    'key_number',
+    'table',
+    'note',
+    'source',
+    'page',
+    'citation',
+] satisfies ComponentKindKnown[]);
 
 const cell = (value: unknown) =>
     value === null || value === undefined
@@ -54,7 +66,10 @@ const Card = ({
     share: Component;
     slot?: number;
 }) => {
-    const { imageHref, since, history, versionDataHref } = component;
+    const { id, kind, imageHref, since, history, versionDataHref } = component;
+    const known = KNOWN_KINDS.has(kind);
+    const image = kind === 'line' || kind === 'bar' || !known ? imageHref : null;
+    const citeHref = httpUrl(component.citeAs);
     const version = component.drawnVersion ?? component.sourceVersion;
     const bundle =
         versionDataHref && version
@@ -69,16 +84,22 @@ const Card = ({
         <section className={styles.card}>
             {component.title && !component.chart && <h2>{component.title}</h2>}
             {component.text && <p className={styles.text}>{component.text}</p>}
+            {citeHref && (
+                <p className={styles.text}>
+                    <a href={citeHref}>{component.citeAs}</a>
+                </p>
+            )}
             {component.chart && <SharedChart widget={component.chart} />}
-            {!component.chart && imageHref && isChart(component) && (
+            {!component.chart && image && (
                 <Image
-                    src={imageHref}
-                    alt={component.title ?? 'Chart'}
+                    src={image}
+                    alt={component.title ?? (known ? 'Chart' : id)}
                     width={960}
                     height={540}
                     unoptimized
                 />
             )}
+            {!known && !image && <p>{id}</p>}
             {since && (
                 <p>
                     Served since <time dateTime={since}>{since.slice(0, 10)}</time>

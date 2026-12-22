@@ -1,14 +1,20 @@
 /**
- * The v2 answer on the wire: route 4's request and answer
- * (`POST /v2/search/resolve`), its five stream events, and route 7's option
- * page (`GET /v2/datasets/{id}/options`). Mirrored by hand from dfo-apis's
- * v2 contract (`src/dfo_apis/v2/openapi.json`), with the contract's schema
- * names and member names. test/fixtures.test.ts checks every member set and
- * value set here against the contract, and test/fixtureTypes.ts checks the
- * generated v2 fixtures against these types.
+ * The v2 wire the site reads: route 4's request and answer
+ * (`POST /v2/search/resolve`), its five stream events, route 7's option page
+ * (`GET /v2/datasets/{id}/options`), version refs, jobs, files, route 11's
+ * rows and components. Mirrored by hand from dfo-apis's v2 contract
+ * (`src/dfo_apis/v2/openapi.json`), with the contract's schema names and
+ * member names. test/fixtures.test.ts checks every member set and value set
+ * here against the contract, and test/fixtureTypes.ts checks the generated
+ * v2 fixtures against these types.
  *
  * A response omits a member that has no value, so every optional member is
  * absent, never null, unless the contract allows null.
+ *
+ * An enumeration the contract leaves open (answer status, warning severity,
+ * retention, file state, node kind, component kind) is typed as its known
+ * values or any other string, `(string & {})`; each type says how the
+ * contract reads a value the client does not know.
  *
  * No runtime code, so `node --test` imports it directly.
  */
@@ -26,12 +32,25 @@ export type SpecId = string;
  *  lowercase hex digits. */
 export type DatasetOrOldId = string;
 
+/** A version id: `cv_` and 32 lowercase hex digits. */
+export type VersionId = string;
+
+/** A job id: `job_` and a 26-character ULID. */
+export type JobId = string;
+
+/** A component id: `comp_` and a 26-character ULID. */
+export type ComponentId = string;
+
+/** Any string outside a known set, kept apart from the set's literals so
+ *  editors still offer them. */
+type OtherString = string & {};
+
 /** What a caller does about a refusal or a problem. */
 export type Action = 'retry' | 'fix' | 'stop';
 
 export type DatasetRef = {
     id: SpecId;
-    href?: string;
+    href: string;
 };
 
 export type LabelledNode = {
@@ -44,9 +63,13 @@ export type Licence = {
     url: string;
 };
 
+/** How much a warning weighs. A severity the client does not know reads as
+ *  `warn`. */
+export type WarningSeverity = 'info' | 'warn' | 'degraded' | OtherString;
+
 export type Warning = {
     code: string;
-    severity: 'info' | 'warn' | 'degraded';
+    severity: WarningSeverity;
     detail?: string;
     /** `{ members: LabelledNode[] }` for members_left_out,
      *  group_total_differs, unit_per_series, sums_components and
@@ -56,17 +79,28 @@ export type Warning = {
     dataset?: DatasetRef;
 };
 
-/** A follow-up request, ready to send as given. */
-export type NextRequest = {
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
-    href: string;
-    body?: Record<string, unknown>;
-};
+/** A follow-up request by its method and href. A POST or PATCH carries
+ *  exactly one of `body`, sent as it is, and `body_schema`, which makes it a
+ *  template whose body the caller writes to the named request schema (under
+ *  the contract's `components/schemas`, such as `DatasetCreateRequest`). A
+ *  GET or DELETE carries neither. The contract lists these four methods; a
+ *  method outside them is a request the client does not know and leaves
+ *  alone, so a reader drops it before typing it as this. */
+export type NextRequest =
+    | { method: 'GET' | 'DELETE'; href: string; body?: never; body_schema?: never }
+    | {
+          method: 'POST' | 'PATCH';
+          href: string;
+          body: Record<string, unknown>;
+          body_schema?: never;
+      }
+    | { method: 'POST' | 'PATCH'; href: string; body?: never; body_schema: string };
 
 /** The Studio offer, present when the request set `route: true`. */
 export type Route = {
     mode: 'auto' | 'offer';
-    probability: number;
+    /** The router's; absent when it gives none and `mode` is the engine's. */
+    probability?: number;
 };
 
 /** The stretch of a part's sentence a token sits in: `heading` states what
@@ -103,7 +137,7 @@ export type Token = {
  *  `served` the source the part reads, `assumed` a value DFO chose,
  *  `excluded` a source the question's words excluded, `provider_reported` a
  *  served source whose table is the provider's own report of its flows. */
-export type NameRole = 'asked' | 'served' | 'assumed' | 'excluded' | 'provider_reported';
+export type NameOrigin = 'asked' | 'served' | 'assumed' | 'excluded' | 'provider_reported';
 
 /** One thing a part names, other than a publisher code. `kind` is an open
  *  string (measure, place, provider, recipient, period, slot, source, unit,
@@ -115,7 +149,7 @@ export type NodeName = {
      *  resolve */
     node?: NodeId;
     label: string;
-    role: NameRole;
+    origin: NameOrigin;
     about?: string;
     /** On each member's name where the part reads a named group's members
      *  in its place: the group. */
@@ -139,8 +173,8 @@ export type Name = NodeName | CodeName;
 
 /** An operation the question asked for. */
 export type AnswerStep = {
-    verb?: string;
-    phrase?: string;
+    verb: string;
+    phrase: string;
     over?: unknown;
     period?: unknown;
 };
@@ -278,7 +312,7 @@ export type HeldBackRun = {
 };
 
 export type Members = {
-    count?: number;
+    count: number;
     items?: LabelledNode[];
     exact?: boolean;
     /** How many variables a build of the dataset serves; absent where the
@@ -290,8 +324,8 @@ export type Members = {
 /** A part's first value, shown before any data is read. */
 export type PartPreview = {
     label?: string;
-    period?: string;
-    value?: number | null;
+    period: string;
+    value: number | null;
     unit?: string;
 };
 
@@ -306,7 +340,7 @@ export type OpenAxis = {
     distinct: number;
     unstated: number;
     /** true when a build sums the variables over this axis into one series. */
-    summable?: boolean;
+    summable: boolean;
 };
 
 /** A role a definite part names no entity on, with how many entities its
@@ -380,13 +414,13 @@ export type AlternativeScope = {
     /** The option's id on a rule axis, the same on every part. */
     id?: ScopeOptionId;
     node?: NodeId;
-    active?: boolean;
+    active: boolean;
     /** On the active option of a rule axis. */
     settled_by?: SettledBy;
     /** On the active option of a rule axis settled by an entry made for a
      *  concept, such as health. */
     concept?: string;
-    available?: boolean;
+    available: boolean;
     reason?: string;
     /** The reason's parameters: words, and on a unit option its unit. */
     params?: { unit?: ScopeUnitParams } & Record<string, string | ScopeUnitParams>;
@@ -468,7 +502,7 @@ export type PartDefinite = PartBase & {
 export type PartCandidates = PartBase & {
     status: 'candidates';
     candidates: Candidate[];
-    candidates_total?: number;
+    candidates_total: number;
 };
 
 export type PartNoData = PartBase & {
@@ -493,8 +527,11 @@ export type Part = PartDefinite | PartCandidates | PartNoData | PartUnsupported;
 
 export type PartStatus = Part['status'];
 
+/** The answer's status over its parts. The contract leaves it open and
+ *  gives no reading for a status the client does not know; the parts'
+ *  statuses are closed. */
 export type AnswerStatus =
-    'definite' | 'candidates' | 'no_data' | 'unsupported' | 'mixed' | 'declined';
+    'definite' | 'candidates' | 'no_data' | 'unsupported' | 'mixed' | 'declined' | OtherString;
 
 /** Route 4's answer, buffered, or as the stream's `result` event. A
  *  declined answer has `refusal`. */
@@ -509,7 +546,7 @@ export type Answer = {
     guides?: string[];
     next?: NextRequest[];
     /** The UTC day the answer was read against, `YYYY-MM-DD`. */
-    as_of?: string;
+    as_of: string;
     route?: Route;
 };
 
@@ -519,6 +556,11 @@ export type AnswerEntityRequest = {
     text: string;
     role?: 'provider' | 'recipient' | 'place' | 'creditor' | 'debtor';
     members?: boolean;
+    /** true for an entity the question leaves out, such as Egypt in "ODA to
+     *  Africa excluding Egypt". A source's publisher leaves its source out;
+     *  any other entity is not subtracted, and the answer warns
+     *  `query_qualifier_dropped`. */
+    exclude?: boolean;
 } & ({ node?: NodeId; name?: never } | { node?: never; name?: string });
 
 /** A source a parts body names, by text, node or both. */
@@ -536,7 +578,26 @@ export type AnswerPartRequest = {
     sources?: AnswerSourceRequest[];
     code?: string;
     steps?: AnswerStep[];
+    /** Up to eight words that narrow the measure, such as `in fragile
+     *  states`; the answer binds each or warns `query_qualifier_dropped`. */
+    qualifiers?: string[];
+    /** Up to eight dimensions the part is broken down by, written without
+     *  `by`, such as `sex`. */
+    breakdowns?: string[];
+    /** Up to eight CRS purpose codes the part reads: three-digit sector or
+     *  five-digit purpose codes. */
+    purpose_codes?: string[];
+    /** The form the measure is asked in. */
+    quantity?: AnswerQuantity;
 };
+
+/** The form a part's measure is asked in: `base` (the quantity divided by,
+ *  in words) goes only with `rate` or `share`, and `scale` (the count of
+ *  people or events, at least 2) only with `per_head_base`. */
+export type AnswerQuantity =
+    | { form: 'per_person' | 'per_area'; base?: never; scale?: never }
+    | { form: 'rate' | 'share'; base?: string; scale?: never }
+    | { form: 'per_head_base'; base?: never; scale?: number };
 
 /** A question; only this body takes `route`. */
 export type AnswerQuestionRequest = {
@@ -587,24 +648,37 @@ export type AnswerRequest =
     | Only<AnswerPartsRequest, AnswerQuestionRequest & AnswerBaseRequest>
     | Only<AnswerBaseRequest, AnswerQuestionRequest & AnswerPartsRequest>;
 
-/** An RFC 9457 problem, as a non-2xx body or the stream's `error` event. */
+/** An RFC 9457 problem, as a non-2xx body or the stream's `error` event.
+ *  `pointer` names the body member the problem is about, `parameter` the
+ *  query parameter or header. */
 export type Problem = {
-    type?: string;
+    type: string;
     title?: string;
-    status?: number;
+    status: number;
     detail?: string;
     code: string;
     action: Action;
     retry_after?: number;
+    /** A sub-code that narrows `code`, such as `file_pending` under
+     *  `service_unavailable` or `build_over_anonymous_cap` under
+     *  `unauthenticated`; any code can gain a cause. */
     cause?: string;
     pointer?: string;
-    /** The values the problem names, read as a refusal's `params` are. */
-    params?: Record<string, unknown>;
+    parameter?: string;
+    /** The values the problem names, read as a refusal's `params` are.
+     *  `unauthenticated` with cause `build_over_anonymous_cap` carries
+     *  `rows_estimated` and `cap`. */
+    params?: ProblemParams;
     alternatives?: Alternative[];
     next?: NextRequest[];
     current?: string;
     trace_id?: string;
 };
+
+export type ProblemParams = {
+    rows_estimated?: number;
+    cap?: number;
+} & Record<string, unknown>;
 
 /** The stream's `accepted` event. */
 export type SseAccepted = {
@@ -629,44 +703,96 @@ export type AnswerEvent =
 
 export type AnswerEventName = AnswerEvent['event'];
 
-/** One option of a dataset's role (route 7). */
-export type OptionItem = {
+/** The years an entity or facet option covers. */
+export type OptionCoverage = { from: number; to: number };
+
+/** A provider, recipient or place option. */
+export type OptionEntity = {
+    kind: 'entity';
     id: string;
     label: string;
-    coverage?: { from?: number; to?: number };
+    coverage?: OptionCoverage;
     rows?: number;
     rows_exact?: boolean;
-    parent?: NodeId;
-    /** the edit that picks this option, ready to post to route 5; absent when
-     *  the option has no edit form. A base_year item's edit states constant
-     *  prices in its currency at that base year. */
+    /** the edit that picks this option, ready to post to route 5; absent
+     *  where route 5 refuses it */
     edit?: Edit;
-    /** On an entity item (provider, recipient or place) the role does not bind:
-     *  the edit that binds the role to its members and this entity, ready to
-     *  post to route 5. Absent where route 5 refuses it. */
+    /** On an entity the role does not bind: the edit that binds the role to
+     *  its members and this entity, ready to post to route 5. Absent where
+     *  route 5 refuses it. */
     add?: Edit;
-    /** On an entity item the role binds: the edit that binds the role to its
+    /** On an entity the role binds: the edit that binds the role to its
      *  members less this entity, ready to post to route 5. Absent where route
      *  5 refuses it, as for a role left with no member. */
     remove?: Edit;
-    /** On a base_year item: whether it is the base year of the unit in force,
-     *  which carries no edit. Absent on the items of every other role. */
-    active?: boolean;
-    /** On a currency item: the roles whose one bound entity has this currency
-     *  as its national currency. */
+};
+
+/** A source, unit or method option. */
+export type OptionFacet = {
+    kind: 'facet';
+    id: string;
+    label: string;
+    coverage?: OptionCoverage;
+    rows?: number;
+    rows_exact?: boolean;
+    edit?: Edit;
+};
+
+/** A constraint slot's code. */
+export type OptionSlot = {
+    kind: 'slot';
+    id: string;
+    label: string;
+    rows?: number;
+    rows_exact?: boolean;
+    parent?: NodeId;
+    edit?: Edit;
+};
+
+/** A currency the unit conversion converts to: `id` is the ISO 4217 code and
+ *  `label` the plural noun. */
+export type OptionCurrency = {
+    kind: 'currency';
+    id: string;
+    label: string;
+    /** the roles whose one bound entity has this currency as its national
+     *  currency */
     roles?: CurrencyRole[];
-    /** On a currency item: its conversion at current prices, absent when no
-     *  year converts. */
+    /** its conversion at current prices, absent when no year converts */
     current?: ConversionPrices;
-    /** On a currency item: its conversion at constant prices, absent when no
-     *  year or no base year converts. */
+    /** its conversion at constant prices, absent when no year or no base
+     *  year converts */
     constant?: ConversionPrices;
 };
 
-/** The entity roles a currency item names. */
-export type CurrencyRole = 'provider' | 'recipient' | 'place';
+/** A base year the unit conversion converts at. Its edit states constant
+ *  prices in the unit's currency at that base year. */
+export type OptionBaseYear = {
+    kind: 'base_year';
+    id: string;
+    label: string;
+    edit?: Edit;
+    /** whether it is the base year of the unit in force, which carries no
+     *  edit */
+    active: boolean;
+};
 
-/** One price basis a currency converts a dataset at (route 7 role=currency,
+/** One option of route 7, by `kind`. The contract lists these five kinds; an
+ *  option of a kind the client does not know is shown by `id` and `label`
+ *  alone, so a reader keeps only those two members of it. */
+export type OptionItem = OptionEntity | OptionFacet | OptionSlot | OptionCurrency | OptionBaseYear;
+
+export type OptionKind = OptionItem['kind'];
+
+/** An option of a kind the contract does not list, as a reader keeps it:
+ *  its `id` and `label` alone. */
+export type OptionOther = { kind: OtherString; id: string; label: string };
+
+/** The entity roles a currency item names. The contract types them as
+ *  strings. */
+export type CurrencyRole = 'provider' | 'recipient' | 'place' | OtherString;
+
+/** One price basis a currency converts a dataset at (route 7 axis=currency,
  *  whose item id is the ISO 4217 code and label the plural noun). */
 export type ConversionPrices = {
     /** the first and last years a request at this basis shows */
@@ -680,14 +806,14 @@ export type ConversionPrices = {
      *  force included */
     edit?: Edit;
     /** whether this currency at this basis is the unit in force; at most one
-     *  basis of one currency item is. At constant prices role=base_year marks
+     *  basis of one currency item is. At constant prices axis=base_year marks
      *  the stated base year, which can differ from base_year. */
     active: boolean;
 };
 
 /** A page of route 7's options; `next_page_token` names the next page. */
 export type OptionPage = {
-    items: OptionItem[];
+    items: (OptionItem | OptionOther)[];
     /** True when a read behind the listing was cut, on every page of that
      *  listing, or when the edit check of an item on this page went
      *  unanswered. The page answers `no-store`, a reread can list other
@@ -698,3 +824,260 @@ export type OptionPage = {
      *  ready to post to route 5. Absent where route 5 refuses it. */
     clear?: Edit;
 };
+
+/** How long a version is kept: `temporary` until `expires_at`, `kept` while
+ *  a component or a hold draws on it, `permanent` (a citation makes it)
+ *  for good, with its dataset's definition. A value the client does not
+ *  know reads as temporary with no known expiry. */
+export type Retention = 'temporary' | 'kept' | 'permanent' | OtherString;
+
+/** A retention and the expiry it carries: `expires_at` is present exactly
+ *  when the retention is temporary. The type cannot refuse `temporary` with
+ *  no expiry, which the open arm takes as an unknown value. */
+export type Retained =
+    | { retention: 'temporary'; expires_at: string }
+    | { retention: Exclude<Retention, 'temporary'>; expires_at?: never };
+
+/** A dataset's latest version, or one item of route 9's versions list. */
+export type VersionRef = {
+    id: VersionId;
+    built_at: string;
+    release?: ReleaseId;
+    stale?: boolean;
+    href: string;
+} & Retained;
+
+/** Route 9's page of versions. */
+export type VersionPage = {
+    items: VersionRef[];
+    next_page_token?: string;
+};
+
+/** Whether a file is written. A state the client does not know reads as
+ *  `pending`; a pending file's rows URL answers 503 `service_unavailable`
+ *  with cause `file_pending`. */
+export type FileState = 'stored' | 'pending' | OtherString;
+
+/** A file with its size and digest, both present once `state` is `stored`.
+ *  `ready_in` is seconds. */
+export type FileDigest = {
+    href: string;
+    bytes?: number;
+    sha256?: string;
+    state: FileState;
+    ready_in?: number;
+};
+
+/** A file built on request. `ready_in` is seconds. */
+export type FileLink = {
+    href: string;
+    state: FileState;
+    ready_in?: number;
+};
+
+/** A version's files. */
+export type Files = {
+    csv?: FileDigest;
+    parquet?: FileDigest;
+    xlsx?: FileLink;
+    bundle?: FileLink;
+};
+
+/** A version's facts (routes 8 and 10), with the members the site reads:
+ *  `cite_as` is the link a citation of the version prints. A rebuild that
+ *  returns another `cv_` adds `requested`, `rows_changed` and `changed`. */
+export type VersionFacts = {
+    id: VersionId;
+    dataset: DatasetRef;
+    built_at: string;
+    release?: ReleaseId;
+    rows_sha256: string;
+    files: Files;
+    cite_as: string;
+    requested?: VersionId;
+    rows_changed?: boolean;
+    changed?: string[];
+} & Retained;
+
+/** What a succeeded job made: the version and its files. `requested` is the
+ *  version asked for when it differs. */
+export type JobResult = {
+    kind: 'version';
+    version: VersionId;
+    href: string;
+    files: Files;
+    requested?: VersionId;
+    rows_changed?: boolean;
+    changed?: string[];
+};
+
+/** A build's progress; `rows_estimated` is null until estimated. */
+export type JobProgress = {
+    rows_written: number;
+    rows_estimated: number | null;
+};
+
+/** The members every job status shares. `kind` is an open string. */
+type JobBase = {
+    id: JobId;
+    kind: string;
+    dataset: DatasetRef;
+    progress: JobProgress;
+    created_at: string;
+};
+
+export type JobQueued = JobBase & { status: 'queued'; done: false };
+
+export type JobRunning = JobBase & { status: 'running'; done: false };
+
+export type JobSucceeded = JobBase & { status: 'succeeded'; done: true; result: JobResult };
+
+export type JobFailed = JobBase & { status: 'failed'; done: true; problem: Problem };
+
+/** A job in a status outside the four above, cancelled among them. `done`
+ *  says whether it is final, and a final one has `result` or `problem`. */
+export type JobOther = JobBase & {
+    status: OtherString;
+    done: boolean;
+    result?: JobResult;
+    problem?: Problem;
+};
+
+/** A job (route 12), by `status`. */
+export type Job = JobQueued | JobRunning | JobSucceeded | JobFailed | JobOther;
+
+/** One row of a version as route 11's `format=json` pages and a component's
+ *  `payload.rows` serve it, with the CSV's columns. `stat_var` is the
+ *  variable's id without the `dcid:` prefix. Each role of the dataset, such
+ *  as `financingRecipient`, is a column holding the entity's node id, beside
+ *  `<role>_label`, `<role>_code`, `<role>_code_system` and the party columns
+ *  `<role>_party_kind`, `<role>_type`, `<role>_party_class` and
+ *  `<role>_party_whole`. A column the client does not know is a further
+ *  dimension of the row. */
+export type FrameRow = {
+    stat_var: string;
+    time_period: string;
+    value: number | null;
+    unit?: string | null;
+    measurementMethod?: string | null;
+    provenance?: string | null;
+    status?: string | null;
+    [column: string]: string | number | null | undefined;
+};
+
+/** A page of route 11's rows. */
+export type RowPage = {
+    items: FrameRow[];
+    next_page_token?: string;
+};
+
+/** What a graph node is. A kind the client does not know reads as
+ *  `other`. */
+export type NodeKind =
+    | 'place'
+    | 'group'
+    | 'organisation'
+    | 'indicator'
+    | 'source'
+    | 'code'
+    | 'class'
+    | 'property'
+    | 'other'
+    | OtherString;
+
+/** The kinds a component is created as. */
+export type ComponentKindKnown =
+    'line' | 'bar' | 'key_number' | 'table' | 'note' | 'source' | 'page' | 'citation';
+
+/** A component's kind as a response carries it. A kind the client does not
+ *  know is a component shown by its `links.image`, or by id alone. */
+export type ComponentKind = ComponentKindKnown | OtherString;
+
+/** A component's source: the dataset and the version it draws on. */
+export type ComponentSource = {
+    dataset: DatasetRef;
+    version?: VersionId;
+};
+
+/** A component's source as a create names it, by dataset id. A citation
+ *  names both members. */
+export type ComponentSourceRequest = {
+    dataset: DatasetOrOldId;
+    version?: VersionId;
+};
+
+/** The version a current drawing draws on. `fallback` names the version the
+ *  component wanted where it draws on another. */
+export type ComponentDrawnOn = {
+    version: VersionId;
+    retention?: Retention;
+    expires_at?: string;
+    since?: string;
+    fallback?: {
+        wanted: VersionId;
+        /** `labels_unreadable`: the labels of the wanted version's rows could
+         *  not be read. */
+        reason: 'value_unmatched' | 'limit_exceeded' | 'version_incompatible' | 'labels_unreadable';
+    } | null;
+};
+
+/** The links a component carries: `version_data` the rows of the version it
+ *  draws on, `version` that version's facts (on a citation), `rows` its own
+ *  rows, `image` its picture. */
+export type ComponentLinks = {
+    version_data?: string;
+    version?: string;
+    rows?: string;
+    image?: string;
+};
+
+/** A component revision (routes 15 to 18). `live` is present exactly on a
+ *  page. `drawn_on` and `payload` come only with a current drawing. */
+export type Component = {
+    id: ComponentId;
+    kind: ComponentKind;
+    revision: number;
+    title?: string;
+    text?: string;
+    source?: ComponentSource;
+    select?: Record<string, unknown>;
+    items?: (ComponentId | Component)[];
+    live?: boolean;
+    drawn_on?: ComponentDrawnOn;
+    history?: { version: VersionId; since: string; revision: number; withdrawn?: true }[];
+    revisions: { revision: number; created_at: string; version?: VersionId }[];
+    published: boolean;
+    listed: boolean;
+    created_at: string;
+    warnings?: Warning[];
+    payload?: { rows: FrameRow[] };
+    cite_as?: string;
+    links?: ComponentLinks;
+};
+
+/** The members a component create's body shares across kinds. */
+type ComponentCreateBase = {
+    title?: string;
+    text?: string;
+    select?: Record<string, unknown>;
+    items?: ComponentId[];
+    /** On a page: one entry per item, in order, saving the caller's own
+     *  drawings at these revisions and versions. */
+    snapshot?: { revision: number; version?: VersionId }[];
+    listed?: boolean;
+};
+
+/** A component create's body (route 15). A citation names its source's
+ *  dataset and version and takes no `published`; a page names its items;
+ *  every other kind but a note names its source. */
+export type ComponentCreateRequest =
+    | (ComponentCreateBase & {
+          kind: 'citation';
+          source: Required<ComponentSourceRequest>;
+          published?: never;
+      })
+    | (ComponentCreateBase & {
+          kind: Exclude<ComponentKindKnown, 'citation'>;
+          source?: ComponentSourceRequest;
+          published?: boolean;
+      });

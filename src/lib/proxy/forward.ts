@@ -2,7 +2,9 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 
-import { apisFetch } from '@/lib/apisAuth';
+import { apisCall } from '@/lib/apis/call';
+import { apisFetch, apisFirstPartyFetch, ApisProofError, ApisRedirectError } from '@/lib/apisAuth';
+import { asRecord } from '@/lib/asRecord';
 import { keyDb } from '@/lib/db';
 
 import { hasValidTag, tagSecrets } from '@/lib/auth/keyTag';
@@ -38,7 +40,7 @@ import {
 import { cacheLifetimes, createKeyVerifier } from './keyVerifier';
 import { keysEnabled } from './keysSwitch';
 import { DOCS_PLAYGROUND_SOURCE, isDocsPlaygroundCall, SOURCE_HEADER } from './playground';
-import { problem, unreachableProblem } from './problem';
+import { problem, unreachableProblem, unreadRefusalProblem, v2Challenge } from './problem';
 import {
     admit,
     hit,
@@ -235,6 +237,9 @@ export type ForwardOptions = {
     counted?: Access;
     // The upstream URL to hit (path + query already resolved).
     target: string;
+    // Whether the target is a first-party dfo-apis `/internal/*` route, sent
+    // with the site's proof (apisFirstPartyFetch) and no redirect.
+    firstParty?: boolean;
     // A bearer the proxy attaches on the caller's behalf; when unset, the
     // caller's own Authorization header goes through instead.
     bearer?: string;
@@ -339,6 +344,56 @@ const sessionId = async (sessionUser: () => Promise<string | null>): Promise<str
         return null;
     } finally {
         clearTimeout(timer);
+    }
+};
+
+// The visitor sees a refused first-party read as the card's failure alone, so the log names its
+// cause: a wrong proof and an unset one among them.
+const logFirstPartyFailure = (
+    target: string,
+    { status, code }: { status?: number; code?: unknown },
+): void =>
+    console.error('first-party read failed', { path: new URL(target).pathname, status, code });
+
+// The body of a first-party refusal is read before it is relayed, to log its code. A problem
+// document is about a kilobyte.
+const REFUSAL_MAX_BYTES = 65_536;
+const REFUSAL_TIMEOUT_MS = 5_000;
+
+/** The whole of a refusal's `body`, or null when it fails, runs past
+ *  REFUSAL_MAX_BYTES or is not all here within REFUSAL_TIMEOUT_MS. */
+const readRefusal = async (body: ReadableStream<Uint8Array> | null): Promise<Buffer | null> => {
+    if (!body) return Buffer.alloc(0);
+
+    const reader = body.getReader();
+    const deadline = Date.now() + REFUSAL_TIMEOUT_MS;
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+
+    try {
+        for (;;) {
+            const { done, value } = await readWithin(reader, Math.max(0, deadline - Date.now()));
+
+            if (done) return Buffer.concat(chunks);
+
+            size += value.byteLength;
+
+            if (size > REFUSAL_MAX_BYTES) throw new Error('the refusal is too long');
+
+            chunks.push(value);
+        }
+    } catch (error) {
+        void reader.cancel(error).catch(() => {});
+
+        return null;
+    }
+};
+
+const problemCode = (body: Buffer): unknown => {
+    try {
+        return asRecord(JSON.parse(body.toString()))?.code;
+    } catch {
+        return undefined;
     }
 };
 
@@ -626,6 +681,12 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
                 code: 'unauthorized',
                 detail: 'Sign in, verify a guest session or use an API key to create a component.',
                 retryable: false,
+                headers: {
+                    'WWW-Authenticate': v2Challenge({
+                        error: 'insufficient_scope',
+                        scope: 'components',
+                    }),
+                },
             }),
         );
     }
@@ -674,24 +735,68 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     req.signal.addEventListener('abort', leave, { once: true });
 
     try {
-        upstream = await apisFetch(options.target, {
-            method: req.method,
-            headers,
-            body: hasBody ? (options.body ?? req.body) : undefined,
-            // A streamed request body needs this in Node's fetch.
-            ...(streamed ? { duplex: 'half' } : {}),
-            cache: 'no-store',
-            redirect: 'manual',
-            // A client that leaves takes the upstream call with it, a body
-            // that has gone quiet included.
-            signal: call.signal,
-        } as RequestInit);
-    } catch {
+        upstream = await apisCall(
+            options.firstParty ? apisFirstPartyFetch : apisFetch,
+            options.target,
+            {
+                method: req.method,
+                headers,
+                body: hasBody ? (options.body ?? req.body) : undefined,
+                // A streamed request body needs this in Node's fetch.
+                ...(streamed ? { duplex: 'half' } : {}),
+                cache: 'no-store',
+                redirect: 'manual',
+                // A client that leaves takes the upstream call with it, a body
+                // that has gone quiet included.
+                signal: call.signal,
+            } as RequestInit,
+        );
+    } catch (error) {
+        if (options.firstParty && !req.signal.aborted) {
+            const refused = error instanceof ApisProofError || error instanceof ApisRedirectError;
+
+            logFirstPartyFailure(options.target, {
+                code: refused ? error.code : 'backend_unreachable',
+            });
+        }
+
         // No response, so the upstream is taken not to have received the
         // call: a connection reset after the body went out reads the same.
         return own(unreachableProblem(options.unreachable, limitHeaders));
     } finally {
         clearTimeout(headersTimer);
+    }
+
+    if (options.firstParty && upstream.status >= 400) {
+        const { status, statusText, headers: refusalHeaders } = upstream;
+        const refusalBody = await readRefusal(upstream.body);
+        const code = refusalBody ? problemCode(refusalBody) : 'body_unread';
+
+        // `not_found` answers for a component that is not there or not the caller's to read, and
+        // also for the route itself where the API mounts its service or datasets group and not
+        // components, so that misconfiguration logs nothing here. A 404 with no such code is a
+        // route no /v2 app claims.
+        if (code !== 'not_found' && !req.signal.aborted) {
+            logFirstPartyFailure(options.target, { status, code });
+        }
+
+        if (!refusalBody) {
+            const retryAfter = refusalHeaders.get('retry-after');
+
+            return own(
+                unreadRefusalProblem(
+                    options.unreachable,
+                    { ...limitHeaders, ...(retryAfter ? { 'Retry-After': retryAfter } : {}) },
+                    status,
+                ),
+            );
+        }
+
+        upstream = new Response(new Uint8Array(refusalBody), {
+            status,
+            statusText,
+            headers: refusalHeaders,
+        });
     }
 
     // The upstream answered `status`, so it received the call, and the
@@ -819,7 +924,7 @@ export const forwardAsset = async (req: NextRequest, target: string): Promise<Re
     let upstream: Response;
 
     try {
-        upstream = await fetch(target, {
+        upstream = await apisCall(fetch, target, {
             headers,
             cache: 'no-store',
             redirect: 'manual',

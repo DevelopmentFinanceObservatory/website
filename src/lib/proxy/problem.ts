@@ -24,6 +24,7 @@ export const TITLES = {
     413: 'Content Too Large',
     422: 'Unprocessable Content',
     429: 'Too Many Requests',
+    500: 'Internal Server Error',
     502: 'Bad Gateway',
     503: 'Service Unavailable',
 } as const;
@@ -49,6 +50,8 @@ const registryCodes: ReadonlySet<string> = new Set(REGISTRY_CODES);
 
 type ProblemInit = {
     status: ProblemStatus;
+    /** The status's own title when absent. */
+    title?: string;
     code: string;
     detail: string;
     retryable: boolean;
@@ -62,6 +65,7 @@ type ProblemInit = {
 /** A problem document for `code`, with a fresh trace id. */
 export const problem = ({
     status,
+    title = TITLES[status],
     code,
     detail,
     retryable,
@@ -74,7 +78,7 @@ export const problem = ({
         {
             ...extra,
             type: registryCodes.has(code) ? `/codes/${code}` : 'about:blank',
-            title: TITLES[status],
+            title,
             status,
             detail,
             code,
@@ -288,6 +292,29 @@ export const unreachableProblem = (
         extra: upstreamStatus === undefined ? undefined : { upstream_status: upstreamStatus },
     });
 
+/**
+ * `upstreamStatus` with a problem document of the proxy's own, for a refusal
+ * whose body did not arrive whole in time. It is worth a retry on 408, 429 and
+ * 5xx alone, the contract's rule for a reply with no problem body. A 4xx with no title in TITLES keeps its status; any other status with
+ * none goes out as unreachableProblem's 502.
+ */
+export const unreadRefusalProblem = (
+    detail: string,
+    headers: Record<string, string>,
+    upstreamStatus: number,
+): Response =>
+    upstreamStatus in TITLES || (upstreamStatus >= 400 && upstreamStatus < 500)
+        ? problem({
+              status: upstreamStatus as ProblemStatus,
+              title: TITLES[upstreamStatus as ProblemStatus] ?? 'Request Refused',
+              code: 'transient_unavailable',
+              detail,
+              retryable: upstreamStatus === 408 || upstreamStatus === 429 || upstreamStatus >= 500,
+              headers,
+              extra: { upstream_status: upstreamStatus },
+          })
+        : unreachableProblem(detail, headers, upstreamStatus);
+
 /** What a `/v2` problem asks of the client (the contract's `Action`). */
 export type V2Action = 'retry' | 'fix' | 'stop';
 
@@ -307,6 +334,22 @@ const V2_CODES: Record<string, { code: string; action: V2Action }> = {
     unauthorized: { code: 'unauthenticated', action: 'fix' },
 };
 
+/**
+ * The Bearer challenge of a `/v2` 401, as the contract's `WWW-Authenticate`
+ * header gives it: `invalid_token` for a credential that fails a check or
+ * is missing where one is needed, and `insufficient_scope` with the scope
+ * the call needs (`components` on a component write) for a guest or a
+ * caller without a token.
+ */
+export const v2Challenge = (
+    challenge:
+        | { error: 'invalid_token' }
+        | { error: 'insufficient_scope'; scope: 'builds' | 'components' },
+): string =>
+    challenge.error === 'invalid_token'
+        ? 'Bearer realm="dfo", error="invalid_token"'
+        : `Bearer realm="dfo", error="insufficient_scope", scope="${challenge.scope}"`;
+
 /** Where a `/v2` problem's `type` points, as dfo-apis writes it. */
 export const V2_TYPE_BASE = 'https://docs.developmentfinance.org/codes/';
 
@@ -324,7 +367,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * `detail`, `pointer` and `trace_id` stay; `upstream_status` and any other
  * member the v2 Problem schema lacks go. Status stays as it is, and so do
  * the headers, except `Cache-Control: no-store` and, on a `retry` problem, a
- * `Retry-After` the answer lacks. A code the v2 registry has no entry for keeps its code and takes the
+ * `Retry-After` the answer lacks, and on a 401 the `invalid_token` challenge
+ * (v2Challenge) when the answer names none, so every 401 carries
+ * `WWW-Authenticate`. A code the v2 registry has no entry for keeps its code and takes the
  * action its status implies: `retry` for 429 and 5xx, else `stop`. An answer
  * that is not a problem document goes out unchanged.
  */
@@ -366,6 +411,10 @@ export const v2ProblemOf = async (answer: Response): Promise<Response> => {
 
     if (action === 'retry' && !headers.has('Retry-After')) {
         headers.set('Retry-After', String(v2.retry_after));
+    }
+
+    if (answer.status === 401 && !headers.has('WWW-Authenticate')) {
+        headers.set('WWW-Authenticate', v2Challenge({ error: 'invalid_token' }));
     }
 
     return new Response(JSON.stringify(v2), {

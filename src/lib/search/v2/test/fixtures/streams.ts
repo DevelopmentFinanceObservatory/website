@@ -53,6 +53,7 @@ export const answerTranscript = (answer: Answer): string => transcriptOf(answerE
 /** The problem an `error` event carries when the answer's observation read
  *  fails after the first part. */
 export const UPSTREAM_PROBLEM: Problem = {
+    type: 'https://docs.developmentfinance.org/codes/upstream_unavailable',
     title: 'Upstream unavailable',
     status: 503,
     detail: 'The observation read did not answer.',

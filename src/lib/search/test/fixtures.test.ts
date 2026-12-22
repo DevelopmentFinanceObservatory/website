@@ -202,7 +202,7 @@ test('entity-ambiguous: operations default to empty and each option rides throug
     assert.equal(part.no_data.reason, 'entity_ambiguous');
     assert.deepEqual(
         part.no_data.options?.map((option) =>
-            option.data_query.parts[0]?.entities?.map((entity) => entity.dcid ?? null),
+            option.data_query.parts?.[0]?.entities?.map((entity) => entity.dcid ?? null),
         ),
         [
             ['country/COD', 'country/FRA'],

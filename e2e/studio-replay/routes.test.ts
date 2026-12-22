@@ -16,6 +16,13 @@ import test, { after, before } from 'node:test';
 import { componentRead, DATASET_FRAME } from '../../src/lib/studio/test/fixtures/component-read.ts';
 
 import { startSite } from './site.ts';
+import {
+    CACHE,
+    COMPONENT_BASE,
+    datasetRef,
+    problemBody,
+} from '../../src/lib/test/contractBodies.ts';
+import { checkedServer, contractExempt } from '../../src/lib/test/contractReplies.ts';
 
 const V1_CARD = 'cmp_00000000000000000000000001';
 const V2_CARD = 'comp_00000000000000000000000001';
@@ -34,15 +41,16 @@ const FIRST_SHARD = /^(?:1\/\d+)?$/.test(process.env.STUDIO_REPLAY_SHARD ?? '');
 
 const card = { component_id: V1_CARD, revision: 3, frame: DATASET_FRAME };
 
-const stamped = { published: true, revision: 1, created_at: '2026-12-17T00:00:00Z' };
+const SLOT_SPEC = `spec_${'a'.repeat(32)}`;
+const SLOT_CV = `cv_${'a'.repeat(32)}`;
 /** A page slot showing `value`, live or saved by a freeze. */
 const slotItem = (id: string, value: number, live: boolean) => ({
-    ...stamped,
+    ...COMPONENT_BASE,
     id,
     kind: 'table',
-    source: { dataset: 'spec_a', ...(live ? {} : { version: 'cv_a' }) },
-    drawn_on: { version: 'cv_a', ...(live ? { since: stamped.created_at } : {}) },
-    payload: { rows: [{ value }] },
+    source: { dataset: datasetRef(SLOT_SPEC), ...(live ? {} : { version: SLOT_CV }) },
+    drawn_on: { version: SLOT_CV, ...(live ? { since: COMPONENT_BASE.created_at } : {}) },
+    payload: { rows: [{ stat_var: 'sv', time_period: '2020', value }] },
 });
 // What PAGE shows, or null once its owner withdrew it.
 let pageItems: object[] | null = [];
@@ -51,140 +59,168 @@ const createKeys: (string | undefined)[] = [];
 const guestTokens: (string | null)[] = [];
 
 const seen: string[] = [];
-const apis = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://apis.test');
-    const json = (body: unknown, headers: Record<string, string> = {}) =>
-        res
-            .writeHead(200, { 'content-type': 'application/json', ...headers })
-            .end(JSON.stringify(body));
+// The first-party proof each /internal/* read carried.
+const proofs: (string | undefined)[] = [];
+const REFRESH_PRINCIPAL = 'routes-test-refresh';
+const apis = createServer(
+    checkedServer((req, res) => {
+        const url = new URL(req.url ?? '/', 'http://apis.test');
+        // dfo-apis's no-store on every /v2 component and first-party read here, with a validator
+        // on a component. The /api/presentation reads name their own.
+        const cache = url.pathname.startsWith('/internal/')
+            ? { 'cache-control': CACHE.noStore }
+            : url.pathname.startsWith('/v2/')
+              ? { 'cache-control': CACHE.componentWrite, etag: '"c0ffee"' }
+              : {};
+        const json = (body: unknown, headers: Record<string, string> = {}) =>
+            res
+                .writeHead(200, { 'content-type': 'application/json', ...cache, ...headers })
+                .end(JSON.stringify(body));
+        const problem = (status: number, code: string) =>
+            res
+                .writeHead(status, {
+                    'content-type': 'application/problem+json',
+                    'cache-control': CACHE.noStore,
+                })
+                .end(JSON.stringify(problemBody(status, code)));
 
-    seen.push(`${req.method} ${url.pathname}${url.search}`);
+        seen.push(`${req.method} ${url.pathname}${url.search}`);
+        if (url.pathname.startsWith('/internal/')) {
+            proofs.push(req.headers['x-dfo-principal'] as string | undefined);
+        }
 
-    if (url.pathname === SITEVERIFY.pathname) {
-        let form = '';
+        if (url.pathname === SITEVERIFY.pathname) {
+            let form = '';
 
-        req.on('data', (chunk) => (form += chunk));
-        req.on('end', () => {
-            const sent = new URLSearchParams(form);
+            req.on('data', (chunk) => (form += chunk));
+            req.on('end', () => {
+                const sent = new URLSearchParams(form);
 
-            guestTokens.push(sent.get('response'));
-            json({
-                success: sent.get('response') === 'solved' && sent.get('secret') === TURNSTILE_KEY,
+                guestTokens.push(sent.get('response'));
+                json({
+                    success:
+                        sent.get('response') === 'solved' && sent.get('secret') === TURNSTILE_KEY,
+                });
             });
-        });
 
-        return;
-    }
+            return;
+        }
 
-    if (req.method === 'POST' && url.pathname === '/v2/components') {
-        const key = req.headers['idempotency-key'];
+        if (req.method === 'POST' && url.pathname === '/v2/components') {
+            const key = req.headers['idempotency-key'];
 
-        req.resume();
-        createKeys.push(key as string | undefined);
+            req.resume();
+            createKeys.push(key as string | undefined);
 
-        return key
-            ? json({ ...stamped, id: V2_CARD, kind: 'note', text: 'A note' })
-            : res
-                  .writeHead(400, { 'content-type': 'application/problem+json' })
-                  .end(JSON.stringify({ code: 'request_invalid', status: 400 }));
-    }
+            return key
+                ? json({ ...COMPONENT_BASE, id: V2_CARD, kind: 'note', text: 'A note' })
+                : problem(400, 'request_invalid');
+        }
 
-    if (req.method === 'OPTIONS' && url.pathname === '/v2/components') {
-        return res
-            .writeHead(200, {
-                'access-control-allow-origin': ORIGIN,
-                'access-control-allow-headers': req.headers['access-control-request-headers'],
-            })
-            .end();
-    }
+        if (req.method === 'OPTIONS' && url.pathname === '/v2/components') {
+            contractExempt(res, 'a CORS preflight, which the contract does not declare');
 
-    switch (url.pathname) {
-        case `/api/presentation/components/${V1_CARD}`:
-            return json({ component_id: V1_CARD, revision: 3 }, { 'cache-control': 'no-cache' });
-        case `/v2/components/${V2_CARD}`:
-            return json({ id: V2_CARD, revision: 3 });
-        case `/api/presentation/components/${V1_CARD}/revisions/3/data`:
-        case `/api/presentation/shares/${SHARE}/slots/1/data`:
             return res
                 .writeHead(200, {
-                    'content-type': 'text/csv',
-                    'content-disposition': 'attachment; filename="card.csv"',
+                    'access-control-allow-origin': ORIGIN,
+                    'access-control-allow-headers': req.headers['access-control-request-headers'],
                 })
-                .end('year,value\n2020,1\n');
-        case `/api/presentation/shares/${SHARE}`:
-            return json({
-                id: SHARE,
-                title: 'A share',
-                kind: 'canvas',
-                mode: 'snapshot',
-                revision: 1,
-                created_at: '2026-12-17T00:00:00Z',
-                payload: {
-                    widgets: [{ id: 'w1', kind: 'chart', turn: 1, chartType: 'line', slot: 0 }],
-                    messages: [],
-                },
-                slots: [{ slot: 1, card }],
-            });
-        case `/api/presentation/shares/${SHARE}/slots/1`:
-            return json(
-                {
-                    ...componentRead(V1_CARD, 3, DATASET_FRAME),
-                    frame: DATASET_FRAME,
-                    freshness: 'current',
-                    retention: null,
-                },
-                { 'cache-control': 'public, max-age=300', etag: '"slot"' },
-            );
-        case `/v2/components/${MOVED}`:
-            return res.writeHead(308, { location: `/v2/components/${MOVED_PAGE}` }).end();
-        case `/v2/components/${MOVED_PAGE}`:
-            return json({
-                ...stamped,
-                id: MOVED_PAGE,
-                kind: 'page',
-                title: 'A share',
-                live: false,
-                items: [slotItem(V2_CARD, 1, false)],
-            });
-        case `/api/presentation/shares/${MOVED}`:
-            return json({
-                id: MOVED,
-                title: 'A share',
-                kind: 'canvas',
-                mode: 'snapshot',
-                revision: 1,
-                created_at: stamped.created_at,
-                payload: { widgets: [], messages: [] },
-                slots: [
-                    {
-                        slot: 1,
-                        card: {
-                            component_id: V1_CARD,
-                            revision: 1,
-                            frame: { spec_id: 'spec_a', content_version: 'cv_a' },
-                        },
+                .end();
+        }
+
+        switch (url.pathname) {
+            case `/api/presentation/components/${V1_CARD}`:
+                return json(
+                    { component_id: V1_CARD, revision: 3 },
+                    { 'cache-control': 'no-cache' },
+                );
+            case `/v2/components/${V2_CARD}`:
+            case `/internal/presentation/components/${V2_CARD}/drawing`:
+                return json({ ...COMPONENT_BASE, id: V2_CARD, kind: 'line', revision: 3 });
+            case `/api/presentation/components/${V1_CARD}/revisions/3/data`:
+            case `/api/presentation/shares/${SHARE}/slots/1/data`:
+                return res
+                    .writeHead(200, {
+                        'content-type': 'text/csv',
+                        'content-disposition': 'attachment; filename="card.csv"',
+                    })
+                    .end('year,value\n2020,1\n');
+            case `/api/presentation/shares/${SHARE}`:
+                return json({
+                    id: SHARE,
+                    title: 'A share',
+                    kind: 'canvas',
+                    mode: 'snapshot',
+                    revision: 1,
+                    created_at: '2026-12-17T00:00:00Z',
+                    payload: {
+                        widgets: [{ id: 'w1', kind: 'chart', turn: 1, chartType: 'line', slot: 0 }],
+                        messages: [],
                     },
-                ],
-            });
-        case `/v2/components/${PAGE}`:
-            return pageItems
-                ? json({
-                      ...stamped,
-                      id: PAGE,
-                      kind: 'page',
-                      title: 'A page',
-                      items: pageItems,
-                      live: pageLive,
-                  })
-                : res
-                      .writeHead(410, { 'content-type': 'application/problem+json' })
-                      .end(JSON.stringify({ code: 'component_withdrawn', status: 410 }));
-        default:
-            res.writeHead(404, { 'content-type': 'application/problem+json' }).end(
-                JSON.stringify({ code: 'not_found', status: 404 }),
-            );
-    }
-});
+                    slots: [{ slot: 1, card }],
+                });
+            case `/api/presentation/shares/${SHARE}/slots/1`:
+                return json(
+                    {
+                        ...componentRead(V1_CARD, 3, DATASET_FRAME),
+                        frame: DATASET_FRAME,
+                        freshness: 'current',
+                        retention: null,
+                    },
+                    { 'cache-control': 'public, max-age=300', etag: '"slot"' },
+                );
+            case `/v2/components/${MOVED}`:
+                return res
+                    .writeHead(308, {
+                        location: `/v2/components/${MOVED_PAGE}`,
+                        'cache-control': CACHE.noStore,
+                    })
+                    .end();
+            case `/v2/components/${MOVED_PAGE}`:
+                return json({
+                    ...COMPONENT_BASE,
+                    id: MOVED_PAGE,
+                    kind: 'page',
+                    title: 'A share',
+                    live: false,
+                    items: [slotItem(V2_CARD, 1, false)],
+                });
+            case `/api/presentation/shares/${MOVED}`:
+                return json({
+                    id: MOVED,
+                    title: 'A share',
+                    kind: 'canvas',
+                    mode: 'snapshot',
+                    revision: 1,
+                    created_at: COMPONENT_BASE.created_at,
+                    payload: { widgets: [], messages: [] },
+                    slots: [
+                        {
+                            slot: 1,
+                            card: {
+                                component_id: V1_CARD,
+                                revision: 1,
+                                frame: { spec_id: SLOT_SPEC, content_version: SLOT_CV },
+                            },
+                        },
+                    ],
+                });
+            case `/v2/components/${PAGE}`:
+                return pageItems
+                    ? json({
+                          ...COMPONENT_BASE,
+                          id: PAGE,
+                          kind: 'page',
+                          title: 'A page',
+                          items: pageItems,
+                          live: pageLive,
+                      })
+                    : problem(410, 'component_withdrawn');
+            default:
+                problem(404, 'not_found');
+        }
+    }),
+);
 
 type Answer = { status: number; headers: IncomingHttpHeaders; body: string };
 
@@ -252,6 +288,7 @@ before(async () => {
         V2_VERSIONS_ENABLED: 'true',
         V2_COMPONENTS_ENABLED: 'true',
         V2_COMPONENT_SHARE_REDIRECTS_ENABLED: 'true',
+        LIVE_REFRESH_PRINCIPAL: REFRESH_PRINCIPAL,
         V2_VISITOR_TOKENS_ENABLED: 'true',
         DFO_TOKEN_ISSUER: ORIGIN,
         DFO_TOKEN_SIGNING_KEY: JSON.stringify({
@@ -313,11 +350,26 @@ test(
     'with the component switches on, a v2 card and its file come from the v2 API',
     routes,
     async () => {
+        proofs.length = 0;
         const read = await ask(on.url, `/api/studio/components/${V2_CARD}?revision=3`);
 
         assert.equal(read.status, 200);
-        assert.deepEqual(seen, [`GET /v2/components/${V2_CARD}?view=presentation&revision=3`]);
+        assert.deepEqual(seen, [
+            `GET /internal/presentation/components/${V2_CARD}/drawing?revision=3`,
+        ]);
+        assert.deepEqual(proofs, [REFRESH_PRINCIPAL]);
         assert.equal(read.headers['cache-control'], 'private, no-store');
+
+        // A saved v1 card tries its exact drawing on the first-party legacy
+        // route, then the v1 read.
+        const legacy = await ask(on.url, `/api/studio/components/${V1_CARD}?revision=3`);
+
+        assert.equal(legacy.status, 200);
+        assert.deepEqual(seen, [
+            `GET /internal/presentation/components/${V1_CARD}/legacy?revision=3`,
+            `GET /api/presentation/components/${V1_CARD}?revision=3`,
+        ]);
+        assert.deepEqual(proofs, [REFRESH_PRINCIPAL, REFRESH_PRINCIPAL]);
 
         const rows = await ask(
             on.url,
@@ -426,7 +478,7 @@ test(
             const file = await csv();
 
             assert.equal(file.status, 200);
-            assert.equal(file.body, `value\r\n${value}\r\n`);
+            assert.equal(file.body, `stat_var,time_period,value\r\nsv,2020,${value}\r\n`);
             assert.match((await embed()).body, new RegExp(`<td>${value}</td>`));
         }
 

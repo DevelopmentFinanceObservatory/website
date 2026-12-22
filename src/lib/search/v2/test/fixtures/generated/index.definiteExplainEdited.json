@@ -2,6 +2,7 @@
   "as_of": "2026-12-14",
   "next": [
     {
+      "body_schema": "DatasetCreateRequest",
       "href": "/v2/datasets",
       "method": "POST"
     }
@@ -72,31 +73,31 @@
           "about": "where:",
           "kind": "place",
           "label": "Kenya",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "total population",
           "node": "count",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "in 2022",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "World Development Indicators",
           "node": "dc/base/WorldDevelopmentIndicators",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "Kenya",
           "node": "country/KEN",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "question": "population",

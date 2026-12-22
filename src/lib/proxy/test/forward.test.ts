@@ -26,6 +26,12 @@ const JSON_BODY = Buffer.from(
 
 // The upstream responses held open, by path, for a test to finish.
 const held = new Map<string, ServerResponse>();
+// The status of each first-party path whose refusal sends half a body and stalls.
+const STALLED_STATUS = {
+    '/internal/forbidden-stalls': 403,
+    '/internal/timeout-stalls': 408,
+    '/internal/precondition-stalls': 412,
+} as const;
 // The request headers the upstream last received, by path.
 const received = new Map<string, Record<string, string | string[] | undefined>>();
 // The body bytes the Graph variables route last received, as text.
@@ -124,6 +130,39 @@ const upstream = createServer((req, res) => {
             res.writeHead(200, { 'content-type': 'text/event-stream' });
             res.flushHeaders();
             held.set(req.url, res);
+            break;
+        case '/internal/x?revision=1':
+            res.writeHead(401, { 'content-type': 'application/problem+json' });
+            res.end('{"code":"unauthenticated"}');
+            break;
+        case '/internal/missing':
+            res.writeHead(404, { 'content-type': 'application/problem+json' });
+            res.end('{"code":"not_found"}');
+            break;
+        case '/internal/no-route':
+            res.writeHead(404, { 'content-type': 'text/plain' }).end('no route');
+            break;
+        case '/internal/unchanged':
+            res.writeHead(304).end();
+            break;
+        case '/internal/long':
+            res.writeHead(503, { 'content-type': 'application/problem+json' });
+            res.end(JSON.stringify({ code: 'x', detail: 'y'.repeat(65_536) }));
+            break;
+        case '/internal/stalls':
+            res.writeHead(503, {
+                'content-type': 'application/problem+json',
+                'retry-after': '7',
+            });
+            res.write('{"code":');
+            break;
+        case '/internal/forbidden-stalls':
+        case '/internal/timeout-stalls':
+        case '/internal/precondition-stalls':
+            res.writeHead(STALLED_STATUS[req.url], {
+                'content-type': 'application/problem+json',
+            });
+            res.write('{"code":');
             break;
         default:
             res.writeHead(404).end();
@@ -474,3 +513,111 @@ test("forward: the proxy's own 429 and 502 to a public Graph read carry CORS", a
         assert.equal(res.headers.get('access-control-allow-origin'), null);
     }
 });
+
+test('forward: a first-party read that fails logs its status and code, and an unset proof is a 502', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const { LIVE_REFRESH_PRINCIPAL } = process.env;
+
+    t.after(() => {
+        if (LIVE_REFRESH_PRINCIPAL === undefined) delete process.env.LIVE_REFRESH_PRINCIPAL;
+        else process.env.LIVE_REFRESH_PRINCIPAL = LIVE_REFRESH_PRINCIPAL;
+    });
+
+    for (const [principal, status, line] of [
+        [undefined, 502, { status: undefined, code: 'proof_unset' }],
+        ['wrong', 401, { status: 401, code: 'unauthenticated' }],
+    ] as const) {
+        if (principal) process.env.LIVE_REFRESH_PRINCIPAL = principal;
+        else delete process.env.LIVE_REFRESH_PRINCIPAL;
+
+        const res = await forward(new Request('http://site.test/api/v1/x') as NextRequest, {
+            target: `${base}/internal/x?revision=1`,
+            unreachable: 'The component drawing is unreachable.',
+            firstParty: true,
+        });
+
+        assert.equal(res.status, status);
+        await res.body?.cancel();
+        assert.deepEqual(
+            logged.mock.calls.map((entry) => entry.arguments[1]),
+            [{ path: '/internal/x', ...line }],
+        );
+        logged.mock.resetCalls();
+    }
+});
+
+const firstParty = async (path: string): Promise<Response> =>
+    forward(new Request('http://site.test/api/v1/x') as NextRequest, {
+        target: `${base}${path}`,
+        unreachable: 'The component drawing is unreachable.',
+        firstParty: true,
+    });
+
+test('forward: a first-party 304 or not_found is relayed unlogged, and a 404 of no route is logged', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const { LIVE_REFRESH_PRINCIPAL } = process.env;
+
+    process.env.LIVE_REFRESH_PRINCIPAL = 'proof';
+    t.after(() => {
+        if (LIVE_REFRESH_PRINCIPAL === undefined) delete process.env.LIVE_REFRESH_PRINCIPAL;
+        else process.env.LIVE_REFRESH_PRINCIPAL = LIVE_REFRESH_PRINCIPAL;
+    });
+
+    for (const [path, status, body, logs] of [
+        ['/internal/unchanged', 304, '', 0],
+        ['/internal/missing', 404, '{"code":"not_found"}', 0],
+        ['/internal/no-route', 404, 'no route', 1],
+    ] as const) {
+        const res = await firstParty(path);
+
+        assert.equal(res.status, status);
+        assert.equal(await res.text(), body);
+        assert.equal(logged.mock.callCount(), logs, path);
+    }
+});
+
+test(
+    'forward: a first-party refusal that stalls or runs long keeps its status with a problem of the proxy’s own',
+    { timeout: 10_000 },
+    async (t) => {
+        const logged = t.mock.method(console, 'error', () => {});
+        const { LIVE_REFRESH_PRINCIPAL } = process.env;
+        const { setTimeout: wait } = globalThis;
+
+        // A hundredth of each wait of the proxy's. Node's HTTP client passes its timers an argument,
+        // and they keep their time.
+        t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms = 0, ...args: []) =>
+            wait(run, args.length ? ms : ms / 100, ...args)) as typeof setTimeout);
+        process.env.LIVE_REFRESH_PRINCIPAL = 'proof';
+        t.after(() => {
+            if (LIVE_REFRESH_PRINCIPAL === undefined) delete process.env.LIVE_REFRESH_PRINCIPAL;
+            else process.env.LIVE_REFRESH_PRINCIPAL = LIVE_REFRESH_PRINCIPAL;
+        });
+
+        // Only a refusal worth another try says so, with the wait the upstream names.
+        for (const [path, refused, retry, wait] of [
+            ['/internal/long', 503, true, null],
+            ['/internal/stalls', 503, true, '7'],
+            ['/internal/forbidden-stalls', 403, false, null],
+            ['/internal/timeout-stalls', 408, true, null],
+            // A 4xx the proxy has no title of its own for.
+            ['/internal/precondition-stalls', 412, false, null],
+        ] as const) {
+            const res = await firstParty(path);
+            const { status, title, code, upstream_status, retryable } = await res.json();
+
+            assert.equal(res.status, refused);
+            assert.equal(res.headers.get('retry-after'), wait);
+            assert.ok(title);
+            assert.deepEqual(
+                [status, code, upstream_status, retryable],
+                [refused, 'transient_unavailable', refused, retry],
+            );
+            assert.deepEqual(
+                logged.mock.calls.map((entry) => entry.arguments[1]),
+                [{ path, status: refused, code: 'body_unread' }],
+            );
+            logged.mock.resetCalls();
+        }
+    },
+);

@@ -15,9 +15,14 @@ import test from 'node:test';
 import type { NextRequest } from 'next/server';
 
 import type { ForwardOptions } from '../forward.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
 
 // Echoes the request headers it received as JSON.
 const upstream = createServer((req, res) => {
+    contractExempt(
+        res,
+        'an echo of the request headers answers every path the identity tests send',
+    );
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(req.headers));
 });

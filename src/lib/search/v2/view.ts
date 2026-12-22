@@ -38,11 +38,14 @@ import type {
     Candidate,
     Edit,
     Name,
-    NameRole,
+    NameOrigin,
     NextRequest,
     NodeId,
     NodeName,
+    OptionCoverage,
+    OptionCurrency,
     OptionItem,
+    OptionOther,
     Part,
     PartPreview,
     Refusal,
@@ -53,7 +56,6 @@ import type {
     Warning,
 } from './types.ts';
 import type { EditKind } from '../searchEvents.ts';
-import type { RowPage } from './run.ts';
 
 /** What a pick does: one of useSearchRunV2's three actions. */
 export type ViewAction =
@@ -459,7 +461,7 @@ export type PickerOption = {
     action: ViewAction | null;
 };
 
-const coverageText = (coverage: OptionItem['coverage']): string | null => {
+const coverageText = (coverage: OptionCoverage | undefined): string | null => {
     const { from, to } = coverage ?? {};
 
     if (from == null && to == null) return null;
@@ -501,15 +503,42 @@ export const partLabels = (part: Part, token?: Token): Map<NodeId, string> =>
  *  `remove` on one it binds, and, where it offers neither (a role at its
  *  member cap), the replacement on `edit`. Any other row picks its option
  *  with `edit`, null on the option the part reads now. */
-const optionAction = (
-    role: PickerRole,
-    item: OptionItem,
-    isCurrent: boolean,
-): ViewAction | null => {
+const optionAction = (item: OptionItem | OptionOther, isCurrent: boolean): ViewAction | null => {
+    if (!isKnownOption(item) || item.kind === 'currency') return null;
+
     const picked = isCurrent ? undefined : item.edit;
-    const edit = isEntityRole(role) ? (item.add ?? item.remove ?? picked) : picked;
+    const edit = item.kind === 'entity' ? (item.add ?? item.remove ?? picked) : picked;
 
     return edit ? { kind: 'edit', edit } : null;
+};
+
+const KNOWN_OPTION_KINDS = new Set<string>(['entity', 'facet', 'slot', 'currency', 'base_year']);
+
+/** Whether route 7's `item` is of a kind the contract lists; any other is
+ *  shown by its id and label alone. */
+export const isKnownOption = (item: OptionItem | OptionOther): item is OptionItem =>
+    KNOWN_OPTION_KINDS.has(item.kind);
+
+/** The years, rows and parent of an option, where its kind carries them. */
+const optionFacts = (
+    item: OptionItem | OptionOther,
+): {
+    coverage?: OptionCoverage;
+    rows?: number;
+    rows_exact?: boolean;
+    parent?: NodeId;
+} => {
+    if (!isKnownOption(item)) return {};
+
+    switch (item.kind) {
+        case 'entity':
+        case 'facet':
+            return { coverage: item.coverage, rows: item.rows, rows_exact: item.rows_exact };
+        case 'slot':
+            return { rows: item.rows, rows_exact: item.rows_exact, parent: item.parent };
+        default:
+            return {};
+    }
 };
 
 /** The action that leaves an entity role unstated: the page's `clear` edit,
@@ -522,7 +551,7 @@ export const pickerClearAction = (clear: Edit | null | undefined): ViewAction | 
  *  among `items`, else by `labels` (the part's own names). */
 export const pickerOptions = (
     role: PickerRole,
-    items: readonly OptionItem[],
+    items: readonly (OptionItem | OptionOther)[],
     current: readonly NodeId[],
     labels: ReadonlyMap<NodeId, string> = new Map(),
 ): PickerOption[] => {
@@ -531,18 +560,19 @@ export const pickerOptions = (
     return items
         .map((item): PickerOption => {
             const isCurrent = current.includes(item.id);
-            const action = optionAction(role, item, isCurrent);
-            const parentLabel = item.parent ? known.get(item.parent) : undefined;
+            const action = optionAction(item, isCurrent);
+            const { coverage, rows, rows_exact, parent } = optionFacts(item);
+            const parentLabel = parent ? known.get(parent) : undefined;
 
             return {
                 key: `${role}:${item.id}`,
                 label: item.label,
                 meta:
-                    [coverageText(item.coverage), rowsText(item.rows, item.rows_exact)]
+                    [coverageText(coverage), rowsText(rows, rows_exact)]
                         .filter(Boolean)
                         .join(' · ') || null,
                 current: isCurrent,
-                parent: item.parent ?? null,
+                parent: parent ?? null,
                 detail: parentLabel ? `Within ${parentLabel}` : null,
                 action,
             };
@@ -550,15 +580,35 @@ export const pickerOptions = (
         .toSorted((a, b) => Number(b.current) - Number(a.current));
 };
 
+/** What a picker says when its filter leaves none of its rows: `reading` while
+ *  the rest of its pages are read, `no_match` once every page is, and nothing
+ *  while a page is unread, since the option may be on it. */
+export const emptyFilterNote = (
+    shown: readonly unknown[],
+    { next, loadingMore }: { next: string | null; loadingMore: boolean },
+): 'reading' | 'no_match' | null =>
+    shown.length > 0 ? null : loadingMore ? 'reading' : next === null ? 'no_match' : null;
+
 // ---------------------------------------------------------------------------
-// Unit picker (route 7 role=currency and role=base_year)
+// Unit picker (route 7 axis=currency and axis=base_year)
 // ---------------------------------------------------------------------------
 
-/** The route 7 role listing the currencies a dataset converts to. */
+/** The route 7 axis listing the currencies a dataset converts to. */
 export const CURRENCY_ROLE = 'currency';
 
-/** The route 7 role listing one currency's base years, with `currency`. */
+/** The route 7 axis listing one currency's base years, with `currency`. */
 export const BASE_YEAR_ROLE = 'base_year';
+
+/** The currency items of a route 7 page of `axis=currency`. */
+const currencyItems = (items: readonly (OptionItem | OptionOther)[]): OptionCurrency[] =>
+    items.filter((item): item is OptionCurrency => item.kind === 'currency');
+
+/** The ids of a route 7 page of `axis=base_year` that are the base year of
+ *  the unit in force. */
+export const activeBaseYears = (items: readonly (OptionItem | OptionOther)[]): NodeId[] =>
+    items.flatMap((item) =>
+        isKnownOption(item) && item.kind === 'base_year' && item.active ? [item.id] : [],
+    );
 
 export type UnitPrices = 'current' | 'constant';
 
@@ -577,7 +627,7 @@ export type CurrencyRow = {
      *  gives none, as for the unit in force */
     action: ViewAction | null;
     /** constant prices: the currency takes more than one base year, which
-     *  role=base_year lists */
+     *  axis=base_year lists */
     otherYears: boolean;
 };
 
@@ -587,9 +637,9 @@ const CURRENCY_ROLE_TITLES: Record<string, string> = {
     place: 'Place',
 };
 
-const hasRoles = (item: OptionItem): boolean => (item.roles?.length ?? 0) > 0;
+const hasRoles = (item: OptionCurrency): boolean => (item.roles?.length ?? 0) > 0;
 
-const currencyLabel = (item: OptionItem): string => {
+const currencyLabel = (item: OptionCurrency): string => {
     const name = item.label.charAt(0).toUpperCase() + item.label.slice(1);
     const roles = (item.roles ?? []).map((role) => CURRENCY_ROLE_TITLES[role] ?? role);
 
@@ -598,8 +648,8 @@ const currencyLabel = (item: OptionItem): string => {
 
 /** The price basis the unit in force is stated at: constant where a currency
  *  item's `constant` is active, otherwise current. */
-export const activePrices = (items: readonly OptionItem[]): UnitPrices =>
-    items.some((item) => item.constant?.active) ? 'constant' : 'current';
+export const activePrices = (items: readonly (OptionItem | OptionOther)[]): UnitPrices =>
+    currencyItems(items).some((item) => item.constant?.active) ? 'constant' : 'current';
 
 /**
  * Route 7's currency items as the unit picker's rows at `prices`: each
@@ -609,8 +659,11 @@ export const activePrices = (items: readonly OptionItem[]): UnitPrices =>
  * pick posts the basis's edit as route 7 gives it; at constant prices that
  * edit states the base year route 7 completes to (`base_year`).
  */
-export const currencyRows = (items: readonly OptionItem[], prices: UnitPrices): CurrencyRow[] =>
-    items
+export const currencyRows = (
+    items: readonly (OptionItem | OptionOther)[],
+    prices: UnitPrices,
+): CurrencyRow[] =>
+    currencyItems(items)
         .toSorted(
             (a, b) =>
                 Number(b[prices]?.active ?? false) - Number(a[prices]?.active ?? false) ||
@@ -657,8 +710,8 @@ export const currencyRows = (items: readonly OptionItem[], prices: UnitPrices): 
  *  when nothing is offered. */
 export type CalloutKind = 'choose' | 'alternate' | 'readings' | 'change' | 'catalogue' | 'studio';
 
-/** The catalogue a refusal's `next` reads: the whole of it (`GET /v2`), or
- *  the variables with data at one place (route 15,
+/** The catalogue a refusal's `next` reads: the whole of it (route 13,
+ *  `GET /v2/graph/node?kind=source`), or the variables with data at one place (route 15,
  *  `GET /v2/graph/node/members?id=<place>&relation=variable`). */
 export type CalloutCatalogue = { place: NodeId | null };
 
@@ -696,12 +749,12 @@ const nextDataset = (href: string): SpecId | null => {
     return id ? decodeURIComponent(id) : null;
 };
 
-const CATALOGUE_PATHS = new Set(['/v2', '/v2/']);
+const NODES_PATH = '/v2/graph/node';
 const MEMBERS_PATH = '/v2/graph/node/members';
 
-/** The catalogue a `next` request reads: a GET of `/v2` is the whole
- *  catalogue, and a GET of route 15 for a node's variables is the
- *  catalogue at that place. Null for any other request. */
+/** The catalogue a `next` request reads: a GET of the source nodes
+ *  with no other parameter is the whole catalogue, and a GET of route 15 for a
+ *  node's variables is the catalogue at that place. Null for any other request. */
 const nextCatalogue = (request: NextRequest): CalloutCatalogue | null => {
     if (request.method !== 'GET') return null;
 
@@ -713,7 +766,9 @@ const nextCatalogue = (request: NextRequest): CalloutCatalogue | null => {
         return null;
     }
 
-    if (CATALOGUE_PATHS.has(url.pathname)) return { place: null };
+    if (url.pathname === NODES_PATH && url.search === '?kind=source') {
+        return { place: null };
+    }
 
     const place = url.searchParams.get('id');
 
@@ -868,7 +923,7 @@ export type WhyRowKind =
     | 'code'
     | 'licence';
 
-/** One line of the Why panel. `code` is the name role of a `name` line,
+/** One line of the Why panel. `code` is the name origin of a `name` line,
  *  the publisher code of a `code` line, and the assumption, departure or
  *  warning code of any other. `about` is the binding the line is about
  *  (`where:`, `origin:`); `nodes` the graph nodes it names; `action` clears
@@ -885,9 +940,9 @@ export type WhyLine = {
     action: ViewAction | null;
 };
 
-/** The roles of a part's names in the order the panel lists them, each
+/** The origins of a part's names in the order the panel lists them, each
  *  with its line's lead. */
-const NAME_ROLES: [NameRole, string][] = [
+const NAME_ORIGINS: [NameOrigin, string][] = [
     ['asked', 'Asked for'],
     ['served', 'Read from'],
     ['provider_reported', "Reported by the provider's own table"],
@@ -895,13 +950,13 @@ const NAME_ROLES: [NameRole, string][] = [
     ['excluded', 'Left out'],
 ];
 
-/** One line per role the part's names hold: the labels of that role's
+/** One line per origin the part's names hold: the labels of that origin's
  *  names, each once, and their nodes. */
 const nameLines = (names: readonly Name[]): WhyLine[] =>
-    NAME_ROLES.flatMap(([role, lead]): WhyLine[] => {
+    NAME_ORIGINS.flatMap(([origin, lead]): WhyLine[] => {
         const named = names.filter(
             (name): name is NodeName =>
-                name.kind !== 'code' && 'role' in name && name.role === role,
+                name.kind !== 'code' && 'origin' in name && name.origin === origin,
         );
 
         if (named.length === 0) return [];
@@ -912,8 +967,8 @@ const nameLines = (names: readonly Name[]): WhyLine[] =>
         return [
             {
                 kind: 'name',
-                key: `name:${role}`,
-                code: role,
+                key: `name:${origin}`,
+                code: origin,
                 about: null,
                 text: `${lead}: ${labels.join(', ')}`,
                 nodes,
@@ -1010,8 +1065,9 @@ const codeWords = (code: string): string => {
     return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** A warning's line: its detail, or its code's text, then the members it
- *  names. */
+/** A warning's line, then the members it names. A warning reads its detail,
+ *  whether or not the page knows its code; one with none reads the code's text
+ *  (WARNING_TEXT), or the code in words. */
 export const warningText = (warning: Warning): string => {
     const members = labelsOf(warning.params?.members);
     const text = warning.detail ?? WARNING_TEXT[warning.code] ?? codeWords(warning.code);
@@ -1234,6 +1290,10 @@ export const previewView = (preview: PartPreview | undefined): PreviewView | nul
 
 export type PreviewColumn = { key: string; label: string };
 
+/** The rows a preview table shows: route 11's first page (RowPage), or a
+ *  version's facts `preview`, whose rows hold each role's label. */
+export type PreviewPage = { items: readonly Record<string, unknown>[]; next_page_token?: string };
+
 export type PreviewTable = {
     columns: PreviewColumn[];
     /** one cell text per column, for each row the page read */
@@ -1248,38 +1308,77 @@ const ungroupedFormat = new Intl.NumberFormat('en-US', {
 });
 
 /** A cell's text: a string as sent, a number in US format with at most two
- *  decimals, a node's label; null for a value with no text. Only the value
- *  column groups its thousands, so a numeric year reads 2022. */
+ *  decimals; null for a value with no text. Only the value column groups its
+ *  thousands. */
 const cellText = (value: unknown, key: string): string | null => {
     if (typeof value === 'string') return value;
     if (typeof value === 'number') {
         return (key === 'value' ? valueFormat : ungroupedFormat).format(value);
     }
-    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-    if (isLabelled(value)) return value.label;
 
     return null;
 };
 
+/** A column key as a heading: financingRecipient and time_period read
+ *  "Financing recipient" and "Time period". */
 const columnLabel = (key: string): string => {
-    const words = key.replaceAll('_', ' ');
+    const words = key
+        .replaceAll('_', ' ')
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .toLowerCase();
 
     return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 };
 
-const FIRST_COLUMNS = ['period', 'date'];
+/** The period column: route 11's rows (FrameRow) name it `time_period`, a
+ *  version's facts preview (PreviewRow) `period`. */
+const PERIODS = ['time_period', 'period'];
+
+const LABEL_SUFFIX = '_label';
+
+/** The columns a role's label column stands in for: FrameRow's `<role>`
+ *  node id, its code columns and its party columns. */
+const labelledAway = (label: string): string[] => {
+    const role = label.slice(0, -LABEL_SUFFIX.length);
+
+    return [
+        role,
+        `${role}_code`,
+        `${role}_code_system`,
+        `${role}_party_kind`,
+        `${role}_type`,
+        `${role}_party_class`,
+        `${role}_party_whole`,
+    ];
+};
 
 /** A version's first page as a table, the rows route 11 read
- *  (PREVIEW_ROWS, rowsHref): every column some row has text for, in the
- *  rows' own order, with the period first and the value last. */
-export const previewTable = (page: RowPage): PreviewTable => {
-    const keys = [...new Set(page.items.flatMap((row) => Object.keys(row)))].filter((key) =>
+ *  (PREVIEW_ROWS, rowsHref) or its facts preview, in the rows' own order,
+ *  with the period first and the value last. A column shows when some row has text for it
+ *  and, on a page of two or more rows, its text differs between rows: a fact
+ *  every row shares is the part's sentence, unit or source, which the page
+ *  states above the table. A role shows by its `<role>_label`, under the
+ *  role's heading, in place of its id, code and party columns. The period
+ *  and value columns always show. */
+export const previewTable = (page: PreviewPage): PreviewTable => {
+    const present = [...new Set(page.items.flatMap((row) => Object.keys(row)))].filter((key) =>
         page.items.some((row) => cellText(row[key], key) !== null),
     );
-    const rank = (key: string) => (FIRST_COLUMNS.includes(key) ? 0 : key === 'value' ? 2 : 1);
+    const replaced = new Set(
+        present
+            .filter((key) => key.endsWith(LABEL_SUFFIX) && key.length > LABEL_SUFFIX.length)
+            .flatMap(labelledAway),
+    );
+    const always = (key: string) => PERIODS.includes(key) || key === 'value';
+    const varies = (key: string) =>
+        page.items.length < 2 || new Set(page.items.map((row) => cellText(row[key], key))).size > 1;
+    const keys = present.filter((key) => !replaced.has(key) && (always(key) || varies(key)));
+    const heading = (key: string) =>
+        columnLabel(key.endsWith(LABEL_SUFFIX) ? key.slice(0, -LABEL_SUFFIX.length) : key);
+    const rank = (key: string) => (PERIODS.includes(key) ? 0 : key === 'value' ? 2 : 1);
     const columns = keys
         .toSorted((a, b) => rank(a) - rank(b))
-        .map((key) => ({ key, label: columnLabel(key) }));
+        .map((key) => ({ key, label: heading(key) }));
 
     return {
         columns,

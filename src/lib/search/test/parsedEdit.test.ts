@@ -220,7 +220,7 @@ test("entityChoiceGroups groups the refusal's options by the wording each settle
     // Each choice posts its option's one part unchanged, the resolved entity pinned too.
     const [, republic] = groups[0].options;
 
-    assert.equal(entityChoicePart(republic), noData.options![1].data_query.parts[0]);
+    assert.equal(entityChoicePart(republic), noData.options![1].data_query.parts?.[0]);
     assert.deepEqual(
         entityChoicePart(republic)?.entities?.map((entity) => entity.dcid),
         ['country/COG', 'country/FRA'],

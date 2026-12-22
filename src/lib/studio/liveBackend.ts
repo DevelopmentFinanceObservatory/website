@@ -5,7 +5,12 @@
  *   GET {apis}/api/presentation/components/{id}?revision=N        readComponent,
  *                                                                 readPeriodMode
  *
- * The route carries no credential. Callers inject the fetch (src/lib/apisAuth
+ * With the component switches on, a cmp_ card's exact saved drawing comes
+ * first from the first-party `GET {apis}/internal/presentation/components/
+ * {id}/legacy` (src/lib/components/legacyDrawing.ts), through
+ * `apisFirstPartyFetch`, which carries the site's proof.
+ *
+ * The v1 route carries no credential. Callers inject the fetch (src/lib/apisAuth
  * through `SharesBackend`), which adds the site's Cloud Run ID token. A
  * share slot's card has the read's shape, so `componentReadOf` and
  * `drawnFrame` read it too.
@@ -17,6 +22,8 @@
  * No database or path-alias dependency, so `node --test` imports it directly.
  */
 
+import { apisCall } from '../apis/call.ts';
+import { apisFirstPartyFetch } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import type { CardRef, FrameRef } from '../chat/widgets.ts';
 import { readComponent as readV2Component } from '../components/client.ts';
@@ -28,6 +35,9 @@ type UnknownRecord = Record<string, unknown>;
 export type LiveBackend = {
     apisBase: string;
     fetch: typeof fetch;
+    // The fetch for the first-party `/internal/*` reads; unset,
+    // `apisFirstPartyFetch`, which carries the site's proof.
+    firstPartyFetch?: typeof fetch;
     // Bounds every call made with this backend.
     signal?: AbortSignal;
 };
@@ -157,7 +167,7 @@ const send = async (backend: LiveBackend, url: string): Promise<Response> => {
     let res: Response;
 
     try {
-        res = await backend.fetch(url, {
+        res = await apisCall(backend.fetch, url, {
             cache: 'no-store',
             redirect: 'manual',
             signal: backend.signal,
@@ -256,7 +266,11 @@ const storedDrawing = async (backend: LiveBackend, ref: CardRef): Promise<Unknow
     const path = componentPath(ref);
     const v2 = componentPagesEnabled()
         ? await readLegacyDrawing(
-              { base: backend.apisBase, fetch: backend.fetch, signal: backend.signal },
+              {
+                  base: backend.apisBase,
+                  fetch: backend.firstPartyFetch ?? apisFirstPartyFetch,
+                  signal: backend.signal,
+              },
               ref.component_id,
               ref.revision,
           )

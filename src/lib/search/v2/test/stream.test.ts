@@ -31,6 +31,8 @@ import {
     streamFixtures,
     type StreamFixture,
 } from './fixtures/streams.ts';
+import { apisReplies, problemBody } from '../../../test/contractBodies.ts';
+import { contractExempt } from '../../../test/contractReplies.ts';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const contract = JSON.parse(
@@ -331,10 +333,10 @@ const withFetch = async (
 ) => {
     const original = globalThis.fetch;
     const calls: { url: string; init: RequestInit }[] = [];
-    globalThis.fetch = (async (url: string, init: RequestInit) => {
+    globalThis.fetch = apisReplies((async (url: string, init: RequestInit) => {
         calls.push({ url, init });
         return respond(url, init);
-    }) as typeof fetch;
+    }) as typeof fetch);
     try {
         await run(calls);
     } finally {
@@ -375,13 +377,13 @@ test('resolveStreamV2: posts the request for a stream and reads it', async () =>
 });
 
 test('resolveStreamV2: a non-2xx response settles on its problem and status', async () => {
-    const problem = { code: 'rate_limited', action: 'retry', status: 429, retry_after: 30 };
+    const problem = problemBody(429, 'rate_limited', { retry_after: 30 });
 
     await withFetch(
         () =>
             new Response(JSON.stringify(problem), {
                 status: 429,
-                headers: { 'content-type': 'application/problem+json' },
+                headers: { 'content-type': 'application/problem+json', 'retry-after': '30' },
             }),
         async () => {
             const outcome = await resolveStreamV2({ question: 'aid to Kenya' });
@@ -398,7 +400,14 @@ test('resolveStreamV2: a non-2xx response settles on its problem and status', as
 
 test('resolveStreamV2: a non-2xx response with no problem document fails as unreadable', async () => {
     await withFetch(
-        () => new Response('<html>Bad gateway</html>', { status: 502 }),
+        () =>
+            contractExempt(
+                new Response('<html>Bad gateway</html>', {
+                    status: 502,
+                    headers: { 'content-type': 'text/html' },
+                }),
+                'a load balancer in front of dfo-apis answers an HTML 502',
+            ),
         async () => {
             await assert.rejects(
                 resolveStreamV2({ question: 'aid to Kenya' }),
@@ -427,7 +436,11 @@ test('resolveStreamV2: a buffered answer is the answer', async () => {
 
 test('resolveStreamV2: a 2xx that is neither a stream nor JSON fails as not_a_stream', async () => {
     await withFetch(
-        () => new Response('hello', { headers: { 'content-type': 'text/plain' } }),
+        () =>
+            contractExempt(
+                new Response('hello', { headers: { 'content-type': 'text/plain' } }),
+                'a malformed 2xx proves the reader refuses what is neither a stream nor JSON',
+            ),
         async () => {
             await assert.rejects(
                 resolveStreamV2({ question: 'aid to Kenya' }),
@@ -442,7 +455,7 @@ test('resolveStreamV2: a 2xx that is neither a stream nor JSON fails as not_a_st
 });
 
 for (const [name, status, contentType] of [
-    ['a problem body', 502, 'application/problem+json'],
+    ['a problem body', 503, 'application/problem+json'],
     ['a buffered answer', 200, 'application/json'],
 ] as const) {
     test(`resolveStreamV2: an abort while reading ${name} rejects with the abort`, async () => {
@@ -458,7 +471,10 @@ for (const [name, status, contentType] of [
                     controller.abort();
                     throw new DOMException('The operation was aborted.', 'AbortError');
                 };
-                return response;
+                return contractExempt(
+                    response,
+                    'the body is cut short, since the read aborts before it is parsed',
+                );
             },
             async () => {
                 await assert.rejects(

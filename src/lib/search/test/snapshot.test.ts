@@ -14,6 +14,7 @@ import {
     VERSION_NOT_KEPT,
 } from '../snapshot.ts';
 import { artifact } from './fixtures/dataset-documents.ts';
+import { apisReplies, jobBody, problemBody, versionFacts } from '../../test/contractBodies.ts';
 
 // The manifest lists a statistics artifact, a Parquet frame, a
 // column-enriched CSV bundle, then the plain CSV bundle a mint without
@@ -445,6 +446,7 @@ const V2_SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const V2_CV = 'cv_0123456789abcdef0123456789abcdef';
 const V2_VERSION = `/v2/datasets/${V2_SPEC}/versions/${V2_CV}`;
 const CSV_SHA = 'c5'.repeat(32);
+const V2_JOB = 'job_01J0000000000000000000000A';
 
 // dfo-apis on the /v2 version path: route 8 answers 202 with a job (or
 // `route8Status` with a problem), the job reads succeeded with the
@@ -456,9 +458,12 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' 
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
         new Response(JSON.stringify(body), {
             status,
-            headers: { 'content-type': 'application/json', ...headers },
+            headers: {
+                'content-type': status >= 400 ? 'application/problem+json' : 'application/json',
+                ...headers,
+            },
         });
-    const fetchImpl = (async (url: string, init: RequestInit = {}) => {
+    const fetchImpl = apisReplies((async (url: string, init: RequestInit = {}) => {
         const method = init.method ?? 'GET';
 
         calls.push({
@@ -470,35 +475,58 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' 
 
         if (method === 'POST' && url === `https://api/v2/datasets/${V2_SPEC}/versions`) {
             return route8Status === 202
-                ? json(202, { id: 'job_1', status: 'running' }, { location: '/v2/jobs/job_1' })
-                : json(route8Status, { code: 'too_many_rows', detail: 'Too many rows.' });
+                ? json(202, jobBody({ id: V2_JOB, dataset: V2_SPEC, status: 'queued' }), {
+                      location: `/v2/jobs/${V2_JOB}`,
+                      'retry-after': '0',
+                  })
+                : json(
+                      route8Status,
+                      problemBody(route8Status, 'too_many_rows', { detail: 'Too many rows.' }),
+                  );
         }
 
-        if (url === 'https://api/v2/jobs/job_1') {
-            return json(200, {
-                id: 'job_1',
-                status: 'succeeded',
-                result: { version: V2_CV, href: V2_VERSION },
-            });
+        if (url === `https://api/v2/jobs/${V2_JOB}`) {
+            return json(
+                200,
+                jobBody({
+                    id: V2_JOB,
+                    dataset: V2_SPEC,
+                    status: 'succeeded',
+                    result: { kind: 'version', version: V2_CV, href: V2_VERSION, files: {} },
+                }),
+            );
         }
 
         if (url === `https://api${V2_VERSION}`) {
-            return json(200, {
-                id: V2_CV,
-                dataset: V2_SPEC,
-                files: {
-                    csv: { href: `${V2_VERSION}/data?format=csv`, sha256: CSV_SHA },
-                    parquet: { href: `${V2_VERSION}/data?format=parquet`, sha256: 'a1'.repeat(32) },
-                },
-            });
+            return json(
+                200,
+                versionFacts({
+                    id: V2_CV,
+                    dataset: V2_SPEC,
+                    files: {
+                        csv: {
+                            href: `${V2_VERSION}/data?format=csv`,
+                            bytes: 42,
+                            sha256: CSV_SHA,
+                            state: 'stored',
+                        },
+                        parquet: {
+                            href: `${V2_VERSION}/data?format=parquet`,
+                            bytes: 21,
+                            sha256: 'a1'.repeat(32),
+                            state: 'stored',
+                        },
+                    },
+                }),
+            );
         }
 
         if (url.endsWith('/pin')) {
             return json(pinStatus, pinStatus === 200 ? {} : { code: pinCode });
         }
 
-        return json(404, { code: 'not_found' });
-    }) as typeof fetch;
+        return json(404, problemBody(404, 'not_found'));
+    }) as typeof fetch);
 
     return { calls, fetchImpl };
 };
@@ -541,7 +569,7 @@ test('a share capture with V2_VERSIONS_ENABLED on requests the version once and 
         calls.map((call) => `${call.method} ${call.url}`),
         [
             `POST https://api/v2/datasets/${V2_SPEC}/versions`,
-            'GET https://api/v2/jobs/job_1',
+            `GET https://api/v2/jobs/${V2_JOB}`,
             `GET https://api${V2_VERSION}`,
             `POST https://api/api/datasets/${V2_SPEC}/${V2_CV}/pin`,
         ],

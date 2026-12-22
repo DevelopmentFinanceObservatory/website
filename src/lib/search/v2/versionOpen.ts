@@ -22,10 +22,12 @@
  * No DOM or Node dependency, so `node --test` imports it directly.
  */
 
+import { apisCall, globalFetch } from '../../apis/call.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import {
     fileReady,
+    openableFile,
     requestVersionFacts,
     requestVersionFile,
     type RequestVersionOptions,
@@ -34,7 +36,7 @@ import {
 
 import { DatasetsRequestError } from './datasets.ts';
 import type { PreviewRows, ShownPart } from './run.ts';
-import type { NextRequest, Problem } from './types.ts';
+import type { DatasetRef, FileDigest, NextRequest, Problem } from './types.ts';
 
 /** A dataset id the version routes take: an identity version 2 `spec_`, or
  *  an old `spec_` or `ops_` id the id map answers. */
@@ -156,11 +158,11 @@ export type Series = {
     change?: number | null;
 };
 
-export type FactsFile = { href: string; state?: 'stored' | 'pending'; bytes?: number };
+export type FactsFile = Pick<FileDigest, 'href' | 'state' | 'bytes'>;
 
 export type OpenedFacts = {
     id: string;
-    dataset?: string;
+    dataset: DatasetRef;
     sentence?: string;
     built_at?: string;
     series?: Series[];
@@ -222,12 +224,7 @@ const readProblem = async (response: Response): Promise<Problem | null> => {
  */
 export const openVersion = async (
     target: VersionTarget,
-    {
-        base = SEARCH_BASE,
-        signal,
-        fetchImpl = (url, init) => fetch(url, init),
-        ...wait
-    }: OpenVersionOptions = {},
+    { base = SEARCH_BASE, signal, fetchImpl = globalFetch, ...wait }: OpenVersionOptions = {},
 ): Promise<OpenedVersion> => {
     const latest = async (dataset: string, latestInstead: boolean): Promise<OpenedVersion> => {
         const facts = (await requestVersionFacts(dataset, {
@@ -242,24 +239,32 @@ export const openVersion = async (
                 throw error;
             }
 
-            throw new DatasetsRequestError((error as Error).message, refused.status, null);
+            throw new DatasetsRequestError(
+                (error as Error).message,
+                refused.status,
+                refused.problem ?? null,
+            );
         })) as OpenedFacts;
 
-        return { target, dataset: facts.dataset ?? dataset, facts, latestInstead };
+        return { target, dataset: facts.dataset.id, facts, latestInstead };
     };
 
     if (!target.version) {
         return latest(target.dataset, false);
     }
 
-    const response = await fetchImpl(`${base}${versionHref(target.dataset, target.version)}`, {
-        signal,
-    });
+    const response = await apisCall(
+        fetchImpl,
+        `${base}${versionHref(target.dataset, target.version)}`,
+        {
+            signal,
+        },
+    );
 
     if (response.ok) {
         const facts = (await response.json()) as OpenedFacts;
 
-        return { target, dataset: facts.dataset ?? target.dataset, facts, latestInstead: false };
+        return { target, dataset: facts.dataset.id, facts, latestInstead: false };
     }
 
     const problem = await readProblem(response);
@@ -296,7 +301,8 @@ export type VersionDownloadLink = {
  * The download links of a version: each file the facts list, at the route
  * 11 address they give, which answers 302 to a signed storage URL. A file
  * is ready by fileReady, the rule fileFor reads by. A file still being
- * written keeps its link, marked pending, so the sheet lists it.
+ * written keeps its link, marked pending, so the sheet lists it. A link that
+ * is no path or http(s) URL (openableFile) is left out.
  * Every CSV and Excel file holds every enrichment column, so a link names a
  * format and nothing else.
  */
@@ -304,7 +310,9 @@ export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDown
     DOWNLOAD_FORMATS.flatMap(({ format, label }) => {
         const file = facts.files?.[format];
 
-        return file?.href ? [{ format, label, href: file.href, pending: !fileReady(file) }] : [];
+        const href = file?.href ? openableFile(file.href) : null;
+
+        return file && href ? [{ format, label, href, pending: !fileReady(file) }] : [];
     });
 
 const valueFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
@@ -352,8 +360,7 @@ const fileChoice = (format: VersionDownloadLink['format']) => ({
 /**
  * The address the browser opens for `format` in the latest version of
  * `dataset`: requestVersionFile's `open`, the route 11 link the facts list
- * (fileFor), or after a build's job the storage URL that link answered.
- * Route 11 answers 302 to the signed storage URL. A refusal rejects with a
+ * (fileFor), which answers 302 to the signed storage URL. A refusal rejects with a
  * VersionPathError: route 8's, `file_pending` for a file not written yet,
  * or `format_unavailable` for one the version does not list.
  */
@@ -411,10 +418,10 @@ export const versionShareBody = (
  *  (`frame_unavailable:expired`), which shareFailureText words. */
 export const postVersionShare = async (
     body: ReturnType<typeof versionShareBody>,
-    fetchImpl: Fetch = (url, init) => fetch(url, init),
+    fetchImpl: Fetch = globalFetch,
 ): Promise<{ id: string } | { refused: string | null }> => {
     try {
-        const res = await fetchImpl('/api/share', {
+        const res = await apisCall(fetchImpl, '/api/share', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),

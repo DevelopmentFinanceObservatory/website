@@ -21,6 +21,12 @@ import {
     type Servable,
     type SharedLoad,
     type WaitCause,
+    BASE_USAGE_URL,
+    SCHEMA_URL,
+    TERMS_URL,
+    UN_TERMS_URL,
+    UN_USAGE_URL,
+    USAGE_URL,
 } from '@/lib/graphExplorer/load';
 import { buildModels, type ExploreModels, type Model } from '@/lib/graphExplorer/model';
 import type { NodeViewFailure } from '@/lib/graphExplorer/nodeView';
@@ -37,12 +43,6 @@ import {
     type SchemaUsage,
 } from '@/lib/graphExplorer/wire';
 
-const SCHEMA_URL = '/api/graph/schema';
-const USAGE_URL = '/api/graph/schema/usage';
-const BASE_USAGE_URL = '/api/graph/schema/usage/base';
-const UN_USAGE_URL = '/api/graph/schema/usage/un_system';
-const TERMS_URL = '/api/graph/schema/terms';
-const UN_TERMS_URL = '/api/graph/schema/terms/un_system';
 const BASE_USAGE = 'Base Data Commons usage';
 const UN_USAGE = 'UN System Data Commons usage';
 const BASE_TERMS = 'Base Data Commons terms';
@@ -122,13 +122,7 @@ const loaded = <TValue,>(state: Servable<TValue> | null): TValue | undefined =>
  * while the reader moves between Explore, Seed a dataset and Check a sheet,
  * so each document and node view loads once per visit.
  */
-export const ExplorerDataProvider = ({
-    children,
-    v2 = false,
-}: {
-    children: React.ReactNode;
-    v2?: boolean;
-}) => {
+export const ExplorerDataProvider = ({ children }: { children: React.ReactNode }) => {
     const [dfo, setDfo] = useState<Loadable<DfoDocuments>>(LOADING);
     const [attempt, setAttempt] = useState(0);
     const [baseUsage, setBaseUsage] = useState<Servable<SchemaUsage> | null>(null);
@@ -166,7 +160,7 @@ export const ExplorerDataProvider = ({
     const [nodeViewLoads] = useState(() =>
         keyedLoads<SchemaNodeView, Refusal>({
             what: nodeViewName,
-            load: (id, options) => loadNodeView(id, { ...options, v2 }),
+            load: (id, options) => loadNodeView(id, options),
             publish: (dcid, state) => setNodeViews((views) => publishView(views, dcid, state)),
         }),
     );

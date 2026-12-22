@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
 
-import { apisFetch } from '@/lib/apisAuth';
+import { apisFirstPartyFetch } from '@/lib/apisAuth';
 import { getUser } from '@/lib/auth/session';
 import { readLegacyDrawing } from '@/lib/components/legacyDrawing';
-import { COMPONENT_ID, componentPagesEnabled, componentPath } from '@/lib/components/paths';
+import { COMPONENT_ID, componentDrawingPath, componentPagesEnabled } from '@/lib/components/paths';
 import { setApisCaller } from '@/lib/proxy/caller';
 import { forward } from '@/lib/proxy/forward';
 import { dotSegmentProblem, notFoundProblem, requestInvalidProblem } from '@/lib/proxy/problem';
@@ -12,7 +12,10 @@ import { searchApiBase } from '@/lib/searchApi';
 import { visitorToken } from '@/lib/tokens/visitor';
 
 // Studio reads a saved drawing here when its stream carries the revision
-// without the payload. Prefer an equivalent v2 read, then the saved v1 card.
+// without the payload. A comp_ card reads the first-party drawing route with
+// the visitor's token, so an owner reads an unpublished card. A cmp_ card
+// prefers its exact saved drawing on the first-party legacy route, then the
+// saved v1 card.
 export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
     const { id } = await params;
     const rest = forwardablePath([id]);
@@ -30,11 +33,13 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
         if (!componentPagesEnabled()) return notFoundProblem(req.nextUrl.pathname);
         if (!exactRevision) return requestInvalidProblem('A saved drawing needs one revision.');
 
-        const view = new URLSearchParams({ view: 'presentation', revision });
-
         return forward(req, {
             surface: 'api',
-            target: new URL(`${componentPath(id)}?${view}`, base).href,
+            target: new URL(
+                `${componentDrawingPath(id)}?${new URLSearchParams({ revision })}`,
+                base,
+            ).href,
+            firstParty: true,
             unreachable: 'The component drawing is unreachable.',
             sessionUser: async () => (await getUser())?.id ?? null,
             visitorToken,
@@ -57,7 +62,7 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
                       const exact = await readLegacyDrawing(
                           {
                               base,
-                              fetch: apisFetch,
+                              fetch: apisFirstPartyFetch,
                               nameCaller: (headers) =>
                                   setApisCaller(headers, req.headers, 'website'),
                               signal: req.signal,

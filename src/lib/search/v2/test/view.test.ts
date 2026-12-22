@@ -34,6 +34,7 @@ import { pathToFileURL } from 'node:url';
 import { measureAlternatives, relatedMeasures } from '../../measureMenu.ts';
 import { normalizeResponse } from '../../searchClient.ts';
 import { partSourceRows } from '../../sources.ts';
+import { datasetRef } from '../../../test/contractBodies.ts';
 import type { Answer, AnswerRequest, Edit, Part, Refusal } from '../types.ts';
 import {
     alsoAvailable,
@@ -41,6 +42,7 @@ import {
     calloutChoices,
     candidateCards,
     editKindOf,
+    emptyFilterNote,
     looseMatch,
     measureMenu,
     noDataCallout,
@@ -140,7 +142,12 @@ test('every generated fixture builds every surface, and every action fits the co
 });
 
 test('a part with no alternatives builds empty surfaces', () => {
-    const part: Part = { index: 0, status: 'definite', dataset: { id: 'spec_x' }, sentence: 's' };
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: datasetRef('spec_x'),
+        sentence: 's',
+    };
 
     assert.deepEqual(measureMenu(part), {
         measures: [],
@@ -161,15 +168,24 @@ test('scope options group by axis, and only an inactive option with an edit is o
     const part: Part = {
         index: 0,
         status: 'definite',
-        dataset: { id: 'spec_a' },
+        dataset: datasetRef('spec_a'),
         sentence: 's',
         alternatives: [
-            { relation: 'scope', axis: 'unit', label: 'US dollars', active: true },
-            { relation: 'scope', axis: 'unit', label: 'Euros', node: 'EUR', edit },
+            { relation: 'scope', axis: 'unit', label: 'US dollars', available: true, active: true },
+            {
+                relation: 'scope',
+                axis: 'unit',
+                label: 'Euros',
+                active: false,
+                available: true,
+                node: 'EUR',
+                edit,
+            },
             {
                 relation: 'scope',
                 axis: 'source',
                 label: 'IATI',
+                active: false,
                 available: false,
                 reason: 'no_data_at_place',
                 edit,
@@ -209,7 +225,7 @@ test('a source that changes the family is picked as its dataset, asked as a base
     assert.ok(dac1?.relation === 'scope' && !dac1.edit);
     delete dac1.reason;
     dac1.available = true;
-    dac1.dataset = { id: dataset };
+    dac1.dataset = datasetRef(dataset);
 
     const source = scopeOptions(part).find(({ axis }) => axis === 'source');
     const option = source?.options.find(({ label }) => label === 'OECD DAC1');
@@ -350,7 +366,7 @@ test("a no-data callout reads the part's readings and the refusal's edits, under
                 alternatives: [{ relation: 'edit', label: 'Euros', edit: EDIT }],
             }),
         ),
-        alternatives: [{ relation: 'alternate', label: 'B', dataset: { id: SPEC_B } }],
+        alternatives: [{ relation: 'alternate', label: 'B', dataset: datasetRef(SPEC_B) }],
     };
     const callout = noDataCallout(part);
 
@@ -367,7 +383,7 @@ test("a no-data callout reads the part's readings and the refusal's edits, under
 });
 
 test('a callout lists each dataset once across its readings and next', () => {
-    const dataset = { id: SPEC_B };
+    const dataset = datasetRef(SPEC_B);
     const callout = noDataCallout(
         noDataPart(
             refusal({
@@ -388,7 +404,7 @@ test('Why rows: unique keys, no loose_match, and words for a warning with no det
     const part: Part = {
         index: 0,
         status: 'definite',
-        dataset: { id: SPEC_B },
+        dataset: datasetRef(SPEC_B),
         sentence: 's',
         warnings: [
             { code: 'loose_match', severity: 'info', params: { label: 'GDP' } },
@@ -406,6 +422,31 @@ test('Why rows: unique keys, no loose_match, and words for a warning with no det
     assert.ok(rows.every((row) => !row.text.includes('_')));
     assert.equal(rows[1]?.text, 'Last refreshed in 2021.');
     assert.equal(rows[2]?.text, 'Some new code');
+});
+
+test('a warning whose code the page does not know shows its detail', () => {
+    const detail = 'Three series were cut to their latest ten years.';
+    const rows = whyRows({
+        index: 0,
+        status: 'no_data',
+        refusal: { code: 'variable_not_resolved', action: 'fix' },
+        warnings: [{ code: 'observations_series_truncated', severity: 'warn', detail }],
+    } as Part);
+
+    assert.deepEqual(
+        rows.map((row) => [row.key, row.text]),
+        [['warning:observations_series_truncated', detail]],
+    );
+});
+
+test('a filter that leaves no row says so only once every page is read', () => {
+    const page = { next: null, loadingMore: false };
+
+    assert.equal(emptyFilterNote([], page), 'no_match');
+    assert.equal(emptyFilterNote([], { next: 'p2', loadingMore: true }), 'reading');
+    // A page that failed may hold the option.
+    assert.equal(emptyFilterNote([], { next: 'p2', loadingMore: false }), null);
+    assert.equal(emptyFilterNote(['Uganda'], page), null);
 });
 
 test('Why rows list the axes a definite part leaves open, then its licence', () => {
@@ -432,7 +473,7 @@ test("a declined answer's callout offers only asks: a dataset as its base", () =
             alternatives: [
                 { relation: 'edit', label: 'Euros', edit: EDIT },
                 { relation: 'edit', label: 'Kenya', edit: EDIT, ask: ASK },
-                { relation: 'nearest', label: 'C', dataset: { id: SPEC_C } },
+                { relation: 'nearest', label: 'C', dataset: datasetRef(SPEC_C) },
             ],
             next: [{ method: 'GET', href: `/v2/datasets/${SPEC_B}` }],
         }),
@@ -452,7 +493,7 @@ test('a callout with several kinds of choice shows every one: its lead group, th
         refusal: refusal({
             alternatives: [
                 { relation: 'edit', label: 'Kenya', edit: EDIT, ask: ASK },
-                { relation: 'nearest', label: 'C', dataset: { id: SPEC_C } },
+                { relation: 'nearest', label: 'C', dataset: datasetRef(SPEC_C) },
             ],
             next: [{ method: 'GET', href: `/v2/datasets/${SPEC_B}` }],
         }),
@@ -728,15 +769,19 @@ test("a picker's current options are the part's names of the role, else the toke
         index: 0,
         status: 'definite',
         sentence: 's',
-        dataset: { id: 'spec_a' },
+        dataset: datasetRef('spec_a'),
         names: [
-            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', role: 'asked' },
-            { kind: 'recipient', node: 'country/UGA', label: 'Uganda', role: 'asked' },
-            { kind: 'source', node: 'country/GTM', label: 'G', role: 'served' },
+            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', origin: 'asked' },
+            { kind: 'recipient', node: 'country/UGA', label: 'Uganda', origin: 'asked' },
+            { kind: 'source', node: 'country/GTM', label: 'G', origin: 'served' },
         ],
     };
     const groupless = { kind: 'recipient', text: 'Kenya and Uganda', segment: 'heading' as const };
-    const items = ['country/GTM', 'country/KEN', 'country/UGA'].map((id) => ({ id, label: id }));
+    const items = ['country/GTM', 'country/KEN', 'country/UGA'].map((id) => ({
+        kind: 'entity' as const,
+        id,
+        label: id,
+    }));
 
     assert.deepEqual(
         pickerOptions('recipient', items, pickerCurrent(part, 'recipient', groupless)).map(
@@ -762,13 +807,34 @@ test("a picker's current options are the part's names of the role, else the toke
 test("an entity picker row posts route 7's add or remove as given, else its replacement edit, a slot row its edit", () => {
     const edit = (value: string): Edit => ({ options: [value] }) as unknown as Edit;
     const entity = [
-        { id: 'country/KEN', label: 'Kenya', remove: edit('remove'), edit: edit('pick') },
-        { id: 'country/UGA', label: 'Uganda', add: edit('add'), edit: edit('pick') },
-        { id: 'country/TZA', label: 'Tanzania', edit: edit('pick') },
+        {
+            kind: 'entity' as const,
+            id: 'country/KEN',
+            label: 'Kenya',
+            remove: edit('remove'),
+            edit: edit('pick'),
+        },
+        {
+            kind: 'entity' as const,
+            id: 'country/UGA',
+            label: 'Uganda',
+            add: edit('add'),
+            edit: edit('pick'),
+        },
+        { kind: 'entity' as const, id: 'country/TZA', label: 'Tanzania', edit: edit('pick') },
     ];
+    const slot = entity.map(({ id, label }) => ({
+        kind: 'slot' as const,
+        id,
+        label,
+        edit: edit('pick'),
+    }));
     const actions = (role: string, current: string[]) =>
         Object.fromEntries(
-            pickerOptions(role, entity, current).map((row) => [row.label, row.action]),
+            pickerOptions(role, role === 'recipient' ? entity : slot, current).map((row) => [
+                row.label,
+                row.action,
+            ]),
         );
 
     assert.deepEqual(actions('recipient', ['country/KEN']), {
@@ -780,10 +846,17 @@ test("an entity picker row posts route 7's add or remove as given, else its repl
     assert.equal(
         pickerOptions(
             'recipient',
-            [{ id: 'country/KEN', label: 'Kenya', edit: edit('pick') }],
+            [{ kind: 'entity', id: 'country/KEN', label: 'Kenya', edit: edit('pick') }],
             ['country/KEN'],
         )[0]?.action,
         null,
+    );
+    // An option of a kind the contract does not list shows its label alone.
+    assert.deepEqual(
+        pickerOptions('recipient', [{ kind: 'region', id: 'r/1', label: 'East' }], []).map(
+            (row) => [row.label, row.meta, row.action],
+        ),
+        [['East', null, null]],
     );
     assert.deepEqual(actions('crsPurpose', ['country/KEN']), {
         Kenya: null,
@@ -798,7 +871,7 @@ test('the sentence draws each run of one segment as a block, and only its tokens
     const part: Part = {
         index: 0,
         status: 'definite',
-        dataset: { id: SPEC_B },
+        dataset: datasetRef(SPEC_B),
         sentence: '2 of 2 parts. ODA to Kenya. 2022, USD, CRS. Assumed: every provider.',
         tokens: [
             { kind: 'text', text: '2 of 2 parts.', segment: 'coverage' },
@@ -860,16 +933,16 @@ test('the Why panel lists the names by role, then the publisher codes', () => {
     const part: Part = {
         index: 0,
         status: 'definite',
-        dataset: { id: SPEC_B },
+        dataset: datasetRef(SPEC_B),
         sentence: 's',
         names: [
             { kind: 'code', text: 'DT.ODA.ALLD.CD', exact: true },
-            { kind: 'source', node: 'dc/s/IATI', label: 'IATI', role: 'excluded' },
-            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', role: 'asked' },
-            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', role: 'served' },
-            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', role: 'asked' },
-            { kind: 'provider', label: 'every provider', role: 'assumed' },
-            { kind: 'source', node: 'dc/s/DAC1', label: 'DAC1', role: 'provider_reported' },
+            { kind: 'source', node: 'dc/s/IATI', label: 'IATI', origin: 'excluded' },
+            { kind: 'recipient', node: 'country/KEN', label: 'Kenya', origin: 'asked' },
+            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', origin: 'served' },
+            { kind: 'source', node: 'dc/s/CRS', label: 'CRS', origin: 'asked' },
+            { kind: 'provider', label: 'every provider', origin: 'assumed' },
+            { kind: 'source', node: 'dc/s/DAC1', label: 'DAC1', origin: 'provider_reported' },
             { kind: 'code', text: 'X1', exact: false },
         ],
         assumptions: [{ code: 'open_role', about: 'origin:' }],
@@ -920,20 +993,37 @@ test("a catalogue question's callout keeps the place its next reads, in place of
     assert.deepEqual(callout?.catalogue, { place: 'country/KEN' });
     assert.equal(answerCallout({ refusal: refusal({ next: [] }) })?.kind, 'studio');
     assert.deepEqual(
-        answerCallout({ refusal: refusal({ next: [{ method: 'GET', href: '/v2' }] }) })?.catalogue,
+        answerCallout({
+            refusal: refusal({ next: [{ method: 'GET', href: '/v2/graph/node?kind=source' }] }),
+        })?.catalogue,
         { place: null },
     );
+    // Another listing of nodes, or a page of the sources, is no whole catalogue.
+    for (const query of ['kind=place', 'kind=source&page_size=5', 'page_token=t&kind=source']) {
+        assert.equal(
+            answerCallout({
+                refusal: refusal({ next: [{ method: 'GET', href: `/v2/graph/node?${query}` }] }),
+            })?.kind,
+            'studio',
+            query,
+        );
+    }
 });
 
 test('Also available lists the related measures before the alternates and scope options', () => {
     const part: Part = {
         index: 0,
         status: 'definite',
-        dataset: { id: 'spec_a' },
+        dataset: datasetRef('spec_a'),
         sentence: 's',
         alternatives: [
-            { relation: 'alternate', label: 'C', dataset: { id: SPEC_C } },
-            { relation: 'related', label: 'B', reason: 'Demographics', dataset: { id: SPEC_B } },
+            { relation: 'alternate', label: 'C', dataset: datasetRef(SPEC_C) },
+            {
+                relation: 'related',
+                label: 'B',
+                reason: 'Demographics',
+                dataset: datasetRef(SPEC_B),
+            },
         ],
     };
 
@@ -947,16 +1037,72 @@ test('Also available lists the related measures before the alternates and scope 
 });
 
 test('a preview table groups thousands in the value column only', () => {
-    const table = previewTable({ items: [{ period: 2022, rows: 12345, value: 1234567.891 }] });
+    const table = previewTable({
+        items: [{ stat_var: 'Amount', time_period: '2022', rows: 12345, value: 1234567.891 }],
+    });
 
-    assert.deepEqual(table.rows, [['2022', '12345', '1,234,567.89']]);
+    assert.deepEqual(table.rows, [['2022', 'Amount', '12345', '1,234,567.89']]);
+});
+
+test('a preview table drops the columns every row shares and keeps the period and value', () => {
+    const row = (time_period: string, value: number) => ({
+        stat_var: 'Amount_Net_Disbursement',
+        financingProvider: 'country/GBR',
+        financingRecipient: 'country/KEN',
+        time_period,
+        provenance: 'provenance/ONEDAC2aBilateral',
+        value,
+    });
+    const table = previewTable({ items: [row('2023', 60105898), row('2024', 94393367)] });
+
+    assert.deepEqual(
+        table.columns.map((column) => column.label),
+        ['Time period', 'Value'],
+    );
+    assert.deepEqual(table.rows, [
+        ['2023', '60,105,898'],
+        ['2024', '94,393,367'],
+    ]);
+    assert.equal(previewTable({ items: [row('2024', 1)] }).columns.length, 6);
+});
+
+test("a preview table shows a role's label in place of its id, code and party columns", () => {
+    const row = (recipient: string, label: string, code: string) => ({
+        stat_var: 'Amount_Net_Disbursement',
+        financingRecipient: recipient,
+        financingRecipient_label: label,
+        financingRecipient_code: code,
+        financingRecipient_code_system: 'iso3166-1-alpha3',
+        financingRecipient_party_kind: `kind/${code}`,
+        financingRecipient_type: `type/${code}`,
+        financingRecipient_party_class: `class/${code}`,
+        financingRecipient_party_whole: `whole/${code}`,
+        time_period: '2024',
+        value: 1,
+    });
+    const table = previewTable({
+        items: [row('country/KEN', 'Kenya', 'KEN'), row('country/UGA', 'Uganda', 'UGA')],
+    });
+
+    assert.deepEqual(
+        table.columns.map((column) => [column.key, column.label]),
+        [
+            ['time_period', 'Time period'],
+            ['financingRecipient_label', 'Financing recipient'],
+            ['value', 'Value'],
+        ],
+    );
+    assert.deepEqual(
+        table.rows.map((cells) => cells[1]),
+        ['Kenya', 'Uganda'],
+    );
 });
 
 test('the unit token opens a picker only when the answer states unit scope alternatives', () => {
     const part = (alternatives: Part['alternatives']): Part => ({
         index: 0,
         status: 'definite',
-        dataset: { id: 'spec_a' },
+        dataset: datasetRef('spec_a'),
         sentence: 's',
         alternatives,
     });
@@ -964,12 +1110,31 @@ test('the unit token opens a picker only when the answer states unit scope alter
 
     assert.equal(offersUnitScope(part(undefined)), false);
     assert.equal(
-        offersUnitScope(part([{ relation: 'scope', axis: 'source', label: 'IATI', edit }])),
+        offersUnitScope(
+            part([
+                {
+                    relation: 'scope',
+                    axis: 'source',
+                    label: 'IATI',
+                    active: false,
+                    available: true,
+                    edit,
+                },
+            ]),
+        ),
         false,
     );
     assert.equal(
         offersUnitScope(
-            part([{ relation: 'scope', axis: 'unit', label: 'US dollars', active: true }]),
+            part([
+                {
+                    relation: 'scope',
+                    axis: 'unit',
+                    label: 'US dollars',
+                    available: true,
+                    active: true,
+                },
+            ]),
         ),
         true,
     );

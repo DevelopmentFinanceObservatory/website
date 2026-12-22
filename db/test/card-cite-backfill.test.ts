@@ -5,6 +5,8 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
 import type { SharesBackend } from '../../src/lib/chat/apisShares.ts';
+import { CACHE } from '../../src/lib/test/contractBodies.ts';
+import { contractExempt, drainViolations } from '../../src/lib/test/contractReplies.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import {
     backfillCardCites,
@@ -55,7 +57,7 @@ const backendOf = (
         fetch: async (input) => {
             const { pathname } = new URL(String(input));
 
-            if (pathname === CONTROL_PATH) {
+            if (pathname === CONTROL_PATH || pathname === '/v2') {
                 return control();
             }
 
@@ -284,4 +286,42 @@ test('a run whose base URL misses the Presentation API refuses before reading an
     const { backend } = backendOf(shares);
 
     assert.deepEqual((await run(runtime, backend, true)).outcomes, { ok: 'written' });
+});
+
+test('with components on /v2, the run reads the /v2 service document as its control', async (t) => {
+    const { runtime, insert } = await setUp(t);
+
+    await insert('ok', [cite('Debt'), cite('Spend')]);
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    t.after(() => delete process.env.V2_COMPONENTS_ENABLED);
+
+    const shares = { Shok0000: () => Response.json(shareOf('Shok0000', ['c1', 'c2'])) };
+    const service = {
+        stability: 'preview',
+        formats: ['csv'],
+        caps: {},
+        limits: { answer_parts: 5, series_page: 200, scope_option_id: '^[a-z_]+$' },
+        deprecations: [],
+    };
+    const document = (body: object) => () =>
+        Response.json(body, { headers: { 'cache-control': CACHE.short } });
+
+    // The v1 health answer is no service document, so the run refuses.
+    const unmet = backendOf(shares, () => contractExempt(HEALTHY(), 'the v1 health document'));
+
+    assert.equal((await run(runtime, unmet.backend, true)).code, 1);
+    assert.deepEqual(unmet.read, []);
+
+    // The control's reply is checked against the contract like any other /v2 reply.
+    const broken = backendOf(shares, document({ ...service, stability: undefined }));
+
+    assert.equal((await run(runtime, broken.backend, true)).code, 1);
+    assert.deepEqual(
+        drainViolations().map(({ operation, kind }) => [operation, kind]),
+        [['getService', 'body_schema']],
+    );
+
+    const { outcomes } = await run(runtime, backendOf(shares, document(service)).backend, true);
+
+    assert.deepEqual(outcomes, { ok: 'written' });
 });

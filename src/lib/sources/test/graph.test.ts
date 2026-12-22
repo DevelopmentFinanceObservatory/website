@@ -12,6 +12,7 @@ import {
     type SourceCatalogueEntry,
     type SourceDataset,
 } from '../graph.ts';
+import { apisReplies } from '../../test/contractBodies.ts';
 
 // graph.ts reads its API origin at call time; every fetch below is mocked.
 process.env.SEARCH_API_BASE = 'https://apis.example.org';
@@ -530,24 +531,36 @@ test('loadSourceDoc refuses a dcid whose segment could redirect the read, withou
     assert.equal(fetchMock.mock.callCount(), 0);
 });
 
+/** A source root as a v2 browse page lists it. */
+const sourceRoot = (id: string) => ({ id, kind: 'source', label: id, origin: 'dfo' });
+
 test('v2 source pages walk all source roots and keep catalogue card metadata', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now });
     process.env.V2_GRAPH_ENABLED = 'true';
     t.after(() => delete process.env.V2_GRAPH_ENABLED);
-    const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) => {
-        const path = new URL(url);
+    const fetchMock = t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (url: string) => {
+            const path = new URL(url);
 
-        assert.equal(path.pathname, '/v2/graph/node');
-        assert.equal(path.searchParams.get('kind'), 'source');
+            assert.equal(path.pathname, '/v2/graph/node');
+            assert.equal(path.searchParams.get('kind'), 'source');
 
-        return path.searchParams.has('page_token')
-            ? json({ kind: 'source', items: [{ id: WFP.source.ref, catalogue: WFP }] })
-            : json({
-                  kind: 'source',
-                  items: [{ id: WORLD_BANK.source.ref, catalogue: WORLD_BANK }],
-                  next_page_token: 'rest',
-              });
-    });
+            return path.searchParams.has('page_token')
+                ? json({
+                      mode: 'browse',
+                      kind: 'source',
+                      items: [{ ...sourceRoot(WFP.source.ref), catalogue: WFP }],
+                  })
+                : json({
+                      mode: 'browse',
+                      kind: 'source',
+                      items: [{ ...sourceRoot(WORLD_BANK.source.ref), catalogue: WORLD_BANK }],
+                      next_page_token: 'rest',
+                  });
+        }),
+    );
 
     const cards = await loadSources();
 
@@ -564,27 +577,41 @@ test('v2 source details read the nested document and do not cache a cut read', a
     t.mock.timers.enable({ apis: ['Date'], now });
     process.env.V2_GRAPH_ENABLED = 'true';
     t.after(() => delete process.env.V2_GRAPH_ENABLED);
-    const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) => {
-        const path = new URL(url);
+    const fetchMock = t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (url: string) => {
+            const path = new URL(url);
 
-        assert.equal(path.pathname, '/v2/graph/node/detail');
-        assert.equal(path.searchParams.get('id'), IDS.ref);
+            assert.equal(path.pathname, '/v2/graph/node/detail');
+            assert.equal(path.searchParams.get('id'), IDS.ref);
 
-        return new Response(
-            JSON.stringify({
-                id: IDS.ref,
-                kind: 'source',
-                documentation: {
-                    details: { name_of_source: 'IDS' },
-                    document_errors: [],
-                    gaps: [],
-                },
-            }),
-            { headers: { 'cache-control': 'no-store' } },
-        );
-    });
+            return new Response(
+                JSON.stringify({
+                    id: IDS.ref,
+                    kind: 'source',
+                    label: 'IDS',
+                    origin: 'dfo',
+                    documentation: {
+                        details: { name_of_source: 'IDS' },
+                        licence: { type: 'CC BY 4.0' },
+                        scope_and_units: {},
+                        methodology: {},
+                        data_notes: [],
+                        usage: {},
+                        transformation_log: [],
+                        version_history: [],
+                        document_errors: [],
+                        gaps: [],
+                    },
+                }),
+                { headers: { 'cache-control': 'no-store', 'content-type': 'application/json' } },
+            );
+        }),
+    );
 
     assert.equal((await loadSourceDoc(IDS.ref))?.details.name_of_source, 'IDS');
-    assert.equal((await loadSourceDoc(IDS.ref))?.details.name_of_source, 'IDS');
+    // The page reads the licence under the documentation door's member name.
+    assert.equal((await loadSourceDoc(IDS.ref))?.license.type, 'CC BY 4.0');
     assert.equal(fetchMock.mock.callCount(), 2);
 });

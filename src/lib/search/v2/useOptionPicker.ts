@@ -1,15 +1,19 @@
 'use client';
 
 /**
- * One role picker's options: the pages of route 7 for a dataset and role
- * (with `currency` for `role=base_year`), read through useSearchRunV2's
- * `options`, which reads each page once.
+ * One role picker's options: the pages of route 7 for a dataset and axis
+ * (`role`, with `currency` for `axis=base_year`), read through
+ * useSearchRunV2's `options`, which reads each page once. A page holds up to
+ * OPTIONS_PAGE_SIZE (datasets.ts) options, so most axes need one read.
  *
  * - `load()` reads the first page. The picker calls it when its menu opens,
  *   so nothing is read before. It does nothing while that page is loading or
  *   once every page read is in whole, and reads again after a failure or
  *   when a page read was cut short (route 7's `partial: true`).
  * - `more()` reads the next page and appends its items.
+ * - `readAll()` reads every page left, one after another, appending each as
+ *   it arrives, with `loadingMore` set until the last. Route 7 takes no
+ *   search term, so a filter over a role's options needs them all.
  *
  * A new dataset, role or currency, or a new `options` (useSearchRunV2 makes
  * one per run), starts over at `idle`, so a picker read in one run, an empty
@@ -21,19 +25,19 @@ import { useCallback, useRef, useState } from 'react';
 
 import type { OptionsRead } from './datasets.ts';
 import type { RunFailure } from './run.ts';
-import type { Edit, OptionItem, OptionPage, SpecId } from './types.ts';
+import type { Edit, OptionItem, OptionOther, OptionPage, SpecId } from './types.ts';
 import { failureOf } from './useSearchRunV2.ts';
 
 export type ReadOptions = (
     dataset: SpecId,
-    role: string,
+    axis: string,
     pageToken?: string,
     currency?: string,
 ) => Promise<OptionsRead>;
 
 export type OptionPickerState = {
     phase: 'idle' | 'loading' | 'ready' | 'failed';
-    items: OptionItem[];
+    items: (OptionItem | OptionOther)[];
     /** the first page's `clear` edit, which leaves an entity role unstated */
     clear: Edit | null;
     /** the next page's token, null on the last page */
@@ -72,7 +76,10 @@ const readerId = (options: ReadOptions): number => {
     return id;
 };
 
-const appended = (items: OptionItem[], page: OptionPage): OptionItem[] => {
+const appended = (
+    items: (OptionItem | OptionOther)[],
+    page: OptionPage,
+): (OptionItem | OptionOther)[] => {
     const seen = new Set(items.map((item) => item.id));
 
     return [...items, ...page.items.filter((item) => !seen.has(item.id))];
@@ -93,6 +100,9 @@ export const useOptionPicker = ({
     const [held, setHeld] = useState<Held>({ key, ...IDLE });
     // The read whose answer counts, per key; an older one's is dropped.
     const reads = useRef(0);
+    // The read number of the readAll() walk in progress, so a second call
+    // while it runs reads nothing.
+    const walking = useRef(0);
 
     const state: OptionPickerState = held.key === key ? held : IDLE;
 
@@ -150,5 +160,52 @@ export const useOptionPicker = ({
         );
     }, [state.phase, state.next, state.loadingMore, options, dataset, role, currency, update]);
 
-    return { ...state, load, more };
+    const readAll = useCallback(() => {
+        const first = state.next;
+
+        if (state.phase !== 'ready' || !first || walking.current === reads.current) return;
+
+        // Supersedes a `more()` in flight: its page is read again, from the cache.
+        const read = ++reads.current;
+
+        walking.current = read;
+
+        setHeld((prev) => ({ ...prev, loadingMore: true, failure: null }));
+
+        const walk = async () => {
+            let token: string | undefined = first;
+
+            while (token && reads.current === read) {
+                const at: string = token;
+
+                try {
+                    const { page, complete } = await options(dataset, role, at, currency);
+
+                    token = page.next_page_token;
+                    update(read, (prev) => ({
+                        ...prev,
+                        items: appended(prev.items, page),
+                        next: page.next_page_token ?? null,
+                        loadingMore: page.next_page_token !== undefined,
+                        cut: prev.cut || !complete,
+                    }));
+                } catch (error) {
+                    update(read, (prev) => ({
+                        ...prev,
+                        next: at,
+                        loadingMore: false,
+                        failure: failureOf(error),
+                    }));
+
+                    return;
+                }
+            }
+        };
+
+        void walk().finally(() => {
+            if (walking.current === read) walking.current = 0;
+        });
+    }, [state.phase, state.next, options, dataset, role, currency, update]);
+
+    return { ...state, load, more, readAll };
 };

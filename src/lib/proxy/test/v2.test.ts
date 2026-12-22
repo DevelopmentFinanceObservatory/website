@@ -19,8 +19,17 @@ import test from 'node:test';
 
 import { signKey } from '../../auth/keyTag.ts';
 import { generatedAnswer, sseFrame, answerEvents } from '../../search/v2/test/fixtures/streams.ts';
+import { CACHE, COMPONENT_BASE, jobBody, problemBody } from '../../test/contractBodies.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
 
 const SECRET = 'a-key-tag-secret-for-the-tests-0000';
+const COMPONENT = 'comp_01J00000000000000000000001';
+const QUEUED_JOB = jobBody({
+    id: 'job_01J0000000000000000000000A',
+    dataset: 'spec_0123456789abcdef0123456789abcdef',
+    status: 'queued',
+});
+const NOTE = { ...COMPONENT_BASE, id: COMPONENT, kind: 'note', text: 'Context' };
 
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
 process.env.DFO_CALLER_PRINCIPAL = 'test-principal';
@@ -28,8 +37,8 @@ process.env.TRUSTED_PROXY_HOPS = '0';
 process.env.API_KEY_TAG_SECRETS = SECRET;
 
 const { accessDeps } = await import('../forward.ts');
-const { isOpenable } = await import('../v2Link.ts');
 const { gatewayDeps, V2_TIMEOUTS } = await import('../v2.ts');
+const { problem, v2ProblemOf } = await import('../problem.ts');
 const { resolveStreamV2 } = await import('../../search/v2/stream.ts');
 const { assertSchema } = await import('../../search/v2/test/runFixtures.ts');
 const { NextRequest } = await import('next/server.js');
@@ -66,6 +75,12 @@ const SPENT = {
 // `upstreamHeaders` to add headers to the upstream's answer.
 const seen: { method: string; url: string; headers: IncomingHttpHeaders }[] = [];
 let upstreamHeaders: Record<string, string> = {};
+const QUEUED_ELSEWHERE = new Set([
+    '/v2/search/resolve',
+    '/v2/graph/node',
+    '/v2/components',
+    '/v2/jobs/job_1',
+]);
 const upstream = createServer((req, res) => {
     seen.push({ method: req.method ?? '', url: req.url ?? '', headers: req.headers });
 
@@ -75,8 +90,13 @@ const upstream = createServer((req, res) => {
     }
 
     if (req.url === '/v2/search/spent') {
+        contractExempt(
+            res,
+            'a path dfo-apis does not route carries its own 429 through the gateway',
+        );
         res.writeHead(429, {
             'content-type': 'application/problem+json',
+            'cache-control': 'no-store',
             'retry-after': '37',
             'x-ratelimit-limit': '20',
             'x-ratelimit-remaining': '0',
@@ -85,15 +105,16 @@ const upstream = createServer((req, res) => {
         return;
     }
 
-    if (req.url === '/v2/components/comp_1') {
-        const tag = '"component-edit"';
+    if (req.url === '/v2/components/comp_01J00000000000000000000001') {
+        const tag = '"c0ffee"';
 
         if (req.method === 'GET') {
-            const json = Buffer.from('{"id":"comp_1"}');
+            const json = Buffer.from(JSON.stringify(NOTE));
             const compressed = req.headers['accept-encoding'] !== 'identity';
 
             res.writeHead(200, {
                 'content-type': 'application/json',
+                'cache-control': 'public, max-age=60, s-maxage=86400, no-transform',
                 etag: tag,
                 ...(compressed ? { 'content-encoding': 'gzip' } : {}),
             }).end(compressed ? gzipSync(json) : json);
@@ -103,19 +124,52 @@ const upstream = createServer((req, res) => {
         const validator = req.headers['if-match'];
         const status = validator === tag ? 204 : validator ? 412 : 428;
 
-        res.writeHead(status).end();
+        if (status !== 204) {
+            const code = status === 412 ? 'edit_conflict' : 'precondition_required';
+
+            res.writeHead(status, {
+                'content-type': 'application/problem+json',
+                ...(status === 412
+                    ? { 'cache-control': CACHE.componentWrite, etag: tag }
+                    : { 'cache-control': CACHE.noStore }),
+            }).end(JSON.stringify(problemBody(status, code)));
+            return;
+        }
+
+        res.writeHead(status, {
+            // A stored PATCH answers 204 with the new validator and no body.
+            ...(req.method === 'PATCH'
+                ? { 'cache-control': CACHE.componentWrite, etag: '"c0ffee01"' }
+                : { 'cache-control': CACHE.noStore }),
+        }).end();
         return;
+    }
+
+    if (req.url === '/v2/datasets/spec_a/options') {
+        res.writeHead(200, {
+            'content-type': 'application/json',
+            'cache-control': CACHE.short,
+            ...upstreamHeaders,
+        }).end('{"items":[],"partial":false}');
+        return;
+    }
+
+    // The version request's queued job answers these routes too, to test what the gateway relays,
+    // which no route's own shape bears on.
+    if (QUEUED_ELSEWHERE.has(req.url ?? '')) {
+        contractExempt(res, 'a queued job, which this route never answers');
     }
 
     res.writeHead(202, {
         'content-type': 'application/json',
+        'cache-control': 'no-store',
         location: '/v2/jobs/job_01J0000000000000000000000A',
         'retry-after': '3',
         'preference-applied': 'wait=25',
         'cache-tag': 'cv_0123456789abcdef0123456789abcdef',
         'access-control-allow-origin': 'https://site.test',
         ...upstreamHeaders,
-    }).end('{"id":"job_01J0000000000000000000000A","status":"queued"}');
+    }).end(JSON.stringify(QUEUED_JOB));
 });
 
 upstream.listen(0, '127.0.0.1');
@@ -439,6 +493,75 @@ test('/v2: every refusal the gateway makes is a v2 problem with its action', asy
     assert.equal(seen.length, 0);
 });
 
+// Every 401 the gateway makes itself, and the challenge the contract's
+// WWW-Authenticate gives it: insufficient_scope on a component write by a
+// caller without a token, invalid_token for a key that fails a check.
+const INVALID_TOKEN = 'Bearer realm="dfo", error="invalid_token"';
+const GATEWAY_401S: [
+    name: string,
+    path: string,
+    headers: Record<string, string>,
+    challenge: string,
+][] = [
+    [
+        'a component create without a visitor token',
+        '/components',
+        {},
+        'Bearer realm="dfo", error="insufficient_scope", scope="components"',
+    ],
+    [
+        'a key with a forged tag',
+        '/datasets/spec_a/versions',
+        {
+            authorization: `Bearer ${signKey(`dfo_k_${'k'.repeat(32)}`, ['a-secret-that-is-not-one-of-ours-00'])}`,
+        },
+        INVALID_TOKEN,
+    ],
+    [
+        'a key past the length cap',
+        '/search/resolve',
+        { 'x-api-key': `dfo_k_${'x'.repeat(200)}` },
+        INVALID_TOKEN,
+    ],
+    [
+        'a key the verifier does not hold',
+        '/search/resolve',
+        { authorization: `Bearer ${signKey(`dfo_k_${'u'.repeat(32)}`, [SECRET])}` },
+        INVALID_TOKEN,
+    ],
+];
+
+test('/v2: every 401 the gateway makes carries the Bearer challenge the contract gives it', async (t) => {
+    const verifier = accessDeps.verifier;
+
+    t.after(() => {
+        accessDeps.verifier = verifier;
+    });
+    accessDeps.verifier = {
+        cacheSize: () => 0,
+        cachedValid: async () => undefined,
+        verify: async () => ({ kind: 'invalid' }),
+    };
+
+    for (const [name, path, headers, challenge] of GATEWAY_401S) {
+        fresh('true');
+
+        const response = await call(path, headers);
+
+        assert.equal(response.status, 401, name);
+        assert.equal(response.headers.get('www-authenticate'), challenge, name);
+        assert.equal(seen.length, 0, name);
+    }
+
+    // A 401 problem that names no challenge, such as one a later refusal
+    // adds, takes invalid_token on its way out of the gateway.
+    const unnamed = await v2ProblemOf(
+        problem({ status: 401, code: 'some_new_refusal', detail: 'No.', retryable: false }),
+    );
+
+    assert.equal(unnamed.headers.get('www-authenticate'), INVALID_TOKEN);
+});
+
 test('/v2: an unreachable API is a v2 upstream_error the client may retry', async () => {
     fresh('true');
     const base = process.env.SEARCH_API_BASE;
@@ -535,8 +658,25 @@ const V2_HEADER_TABLE = {
         'x-ratelimit-limit': '5',
         'x-ratelimit-remaining': '4',
         'x-ratelimit-reset': '30',
+        'accept-post': 'application/json',
+        'accept-patch': 'application/merge-patch+json',
+        deprecation: '@1767225600',
+        sunset: 'Fri, 31 Dec 2027 23:59:59 GMT',
     },
 };
+
+test("/v2: a caller's X-API-Key and Authorization never reach dfo-apis, a repeated one included", async () => {
+    fresh('true');
+
+    await call('/search/resolve', {
+        'x-api-key': 'not-a-dfo-key',
+        authorization: 'Bearer caller-token, Bearer other-token',
+    });
+
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]!.headers['x-api-key'], undefined);
+    assert.equal(seen[0]!.headers.authorization, undefined);
+});
 
 test('/v2: the gateway passes exactly this header table', async () => {
     const { V2_HEADERS } = await import('../v2.ts');
@@ -551,15 +691,16 @@ test('/v2: the gateway passes exactly this header table', async () => {
     );
 
     fresh('true');
-    upstreamHeaders = V2_HEADER_TABLE.down;
-
-    const response = await call('/datasets/spec_a/versions', V2_HEADER_TABLE.up);
+    await call('/datasets/spec_a/versions', V2_HEADER_TABLE.up);
 
     for (const [name, value] of Object.entries(V2_HEADER_TABLE.up)) {
         assert.equal(seen[0]!.headers[name], value, `up: ${name}`);
     }
 
-    // The gateway adds the credential headers to the Vary of an answer a cache may keep.
+    // An answer a cache may keep, so the gateway adds the credential headers to its Vary.
+    upstreamHeaders = V2_HEADER_TABLE.down;
+
+    const response = await call('/datasets/spec_a/options', {}, 'GET');
     const down = { ...V2_HEADER_TABLE.down, vary: 'Origin, Authorization, X-API-Key' };
 
     for (const [name, value] of Object.entries(down)) {
@@ -620,23 +761,45 @@ test('/v2: a valid API key names its account over a signed-in session, which is 
 
 test('v2 relays the GET validator for PATCH and DELETE without content encoding changes', async () => {
     fresh('true');
-    const read = await call('/components/comp_1', { 'accept-encoding': 'gzip' }, 'GET');
+    const read = await call(
+        '/components/comp_01J00000000000000000000001',
+        { 'accept-encoding': 'gzip' },
+        'GET',
+    );
 
     assert.equal(read.status, 200);
-    assert.deepEqual(await read.json(), { id: 'comp_1' });
+    assert.deepEqual(await read.json(), NOTE);
     assert.equal(seen[0]?.headers['accept-encoding'], 'identity');
     assert.match(read.headers.get('cache-control') ?? '', /\bno-transform\b/);
     const etag = read.headers.get('etag');
 
-    assert.equal(etag, '"component-edit"');
+    assert.equal(etag, '"c0ffee"');
 
     for (const method of ['PATCH', 'DELETE']) {
-        assert.equal((await call('/components/comp_1', {}, method)).status, 428);
         assert.equal(
-            (await call('/components/comp_1', { 'if-match': '"old"' }, method)).status,
+            (await call('/components/comp_01J00000000000000000000001', {}, method)).status,
+            428,
+        );
+        assert.equal(
+            (
+                await call(
+                    '/components/comp_01J00000000000000000000001',
+                    { 'if-match': '"old"' },
+                    method,
+                )
+            ).status,
             412,
         );
-        assert.equal((await call('/components/comp_1', { 'if-match': etag! }, method)).status, 204);
+        const done = await call(
+            '/components/comp_01J00000000000000000000001',
+            { 'if-match': etag! },
+            method,
+        );
+
+        assert.equal(done.status, 204);
+        assert.equal(await done.text(), '');
+        // The bodyless 204 of a PATCH keeps the validator the next edit sends back.
+        assert.equal(done.headers.get('etag'), method === 'PATCH' ? '"c0ffee01"' : null);
     }
 });
 
@@ -739,29 +902,4 @@ test('v2 relays a visitor token to the API for a verified key and enforces the k
     assert.equal(unavailable.status, 503);
     assert.equal((await unavailable.json()).code, 'service_unavailable');
     assert.equal(seen.length, 1);
-});
-
-test('v2-link: a Location opens only as signed storage or a version or data path', () => {
-    for (const [location, openable] of [
-        ['https://storage.googleapis.com/bucket/object?sig=1', true],
-        ['/v2/datasets/spec_a/versions/cv_b', true],
-        ['/v2/datasets/spec_a/versions/cv_b/data', true],
-        ['/v2/datasets/spec_a/versions/cv_b/data?format=csv', true],
-        ['/v2/jobs/job_1', false],
-        ['/v2/datasets/spec_a', false],
-        ['/v2/datasets/spec_a/versions/cv_b/data?format=csv&x=1', false],
-        ['/v2/datasets/spec_a/versions/cv_b/../../../x', false],
-        ['/v2/datasets/spec_a/versions/cv_b/data/extra', false],
-        ['/v2/datasets/../versions/cv_b', false],
-        ['/v2/datasets/%2e%2E/versions/cv_b', false],
-        // A browser reads `\` in an http(s) path as `/`.
-        ['/v2/datasets/spec_x/versions/cv_y\\..\\..\\..\\..\\account\\delete', false],
-        ['/v2/datasets/spec_x/versions/cv_y%5C..%5c..', false],
-        ['/v2/datasets/spec_x/versions/cv_y\\data', false],
-        ['/api/v1/anything', false],
-        ['//evil.example/v2/datasets/a/versions/b', false],
-        ['http://example.org/object', false],
-    ] as const) {
-        assert.equal(isOpenable(location), openable, location);
-    }
 });

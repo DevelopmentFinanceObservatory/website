@@ -120,6 +120,7 @@ jobs:
                   PGPORT: 5432
                   PGUSER: postgres
                   PGPASSWORD: postgres
+                  DFO_V2_REPLY_CHECK: enforce
               run: pnpm test
 
     # Each shard builds the site itself, which takes about as long as
@@ -199,6 +200,7 @@ jobs:
                   PGUSER: postgres
                   PGPASSWORD: postgres
                   STUDIO_REPLAY_SHARD: ${{ matrix.shard }}/2
+                  DFO_V2_REPLY_CHECK: enforce
               run: pnpm test:studio-replay
 
             # Every docs URL of the fixture corpus (e2e/docs/urls.test.ts),

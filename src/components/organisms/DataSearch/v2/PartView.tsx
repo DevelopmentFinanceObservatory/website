@@ -21,14 +21,16 @@ import { useIsPhone } from '@/hooks/useMediaQuery';
 import { calloutScopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
 import type { EditKind } from '@/lib/search/searchEvents';
-import type { PartAction, PreviewRows, RowPage, RunFailure } from '@/lib/search/v2/run';
+import type { PartAction, PreviewRows, RunFailure } from '@/lib/search/v2/run';
 import type { Part, SpecId, Token, TokenSegment } from '@/lib/search/v2/types';
 import { type ReadOptions, useOptionPicker } from '@/lib/search/v2/useOptionPicker';
 import {
     alsoAvailable,
+    activeBaseYears,
     BASE_YEAR_ROLE,
     type Callout,
     type CalloutCatalogue,
+    type PreviewPage,
     calloutChoices,
     candidateCards,
     type CandidateCard,
@@ -47,6 +49,7 @@ import {
     type PickerRole,
     pickerClearAction,
     pickerCurrent,
+    emptyFilterNote,
     pickerOptions,
     pickerRole,
     previewTable,
@@ -185,6 +188,7 @@ const RolePicker = ({
     const label = token.text ?? '';
     const title = isEntityRole(role) ? ROLE_TITLES[role] : SLOT_TITLE;
     const plural = isEntityRole(role) ? ROLE_PLURALS[role] : SLOT_PLURAL;
+    const singular = isEntityRole(role) ? role : 'option';
     const rows = pickerOptions(
         role,
         picker.items,
@@ -194,6 +198,7 @@ const RolePicker = ({
     const showFilter = shouldShowOptionFilter(rows.length);
     const shown = showFilter ? filterOptionsByQuery(rows, filter, (row) => row.label) : rows;
     const clearAction = pickerClearAction(picker.clear);
+    const note = emptyFilterNote(shown, picker);
 
     return (
         <SlotMenu
@@ -240,7 +245,10 @@ const RolePicker = ({
                         <OptionFilterBar count={{ shown: shown.length, total: rows.length }}>
                             <OptionFilterInput
                                 value={filter}
-                                onChange={setFilter}
+                                onChange={(text) => {
+                                    setFilter(text);
+                                    if (text.trim()) picker.readAll();
+                                }}
                                 label={`Filter listed ${plural}`}
                             />
                         </OptionFilterBar>
@@ -266,7 +274,12 @@ const RolePicker = ({
                                 </OptionRow>
                             </DropdownMenu.Item>
                         ))}
-                        {shown.length === 0 && <NoFilterMatch />}
+                        {note === 'reading' && (
+                            <p className={styles.slotNote} role="status">
+                                Checking every {singular}…
+                            </p>
+                        )}
+                        {note === 'no_match' && <NoFilterMatch />}
                     </div>
                 </>
             )}
@@ -294,7 +307,7 @@ const RolePicker = ({
 const PRICE_SWITCH: Record<UnitPrices, string> = { current: 'Current', constant: 'Constant' };
 
 /**
- * One currency's base years at constant prices: route 7's `role=base_year`
+ * One currency's base years at constant prices: route 7's `axis=base_year`
  * for the currency, read when the list opens, each row posting the edit
  * route 7 gives for that year. Back returns to the currencies.
  */
@@ -321,11 +334,7 @@ const BaseYearList = ({
 
     useEffect(() => loadYears(), []);
 
-    const rows = pickerOptions(
-        BASE_YEAR_ROLE,
-        years.items,
-        years.items.filter((item) => item.active).map((item) => item.id),
-    );
+    const rows = pickerOptions(BASE_YEAR_ROLE, years.items, activeBaseYears(years.items));
 
     return (
         <>
@@ -380,7 +389,7 @@ const BaseYearList = ({
 };
 
 /**
- * A unit token's picker: the currencies route 7 (`role=currency`) lists
+ * A unit token's picker: the currencies route 7 (`axis=currency`) lists
  * for the part's dataset, read when the menu opens, at the price basis the
  * switch shows. A currency row posts the edit route 7 gives for it at that
  * basis; the unit in force shows checked, and one route 7 gives no edit
@@ -500,7 +509,9 @@ const CurrencyPicker = ({
                                 </OptionRow>
                             </DropdownMenu.Item>
                         ))}
-                        {rows.length > 0 && shown.length === 0 && <NoFilterMatch />}
+                        {rows.length > 0 && emptyFilterNote(shown, picker) === 'no_match' && (
+                            <NoFilterMatch />
+                        )}
                     </div>
                     {rows.length === 0 && !picker.next && (
                         <p className={styles.slotNote}>
@@ -905,7 +916,7 @@ const PreviewRowsTable = ({
         <div className={styles.results}>
             <p className={styles.resultsTitle}>Results Preview</p>
             {!preview && (
-                <Button variant="bordered" small onClick={onPreview}>
+                <Button variant="outline" small onClick={onPreview}>
                     Show the first rows
                 </Button>
             )}
@@ -919,7 +930,7 @@ const PreviewRowsTable = ({
                     <p className={styles.resultsEmpty} role="alert">
                         {previewFailureText(preview.failure)}
                     </p>
-                    <Button variant="bordered" small onClick={onPreview}>
+                    <Button variant="outline" small onClick={onPreview}>
                         Try again
                     </Button>
                 </>
@@ -935,7 +946,7 @@ const PHONE_CELL_PAD = 12;
  *  the scroll box, which follows the rows' sideways scroll, and on a phone a
  *  hidden copy of the head inside it, so the measured column template fits
  *  the labels as well as the cells. */
-export const PreviewGrid = ({ rows }: { rows: RowPage }) => {
+export const PreviewGrid = ({ rows }: { rows: PreviewPage }) => {
     const table = previewTable(rows);
     const phone = useIsPhone();
     const bodyRef = useRef<HTMLDivElement>(null);

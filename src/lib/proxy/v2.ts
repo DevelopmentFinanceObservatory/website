@@ -39,7 +39,13 @@ import { forwardablePath } from './surfaces';
  * `Content-Encoding`, which that POST check refuses with a 400 unless it is
  * `identity`, and back `Preference-Applied`, `Content-Location`, `Link`, `Cache-Tag` (the version a
  * dataset or version read names, by which the edge purges a withdrawn
- * version) and the `X-RateLimit-*` headers. A file's 302 to signed storage
+ * version), the `X-RateLimit-*` headers, the `Accept-Post` or `Accept-Patch`
+ * of a 415 `unsupported_media_type`, and the `Deprecation` and `Sunset` notice
+ * of a changing operation. `WWW-Authenticate`, `Server-Timing` and
+ * `x-dfo-trace-id` come back on every route (./headers). The caller's
+ * `X-API-Key` and `Authorization` never go up: a key is checked here and the
+ * call goes on with the site's token for its account, so dfo-apis's 400 for
+ * an `X-API-Key` or a repeated `Authorization` never meets a gateway call. A file's 302 to signed storage
  * goes back as dfo-apis sent it, `no-store`, so the browser fetches the bytes
  * itself.
  * `POST /v2/search/resolve` with `Accept: text/event-stream` answers an
@@ -79,6 +85,10 @@ export const V2_HEADERS: HeaderPass = {
         'x-ratelimit-limit',
         'x-ratelimit-remaining',
         'x-ratelimit-reset',
+        'accept-post',
+        'accept-patch',
+        'deprecation',
+        'sunset',
     ],
 };
 

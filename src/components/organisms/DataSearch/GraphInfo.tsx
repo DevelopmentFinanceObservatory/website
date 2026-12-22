@@ -17,6 +17,7 @@ import styles from './DataSearch.module.scss';
 import { OptionRowInfo } from './SlotMenu';
 
 import Icon from '@/components/atoms/Icon/Icon';
+import { globalFetch } from '@/lib/apis/call';
 import { capitalise } from '@/lib/capitalise';
 import {
     definitionMembersReader,
@@ -33,8 +34,8 @@ import type { GraphRef } from '@/lib/search/types';
 // The server renders every note closed.
 const readNoNote = () => null;
 
-const graph = graphReader({ fetchImpl: (url, init) => fetch(url, init) });
-const graphV2 = graphReader({ v2: true, fetchImpl: (url) => fetch(url) });
+const graph = graphReader({ fetchImpl: globalFetch });
+const graphV2 = graphReader({ v2: true, fetchImpl: globalFetch });
 const GraphReaderContext = createContext(graph);
 
 export const GraphInfoProvider = ({ v2, children }: { v2: boolean; children: React.ReactNode }) => (

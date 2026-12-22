@@ -41,44 +41,44 @@
           "about": "where:",
           "kind": "place",
           "label": "India",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "measure",
           "label": "amount of economic activity (real value): gross value added",
           "node": "amount",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2025",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Constant Indian rupees",
           "node": "INR",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "source",
           "label": "India National Accounts Statistics",
           "node": "dc/base/India_NationalAccountsStatistics",
-          "role": "served"
+          "origin": "served"
         },
         {
           "kind": "place",
           "label": "India",
           "node": "country/IND",
-          "role": "asked"
+          "origin": "asked"
         },
         {
           "kind": "method",
           "label": "MOSPI Provisional Estimates",
           "node": "MOSPIProvisionalEstimates",
-          "role": "asked"
+          "origin": "asked"
         }
       ],
       "preview": {

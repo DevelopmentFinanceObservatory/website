@@ -64,7 +64,7 @@ import {
     routeMoveV2,
 } from './run.ts';
 import { AnswerStreamError, resolveStreamV2 } from './stream.ts';
-import type { Action, AnswerRequest, Edit, SpecId } from './types.ts';
+import type { Action, AnswerRequest, Edit, Problem, SpecId } from './types.ts';
 
 /** The longest a preview's version request and rows read take together. */
 export const PREVIEW_DEADLINE_MS = 10_000;
@@ -115,7 +115,9 @@ const errorMessage = (error: unknown): string =>
 
 /** A refusal on the version path (versionRequest.ts's VersionPathError):
  *  an Error with the HTTP status and the problem's code. */
-const isStatusError = (error: unknown): error is Error & { status: number; code: unknown } =>
+const isStatusError = (
+    error: unknown,
+): error is Error & { status: number; code: unknown; problem?: Problem } =>
     error instanceof Error && 'status' in error && typeof error.status === 'number';
 
 /** The action a problem carrying only a status and code asks of the reader. */
@@ -145,12 +147,20 @@ export const failureOf = (error: unknown): RunFailure => {
     }
 
     if (isStatusError(error)) {
-        const { status, code } = error;
+        const { status, code, problem } = error;
+
+        if (problem) return { kind: 'problem', problem, status };
 
         return typeof code === 'string' && code
             ? {
                   kind: 'problem',
-                  problem: { code, action: actionOfStatus(status), status, detail: error.message },
+                  problem: {
+                      type: 'about:blank',
+                      code,
+                      action: actionOfStatus(status),
+                      status,
+                      detail: error.message,
+                  },
                   status,
               }
             : { kind: 'transport', code: 'unreadable', message: error.message, status };
@@ -425,7 +435,7 @@ export const useSearchRunV2 = ({
                         });
 
                         version = requested.id;
-                        rowsOf = requested.dataset ?? dataset;
+                        rowsOf = requested.dataset.id;
                     } catch (error) {
                         if (!(error instanceof PreviewPendingError) || error.job === null) {
                             throw error;
@@ -495,11 +505,11 @@ export const useSearchRunV2 = ({
     const options = useCallback(
         (
             datasetId: SpecId,
-            role: string,
+            axis: string,
             pageToken?: string,
             currency?: string,
         ): Promise<OptionsRead> => {
-            const key = JSON.stringify([datasetId, role, currency ?? null, pageToken ?? null]);
+            const key = JSON.stringify([datasetId, axis, currency ?? null, pageToken ?? null]);
             const cached = optionPages.get(key);
 
             if (cached) {
@@ -508,13 +518,13 @@ export const useSearchRunV2 = ({
 
             // A read of another page of the list takes the place of one
             // still open.
-            const list = JSON.stringify([datasetId, role, currency ?? null]);
+            const list = JSON.stringify([datasetId, axis, currency ?? null]);
             const open = optionReads.current.get(list);
 
             open?.controller.abort();
 
             const controller = new AbortController();
-            const read = readOptionsPage(datasetId, role, pageToken, {
+            const read = readOptionsPage(datasetId, axis, pageToken, {
                 currency,
                 signal: controller.signal,
             });

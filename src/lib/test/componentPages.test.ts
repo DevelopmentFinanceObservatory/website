@@ -3,33 +3,53 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 
+import { createApisFetch } from '../apisAuth.ts';
 import {
+    type Component,
     componentOf,
     mutatePage,
     readComponent,
+    readComponentChart,
     resolveComponentAlias,
+    withCharts,
 } from '../components/client.ts';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components/paths.ts';
 import { readSharedBundle } from '../components/shareDrawing.ts';
 import { componentShareCsv } from '../components/shareCsv.ts';
 import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
+import {
+    CACHE,
+    COMPONENT_BASE,
+    componentJson,
+    datasetRef,
+    problemReply,
+} from './contractBodies.ts';
+import { contractExempt } from './contractReplies.ts';
 
 const APIS = 'https://apis.example.org';
 const ID = 'comp_00000000000000000000000001';
 const ITEM = 'comp_00000000000000000000000002';
+const LAST = 'comp_00000000000000000000000003';
 const LEGACY = 'Abcd1234';
-const PAYLOAD = {
-    id: ID,
-    kind: 'page',
-    revision: 1,
-    published: true,
-    created_at: '2026-12-17T00:00:00Z',
-    items: [ITEM],
-    live: true,
-};
+const SOURCE = { dataset: datasetRef('spec_00000000000000000000000000000061') };
+/** One frame row of `stat_var` `sv`, and the CSV a slot of such rows serves. */
+const row = (value: number | null, time_period = '2020') => ({
+    stat_var: 'sv',
+    time_period,
+    value,
+});
+const rowsCsv = (value: number) => `stat_var,time_period,value\r\nsv,2020,${value}\r\n`;
+/** A create's answer: the request's dataset id becomes the served reference. */
+const served = (body: { source?: { dataset: string; version?: string } }) =>
+    body.source
+        ? { ...body, source: { ...body.source, dataset: datasetRef(body.source.dataset) } }
+        : body;
+/** The members every component shares; only a page carries `live`. */
+const COMPONENT = { ...COMPONENT_BASE, id: ID };
+const PAYLOAD = { ...COMPONENT, kind: 'page', items: [ITEM], live: true };
 
 test('a page says whether it is live, and one that does not is refused', () => {
-    const note = { ...PAYLOAD, id: ITEM, kind: 'note', text: 'Notes', live: undefined };
+    const note = { ...COMPONENT, id: ITEM, kind: 'note', text: 'Notes', live: undefined };
 
     for (const live of [true, false]) {
         const page = componentOf({ ...PAYLOAD, items: [note], live });
@@ -46,17 +66,27 @@ test('a component page reads ordered items, version history, and only its checke
         ...PAYLOAD,
         items: [
             {
-                ...PAYLOAD,
+                ...COMPONENT,
                 id: ITEM,
                 kind: 'line',
                 items: undefined,
-                drawn_on: { version: 'cv_a1', since: '2026-12-17T01:00:00Z' },
-                history: [{ version: 'cv_a1', since: '2026-12-17T01:00:00Z' }],
-                payload: { rows: [{ value: 3 }, null] },
+                drawn_on: {
+                    version: 'cv_00000000000000000000000000006131',
+                    since: '2026-12-17T01:00:00Z',
+                },
+                history: [
+                    {
+                        version: 'cv_00000000000000000000000000006131',
+                        since: '2026-12-17T01:00:00Z',
+                    },
+                ],
+                source: SOURCE,
+                payload: { rows: [row(3), null, { value: 4 }] },
                 links: {
                     rows: `/v2/components/${ITEM}?format=csv`,
                     image: 'https://other.invalid/image',
-                    data: '/v2/datasets/spec_a/versions/cv_a1/data?format=csv',
+                    version_data:
+                        '/v2/datasets/spec_00000000000000000000000000000061/versions/cv_00000000000000000000000000006131/data?format=csv',
                 },
             },
         ],
@@ -66,13 +96,28 @@ test('a component page reads ordered items, version history, and only its checke
     const item = page?.items[0];
     assert.ok(item && typeof item !== 'string');
     assert.equal(item.since, '2026-12-17T01:00:00Z');
-    assert.equal(item.history[0]?.version, 'cv_a1');
-    assert.deepEqual(item.rows, [{ value: 3 }]);
+    assert.equal(item.history[0]?.version, 'cv_00000000000000000000000000006131');
+    assert.equal(item.dataset, 'spec_00000000000000000000000000000061');
+    assert.deepEqual(item.rows, [row(3)]);
+    assert.equal(
+        item.versionDataHref,
+        '/v2/datasets/spec_00000000000000000000000000000061/versions/cv_00000000000000000000000000006131/data?format=csv',
+    );
+    assert.equal(item.chart, null);
     assert.equal(item.imageHref, null);
     assert.equal(item.rowsHref, `/v2/components/${ITEM}?format=csv`);
 });
 
-test('an expanded native chart uses the series and units of its saved drawing', () => {
+const CV_1 = 'cv_00000000000000000000000000000001';
+const CV_2 = 'cv_00000000000000000000000000000002';
+
+/** The first-party drawing of the line chart `id` at `revision`, drawn on `version`, whose one
+ *  value is 212.4 in 2020. `drawnRevision` is the revision the drawing inside it names. */
+const drawingReply = (
+    id: string,
+    revision: number,
+    { drawnRevision = revision, version = CV_1 }: { drawnRevision?: number; version?: string } = {},
+): Response => {
     const drawing = JSON.parse(
         readFileSync(
             new URL(
@@ -82,28 +127,242 @@ test('an expanded native chart uses the series and units of its saved drawing', 
             'utf8',
         ),
     );
-    const child = {
-        ...PAYLOAD,
-        id: ITEM,
-        kind: 'line',
-        payload: {
-            rows: [{ value: 212.4 }],
-            chart: {
-                resolved_payload: { ...drawing, component_id: ITEM, revision: 1 },
-                fact_summary: { series: [], attribution: { label: 'OECD' } },
+
+    return componentJson(
+        {
+            ...COMPONENT,
+            id,
+            revision,
+            kind: 'line',
+            drawn_on: { version },
+            payload: {
+                rows: [row(212.4)],
+                chart: {
+                    catalog_version: 'v1',
+                    stored_intent: {},
+                    resolved_payload: {
+                        ...drawing,
+                        // The saved card's description lives on the legacy read alone.
+                        description: undefined,
+                        component_id: id,
+                        revision: drawnRevision,
+                    },
+                    fact_summary: { series: [], attribution: { label: 'OECD' } },
+                    period_mode: null,
+                    period_start: null,
+                    period_end: null,
+                    period_grain: null,
+                    latest_periods: null,
+                },
+            },
+        },
+        { headers: { 'cache-control': CACHE.noStore } },
+    );
+};
+
+/** A page's line card on `version`: live, refreshed onto it, or fixed to it. */
+const lineItem = (id: string, version: string, live: boolean) => ({
+    ...COMPONENT,
+    id,
+    kind: 'line',
+    source: { ...SOURCE, ...(live ? {} : { version }) },
+    drawn_on: { version, ...(live ? { since: COMPONENT.created_at } : {}) },
+    payload: { rows: [row(212.4)] },
+});
+
+/** A backend answering each drawing read by `answer`, with the paths read. */
+const drawingBackend = (answer: (url: URL) => Response | Promise<Response>) => {
+    const calls: { path: string; authorization: string | null }[] = [];
+
+    return {
+        calls,
+        backend: {
+            base: APIS,
+            fetch: async (target: string | URL | Request, init?: RequestInit) => {
+                const url = new URL(String(target));
+
+                calls.push({
+                    path: url.pathname + url.search,
+                    authorization: new Headers(init?.headers).get('authorization'),
+                });
+
+                return answer(url);
             },
         },
     };
-    const page = componentOf({ ...PAYLOAD, items: [child] });
-    const card = page?.items[0];
-    assert.ok(card && typeof card !== 'string');
-    assert.equal(card.imageHref, null);
-    assert.equal(card.chart?.chartType, 'line');
-    assert.equal(card.chart?.series[0]?.values[0], 212.4);
-    assert.equal(card.chart?.source, 'OECD');
-    child.payload.chart.resolved_payload.revision = 2;
-    assert.equal(componentOf(child)?.chart, null);
+};
+
+const itemOf = (page: Component | null): Component => {
+    const item = page?.items[0];
+
+    assert.ok(item && typeof item !== 'string');
+
+    return item;
+};
+
+test('a native chart comes from the first-party drawing, of a fixed card’s revision or a live card’s latest version', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+    const drawing = `/internal/presentation/components/${ITEM}/drawing`;
+    // The live card was made on CV_1 and has refreshed to CV_2. dfo-apis draws a named revision on
+    // the version it was made on.
+    const { backend, calls } = drawingBackend((url) =>
+        drawingReply(ITEM, 1, { version: url.searchParams.has('revision') ? CV_1 : CV_2 }),
+    );
+
+    for (const [live, version, path] of [
+        [false, CV_1, `${drawing}?revision=1`],
+        [true, CV_2, drawing],
+    ] as const) {
+        const page = componentOf({ ...PAYLOAD, items: [lineItem(ITEM, version, live)] });
+
+        assert.ok(page);
+        // The public read carries no drawing, so it shows none.
+        assert.equal(itemOf(page).chart, null);
+
+        const drawn = await withCharts(backend, page, 'owner');
+        const { chart } = itemOf(drawn);
+
+        assert.deepEqual(calls.splice(0), [{ path, authorization: 'Bearer owner' }]);
+        assert.equal(drawn.chart, null);
+        assert.equal(chart?.chartType, 'line');
+        assert.equal(chart?.series[0]?.values[0], 212.4);
+        assert.equal(chart?.source, 'OECD');
+    }
+
+    assert.equal(errors.mock.callCount(), 0);
 });
+
+test('a drawing read that fails, or draws another card, revision or version, shows no chart and logs once', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+    const card = itemOf(componentOf({ ...PAYLOAD, items: [lineItem(ITEM, CV_2, true)] }));
+    const firstParty = (env: Record<string, string>, reply: () => Response) => {
+        const send = createApisFetch({
+            env: { SEARCH_API_BASE: APIS, ...env },
+            fetchImpl: async () => reply(),
+        });
+
+        return ((input: string | URL, init?: RequestInit) =>
+            send(input, init, 'firstParty')) as typeof fetch;
+    };
+    const answering = (reply: () => Response) => async () => reply();
+    const redirect = () =>
+        new Response(null, {
+            status: 308,
+            headers: { location: '/x', 'cache-control': CACHE.noStore },
+        });
+
+    for (const [fetchImpl, status, code] of [
+        [answering(() => drawingReply(LAST, 1, { version: CV_2 })), 200, 'backend_invalid'],
+        [
+            answering(() => drawingReply(ITEM, 2, { version: CV_2, drawnRevision: 1 })),
+            200,
+            'backend_invalid',
+        ],
+        [
+            answering(() => drawingReply(ITEM, 1, { version: CV_2, drawnRevision: 2 })),
+            200,
+            'backend_invalid',
+        ],
+        [answering(() => drawingReply(ITEM, 1, { version: CV_1 })), 200, 'drawn_version_changed'],
+        [answering(() => problemReply(401, 'unauthenticated')), 401, 'unauthenticated'],
+        [
+            async () => {
+                throw new TypeError('fetch failed');
+            },
+            undefined,
+            'backend_unreachable',
+        ],
+        [
+            firstParty({ LIVE_REFRESH_PRINCIPAL: 'refresh-secret' }, redirect),
+            undefined,
+            'redirect_refused',
+        ],
+        [firstParty({}, redirect), undefined, 'proof_unset'],
+    ] as const) {
+        assert.equal(await readComponentChart({ base: APIS, fetch: fetchImpl }, card), null, code);
+        assert.deepEqual(
+            errors.mock.calls.map((call) => call.arguments[1]),
+            [{ component: ITEM, status, code }],
+        );
+        errors.mock.resetCalls();
+    }
+});
+
+test('a page reads its charts three at a time, each into its own place', async () => {
+    const ids = Array.from({ length: 7 }, (_, index) => `comp_0000000000000000000000001${index}`);
+    let open = 0;
+    let most = 0;
+    const { backend, calls } = drawingBackend(async (url) => {
+        most = Math.max(most, ++open);
+        await setImmediate();
+        open--;
+
+        return drawingReply(url.pathname.split('/')[4]!, 1);
+    });
+    const page = componentOf({
+        ...PAYLOAD,
+        items: [
+            ...ids.map((id) => lineItem(id, CV_1, false)),
+            { ...COMPONENT, id: ITEM, kind: 'note', text: 'Notes' },
+        ],
+    });
+
+    assert.ok(page);
+
+    const drawn = await withCharts(backend, page);
+
+    assert.equal(most, 3);
+    assert.equal(calls.length, ids.length);
+    assert.deepEqual(
+        drawn.items.map((item) => typeof item !== 'string' && item.chart !== null),
+        [...ids.map(() => true), false],
+    );
+});
+
+test(
+    'a page whose drawings hang shows no charts at one deadline, and reads no more of them',
+    { timeout: 10_000 },
+    async (t) => {
+        const errors = t.mock.method(console, 'error', () => {});
+
+        // A thousandth of each limit, on a timer that keeps the process alive.
+        t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+            const controller = new AbortController();
+
+            setTimeout(() => controller.abort(), ms / 1000);
+
+            return controller.signal;
+        });
+
+        let reads = 0;
+        const hangs = ((_url, init) => {
+            reads++;
+
+            return new Promise((_resolve, reject) => {
+                const { signal } = init!;
+
+                if (signal!.aborted) reject(signal!.reason);
+                else signal!.addEventListener('abort', () => reject(signal!.reason));
+            });
+        }) as typeof fetch;
+        const page = componentOf({
+            ...PAYLOAD,
+            items: Array.from({ length: 7 }, (_, index) =>
+                lineItem(`comp_0000000000000000000000001${index}`, CV_1, false),
+            ),
+        });
+
+        assert.ok(page);
+
+        const drawn = await withCharts({ base: APIS, fetch: hangs }, page);
+
+        assert.equal(reads, 3);
+        // One line for each read cut, and one for the four never sent.
+        assert.equal(errors.mock.callCount(), 4);
+        assert.deepEqual(errors.mock.calls[3]?.arguments[1], { component: ID, skipped: 4 });
+        assert.ok(drawn.items.every((item) => typeof item !== 'string' && item.chart === null));
+    },
+);
 
 test('make-fixed reads one strong validator before sending one merge patch', async () => {
     const requests: { url: string; method: string; headers: Headers; body: RequestInit['body'] }[] =
@@ -117,7 +376,7 @@ test('make-fixed reads one strong validator before sending one merge patch', asy
         });
         assert.equal(init?.redirect, 'manual');
 
-        return Response.json(PAYLOAD, { headers: { etag: '"strong"' } });
+        return componentJson(PAYLOAD, { headers: { etag: '"7374726f6e67"' } });
     };
 
     assert.equal(
@@ -133,7 +392,7 @@ test('make-fixed reads one strong validator before sending one merge patch', asy
     );
     assert.equal(requests[0]?.headers.get('accept-encoding'), 'identity');
     assert.equal(requests[1]?.headers.get('authorization'), 'Bearer owner-token');
-    assert.equal(requests[1]?.headers.get('if-match'), '"strong"');
+    assert.equal(requests[1]?.headers.get('if-match'), '"7374726f6e67"');
     assert.equal(requests[1]?.headers.get('content-type'), 'application/merge-patch+json');
     assert.equal(requests[1]?.body, '{"fix":true,"require_snapshot":true}');
 });
@@ -142,12 +401,12 @@ test('a refused snapshot never retries as a partial page fix', async () => {
     const writes: unknown[] = [];
     const fetchImpl: typeof fetch = async (_input, init) => {
         if (init?.method !== 'PATCH') {
-            return Response.json(PAYLOAD, { headers: { etag: '"strong"' } });
+            return componentJson(PAYLOAD, { headers: { etag: '"7374726f6e67"' } });
         }
 
         writes.push(JSON.parse(String(init.body)));
 
-        return Response.json({ code: 'request_invalid' }, { status: 400 });
+        return problemReply(400, 'request_invalid');
     };
 
     await assert.rejects(
@@ -163,7 +422,10 @@ test('a component alias accepts only its same-origin canonical 308', async () =>
         base: APIS,
         fetch: async (_input: unknown, init?: RequestInit) => {
             assert.equal(init?.redirect, 'manual');
-            return new Response(null, { status: 308, headers: { location } });
+            return new Response(null, {
+                status: 308,
+                headers: { location, 'cache-control': CACHE.noStore },
+            });
         },
     };
 
@@ -200,8 +462,8 @@ test('a native page carries its data items and notes, with conversations kept on
 test('a titled text card stays in canvas order as a native note', async () => {
     const noteId = 'comp_00000000000000000000000003';
     const note = { kind: 'note', title: 'Context', text: 'Notes' };
-    const chart = { ...PAYLOAD, kind: 'line', id: ITEM, source: { dataset: 'spec_a' } };
-    const savedNote = { ...PAYLOAD, ...note, id: noteId };
+    const chart = { ...COMPONENT, kind: 'line', id: ITEM, source: SOURCE };
+    const savedNote = { ...COMPONENT, ...note, id: noteId };
     const writes: unknown[] = [];
     const backend = {
         base: APIS,
@@ -209,10 +471,12 @@ test('a titled text card stays in canvas order as a native note', async () => {
             if (init?.method === 'POST') {
                 const body = JSON.parse(String(init.body));
                 writes.push(body);
-                return Response.json(body.kind === 'note' ? savedNote : { ...PAYLOAD, ...body });
+                return componentJson(
+                    body.kind === 'note' ? savedNote : { ...PAYLOAD, ...served(body) },
+                );
             }
-            if (String(input).endsWith(ITEM)) return Response.json(chart);
-            return Response.json({ ...PAYLOAD, title: 'Share', items: [savedNote, chart] });
+            if (String(input).endsWith(ITEM)) return componentJson(chart);
+            return componentJson({ ...PAYLOAD, title: 'Share', items: [savedNote, chart] });
         },
     };
     await createComponentShare(
@@ -286,6 +550,8 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
             code: 'unsupported_kind',
         });
     }
+    // The API refuses an empty title, so the page is sent without one.
+    assert.deepEqual(componentPageDraft({ ...base, title: '' }), { items: [ITEM] });
     assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
         title: 'é'.repeat(120),
         items: [ITEM],
@@ -295,9 +561,18 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
 for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as const) {
     test(`a ${mode} share publishes only a validated page of its selected items`, async () => {
         const copyId = 'comp_00000000000000000000000003';
-        const source = { dataset: 'spec_a', version: 'cv_a' };
+        const source = { ...SOURCE, version: 'cv_00000000000000000000000000000061' };
         const select = { intent: { select: { country: 'KEN' }, window: { start: '2021' } } };
-        const original = { ...PAYLOAD, id: ITEM, kind: 'line', revision: 3, source, select };
+        // The API refuses an empty title on a create, so the copy is sent without it.
+        const original = {
+            ...COMPONENT,
+            id: ITEM,
+            kind: 'line',
+            title: '',
+            revision: 3,
+            source,
+            select,
+        };
         const live = mode === 'live';
         let copy: Record<string, unknown> | undefined;
         let phase = 'draft';
@@ -311,31 +586,47 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
                 const body = JSON.parse(String(init?.body));
                 writes.push(body);
                 if (body.kind === 'line') {
-                    copy = { ...original, ...body, id: copyId, revision: 1 };
-                    return Response.json(copy);
+                    copy = {
+                        ...original,
+                        title: undefined,
+                        ...served(body),
+                        id: copyId,
+                        revision: 1,
+                    };
+                    return componentJson(copy);
                 }
-                return Response.json({ ...PAYLOAD, ...body });
+                return componentJson({ ...PAYLOAD, ...body });
             }
 
             if (url.pathname.endsWith(ITEM)) {
                 assert.equal(method, 'GET');
-                return Response.json(original);
+                return componentJson(original);
             }
 
             assert.ok(url.pathname.endsWith(ID));
             if (method === 'PATCH') {
                 const patch = JSON.parse(String(init?.body));
                 writes.push(patch);
-                assert.equal(new Headers(init?.headers).get('if-match'), `"${phase}"`);
+                assert.equal(
+                    new Headers(init?.headers).get('if-match'),
+                    `"${Buffer.from(phase).toString('hex')}"`,
+                );
                 phase = patch.fix ? 'frozen' : 'published';
-                return Response.json(PAYLOAD);
+                // A stored PATCH may answer 204 with its ETag and no body; the share counts it done.
+                return new Response(null, {
+                    status: 204,
+                    headers: {
+                        etag: `"${Buffer.from(phase).toString('hex')}"`,
+                        'cache-control': CACHE.componentWrite,
+                    },
+                });
             }
 
             const frozen = phase === 'frozen';
             const expanded = url.searchParams.get('expand') === 'items';
             const pageRevision = frozen ? (mode === 'publish race' && !expanded ? 3 : 2) : 1;
             const item = frozen && mode === 'same-frame edit' ? { ...copy, revision: 2 } : copy;
-            return Response.json(
+            return componentJson(
                 {
                     ...PAYLOAD,
                     title: 'Share',
@@ -344,7 +635,7 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
                     items: expanded ? [item] : [copyId],
                     live: !frozen,
                 },
-                { headers: { etag: `"${phase}"` } },
+                { headers: { etag: `"${Buffer.from(phase).toString('hex')}"` } },
             );
         };
         const result = createComponentShare(
@@ -369,7 +660,10 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
             {
                 kind: 'line',
                 published: true,
-                source: live ? { dataset: 'spec_a' } : source,
+                source: {
+                    dataset: 'spec_00000000000000000000000000000061',
+                    ...(live ? {} : { version: 'cv_00000000000000000000000000000061' }),
+                },
                 select,
             },
             { kind: 'page', published: false, title: 'Share', items: [copyId] },
@@ -382,17 +676,17 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
 }
 
 test('CSV serves the selected fixed rows and refuses a different page, item, or live draw', async () => {
-    const version = 'cv_saved';
+    const version = 'cv_00000000000000000000007361766564';
     const card = {
-        ...PAYLOAD,
+        ...COMPONENT,
         id: ITEM,
         kind: 'line',
         revision: 3,
         drawn_on: { version },
         payload: {
             rows: [
-                { period: 2020, value: -7, label: '=1+2', extra: { unit: 'USD' } },
-                { period: 2021, value: null, label: 'a,"b"', extra: true },
+                { ...row(-7), label: '=1+2', unit: 'USD' },
+                { ...row(null, '2021'), label: 'a,"b"', unit: 'USD' },
             ],
         },
         items: undefined,
@@ -410,7 +704,7 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
                         `${APIS}/v2/components/${ID}?expand=items&revision=1`,
                     );
                     assert.equal(new Headers(init?.headers).get('authorization'), null);
-                    return Response.json(page);
+                    return componentJson(page);
                 },
             },
             ID,
@@ -429,7 +723,7 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
     );
     assert.equal(
         await exported.text(),
-        `period,value,label,extra\r\n2020,-7,'=1+2,"{""unit"":""USD""}"\r\n2021,,"a,""b""",True\r\n`,
+        `stat_var,time_period,value,label,unit\r\nsv,2020,-7,'=1+2,USD\r\nsv,2021,,"a,""b""",USD\r\n`,
     );
 
     for (const changed of [
@@ -438,7 +732,10 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
         { ...page, items: [{ ...card, published: false }] },
         { ...page, items: [{ ...card, id: ID }] },
         { ...page, items: [{ ...card, revision: 4 }] },
-        { ...page, items: [{ ...card, drawn_on: { version: 'cv_replaced' } }] },
+        {
+            ...page,
+            items: [{ ...card, drawn_on: { version: 'cv_00000000000000007265706c61636564' } }],
+        },
     ]) {
         page = changed;
         assert.equal((await read()).status, 404);
@@ -449,34 +746,40 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
 
 test('a mapped snapshot bundle uses the frame saved in its page slot', async () => {
     const item = {
-        ...PAYLOAD,
+        ...COMPONENT,
         id: ITEM,
         kind: 'line',
-        source: { dataset: 'spec_a', version: 'cv_a' },
-        drawn_on: { version: 'cv_b' },
-        links: { data: '/v2/datasets/spec_b/versions/cv_b/data?format=csv' },
+        source: { ...SOURCE, version: 'cv_00000000000000000000000000000061' },
+        drawn_on: { version: 'cv_00000000000000000000000000000062' },
+        links: {
+            version_data:
+                '/v2/datasets/spec_00000000000000000000000000000062/versions/cv_00000000000000000000000000000062/data?format=csv',
+        },
     };
     const backend = {
         base: APIS,
         fetch: async (target: string | URL | Request) => {
             assert.equal(String(target), `${APIS}/v2/components/${ID}?expand=items&revision=1`);
-            return Response.json({ ...PAYLOAD, items: [item] });
+            return componentJson({ ...PAYLOAD, items: [item] });
         },
     };
-    const chosen = new URL(sharedComponentBundleHref(PAYLOAD, item, 'cv_b', 1), APIS);
+    const chosen = new URL(
+        sharedComponentBundleHref(PAYLOAD, item, 'cv_00000000000000000000000000000062', 1),
+        APIS,
+    );
     assert.equal(chosen.pathname, `/s/${ID}/download`);
     assert.deepEqual(await readSharedBundle(backend, ID, chosen.searchParams), {
-        dataset: 'spec_b',
-        version: 'cv_b',
+        dataset: 'spec_00000000000000000000000000000062',
+        version: 'cv_00000000000000000000000000000062',
     });
-    chosen.searchParams.set('content_version', 'cv_a');
+    chosen.searchParams.set('content_version', 'cv_00000000000000000000000000000061');
     assert.equal(await readSharedBundle(backend, ID, chosen.searchParams), null);
 });
 
 test('alias and component probes can preserve withdrawal as a terminal refusal', async () => {
     const backend = {
         base: APIS,
-        fetch: async () => Response.json({ code: 'component_withdrawn' }, { status: 410 }),
+        fetch: async () => problemReply(410, 'component_withdrawn'),
     };
     assert.equal(await readComponent(backend, ID), null);
     assert.equal(await resolveComponentAlias(backend, LEGACY), null);
@@ -493,16 +796,17 @@ test('alias and component probes can preserve withdrawal as a terminal refusal',
 test('a slot-only CSV link follows freezes and replacements, and refuses empty and hidden slots and notes', async () => {
     const other = 'comp_00000000000000000000000003';
     const live = {
-        ...PAYLOAD,
+        ...COMPONENT,
         id: ITEM,
         kind: 'line',
-        drawn_on: { version: 'cv_a', since: '2026-12-17T00:00:00Z' },
-        payload: { rows: [{ value: 3 }] },
+        drawn_on: { version: 'cv_00000000000000000000000000000061', since: '2026-12-17T00:00:00Z' },
+        payload: { rows: [row(3)] },
         items: undefined,
     };
-    const replaced = { ...live, id: other, payload: { rows: [{ value: 5 }] } };
+    const replaced = { ...live, id: other, payload: { rows: [row(5)] } };
     let body: Record<string, unknown> = { ...PAYLOAD, items: [live] };
     let withdrawn = false;
+    let malformed = false;
     let reads = 0;
     const backend = {
         base: APIS,
@@ -511,8 +815,13 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
             assert.equal(new Headers(init?.headers).get('authorization'), null);
             reads++;
             return withdrawn
-                ? Response.json({ code: 'component_withdrawn' }, { status: 410 })
-                : Response.json(body);
+                ? problemReply(410, 'component_withdrawn')
+                : malformed
+                  ? contractExempt(
+                        componentJson(body),
+                        'a page item with no id proves the CSV link refuses a broken page with 502',
+                    )
+                  : componentJson(body);
         },
     };
     const read = (query = 'slot=1') =>
@@ -522,23 +831,23 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
             new URLSearchParams(query),
             async () => `https://developmentfinance.org/s/${ID}`,
         );
-    assert.equal(await (await read()).text(), 'value\r\n3\r\n');
+    assert.equal(await (await read()).text(), rowsCsv(3));
     body = { ...PAYLOAD, revision: 2, items: [replaced] };
     const next = await read();
     assert.equal(next.headers.get('cache-control'), 'no-store');
-    assert.equal(await next.text(), 'value\r\n5\r\n');
+    assert.equal(await next.text(), rowsCsv(5));
 
     // A frozen slot carries its saved drawing with no served-since time.
     const saved = (card: typeof live, value: number) => ({
         ...card,
-        drawn_on: { version: 'cv_a' },
-        payload: { rows: [{ value }] },
+        drawn_on: { version: 'cv_00000000000000000000000000000061' },
+        payload: { rows: [row(value)] },
     });
 
     body = { ...PAYLOAD, revision: 3, items: [saved(replaced, 5)] };
-    assert.equal(await (await read()).text(), 'value\r\n5\r\n');
+    assert.equal(await (await read()).text(), rowsCsv(5));
     body = { ...PAYLOAD, revision: 4, items: [saved(live, 7)] };
-    assert.equal(await (await read()).text(), 'value\r\n7\r\n');
+    assert.equal(await (await read()).text(), rowsCsv(7));
 
     for (const hidden of [
         { ...body, published: false },
@@ -558,7 +867,8 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
     }
     assert.equal(reads, before);
 
-    body = { ...PAYLOAD, items: [{ wrong: true }, replaced] };
+    body = { ...PAYLOAD, items: [{ ...replaced, id: undefined }, replaced] };
+    malformed = true;
     assert.equal((await read()).status, 502);
     withdrawn = true;
     const terminal = await read();
@@ -572,10 +882,10 @@ test('validating a full canvas bounds concurrent reads and keeps the selected or
         (_, index) => `comp_${String(index + 10).padStart(26, '0')}`,
     );
     const cards = ids.map((id) => ({
-        ...PAYLOAD,
+        ...COMPONENT,
         id,
         kind: 'line',
-        source: { dataset: 'spec_a' },
+        source: SOURCE,
     }));
     let inFlight = 0;
     let peak = 0;
@@ -587,21 +897,21 @@ test('validating a full canvas bounds concurrent reads and keeps the selected or
             if (init?.method === 'POST') {
                 assert.deepEqual(JSON.parse(String(init.body)).items, ids);
                 assert.equal(reads, ids.length);
-                return Response.json({ ...PAYLOAD, published: false, items: ids });
+                return componentJson({ ...PAYLOAD, published: false, items: ids });
             }
             if (init?.method === 'PATCH') {
                 assert.deepEqual(JSON.parse(String(init.body)), { published: true });
-                return Response.json({ ...PAYLOAD, items: ids });
+                return componentJson({ ...PAYLOAD, items: ids });
             }
             if (url.pathname.endsWith(ID)) {
-                return Response.json(
+                return componentJson(
                     {
                         ...PAYLOAD,
                         published: false,
                         title: 'Share',
                         items: url.searchParams.has('expand') ? cards : ids,
                     },
-                    { headers: { etag: '"page"' } },
+                    { headers: { etag: '"70616765"' } },
                 );
             }
             const card = cards.find(({ id }) => url.pathname.endsWith(id));
@@ -611,7 +921,7 @@ test('validating a full canvas bounds concurrent reads and keeps the selected or
             await setImmediate();
             inFlight--;
             reads++;
-            return Response.json(card);
+            return componentJson(card);
         },
     };
 

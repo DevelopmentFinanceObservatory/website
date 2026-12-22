@@ -12,6 +12,13 @@
  * legacy principal also sends the raw ID token in X-DFO-Service-Token,
  * allowing apis to compare the two identities during the grant migration.
  *
+ * A first-party read of `/internal/*` (`apisFirstPartyFetch`) carries both
+ * proofs those routes take: the live-refresh principal (`LIVE_REFRESH_PRINCIPAL`)
+ * in `x-dfo-principal`, and on Cloud Run the raw ID token in
+ * X-DFO-Service-Token. It goes only to the apis origin and is refused when it
+ * can send neither proof. It follows no redirect: one is refused with an
+ * ApisRedirectError. Only server code calls it: a browser has neither variable.
+ *
  * The token never leaves the apis origin. A tokened request that follows
  * redirects (the default) is sent with `redirect: 'manual'` and followed here,
  * because undici drops `Authorization` on a cross-origin hop but keeps custom
@@ -34,6 +41,7 @@
  * neither variable, so it sends every request as given).
  */
 
+import { apisCall, globalFetch } from './apis/call.ts';
 import { mintIdToken, type Fetch } from './googleIdToken.ts';
 import { searchApiBase } from './searchApi.ts';
 
@@ -63,6 +71,22 @@ const LEGACY_SERVICE_WRITE = /^\/api\/datasets\/(?:frames\/refresh|[^/]+\/[^/]+\
 
 type Minted = { token: string; refreshAt: number; expiresAt: number };
 
+// What a call proves beyond the Cloud Run token: `service` the workload's own
+// identity, `firstParty` that and the live-refresh principal.
+type Proof = 'service' | 'firstParty';
+
+/** A redirect that answered a first-party read, which `apisFirstPartyFetch` refuses. */
+export class ApisRedirectError extends Error {
+    override name = 'ApisRedirectError';
+    readonly code = 'redirect_refused';
+}
+
+/** A first-party read left unsent because the server holds no proof to send. */
+export class ApisProofError extends Error {
+    override name = 'ApisProofError';
+    readonly code = 'proof_unset';
+}
+
 const urlOf = (input: string | URL | Request): string =>
     input instanceof Request ? input.url : String(input);
 
@@ -75,7 +99,7 @@ const originOf = (url: string): string | null => (URL.canParse(url) ? new URL(ur
  * `env` is read on every request; `now` and `log` exist for tests.
  */
 export const createApisFetch = ({
-    fetchImpl = (input, init) => fetch(input, init),
+    fetchImpl = globalFetch,
     env = globalThis.process?.env ?? {},
     now = Date.now,
     log = console.error,
@@ -144,7 +168,7 @@ export const createApisFetch = ({
         let url = urlOf(input);
         let method = init?.method ?? (input instanceof Request ? input.method : 'GET');
         let body = init?.body;
-        let res = await fetchImpl(input, { ...init, headers, redirect: 'manual' });
+        let res = await apisCall(fetchImpl, input, { ...init, headers, redirect: 'manual' });
 
         for (let hops = 0; ; hops++) {
             const location = res.headers.get('location');
@@ -169,30 +193,69 @@ export const createApisFetch = ({
                 CREDENTIAL_HEADERS.forEach((name) => headers.delete(name));
             }
 
-            res = await fetchImpl(url, { ...init, method, headers, body, redirect: 'manual' });
+            res = await apisCall(fetchImpl, url, {
+                ...init,
+                method,
+                headers,
+                body,
+                redirect: 'manual',
+            });
         }
+    };
+
+    // A first-party read's reply, a redirect refused.
+    const sendFirstParty = async (...args: Parameters<Fetch>): Promise<Response> => {
+        const res = await apisCall(fetchImpl, ...args);
+
+        if (!REDIRECT_STATUSES.has(res.status)) return res;
+
+        await res.body?.cancel();
+
+        throw new ApisRedirectError(`apis auth: a first-party read's ${res.status} is refused`);
     };
 
     return async (
         input: Parameters<Fetch>[0],
         init?: RequestInit,
-        serviceWork = false,
+        proof?: Proof,
     ): Promise<Response> => {
         const url = urlOf(input);
         const audience =
             env.K_SERVICE || env.CLOUD_RUN_JOB ? new URL(searchApiBase(env)).origin : null;
+        const headers = new Headers(
+            init?.headers ?? (input instanceof Request ? input.headers : undefined),
+        );
+        const firstParty = proof === 'firstParty';
+        const serviceWork = proof !== undefined;
+
+        if (firstParty) {
+            const principal = env.LIVE_REFRESH_PRINCIPAL?.trim();
+
+            if (originOf(url) !== new URL(searchApiBase(env)).origin) {
+                throw new Error('apis auth: a first-party proof goes only to the apis origin');
+            }
+
+            if (!principal && audience === null) {
+                throw new ApisProofError(
+                    'apis auth: no first-party proof, LIVE_REFRESH_PRINCIPAL is unset',
+                );
+            }
+
+            headers.delete(LEGACY_PRINCIPAL_HEADER);
+            if (principal) headers.set(LEGACY_PRINCIPAL_HEADER, principal);
+
+            if (audience === null) {
+                return sendFirstParty(input, { ...init, headers, redirect: 'manual' });
+            }
+        }
 
         if (audience === null || originOf(url) !== audience) {
             if (serviceWork) {
                 throw new Error('apis auth: service identity requires the Cloud Run apis origin');
             }
 
-            return fetchImpl(input, init);
+            return apisCall(fetchImpl, input, init);
         }
-
-        const headers = new Headers(
-            init?.headers ?? (input instanceof Request ? input.headers : undefined),
-        );
 
         const token = await tokenFor(audience);
         const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
@@ -208,15 +271,19 @@ export const createApisFetch = ({
             headers.set(SERVICE_TOKEN_HEADER, token);
         }
 
+        if (firstParty) {
+            return sendFirstParty(input, { ...init, headers, redirect: 'manual' });
+        }
+
         if (serviceWork) {
-            return fetchImpl(input, { ...init, headers, redirect: 'error' });
+            return apisCall(fetchImpl, input, { ...init, headers, redirect: 'error' });
         }
 
         const redirect = init?.redirect ?? (input instanceof Request ? input.redirect : 'follow');
 
         return redirect === 'follow'
             ? sendFollowing(input, init, headers, audience)
-            : fetchImpl(input, { ...init, headers });
+            : apisCall(fetchImpl, input, { ...init, headers });
     };
 };
 
@@ -226,4 +293,13 @@ const fetchWithIdentity = createApisFetch();
 export const apisFetch: Fetch = fetchWithIdentity;
 
 /** A workload-authenticated server call to apis, with redirects refused. */
-export const apisServiceFetch: Fetch = (input, init) => fetchWithIdentity(input, init, true);
+export const apisServiceFetch: Fetch = (input, init) =>
+    // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
+    fetchWithIdentity(input, init, 'service');
+
+/** A server call to the apis origin with the first-party proof its `/internal/*`
+ *  routes take. The origin is checked and the path is the caller's to choose. A
+ *  redirect is refused with an ApisRedirectError. */
+export const apisFirstPartyFetch: Fetch = (input, init) =>
+    // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
+    fetchWithIdentity(input, init, 'firstParty');

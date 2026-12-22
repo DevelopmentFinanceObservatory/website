@@ -21,6 +21,7 @@ import type { ProblemDetails } from '@developmentfinance/client/wire';
 import { unstable_cache } from 'next/cache.js';
 import { cache } from 'react';
 
+import { apisCall } from '../apis/call.ts';
 import { apisFetch } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import { boundedLookup } from '../events/boundedLookup.ts';
@@ -166,7 +167,7 @@ class GraphAnswer extends Error {
  */
 const fetchGraphRead = async (path: string): Promise<unknown> => {
     const route = path.startsWith('/') ? path : `/api/graph/${path}`;
-    const res = await apisFetch(`${searchApiBase()}${route}`, {
+    const res = await apisCall(apisFetch, `${searchApiBase()}${route}`, {
         cache: 'no-store',
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });
@@ -436,10 +437,14 @@ export const loadSourceDoc = cache(async (dcid: string): Promise<SourceDoc | nul
         const detail = asRecord(await readGraph<unknown>(graphNodeDetailPath(cleanDcid(dcid))));
         const documentation = asRecord(detail?.documentation);
 
-        doc =
-            detail?.id === cleanDcid(dcid) && asRecord(documentation?.details)
-                ? (documentation as SourceDoc)
-                : null;
+        if (detail?.id === cleanDcid(dcid) && documentation && asRecord(documentation.details)) {
+            // /v2 names the licence member `licence`; the page reads the documentation door's name.
+            const { licence, ...documented } = documentation;
+
+            doc = { ...documented, license: licence } as SourceDoc;
+        } else {
+            doc = null;
+        }
     } else {
         doc = await readGraph<Omit<SourceDoc, 'document_errors'> & Partial<SourceDoc>>(path);
     }

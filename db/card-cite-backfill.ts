@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
+import { apisCall } from '../src/lib/apis/call.ts';
 import { readShareRecord, SharesError, type SharesBackend } from '../src/lib/chat/apisShares.ts';
 import { ComponentError, readComponent } from '../src/lib/components/client.ts';
 import { COMPONENT_ID, componentPagesEnabled } from '../src/lib/components/paths.ts';
@@ -52,7 +53,7 @@ const controlFailure = async (backend: SharesBackend): Promise<object | null> =>
 
     try {
         const v2 = componentPagesEnabled();
-        const res = await backend.fetch(`${backend.base}${v2 ? '/v2' : CONTROL_PATH}`, {
+        const res = await apisCall(backend.fetch, `${backend.base}${v2 ? '/v2' : CONTROL_PATH}`, {
             headers,
             signal: AbortSignal.timeout(SHARE_CALL_DEADLINE_MS),
         });

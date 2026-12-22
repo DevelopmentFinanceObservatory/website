@@ -16,7 +16,9 @@ type Row = (typeof contract.routes)[number];
 
 const capture = /^\{(dataset|version|ops|ocv|revision|id2?|digest|ref)(\+)?\}$/;
 
-const rows = contract.routes.map((row) => ({
+type Pattern = { row: Row; pattern: string[] };
+
+const rows: Pattern[] = contract.routes.map((row) => ({
     row,
     pattern: row.path.slice('/api/'.length).split('/'),
 }));
@@ -69,6 +71,7 @@ const matches = (pattern: string[], parts: string[]): ReadonlyMap<string, string
 
 export type LegacyRoute = { row: Row; captures: ReadonlyMap<string, string> };
 
+/** The tombstone row that `method` and `pathname` match. */
 export function legacyRoute(method: string, pathname: string): LegacyRoute | null {
     const parts = pathParts(pathname);
 

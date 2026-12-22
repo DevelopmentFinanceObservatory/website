@@ -24,10 +24,12 @@ import type {
     useSearchRunV2 as UseSearchRunV2,
 } from '../useSearchRunV2.ts';
 import {
+    activeBaseYears,
     activePrices,
     BASE_YEAR_ROLE,
     CURRENCY_ROLE,
     currencyRows,
+    isKnownOption,
     partLabels,
     pickerCurrent,
     pickerOptions,
@@ -37,6 +39,8 @@ import {
 import { answerEvents, generatedAnswer, sseFrame } from './fixtures/streams.ts';
 import { recordedAnswer, recordedExchanges, recordedOptions } from './recordedJourney.ts';
 import { assertSchema, fixtureAsk, fixtureEdit } from './runFixtures.ts';
+import { apisHeaders, jobBody, problemBody, versionFacts } from '../../../test/contractBodies.ts';
+import { contractExempt } from '../../../test/contractReplies.ts';
 
 const REPO = join(import.meta.dirname, '../../../../..');
 
@@ -122,27 +126,35 @@ const openStream = (signal: AbortSignal | null | undefined) => {
 
 type Stream = ReturnType<typeof openStream>;
 
-const json = (body: unknown, status = 200) =>
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), {
         status,
-        headers: { 'content-type': 'application/json' },
+        headers: {
+            'content-type': status >= 400 ? 'application/problem+json' : 'application/json',
+            ...headers,
+        },
     });
 
 /** Script `fetch`: every request is recorded and answered by `answer`. */
 const scriptFetch = (answer: (sent: Sent, init: RequestInit | undefined) => Response) => {
     const sent: Sent[] = [];
 
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-        const request: Sent = {
-            method: init?.method ?? 'GET',
-            url: new URL(String(input), 'https://site.test'),
-            body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
-            headers: new Headers(init?.headers),
-            signal: init?.signal ?? null,
-        };
-        sent.push(request);
-        return answer(request, init);
-    }) as typeof fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+        apisHeaders(
+            init?.method ?? 'GET',
+            String(input),
+            await (async (): Promise<Response> => {
+                const request: Sent = {
+                    method: init?.method ?? 'GET',
+                    url: new URL(String(input), 'https://site.test'),
+                    body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+                    headers: new Headers(init?.headers),
+                    signal: init?.signal ?? null,
+                };
+                sent.push(request);
+                return answer(request, init);
+            })(),
+        )) as typeof fetch;
 
     return sent;
 };
@@ -259,13 +271,13 @@ const scriptAnswers = (
     });
 
 const VERSION = 'cv_0123456789abcdef0123456789abcdef';
-const ROWS = { items: [{ period: '2022', value: 1.5 }] };
+const ROWS = { items: [{ stat_var: 'Amount', time_period: '2022', value: 1.5 }] };
 
 const versionPath = (request: Sent): Response | null => {
     const match = /^\/v2\/datasets\/([^/]+)\/versions$/.exec(request.url.pathname);
     if (request.method === 'POST' && match) {
         assertSchema('VersionRequest', request.body);
-        return json({ id: VERSION, dataset: decodeURIComponent(match[1]!), files: {} });
+        return json(versionFacts({ id: VERSION, dataset: decodeURIComponent(match[1]!) }));
     }
     if (request.url.pathname.endsWith(`/versions/${VERSION}/data`)) {
         assert.equal(request.url.searchParams.get('format'), 'json');
@@ -309,10 +321,11 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
     assert.ok(preview?.phase === 'ready');
     assert.deepEqual(previewTable(preview.rows), {
         columns: [
-            { key: 'period', label: 'Period' },
+            { key: 'time_period', label: 'Time period' },
+            { key: 'stat_var', label: 'Stat var' },
             { key: 'value', label: 'Value' },
         ],
-        rows: [['2022', '1.5']],
+        rows: [['2022', 'Amount', '1.5']],
         more: false,
     });
     const versions = sent.filter(isVersionRequest);
@@ -322,10 +335,11 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
     hook.unmount();
 });
 
-const JOB = '/v2/jobs/job_1';
+const JOB_ID = 'job_01J0000000000000000000000A';
+const JOB = `/v2/jobs/${JOB_ID}`;
 
-const pending = (retryAfter: string) =>
-    new Response(JSON.stringify({ id: 'job_1', status: 'queued' }), {
+const pending = (dataset: string, retryAfter: string) =>
+    new Response(JSON.stringify(jobBody({ id: JOB_ID, dataset, status: 'queued' })), {
         status: 202,
         headers: {
             'content-type': 'application/json',
@@ -340,21 +354,29 @@ test('a preview whose version is building waits the Retry-After, then follows th
     const mapped = 'spec_fedcba9876543210fedcba9876543210';
     let reads = 0;
     const sent = scriptFetch((request) => {
-        if (isVersionRequest(request)) return pending('1');
+        if (isVersionRequest(request)) return pending(id, '1');
         if (request.url.pathname === JOB) {
             reads += 1;
             return reads === 1
-                ? new Response(JSON.stringify({ id: 'job_1', status: 'running' }), {
-                      headers: { 'content-type': 'application/json', 'retry-after': '0' },
-                  })
-                : json({
-                      id: 'job_1',
-                      status: 'succeeded',
-                      result: {
-                          version: VERSION,
-                          href: `/v2/datasets/${mapped}/versions/${VERSION}`,
+                ? new Response(
+                      JSON.stringify(jobBody({ id: JOB_ID, dataset: mapped, status: 'running' })),
+                      {
+                          headers: { 'content-type': 'application/json', 'retry-after': '0' },
                       },
-                  });
+                  )
+                : json(
+                      jobBody({
+                          id: JOB_ID,
+                          dataset: mapped,
+                          status: 'succeeded',
+                          result: {
+                              kind: 'version',
+                              version: VERSION,
+                              href: `/v2/datasets/${mapped}/versions/${VERSION}`,
+                              files: {},
+                          },
+                      }),
+                  );
         }
         const response = versionPath(request);
         assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
@@ -399,17 +421,65 @@ test('a preview whose version is building waits the Retry-After, then follows th
     hook.unmount();
 });
 
+test('a job whose result is no version fails the preview, and its link is not read', async () => {
+    const id = 'spec_0123456789abcdef0123456789abcdef';
+    const sent = scriptFetch((request) =>
+        isVersionRequest(request)
+            ? pending(id, '0')
+            : contractExempt(
+                  json(
+                      jobBody({
+                          id: JOB_ID,
+                          dataset: id,
+                          status: 'succeeded',
+                          result: {
+                              kind: 'export',
+                              version: VERSION,
+                              href: `/v2/datasets/${id}/versions/${VERSION}`,
+                              files: {},
+                          },
+                      }),
+                  ),
+                  'a result kind the contract does not list',
+              ),
+    );
+    const hook = renderHook(() => useSearchRunV2());
+
+    mock.timers.enable({ apis: ['setTimeout'] });
+    hook.result().preview(id);
+    await hook.settle();
+    mock.timers.tick(PREVIEW_RETRY_MS);
+    await hook.settle();
+    mock.timers.reset();
+
+    assert.equal(hook.result().previews[id]?.phase, 'failed');
+    assert.equal(sent.length, 2);
+    hook.unmount();
+});
+
 test('a preview asked again while its job is pending joins the job and posts no new version request', async () => {
     const id = 'spec_0123456789abcdef0123456789abcdef';
     let failJobRead = true;
     const sent = scriptFetch((request) => {
-        if (isVersionRequest(request)) return pending('0');
+        if (isVersionRequest(request)) return pending(id, '0');
         if (request.url.pathname === JOB) {
             if (failJobRead) {
                 failJobRead = false;
                 throw new TypeError('network down');
             }
-            return json({ id: 'job_1', status: 'succeeded', result: { version: VERSION } });
+            return json(
+                jobBody({
+                    id: JOB_ID,
+                    dataset: id,
+                    status: 'succeeded',
+                    result: {
+                        kind: 'version',
+                        version: VERSION,
+                        href: `/v2/datasets/${id}/versions/${VERSION}`,
+                        files: {},
+                    },
+                }),
+            );
         }
         const response = versionPath(request);
         assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
@@ -439,14 +509,17 @@ test('a preview whose job failed is asked of route 8 again', async () => {
     const sent = scriptFetch((request) => {
         if (isVersionRequest(request) && !jobFailed) {
             jobFailed = true;
-            return pending('0');
+            return pending(id, '0');
         }
         if (request.url.pathname === JOB) {
-            return json({
-                id: 'job_1',
-                status: 'failed',
-                problem: { code: 'build_failed', action: 'retry', status: 500 },
-            });
+            return json(
+                jobBody({
+                    id: JOB_ID,
+                    dataset: id,
+                    status: 'failed',
+                    problem: problemBody(500, 'build_failed'),
+                }),
+            );
         }
         const response = versionPath(request);
         assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
@@ -490,17 +563,22 @@ test('a part action at an index leaves a preview in flight to finish', async () 
     const id = part.dataset.id;
     const version = deferred();
 
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-        const url = new URL(String(input), 'https://site.test');
-        if (url.pathname === '/v2/search/resolve') {
-            const body = answerEvents(answer).map(sseFrame).join('');
-            return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
-        }
-        if (url.pathname.endsWith('/versions') && init?.method === 'POST') {
-            return version.promise;
-        }
-        return json(ROWS);
-    }) as typeof fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+        apisHeaders(
+            init?.method ?? 'GET',
+            String(input),
+            await (async (): Promise<Response> => {
+                const url = new URL(String(input), 'https://site.test');
+                if (url.pathname === '/v2/search/resolve') {
+                    const body = answerEvents(answer).map(sseFrame).join('');
+                    return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+                }
+                if (url.pathname.endsWith('/versions') && init?.method === 'POST') {
+                    return version.promise;
+                }
+                return json(ROWS);
+            })(),
+        )) as typeof fetch;
     const hook = renderHook(() => useSearchRunV2());
 
     hook.result().run('question');
@@ -513,7 +591,7 @@ test('a part action at an index leaves a preview in flight to finish', async () 
     await hook.settle();
     assert.equal(hook.result().previews[id]?.phase, 'loading');
 
-    version.release(json({ id: VERSION, dataset: id, files: {} }));
+    version.release(json(versionFacts({ id: VERSION, dataset: id })));
     await hook.settle();
     assert.deepEqual(hook.result().previews[id], {
         phase: 'ready',
@@ -531,17 +609,22 @@ test("a preview of a replaced run that fails leaves the current run's preview al
     const id = part.dataset.id;
     const versions: ReturnType<typeof deferred>[] = [];
 
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-        const url = new URL(String(input), 'https://site.test');
-        if (url.pathname === '/v2/search/resolve') {
-            const body = answerEvents(answer).map(sseFrame).join('');
-            return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
-        }
-        assert.equal(init?.method, 'POST');
-        const version = deferred();
-        versions.push(version);
-        return version.promise;
-    }) as typeof fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+        apisHeaders(
+            init?.method ?? 'GET',
+            String(input),
+            await (async (): Promise<Response> => {
+                const url = new URL(String(input), 'https://site.test');
+                if (url.pathname === '/v2/search/resolve') {
+                    const body = answerEvents(answer).map(sseFrame).join('');
+                    return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+                }
+                assert.equal(init?.method, 'POST');
+                const version = deferred();
+                versions.push(version);
+                return version.promise;
+            })(),
+        )) as typeof fetch;
     const hook = renderHook(() => useSearchRunV2());
 
     hook.result().run('first');
@@ -556,7 +639,7 @@ test("a preview of a replaced run that fails leaves the current run's preview al
     assert.equal(versions.length, 2);
 
     // The first run's read settles late, with a refusal.
-    versions[0]!.release(json({ code: 'internal_error', action: 'retry', status: 500 }, 500));
+    versions[0]!.release(json(problemBody(500, 'internal_error'), 500));
     await hook.settle();
     assert.equal(hook.result().previews[id]?.phase, 'loading');
 
@@ -565,6 +648,17 @@ test("a preview of a replaced run that fails leaves the current run's preview al
     await hook.settle();
     assert.equal(versions.length, 2);
     hook.unmount();
+});
+
+test('failureOf passes on the problem document of a refused version request', () => {
+    const problem = problemBody(422, 'too_many_rows', {
+        next: [{ method: 'GET', href: '/v2/datasets/spec_a' }],
+    });
+
+    assert.deepEqual(
+        failureOf(Object.assign(new Error('Too many.'), { status: 422, code: 'x', problem })),
+        { kind: 'problem', problem, status: 422 },
+    );
 });
 
 test('failureOf keeps the status and code of a refusal with no problem document', () => {
@@ -576,6 +670,7 @@ test('failureOf keeps the status and code of a refusal with no problem document'
     assert.deepEqual(failureOf(versionPathError), {
         kind: 'problem',
         problem: {
+            type: 'about:blank',
             code: 'file_pending',
             action: 'retry',
             status: 503,
@@ -587,7 +682,13 @@ test('failureOf keeps the status and code of a refusal with no problem document'
         failureOf(Object.assign(new Error('Gone.'), { status: 404, code: 'not_found' })),
         {
             kind: 'problem',
-            problem: { code: 'not_found', action: 'stop', status: 404, detail: 'Gone.' },
+            problem: {
+                type: 'about:blank',
+                code: 'not_found',
+                action: 'stop',
+                status: 404,
+                detail: 'Gone.',
+            },
             status: 404,
         },
     );
@@ -651,7 +752,9 @@ test('edit posts the edit to route 5, then asks route 4 for the stored dataset',
         (body) => ((body as { base?: string }).base ? single : twoParts),
         (request) =>
             request.method === 'POST' && request.url.pathname === '/v2/datasets'
-                ? json({ id: stored, sentence: 'Edited.' }, 201)
+                ? json({ id: stored, sentence: 'Edited.' }, 201, {
+                      location: `/v2/datasets/${stored}`,
+                  })
                 : versionPath(request),
     );
     const hook = renderHook(() => useSearchRunV2());
@@ -672,7 +775,7 @@ test('edit posts the edit to route 5, then asks route 4 for the stored dataset',
 });
 
 test('an edit route 5 refuses fails that part with the problem', async () => {
-    const problem = { title: 'Invalid', status: 400, code: 'request_invalid', action: 'fix' };
+    const problem = problemBody(400, 'request_invalid', { title: 'Invalid' });
     scriptAnswers(
         () => twoParts,
         (request) =>
@@ -696,7 +799,7 @@ test('an edit route 5 refuses fails that part with the problem', async () => {
 
 test('options reads route 7 once per dataset, role and page, and only when asked', async () => {
     const page: OptionPage = {
-        items: [{ id: 'country/KEN', label: 'Kenya' }],
+        items: [{ kind: 'entity', id: 'country/KEN', label: 'Kenya' }],
         partial: false,
         next_page_token: 'p2',
     };
@@ -705,7 +808,7 @@ test('options reads route 7 once per dataset, role and page, and only when asked
         assert.match(request.url.pathname, /^\/v2\/datasets\/[^/]+\/options$/);
         if (failNext) {
             failNext = false;
-            return json({ code: 'upstream_unavailable', action: 'retry', status: 503 }, 503);
+            return json(problemBody(503, 'upstream_unavailable'), 503);
         }
         return json(page);
     });
@@ -722,10 +825,10 @@ test('options reads route 7 once per dataset, role and page, and only when asked
     assert.deepEqual(
         sent.map((r) => `${r.url.pathname}${r.url.search}`),
         [
-            '/v2/datasets/spec_a/options?role=recipient',
-            '/v2/datasets/spec_a/options?role=recipient&page_token=p2',
-            '/v2/datasets/spec_a/options?role=provider',
-            '/v2/datasets/spec_b/options?role=recipient',
+            '/v2/datasets/spec_a/options?axis=recipient&page_size=500',
+            '/v2/datasets/spec_a/options?axis=recipient&page_size=500&page_token=p2',
+            '/v2/datasets/spec_a/options?axis=provider&page_size=500',
+            '/v2/datasets/spec_b/options?axis=recipient&page_size=500',
         ],
     );
 
@@ -791,7 +894,10 @@ test('options and its picker keep a page only while it is whole, and only for th
         json(
             cut
                 ? { items: [], partial: true }
-                : { items: [{ id: 'country/KEN', label: 'Kenya' }], partial: false },
+                : {
+                      items: [{ kind: 'entity', id: 'country/KEN', label: 'Kenya' }],
+                      partial: false,
+                  },
         ),
     );
     const hook = renderHook(() => {
@@ -840,13 +946,14 @@ const recipientToken = (aidPart.tokens ?? []).find((token) => pickerRole(token) 
 
 // Route 7 gives an unbound entity option its `add` edit; the picker posts it as given.
 const KENYA = {
+    kind: 'entity' as const,
     id: 'country/KEN',
     label: 'Kenya',
     coverage: { from: 1990, to: 2023 },
     rows: 34,
     add: { base: AID_DATASET, set: { roles: { recipient: ['country/KEN'] } } },
 };
-const UGANDA = { id: 'country/UGA', label: 'Uganda' };
+const UGANDA = { kind: 'entity' as const, id: 'country/UGA', label: 'Uganda' };
 
 /** Route 7 for every options read: page 1 then page 2 for `recipient`, one
  *  page for any other role; `fail` answers the next read 503. */
@@ -857,21 +964,21 @@ const scriptOptions = (extra: (request: Sent) => Response | null = () => null) =
             if (script.fail) {
                 script.fail = false;
                 return json(
-                    {
-                        code: 'upstream_unavailable',
-                        action: 'retry',
-                        status: 503,
+                    problemBody(503, 'upstream_unavailable', {
                         detail: 'The graph did not answer.',
-                    },
+                    }),
                     503,
                 );
             }
             const page: OptionPage =
                 request.url.searchParams.get('page_token') === 'p2'
                     ? { items: [UGANDA], partial: false }
-                    : request.url.searchParams.get('role') === 'recipient'
+                    : request.url.searchParams.get('axis') === 'recipient'
                       ? {
-                            items: [{ id: 'country/GTM', label: 'Guatemala' }, KENYA],
+                            items: [
+                                { kind: 'entity', id: 'country/GTM', label: 'Guatemala' },
+                                KENYA,
+                            ],
                             partial: false,
                             next_page_token: 'p2',
                         }
@@ -960,10 +1067,56 @@ test('a picker reads each role and page once, and More appends the next page', a
     await hook.settle();
 
     assert.deepEqual(reads(), [
-        `${base}?role=recipient`,
-        `${base}?role=recipient&page_token=p2`,
-        `${base}?role=place`,
+        `${base}?axis=recipient&page_size=500`,
+        `${base}?axis=recipient&page_size=500&page_token=p2`,
+        `${base}?axis=place&page_size=500`,
     ]);
+    hook.unmount();
+});
+
+test('readAll reads every page left, so a filter finds an option past the first', async () => {
+    const pages: Record<string, OptionPage> = {
+        '': {
+            items: [{ kind: 'entity', id: 'country/GTM', label: 'Guatemala' }, KENYA],
+            partial: false,
+            next_page_token: 'p2',
+        },
+        p2: {
+            items: [{ kind: 'entity', id: 'country/TZA', label: 'Tanzania' }],
+            partial: false,
+            next_page_token: 'p3',
+        },
+        p3: { items: [UGANDA], partial: false },
+    };
+    const sent = scriptFetch((request) => {
+        const page = pages[request.url.searchParams.get('page_token') ?? ''];
+        assert.ok(page, `unscripted ${request.url.search}`);
+        return json(page);
+    });
+    const hook = renderPickers();
+
+    hook.result().recipient.load();
+    await hook.settle();
+    assert.ok(!hook.result().recipient.items.some((item) => item.label === 'Uganda'));
+
+    hook.result().recipient.readAll();
+    await Promise.resolve();
+    assert.equal(hook.result().recipient.loadingMore, true);
+    // A second call while the walk runs reads nothing more.
+    hook.result().recipient.readAll();
+    await hook.settle();
+    await hook.settle();
+
+    assert.deepEqual(
+        hook.result().recipient.items.map((item) => item.id),
+        ['country/GTM', 'country/KEN', 'country/TZA', 'country/UGA'],
+    );
+    assert.equal(hook.result().recipient.next, null);
+    assert.equal(hook.result().recipient.loadingMore, false);
+    assert.deepEqual(
+        sent.map((request) => request.url.searchParams.get('page_token')),
+        [null, 'p2', 'p3'],
+    );
     hook.unmount();
 });
 
@@ -971,7 +1124,9 @@ test('a pick posts route 5 the edit that binds the role to that option', async (
     const stored = 'spec_0123456789abcdef0123456789abcdef';
     const { sent } = scriptOptions((request) => {
         if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
-            return json({ id: stored, sentence: 'Edited.' }, 201);
+            return json({ id: stored, sentence: 'Edited.' }, 201, {
+                location: `/v2/datasets/${stored}`,
+            });
         }
         if (request.url.pathname === '/v2/search/resolve') {
             const body = answerEvents(single).map(sseFrame).join('');
@@ -1063,7 +1218,10 @@ test("a constraint slot's picker lists route 7's recorded codes and posts the pi
         }
         if (request.method === 'POST' && pathname === '/v2/datasets') {
             posted.push(String(init?.body));
-            return json(stored.response, stored.status);
+            // The recording keeps the body and status; route 5 names the stored dataset in Location.
+            return json(stored.response, stored.status, {
+                location: `/v2/datasets/${(stored.response as { id: string }).id}`,
+            });
         }
         if (pathname === '/v2/search/resolve') {
             const answer = (request.body as { base?: string }).base ? health : base;
@@ -1089,7 +1247,7 @@ test("a constraint slot's picker lists route 7's recorded codes and posts the pi
         sent.some(
             (r) =>
                 `${r.url.pathname}${r.url.search}` ===
-                `/v2/datasets/${part.dataset.id}/options?role=crsPurpose`,
+                `/v2/datasets/${part.dataset.id}/options?axis=crsPurpose&page_size=500`,
         ),
     );
 
@@ -1145,6 +1303,8 @@ test("a slot code's parent outside route 7's page is named by the part's own nam
         partLabels(part),
     );
 
+    const social = recordedOptions('healthPurpose').items[1];
+    assert.ok(social && isKnownOption(social) && social.kind === 'slot');
     assert.deepEqual(
         rows.map((row) => [
             row.label,
@@ -1153,11 +1313,7 @@ test("a slot code's parent outside route 7's page is named by the part's own nam
         ]),
         [
             ['general health', 'Within health', recordedExchanges.generalHealthStored!.body],
-            [
-                'social infrastructure and services',
-                null,
-                recordedOptions('healthPurpose').items[1]!.edit,
-            ],
+            ['social infrastructure and services', null, social.edit],
         ],
     );
 });
@@ -1188,12 +1344,13 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     const base = part.dataset.id;
     const unitEdit = (unit: Record<string, unknown>) => ({ base, set: { unit } });
 
-    // Route 7 role=currency: US dollars at current prices is the unit in
+    // Route 7 axis=currency: US dollars at current prices is the unit in
     // force, so it carries no edit; the quetzal is the recipient's currency.
     const currencies: OptionPage = {
         partial: false,
         items: [
             {
+                kind: 'currency',
                 id: 'USD',
                 label: 'US dollars',
                 current: { coverage: { from: 1990, to: 2024 }, active: true },
@@ -1206,6 +1363,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                 },
             },
             {
+                kind: 'currency',
                 id: 'GTQ',
                 label: 'Guatemalan quetzales',
                 roles: ['recipient'],
@@ -1227,6 +1385,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     const years: OptionPage = {
         partial: false,
         items: [2015, 2016].map((year) => ({
+            kind: 'base_year' as const,
             id: String(year),
             label: String(year),
             active: year === 2016,
@@ -1240,11 +1399,13 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     const sent = scriptFetch((request) => {
         if (request.url.pathname.endsWith('/options')) {
             return json(
-                request.url.searchParams.get('role') === BASE_YEAR_ROLE ? years : currencies,
+                request.url.searchParams.get('axis') === BASE_YEAR_ROLE ? years : currencies,
             );
         }
         if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
-            return json({ id: 'spec_0123456789abcdef0123456789abcdef' }, 201);
+            return json({ id: 'spec_0123456789abcdef0123456789abcdef' }, 201, {
+                location: '/v2/datasets/spec_0123456789abcdef0123456789abcdef',
+            });
         }
         if (request.url.pathname === '/v2/search/resolve') {
             return new Response(answerEvents(single).map(sseFrame).join(''), {
@@ -1293,11 +1454,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     hook.result().years.load();
     await hook.settle();
     const yearItems = hook.result().years.items;
-    const yearRows = pickerOptions(
-        BASE_YEAR_ROLE,
-        yearItems,
-        yearItems.filter((item) => item.active).map((item) => item.id),
-    );
+    const yearRows = pickerOptions(BASE_YEAR_ROLE, yearItems, activeBaseYears(yearItems));
     assert.deepEqual(
         yearRows.map((row) => [row.label, row.current, row.action !== null]),
         [
@@ -1317,8 +1474,8 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
             .map((r) => `${r.method} ${r.url.pathname}${r.url.search}`)
             .filter((r) => r.includes('/options')),
         [
-            `GET /v2/datasets/${base}/options?role=currency`,
-            `GET /v2/datasets/${base}/options?role=base_year&currency=GTQ`,
+            `GET /v2/datasets/${base}/options?axis=currency&page_size=500`,
+            `GET /v2/datasets/${base}/options?axis=base_year&page_size=500&currency=GTQ`,
         ],
     );
     const posted = sent.filter((r) => r.method === 'POST' && r.url.pathname === '/v2/datasets');

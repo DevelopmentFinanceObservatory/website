@@ -46,7 +46,7 @@ test('default and invalid settings preserve the existing mirror', async () => {
     assert.equal((await catchAll.GET(req('/api/v1/missing'))).status, 404);
 });
 
-test('issued dataset links explain how to request the new response shape', async () => {
+test('issued dataset links redirect to the v2 read, and explain a selection the read drops', async () => {
     process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
 
     for (const path of ['/api/datasets', '/api/v1/datasets']) {
@@ -54,20 +54,24 @@ test('issued dataset links explain how to request the new response shape', async
             ['', ''],
             [`/${version}`, `/versions/${version}`],
         ]) {
-            const answer = retiredRoute(req(`${path}/${dataset}${suffix}`));
+            const href = `/v2/datasets/${dataset}${expected}`;
+            const moved = retiredRoute(req(`${path}/${dataset}${suffix}`));
+
+            assert.equal(moved?.status, 308);
+            assert.equal(moved.headers.get('location'), href);
+
+            const answer = retiredRoute(req(`${path}/${dataset}${suffix}?format=csv`));
 
             assert.equal(answer?.status, 410);
             assert.equal(answer.headers.get('location'), null);
             const body = await answer.json();
             assert.equal(body.code, 'route_removed');
             assert.equal(body.action, 'stop');
-            assert.deepEqual(body.next, [
-                { method: 'GET', href: `/v2/datasets/${dataset}${expected}` },
-            ]);
+            assert.deepEqual(body.next, [{ method: 'GET', href }]);
         }
     }
 
-    const read = await catchAll.GET(req(`/api/v1/datasets/${dataset}/${version}`));
+    const read = await catchAll.GET(req(`/api/v1/datasets/${dataset}/${version}?format=csv`));
 
     assert.equal(read.status, 410);
     assert.equal(read.headers.get('cache-control'), 'no-store');
@@ -77,7 +81,8 @@ test('issued dataset links explain how to request the new response shape', async
 test('retired dataset reads expose recovery to keyed browsers on an allowed origin', async () => {
     process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
     const origin = 'https://preview.developmentfinance.org';
-    const path = `/api/v1/datasets/${dataset}/${version}`;
+    // A selection keeps the read from redirecting, so it answers the recovery.
+    const path = `/api/v1/datasets/${dataset}/${version}?format=csv`;
     const context = { params: Promise.resolve({ path: [dataset, version] }) };
 
     for (const [credential, value] of [
@@ -115,7 +120,7 @@ test('retired dataset reads expose recovery to keyed browsers on an allowed orig
 
 test('retired dataset recovery keeps public reads and restricts credentialed CORS', async () => {
     process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
-    const path = `/api/v1/datasets/${dataset}/${version}`;
+    const path = `/api/v1/datasets/${dataset}/${version}?format=csv`;
     const origin = 'https://preview.developmentfinance.org.example.test';
     const context = { params: Promise.resolve({ path: [dataset, version] }) };
 

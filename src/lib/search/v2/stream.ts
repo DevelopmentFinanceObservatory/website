@@ -21,6 +21,7 @@
  * included, rejects with an AnswerStreamError.
  */
 
+import { apisCall } from '../../apis/call.ts';
 import {
     DEFAULT_STALL_TIMEOUT_MS,
     FrameTooLongError,
@@ -29,6 +30,7 @@ import {
     SEARCH_BASE,
 } from '../searchClient.ts';
 
+import { isProblem } from './problem.ts';
 import type {
     Answer,
     AnswerEvent,
@@ -113,9 +115,6 @@ const EVENT_NAMES: ReadonlySet<string> = new Set(ANSWER_EVENT_NAMES);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isProblem = (value: unknown): value is Problem =>
-    isObject(value) && typeof value.code === 'string' && typeof value.action === 'string';
 
 // The checks a reader needs to act on an event: a part's index, an answer's
 // parts, an interpretation's parts, a problem's code and action. The
@@ -364,7 +363,7 @@ export const resolveStreamV2 = async (
     request: AnswerRequest,
     { signal, ...options }: ResolveStreamV2Options = {},
 ): Promise<AnswerStreamOutcome> => {
-    const response = await fetch(`${SEARCH_BASE}${ANSWER_PATH}`, {
+    const response = await apisCall(fetch, `${SEARCH_BASE}${ANSWER_PATH}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(request),

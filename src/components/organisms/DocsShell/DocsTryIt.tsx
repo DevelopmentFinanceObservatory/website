@@ -4,6 +4,7 @@ import { useOpenAPI, useServer, type APIPlaygroundProps } from 'fumadocs-openapi
 import { useOperation } from 'fumadocs-openapi/operation';
 import { useEffect, useRef, useState } from 'react';
 
+import { apisCall, globalFetch } from '@/lib/apis/call';
 import { requestExample, requestTarget } from '@/lib/docs/reference/requestSample';
 
 /**
@@ -160,7 +161,7 @@ const DocsTryIt = ({ path, method }: APIPlaygroundProps) => {
         );
 
         try {
-            const response = await fetch(requestUrl, {
+            const response = await apisCall(globalFetch, requestUrl, {
                 method: proxyUrl ? 'POST' : methodName,
                 headers,
                 body: hasJsonBody ? body : undefined,

@@ -177,7 +177,7 @@ test("handoffSeedsV2 hands over each definite part's dataset and the steps Studi
             // A verb, an axis, a phrase or a period Studio's wire does not take stays out.
             { verb: 'tally', phrase: 'tally them' },
             { verb: 'rank', phrase: 'top regions', over: 'region' },
-            { verb: 'rank' },
+            { verb: 'rank' } as AnswerStep,
             { verb: 'rank', phrase: 'top 3', period: 2030 },
         ]),
         { index: 1, status: 'unsupported', refusal: { code: 'x', action: 'stop' } } as PartV2,
