@@ -389,7 +389,7 @@ const stored = (overrides: Partial<StoredShare>): StoredShare => ({
 test('a share the export cannot place is refused with its reason', () => {
     const cases: [Partial<StoredShare>, string][] = [
         [{ id: 'short' }, 'the id is not 8 letters and digits'],
-        [{ mode: 'pinned' }, 'mode "pinned" is not live or snapshot'],
+        [{ mode: 'pinned' }, 'mode is not live or snapshot'],
         [{ kind: 'conversation', mode: 'live' }, 'a conversation share cannot be live'],
         [{ data: { widgets: [] } }, 'data has no widgets, pinnedIds and removedIds arrays'],
         [{ data: canvas([table('c1', 1)]) }, "live card c1 has no component ref in dfo-apis' form"],

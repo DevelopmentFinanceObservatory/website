@@ -768,7 +768,7 @@ export const bigQueryWarehouse = ({ bigquery }: { bigquery: ExportBigQuery }): W
                 stale: new Set(rows.filter((row) => row.stale).map(({ day }) => day)),
             };
         } catch (error) {
-            if (/bytes billed/i.test(messageOf(error))) {
+            if (/bytes ?billed/i.test(messageOf(error))) {
                 throw new Error(
                     `a query exceeded the ${MAX_BYTES_BILLED / 1e9} GB maximumBytesBilled cap, ` +
                         `which the days query reaches at about ${(MAX_BYTES_BILLED / DAYS_BYTES_PER_ROW / 1e6).toFixed(1)} million event rows`,
