@@ -6,8 +6,9 @@ import type { CanvasDocument } from './useCanvasDocument';
 import type { useChat } from './useChat';
 import type { SavedBoard } from '../canvas/useSlots';
 
-import type { CardLayout, SavedConversation } from '@/lib/chat/history';
+import type { CardLayout, ReaderMarks, SavedConversation } from '@/lib/chat/history';
 import { pushConversation } from '@/lib/chat/historyClient';
+import { savedTitle } from '@/lib/chat/sessionTitle';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
 import { savedCards } from '@/lib/studio/comingCards';
 import { createSaveStamp, createSaveWaiters } from '@/lib/studio/saveWaiters';
@@ -24,11 +25,17 @@ type UseConversationSaveArgs = {
     initialLayout?: CardLayout;
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
+    initialMine?: ReaderMarks;
 };
 
 // The board a conversation opens with. The canvas reads it once each time
 // its `layout` object changes.
-type OpenedBoard = { layout: CardLayout; order?: string[][][]; pads?: Record<string, number> };
+type OpenedBoard = {
+    layout: CardLayout;
+    order?: string[][][];
+    pads?: Record<string, number>;
+    mine?: ReaderMarks;
+};
 
 // No share was made, for a reason a second try may outlive.
 const SHARE_FAILED: ShareMint = { refusal: { code: 'failed' } };
@@ -47,15 +54,18 @@ export const useConversationSave = ({
     initialLayout,
     initialOrder,
     initialPads,
+    initialMine,
 }: UseConversationSaveArgs) => {
     const conversationIdRef = useRef<string | null>(null);
     const layoutRef = useRef<CardLayout>(initialLayout ?? {});
     const orderRef = useRef<string[][][] | undefined>(initialOrder);
     const padsRef = useRef<Record<string, number> | undefined>(initialPads);
+    const mineRef = useRef<ReaderMarks | undefined>(initialMine);
     const [opened, setOpened] = useState<OpenedBoard>(() => ({
         layout: initialLayout ?? {},
         order: initialOrder,
         pads: initialPads,
+        mine: initialMine,
     }));
     const saveTimer = useRef(0);
     const { snapshot: takeChatSnapshot, withStreamedReply } = chat;
@@ -103,7 +113,7 @@ export const useConversationSave = ({
             ...takeChatSnapshot(),
             // Full text — the header clamps visually (two lines); only a
             // runaway prompt is cut, and well past what the header shows.
-            title: (snap.doc.conversationTitle ?? firstUser.text).slice(0, 400),
+            ...savedTitle(snap.doc.conversationTitle, firstUser.text),
             updatedAt: Date.now(),
             ...saveStamp(),
             messages: withStreamedReply(snap.messages),
@@ -117,6 +127,7 @@ export const useConversationSave = ({
             layout: layoutRef.current,
             order: orderRef.current,
             pads: padsRef.current,
+            mine: mineRef.current,
             theme: snap.doc.theme,
             views: snap.doc.views,
             ratios: snap.doc.ratios,
@@ -162,6 +173,9 @@ export const useConversationSave = ({
     // debounce, so a new prompt, and the turn index its stream names, are
     // saved at once, keyed on the harness's index.
     const promptsRef = useRef(0);
+    // When the reader last chose a name. A new choice is saved at once too,
+    // since a stream holds the debounce back.
+    const namedRef = useRef<number>(undefined);
 
     // Any change worth keeping (a message, a widget, a pin) refreshes the
     // snapshot and queues a save. A layout effect, so the snapshot takes a
@@ -200,7 +214,11 @@ export const useConversationSave = ({
 
         promptsRef.current = prompts;
 
-        if (opened && !readOnly) {
+        const named = doc.conversationTitle.typedAt !== namedRef.current;
+
+        namedRef.current = doc.conversationTitle.typedAt;
+
+        if ((opened || named) && !readOnly) {
             window.clearTimeout(saveTimer.current);
             persistNow();
         } else {
@@ -236,10 +254,11 @@ export const useConversationSave = ({
 
     // Card moves/resizes come straight from the canvas.
     const handleLayoutChange = useCallback(
-        ({ layout, order, pads }: SavedBoard) => {
+        ({ layout, order, pads, mine }: SavedBoard) => {
             layoutRef.current = layout;
             orderRef.current = order;
             padsRef.current = pads;
+            mineRef.current = mine;
             scheduleSave();
         },
         [scheduleSave],
@@ -299,12 +318,14 @@ export const useConversationSave = ({
             layout: CardLayout,
             order?: string[][][],
             pads?: Record<string, number>,
+            mine?: ReaderMarks,
         ) => {
             conversationIdRef.current = id;
             layoutRef.current = layout;
             orderRef.current = order;
             padsRef.current = pads;
-            setOpened({ layout, order, pads });
+            mineRef.current = mine;
+            setOpened({ layout, order, pads, mine });
             waiters.track(id);
         },
         [waiters],
@@ -314,6 +335,7 @@ export const useConversationSave = ({
         openedLayout: opened.layout,
         openedOrder: opened.order,
         openedPads: opened.pads,
+        openedMine: opened.mine,
         buildSnapshot,
         flush,
         handleLayoutChange,

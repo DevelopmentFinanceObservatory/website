@@ -35,6 +35,7 @@ export const whiteboardProps = ({
     initialLayout: save.openedLayout,
     initialOrder: save.openedOrder,
     initialPads: save.openedPads,
+    initialMine: save.openedMine,
     onLayoutChange: save.handleLayoutChange,
     turns: canvas.turns,
     replacedIds: doc.replacedIds,

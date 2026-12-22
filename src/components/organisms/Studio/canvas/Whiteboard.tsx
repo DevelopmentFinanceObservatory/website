@@ -14,12 +14,23 @@ import { createPortal } from 'react-dom';
 
 import BeaconLayer from './BeaconLayer';
 import { computeBeacons } from './beacons';
-import { arrivalBlock, BLOCK_INSET, questionTurn, replyBlockTop, revealOffset } from './blocks';
-import { scrollerOf, scrollView } from './board';
+import {
+    arrivalBlock,
+    type Block,
+    BLOCK_INSET,
+    blockOf,
+    outlinedTurn,
+    questionTurn,
+    replyBlock,
+    revealOffset,
+} from './blocks';
+import { restingTop, scrollerOf, scrollView } from './board';
 import { DRAG_THRESHOLD, selectionAfter, type SelectTarget, selectTarget } from './cardPress';
 import CardBody from './cards/CardBody';
 import type { CardExtras } from './cards/types';
-import { type Coming, comingNotice, ghostLabel, titledGhosts } from './comingGhosts';
+import ComingOutline from './ComingOutline';
+import { type Coming, comingNotice, titledGhosts } from './comingGhosts';
+import { createHeldReveal } from './heldReveal';
 import {
     type CardView,
     effectiveKind,
@@ -29,8 +40,9 @@ import {
     type Rect,
     resolveCardView,
 } from './layout';
+import { createOutlineView, takesOutline } from './outlineView';
 import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
-import { moveTo, rectsOf, step } from './rows';
+import { moveTo, shapedAt, step } from './rows';
 import { useArrivals } from './useArrivals';
 import { useBoardView } from './useBoardView';
 import { useCardDrag } from './useCardDrag';
@@ -48,7 +60,7 @@ import GridPattern, { GRID_CELL } from '@/components/atoms/GridPattern/GridPatte
 import { useGridCell } from '@/hooks/useGridCell';
 import { useIsPhone } from '@/hooks/useMediaQuery';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
-import type { CardLayout } from '@/lib/chat/history';
+import type { CardLayout, ReaderMarks } from '@/lib/chat/history';
 import type { Widget } from '@/lib/chat/widgets';
 import { standingFor } from '@/lib/studio/cardIdentity';
 import { cardRefOf } from '@/lib/studio/cardDownload';
@@ -71,6 +83,10 @@ export type BoardActions = {
 // The pause between emptying the placeholders' status and filling it, so a
 // batch that reads like the last is heard again.
 const NOTICE_GAP_MS = 60;
+
+// The longest wait, in ms, for the rows to come to rest before the held card is
+// brought into view.
+const REVEAL_WAIT_MS = 1000;
 
 const scrollBehavior = (): ScrollBehavior =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -95,6 +111,8 @@ export type PromptCanvas = {
     onSelect: (id: string | null) => void;
     // The card the session panel shows, outlined and brought into view.
     heldId: string | null;
+    // Whether the session panel stands beside the canvas and takes its width.
+    panelBeside: boolean;
     // Cards outlined faintly as the same plan's cards.
     litIds: readonly string[];
     // The card the pointer or keyboard focus rests on, after POINT_REST_MS.
@@ -105,15 +123,16 @@ export type PromptCanvas = {
     onViewPlan: (id: string) => void;
     // The page turn of the question being answered, or null while none is.
     // When a turn ends, the view brings the highest row its cards landed in
-    // to one cell under the top. One turn can follow another with no idle
+    // to one cell under the top, or moves the least that shows them when that
+    // row holds another question's card. One turn can follow another with no idle
     // render between (a queued question), so turns are told apart by number.
     answering: number | null;
     // The cards the running turn has announced (comingGhosts.ts). Each
     // stands in the rows as a dashed outline until its card takes its place.
     coming: readonly Coming[];
     // The card each question was asked about, by turn. It is the card selected
-    // when the question was sent. A turn with nothing on the board starts its
-    // first row after that card's row, and the view keeps that card in sight.
+    // when the question was sent. A turn with nothing on the board goes to
+    // that card's row, and the view keeps that card in sight.
     anchors: Readonly<Record<number, string>>;
 };
 
@@ -151,6 +170,7 @@ export type WhiteboardProps = {
     initialLayout?: CardLayout;
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
+    initialMine?: ReaderMarks;
     // Reports the board after every change, for persistence.
     onLayoutChange?: (saved: SavedBoard) => void;
     // The turn each harness card came in, so a turn's cards land together.
@@ -234,6 +254,7 @@ const Whiteboard = ({
     initialLayout,
     initialOrder,
     initialPads,
+    initialMine,
     onLayoutChange,
     turns,
     replacedIds,
@@ -270,6 +291,7 @@ const Whiteboard = ({
     const selectedId = prompt?.selectedId ?? null;
     const onSelect = prompt?.onSelect;
     const heldId = prompt?.heldId ?? null;
+    const panelBeside = prompt?.panelBeside ?? false;
     const litIds = prompt?.litIds;
     const onPoint = prompt?.onPoint;
     const viewPlanIds = prompt?.viewPlanIds;
@@ -285,7 +307,12 @@ const Whiteboard = ({
         () => (inset ? { inset, reserveRight } : undefined),
         [inset, reserveRight],
     );
-    const { view, origin: gridOrigin, viewCols } = useBoardView(boardRef, CELL, frame);
+    const {
+        view,
+        origin: gridOrigin,
+        viewCols,
+        moving: widthMoving,
+    } = useBoardView(boardRef, CELL, frame);
     // Where cell (0, 0) of the rows sits on the sheet: the grid's origin, and
     // under Prompt the frame's inset in from it.
     const origin = useMemo(
@@ -302,11 +329,16 @@ const Whiteboard = ({
         ghosts,
         claimed,
         redrawn,
+        landing,
         rows,
         height,
+        settled,
+        drawnColumn,
         canUndo,
         fitCard,
         update,
+        preview: previewOf,
+        settle,
         endUndo,
         raise,
         actions,
@@ -318,6 +350,7 @@ const Whiteboard = ({
         initialLayout,
         initialOrder,
         initialPads,
+        initialMine,
         viewCols,
         column,
         onLayoutChange,
@@ -362,7 +395,7 @@ const Whiteboard = ({
         update,
         raise,
         widgetIds,
-        column,
+        column: drawnColumn,
     });
     const pan = usePan(boardRef, column);
     const reduceMotion = usePrefersReducedMotion();
@@ -378,17 +411,17 @@ const Whiteboard = ({
     });
 
     const { drag, grab, held } = dragging;
-    // While a card is held, the board shows the rows as the drop would leave
-    // them. The others part around the previewed place, and the marker sits
-    // in it.
+    // While a card is held, the board shows every other card and the marker
+    // at the place and size the drop would give them. It is worked out when
+    // the target or the board changes, and not as the card moves.
     const dragId = drag?.id;
     const dropTarget = drag?.target;
     const preview = useMemo(
         () =>
             dragId && dropTarget && viewCols
-                ? rectsOf(moveTo(rows, dragId, dropTarget), viewCols, { column })
+                ? previewOf((state) => moveTo(state, dragId, dropTarget))
                 : null,
-        [rows, dragId, dropTarget, viewCols, column],
+        [dragId, dropTarget, viewCols, previewOf],
     );
     const marker = drag && preview ? preview.rects[drag.id] : undefined;
 
@@ -473,14 +506,16 @@ const Whiteboard = ({
         rows,
         cols: viewCols,
         update,
+        settle,
         height,
+        column: drawnColumn,
     });
 
     // The scroll that shows a card whole above the prompt, or its top, one
     // cell in, when it is taller than the room. Null when it shows already.
     // `top` overrides the scroll.
     const revealRect = (
-        rect: Rect,
+        rect: Pick<Rect, 'row' | 'h'>,
         scroller: HTMLElement,
         top?: number,
     ): ScrollToOptions | null => {
@@ -503,10 +538,14 @@ const Whiteboard = ({
 
         return { top: next, behavior: scrollBehavior() };
     };
+    // The least scroll that shows an answer beside another question's card, or
+    // its top when it is taller than the room. Null when it shows already.
+    const revealBlock = ({ top, bottom }: Block, scroller: HTMLElement) =>
+        revealRect({ row: top, h: bottom - top }, scroller);
     // The scroll that brings row `row` of the rows to one cell under the top.
     const rowToTop = (row: number) => Math.max(0, origin.y + (row - BLOCK_INSET) * CELL);
     // Whether the card turn `turn` was asked about stands on the board, its
-    // replacement included. That turn's answer starts in the row after it.
+    // replacement included. That turn's answer goes beside it or under its row.
     const anchored = (turn: number | null) => {
         const anchor = turn === null ? undefined : anchors?.[turn];
 
@@ -529,9 +568,10 @@ const Whiteboard = ({
         busy: () => dragging.isDragging() || pan.isPanning(),
         quiet: (id) => claimed.has(id),
         // Under Prompt a new answer's first row comes to one cell under the
-        // top. A card joining rows on show, its turn's placeholders among
-        // them, and an answer beside the card it was asked about are revealed
-        // just clear of the prompt, so that card stays in view. A card that
+        // top, or moves the least when that row holds another question's card
+        // (revealBlock). A card joining rows on show, its turn's placeholders among
+        // them, and an answer in the row of the card it was asked about are
+        // revealed just clear of the prompt, so that card stays in view. A card that
         // redrew another in its place, naming a placeholder the view went
         // to, is revealed the same way.
         placeView: prompt
@@ -544,12 +584,17 @@ const Whiteboard = ({
 
                   const block = arrivalBlock(shown, slots, fresh);
                   const turn = questionTurn(shown.widget);
-                  const isNew =
-                      block.isNew &&
-                      !ghosts.some((ghost) => ghost.turn === turn) &&
-                      !anchored(turn);
+                  const isNew = block.isNew && !outlinedTurn(turn, ghosts);
 
-                  return revealRect(shown, scroller, isNew ? rowToTop(block.top) : undefined);
+                  if (isNew && block.shares) {
+                      return revealBlock(block, scroller);
+                  }
+
+                  return revealRect(
+                      shown,
+                      scroller,
+                      isNew && !anchored(turn) ? rowToTop(block.top) : undefined,
+                  );
               }
             : undefined,
     });
@@ -579,9 +624,16 @@ const Whiteboard = ({
             events.forEach((name) => scroller.removeEventListener(name, mark, { capture: true }));
     }, [dockAware]);
 
+    const [outlineView] = useState(createOutlineView);
+
+    // Whether turn `turn` has a card on the board.
+    const landed = (turn: number) =>
+        Object.values(slots).some((slot) => !slot.leaving && questionTurn(slot.widget) === turn);
+
     // A batch of placeholders brings the view to the first of them once, as
     // a new answer's first card does, unless the reader has used the canvas
-    // since the question went. The cards that take their places move nothing.
+    // since the question went. A card that lands at its placeholder's corner
+    // moves nothing.
     const showGhosts = useEffectEvent((fresh: readonly GhostSlot[]) => {
         const scroller = scrollerOf(boardRef);
         const first = fresh.toSorted((a, b) => a.row - b.row || a.col - b.col)[0];
@@ -598,27 +650,86 @@ const Whiteboard = ({
         }
 
         const batch = new Set(fresh.map((ghost) => ghost.key));
-        const onShow =
-            Object.values(slots).some(
-                (slot) => !slot.leaving && questionTurn(slot.widget) === first.turn,
-            ) ||
-            ghosts.some((ghost) => ghost.turn === first.turn && !batch.has(ghost.key)) ||
-            anchored(first.turn);
-        const top = Math.min(
-            ...fresh.filter((ghost) => ghost.turn === first.turn).map((ghost) => ghost.row),
+        const joins =
+            landed(first.turn) ||
+            ghosts.some(
+                (ghost) => !ghost.expected && ghost.turn === first.turn && !batch.has(ghost.key),
+            );
+        const block = blockOf(
+            fresh.filter((ghost) => ghost.turn === first.turn),
+            Object.values(slots).filter((slot) => !slot.leaving),
         );
-        const target = revealRect(first, scroller, onShow ? undefined : rowToTop(top));
+        const target =
+            !joins && block.shares
+                ? revealBlock(block, scroller)
+                : revealRect(
+                      first,
+                      scroller,
+                      joins || anchored(first.turn) ? undefined : rowToTop(block.top),
+                  );
 
         if (target) {
-            scrollView(scroller, target);
+            // Where the view was heading, when the outline cuts a glide short.
+            const from = restingTop(scroller);
+            const glide = scrollView(scroller, target);
+
+            outlineView.moved(
+                { from, cols: viewCols, at: performance.now(), glide },
+                readerAt.current,
+            );
         }
     });
+
+    // The outlines of a turn that ends or pauses with no card give back the
+    // view they took. It waits for the turn's end because a created card
+    // reaches the canvas after its outline goes, and a failed drawing may be
+    // drawn again. It reads the props, which the board follows some frames
+    // later. Only the outline of a plan that waits (`type` null) outlives the
+    // stream, and an announced card is no card yet.
+    const giveViewBack = useEffectEvent((ended: number) => {
+        const scroller = scrollerOf(boardRef);
+        const top = outlineView.ended(ended, initialLayout, {
+            drew: widgets.some((widget) => questionTurn(widget) === ended),
+            waits: !!coming?.some((card) => card.turn === ended && card.type === null),
+            readerAt: readerAt.current,
+            cols: viewCols,
+        });
+
+        if (scroller && top !== null) {
+            scrollView(scroller, { top, behavior: scrollBehavior() });
+        }
+    });
+
+    // A batch of placeholders moves the view, except one that stands at
+    // the corner of an outline the view went to.
+    const followGhosts = useEffectEvent(
+        (fresh: readonly GhostSlot[], before: readonly GhostSlot[]) => {
+            const [first] = fresh;
+
+            if (first?.expected) {
+                outlineView.stand(first.turn, initialLayout);
+            } else if (
+                first &&
+                outlineView.replaced(first.turn, initialLayout) &&
+                takesOutline(fresh, before) &&
+                !landed(first.turn)
+            ) {
+                return;
+            }
+
+            showGhosts(fresh);
+        },
+    );
 
     // Each batch of placeholders that appears is announced once. A batch is
     // the placeholders standing that the board did not hold standing before,
     // by rows id, which holds the turn. A placeholder that leaves is
-    // forgotten, so the same id standing again later is a batch again.
+    // forgotten, so the same id standing again later is a batch again. An
+    // expected card's outline is a guess. It counts once its turn looks for
+    // data, so until then it moves nothing, and it is not announced.
     const seenGhosts = useRef<Set<string>>(new Set());
+    // The placeholders of the render before.
+    const lastGhosts = useRef<readonly GhostSlot[]>([]);
     const noticeTimer = useRef(0);
     // The words for the latest batch, and the placeholders standing when it
     // came. The status reads them only while no other placeholder stands, so
@@ -628,7 +739,13 @@ const Whiteboard = ({
     const [notice, setNotice] = useState<{ words: string; keys: ReadonlySet<string> } | null>(null);
 
     useEffect(() => {
-        const standing = ghosts.filter((ghost) => !ghost.leaving);
+        const before = lastGhosts.current;
+
+        lastGhosts.current = ghosts;
+
+        const standing = ghosts.filter(
+            (ghost) => !ghost.leaving && (!ghost.expected || ghost.sought),
+        );
         const keys = new Set(standing.map((ghost) => ghost.key));
         const fresh = standing.filter((ghost) => !seenGhosts.current.has(ghost.key));
 
@@ -646,9 +763,15 @@ const Whiteboard = ({
             seenGhosts.current.add(ghost.key);
         }
 
-        showGhosts(fresh);
+        followGhosts(fresh, before);
 
-        const words = comingNotice(fresh);
+        const announced = fresh.filter((ghost) => !ghost.expected);
+
+        if (announced.length === 0) {
+            return;
+        }
+
+        const words = comingNotice(announced);
 
         window.clearTimeout(noticeTimer.current);
         noticeTimer.current = window.setTimeout(() => setNotice({ words, keys }), NOTICE_GAP_MS);
@@ -722,7 +845,23 @@ const Whiteboard = ({
             return;
         }
 
-        // An answer beside the card it was asked about shows its first card
+        const block = replyBlock(slots, before);
+
+        if (!block) {
+            return;
+        }
+
+        if (block.shares) {
+            const target = revealBlock(block, scroller);
+
+            if (target) {
+                scrollView(scroller, target);
+            }
+
+            return;
+        }
+
+        // An answer under the card it was asked about shows its first card
         // clear of the prompt, which keeps the card asked about in view.
         const beside = Object.entries(slots)
             .filter(
@@ -742,14 +881,8 @@ const Whiteboard = ({
             return;
         }
 
-        const top = replyBlockTop(slots, before);
-
-        if (top === null) {
-            return;
-        }
-
         pan.stopGlide();
-        scrollView(scroller, { top: rowToTop(top), behavior: scrollBehavior() });
+        scrollView(scroller, { top: rowToTop(block.top), behavior: scrollBehavior() });
     });
 
     // Each change of the turn being answered closes the turn that ended and
@@ -788,6 +921,7 @@ const Whiteboard = ({
             const inner = requestAnimationFrame(() => {
                 frames.delete(inner);
                 showReply(before);
+                giveViewBack(ended);
 
                 if (started !== null && markedTurn.current === started) {
                     turnStart.current = liveIds();
@@ -806,15 +940,21 @@ const Whiteboard = ({
         return () => frames.forEach((frame) => cancelAnimationFrame(frame));
     }, []);
 
-    // The held card comes into view when it changes, and again when the rows
-    // rewrap while it is held: the session panel that holds it changes the
-    // canvas's width, and the committed columns follow once the width holds
-    // (useBoardView).
-    const revealHeld = useEffectEvent(() => {
+    // The held card comes into view on the rows as they come to rest at the
+    // width on show (heldReveal.ts).
+    const [heldReveal] = useState(createHeldReveal);
+    const atRest = settled && !widthMoving;
+    const revealHeld = useEffectEvent((waited = false) => {
         const slot = heldId ? slots[heldId] : undefined;
         const scroller = scrollerOf(boardRef);
+        const goes = heldReveal.take({
+            atRest,
+            waited,
+            readerAt: readerAt.current,
+            busy: dragging.isDragging() || pan.isPanning() || resizing.floor !== null,
+        });
 
-        if (!slot || slot.leaving || !scroller) {
+        if (!goes || !slot || slot.leaving || !scroller) {
             return;
         }
 
@@ -826,10 +966,31 @@ const Whiteboard = ({
     });
 
     useEffect(() => {
-        if (heldId) {
-            revealHeld();
+        const held = {
+            id: heldId,
+            cols: viewCols,
+            beside: panelBeside,
+            reserved: reserveRight > 0,
+        };
+
+        if (heldReveal.drawn(held, performance.now())) {
+            outlineView.jumped();
         }
-    }, [heldId, viewCols]);
+
+        revealHeld();
+    }, [heldId, viewCols, panelBeside, reserveRight, atRest, heldReveal, outlineView]);
+
+    // A card that never measures itself, or a width that never changes, holds
+    // the reveal up no longer. A width on its way still commits or comes back.
+    useEffect(() => {
+        if (!heldId || widthMoving) {
+            return undefined;
+        }
+
+        const timer = window.setTimeout(() => revealHeld(true), REVEAL_WAIT_MS);
+
+        return () => window.clearTimeout(timer);
+    }, [heldId, viewCols, widthMoving]);
 
     const { pointLater, unpoint, menuOpenChange, menuOpen, pointedId, forgetGone } =
         usePointing(onPoint);
@@ -859,6 +1020,9 @@ const Whiteboard = ({
 
     const flyTo = (cy: number) => {
         const scroller = scrollerOf(boardRef);
+
+        outlineView.jumped();
+        heldReveal.jumped();
 
         // The Prompt canvas moves on its one glide, which also honours
         // reduced motion.
@@ -929,7 +1093,7 @@ const Whiteboard = ({
     const dimKind = filter ? FILTER_KIND[filter] : undefined;
     const beacons = computeBeacons({ slots, view, origin, CELL, f, dimKind, views, titleOf });
     const liveCount = Object.values(slots).filter((other) => !other.leaving).length;
-    const standingGhosts = ghosts.filter((ghost) => !ghost.leaving);
+    const standingGhosts = ghosts.filter((ghost) => !ghost.leaving && !ghost.expected);
     const titledIds = titledGhosts(standingGhosts);
     const sheetHeight =
         origin.y + (Math.max(height, preview?.height ?? 0, resizing.floor ?? 0) + GAP) * CELL;
@@ -1076,36 +1240,23 @@ const Whiteboard = ({
                 />
             )}
 
-            {/* The cards a running turn announced stand as dashed outlines in
-                the rows, moving with them, at the size their cards will take.
-                They take no pointer, focus or menu, and the status below
-                announces each batch once. One whose card landed fades under
-                it. */}
-            {ghosts.map((ghost) => {
-                // A standing outline parts around a held card as the cards do.
-                const at = (!ghost.leaving && preview?.rects[ghost.key]) || ghost;
-
-                return (
-                    <div
-                        key={ghost.key}
-                        className={classNames(styles.coming, ghost.leaving && styles.comingLeaving)}
-                        style={{
-                            translate: `${origin.x + at.col * CELL}px ${origin.y + at.row * CELL}px`,
-                            width: at.w * CELL,
-                            height: at.h * CELL,
-                        }}
-                        aria-hidden="true"
-                        data-coming={ghost.id}
-                    >
-                        <p className={styles.comingLabel}>
-                            <span className={styles.comingKind}>{ghostLabel(ghost.type)}</span>
-                            {ghost.title && titledIds.has(ghost.id) && (
-                                <span className={styles.comingTitle}>{ghost.title}</span>
-                            )}
-                        </p>
-                    </div>
-                );
-            })}
+            {/* The cards on their way stand as outlines in the rows, moving
+                with them, at the size their cards will take. They take no
+                pointer, focus or menu, and the status below announces each
+                batch once. An expected card's outline is a guess and is not
+                announced. */}
+            {ghosts.map((ghost) => (
+                <ComingOutline
+                    key={ghost.mark}
+                    ghost={ghost}
+                    // A standing outline parts around a held card as the
+                    // cards do.
+                    at={(!ghost.leaving && preview?.rects[ghost.key]) || ghost}
+                    origin={origin}
+                    cell={CELL}
+                    titled={titledIds.has(ghost.id)}
+                />
+            ))}
             {prompt && (
                 <span role="status" className={styles.comingStatus}>
                     {notice &&
@@ -1141,6 +1292,7 @@ const Whiteboard = ({
                     slot;
                 const x = origin.x + at.col * CELL + (isDragged && drag ? drag.dx : 0);
                 const y = origin.y + at.row * CELL + (isDragged && drag ? drag.dy : 0);
+                const box = (!isDragged && !isLeaving && preview?.rects[widget.id]) || slot;
                 const title = titleOf(widget);
                 const {
                     view: cardView,
@@ -1155,7 +1307,7 @@ const Whiteboard = ({
                 const widthOnly =
                     isText ||
                     (effectiveKind(widget, cardView ?? undefined) === 'table' &&
-                        size?.shaped !== true);
+                        !shapedAt(rows, widget.id, slot.w));
                 const dimmed = !!dimKind && effectiveKind(widget, views[widget.id]) !== dimKind;
                 const noted = !isText && !!notes[widget.id];
                 // The chart a sparkline card draws, for its image (ReadableImage).
@@ -1259,8 +1411,8 @@ const Whiteboard = ({
                         style={
                             {
                                 ...place,
-                                width: slot.w * CELL,
-                                height: slot.h * CELL,
+                                width: box.w * CELL,
+                                height: box.h * CELL,
                                 '--tilt': isDragged && drag ? `${drag.tilt}deg` : '0deg',
                                 ...(grab?.id === widget.id && {
                                     '--grab-x': `${grab.x}px`,
@@ -1282,6 +1434,11 @@ const Whiteboard = ({
                         <div
                             className={styles.cardBox}
                             data-card-box=""
+                            // A card that comes in an outline's place takes
+                            // over from its sketch (Card and TableCard's
+                            // styles). The mark goes once the wipe has run, so
+                            // content that mounts again does not replay it.
+                            data-landed={landing[widget.id] === undefined ? undefined : ''}
                             // Read by cardPress.ts and the cursors: a read-only
                             // card or a fading one is not draggable, so a press
                             // on it pans the board.
@@ -1338,29 +1495,31 @@ const Whiteboard = ({
                                     onClick={() => onSelect(selected ? null : widget.id)}
                                 />
                             )}
-                            {!isLeaving && (!readOnly || resizable) && (
-                                <span
-                                    className={classNames(
-                                        styles.resizeGrip,
-                                        widthOnly && styles.resizeGripWidth,
-                                    )}
-                                    data-nowave=""
-                                    data-no-drag=""
-                                    onPointerDown={resizing.startResize(widget.id, {
-                                        widget,
-                                        view: cardView,
-                                        widthOnly,
-                                        noted,
-                                    })}
-                                    onPointerMove={resizing.moveResize}
-                                    onPointerUp={resizing.endResize}
-                                    onPointerCancel={resizing.endResize}
-                                >
-                                    <svg viewBox="0 0 10 10" aria-hidden="true">
-                                        <path d="M2.5 9 9 2.5M6 9 9 6" />
-                                    </svg>
-                                </span>
-                            )}
+                            {!isLeaving &&
+                                (!readOnly || resizable) &&
+                                resizing.canResize(widget.id) && (
+                                    <span
+                                        className={classNames(
+                                            styles.resizeGrip,
+                                            widthOnly && styles.resizeGripWidth,
+                                        )}
+                                        data-nowave=""
+                                        data-no-drag=""
+                                        onPointerDown={resizing.startResize(widget.id, {
+                                            widget,
+                                            view: cardView,
+                                            widthOnly,
+                                            noted,
+                                        })}
+                                        onPointerMove={resizing.moveResize}
+                                        onPointerUp={resizing.endResize}
+                                        onPointerCancel={resizing.endResize}
+                                    >
+                                        <svg viewBox="0 0 10 10" aria-hidden="true">
+                                            <path d="M2.5 9 9 2.5M6 9 9 6" />
+                                        </svg>
+                                    </span>
+                                )}
                             <CardBody
                                 widget={widget}
                                 view={cardView}

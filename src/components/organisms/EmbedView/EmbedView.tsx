@@ -599,6 +599,7 @@ const EmbedView = ({
                     initialLayout={saved.layout}
                     initialOrder={saved.order}
                     initialPads={saved.pads}
+                    initialMine={saved.mine}
                     turns={turns}
                     flyToCardRef={flyToCardRef}
                     theme={theme}

@@ -37,8 +37,16 @@ export type StudioTheme = {
 };
 
 // The canvas background is NOT themeable (--color-grid-bg-light) — only
-// the cards, accents and charts recolour. Kept here for the glow derivation.
+// the cards, accents and charts recolour. Kept here for the glow and the
+// outline label.
 const CANVAS_BG = '#f7f7ee';
+
+/** How much of the card's face a coming card's outline shows over the canvas,
+ *  the rest being the canvas (ComingOutline). */
+const OUTLINE_FACE = 0.6;
+
+// The house stone, an outline's label where it reads on the outline's face.
+const STONE = '#5e5e52';
 
 // The house series palette (Figma), [base, lighter] per series — drives the
 // checkered weave.
@@ -69,7 +77,7 @@ export const THEME_PRESETS: ThemePreset[] = [
         // face, and the original glow shades.
         derived: {
             line: '#ececdb',
-            muted: '#5e5e52',
+            muted: STONE,
             caption: '#abb4b7',
             popup: '#e8e8d5',
             glow: ['#dedcc6', '#cfceb6', '#c6c5ad'],
@@ -375,6 +383,9 @@ export type ThemeDerived = ThemeTokens & {
     // muted, so they recede under the data. Muted and caption both hold
     // 4.5:1 on the card, which can bring the two together.
     caption: string;
+    // The label of a coming card's outline: the house stone, held to 4.5:1 on
+    // the outline's face, which is the card's own thinned over the canvas.
+    outlineLabel: string;
     // Popup / menu face: card nudged toward text.
     popup: string;
     // Shockwave shades: the canvas nudged toward text, three steps.
@@ -403,6 +414,7 @@ export const deriveTheme = (theme: StudioTheme, face?: string): ThemeDerived => 
         line: hand.line ?? mix(tokens.card, tokens.text, dark ? 0.16 : 0.09),
         muted: legible(hand.muted ?? mix(tokens.text, tokens.card, 0.45), tokens.card),
         caption: legible(hand.caption ?? mix(tokens.text, tokens.card, 0.6), tokens.card),
+        outlineLabel: legible(STONE, mix(CANVAS_BG, tokens.card, OUTLINE_FACE)),
         popup: hand.popup ?? mix(tokens.card, tokens.text, dark ? 0.12 : 0.1),
         glow: hand.glow ?? [
             mix(CANVAS_BG, tokens.text, 0.1),
@@ -427,6 +439,8 @@ export const themeVars = (derived: ThemeDerived): Record<string, string> => ({
     '--th-line': derived.line,
     '--th-muted': derived.muted,
     '--th-caption': derived.caption,
+    '--th-outline-label': derived.outlineLabel,
+    '--th-outline-face': `${OUTLINE_FACE * 100}%`,
     '--th-popup': derived.popup,
     '--th-on-accent': derived.onAccent,
     // First series pair — the table header strip.

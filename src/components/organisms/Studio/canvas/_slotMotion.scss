@@ -4,3 +4,7 @@
 // read it.
 $slot-dur: 240ms;
 $slot-ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+// The clock a card on the Prompt canvas fades in on. A placeholder stays whole
+// under its card for as long (ComingOutline.module.scss).
+$prompt-arrive: 240ms;

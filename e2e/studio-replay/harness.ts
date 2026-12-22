@@ -65,8 +65,9 @@ export type ChangeAnswer =
 
 /** Holds the next stream at its first frame that matches `at`: the frames
  *  before it go out, the player emits `held`, and the stream waits for
- *  `until` and sends the rest in one chunk. A page that leaves meanwhile, or
- *  a connection the harness breaks there (`drop`), leaves a card change's
+ *  `until` and sends the rest in one chunk, or, when another hold was set
+ *  meanwhile, goes on frame by frame to that one. A page that leaves
+ *  meanwhile, or a connection the harness breaks there (`drop`), leaves a card change's
  *  turn running without a stream, as the harness's turns outlive their
  *  streams, until the page resumes it. */
 export type Hold = { at: (frame: Frame) => boolean; until: Promise<void>; drop?: boolean };
@@ -165,7 +166,7 @@ export class Player extends EventEmitter {
     // Sends `frames` on `res` as one turn's stream, paced. Resolves with the
     // frames left unsent when the stream broke at a hold (Hold), else null.
     private async send(res: ServerResponse, frames: Frame[]): Promise<Frame[] | null> {
-        const hold = this.hold;
+        let hold = this.hold;
         let gone = false;
         const left = new Promise<void>((resolve) =>
             res.on('close', () => {
@@ -189,7 +190,7 @@ export class Player extends EventEmitter {
 
             return `data: ${JSON.stringify(frame)}\n\n`;
         };
-        const held = hold ? frames.findIndex(hold.at) : -1;
+        let held = hold ? frames.findIndex(hold.at) : -1;
         let rest: Frame[] | null = null;
 
         if (hold && held < 0) {
@@ -204,6 +205,17 @@ export class Player extends EventEmitter {
                 if (gone || hold.drop) {
                     rest = frames.slice(at);
                     res.destroy();
+                } else if (this.hold) {
+                    hold = this.hold;
+                    this.hold = null;
+                    held = frames.findIndex((one, index) => index > at && hold!.at(one));
+
+                    if (held < 0) {
+                        this.fault(`turn ${this.index}: no frame to hold the stream at again`);
+                    }
+
+                    res.write(keep(frame));
+                    continue;
                 } else {
                     res.write(frames.slice(at).map(keep).join(''));
                 }

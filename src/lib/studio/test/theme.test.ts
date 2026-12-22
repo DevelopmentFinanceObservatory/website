@@ -2,7 +2,7 @@
  * `theme.ts`: every palette carries ten distinct series colours, so a chart
  * of up to ten series never draws two the same, and the first eight stay the
  * colours saved charts were drawn in. Muted text and captions read at
- * 4.5:1 on every card face.
+ * 4.5:1 on every card face, and an outline's label on the outline's.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -13,6 +13,7 @@ import {
     paletteFromAccent,
     type StudioTheme,
     THEME_PRESETS,
+    themeVars,
 } from '../theme.ts';
 
 const CHART_LINES = 10;
@@ -201,6 +202,34 @@ test('muted text and captions hold 4.5:1 on their card', () => {
             assert.ok(got >= 4.5, `${name} ${role} ${derived[role]} is ${got.toFixed(2)}:1`);
         }
     }
+});
+
+// The card's face as an outline shows it, thinned over the canvas's #f7f7ee.
+const outlineFace = (derived: ReturnType<typeof deriveTheme>): string => {
+    const share = parseFloat(themeVars(derived)['--th-outline-face']!) / 100;
+    const at = (hex: string, i: number) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
+
+    return `#${[0, 1, 2]
+        .map((i) => at(derived.card, i) * share + at('#f7f7ee', i) * (1 - share))
+        .map((v) => Math.round(v).toString(16).padStart(2, '0'))
+        .join('')}`;
+};
+
+test('an outline’s label holds 4.5:1 on the outline, and is the house stone on every light preset', () => {
+    for (const [name, theme, face] of FLOOR_CASES) {
+        const derived = deriveTheme(theme, face);
+        const got = ratio(derived.outlineLabel, outlineFace(derived));
+
+        assert.ok(got >= 4.5, `${name} ${derived.outlineLabel} is ${got.toFixed(2)}:1`);
+    }
+
+    for (const { id } of THEME_PRESETS.filter((preset) => preset.id !== 'dark')) {
+        const vars = themeVars(deriveTheme({ preset: id, overrides: {} }));
+
+        assert.equal(vars['--th-outline-label'], '#5e5e52', id);
+    }
+
+    assert.equal(themeVars(deriveTheme(DEFAULT_THEME))['--th-outline-face'], '60%');
 });
 
 test('the default caption darkens to the floor and keeps its cool grey', () => {

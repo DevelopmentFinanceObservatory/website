@@ -1,6 +1,7 @@
 import { asRecord } from '../asRecord.ts';
 import { savedCanvasWidgetsOf } from './canvas.ts';
-import type { SavedConversation } from './history';
+import type { SavedConversation } from './history.ts';
+import { sharedTitle } from './sessionTitle.ts';
 import { canvasStateOf, widgetsOf } from './storedCanvas.ts';
 
 // 'search' shares live in lib/search/searchShare.ts — same table, no conversation.
@@ -16,6 +17,7 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     sessionId: true,
     componentRefs: true,
     title: true,
+    sessionTitle: true,
     updatedAt: true,
     messages: true,
     widgets: true,
@@ -31,6 +33,7 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     layout: true,
     order: true,
     pads: true,
+    mine: true,
     theme: true,
     views: true,
     ratios: true,
@@ -44,12 +47,14 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     saveSeq: false,
 };
 
-const savedFields = (saved: SavedConversation): SavedConversation =>
-    Object.fromEntries(
+const savedFields = (saved: SavedConversation): SavedConversation => ({
+    ...(Object.fromEntries(
         Object.entries(saved).filter(
             ([key]) => SAVED_FIELDS[key as keyof SavedConversation] === true,
         ),
-    ) as SavedConversation;
+    ) as SavedConversation),
+    ...(saved.sessionTitle && { sessionTitle: sharedTitle(saved.sessionTitle) }),
+});
 
 // `record` with the entries of the cards `ids` alone.
 const pick = <T>(record: Record<string, T> | undefined, ids: ReadonlySet<string>) =>
@@ -76,7 +81,7 @@ const onlyCards = (
     saved: SavedConversation,
     cards: readonly { id: string }[],
 ): SavedConversation => {
-    const { order, pads } = saved;
+    const { order, pads, mine } = saved;
     const kept = new Set<unknown>(cards);
     const ids = new Set(cards.map(({ id }) => id));
     const widgets = saved.widgets
@@ -118,6 +123,7 @@ const onlyCards = (
                 : undefined,
         }),
         ...(pads && { pads: pick(pads, ids) }),
+        ...(mine && { mine: pick(mine, ids) }),
         titles: pick(saved.titles, ids),
         notes: pick(saved.notes, ids),
         views: pick(saved.views, ids),

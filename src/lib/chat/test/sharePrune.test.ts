@@ -94,7 +94,7 @@ test('pruneForShare: a card share keeps only that card', () => {
     assert.equal(pruned.turnCount, 1);
 });
 
-test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown, a card share only its own', () => {
+test('pruneForShare: a whole share keeps the rows, pads, marks, pitches and rows shown, a card share only its own', () => {
     const board: SavedConversation = {
         ...saved,
         widgets: [keyNumber('cmp_rank', 1), keyNumber('cmp_table', 1)],
@@ -107,6 +107,7 @@ test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown,
         pitches: { cmp_rank: 1.2 },
         shownRows: { cmp_table: 8 },
         pads: { 'note-1': 2 },
+        mine: { 'note-1': 'moved', cmp_rank: 'sized' },
     };
 
     for (const kind of ['conversation', 'canvas'] as const) {
@@ -116,6 +117,7 @@ test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown,
         assert.deepEqual(pruned.pitches, board.pitches);
         assert.deepEqual(pruned.shownRows, board.shownRows);
         assert.deepEqual(pruned.pads, board.pads);
+        assert.deepEqual(pruned.mine, board.mine);
     }
 
     const ranking = pruneForShare(board, 'card', 'cmp_rank');
@@ -123,6 +125,7 @@ test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown,
     assert.deepEqual(ranking.order, [[['cmp_rank']]]);
     assert.deepEqual(ranking.pitches, { cmp_rank: 1.2 });
     assert.deepEqual(ranking.pads, {});
+    assert.deepEqual(ranking.mine, { cmp_rank: 'sized' });
     assert.deepEqual(ranking.shownRows, {});
 
     const table = pruneForShare(board, 'card', 'cmp_table');
@@ -137,6 +140,7 @@ test('pruneForShare: a whole share keeps the rows, pads, pitches and rows shown,
     assert.deepEqual(note.pads, { 'note-1': 2 });
     assert.equal('order' in pruneForShare(saved, 'card', 'note-1'), false);
     assert.equal('pads' in pruneForShare(saved, 'card', 'note-1'), false);
+    assert.equal('mine' in pruneForShare(saved, 'card', 'note-1'), false);
 });
 
 test('pruneForShare: canvas and card shares store each card with its component revision', () => {
@@ -193,6 +197,7 @@ const board: SavedConversation = {
     layout: perCard(() => ({ col: 0, row: 0, w: 14, h: 4 })),
     order: [[['cmp_gone']], [['cmp_new', 'cmp_gone'], ['cmp_old']], [['note-gone'], ['note-1']]],
     pads: perCard(() => 1),
+    mine: perCard(() => 'moved' as const),
     titles: perCard((id) => `Title of ${id}`),
     notes: perCard((id) => `Note on ${id}`),
     views: perCard(() => 'chart-table' as const),
@@ -255,7 +260,7 @@ for (const [label, state, shown] of [
             assert.equal(stored.includes(gone), false, gone);
         }
 
-        for (const key of ['titles', 'notes', 'views', 'layout', 'pads'] as const) {
+        for (const key of ['titles', 'notes', 'views', 'layout', 'pads', 'mine'] as const) {
             assert.deepEqual(new Set(Object.keys(pruned[key]!)), new Set(shown), key);
         }
     });
@@ -444,6 +449,7 @@ test('shareForViewer: malformed fields read as a canvas without them', () => {
         'layout',
         'order',
         'pads',
+        'mine',
         'titles',
         'notes',
         'views',

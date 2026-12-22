@@ -264,8 +264,9 @@ const streamStudio = async (
     }
 };
 
-/** The question forms the Studio renders, sent on every turn and answer. */
-export const CLIENT_FEATURES: ClientFeature[] = ['unit_question', 'multi_select'];
+/** The question forms and frames the Studio renders, sent on every turn and
+ *  answer. */
+export const CLIENT_FEATURES: ClientFeature[] = ['unit_question', 'multi_select', 'session_title'];
 
 /** What a page asks of every stream it starts. `holdRemovals` asks the
  *  harness to hold a removal's `composition.updated` until after the turn's
@@ -279,7 +280,13 @@ const askOf = ({ holdRemovals }: StreamAsk = {}) => (holdRemovals ? { hold_remov
 export type TurnExtras = Partial<
     Pick<
         TurnRequest,
-        'component_ref' | 'auto_add' | 'surface' | 'seed_spec' | 'after_turn' | 'prompt_source'
+        | 'authored'
+        | 'component_ref'
+        | 'auto_add'
+        | 'surface'
+        | 'seed_spec'
+        | 'after_turn'
+        | 'prompt_source'
     >
 >;
 

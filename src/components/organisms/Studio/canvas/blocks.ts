@@ -1,11 +1,11 @@
 // Relative .ts imports, so the node test runner loads this module as it is.
 import type { Widget } from '../../../../lib/chat/widgets.ts';
-import type { Rect, Slots } from './layout.ts';
+import type { Rect, Slot, Slots } from './layout.ts';
 
 /**
  * The view's arithmetic for the Prompt layout, read off the derived rects
- * (`useSlots`): which cards a question's answer holds, the top row of an
- * answer's cards, and the scroll that shows a span clear of the prompt.
+ * (`useSlots`): which cards a question's answer holds, the rows they span, and
+ * the scroll that shows a span clear of the prompt.
  */
 
 // The Prompt sheet's cards stand this many cells in from its left and top
@@ -20,30 +20,54 @@ export const BLOCK_INSET = 1;
 export const questionTurn = (widget: Widget): number | null =>
     'turn' in widget && typeof widget.turn === 'number' && widget.turn >= 1 ? widget.turn : null;
 
-/**
- * The top row of the block a fresh arrival belongs to, and whether the block
- * is new: no card of its question was on the sheet before this batch.
- */
-export const arrivalBlock = (
-    newest: Rect & { widget: Widget },
-    slots: Slots,
-    fresh: ReadonlySet<string>,
-): { top: number; isNew: boolean } => {
-    const turn = questionTurn(newest.widget);
+/** The rows a question's cards span, and whether a card of another question
+ *  stands beside the first of them (`shares`). */
+export type Block = { top: number; bottom: number; shares: boolean };
 
-    if (turn === null) {
-        return { top: newest.row, isNew: true };
-    }
-
-    const own = Object.entries(slots).filter(
-        ([, slot]) => !slot.leaving && questionTurn(slot.widget) === turn,
-    );
+/** The block `cards` form on a sheet that also holds `others`. */
+export const blockOf = (cards: readonly Rect[], others: readonly Rect[]): Block => {
+    const top = Math.min(...cards.map((card) => card.row));
 
     return {
-        top: Math.min(newest.row, ...own.map(([, slot]) => slot.row)),
-        isNew: own.every(([id]) => fresh.has(id)),
+        top,
+        bottom: Math.max(...cards.map((card) => card.row + card.h)),
+        shares: others.some((other) => other.row <= top && top < other.row + other.h),
     };
 };
+
+/**
+ * The block a fresh arrival belongs to, and whether it is new: no card of its
+ * question was on the sheet before this batch.
+ */
+export const arrivalBlock = (
+    newest: Slot,
+    slots: Slots,
+    fresh: ReadonlySet<string>,
+): Block & { isNew: boolean } => {
+    const turn = questionTurn(newest.widget);
+    const live = Object.entries(slots).filter(([, slot]) => !slot.leaving);
+    const isOwn = (slot: Slot) =>
+        slot.widget.id === newest.widget.id ||
+        (turn !== null && questionTurn(slot.widget) === turn);
+    const own = live.filter(([, slot]) => isOwn(slot));
+    const others = live.filter(([, slot]) => !isOwn(slot)).map(([, slot]) => slot);
+
+    return {
+        ...blockOf([newest, ...own.map(([, slot]) => slot)], others),
+        isNew: turn === null || own.every(([id]) => fresh.has(id)),
+    };
+};
+
+/**
+ * Whether an outline of turn `turn` marks where its answer goes: one that
+ * stands, or one fading under the card that took its place. The view went to
+ * it, so a card that comes then joins an answer on show. An outline fading
+ * where it stood marks nothing, since its card landed elsewhere or never came.
+ */
+export const outlinedTurn = (
+    turn: number | null,
+    ghosts: readonly { turn: number; leaving: boolean; taken: boolean }[],
+): boolean => ghosts.some((ghost) => ghost.turn === turn && (!ghost.leaving || ghost.taken));
 
 /**
  * The scroll offset along one axis that shows the span `start`..`end` (board
@@ -80,19 +104,18 @@ export const revealOffset = ({
 };
 
 /**
- * The top row of the block a finished turn changed: the highest block holding
- * a card that landed during the turn (a live card whose id was not on the
- * sheet when the turn began, a replacement included). Null when the turn
- * landed no card.
+ * The block a finished turn changed: the highest block holding a card that
+ * landed during the turn (a live card whose id was not on the sheet when the
+ * turn began, a replacement included). Null when the turn landed no card.
  */
-export const replyBlockTop = (slots: Slots, before: ReadonlySet<string>): number | null => {
+export const replyBlock = (slots: Slots, before: ReadonlySet<string>): Block | null => {
     const landed = Object.entries(slots).filter(([id, slot]) => !slot.leaving && !before.has(id));
 
-    if (landed.length === 0) {
-        return null;
-    }
+    const [first] = landed
+        .map(([, slot]) => arrivalBlock(slot, slots, new Set()))
+        .toSorted((a, b) => a.top - b.top);
 
-    return Math.min(...landed.map(([, slot]) => arrivalBlock(slot, slots, new Set()).top));
+    return first ? { top: first.top, bottom: first.bottom, shares: first.shares } : null;
 };
 
 /**
