@@ -197,13 +197,18 @@ export const attachmentName = (header: string | null, fallback: string): string 
 
 const UNAVAILABLE = 'The data behind this card is no longer available.';
 
-// The export route's refusals, in the user's terms.
-const REFUSALS: Record<string, string> = {
+const UNMATCHED = 'The file did not match the card, so it was not served.';
+
+// The export route's refusals, in the user's terms. One with two sentences
+// asks for a retry (`retry`) only where one can succeed.
+const REFUSALS: Record<string, string | { retry: string; final: string }> = {
+    // The site's proxy counts a day's downloads, by address among others.
+    allowance_exhausted: "Today's downloads from this network are used up. Try again tomorrow.",
     not_found: 'This card has no rows to download.',
     frame_unavailable: UNAVAILABLE,
     request_invalid:
         "This card's data cannot be written as Excel. Download it as CSV or Parquet instead.",
-    internal_error: 'The file did not match the card, so it was not served. Try again later.',
+    internal_error: { retry: `${UNMATCHED} Try again later.`, final: UNMATCHED },
     backend_timeout: 'The data took too long to prepare. Try again.',
 };
 
@@ -231,12 +236,12 @@ export const cardDownloadMessage = (
         return live ? STALE_LIVE : UNAVAILABLE;
     }
 
-    return (
-        (code && REFUSALS[code]) ||
-        (retryable
-            ? 'Download unavailable right now. Try again.'
-            : "This card's data cannot be made into a file.")
-    );
+    const sentence = (code && REFUSALS[code]) || {
+        retry: 'Download unavailable right now. Try again.',
+        final: "This card's data cannot be made into a file.",
+    };
+
+    return typeof sentence === 'string' ? sentence : sentence[retryable ? 'retry' : 'final'];
 };
 
 /** A refused download, with the route's machine-readable code. */

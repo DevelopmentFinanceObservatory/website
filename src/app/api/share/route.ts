@@ -16,7 +16,8 @@ import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { isVersionShareBody, readVersionShareRequest } from '@/lib/search/versionShare';
 
 // Whether asking again can succeed after a failed register or capture: the
-// platform's own `retryable`, or true for a call it never answered, which
+// error's own `retryable`, which is the platform's or a failed identity
+// token's (apisAuth), or true for a call the platform never answered, which
 // `fetch` rejects as a TypeError with a cause or a TimeoutError.
 const isRetryable = (error: Error & { retryable?: unknown }): boolean =>
     error.retryable === true ||

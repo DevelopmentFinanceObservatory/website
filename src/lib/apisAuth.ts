@@ -33,8 +33,8 @@
  * A token is held until REFRESH_EARLY_MS before it expires, and callers that
  * find it stale share one mint. A failed mint is logged. While the held token
  * has not yet expired the request goes out with it, and the next request asks
- * again. With no unexpired token the failure is thrown and the request is not
- * sent.
+ * again. With no unexpired token the failure is thrown as `retryable` and the
+ * request is not sent.
  *
  * No `server-only`, DOM or Node dependency, so `node --test` imports it and
  * the browser bundle that shares `datasetsFetch` can carry it (a browser has
@@ -148,7 +148,10 @@ export const createApisFetch = ({
 
                     log(`apis auth: no ID token for ${audience}`, error);
 
-                    throw new Error(`apis auth: no ID token for ${audience}`, { cause: error });
+                    throw Object.assign(
+                        new Error(`apis auth: no ID token for ${audience}`, { cause: error }),
+                        { retryable: true },
+                    );
                 })
                 .finally(() => minting.delete(audience));
             minting.set(audience, pending);

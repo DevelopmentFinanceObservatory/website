@@ -164,7 +164,7 @@ export const failedLoad = (error: SharesError | BackendError): FailedLoad =>
               retryAfterS: error instanceof SharesError ? error.retryAfterS : undefined,
           };
 
-const MISMATCH: FailedLoad = { state: 'unavailable', code: 'backend_invalid' };
+const MISMATCH: FailedLoad = { state: 'unavailable', code: 'backend_invalid', retryable: true };
 
 // Whether `load` leaves open if dfo-apis still serves the card: no answer, a
 // timeout, a 429, a 5xx or a reply that cannot be read. Any other failure is

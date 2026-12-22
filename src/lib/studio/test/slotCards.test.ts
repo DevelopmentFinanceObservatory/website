@@ -18,6 +18,7 @@ import { cachedSlotCheck } from '../../share/cachedReads.ts';
 import { shareCacheTag } from '../../share/cardLoad.ts';
 import { type ServedCard, servedPin } from '../../share/servedCard.ts';
 import { sharedCardAddress } from '../cardDownload.ts';
+import { BackendError } from '../liveBackend.ts';
 import { cardsToFill } from '../liveCards.ts';
 import { publishedCards } from '../../library/publish.ts';
 import {
@@ -1979,7 +1980,7 @@ for (const [label, mode, served, revision, expected, slotReply] of [
         'live',
         MOVED_FRAME,
         '2',
-        { status: 502, code: 'backend_invalid', cardReads: 1, stored: false },
+        { status: 502, code: 'backend_invalid', retryable: true, cardReads: 1, stored: false },
         undefined,
     ],
     [
@@ -1987,7 +1988,7 @@ for (const [label, mode, served, revision, expected, slotReply] of [
         'snapshot',
         DATASET_FRAME,
         '3',
-        { status: 404, code: 'frame_not_served', cardReads: 0, stored: false },
+        { status: 404, code: 'frame_not_served', retryable: false, cardReads: 0, stored: false },
         undefined,
     ],
     [
@@ -1996,7 +1997,7 @@ for (const [label, mode, served, revision, expected, slotReply] of [
         DATASET_FRAME,
         '2',
         // A load that draws no rows is a lasting answer, kept like a drawn one.
-        { status: 404, code: 'not_found', cardReads: 1, stored: true },
+        { status: 404, code: 'not_found', retryable: false, cardReads: 1, stored: true },
         rowless,
     ],
 ] as const) {
@@ -2015,10 +2016,13 @@ for (const [label, mode, served, revision, expected, slotReply] of [
             checkSlot,
         );
 
+        const { code, retryable } = await response.json();
+
         assert.deepEqual(
             {
                 status: response.status,
-                code: (await response.json()).code,
+                code,
+                retryable,
                 cardReads: calls.filter(({ path }) => path.includes('/slots/1?')).length,
                 stored: [...nextCache.stored.keys()].some((key) => key.includes('share-card,')),
             },
@@ -2029,7 +2033,7 @@ for (const [label, mode, served, revision, expected, slotReply] of [
     });
 }
 
-test('a failed data file read answers under the status it calls for', () => {
+test('a failed data file read answers under the status it calls for, and says whether to ask again', async () => {
     const answers = [
         new SharesError('not_found', { status: 404 }),
         new SharesError('request_invalid', { status: 400 }),
@@ -2038,20 +2042,26 @@ test('a failed data file read answers under the status it calls for', () => {
         new SharesError('rate_limited', { status: 429, retryable: true, retryAfterS: 30 }),
         new SharesError('upstream_error', { status: 500 }),
         new SharesError('backend_unreachable', { retryable: true }),
-    ].map((error) => {
+        new SharesError('backend_invalid'),
+        new BackendError('backend_invalid'),
+    ].map(async (error) => {
         const response = readFailureResponse(error);
+        const { retryable } = await response.json();
 
-        return [response.status, response.headers.get('retry-after')];
+        return [response.status, response.headers.get('retry-after'), retryable];
     });
 
-    assert.deepEqual(answers, [
-        [404, null],
-        [400, null],
-        [422, null],
-        [410, null],
-        [429, '30'],
-        [502, null],
-        [502, null],
+    assert.deepEqual(await Promise.all(answers), [
+        [404, null, false],
+        [400, null, false],
+        [422, null, false],
+        [410, null, false],
+        [429, '30', true],
+        [502, null, false],
+        [502, null, true],
+        // An unreadable reply that states nothing is worth another call.
+        [502, null, true],
+        [502, null, false],
     ]);
 });
 
