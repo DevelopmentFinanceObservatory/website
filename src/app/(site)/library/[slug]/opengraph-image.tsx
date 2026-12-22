@@ -104,6 +104,7 @@ const LibraryOpenGraphImage = async ({ params }: { params: Promise<{ slug: strin
                     fontWeight: 500,
                     lineHeight: PREVIEW_TITLE_LINE,
                     letterSpacing: -1,
+                    wordBreak: 'break-word',
                 }}
             >
                 {title}
@@ -117,6 +118,7 @@ const LibraryOpenGraphImage = async ({ params }: { params: Promise<{ slug: strin
                         justifyContent: 'center',
                         fontSize: sourcesSize,
                         lineHeight: PREVIEW_SOURCES_LINE,
+                        wordBreak: 'break-word',
                         color: '#5e5e52',
                     }}
                 >
