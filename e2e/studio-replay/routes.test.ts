@@ -24,6 +24,7 @@ import {
     problemBody,
 } from '../../src/lib/test/contractBodies.ts';
 import { checkedServer, contractExempt } from '../../src/lib/test/contractReplies.ts';
+import { lineDrawing } from '../../src/lib/test/lineDrawing.ts';
 
 const V1_CARD = 'cmp_00000000000000000000000001';
 const V2_CARD = 'comp_00000000000000000000000001';
@@ -53,7 +54,13 @@ const slotItem = (id: string, value: number, live: boolean) => ({
     drawn_on: { version: SLOT_CV, ...(live ? { since: COMPONENT_BASE.created_at } : {}) },
     payload: { rows: [{ stat_var: 'sv', stat_var_label: 'Aid', time_period: '2020', value }] },
 });
-// Whether the card MOVED_PAGE shows was chosen by an intent, which gives it a drawing.
+// The card MOVED_PAGE shows. Its intent gives it a drawing.
+const movedItem = {
+    ...slotItem(V2_CARD, 1, false),
+    kind: 'line',
+    select: { intent: {} },
+};
+// Whether MOVED_PAGE shows that card, or one with rows alone.
 let movedDrawn = true;
 // What PAGE shows, or null once its owner withdrew it.
 let pageItems: object[] | null = [];
@@ -137,8 +144,18 @@ const apis = createServer(
                     { component_id: V1_CARD, revision: 3 },
                     { 'cache-control': 'no-cache' },
                 );
-            case `/v2/components/${V2_CARD}`:
             case `/internal/presentation/components/${V2_CARD}/drawing`:
+                if (url.searchParams.get('revision') === '1') {
+                    return json({
+                        ...movedItem,
+                        payload: {
+                            ...movedItem.payload,
+                            chart: lineDrawing(V2_CARD, { revision: 1, version: SLOT_CV }),
+                        },
+                    });
+                }
+            // falls through
+            case `/v2/components/${V2_CARD}`:
                 return json({ ...COMPONENT_BASE, id: V2_CARD, kind: 'line', revision: 3 });
             case `/api/presentation/components/${V1_CARD}/revisions/3/data`:
             case `/api/presentation/shares/${SHARE}/slots/1/data`:
@@ -186,12 +203,7 @@ const apis = createServer(
                     kind: 'page',
                     title: 'A share',
                     live: false,
-                    items: [
-                        {
-                            ...slotItem(V2_CARD, 1, false),
-                            ...(movedDrawn && { select: { intent: {} } }),
-                        },
-                    ],
+                    items: [movedDrawn ? movedItem : slotItem(V2_CARD, 1, false)],
                 });
             case `/api/presentation/shares/${MOVED}`:
                 return json({

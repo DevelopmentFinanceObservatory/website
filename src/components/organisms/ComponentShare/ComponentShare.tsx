@@ -1,6 +1,6 @@
 import Image from 'next/image';
 
-import type { Component } from '@/lib/components/client';
+import { type Component, hasDrawing } from '@/lib/components/client';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
@@ -127,7 +127,12 @@ const Card = ({
                 <p>The data for this card could not be read in full, so its rows are not shown.</p>
             )}
             {!component.chart && !short && component.rows.length > 0 && (
-                <Rows rows={component.rows} />
+                <>
+                    {hasDrawing(component) && (
+                        <p>This card could not be loaded in full. Its values are listed here.</p>
+                    )}
+                    <Rows rows={component.rows} />
+                </>
             )}
             {(csv || bundle) && (
                 <ul className={styles.downloads}>

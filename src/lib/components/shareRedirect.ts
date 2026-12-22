@@ -10,6 +10,7 @@ import {
     readComponent,
     resolveComponentAlias,
 } from './client.ts';
+import { everyCardDraws } from './shareChart.ts';
 
 const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
 // What a v1 share says of its cards that their components do not hold, so a
@@ -104,8 +105,15 @@ const equivalentFrame = async (
     return response.status === 308 && response.headers.get('location') === canonical;
 };
 
+/**
+ * The component page an old share link moves to, or null when it stays. It moves only when the page
+ * shows all the share does, each card's drawing included. The drawings are read last, with
+ * `drawingFetch`, which must carry the site's proof (`apisFirstPartyFetch`). A decision not made in
+ * three seconds keeps the link.
+ */
 export const legacyShareRedirect = async (
     backend: SharesBackend,
+    drawingFetch: SharesBackend['fetch'],
     { pathname, search }: Pick<URL, 'pathname' | 'search'>,
     method: string,
 ): Promise<string | null> => {
@@ -143,6 +151,8 @@ export const legacyShareRedirect = async (
 
         if (!equivalent(share, slots, target.component)) return null;
 
+        const cards: Component[] = [];
+
         for (const [index, item] of target.component.items.entries()) {
             if (
                 typeof item === 'string' ||
@@ -150,7 +160,11 @@ export const legacyShareRedirect = async (
             ) {
                 return null;
             }
+
+            cards.push(item);
         }
+
+        if (!(await everyCardDraws({ ...probe, fetch: drawingFetch }, cards))) return null;
 
         return `/${match?.[1]}/${alias.id}`;
     } catch (error) {

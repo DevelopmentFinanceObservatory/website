@@ -144,12 +144,56 @@ export const readComponentChart = async (
 // A page view's chart reads count against the one allowance every visitor shares.
 const CHART_READ_CONCURRENCY = 3;
 
+// The chart of each of `cards` that was read, CHART_READ_CONCURRENCY at a time, for READ_TIMEOUT_MS
+// at most. `all` ends the reads, the ones under way included, at the first that yields no card.
+const readCharts = async (
+    backend: ComponentBackend,
+    cards: readonly Component[],
+    { token, all = false }: { token?: string; all?: boolean } = {},
+): Promise<Map<Component, SharedWidget | 'withdrawn' | null>> => {
+    const charts = new Map<Component, SharedWidget | 'withdrawn' | null>();
+    const ended = new AbortController();
+    const signal = AbortSignal.any([
+        AbortSignal.timeout(READ_TIMEOUT_MS),
+        ended.signal,
+        ...(backend.signal ? [backend.signal] : []),
+    ]);
+
+    for (let start = 0; start < cards.length && !signal.aborted; start += CHART_READ_CONCURRENCY) {
+        await Promise.all(
+            cards.slice(start, start + CHART_READ_CONCURRENCY).map(async (card) => {
+                const chart = await readComponentChart({ ...backend, signal }, card, token);
+
+                charts.set(card, chart);
+                if (all && (chart === null || chart === 'withdrawn')) ended.abort();
+            }),
+        );
+    }
+
+    return charts;
+};
+
+/** Whether dfo-apis draws every one of `cards` for this site to show. A card's `intent` says it has
+ *  a drawing, which dfo-apis can still refuse or answer without its chart. */
+export const everyCardDraws = async (
+    backend: ComponentBackend,
+    cards: readonly Component[],
+): Promise<boolean> => {
+    const charts = await readCharts(backend, cards, { all: true });
+
+    return cards.every((card) => {
+        const chart = charts.get(card);
+
+        return chart !== undefined && chart !== null && chart !== 'withdrawn';
+    });
+};
+
 /** `component` and its expanded items with the card each data component draws
- *  (`readComponentChart`), read CHART_READ_CONCURRENCY at a time. A drawing not
- *  read within READ_TIMEOUT_MS of the first is null, as a failed read is, and
- *  one line logs how many were never asked for. A withdrawn item becomes its
- *  id, as an item dfo-apis does not serve is, so nothing read of it earlier is
- *  shown. Null when `component` itself is withdrawn. */
+ *  (`readCharts`). A drawing not read within READ_TIMEOUT_MS of the first is
+ *  null, as a failed read is, and one line logs how many were never asked for.
+ *  A withdrawn item becomes its id, as an item dfo-apis does not serve is, so
+ *  nothing read of it earlier is shown. Null when `component` itself is
+ *  withdrawn. */
 export const withCharts = async (
     backend: ComponentBackend,
     component: Component,
@@ -158,26 +202,7 @@ export const withCharts = async (
     const cards = [component, ...component.items].filter(
         (card): card is Component => typeof card !== 'string' && hasDrawing(card),
     );
-    const charts = new Map<Component, SharedWidget | 'withdrawn' | null>();
-    const deadline = AbortSignal.timeout(READ_TIMEOUT_MS);
-    const bounded = {
-        ...backend,
-        signal: backend.signal ? AbortSignal.any([deadline, backend.signal]) : deadline,
-    };
-
-    for (
-        let start = 0;
-        start < cards.length && !bounded.signal.aborted;
-        start += CHART_READ_CONCURRENCY
-    ) {
-        await Promise.all(
-            cards
-                .slice(start, start + CHART_READ_CONCURRENCY)
-                .map(async (card) =>
-                    charts.set(card, await readComponentChart(bounded, card, token)),
-                ),
-        );
-    }
+    const charts = await readCharts(backend, cards, { token });
 
     if (charts.size < cards.length) {
         console.error('component drawings skipped at the deadline', {

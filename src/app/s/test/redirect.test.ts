@@ -5,11 +5,13 @@ import test from 'node:test';
 import { registerHooks } from 'node:module';
 import {
     apisReplies,
+    CACHE,
     COMPONENT_BASE,
     componentJson,
     datasetRef,
     problemReply,
 } from '../../../lib/test/contractBodies.ts';
+import { lineDrawing } from '../../../lib/test/lineDrawing.ts';
 
 const SHARE = 'Abcd1234';
 const PAGE = 'comp_00000000000000000000000001';
@@ -19,6 +21,7 @@ const OLD_CARD = 'cmp_0000000000000000000000000';
 const APIS = 'http://127.0.0.1:29996';
 
 process.env.SEARCH_API_BASE = APIS;
+process.env.LIVE_REFRESH_PRINCIPAL = 'redirect-test-refresh';
 
 registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -26,13 +29,18 @@ registerHooks({
     },
 });
 
+const drawingJson = (body: object) =>
+    componentJson(body, { headers: { 'cache-control': CACHE.noStore } });
+
 const { proxy } = await import('../../../proxy.ts');
 const { NextRequest } = await import('next/server.js');
 
 test('issued share and embed URLs redirect only to readable equivalent component pages', async (t) => {
     let kind = 'canvas';
     // Each card of the share: its kind, and whether its selection holds an intent.
-    let cards: [kind: string, intent: boolean][] = [['table', true]];
+    let cards: [kind: string, intent: boolean][] = [['line', true]];
+    // What the drawing of the card at a place answers, when it is not its chart.
+    let undrawn: Record<number, () => Response> = {};
     let mode = 'snapshot';
     let legacyVersion = 'cv_00000000000000000000000000000061';
     let empty = false;
@@ -40,6 +48,34 @@ test('issued share and embed URLs redirect only to readable equivalent component
     let mapped = true;
     let payload: object | null = null;
     const calls: string[] = [];
+    const cardBody = (at: number) => {
+        const [itemKind, intent] = cards[at]!;
+
+        return {
+            ...COMPONENT_BASE,
+            id: `${ITEM}${at + 2}`,
+            kind: itemKind,
+            ...(intent && { select: { intent: {} } }),
+            source: {
+                dataset: datasetRef('spec_00000000000000000000000000000061'),
+                ...(mode === 'snapshot' ? { version: 'cv_00000000000000000000000000000061' } : {}),
+            },
+            drawn_on: {
+                version: 'cv_00000000000000000000000000000061',
+                ...(mode === 'live' ? { since: COMPONENT_BASE.created_at } : {}),
+            },
+            payload: {
+                rows: [
+                    {
+                        stat_var: 'sv',
+                        stat_var_label: 'Aid',
+                        time_period: '2020',
+                        value: 1,
+                    },
+                ],
+            },
+        };
+    };
     const call = (path: string, method = 'GET') =>
         proxy(new NextRequest(`https://developmentfinance.org${path}`, { method }));
 
@@ -94,33 +130,36 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     kind: 'page',
                     title: 'Pinned data',
                     live: pageLive ?? mode === 'live',
-                    items: cards.map(([itemKind, intent], at) => ({
-                        ...COMPONENT_BASE,
-                        id: `${ITEM}${at + 2}`,
-                        kind: itemKind,
-                        ...(intent && { select: { intent: {} } }),
-                        source: {
-                            dataset: datasetRef('spec_00000000000000000000000000000061'),
-                            ...(mode === 'snapshot'
-                                ? { version: 'cv_00000000000000000000000000000061' }
-                                : {}),
-                        },
-                        drawn_on: {
-                            version: 'cv_00000000000000000000000000000061',
-                            ...(mode === 'live' ? { since: COMPONENT_BASE.created_at } : {}),
-                        },
-                        payload: {
-                            rows: [
-                                {
-                                    stat_var: 'sv',
-                                    stat_var_label: 'Aid',
-                                    time_period: '2020',
-                                    value: 1,
-                                },
-                            ],
-                        },
-                    })),
+                    items: cards.map((_, at) => cardBody(at)),
                 });
+            }
+
+            const drawn = /^\/internal\/presentation\/components\/comp_0{25}(\d)\/drawing$/.exec(
+                pathname,
+            );
+
+            if (drawn) {
+                const at = Number(drawn[1]) - 2;
+                const card = cardBody(at);
+
+                assert.equal(
+                    new Headers(init?.headers).get('x-dfo-principal'),
+                    process.env.LIVE_REFRESH_PRINCIPAL,
+                );
+
+                return (
+                    undrawn[at]?.() ??
+                    drawingJson({
+                        ...card,
+                        payload: {
+                            ...card.payload,
+                            chart: lineDrawing(card.id, {
+                                revision: 1,
+                                version: card.drawn_on.version,
+                            }),
+                        },
+                    })
+                );
             }
 
             assert.equal(
@@ -160,22 +199,44 @@ test('issued share and embed URLs redirect only to readable equivalent component
     assert.equal((await call(`/s/${SHARE}`, 'POST')).headers.get('x-middleware-next'), '1');
     assert.deepEqual(calls, [`/v2/components/${SHARE}`]);
 
-    // A link moves only when every card of its page can draw.
-    for (const itemKind of ['line', 'bar', 'table', 'key_number']) {
-        cards = [[itemKind, true]];
-        assert.equal((await call(`/s/${SHARE}`)).status, 308, itemKind);
-        cards = [[itemKind, false]];
-        assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1', itemKind);
-    }
+    // A link moves only when every card of its page draws.
+    const moves = async () => {
+        calls.length = 0;
+        const { status } = await call(`/s/${SHARE}`);
 
-    for (const intent of [true, false]) {
-        cards = [
-            ['line', true],
-            ['table', intent],
-        ];
-        assert.equal((await call(`/s/${SHARE}`)).status, intent ? 308 : 200);
+        return { moved: status === 308, drawings: calls.filter((path) => /drawing$/.test(path)) };
+    };
+
+    for (const itemKind of ['line', 'bar', 'table', 'key_number']) {
+        cards = [[itemKind, false]];
+        assert.deepEqual(await moves(), { moved: false, drawings: [] }, itemKind);
     }
-    cards = [['table', true]];
+    cards = [
+        ['line', true],
+        ['table', false],
+    ];
+    assert.deepEqual(await moves(), { moved: false, drawings: [] });
+
+    cards = Array.from({ length: 5 }, () => ['line', true]);
+    assert.equal((await moves()).moved, true);
+    assert.equal(new Set((await moves()).drawings).size, 5);
+
+    // The rows and the intent stay, as an older dfo-apis serves a mapped card.
+    t.mock.method(console, 'error', () => {});
+    for (const [label, answer] of [
+        ['refused', () => problemReply(404, 'not_found')],
+        ['no chart', () => drawingJson(cardBody(1))],
+    ] as const) {
+        undrawn = { 1: answer };
+
+        const { moved, drawings } = await moves();
+
+        assert.equal(moved, false, label);
+        // The cards past the first three are never asked for.
+        assert.equal(drawings.length, 3, label);
+    }
+    undrawn = {};
+    cards = [['line', true]];
 
     mode = 'live';
     assert.equal((await call(`/embed/${SHARE}`)).status, 308);
