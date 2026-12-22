@@ -6,7 +6,9 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 import {
     apisReplies,
+    COMPONENT_BASE,
     componentJson,
+    datasetRef,
     problemReply,
     versionFacts,
 } from '../../../../lib/test/contractBodies.ts';
@@ -69,6 +71,7 @@ test('bundle pin cites with the website credential, after matching the stored di
                         files: {
                             csv: {
                                 href: `${FACTS}/data?format=csv`,
+                                bytes: 42,
                                 sha256: DIGEST,
                                 state: 'stored',
                             },
@@ -114,10 +117,10 @@ test('bundle pin cites with the website credential, after matching the stored di
             return createStatus === 201
                 ? componentJson(
                       {
+                          ...COMPONENT_BASE,
                           id: 'comp_01J00000000000000000000001',
                           kind: 'citation',
-                          revision: 1,
-                          source: { dataset: { id: DATASET }, version: VERSION },
+                          source: { dataset: datasetRef(DATASET), version: VERSION },
                       },
                       { status: 201 },
                   )

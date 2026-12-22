@@ -20,7 +20,12 @@ import {
     type ShareDownload,
     shareDownloadReader,
 } from '../shareDownload.ts';
-import { apisReplies, problemReply, versionFacts } from '../../test/contractBodies.ts';
+import {
+    apisReplies,
+    problemReply,
+    storedVersionReply,
+    versionFacts,
+} from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 
 const ref = (
@@ -517,17 +522,26 @@ test('a share written on the /v2 path reads with the setting off through the v1 
     });
 });
 
+const V2_CSV = {
+    href: `${V2_VERSION}/data?format=csv`,
+    bytes: 42,
+    sha256: 'c5'.repeat(32),
+    state: 'stored',
+};
+const V2_PARQUET = {
+    href: `${V2_VERSION}/data?format=parquet`,
+    bytes: 21,
+    sha256: 'a1'.repeat(32),
+    state: 'stored',
+};
+
 // dfo-apis on the /v2 path: route 10 answers `facts` (or `factsStatus`),
 // and route 11 answers `data`. Records every request.
 const versionPath = ({
     factsStatus = 200,
     files = {
-        csv: { href: `${V2_VERSION}/data?format=csv`, sha256: 'c5'.repeat(32), state: 'stored' },
-        parquet: {
-            href: `${V2_VERSION}/data?format=parquet`,
-            sha256: 'a1'.repeat(32),
-            state: 'stored',
-        },
+        csv: V2_CSV,
+        parquet: V2_PARQUET,
     } as Record<string, object>,
     data = () => new Response(null, { status: 302, headers: { location: STORAGE } }),
     exempt,
@@ -644,18 +658,13 @@ test('with the setting on, a /v2 part reads its facts, then answers the CSV link
 });
 
 test('a /v2 part serves the file stored under its digest, before and after the bundle is ready', async () => {
-    const csv = { href: `${V2_VERSION}/data?format=csv`, sha256: 'c5'.repeat(32), state: 'stored' };
     const bundle = { href: `${V2_VERSION}/data?format=bundle` };
     // Listed first with a digest of its own, so only the digest asked for picks the CSV.
-    const parquet = {
-        href: `${V2_VERSION}/data?format=parquet`,
-        sha256: 'a1'.repeat(32),
-        state: 'stored',
-    };
+    const parquet = V2_PARQUET;
 
     for (const files of [
-        { parquet, bundle: { ...bundle, state: 'pending' }, csv },
-        { parquet, bundle: { ...bundle, state: 'stored' }, csv },
+        { parquet, bundle: { ...bundle, state: 'pending' }, csv: V2_CSV },
+        { parquet, bundle: { ...bundle, state: 'stored' }, csv: V2_CSV },
     ]) {
         const { calls, fetchImpl } = versionPath({ files });
 
@@ -688,8 +697,8 @@ test('a /v2 version listing nothing under the digest answers 502, its pending fi
     const unlisted = await serveVersion(
         versionPath({
             files: {
-                parquet: { href: `${V2_VERSION}/data?format=parquet`, sha256: 'a1'.repeat(32) },
-                bundle: { href: `${V2_VERSION}/data?format=bundle` },
+                parquet: V2_PARQUET,
+                bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
             },
         }).fetchImpl,
     );
@@ -740,7 +749,7 @@ const latestPath = (files: Record<string, object>) => {
 
         if (url === 'https://api/v2/datasets/spec_old/versions') {
             // fetch follows a 308 and keeps the POST; the facts name the new dataset.
-            return json(200, versionFacts({ id: V2_CV, dataset: V2_SPEC, files }));
+            return storedVersionReply({ id: V2_CV, dataset: V2_SPEC, files });
         }
 
         return new Response(null, { status: 302, headers: { location: STORAGE } });
@@ -751,7 +760,7 @@ const latestPath = (files: Record<string, object>) => {
 
 test('with the v2 search on, a live link reads the latest version and answers its file 302 to storage', async () => {
     const { calls, fetchImpl } = latestPath({
-        csv: { href: `${V2_VERSION}/data?format=csv`, state: 'stored' },
+        csv: V2_CSV,
         xlsx: { href: `${V2_VERSION}/data?format=xlsx`, state: 'stored' },
         bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
     });
@@ -789,7 +798,7 @@ test('a live v2 link past the waits cap answers 503 at once, and frees nothing i
     const gate = createWaitGate(1);
     const held = gate.tryEnter();
     const { calls, fetchImpl } = latestPath({
-        csv: { href: `${V2_VERSION}/data?format=csv`, state: 'stored' },
+        csv: V2_CSV,
     });
 
     const answer = await serveLatestVersionDownload({

@@ -710,8 +710,8 @@ export const currencyRows = (
  *  when nothing is offered. */
 export type CalloutKind = 'choose' | 'alternate' | 'readings' | 'change' | 'catalogue' | 'studio';
 
-/** The catalogue a refusal's `next` reads: the whole of it (`GET /v2`), or
- *  the variables with data at one place (route 15,
+/** The catalogue a refusal's `next` reads: the whole of it (route 13,
+ *  `GET /v2/graph/node?kind=source`), or the variables with data at one place (route 15,
  *  `GET /v2/graph/node/members?id=<place>&relation=variable`). */
 export type CalloutCatalogue = { place: NodeId | null };
 
@@ -749,11 +749,11 @@ const nextDataset = (href: string): SpecId | null => {
     return id ? decodeURIComponent(id) : null;
 };
 
-const CATALOGUE_PATHS = new Set(['/v2', '/v2/']);
+const NODES_PATH = '/v2/graph/node';
 const MEMBERS_PATH = '/v2/graph/node/members';
 
-/** The catalogue a `next` request reads: a GET of `/v2` is the whole
- *  catalogue, and a GET of route 15 for a node's variables is the
+/** The catalogue a `next` request reads: a GET of the source nodes is the
+ *  whole catalogue, and a GET of route 15 for a node's variables is the
  *  catalogue at that place. Null for any other request. */
 const nextCatalogue = (request: NextRequest): CalloutCatalogue | null => {
     if (request.method !== 'GET') return null;
@@ -766,7 +766,9 @@ const nextCatalogue = (request: NextRequest): CalloutCatalogue | null => {
         return null;
     }
 
-    if (CATALOGUE_PATHS.has(url.pathname)) return { place: null };
+    if (url.pathname === NODES_PATH && url.searchParams.get('kind') === 'source') {
+        return { place: null };
+    }
 
     const place = url.searchParams.get('id');
 

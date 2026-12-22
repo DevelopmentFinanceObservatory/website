@@ -39,7 +39,7 @@ import {
 import { answerEvents, generatedAnswer, sseFrame } from './fixtures/streams.ts';
 import { recordedAnswer, recordedExchanges, recordedOptions } from './recordedJourney.ts';
 import { assertSchema, fixtureAsk, fixtureEdit } from './runFixtures.ts';
-import { apisHeaders, problemBody, versionFacts } from '../../../test/contractBodies.ts';
+import { apisHeaders, jobBody, problemBody, versionFacts } from '../../../test/contractBodies.ts';
 import { contractExempt } from '../../../test/contractReplies.ts';
 
 const REPO = join(import.meta.dirname, '../../../../..');
@@ -338,8 +338,8 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
 const JOB_ID = 'job_01J0000000000000000000000A';
 const JOB = `/v2/jobs/${JOB_ID}`;
 
-const pending = (retryAfter: string) =>
-    new Response(JSON.stringify({ id: JOB_ID, status: 'queued', done: false }), {
+const pending = (dataset: string, retryAfter: string) =>
+    new Response(JSON.stringify(jobBody({ id: JOB_ID, dataset, status: 'queued' })), {
         status: 202,
         headers: {
             'content-type': 'application/json',
@@ -354,24 +354,29 @@ test('a preview whose version is building waits the Retry-After, then follows th
     const mapped = 'spec_fedcba9876543210fedcba9876543210';
     let reads = 0;
     const sent = scriptFetch((request) => {
-        if (isVersionRequest(request)) return pending('1');
+        if (isVersionRequest(request)) return pending(id, '1');
         if (request.url.pathname === JOB) {
             reads += 1;
             return reads === 1
-                ? new Response(JSON.stringify({ id: JOB_ID, status: 'running', done: false }), {
-                      headers: { 'content-type': 'application/json', 'retry-after': '0' },
-                  })
-                : json({
-                      id: JOB_ID,
-                      status: 'succeeded',
-                      done: true,
-                      result: {
-                          kind: 'version',
-                          version: VERSION,
-                          href: `/v2/datasets/${mapped}/versions/${VERSION}`,
-                          files: {},
+                ? new Response(
+                      JSON.stringify(jobBody({ id: JOB_ID, dataset: mapped, status: 'running' })),
+                      {
+                          headers: { 'content-type': 'application/json', 'retry-after': '0' },
                       },
-                  });
+                  )
+                : json(
+                      jobBody({
+                          id: JOB_ID,
+                          dataset: mapped,
+                          status: 'succeeded',
+                          result: {
+                              kind: 'version',
+                              version: VERSION,
+                              href: `/v2/datasets/${mapped}/versions/${VERSION}`,
+                              files: {},
+                          },
+                      }),
+                  );
         }
         const response = versionPath(request);
         assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
@@ -420,19 +425,21 @@ test('a job whose result is no version fails the preview, and its link is not re
     const id = 'spec_0123456789abcdef0123456789abcdef';
     const sent = scriptFetch((request) =>
         isVersionRequest(request)
-            ? pending('0')
+            ? pending(id, '0')
             : contractExempt(
-                  json({
-                      id: JOB_ID,
-                      status: 'succeeded',
-                      done: true,
-                      result: {
-                          kind: 'export',
-                          version: VERSION,
-                          href: `/v2/datasets/${id}/versions/${VERSION}`,
-                          files: {},
-                      },
-                  }),
+                  json(
+                      jobBody({
+                          id: JOB_ID,
+                          dataset: id,
+                          status: 'succeeded',
+                          result: {
+                              kind: 'export',
+                              version: VERSION,
+                              href: `/v2/datasets/${id}/versions/${VERSION}`,
+                              files: {},
+                          },
+                      }),
+                  ),
                   'a result kind the contract does not list',
               ),
     );
@@ -454,23 +461,25 @@ test('a preview asked again while its job is pending joins the job and posts no 
     const id = 'spec_0123456789abcdef0123456789abcdef';
     let failJobRead = true;
     const sent = scriptFetch((request) => {
-        if (isVersionRequest(request)) return pending('0');
+        if (isVersionRequest(request)) return pending(id, '0');
         if (request.url.pathname === JOB) {
             if (failJobRead) {
                 failJobRead = false;
                 throw new TypeError('network down');
             }
-            return json({
-                id: JOB_ID,
-                status: 'succeeded',
-                done: true,
-                result: {
-                    kind: 'version',
-                    version: VERSION,
-                    href: `/v2/datasets/${id}/versions/${VERSION}`,
-                    files: {},
-                },
-            });
+            return json(
+                jobBody({
+                    id: JOB_ID,
+                    dataset: id,
+                    status: 'succeeded',
+                    result: {
+                        kind: 'version',
+                        version: VERSION,
+                        href: `/v2/datasets/${id}/versions/${VERSION}`,
+                        files: {},
+                    },
+                }),
+            );
         }
         const response = versionPath(request);
         assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
@@ -500,15 +509,17 @@ test('a preview whose job failed is asked of route 8 again', async () => {
     const sent = scriptFetch((request) => {
         if (isVersionRequest(request) && !jobFailed) {
             jobFailed = true;
-            return pending('0');
+            return pending(id, '0');
         }
         if (request.url.pathname === JOB) {
-            return json({
-                id: JOB_ID,
-                status: 'failed',
-                done: true,
-                problem: problemBody(500, 'build_failed'),
-            });
+            return json(
+                jobBody({
+                    id: JOB_ID,
+                    dataset: id,
+                    status: 'failed',
+                    problem: problemBody(500, 'build_failed'),
+                }),
+            );
         }
         const response = versionPath(request);
         assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);

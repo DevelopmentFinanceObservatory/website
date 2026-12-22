@@ -50,7 +50,7 @@ export type Action = 'retry' | 'fix' | 'stop';
 
 export type DatasetRef = {
     id: SpecId;
-    href?: string;
+    href: string;
 };
 
 export type LabelledNode = {
@@ -311,7 +311,7 @@ export type HeldBackRun = {
 };
 
 export type Members = {
-    count?: number;
+    count: number;
     items?: LabelledNode[];
     exact?: boolean;
     /** How many variables a build of the dataset serves; absent where the
@@ -323,8 +323,8 @@ export type Members = {
 /** A part's first value, shown before any data is read. */
 export type PartPreview = {
     label?: string;
-    period?: string;
-    value?: number | null;
+    period: string;
+    value: number | null;
     unit?: string;
 };
 
@@ -339,7 +339,7 @@ export type OpenAxis = {
     distinct: number;
     unstated: number;
     /** true when a build sums the variables over this axis into one series. */
-    summable?: boolean;
+    summable: boolean;
 };
 
 /** A role a definite part names no entity on, with how many entities its
@@ -413,13 +413,13 @@ export type AlternativeScope = {
     /** The option's id on a rule axis, the same on every part. */
     id?: ScopeOptionId;
     node?: NodeId;
-    active?: boolean;
+    active: boolean;
     /** On the active option of a rule axis. */
     settled_by?: SettledBy;
     /** On the active option of a rule axis settled by an entry made for a
      *  concept, such as health. */
     concept?: string;
-    available?: boolean;
+    available: boolean;
     reason?: string;
     /** The reason's parameters: words, and on a unit option its unit. */
     params?: { unit?: ScopeUnitParams } & Record<string, string | ScopeUnitParams>;
@@ -501,7 +501,7 @@ export type PartDefinite = PartBase & {
 export type PartCandidates = PartBase & {
     status: 'candidates';
     candidates: Candidate[];
-    candidates_total?: number;
+    candidates_total: number;
 };
 
 export type PartNoData = PartBase & {
@@ -545,7 +545,7 @@ export type Answer = {
     guides?: string[];
     next?: NextRequest[];
     /** The UTC day the answer was read against, `YYYY-MM-DD`. */
-    as_of?: string;
+    as_of: string;
     route?: Route;
 };
 
@@ -703,7 +703,7 @@ export type AnswerEvent =
 export type AnswerEventName = AnswerEvent['event'];
 
 /** The years an entity or facet option covers. */
-export type OptionCoverage = { from?: number; to?: number };
+export type OptionCoverage = { from: number; to: number };
 
 /** A provider, recipient or place option. */
 export type OptionEntity = {
@@ -773,7 +773,7 @@ export type OptionBaseYear = {
     edit?: Edit;
     /** whether it is the base year of the unit in force, which carries no
      *  edit */
-    active?: boolean;
+    active: boolean;
 };
 
 /** One option of route 7, by `kind`. The contract lists these five kinds; an
@@ -840,10 +840,10 @@ export type Retained =
 /** A dataset's latest version, or one item of route 9's versions list. */
 export type VersionRef = {
     id: VersionId;
-    built_at?: string;
+    built_at: string;
     release?: ReleaseId;
     stale?: boolean;
-    href?: string;
+    href: string;
 } & Retained;
 
 /** Route 9's page of versions. */
@@ -857,19 +857,20 @@ export type VersionPage = {
  *  with cause `file_pending`. */
 export type FileState = 'stored' | 'pending' | OtherString;
 
-/** A file with its size and digest once written. `ready_in` is seconds. */
+/** A file with its size and digest, both present once `state` is `stored`.
+ *  `ready_in` is seconds. */
 export type FileDigest = {
     href: string;
     bytes?: number;
     sha256?: string;
-    state?: FileState;
+    state: FileState;
     ready_in?: number;
 };
 
 /** A file built on request. `ready_in` is seconds. */
 export type FileLink = {
     href: string;
-    state?: FileState;
+    state: FileState;
     ready_in?: number;
 };
 
@@ -891,7 +892,7 @@ export type VersionFacts = {
     release?: ReleaseId;
     rows_sha256: string;
     files: Files;
-    cite_as?: string;
+    cite_as: string;
     requested?: VersionId;
     rows_changed?: boolean;
     changed?: string[];
@@ -911,17 +912,17 @@ export type JobResult = {
 
 /** A build's progress; `rows_estimated` is null until estimated. */
 export type JobProgress = {
-    rows_written?: number;
-    rows_estimated?: number | null;
+    rows_written: number;
+    rows_estimated: number | null;
 };
 
 /** The members every job status shares. `kind` is an open string. */
 type JobBase = {
     id: JobId;
-    kind?: string;
-    dataset?: DatasetRef;
-    progress?: JobProgress;
-    created_at?: string;
+    kind: string;
+    dataset: DatasetRef;
+    progress: JobProgress;
+    created_at: string;
 };
 
 export type JobQueued = JobBase & { status: 'queued'; done: false };
@@ -1007,13 +1008,15 @@ export type ComponentSourceRequest = {
 /** The version a current drawing draws on. `fallback` names the version the
  *  component wanted where it draws on another. */
 export type ComponentDrawnOn = {
-    version?: VersionId;
+    version: VersionId;
     retention?: Retention;
     expires_at?: string;
     since?: string;
     fallback?: {
         wanted: VersionId;
-        reason: 'value_unmatched' | 'limit_exceeded' | 'version_incompatible';
+        /** `labels_unreadable`: the labels of the wanted version's rows could
+         *  not be read. */
+        reason: 'value_unmatched' | 'limit_exceeded' | 'version_incompatible' | 'labels_unreadable';
     } | null;
 };
 
@@ -1041,12 +1044,12 @@ export type Component = {
     live?: boolean;
     drawn_on?: ComponentDrawnOn;
     history?: { version: VersionId; since: string; revision: number; withdrawn?: true }[];
-    revisions?: { revision?: number; created_at?: string; version?: VersionId }[];
-    published?: boolean;
-    listed?: boolean;
-    created_at?: string;
+    revisions: { revision: number; created_at: string; version?: VersionId }[];
+    published: boolean;
+    listed: boolean;
+    created_at: string;
     warnings?: Warning[];
-    payload?: { rows?: FrameRow[] };
+    payload?: { rows: FrameRow[] };
     cite_as?: string;
     links?: ComponentLinks;
 };

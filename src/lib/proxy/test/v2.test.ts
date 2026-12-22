@@ -19,11 +19,17 @@ import test from 'node:test';
 
 import { signKey } from '../../auth/keyTag.ts';
 import { generatedAnswer, sseFrame, answerEvents } from '../../search/v2/test/fixtures/streams.ts';
-import { CACHE, problemBody } from '../../test/contractBodies.ts';
+import { CACHE, COMPONENT_BASE, jobBody, problemBody } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 
 const SECRET = 'a-key-tag-secret-for-the-tests-0000';
 const COMPONENT = 'comp_01J00000000000000000000001';
+const QUEUED_JOB = jobBody({
+    id: 'job_01J0000000000000000000000A',
+    dataset: 'spec_0123456789abcdef0123456789abcdef',
+    status: 'queued',
+});
+const NOTE = { ...COMPONENT_BASE, id: COMPONENT, kind: 'note', text: 'Context' };
 
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
 process.env.DFO_CALLER_PRINCIPAL = 'test-principal';
@@ -103,7 +109,7 @@ const upstream = createServer((req, res) => {
         const tag = '"c0ffee"';
 
         if (req.method === 'GET') {
-            const json = Buffer.from(JSON.stringify({ id: COMPONENT, kind: 'note', revision: 1 }));
+            const json = Buffer.from(JSON.stringify(NOTE));
             const compressed = req.headers['accept-encoding'] !== 'identity';
 
             res.writeHead(200, {
@@ -118,25 +124,23 @@ const upstream = createServer((req, res) => {
         const validator = req.headers['if-match'];
         const status = validator === tag ? 204 : validator ? 412 : 428;
 
-        if (status === 204 && req.method === 'PATCH') {
-            // TODO(pin move): delete once the strict copy declares PATCH's 204.
-            contractExempt(res, 'the pinned contract copy predates the 204 a stored PATCH answers');
-        }
-
         if (status !== 204) {
             const code = status === 412 ? 'edit_conflict' : 'precondition_required';
 
             res.writeHead(status, {
                 'content-type': 'application/problem+json',
-                'cache-control': status === 412 ? 'no-store, no-transform' : 'no-store',
+                ...(status === 412
+                    ? { 'cache-control': CACHE.componentWrite, etag: tag }
+                    : { 'cache-control': CACHE.noStore }),
             }).end(JSON.stringify(problemBody(status, code)));
             return;
         }
 
         res.writeHead(status, {
-            'cache-control': 'no-store',
             // A stored PATCH answers 204 with the new validator and no body.
-            ...(req.method === 'PATCH' ? { etag: '"c0ffee01"' } : {}),
+            ...(req.method === 'PATCH'
+                ? { 'cache-control': CACHE.componentWrite, etag: '"c0ffee01"' }
+                : { 'cache-control': CACHE.noStore }),
         }).end();
         return;
     }
@@ -165,7 +169,7 @@ const upstream = createServer((req, res) => {
         'cache-tag': 'cv_0123456789abcdef0123456789abcdef',
         'access-control-allow-origin': 'https://site.test',
         ...upstreamHeaders,
-    }).end('{"id":"job_01J0000000000000000000000A","status":"queued","done":false}');
+    }).end(JSON.stringify(QUEUED_JOB));
 });
 
 upstream.listen(0, '127.0.0.1');
@@ -764,7 +768,7 @@ test('v2 relays the GET validator for PATCH and DELETE without content encoding 
     );
 
     assert.equal(read.status, 200);
-    assert.deepEqual(await read.json(), { id: COMPONENT, kind: 'note', revision: 1 });
+    assert.deepEqual(await read.json(), NOTE);
     assert.equal(seen[0]?.headers['accept-encoding'], 'identity');
     assert.match(read.headers.get('cache-control') ?? '', /\bno-transform\b/);
     const etag = read.headers.get('etag');

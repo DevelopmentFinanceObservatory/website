@@ -300,7 +300,7 @@ test('with components on /v2, the run reads the /v2 service document as its cont
         stability: 'preview',
         formats: ['csv'],
         caps: {},
-        limits: {},
+        limits: { answer_parts: 5, series_page: 200, scope_option_id: '^[a-z_]+$' },
         deprecations: [],
     };
     const document = (body: object) => () =>

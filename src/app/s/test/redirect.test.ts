@@ -3,7 +3,13 @@ import '../../../lib/test/serverModules.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerHooks } from 'node:module';
-import { apisReplies, problemReply } from '../../../lib/test/contractBodies.ts';
+import {
+    apisReplies,
+    COMPONENT_BASE,
+    componentJson,
+    datasetRef,
+    problemReply,
+} from '../../../lib/test/contractBodies.ts';
 
 const SHARE = 'Abcd1234';
 const PAGE = 'comp_00000000000000000000000001';
@@ -82,32 +88,26 @@ test('issued share and embed URLs redirect only to readable equivalent component
             }
 
             if (pathname === `/v2/components/${PAGE}`) {
-                const stamped = {
-                    published: true,
-                    revision: 1,
-                    created_at: '2026-12-17T00:00:00Z',
-                };
-
-                return Response.json({
-                    ...stamped,
+                return componentJson({
+                    ...COMPONENT_BASE,
                     id: PAGE,
                     kind: 'page',
                     title: 'Pinned data',
                     live: pageLive ?? mode === 'live',
                     items: [
                         {
-                            ...stamped,
+                            ...COMPONENT_BASE,
                             id: ITEM,
                             kind: itemKind,
                             source: {
-                                dataset: { id: 'spec_00000000000000000000000000000061' },
+                                dataset: datasetRef('spec_00000000000000000000000000000061'),
                                 ...(mode === 'snapshot'
                                     ? { version: 'cv_00000000000000000000000000000061' }
                                     : {}),
                             },
                             drawn_on: {
                                 version: 'cv_00000000000000000000000000000061',
-                                ...(mode === 'live' ? { since: stamped.created_at } : {}),
+                                ...(mode === 'live' ? { since: COMPONENT_BASE.created_at } : {}),
                             },
                             payload: { rows: [{ stat_var: 'sv', time_period: '2020', value: 1 }] },
                         },

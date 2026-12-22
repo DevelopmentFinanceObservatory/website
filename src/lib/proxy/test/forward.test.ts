@@ -144,7 +144,14 @@ const upstream = createServer((req, res) => {
             res.end(JSON.stringify({ code: 'x', detail: 'y'.repeat(65_536) }));
             break;
         case '/internal/stalls':
-            res.writeHead(503, { 'content-type': 'application/problem+json' });
+            res.writeHead(503, {
+                'content-type': 'application/problem+json',
+                'retry-after': '7',
+            });
+            res.write('{"code":');
+            break;
+        case '/internal/forbidden-stalls':
+            res.writeHead(403, { 'content-type': 'application/problem+json' });
             res.write('{"code":');
             break;
         default:
@@ -577,15 +584,24 @@ test(
             else process.env.LIVE_REFRESH_PRINCIPAL = LIVE_REFRESH_PRINCIPAL;
         });
 
-        for (const path of ['/internal/long', '/internal/stalls']) {
+        // Only a refusal worth another try says so, with the wait the upstream names.
+        for (const [path, refused, retry, wait] of [
+            ['/internal/long', 503, true, null],
+            ['/internal/stalls', 503, true, '7'],
+            ['/internal/forbidden-stalls', 403, false, null],
+        ] as const) {
             const res = await firstParty(path);
-            const { status, code, upstream_status } = await res.json();
+            const { status, code, upstream_status, retryable } = await res.json();
 
-            assert.equal(res.status, 503);
-            assert.deepEqual([status, code, upstream_status], [503, 'transient_unavailable', 503]);
+            assert.equal(res.status, refused);
+            assert.equal(res.headers.get('retry-after'), wait);
+            assert.deepEqual(
+                [status, code, upstream_status, retryable],
+                [refused, 'transient_unavailable', refused, retry],
+            );
             assert.deepEqual(
                 logged.mock.calls.map((entry) => entry.arguments[1]),
-                [{ path, status: 503, code: 'body_unread' }],
+                [{ path, status: refused, code: 'body_unread' }],
             );
             logged.mock.resetCalls();
         }

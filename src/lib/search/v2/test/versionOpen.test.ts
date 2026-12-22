@@ -21,7 +21,13 @@ import {
     versionShareBody,
     type OpenedShare,
 } from '../versionOpen.ts';
-import { apisReplies, problemBody, versionFacts } from '../../../test/contractBodies.ts';
+import {
+    apisReplies,
+    datasetRef,
+    problemBody,
+    storedVersionReply,
+    versionFacts,
+} from '../../../test/contractBodies.ts';
 
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const NEW_SPEC = 'spec_fedcba9876543210fedcba9876543210';
@@ -40,6 +46,8 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 const files = (dataset: string, version: string) => ({
     csv: {
         href: `/v2/datasets/${dataset}/versions/${version}/data?format=csv`,
+        bytes: 42,
+        sha256: 'c5'.repeat(32),
         state: 'stored' as const,
     },
     xlsx: {
@@ -48,6 +56,8 @@ const files = (dataset: string, version: string) => ({
     },
     parquet: {
         href: `/v2/datasets/${dataset}/versions/${version}/data?format=parquet`,
+        bytes: 42,
+        sha256: 'a1'.repeat(32),
         state: 'stored' as const,
     },
     bundle: {
@@ -152,10 +162,11 @@ test('an old version the id map keeps no copy of opens the latest of the dataset
                       next: [{ method: 'GET', href: `/v2/datasets/${NEW_SPEC}` }],
                   }),
               )
-            : json(
-                  200,
-                  versionFacts({ id: NEW_CV, dataset: NEW_SPEC, files: files(NEW_SPEC, NEW_CV) }),
-              ),
+            : storedVersionReply({
+                  id: NEW_CV,
+                  dataset: NEW_SPEC,
+                  files: files(NEW_SPEC, NEW_CV),
+              }),
     );
     const opened = await openVersion(
         { partIndex: 0, dataset: SPEC, version: CV, question: 'aid' },
@@ -171,7 +182,7 @@ test('an old version the id map keeps no copy of opens the latest of the dataset
 });
 
 test('a dataset with no version opens its latest on route 8, and a refusal rejects', async () => {
-    const latest = api(() => json(200, versionFacts({ id: CV, dataset: SPEC })));
+    const latest = api(() => storedVersionReply({ id: CV, dataset: SPEC }));
 
     await openVersion(
         { partIndex: 0, dataset: SPEC, version: null, question: null },
@@ -240,7 +251,7 @@ test('a version offers no file whose link is no path or http address', () => {
 
 test("a part's download requests the latest version and opens the file the facts list", async () => {
     const { calls, fetchImpl } = api(() =>
-        json(200, versionFacts({ id: CV, dataset: SPEC, files: files(SPEC, CV) })),
+        storedVersionReply({ id: CV, dataset: SPEC, files: files(SPEC, CV) }),
     );
 
     assert.equal(
@@ -284,7 +295,7 @@ test("a v2 answer's share body names each part's drawn version under the dataset
                 part: {
                     index: 0,
                     status: 'definite',
-                    dataset: { id: SPEC },
+                    dataset: datasetRef(SPEC),
                     sentence: 's',
                     question: 'aid',
                 },
@@ -292,11 +303,17 @@ test("a v2 answer's share body names each part's drawn version under the dataset
             // A chart that never loaded: no version drawn.
             {
                 index: 1,
-                part: { index: 1, status: 'definite', dataset: { id: OTHER }, sentence: 's' },
+                part: { index: 1, status: 'definite', dataset: datasetRef(OTHER), sentence: 's' },
             },
             {
                 index: 2,
-                part: { index: 2, status: 'candidates', candidates: [], question: 'debt' },
+                part: {
+                    index: 2,
+                    status: 'candidates',
+                    candidates: [],
+                    candidates_total: 0,
+                    question: 'debt',
+                },
             },
         ],
         {

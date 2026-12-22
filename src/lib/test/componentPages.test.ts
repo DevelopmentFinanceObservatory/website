@@ -17,7 +17,13 @@ import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components
 import { readSharedBundle } from '../components/shareDrawing.ts';
 import { componentShareCsv } from '../components/shareCsv.ts';
 import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
-import { CACHE, componentJson, problemReply } from './contractBodies.ts';
+import {
+    CACHE,
+    COMPONENT_BASE,
+    componentJson,
+    datasetRef,
+    problemReply,
+} from './contractBodies.ts';
 import { contractExempt } from './contractReplies.ts';
 
 const APIS = 'https://apis.example.org';
@@ -25,7 +31,7 @@ const ID = 'comp_00000000000000000000000001';
 const ITEM = 'comp_00000000000000000000000002';
 const LAST = 'comp_00000000000000000000000003';
 const LEGACY = 'Abcd1234';
-const SOURCE = { dataset: { id: 'spec_00000000000000000000000000000061' } };
+const SOURCE = { dataset: datasetRef('spec_00000000000000000000000000000061') };
 /** One frame row of `stat_var` `sv`, and the CSV a slot of such rows serves. */
 const row = (value: number | null, time_period = '2020') => ({
     stat_var: 'sv',
@@ -36,15 +42,10 @@ const rowsCsv = (value: number) => `stat_var,time_period,value\r\nsv,2020,${valu
 /** A create's answer: the request's dataset id becomes the served reference. */
 const served = (body: { source?: { dataset: string; version?: string } }) =>
     body.source
-        ? { ...body, source: { ...body.source, dataset: { id: body.source.dataset } } }
+        ? { ...body, source: { ...body.source, dataset: datasetRef(body.source.dataset) } }
         : body;
 /** The members every component shares; only a page carries `live`. */
-const COMPONENT = {
-    id: ID,
-    revision: 1,
-    published: true,
-    created_at: '2026-12-17T00:00:00Z',
-};
+const COMPONENT = { ...COMPONENT_BASE, id: ID };
 const PAYLOAD = { ...COMPONENT, kind: 'page', items: [ITEM], live: true };
 
 test('a page says whether it is live, and one that does not is refused', () => {
@@ -356,7 +357,9 @@ test(
         const drawn = await withCharts({ base: APIS, fetch: hangs }, page);
 
         assert.equal(reads, 3);
-        assert.equal(errors.mock.callCount(), 3);
+        // One line for each read cut, and one for the four never sent.
+        assert.equal(errors.mock.callCount(), 4);
+        assert.deepEqual(errors.mock.calls[3]?.arguments[1], { component: ID, skipped: 4 });
         assert.ok(drawn.items.every((item) => typeof item !== 'string' && item.chart === null));
     },
 );
@@ -547,6 +550,8 @@ test('native shares reject omitted cards, overrides and unrepresentable page tex
             code: 'unsupported_kind',
         });
     }
+    // The API refuses an empty title, so the page is sent without one.
+    assert.deepEqual(componentPageDraft({ ...base, title: '' }), { items: [ITEM] });
     assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
         title: 'é'.repeat(120),
         items: [ITEM],
@@ -558,7 +563,16 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
         const copyId = 'comp_00000000000000000000000003';
         const source = { ...SOURCE, version: 'cv_00000000000000000000000000000061' };
         const select = { intent: { select: { country: 'KEN' }, window: { start: '2021' } } };
-        const original = { ...COMPONENT, id: ITEM, kind: 'line', revision: 3, source, select };
+        // The API refuses an empty title on a create, so the copy is sent without it.
+        const original = {
+            ...COMPONENT,
+            id: ITEM,
+            kind: 'line',
+            title: '',
+            revision: 3,
+            source,
+            select,
+        };
         const live = mode === 'live';
         let copy: Record<string, unknown> | undefined;
         let phase = 'draft';
@@ -572,7 +586,13 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
                 const body = JSON.parse(String(init?.body));
                 writes.push(body);
                 if (body.kind === 'line') {
-                    copy = { ...original, ...served(body), id: copyId, revision: 1 };
+                    copy = {
+                        ...original,
+                        title: undefined,
+                        ...served(body),
+                        id: copyId,
+                        revision: 1,
+                    };
                     return componentJson(copy);
                 }
                 return componentJson({ ...PAYLOAD, ...body });
@@ -593,17 +613,13 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
                 );
                 phase = patch.fix ? 'frozen' : 'published';
                 // A stored PATCH may answer 204 with its ETag and no body; the share counts it done.
-                // TODO(pin move): drop the exemption once the strict copy declares PATCH's 204.
-                return contractExempt(
-                    new Response(null, {
-                        status: 204,
-                        headers: {
-                            etag: `"${Buffer.from(phase).toString('hex')}"`,
-                            'cache-control': CACHE.componentWrite,
-                        },
-                    }),
-                    'the pinned contract copy predates the 204 a stored PATCH answers',
-                );
+                return new Response(null, {
+                    status: 204,
+                    headers: {
+                        etag: `"${Buffer.from(phase).toString('hex')}"`,
+                        'cache-control': CACHE.componentWrite,
+                    },
+                });
             }
 
             const frozen = phase === 'frozen';

@@ -217,8 +217,16 @@ test('v2 fixtures: the contract copy is the one the apis commit the manifest nam
 });
 
 test('v2 fixtures: the closed contract copy is the closed form of the same contract', () => {
+    // The closed form adds an open twin of each schema another one extends.
+    const extended = Object.keys(strictContract.components.schemas).filter((name) =>
+        name.endsWith('Extensible'),
+    );
+
+    for (const name of extended) assert.ok(name.replace(/Extensible$/, '') in schemas, name);
     assert.deepEqual(
-        Object.keys(strictContract.components.schemas).toSorted(),
+        Object.keys(strictContract.components.schemas)
+            .filter((name) => !extended.includes(name))
+            .toSorted(),
         Object.keys(schemas).toSorted(),
     );
     assert.equal(
@@ -1528,6 +1536,11 @@ test('recorded slot journey: every request and response passes its contract sche
 test('the request and alternative types refuse the bodies the contract refuses', () => {
     const SPEC = 'spec_c1dec554843efb3e7b51d23ed9edd644';
     const VERSION = 'cv_0123456789abcdef0123456789abcdef';
+    const VERSION_REF = {
+        id: VERSION,
+        built_at: '2026-12-18T00:00:00Z',
+        href: `/v2/datasets/${SPEC}/versions/${VERSION}`,
+    };
     // @ts-expect-error -- a body is a question, parts or a base, never two
     const questionWithParts: AnswerRequest = { question: 'q', parts: [{ text: 'aid' }] };
     // @ts-expect-error -- only a question takes route
@@ -1549,10 +1562,10 @@ test('the request and alternative types refuse the bodies the contract refuses',
     const no_body: NextRequest = { method: 'POST', href: '/v2/datasets' };
     // The type lets this through: an unknown retention is any string, so
     // `temporary` with no expiry fits it. The contract refuses it.
-    const no_expiry: VersionRef = { id: VERSION, retention: 'temporary' };
+    const no_expiry: VersionRef = { ...VERSION_REF, retention: 'temporary' };
     // @ts-expect-error -- only a temporary version has an expiry
     const kept_expiry: VersionRef = {
-        id: VERSION,
+        ...VERSION_REF,
         retention: 'kept',
         expires_at: '2026-12-31T00:00:00Z',
     };
@@ -1601,9 +1614,9 @@ test('the request and alternative types refuse the bodies the contract refuses',
         [
             'VersionRef',
             'temporary with its expiry',
-            { id: VERSION, retention: 'temporary', expires_at: '2026-12-31T00:00:00Z' },
+            { ...VERSION_REF, retention: 'temporary', expires_at: '2026-12-31T00:00:00Z' },
         ],
-        ['VersionRef', 'permanent', { id: VERSION, retention: 'permanent' }],
+        ['VersionRef', 'permanent', { ...VERSION_REF, retention: 'permanent' }],
         [
             'ComponentCreateRequest',
             'citation',

@@ -13,7 +13,7 @@ import { sharedRefEntry } from '../datasetEntries.ts';
 import { selectShareDownload } from '../shareDownload.ts';
 import { searchShareOf } from '../searchSharePayload.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
-import { apisReplies, versionFacts } from '../../test/contractBodies.ts';
+import { apisReplies, storedVersionReply } from '../../test/contractBodies.ts';
 
 // The caller settings caller.ts reads at import, which versionShare.ts imports.
 process.env.DFO_CALLER_PRINCIPAL = 'principal-secret';
@@ -194,7 +194,7 @@ test('a long Unicode answer keeps the whole query and sends a title of 300 code 
 test('a snapshot refused version_required reads route 8 once per dataset and creates once more', async () => {
     const { sent, fetchImpl } = countingFetch((call, index) => {
         if (call.url.endsWith('/versions')) {
-            return Response.json(versionFacts({ id: LATEST_CV, dataset: SPEC }), { status: 200 });
+            return storedVersionReply({ id: LATEST_CV, dataset: SPEC });
         }
 
         return index === 0 ? versionRequired() : created(call);
@@ -237,7 +237,7 @@ test('a snapshot refused version_required reads route 8 once per dataset and cre
 test('a second version_required rejects with its code, so the create is retried once only', async () => {
     const { sent, fetchImpl } = countingFetch((call) =>
         call.url.endsWith('/versions')
-            ? Response.json(versionFacts({ id: LATEST_CV, dataset: SPEC }), { status: 200 })
+            ? storedVersionReply({ id: LATEST_CV, dataset: SPEC })
             : versionRequired(),
     );
 
@@ -262,9 +262,7 @@ for (const [who, userId] of [
     test(`every server-side call of ${who} share names the end caller`, async () => {
         const { sent, fetchImpl } = countingFetch((call, index) => {
             if (call.url.endsWith('/versions')) {
-                return Response.json(versionFacts({ id: LATEST_CV, dataset: SPEC }), {
-                    status: 200,
-                });
+                return storedVersionReply({ id: LATEST_CV, dataset: SPEC });
             }
 
             return index === 0 ? versionRequired() : created(call);

@@ -14,7 +14,7 @@ import { once } from 'node:events';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
-import { CACHE, problemBody, versionFacts } from '../../test/contractBodies.ts';
+import { CACHE, jobBody, problemBody, versionFacts } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 import type { VersionPathError } from '../versionRequest.ts';
 
@@ -33,11 +33,16 @@ const JOB = 'job_01J0000000000000000000000A';
 const VERSION = `/v2/datasets/${SPEC}/versions/${CV}`;
 const STORAGE = 'https://storage.test/bucket/version.csv?sig=1';
 
-const DATASET_REF = { id: SPEC, href: `/v2/datasets/${SPEC}` };
+const CSV_SHA = 'c5'.repeat(32);
 
 const files = (state: 'stored' | 'pending' = 'stored') => ({
-    csv: { href: `${VERSION}/data?format=csv`, bytes: 42, state },
-    parquet: { href: `${VERSION}/data?format=parquet`, bytes: 21, state: 'stored' },
+    csv: { href: `${VERSION}/data?format=csv`, bytes: 42, sha256: CSV_SHA, state },
+    parquet: {
+        href: `${VERSION}/data?format=parquet`,
+        bytes: 21,
+        sha256: 'a1'.repeat(32),
+        state: 'stored',
+    },
 });
 
 const facts = (fileList: Record<string, unknown>) =>
@@ -97,44 +102,44 @@ const upstream = createServer((req, res) => {
                 contractExempt(res, NO_LOCATION);
             }
 
-            return json(
-                202,
-                { id: JOB, status: 'queued', done: false, dataset: DATASET_REF },
-                {
-                    'retry-after': '3',
-                    ...(mode === 'no-location' ? {} : { location: `/v2/jobs/${JOB}` }),
-                },
-            );
+            return json(202, jobBody({ id: JOB, dataset: SPEC, status: 'queued' }), {
+                'retry-after': '3',
+                ...(mode === 'no-location' ? {} : { location: `/v2/jobs/${JOB}` }),
+            });
         }
 
         if (req.url === `/v2/jobs/${JOB}`) {
             jobReads += 1;
 
             if (jobReads === 1) {
-                return json(200, {
-                    id: JOB,
-                    status: 'running',
-                    done: false,
-                    progress: { rows_written: 10, rows_estimated: 40 },
-                });
+                return json(
+                    200,
+                    jobBody({
+                        id: JOB,
+                        dataset: SPEC,
+                        status: 'running',
+                        progress: { rows_written: 10, rows_estimated: 40 },
+                    }),
+                );
             }
 
             if (jobOutcome === 'succeeded') {
-                return json(200, {
-                    id: JOB,
-                    status: 'succeeded',
-                    done: true,
-                    result: { kind: 'version', version: CV, href: VERSION, files: builtFiles },
-                });
+                return json(
+                    200,
+                    jobBody({
+                        id: JOB,
+                        dataset: SPEC,
+                        status: 'succeeded',
+                        result: { kind: 'version', version: CV, href: VERSION, files: builtFiles },
+                    }),
+                );
             }
 
             // A status the site does not know, final by `done`.
-            return json(200, {
-                id: JOB,
-                status: jobOutcome,
-                done: true,
-                problem: jobProblem,
-            });
+            return json(
+                200,
+                jobBody({ id: JOB, dataset: SPEC, status: jobOutcome, problem: jobProblem }),
+            );
         }
 
         if (req.url === VERSION) {
@@ -218,12 +223,11 @@ test('a download requests the version, follows its job to the facts, and opens t
         // The id of the dataset ref the facts name.
         dataset: SPEC,
         name: 'csv',
-        file: { href: `${VERSION}/data?format=csv`, bytes: 42, state: 'stored' },
+        file: files().csv,
         // Route 10's facts say the file is stored, so the browser opens its
         // link, and the site reads it for nothing first.
         open: `${VERSION}/data?format=csv`,
-        // The facts list no CSV digest, so the version has nothing to keep it by.
-        keep: null,
+        keep: `sha256:${CSV_SHA}`,
     });
     assert.deepEqual(
         seen.map(({ method, url }) => [method, url]),
@@ -282,7 +286,6 @@ test('a bundle download names the CSV digest the pin door keeps its version by',
     mode = 'stored';
     storedFiles = {
         ...files('stored'),
-        csv: { ...files('stored').csv, sha256: 'c5'.repeat(32) },
         bundle: { href: `${VERSION}/data?format=csv&bundle=true`, state: 'stored' },
     };
 
@@ -293,7 +296,7 @@ test('a bundle download names the CSV digest the pin door keeps its version by',
     );
 
     assert.equal(download.name, 'bundle');
-    assert.equal(download.keep, `sha256:${'c5'.repeat(32)}`);
+    assert.equal(download.keep, `sha256:${CSV_SHA}`);
 });
 
 test('a refused version request and a failed job throw the problem code', async () => {
@@ -495,7 +498,6 @@ test('fileReady opens a linked file marked stored, and no other', () => {
         [{ href: 'h', state: 'pending' }, false],
         // A state the site does not know reads as pending.
         [{ href: 'h', state: 'archived' }, false],
-        [{ href: 'h' }, false],
         [{ href: '', state: 'stored' }, false],
     ] as const) {
         assert.equal(fileReady(file), ready, JSON.stringify(file));
@@ -596,17 +598,14 @@ test('a format the version does not list refuses 422 format_unavailable, with no
 // A job read that never answers until its signal aborts, as a stalled
 // gateway would; the version request before it answers 202 at once.
 const queued = (): Response =>
-    Response.json(
-        { id: JOB, status: 'queued', done: false },
-        {
-            status: 202,
-            headers: {
-                location: `/v2/jobs/${JOB}`,
-                'retry-after': '0',
-                'cache-control': CACHE.noStore,
-            },
+    Response.json(jobBody({ id: JOB, dataset: SPEC, status: 'queued' }), {
+        status: 202,
+        headers: {
+            location: `/v2/jobs/${JOB}`,
+            'retry-after': '0',
+            'cache-control': CACHE.noStore,
         },
-    );
+    });
 
 const stalledJobRead =
     (signals: AbortSignal[]) =>
@@ -651,12 +650,12 @@ test('a job read that answers succeeded past the deadline is refused job_deadlin
         clock += 2_000;
 
         return Response.json(
-            {
+            jobBody({
                 id: JOB,
+                dataset: SPEC,
                 status: 'succeeded',
-                done: true,
                 result: { kind: 'version', version: CV, href: VERSION, files: files() },
-            },
+            }),
             { headers: { 'cache-control': CACHE.noStore } },
         );
     };

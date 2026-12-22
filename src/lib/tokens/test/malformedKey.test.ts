@@ -168,7 +168,7 @@ for (const [caller, call] of Object.entries(callers)) {
                     versionFacts({
                         id: 'cv_b1110000000000000000000000000000',
                         dataset: 'spec_a1110000000000000000000000000000',
-                        files: { csv: { href: 'csv', sha256: DIGEST } },
+                        files: { csv: { href: 'csv', bytes: 42, sha256: DIGEST, state: 'stored' } },
                     }),
                 );
             }),

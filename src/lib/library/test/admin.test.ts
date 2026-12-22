@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { applyMigrations } from '../../../../db/apply-migrations.ts';
 import { user } from '../../../../db/schema.ts';
 import { createTestDatabase } from '../../../../db/test/harness.ts';
-import { componentJson } from '../../test/contractBodies.ts';
+import { CACHE, COMPONENT_BASE, componentJson, datasetRef } from '../../test/contractBodies.ts';
 
 // Types only: the modules load after ../../test/serverModules.ts below.
 import type { LibraryAdminDeps, LibraryStore } from '../admin.ts';
@@ -455,14 +455,13 @@ test('library admin handlers', async (t) => {
             Object.assign(process.env, settings);
             st.after(() => Object.keys(settings).forEach((name) => delete process.env[name]));
 
-            const stamped = { created_at: '2026-12-17T00:00:00Z', published: true, revision: 1 };
             const card = {
-                ...stamped,
+                ...COMPONENT_BASE,
                 id: 'comp_0000000000000000000000000C',
                 kind: 'line',
                 title: 'Chart native',
                 source: {
-                    dataset: { id: `spec_${'a'.repeat(32)}` },
+                    dataset: datasetRef(`spec_${'a'.repeat(32)}`),
                     version: `cv_${'a'.repeat(32)}`,
                 },
             };
@@ -478,7 +477,10 @@ test('library admin handlers', async (t) => {
                 if (init?.method === 'DELETE') {
                     withdrawn.push(id);
 
-                    return new Response(null, { status: 204 });
+                    return new Response(null, {
+                        status: 204,
+                        headers: { 'cache-control': CACHE.noStore },
+                    });
                 }
 
                 if (id === card.id) return componentJson(card);
@@ -494,7 +496,7 @@ test('library admin handlers', async (t) => {
 
                 return componentJson(
                     {
-                        ...stamped,
+                        ...COMPONENT_BASE,
                         id: key ? pages.get(key) : id,
                         kind: 'page',
                         title: 'Aid',

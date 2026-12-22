@@ -57,7 +57,7 @@ export const componentPageDraft = ({
     kind,
     cards,
     payload,
-}: CreateShareBody): { title: string; items: (string | Note)[] } | null => {
+}: CreateShareBody): { title?: string; items: (string | Note)[] } | null => {
     if (
         (kind !== 'canvas' && kind !== 'card') ||
         !nativeCards(cards) ||
@@ -69,7 +69,9 @@ export const componentPageDraft = ({
 
     const content = asRecord(payload);
     const items = cards.map(({ component_id: id }) => id);
-    if (payload === undefined || payload === null) return { title, items };
+    // A create takes a title of 1 character or more, so an untitled page names none.
+    const named = title ? { title } : {};
+    if (payload === undefined || payload === null) return { ...named, items };
     if (
         !content ||
         !Array.isArray(content.widgets) ||
@@ -121,7 +123,7 @@ export const componentPageDraft = ({
         const value = displayed.get(key);
         return value === undefined ? [] : [value];
     });
-    return { title, items: ordered };
+    return { ...named, items: ordered };
 };
 
 const drawnVersion = (component: Component) => component.drawnVersion ?? component.sourceVersion;
@@ -158,7 +160,8 @@ const shareItem = async (
 
     const copy = await create({
         kind: component.kind,
-        ...(component.title === null ? {} : { title: component.title }),
+        // A create takes a title of 1 character or more.
+        ...(component.title ? { title: component.title } : {}),
         ...(component.text === null ? {} : { text: component.text }),
         ...(component.dataset
             ? { source: { dataset: component.dataset, ...(version ? { version } : {}) } }
@@ -169,7 +172,7 @@ const shareItem = async (
     if (
         !copy.published ||
         copy.kind !== component.kind ||
-        copy.title !== component.title ||
+        copy.title !== (component.title || null) ||
         copy.text !== component.text ||
         copy.dataset !== component.dataset ||
         copy.sourceVersion !== version ||
@@ -285,7 +288,7 @@ export const createComponentShare = async (
 
         if (
             !saved ||
-            saved.component.title !== draft.title ||
+            saved.component.title !== (draft.title ?? null) ||
             saved.component.text !== null ||
             !matchesPage(saved.component, items, body.latest)
         ) {

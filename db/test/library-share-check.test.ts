@@ -23,7 +23,7 @@ import {
     type LiveArtifact,
 } from '../library-share-check.ts';
 import { createTestDatabase } from './harness.ts';
-import { apisReplies } from '../../src/lib/test/contractBodies.ts';
+import { apisReplies, COMPONENT_BASE, componentJson } from '../../src/lib/test/contractBodies.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 const APIS = 'https://apis.example';
@@ -1015,7 +1015,6 @@ test('the runtime role lists every published artifact and no withdrawn one', asy
 test('a native Library page validates the expanded component rows and reports an unavailable item', async () => {
     const id = 'comp_00000000000000000000000001';
     const item = 'comp_00000000000000000000000002';
-    const stamped = { published: true, revision: 1, created_at: '2026-12-17T00:00:00Z' };
     let available = true;
     let live = true;
     let note = false;
@@ -1026,8 +1025,8 @@ test('a native Library page validates the expanded component rows and reports an
         fetch: apisReplies(async (target) => {
             assert.equal(String(target), `${APIS}/v2/components/${id}?expand=items`);
 
-            return Response.json({
-                ...stamped,
+            return componentJson({
+                ...COMPONENT_BASE,
                 id,
                 kind: 'page',
                 live,
@@ -1036,14 +1035,14 @@ test('a native Library page validates the expanded component rows and reports an
                     : [
                           available
                               ? note
-                                  ? { ...stamped, id: item, kind: 'note', text: 'Context' }
+                                  ? { ...COMPONENT_BASE, id: item, kind: 'note', text: 'Context' }
                                   : {
-                                        ...stamped,
+                                        ...COMPONENT_BASE,
                                         id: item,
                                         kind: 'table',
                                         drawn_on: {
                                             version: 'cv_00000000000000000000000000000061',
-                                            since: stamped.created_at,
+                                            since: COMPONENT_BASE.created_at,
                                         },
                                         payload: {
                                             rows: [

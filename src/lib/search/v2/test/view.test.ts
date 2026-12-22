@@ -34,6 +34,7 @@ import { pathToFileURL } from 'node:url';
 import { measureAlternatives, relatedMeasures } from '../../measureMenu.ts';
 import { normalizeResponse } from '../../searchClient.ts';
 import { partSourceRows } from '../../sources.ts';
+import { datasetRef } from '../../../test/contractBodies.ts';
 import type { Answer, AnswerRequest, Edit, Part, Refusal } from '../types.ts';
 import {
     alsoAvailable,
@@ -141,7 +142,12 @@ test('every generated fixture builds every surface, and every action fits the co
 });
 
 test('a part with no alternatives builds empty surfaces', () => {
-    const part: Part = { index: 0, status: 'definite', dataset: { id: 'spec_x' }, sentence: 's' };
+    const part: Part = {
+        index: 0,
+        status: 'definite',
+        dataset: datasetRef('spec_x'),
+        sentence: 's',
+    };
 
     assert.deepEqual(measureMenu(part), {
         measures: [],
@@ -162,15 +168,24 @@ test('scope options group by axis, and only an inactive option with an edit is o
     const part: Part = {
         index: 0,
         status: 'definite',
-        dataset: { id: 'spec_a' },
+        dataset: datasetRef('spec_a'),
         sentence: 's',
         alternatives: [
-            { relation: 'scope', axis: 'unit', label: 'US dollars', active: true },
-            { relation: 'scope', axis: 'unit', label: 'Euros', node: 'EUR', edit },
+            { relation: 'scope', axis: 'unit', label: 'US dollars', available: true, active: true },
+            {
+                relation: 'scope',
+                axis: 'unit',
+                label: 'Euros',
+                active: false,
+                available: true,
+                node: 'EUR',
+                edit,
+            },
             {
                 relation: 'scope',
                 axis: 'source',
                 label: 'IATI',
+                active: false,
                 available: false,
                 reason: 'no_data_at_place',
                 edit,
@@ -210,7 +225,7 @@ test('a source that changes the family is picked as its dataset, asked as a base
     assert.ok(dac1?.relation === 'scope' && !dac1.edit);
     delete dac1.reason;
     dac1.available = true;
-    dac1.dataset = { id: dataset };
+    dac1.dataset = datasetRef(dataset);
 
     const source = scopeOptions(part).find(({ axis }) => axis === 'source');
     const option = source?.options.find(({ label }) => label === 'OECD DAC1');
@@ -351,7 +366,7 @@ test("a no-data callout reads the part's readings and the refusal's edits, under
                 alternatives: [{ relation: 'edit', label: 'Euros', edit: EDIT }],
             }),
         ),
-        alternatives: [{ relation: 'alternate', label: 'B', dataset: { id: SPEC_B } }],
+        alternatives: [{ relation: 'alternate', label: 'B', dataset: datasetRef(SPEC_B) }],
     };
     const callout = noDataCallout(part);
 
@@ -368,7 +383,7 @@ test("a no-data callout reads the part's readings and the refusal's edits, under
 });
 
 test('a callout lists each dataset once across its readings and next', () => {
-    const dataset = { id: SPEC_B };
+    const dataset = datasetRef(SPEC_B);
     const callout = noDataCallout(
         noDataPart(
             refusal({
@@ -389,7 +404,7 @@ test('Why rows: unique keys, no loose_match, and words for a warning with no det
     const part: Part = {
         index: 0,
         status: 'definite',
-        dataset: { id: SPEC_B },
+        dataset: datasetRef(SPEC_B),
         sentence: 's',
         warnings: [
             { code: 'loose_match', severity: 'info', params: { label: 'GDP' } },
@@ -458,7 +473,7 @@ test("a declined answer's callout offers only asks: a dataset as its base", () =
             alternatives: [
                 { relation: 'edit', label: 'Euros', edit: EDIT },
                 { relation: 'edit', label: 'Kenya', edit: EDIT, ask: ASK },
-                { relation: 'nearest', label: 'C', dataset: { id: SPEC_C } },
+                { relation: 'nearest', label: 'C', dataset: datasetRef(SPEC_C) },
             ],
             next: [{ method: 'GET', href: `/v2/datasets/${SPEC_B}` }],
         }),
@@ -478,7 +493,7 @@ test('a callout with several kinds of choice shows every one: its lead group, th
         refusal: refusal({
             alternatives: [
                 { relation: 'edit', label: 'Kenya', edit: EDIT, ask: ASK },
-                { relation: 'nearest', label: 'C', dataset: { id: SPEC_C } },
+                { relation: 'nearest', label: 'C', dataset: datasetRef(SPEC_C) },
             ],
             next: [{ method: 'GET', href: `/v2/datasets/${SPEC_B}` }],
         }),
@@ -754,7 +769,7 @@ test("a picker's current options are the part's names of the role, else the toke
         index: 0,
         status: 'definite',
         sentence: 's',
-        dataset: { id: 'spec_a' },
+        dataset: datasetRef('spec_a'),
         names: [
             { kind: 'recipient', node: 'country/KEN', label: 'Kenya', origin: 'asked' },
             { kind: 'recipient', node: 'country/UGA', label: 'Uganda', origin: 'asked' },
@@ -856,7 +871,7 @@ test('the sentence draws each run of one segment as a block, and only its tokens
     const part: Part = {
         index: 0,
         status: 'definite',
-        dataset: { id: SPEC_B },
+        dataset: datasetRef(SPEC_B),
         sentence: '2 of 2 parts. ODA to Kenya. 2022, USD, CRS. Assumed: every provider.',
         tokens: [
             { kind: 'text', text: '2 of 2 parts.', segment: 'coverage' },
@@ -918,7 +933,7 @@ test('the Why panel lists the names by role, then the publisher codes', () => {
     const part: Part = {
         index: 0,
         status: 'definite',
-        dataset: { id: SPEC_B },
+        dataset: datasetRef(SPEC_B),
         sentence: 's',
         names: [
             { kind: 'code', text: 'DT.ODA.ALLD.CD', exact: true },
@@ -978,8 +993,17 @@ test("a catalogue question's callout keeps the place its next reads, in place of
     assert.deepEqual(callout?.catalogue, { place: 'country/KEN' });
     assert.equal(answerCallout({ refusal: refusal({ next: [] }) })?.kind, 'studio');
     assert.deepEqual(
-        answerCallout({ refusal: refusal({ next: [{ method: 'GET', href: '/v2' }] }) })?.catalogue,
+        answerCallout({
+            refusal: refusal({ next: [{ method: 'GET', href: '/v2/graph/node?kind=source' }] }),
+        })?.catalogue,
         { place: null },
+    );
+    // Another listing of nodes is no catalogue.
+    assert.equal(
+        answerCallout({
+            refusal: refusal({ next: [{ method: 'GET', href: '/v2/graph/node?kind=place' }] }),
+        })?.kind,
+        'studio',
     );
 });
 
@@ -987,11 +1011,16 @@ test('Also available lists the related measures before the alternates and scope 
     const part: Part = {
         index: 0,
         status: 'definite',
-        dataset: { id: 'spec_a' },
+        dataset: datasetRef('spec_a'),
         sentence: 's',
         alternatives: [
-            { relation: 'alternate', label: 'C', dataset: { id: SPEC_C } },
-            { relation: 'related', label: 'B', reason: 'Demographics', dataset: { id: SPEC_B } },
+            { relation: 'alternate', label: 'C', dataset: datasetRef(SPEC_C) },
+            {
+                relation: 'related',
+                label: 'B',
+                reason: 'Demographics',
+                dataset: datasetRef(SPEC_B),
+            },
         ],
     };
 
@@ -1070,7 +1099,7 @@ test('the unit token opens a picker only when the answer states unit scope alter
     const part = (alternatives: Part['alternatives']): Part => ({
         index: 0,
         status: 'definite',
-        dataset: { id: 'spec_a' },
+        dataset: datasetRef('spec_a'),
         sentence: 's',
         alternatives,
     });
@@ -1078,12 +1107,31 @@ test('the unit token opens a picker only when the answer states unit scope alter
 
     assert.equal(offersUnitScope(part(undefined)), false);
     assert.equal(
-        offersUnitScope(part([{ relation: 'scope', axis: 'source', label: 'IATI', edit }])),
+        offersUnitScope(
+            part([
+                {
+                    relation: 'scope',
+                    axis: 'source',
+                    label: 'IATI',
+                    active: false,
+                    available: true,
+                    edit,
+                },
+            ]),
+        ),
         false,
     );
     assert.equal(
         offersUnitScope(
-            part([{ relation: 'scope', axis: 'unit', label: 'US dollars', active: true }]),
+            part([
+                {
+                    relation: 'scope',
+                    axis: 'unit',
+                    label: 'US dollars',
+                    available: true,
+                    active: true,
+                },
+            ]),
         ),
         true,
     );

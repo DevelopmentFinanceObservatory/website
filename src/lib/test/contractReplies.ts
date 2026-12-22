@@ -64,61 +64,8 @@ const SCOPES = ['/v2', '/internal/presentation'];
 const METHODS = new Set(['get', 'put', 'post', 'delete', 'patch', 'head', 'options']);
 const MAX_BODY_ERRORS = 5;
 
-// Headers the site reads or passes back. A reply leaves one out only where its operation does not
-// declare it, though the contract marks none required.
-const READ_HEADERS = new Set([
-    'cache-control',
-    'location',
-    'www-authenticate',
-    'retry-after',
-    'accept-post',
-    'accept-patch',
-    'vary',
-    'deprecation',
-    'sunset',
-]);
-
-// TODO(pin move): delete REMOVED_MEMBERS and removedMembers once the strict copy closes Component
-// and Node. At the current pin both are open where a response names them, so the members dfo-apis
-// removed still validate. `payload.chart` stays on the /internal/presentation drawings.
-const REMOVED_MEMBERS: Record<string, { items: 'self' | 'items'; members: string[][] }> = {
-    createComponent: { items: 'self', members: [['cite'], ['payload', 'chart']] },
-    getComponent: { items: 'self', members: [['cite'], ['payload', 'chart']] },
-    reviseComponent: { items: 'self', members: [['cite'], ['payload', 'chart']] },
-    listComponents: { items: 'items', members: [['cite'], ['payload', 'chart']] },
-    getNodes: { items: 'items', members: [['detail']] },
-};
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** The removed members `body` of operation `id` still carries, as JSON pointers. */
-const removedMembers = (id: string, body: unknown): string[] => {
-    const rule = REMOVED_MEMBERS[id];
-
-    if (!rule || !isRecord(body)) return [];
-
-    const items = Array.isArray(body.items) ? body.items : [];
-    const holders: [string, unknown][] =
-        rule.items === 'self'
-            ? [
-                  ['', body],
-                  ...items.map((item, index): [string, unknown] => [`/items/${index}`, item]),
-              ]
-            : items.map((item, index): [string, unknown] => [`/items/${index}`, item]);
-    const found: string[] = [];
-
-    for (const [at, holder] of holders) {
-        for (const member of rule.members) {
-            let current: unknown = holder;
-
-            for (const step of member) current = isRecord(current) ? current[step] : undefined;
-            if (current !== undefined) found.push(`${at}/${member.join('/')}`);
-        }
-    }
-
-    return found;
-};
 
 type Template = { template: string; regex: RegExp; literal: number; length: number };
 
@@ -303,7 +250,8 @@ export const check = (
         const value = headers.get(name);
 
         if (value === null) {
-            if (spec.node.required || READ_HEADERS.has(name.toLowerCase())) {
+            // The site passes Vary on, and the contract does not mark it required.
+            if (spec.node.required || name.toLowerCase() === 'vary') {
                 violations.push(found(id, 'missing_header', name));
             }
             continue;
@@ -394,10 +342,6 @@ export const check = (
 
     if (!validate(instance)) {
         for (const detail of explain(validate)) violations.push(found(id, 'body_schema', detail));
-    }
-
-    for (const pointer of removedMembers(id, instance)) {
-        violations.push(found(id, 'removed_member', pointer));
     }
 
     if (status >= 400 && isRecord(instance)) {

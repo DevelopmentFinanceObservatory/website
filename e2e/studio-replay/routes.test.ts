@@ -16,7 +16,12 @@ import test, { after, before } from 'node:test';
 import { componentRead, DATASET_FRAME } from '../../src/lib/studio/test/fixtures/component-read.ts';
 
 import { startSite } from './site.ts';
-import { CACHE, problemBody } from '../../src/lib/test/contractBodies.ts';
+import {
+    CACHE,
+    COMPONENT_BASE,
+    datasetRef,
+    problemBody,
+} from '../../src/lib/test/contractBodies.ts';
 import { checkedServer, contractExempt } from '../../src/lib/test/contractReplies.ts';
 
 const V1_CARD = 'cmp_00000000000000000000000001';
@@ -36,16 +41,15 @@ const FIRST_SHARD = /^(?:1\/\d+)?$/.test(process.env.STUDIO_REPLAY_SHARD ?? '');
 
 const card = { component_id: V1_CARD, revision: 3, frame: DATASET_FRAME };
 
-const stamped = { published: true, revision: 1, created_at: '2026-12-17T00:00:00Z' };
 const SLOT_SPEC = `spec_${'a'.repeat(32)}`;
 const SLOT_CV = `cv_${'a'.repeat(32)}`;
 /** A page slot showing `value`, live or saved by a freeze. */
 const slotItem = (id: string, value: number, live: boolean) => ({
-    ...stamped,
+    ...COMPONENT_BASE,
     id,
     kind: 'table',
-    source: { dataset: { id: SLOT_SPEC }, ...(live ? {} : { version: SLOT_CV }) },
-    drawn_on: { version: SLOT_CV, ...(live ? { since: stamped.created_at } : {}) },
+    source: { dataset: datasetRef(SLOT_SPEC), ...(live ? {} : { version: SLOT_CV }) },
+    drawn_on: { version: SLOT_CV, ...(live ? { since: COMPONENT_BASE.created_at } : {}) },
     payload: { rows: [{ stat_var: 'sv', time_period: '2020', value }] },
 });
 // What PAGE shows, or null once its owner withdrew it.
@@ -61,12 +65,12 @@ const REFRESH_PRINCIPAL = 'routes-test-refresh';
 const apis = createServer(
     checkedServer((req, res) => {
         const url = new URL(req.url ?? '/', 'http://apis.test');
-        // dfo-apis's no-store on every /v2 component and first-party read here; the
-        // /api/presentation reads name their own.
+        // dfo-apis's no-store on every /v2 component and first-party read here, with a validator
+        // on a component. The /api/presentation reads name their own.
         const cache = url.pathname.startsWith('/internal/')
             ? { 'cache-control': CACHE.noStore }
             : url.pathname.startsWith('/v2/')
-              ? { 'cache-control': CACHE.componentWrite }
+              ? { 'cache-control': CACHE.componentWrite, etag: '"c0ffee"' }
               : {};
         const json = (body: unknown, headers: Record<string, string> = {}) =>
             res
@@ -109,7 +113,7 @@ const apis = createServer(
             createKeys.push(key as string | undefined);
 
             return key
-                ? json({ ...stamped, id: V2_CARD, kind: 'note', text: 'A note' })
+                ? json({ ...COMPONENT_BASE, id: V2_CARD, kind: 'note', text: 'A note' })
                 : problem(400, 'request_invalid');
         }
 
@@ -132,7 +136,7 @@ const apis = createServer(
                 );
             case `/v2/components/${V2_CARD}`:
             case `/internal/presentation/components/${V2_CARD}/drawing`:
-                return json({ id: V2_CARD, kind: 'line', revision: 3 });
+                return json({ ...COMPONENT_BASE, id: V2_CARD, kind: 'line', revision: 3 });
             case `/api/presentation/components/${V1_CARD}/revisions/3/data`:
             case `/api/presentation/shares/${SHARE}/slots/1/data`:
                 return res
@@ -174,7 +178,7 @@ const apis = createServer(
                     .end();
             case `/v2/components/${MOVED_PAGE}`:
                 return json({
-                    ...stamped,
+                    ...COMPONENT_BASE,
                     id: MOVED_PAGE,
                     kind: 'page',
                     title: 'A share',
@@ -188,7 +192,7 @@ const apis = createServer(
                     kind: 'canvas',
                     mode: 'snapshot',
                     revision: 1,
-                    created_at: stamped.created_at,
+                    created_at: COMPONENT_BASE.created_at,
                     payload: { widgets: [], messages: [] },
                     slots: [
                         {
@@ -204,7 +208,7 @@ const apis = createServer(
             case `/v2/components/${PAGE}`:
                 return pageItems
                     ? json({
-                          ...stamped,
+                          ...COMPONENT_BASE,
                           id: PAGE,
                           kind: 'page',
                           title: 'A page',

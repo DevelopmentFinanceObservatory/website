@@ -301,7 +301,8 @@ const CHART_READ_CONCURRENCY = 3;
 
 /** `component` and its expanded items with each line or bar card's chart
  *  (`readComponentChart`), read CHART_READ_CONCURRENCY at a time. A chart not
- *  read within READ_TIMEOUT_MS of the first is null, as a failed read is. */
+ *  read within READ_TIMEOUT_MS of the first is null, as a failed read is, and
+ *  one line logs how many were never asked for. */
 export const withCharts = async (
     backend: ComponentBackend,
     component: Component,
@@ -329,6 +330,13 @@ export const withCharts = async (
                     charts.set(card, await readComponentChart(bounded, card, token)),
                 ),
         );
+    }
+
+    if (charts.size < cards.length) {
+        console.error('component drawings skipped at the deadline', {
+            component: component.id,
+            skipped: cards.length - charts.size,
+        });
     }
 
     const drawn = (card: Component): Component => ({ ...card, chart: charts.get(card) ?? null });

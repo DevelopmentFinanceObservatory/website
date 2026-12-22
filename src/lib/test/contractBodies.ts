@@ -59,6 +59,12 @@ export const problemReply = (
     });
 };
 
+/** A dataset as an answer names it. */
+export const datasetRef = (id: string): { id: string; href: string } => ({
+    id,
+    href: `/v2/datasets/${id}`,
+});
+
 /** A version's facts, the body of route 8's 200 and of route 10. */
 export const versionFacts = ({
     id,
@@ -70,7 +76,9 @@ export const versionFacts = ({
     [member: string]: unknown;
 }): Record<string, unknown> => ({
     id,
-    dataset: { id: dataset, href: `/v2/datasets/${dataset}` },
+    dataset: datasetRef(dataset),
+    facts_format: 1,
+    cite_as: `https://developmentfinance.org/v/${id}`,
     built_at: '2026-12-18T00:00:00Z',
     rows_sha256: 'ab'.repeat(32),
     coverage: { kind: 'exact', places: 1, from: 2020, to: 2023, series: 1, rows: 4 },
@@ -81,9 +89,48 @@ export const versionFacts = ({
     ...extra,
 });
 
+/** Route 8's 200: the facts of a version already stored, whose route 10 link is its
+ *  Content-Location. */
+export const storedVersionReply = (facts: Parameters<typeof versionFacts>[0]): Response =>
+    Response.json(versionFacts(facts), {
+        headers: { 'content-location': `/v2/datasets/${facts.dataset}/versions/${facts.id}` },
+    });
+
+/** A build job, the body of route 8's 202 and of a job read. A job is done unless it is queued or
+ *  running. */
+export const jobBody = ({
+    id,
+    dataset,
+    status,
+    ...extra
+}: {
+    id: string;
+    dataset: string;
+    status: string;
+    [member: string]: unknown;
+}): Record<string, unknown> => ({
+    id,
+    kind: 'build',
+    dataset: datasetRef(dataset),
+    status,
+    done: status !== 'queued' && status !== 'running',
+    progress: { rows_written: 0, rows_estimated: null },
+    created_at: '2026-12-18T00:00:00Z',
+    ...extra,
+});
+
+/** The members every component carries but its `id` and `kind`, at its first revision. */
+export const COMPONENT_BASE = {
+    revision: 1,
+    revisions: [{ revision: 1, created_at: '2026-12-17T00:00:00Z' }],
+    published: true,
+    listed: false,
+    created_at: '2026-12-17T00:00:00Z',
+};
+
 /**
  * A component reply as an owner's read or write gets it: no-store with no-transform, which every
- * component route allows. A 201 names the component it made in Location.
+ * component route allows, and a strong validator. A 201 names the component it made in Location.
  */
 export const componentJson = (body: unknown, init: ResponseInit = {}): Response => {
     const id = (body as { id?: unknown } | null)?.id;
@@ -92,6 +139,7 @@ export const componentJson = (body: unknown, init: ResponseInit = {}): Response 
         ...init,
         headers: {
             'cache-control': CACHE.componentWrite,
+            etag: '"c0ffee"',
             ...(init.status === 201 && typeof id === 'string'
                 ? { location: `/v2/components/${id}` }
                 : {}),

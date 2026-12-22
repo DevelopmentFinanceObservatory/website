@@ -76,6 +76,20 @@ test('a reply is held to its operation, status, media type and body', () => {
         kinds(404, new Headers({ 'content-type': 'application/problem+json' }), PROBLEM),
         ['missing_header'],
     );
+    // The contract does not mark Vary required, and the site passes it on.
+    assert.deepEqual(
+        check(
+            'GET',
+            '/v/cv_0123456789abcdef0123456789abcdef',
+            303,
+            new Headers({
+                'cache-control': 'public, max-age=0, must-revalidate, s-maxage=60',
+                location: '/',
+            }),
+            '',
+        ).map(({ kind, detail }) => [kind, detail]),
+        [['missing_header', 'Vary']],
+    );
     assert.deepEqual(
         kinds(
             404,
@@ -244,7 +258,7 @@ test('a broken attempt a retry passes, and a broken redirect hop, reject the cal
 test('one reply object served to two requests is checked for each', async () => {
     const shared = new Response(null, {
         status: 204,
-        headers: { 'cache-control': 'no-store, no-transform' },
+        headers: { 'cache-control': 'no-store' },
     });
     const serve: (url: string, init?: RequestInit) => Promise<Response> = async () => shared;
 

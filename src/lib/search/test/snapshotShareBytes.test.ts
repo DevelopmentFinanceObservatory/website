@@ -22,7 +22,12 @@ import { searchShareOf, searchSharePayload } from '../searchSharePayload.ts';
 import type { SearchSharePart } from '../searchShareRequest.ts';
 import { captureShareSnapshot } from '../snapshot.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
-import { apisReplies, problemReply, versionFacts } from '../../test/contractBodies.ts';
+import {
+    apisReplies,
+    problemReply,
+    storedVersionReply,
+    versionFacts,
+} from '../../test/contractBodies.ts';
 
 const BASE = 'https://api.test';
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
@@ -57,29 +62,28 @@ const fakeApi = () => {
             (format) => format !== 'bundle' || bundle === 'stored',
         );
     // Route 10's facts, the bundle first so a format preference would take it.
-    const facts = () =>
-        versionFacts({
-            id: CV,
-            dataset: SPEC,
-            files: Object.fromEntries([
-                ...(bundle === 'pending'
-                    ? [['bundle', { href: `${VERSION}/data?format=bundle`, state: 'pending' }]]
-                    : []),
-                ...formats().map((format) => [
-                    format,
-                    // Route 10 states bytes and a digest for csv and parquet; xlsx
-                    // and the bundle are links alone.
-                    format === 'csv' || format === 'parquet'
-                        ? {
-                              href: `${VERSION}/data?format=${format}`,
-                              bytes: BYTES[format]!.length,
-                              sha256: sha256(BYTES[format]!),
-                              state: 'stored',
-                          }
-                        : { href: `${VERSION}/data?format=${format}`, state: 'stored' },
-                ]),
+    const facts = () => ({
+        id: CV,
+        dataset: SPEC,
+        files: Object.fromEntries([
+            ...(bundle === 'pending'
+                ? [['bundle', { href: `${VERSION}/data?format=bundle`, state: 'pending' }]]
+                : []),
+            ...formats().map((format) => [
+                format,
+                // Route 10 states bytes and a digest for csv and parquet; xlsx
+                // and the bundle are links alone.
+                format === 'csv' || format === 'parquet'
+                    ? {
+                          href: `${VERSION}/data?format=${format}`,
+                          bytes: BYTES[format]!.length,
+                          sha256: sha256(BYTES[format]!),
+                          state: 'stored',
+                      }
+                    : { href: `${VERSION}/data?format=${format}`, state: 'stored' },
             ]),
-        });
+        ]),
+    });
     // The v1 version door's answer for the same version.
     const manifest = () => ({
         content_version: CV,
@@ -106,7 +110,7 @@ const fakeApi = () => {
         const path = url.slice(BASE.length);
 
         if (init.method === 'POST' && path === `/v2/datasets/${SPEC}/versions`) {
-            return json(facts());
+            return storedVersionReply(facts());
         }
 
         if (init.method === 'POST' && path === `/api/datasets/${SPEC}/${CV}/pin`) {
@@ -114,7 +118,7 @@ const fakeApi = () => {
         }
 
         if (path === VERSION) {
-            return json(facts());
+            return json(versionFacts(facts()));
         }
 
         const format = new URL(url).searchParams.get('format');

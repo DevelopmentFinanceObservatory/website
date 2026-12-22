@@ -772,14 +772,24 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         const refusalBody = await readRefusal(upstream.body);
         const code = refusalBody ? problemCode(refusalBody) : 'body_unread';
 
-        // `not_found` answers for a component that is not there or not the caller's to read. A 404
-        // with another code or none is a route the upstream lacks.
+        // `not_found` answers for a component that is not there or not the caller's to read, and
+        // also for the route itself where the API mounts another /v2 group and not components, so
+        // that misconfiguration logs nothing here. A 404 with no such code is a route no /v2 app
+        // claims.
         if (code !== 'not_found' && !req.signal.aborted) {
             logFirstPartyFailure(options.target, { status, code });
         }
 
         if (!refusalBody) {
-            return own(unreadRefusalProblem(options.unreachable, limitHeaders, status));
+            const retryAfter = refusalHeaders.get('retry-after');
+
+            return own(
+                unreadRefusalProblem(
+                    options.unreachable,
+                    { ...limitHeaders, ...(retryAfter ? { 'Retry-After': retryAfter } : {}) },
+                    status,
+                ),
+            );
         }
 
         upstream = new Response(new Uint8Array(refusalBody), {

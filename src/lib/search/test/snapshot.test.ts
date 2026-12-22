@@ -14,7 +14,7 @@ import {
     VERSION_NOT_KEPT,
 } from '../snapshot.ts';
 import { artifact } from './fixtures/dataset-documents.ts';
-import { apisReplies, problemBody, versionFacts } from '../../test/contractBodies.ts';
+import { apisReplies, jobBody, problemBody, versionFacts } from '../../test/contractBodies.ts';
 
 // The manifest lists a statistics artifact, a Parquet frame, a
 // column-enriched CSV bundle, then the plain CSV bundle a mint without
@@ -475,11 +475,10 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' 
 
         if (method === 'POST' && url === `https://api/v2/datasets/${V2_SPEC}/versions`) {
             return route8Status === 202
-                ? json(
-                      202,
-                      { id: V2_JOB, status: 'running', done: false },
-                      { location: `/v2/jobs/${V2_JOB}`, 'retry-after': '0' },
-                  )
+                ? json(202, jobBody({ id: V2_JOB, dataset: V2_SPEC, status: 'queued' }), {
+                      location: `/v2/jobs/${V2_JOB}`,
+                      'retry-after': '0',
+                  })
                 : json(
                       route8Status,
                       problemBody(route8Status, 'too_many_rows', { detail: 'Too many rows.' }),
@@ -487,12 +486,15 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' 
         }
 
         if (url === `https://api/v2/jobs/${V2_JOB}`) {
-            return json(200, {
-                id: V2_JOB,
-                status: 'succeeded',
-                done: true,
-                result: { kind: 'version', version: V2_CV, href: V2_VERSION, files: {} },
-            });
+            return json(
+                200,
+                jobBody({
+                    id: V2_JOB,
+                    dataset: V2_SPEC,
+                    status: 'succeeded',
+                    result: { kind: 'version', version: V2_CV, href: V2_VERSION, files: {} },
+                }),
+            );
         }
 
         if (url === `https://api${V2_VERSION}`) {
@@ -504,11 +506,13 @@ const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' 
                     files: {
                         csv: {
                             href: `${V2_VERSION}/data?format=csv`,
+                            bytes: 42,
                             sha256: CSV_SHA,
                             state: 'stored',
                         },
                         parquet: {
                             href: `${V2_VERSION}/data?format=parquet`,
+                            bytes: 21,
                             sha256: 'a1'.repeat(32),
                             state: 'stored',
                         },
