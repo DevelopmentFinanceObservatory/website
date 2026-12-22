@@ -25,7 +25,8 @@ type StudioModalsProps = {
     firstPrompt: string;
     shareData: ShareDatum[];
     createShare: ShareLinkDeps['createShare'];
-    // The conversation as it is saved, which a Library publish sends.
+    // The conversation as it is saved, which a Library publish sends and the
+    // share dialog reads for the owner's own titles and notes.
     buildSnapshot: () => SavedConversation | null;
     // Signed out: the share dialog makes unowned snapshots only.
     guest?: boolean;
@@ -158,11 +159,8 @@ const StudioModals = ({
                 offerLive={sharesData}
                 createShare={createShare}
                 guest={guest}
-                publish={
-                    admin
-                        ? { widgets: visibleWidgets, titleOf: cardTitleOf, snapshot: buildSnapshot }
-                        : undefined
-                }
+                snapshot={buildSnapshot}
+                publish={admin ? { widgets: visibleWidgets, titleOf: cardTitleOf } : undefined}
             />
         </>
     );
