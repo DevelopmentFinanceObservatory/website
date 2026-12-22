@@ -12,8 +12,13 @@
  * sends them, and relies on the API to leave out every count and year of the
  * data. It draws none of the part's departures (departureParts).
  *
+ * A request for withdrawn data is refused, and `namedWithdrawal` gives every
+ * such refusal one code and one sentence where its body is read.
+ *
  * No DOM or Node dependency, so `node --test` imports it directly.
  */
+
+import { asRecord } from '../asRecord.ts';
 
 import { hasDefiniteSpec, type DefiniteHydratedPart, type HydratedPart } from './types.ts';
 
@@ -24,6 +29,73 @@ export const WITHDRAWN_CODE = 'observations_withdrawn';
 /** What stands where withdrawn data's figures would. */
 export const WITHDRAWN_TEXT =
     'This data was withdrawn. It will show again when a corrected version is published.';
+
+/** What a link, a card or a share of one fixed version says once that
+ *  version's data was withdrawn. A corrected version is another one, so this
+ *  one stays gone. */
+export const THIS_VERSION_WITHDRAWN = 'This version of the data was withdrawn.';
+
+/** The one code a refusal for withdrawn data carries here (namedWithdrawal). */
+export const VERSION_WITHDRAWN = 'version_withdrawn';
+
+/** Every code the API refuses withdrawn data with: `/v2`'s, then `/api`'s. */
+const WITHDRAWN_REFUSALS: ReadonlySet<unknown> = new Set([VERSION_WITHDRAWN, 'snapshot_revoked']);
+
+/** Whether a refusal's problem body says the data was withdrawn, by its `code`
+ *  or its `cause`: a failed `/api` job answers `operation_failed` with the
+ *  build's own code in `cause.code`, a `/v2` problem's cause is a code, and
+ *  `/api/presentation` (cards, their files and shares) answers
+ *  `frame_unavailable` with cause `revoked`. */
+export const isWithdrawnRefusal = (body: unknown): boolean => {
+    const problem = asRecord(body);
+    const code = problem?.['code'];
+    const cause = asRecord(problem?.['cause'])?.['code'] ?? problem?.['cause'];
+
+    return (
+        WITHDRAWN_REFUSALS.has(code) ||
+        WITHDRAWN_REFUSALS.has(cause) ||
+        (code === 'frame_unavailable' && cause === 'revoked')
+    );
+};
+
+/** A refusal's `body` as the site reads it. One for withdrawn data takes
+ *  VERSION_WITHDRAWN, WITHDRAWN_TEXT and no retry in place of its own, since
+ *  the API's detail holds internal ids and every new try is refused as well.
+ *  Any other body is returned as it is. */
+export const namedWithdrawal = <TBody>(body: TBody): TBody =>
+    isWithdrawnRefusal(body)
+        ? {
+              ...body,
+              code: VERSION_WITHDRAWN,
+              detail: WITHDRAWN_TEXT,
+              action: 'stop',
+              retryable: false,
+          }
+        : body;
+
+/** isWithdrawnRefusal for a refused `response`, whose body it reads. */
+export const isWithdrawnReply = async (response: Response): Promise<boolean> =>
+    isWithdrawnRefusal(await response.json().catch(() => null));
+
+/** isWithdrawnRefusal for a request that names a stored version, which
+ *  `version_replaced` refuses too: that version was withdrawn and has a
+ *  successor. A build answers the same code for data that lost a period. */
+export const isWithdrawnVersion = (body: unknown): boolean =>
+    isWithdrawnRefusal(body) || asRecord(body)?.['code'] === 'version_replaced';
+
+/** What a link to withdrawn data says, by the version it names, if any. */
+export const withdrawnLinkText = (version: string | null | undefined): string =>
+    version ? THIS_VERSION_WITHDRAWN : WITHDRAWN_TEXT;
+
+/** The error a refusal for withdrawn data is thrown as: VERSION_WITHDRAWN as
+ *  its `code`, and as its message the sentence the reader sees. */
+export const withdrawal = (text: string = WITHDRAWN_TEXT) =>
+    Object.assign(new Error(text), { code: VERSION_WITHDRAWN, retryable: false });
+
+/** Whether `error` was thrown for withdrawn data (`withdrawal`, or an API
+ *  client's error made from a body `namedWithdrawal` read). */
+export const isWithdrawal = (error: unknown): error is Error =>
+    error instanceof Error && (error as { code?: unknown }).code === VERSION_WITHDRAWN;
 
 type Observations = { omitted?: { reason?: string } | null } | null | undefined;
 

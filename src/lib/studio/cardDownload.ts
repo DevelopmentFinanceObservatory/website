@@ -21,6 +21,12 @@ import { COMPONENT_ID } from '../components/paths.ts';
 import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import type { DatasetFormat } from '../search/searchClient.ts';
+import {
+    namedWithdrawal,
+    THIS_VERSION_WITHDRAWN,
+    VERSION_WITHDRAWN,
+    WITHDRAWN_TEXT,
+} from '../search/withdrawn.ts';
 import { type ServedCard, servedPin } from '../share/servedCard.ts';
 import { type LiveCardState, liveFailureKind } from './liveCards.ts';
 
@@ -236,6 +242,12 @@ export const cardDownloadMessage = (
         return live ? STALE_LIVE : UNAVAILABLE;
     }
 
+    // A live card draws a corrected version once there is one. Any other card
+    // stands on one fixed version.
+    if (code === VERSION_WITHDRAWN) {
+        return live ? WITHDRAWN_TEXT : THIS_VERSION_WITHDRAWN;
+    }
+
     const sentence = (code && REFUSALS[code]) || {
         retry: 'Download unavailable right now. Try again.',
         final: "This card's data cannot be made into a file.",
@@ -286,7 +298,9 @@ export const fetchCardData = async (
     );
 
     if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+        const body = namedWithdrawal(
+            (await res.json().catch(() => null)) as Record<string, unknown> | null,
+        );
 
         throw new CardDownloadError(typeof body?.['code'] === 'string' ? body['code'] : null, {
             live: shared?.live ?? false,

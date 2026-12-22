@@ -20,6 +20,7 @@ import type { OperationProgress } from './operationPoll.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
 import { isProblem } from './v2/problem.ts';
 import type { FileDigest, Job, Problem, VersionFacts } from './v2/types.ts';
+import { namedWithdrawal } from './withdrawn.ts';
 
 export type { VersionFacts };
 
@@ -151,7 +152,8 @@ export type VersionPathError = Error & {
     retryAfter?: string;
 };
 
-const refusal = (body: unknown, status: number): VersionPathError => {
+const refusal = (answer: unknown, status: number): VersionPathError => {
+    const body = namedWithdrawal(answer);
     const record = (body ?? {}) as { code?: unknown; detail?: unknown; title?: unknown };
     const message =
         typeof record.detail === 'string'

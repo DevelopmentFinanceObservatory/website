@@ -38,6 +38,7 @@ import type {
     RowPage,
     SpecId,
 } from './types.ts';
+import { namedWithdrawal } from '../withdrawn.ts';
 
 export const DATASETS_PATH = '/v2/datasets';
 
@@ -186,7 +187,7 @@ const readJson = async <T>(
     });
 
     if (!response.ok) {
-        const problem = isProblem(body) ? body : null;
+        const problem = isProblem(body) ? namedWithdrawal(body) : null;
 
         throw new DatasetsRequestError(
             problem?.detail ?? problem?.title ?? `${what} answered ${response.status}.`,
@@ -441,7 +442,7 @@ export const readPreviewJob = async (
         return { state: 'succeeded', version, dataset: named ?? null };
     }
 
-    const problem = isProblem(job.problem) ? job.problem : null;
+    const problem = isProblem(job.problem) ? namedWithdrawal(job.problem) : null;
 
     throw new DatasetsRequestError(
         problem?.detail ?? 'The version could not be built.',

@@ -70,7 +70,7 @@ export const publishArtifact = (input: PublishInput) =>
     );
 
 /** Whether a publish answered that the artifact its key made was withdrawn. */
-export const isWithdrawnRefusal = (problem: unknown): boolean =>
+export const isArtifactWithdrawnRefusal = (problem: unknown): boolean =>
     asRecord(problem)?.['code'] === 'artifact_withdrawn';
 
 /** Whether a publish answered that its key already made a page of other cards,
@@ -370,7 +370,7 @@ export const publishRefusalText = (
     cards: readonly SharedCard[],
     single: boolean,
 ): string => {
-    if (isWithdrawnRefusal(problem)) {
+    if (isArtifactWithdrawnRefusal(problem)) {
         return 'This was published and then withdrawn. Publish it again to make a new page.';
     }
 

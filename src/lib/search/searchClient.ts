@@ -81,6 +81,13 @@ import {
     type StudioRoute,
     type Warning,
 } from './types.ts';
+import {
+    isWithdrawnRefusal,
+    isWithdrawnReply,
+    namedWithdrawal,
+    THIS_VERSION_WITHDRAWN,
+    withdrawal,
+} from './withdrawn.ts';
 
 export const SEARCH_BASE = process.env.NEXT_PUBLIC_SEARCH_API_BASE ?? '';
 
@@ -778,7 +785,8 @@ export type ApiError = Error & {
  *  alongside type/title/status/detail/trace_id (verified live, 2026-09-08),
  *  attached to the Error every non-2xx JSON response throws or emits as, the
  *  same way `detailText` turns `detail` into the message. */
-function apiError(body: any, status: number): ApiError {
+function apiError(answer: any, status: number): ApiError {
+    const body = namedWithdrawal(answer);
     const err = new Error(detailText(body, status)) as ApiError;
     err.status = status;
     err.code = body?.code ?? null;
@@ -991,12 +999,13 @@ export type DatasetOptionsDocument = Pick<OptionsEnvelope, 'output_options' | 'c
  * registered spec, such as the frame behind a Studio card. It materialises
  * the frame to answer, so the panel asks only when the download options open
  * or a remembered extra column must be checked against the extras the answer
- * offers. Null on any refusal or failure.
+ * offers. 'withdrawn' when the refusal says the data was withdrawn, and null
+ * on any other refusal or failure.
  */
 export async function fetchDatasetOptions(
     req: { spec_id: string; definition?: any },
     signal?: AbortSignal,
-): Promise<DatasetOptionsDocument | null> {
+): Promise<DatasetOptionsDocument | 'withdrawn' | null> {
     const url = `${SEARCH_BASE}/api/datasets/${encodeURIComponent(req.spec_id)}/options`;
 
     try {
@@ -1010,7 +1019,7 @@ export async function fetchDatasetOptions(
             : await datasetsFetch(url, { signal });
 
         if (!res.ok) {
-            return null;
+            return (await isWithdrawnReply(res)) ? 'withdrawn' : null;
         }
 
         const body = (await res.json()) as DatasetOptionsDocument | null;
@@ -1366,9 +1375,7 @@ export async function fetchVersionLink(
         const res = await datasetsFetch(url, { signal });
 
         if (res.status === 404 || res.status === 410) {
-            const body = asRecord(await res.json().catch(() => null));
-
-            return { kind: body?.['code'] === 'snapshot_revoked' ? 'withdrawn' : 'gone' };
+            return { kind: (await isWithdrawnReply(res)) ? 'withdrawn' : 'gone' };
         }
 
         const outcome = res.ok
@@ -1420,8 +1427,11 @@ const sleep = (ms: number, signal: AbortSignal) =>
  * each delay in `retryDelaysMs`; a 4xx answer is final. A timeout is final
  * too: the server remembers a version while its pin runs, so a retry would
  * get an instant 204 and report a pin that has not happened. Resolves to
- * 'pinned' or 'failed' and never rejects, so the download that called it is
- * never lost to it. A final failure is logged here, an abort by `signal` is not.
+ * 'pinned' or 'failed', so a pin that fails never loses the download that
+ * called it. A final failure is logged here, an abort by `signal` is not. It
+ * rejects only when the refusal says the version was withdrawn, with the
+ * `withdrawal` whose sentence the route's detail holds: the file link is
+ * refused as well, so the caller fails the download in place of opening it.
  */
 export async function pinDownloadedVersion(
     req: { specId: string; contentVersion: string; definition: unknown; keep?: string },
@@ -1437,6 +1447,7 @@ export async function pinDownloadedVersion(
 
     for (let attempt = 0; ; attempt += 1) {
         let failure: unknown;
+        let withdrawn: Error | null = null;
 
         if (signal?.aborted) {
             return 'failed';
@@ -1457,7 +1468,16 @@ export async function pinDownloadedVersion(
             if (res.status < 500) {
                 console.warn('Version pin refused', res.status);
 
-                return 'failed';
+                const body = asRecord(await res.json().catch(() => null));
+
+                if (!isWithdrawnRefusal(body)) {
+                    return 'failed';
+                }
+
+                withdrawn =
+                    body?.['detail'] === THIS_VERSION_WITHDRAWN
+                        ? withdrawal(THIS_VERSION_WITHDRAWN)
+                        : withdrawal();
             }
 
             failure = new Error(`Version pin answered ${res.status}`);
@@ -1473,6 +1493,10 @@ export async function pinDownloadedVersion(
             }
 
             failure = error;
+        }
+
+        if (withdrawn) {
+            throw withdrawn;
         }
 
         const delay = retryDelaysMs[attempt];
@@ -1506,19 +1530,21 @@ export const KEEP_FAILED_NOTE =
 /**
  * A snapshot share's frozen observations, as dfo-apis serves them from the
  * pinned snapshot: `GET /api/datasets/{spec_id}/{content_version}/observations`
- * through the same-origin Datasets proxy. Null on any failure (a 404, or a 410
- * `artifact_expired` / `snapshot_revoked`).
+ * through the same-origin Datasets proxy. 'withdrawn' when the refusal says the
+ * version's data was withdrawn, and null on any other failure.
  */
 export async function fetchSnapshotObservations(
     specId: string,
     contentVersion: string,
-): Promise<SpecObservations | null> {
+): Promise<SpecObservations | 'withdrawn' | null> {
     try {
         const res = await datasetsFetch(
             `/api/datasets/${encodeURIComponent(specId)}/${encodeURIComponent(contentVersion)}/observations`,
         );
 
-        return res.ok ? ((await res.json()) as SpecObservations) : null;
+        if (res.ok) return (await res.json()) as SpecObservations;
+
+        return (await isWithdrawnReply(res)) ? 'withdrawn' : null;
     } catch {
         return null;
     }

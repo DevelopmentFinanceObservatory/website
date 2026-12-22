@@ -106,7 +106,9 @@ const CopyRow = ({
 const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
     const [mode, setMode] = useState<SearchShareMode>('live');
     const [minted, setMinted] = useState<Partial<Record<SearchShareMode, MintedShare>>>({});
-    const [failed, setFailed] = useState<Partial<Record<SearchShareMode, string>>>({});
+    const [failed, setFailed] = useState<
+        Partial<Record<SearchShareMode, ReturnType<typeof shareFailure>>>
+    >({});
     const requestedRef = useRef<Set<SearchShareMode>>(new Set());
 
     useEffect(() => {
@@ -121,7 +123,7 @@ const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
             if ('id' in result) {
                 setMinted((prev) => ({ ...prev, [mode]: result }));
             } else {
-                setFailed((prev) => ({ ...prev, [mode]: shareFailure(mode, result).text }));
+                setFailed((prev) => ({ ...prev, [mode]: shareFailure(mode, result) }));
             }
         });
     }, [mode, minted, failed, createShare]);
@@ -133,6 +135,7 @@ const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
     };
 
     const share = minted[mode];
+    const failure = failed[mode];
     const origin = window.location.origin;
     const downloads = share ? shareDownloadLinks(share.id, share.datasets, mode) : [];
     const trackCopy = (copied: 'link' | 'download_link') =>
@@ -153,12 +156,12 @@ const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
                 />
             </div>
             <p className={styles.shareCopy}>{COPY[mode]}</p>
-            {failed[mode] ? (
+            {failure ? (
                 <>
                     <p className={styles.shareError} role="alert">
-                        {failed[mode]}
+                        {failure.text}
                     </p>
-                    {mode === 'snapshot' && (
+                    {failure.offersLive && (
                         <Button variant="outline" onClick={() => switchTo('live')}>
                             Share live data instead
                         </Button>

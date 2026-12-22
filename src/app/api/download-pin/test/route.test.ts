@@ -12,6 +12,7 @@ import {
     problemReply,
     versionFacts,
 } from '../../../../lib/test/contractBodies.ts';
+import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../../../../lib/search/withdrawn.ts';
 
 const DATASET = 'spec_a1110000000000000000000000000000';
 const VERSION = 'cv_b1110000000000000000000000000000';
@@ -48,6 +49,7 @@ test('bundle pin cites with the website credential, after matching the stored di
     delete process.env.DFO_PRINCIPAL;
     const calls: string[] = [];
     let createStatus = 201;
+    let gone: 'version_withdrawn' | 'version_replaced' | null = null;
     let retention: 'temporary' | 'permanent' = 'temporary';
     const keys: (string | null)[] = [];
     const bodies: string[] = [];
@@ -63,6 +65,8 @@ test('bundle pin cites with the website credential, after matching the stored di
 
             if (pathname === FACTS) {
                 assert.equal(new Headers(init?.headers).get('authorization'), null);
+
+                if (gone) return problemReply(410, gone);
 
                 return Response.json(
                     versionFacts({
@@ -176,4 +180,22 @@ test('bundle pin cites with the website credential, after matching the stored di
     retention = 'permanent';
     assert.equal((await pin()).status, 204);
     assert.deepEqual(calls, [FACTS]);
+
+    // The browser takes a 4xx as final, so a withdrawn version is asked once.
+    // One with a successor was withdrawn too, and that successor is another version.
+    for (const [code, detail] of [
+        ['version_withdrawn', WITHDRAWN_TEXT],
+        ['version_replaced', THIS_VERSION_WITHDRAWN],
+    ] as const) {
+        gone = code;
+
+        const refused = await pin();
+        const body = await refused.json();
+
+        assert.equal(refused.status, 410);
+        assert.deepEqual(
+            [body.code, body.detail, body.retryable],
+            ['version_withdrawn', detail, false],
+        );
+    }
 });

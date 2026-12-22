@@ -14,6 +14,7 @@ import {
     renderingArtifact,
     VERSION_NOT_KEPT,
 } from '../snapshot.ts';
+import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../withdrawn.ts';
 import { shareFailure, shareRefused, SNAPSHOT_REFUSALS } from '../shareMessage.ts';
 import { artifact } from './fixtures/dataset-documents.ts';
 import {
@@ -226,8 +227,16 @@ test('a pin a later try can outlive offers one, and a pin refused for good does 
         assert.deepEqual(
             failure.shown,
             passing
-                ? { text: SNAPSHOT_REFUSALS.pin_unavailable!.retry, asksRetry: true }
-                : { text: SNAPSHOT_REFUSALS.pin_refused!.final, asksRetry: false },
+                ? {
+                      text: SNAPSHOT_REFUSALS.pin_unavailable!.retry,
+                      asksRetry: true,
+                      offersLive: true,
+                  }
+                : {
+                      text: SNAPSHOT_REFUSALS.pin_refused!.final,
+                      asksRetry: false,
+                      offersLive: true,
+                  },
             name,
         );
     }
@@ -251,6 +260,39 @@ test('citeDownloadedVersion says a version read that failed for now can be asked
     await assert.rejects(cite(429), { message: PIN_UNAVAILABLE });
     await assert.rejects(cite(404), { message: VERSION_NOT_KEPT });
 });
+
+for (const [code, message] of [
+    ['version_withdrawn', WITHDRAWN_TEXT],
+    ['version_replaced', THIS_VERSION_WITHDRAWN],
+] as const) {
+    test(`citeDownloadedVersion reads a citation refused ${code} as a withdrawal`, async () => {
+        const files = {
+            csv: {
+                href: `${V2_VERSION}/data?format=csv`,
+                state: 'stored',
+                bytes: 42,
+                sha256: CSV_SHA,
+            },
+        };
+
+        await assert.rejects(
+            citeDownloadedVersion({
+                base: 'https://api',
+                specId: V2_SPEC,
+                contentVersion: V2_CV,
+                artifactDigest: `sha256:${CSV_SHA}`,
+                mintToken: () => 'token',
+                fetchImpl: apisReplies((async (_url: URL, init: RequestInit) =>
+                    init.method === 'POST'
+                        ? problemReply(410, code)
+                        : Response.json(
+                              versionFacts({ id: V2_CV, dataset: V2_SPEC, files }),
+                          )) as unknown as typeof fetch),
+            }),
+            { code: 'version_withdrawn', message },
+        );
+    });
+}
 
 test('captureSnapshot fails before minting when no principal is configured', async () => {
     const { calls, fetchImpl } = datasetsApi(200);
@@ -372,7 +414,13 @@ test('a replay with a different part count leaves every part unreadable', () => 
 
     assert.equal(frozenRefSpecId(bindings, 0, 'spec_a'), null);
     assert.equal(frozenRefSpecId(bindings, 2, 'spec_c'), null);
-    assert.deepEqual([...unreadableSpecIds(bindings, new Set())], ['spec_a', 'spec_c']);
+    assert.deepEqual(
+        [...unreadableSpecIds(bindings, new Map())],
+        [
+            ['spec_a', 'failed'],
+            ['spec_c', 'failed'],
+        ],
+    );
 });
 
 test('an unreadable ref names the spec_id its part shows', () => {
@@ -380,8 +428,14 @@ test('an unreadable ref names the spec_id its part shows', () => {
         parts: [part('spec_a2'), part('spec_b2')],
     });
 
-    assert.deepEqual([...unreadableSpecIds(bindings, new Set(['spec_b']))], ['spec_b2']);
-    assert.deepEqual([...unreadableSpecIds([], new Set(['spec_b']))], ['spec_b']);
+    assert.deepEqual(
+        [...unreadableSpecIds(bindings, new Map([['spec_b', 'withdrawn']]))],
+        [['spec_b2', 'withdrawn']],
+    );
+    assert.deepEqual(
+        [...unreadableSpecIds([], new Map([['spec_b', 'failed']]))],
+        [['spec_b', 'failed']],
+    );
 });
 
 const manifest = (listed: typeof artifacts) => ({

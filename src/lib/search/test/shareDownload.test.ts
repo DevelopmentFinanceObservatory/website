@@ -26,6 +26,7 @@ import {
     storedVersionReply,
     versionFacts,
 } from '../../test/contractBodies.ts';
+import { THIS_VERSION_WITHDRAWN, withdrawal } from '../withdrawn.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 
 const ref = (
@@ -809,6 +810,38 @@ test('a /v2 version listing no CSV and nothing under the digest answers 502, its
     const gone = await serveVersion(versionPath({ factsStatus: 410 }).fetchImpl);
 
     assert.equal(gone.kind === 'reply' && gone.status, 404);
+
+    for (const code of ['version_withdrawn', 'version_replaced']) {
+        const withdrawn = await serveVersion(
+            apisReplies((async () => problemReply(410, code)) as unknown as typeof fetch),
+        );
+
+        assert.deepEqual(withdrawn, { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN });
+    }
+
+    // Withdrawn between the facts and the file's own link.
+    assert.deepEqual(
+        await serveVersion(
+            versionPath({ data: () => problemReply(410, 'version_withdrawn') }).fetchImpl,
+        ),
+        { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN },
+    );
+
+    // Withdrawn between the file's link and the bundle's citation.
+    const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' };
+
+    assert.deepEqual(
+        await serveVersionDownload({
+            base: 'https://api',
+            specId: V2_SPEC,
+            version: V2_CV,
+            fetchImpl: versionPath({ files: { csv: V2_CSV, bundle } }).fetchImpl,
+            cite: async () => {
+                throw withdrawal();
+            },
+        }),
+        { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN },
+    );
 });
 
 // dfo-apis's route 8 for a live link with the v2 search on: `spec_old`

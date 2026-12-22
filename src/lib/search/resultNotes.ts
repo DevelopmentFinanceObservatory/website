@@ -6,6 +6,7 @@
  *  writes per-part step progress text. */
 
 import { capitalise } from '../capitalise.ts';
+import type { UnreadableReason } from './frozenObservations.ts';
 import { measureVarianceNotes, type MeasureMenuSpec } from './measureMenu.ts';
 import { offersAmbiguousPicker } from './parsedEdit.ts';
 import {
@@ -313,11 +314,11 @@ export function progressSuffix(
 export type SnapshotLiveNote = { text: string; allLive: boolean };
 
 /** The note for a snapshot page given its datasets (spec_id and the name the
- *  page shows) and the spec_ids whose snapshot read failed. Null when every
- *  dataset read back. */
+ *  page shows) and the spec_ids whose snapshot read failed, with why. Null when
+ *  every dataset read back. */
 export function snapshotLiveNote(
     datasets: { specId: string; name: string }[],
-    unreadable: ReadonlySet<string>,
+    unreadable: ReadonlyMap<string, UnreadableReason>,
 ): SnapshotLiveNote | null {
     const live = datasets.filter((dataset) => unreadable.has(dataset.specId));
 
@@ -325,24 +326,44 @@ export function snapshotLiveNote(
         return null;
     }
 
-    if (live.length === datasets.length) {
+    const allLive = live.length === datasets.length;
+    const reasons = new Set(live.map((dataset) => unreadable.get(dataset.specId)));
+
+    if (allLive && reasons.size < 2) {
         return {
-            text: 'The frozen snapshot could not be loaded. These figures are live data.',
-            allLive: true,
+            text: reasons.has('withdrawn')
+                ? 'The data saved in this link was withdrawn. These figures are live data.'
+                : 'The frozen snapshot could not be loaded. These figures are live data.',
+            allLive,
         };
     }
 
-    const names = [...new Set(live.map((dataset) => dataset.name))];
+    const namesFor = (reason: UnreadableReason) => [
+        ...new Set(
+            live
+                .filter((dataset) => unreadable.get(dataset.specId) === reason)
+                .map((dataset) => dataset.name),
+        ),
+    ];
+    const withdrawn = namesFor('withdrawn');
+    // A name two datasets share is said once.
+    const failed = namesFor('failed').filter((name) => !withdrawn.includes(name));
 
-    if (names.length === 0) {
+    if (live.length === 0) {
         return null;
     }
 
     return {
-        text:
-            names.length === 1
-                ? `${names[0]} shows live data because its snapshot could not be loaded.`
-                : `${andList(names)} show live data because their snapshots could not be loaded.`,
-        allLive: false,
+        text: [
+            withdrawn.length > 0 &&
+                `${andList(withdrawn)} ${withdrawn.length === 1 ? 'shows' : 'show'} live data because the data saved in this link was withdrawn.`,
+            failed.length > 0 &&
+                (failed.length === 1
+                    ? `${failed[0]} shows live data because its snapshot could not be loaded.`
+                    : `${andList(failed)} show live data because their snapshots could not be loaded.`),
+        ]
+            .filter(Boolean)
+            .join(' '),
+        allLive,
     };
 }

@@ -26,6 +26,7 @@ import { apisCall, globalFetch } from '../../apis/call.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
+import { namedWithdrawal, VERSION_WITHDRAWN } from '../withdrawn.ts';
 import {
     fileReady,
     openableFile,
@@ -233,7 +234,7 @@ export const versionHref = (dataset: string, version: string): string =>
 const readProblem = async (response: Response): Promise<Problem | null> => {
     const body = (await response.json().catch(() => null)) as Problem | null;
 
-    return body && typeof body.code === 'string' ? body : null;
+    return body && typeof body.code === 'string' ? namedWithdrawal(body) : null;
 };
 
 /**
@@ -327,7 +328,8 @@ const openTarget = async (
         if (code === 'version_replaced') {
             const successor = nextVersion((error as DatasetsRequestError).problem);
 
-            if (!successor) return { target, facts: null, failure: null };
+            // With no version named, a build says this of data that lost a period.
+            if (!successor) return { target, facts: null, failure: target.version ? null : UNREAD };
 
             try {
                 const opened = await openVersion({ ...target, ...successor }, options);
@@ -346,7 +348,7 @@ const openTarget = async (
             target,
             facts: null,
             failure:
-                code === 'version_withdrawn'
+                code === VERSION_WITHDRAWN
                     ? null
                     : (error instanceof Error && error.message) || UNREAD,
         };

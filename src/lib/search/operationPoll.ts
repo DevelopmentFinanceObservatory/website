@@ -32,6 +32,7 @@ import type {
 
 import { datasetsFetch } from './datasetsFetch.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
+import { namedWithdrawal } from './withdrawn.ts';
 
 export type { OperationEnvelope, OperationProgress };
 
@@ -160,7 +161,8 @@ export type OperationPollError = Error & {
     retryable: boolean;
 };
 
-const pollError = (body: unknown, status: number): OperationPollError => {
+const pollError = (answer: unknown, status: number): OperationPollError => {
+    const body = namedWithdrawal(answer);
     const record = (body ?? {}) as Partial<ProblemDetails>;
     const message = record.detail ?? record.title ?? `operations poll failed with status ${status}`;
     const err = new Error(message) as OperationPollError;

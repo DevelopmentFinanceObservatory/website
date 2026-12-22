@@ -14,11 +14,13 @@ import {
     statVarHeading,
     statVarParts,
 } from '@/lib/search/versionLink';
+import { THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 
 /**
  * A version link to a version Search cannot replay (a pinned-StatVar
  * definition), shown from the version's stored rows alone. `observations` is
- * undefined while the rows load and null when they could not be read.
+ * undefined while the rows load, 'withdrawn' when the version's data was
+ * withdrawn, and null when they could not be read.
  */
 const VersionSnapshot = ({
     version,
@@ -27,11 +29,15 @@ const VersionSnapshot = ({
     onRetry,
 }: {
     version: StoredVersion;
-    observations: SpecObservations | null | undefined;
+    observations: SpecObservations | 'withdrawn' | null | undefined;
     onStartNew: () => void;
     onRetry: () => void;
 }) => {
-    const parts = observations ? statVarParts(version.link.specId, observations) : [];
+    const withdrawn = observations === 'withdrawn';
+    const parts =
+        observations && observations !== 'withdrawn'
+            ? statVarParts(version.link.specId, observations)
+            : [];
     // The rows name their StatVars; the sources stand in until they arrive.
     const title =
         parts.length > 0
@@ -58,7 +64,7 @@ const VersionSnapshot = ({
                         <p className={styles.byline}>{version.sources.join(', ')}</p>
                     )}
                     <div className={styles.actions}>
-                        {version.download && (
+                        {version.download && !withdrawn && (
                             <Button
                                 variant="outline"
                                 href={version.download.href}
@@ -74,7 +80,11 @@ const VersionSnapshot = ({
                     </div>
                 </div>
             </div>
-            {observations === null ? (
+            {withdrawn ? (
+                <div className={styles.results}>
+                    <p className={styles.resultsEmpty}>{THIS_VERSION_WITHDRAWN}</p>
+                </div>
+            ) : observations === null ? (
                 <div className={styles.results}>
                     <p className={styles.resultsTitle}>Results Preview</p>
                     <p className={styles.resultsEmpty}>

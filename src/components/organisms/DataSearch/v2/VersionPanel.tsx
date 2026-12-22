@@ -21,7 +21,7 @@ import {
     type VersionDownloadLink,
     type VersionTarget,
 } from '@/lib/search/v2/versionOpen';
-import { WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
+import { withdrawnLinkText } from '@/lib/search/withdrawn';
 
 const failureText = (error: unknown): string =>
     error instanceof Error && error.message ? error.message : 'The data could not be read.';
@@ -230,7 +230,7 @@ export const OpenedLinkView = ({
                                 version.failure === null ? styles.resultsEmpty : styles.errorLine
                             }
                         >
-                            {version.failure ?? WITHDRAWN_TEXT}
+                            {version.failure ?? withdrawnLinkText(version.target.version)}
                         </p>
                     </div>
                 ),
