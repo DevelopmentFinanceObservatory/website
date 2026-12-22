@@ -6,6 +6,41 @@ import { transportOptions } from './smtp.ts';
 
 type Env = Record<string, string | undefined>;
 
+const wordOf = (value: unknown): string | undefined =>
+    typeof value === 'string' && /^\w{1,64}$/.test(value) ? value : undefined;
+
+/**
+ * A send that failed, by the class and code of the transport's error and the
+ * SMTP response code and command. The transport's own message and response are
+ * left out, since a mail server's refusal quotes the recipient's address.
+ */
+class MailError extends Error {
+    readonly code: string | undefined;
+    readonly responseCode: number | undefined;
+    readonly command: string | undefined;
+
+    constructor(error: unknown) {
+        const { name, code, responseCode, command } = Object(error) as Record<string, unknown>;
+        const reply = typeof responseCode === 'number' ? responseCode : undefined;
+        // A command nodemailer names, such as `RCPT TO`, and no argument of one.
+        const verb =
+            typeof command === 'string' ? /^[A-Z]+(?: [A-Z]+)?$/.exec(command)?.[0] : undefined;
+
+        super(
+            [
+                `mail not sent: ${wordOf(name) ?? 'Error'}`,
+                ...(wordOf(code) === undefined ? [] : [`code ${wordOf(code)}`]),
+                ...(reply === undefined ? [] : [`SMTP ${reply}`]),
+                ...(verb === undefined ? [] : [`at ${verb}`]),
+            ].join(', '),
+        );
+        this.name = name === 'Error' ? 'MailError' : (wordOf(name) ?? 'MailError');
+        this.code = wordOf(code);
+        this.responseCode = reply;
+        this.command = verb;
+    }
+}
+
 const buildTransport = (env: Env, deps: SesDeps): Transporter => {
     const transport = mailTransport(env);
 
@@ -21,7 +56,8 @@ const buildTransport = (env: Env, deps: SesDeps): Transporter => {
 /**
  * A sender over the transport `env` selects (see ./settings), built on the
  * first send and kept, so the SES transport's AWS credentials outlive one
- * message. `deps` exist for tests.
+ * message. A send that fails rejects with an error that quotes nothing the
+ * mail server answered. `deps` exist for tests.
  */
 export const createSendMail = (
     env: Env,
@@ -31,7 +67,12 @@ export const createSendMail = (
 
     return async (message) => {
         transport ??= buildTransport(env, deps);
-        await transport.sendMail(message);
+
+        try {
+            await transport.sendMail(message);
+        } catch (error) {
+            throw new MailError(error);
+        }
     };
 };
 

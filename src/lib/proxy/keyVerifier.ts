@@ -146,8 +146,7 @@ const boundedCache = (max: number, now: () => number) => {
 /**
  * What went wrong, as a code and nothing more: the first `code` down the
  * error's cause chain (Postgres's SQLSTATE, Node's ECONNREFUSED), else its
- * name. Drizzle's DrizzleQueryError puts the query's parameters, the key's
- * hash among them, in its message, so the error itself is never logged.
+ * name.
  */
 export const errorCode = (error: unknown): string => {
     for (let e: unknown = error, depth = 0; e && depth < 5; depth += 1) {

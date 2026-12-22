@@ -30,8 +30,7 @@ import type { RateVerdict } from './rateHeaders';
  * instead (./limitFallback), going on from the last shared count it saw for
  * that caller, so a burst is held near its limit on each instance while the
  * database is slow, and the proxy stays available. The warning it logs names
- * the error's code or class (errorCode), and never the query, whose
- * parameters carry visitor ids.
+ * the error's code or class (errorCode).
  *
  * The window and the allowance per surface are env-tunable:
  *   RATE_LIMIT_WINDOW_S   (default 60)
@@ -212,9 +211,7 @@ export type Limiter = {
 
 /**
  * What a failed count's warning says of `error`: the Postgres or Node error
- * code on it or on a cause (`57014`, `ECONNREFUSED`), else its class. The
- * message is left out, since a failed query's message carries its
- * parameters, the counter keys with their visitor ids.
+ * code on it or on a cause (`57014`, `ECONNREFUSED`), else its class.
  */
 export const errorCode = (error: unknown): string => {
     for (let at: unknown = error; at instanceof Error; at = at.cause) {
