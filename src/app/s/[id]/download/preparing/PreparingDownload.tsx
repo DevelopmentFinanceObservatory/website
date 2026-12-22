@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 
 import styles from './PreparingDownload.module.scss';
 
+import { downloadFile } from '@/lib/download';
 import { operationPath, pollOperation, type OperationProgress } from '@/lib/search/operationPoll';
 import { artifactHref, PIN_FAILED_NOTE, pinDownloadedVersion } from '@/lib/search/searchClient';
 import { renderedFile } from '@/lib/search/shareDownload';
@@ -19,7 +20,7 @@ type Stage =
 /**
  * Polls the Datasets API operation building a share's file, through the
  * site's own proxy, then pins the version (as the search page pins its own
- * downloads) and sends the browser to the file of the rendering asked for
+ * downloads) and downloads the file of the rendering asked for
  * (`renderedFile`).
  */
 const PreparingDownload = ({
@@ -87,7 +88,7 @@ const PreparingDownload = ({
                 const href = artifactHref(file.url);
 
                 setStage({ kind: 'started', url: href, pinFailed });
-                window.location.assign(href);
+                downloadFile(href);
             } catch (error) {
                 if (controller.signal.aborted) {
                     return;
@@ -127,7 +128,11 @@ const PreparingDownload = ({
                 <>
                     <h1 className={styles.title}>Your download has started</h1>
                     <p className={styles.lead}>
-                        If it has not, <a href={stage.url}>download the file</a>.
+                        If it has not,{' '}
+                        <a href={stage.url} download>
+                            download the file
+                        </a>
+                        .
                     </p>
                     {stage.pinFailed && <p className={styles.lead}>{PIN_FAILED_NOTE}</p>}
                 </>

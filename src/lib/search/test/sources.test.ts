@@ -112,6 +112,15 @@ test('a row names its measure, marks a different one, and lists years and known 
     // The mark is the only difference a differing measure makes.
     assert.notEqual(detail, sourceDetail({ ...offered, measure_differs: false }));
     assert.equal(sourceDetail(kenya[1]).includes('2024'), true);
+    // A withdrawn dataset's row comes without years and series, and leaves no gap for them.
+    const emptied = { ...offered, years: undefined, series: undefined };
+
+    assert.equal(sourceDetail(emptied), detail.replace(' · 2022–2024', ''));
+    assert.equal(
+        sourceDetail({ ...emptied, years: null, measure_differs: false, caveats: [] }),
+        offered.measure_label,
+    );
+    assert.equal(isPickable(partSourceRows({ sources: [emptied] })[0]), true);
     // A greyed row says why; an unnamed reason reads as the general case.
     assert.equal(sourceDetail(kenya[0]), sourceReasonLabel('no_data'));
     assert.equal(sourceDetail({ ...kenya[0], reason: 'a_new_reason' }), sourceReasonLabel(null));

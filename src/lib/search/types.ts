@@ -100,8 +100,10 @@ export type PartyKind = Present<wire.SeriesEntityRef['party_kind']>;
 /** A Spec's coverage, one of the exact, breadth and bare forms. */
 export type Coverage = wire.ResolvedSpec['coverage'];
 
-/** Why a definite Spec's observations were withheld; doubles as the paired warning's code. */
-export type ObservationsOmissionReason = wire.ObservationsOmission['reason'];
+/** Why a definite Spec's observations were withheld; doubles as the paired warning's code.
+ *  The pinned wire type leaves `withdrawal_check_failed` out. */
+export type ObservationsOmissionReason =
+    wire.ObservationsOmission['reason'] | 'withdrawal_check_failed';
 
 /** What a question asked of a part's data beyond showing it. */
 export type OperationVerb = wire.RequestedOperation['verb'];

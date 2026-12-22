@@ -30,6 +30,7 @@ import { namedWithdrawal, VERSION_WITHDRAWN } from '../withdrawn.ts';
 import {
     fileReady,
     openableFile,
+    refusalSentence,
     requestVersionFacts,
     requestVersionFile,
     type RequestVersionOptions,
@@ -443,11 +444,11 @@ const fileChoice = (format: VersionDownloadLink['format']) => ({
 });
 
 /**
- * The address the browser opens for `format` in the latest version of
+ * The address the browser downloads for `format` in the latest version of
  * `dataset`: requestVersionFile's `open`, the route 11 link the facts list
- * (fileFor), which answers 302 to the signed storage URL. A refusal rejects with a
- * VersionPathError: route 8's, `file_pending` for a file not written yet,
- * or `format_unavailable` for one the version does not list.
+ * (fileFor), which answers 302 to the signed storage URL. A refusal rejects
+ * with a VersionPathError: route 8's, `file_pending` for a file not written
+ * yet, or `format_unavailable` for one the version does not list.
  */
 export const latestFileHref = async (
     dataset: string,
@@ -455,6 +456,12 @@ export const latestFileHref = async (
     options: RequestVersionOptions = {},
 ): Promise<string> =>
     (await requestVersionFile(dataset, fileChoice(format), { base: SEARCH_BASE, ...options })).open;
+
+/** What a failed read or download of a version says (refusalSentence). */
+export const versionFailureText = (error: unknown): string =>
+    error instanceof Error && error.message
+        ? refusalSentence(error)
+        : 'The data could not be read.';
 
 /** One definite part of a v2 answer a share names, with the `cv_` its
  *  chart was drawn from, null when none was drawn. */

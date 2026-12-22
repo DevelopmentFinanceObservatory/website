@@ -7,6 +7,7 @@ import styles from '../DataSearch.module.scss';
 import { PreviewGrid } from './PartView';
 
 import Button from '@/components/atoms/Button/Button';
+import { downloadFile } from '@/lib/download';
 import {
     datasetLinkHref,
     DOWNLOAD_FORMATS,
@@ -15,6 +16,7 @@ import {
     seriesRows,
     shareTargets,
     versionDownloads,
+    versionFailureText,
     type OpenedShare,
     type OpenedVersion,
     type UnopenedVersion,
@@ -22,9 +24,6 @@ import {
     type VersionTarget,
 } from '@/lib/search/v2/versionOpen';
 import { withdrawnLinkText } from '@/lib/search/withdrawn';
-
-const failureText = (error: unknown): string =>
-    error instanceof Error && error.message ? error.message : 'The data could not be read.';
 
 /**
  * A definite part's version actions on the v2 answer: a download of each
@@ -42,10 +41,10 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
         setState({ phase: 'loading' });
 
         try {
-            window.location.assign(await latestFileHref(dataset, format));
+            downloadFile(await latestFileHref(dataset, format));
             setState({ phase: 'idle' });
         } catch (error) {
-            setState({ phase: 'failed', text: failureText(error) });
+            setState({ phase: 'failed', text: versionFailureText(error) });
         }
     };
 
@@ -184,7 +183,7 @@ export const OpenedLinkView = ({
 
             return { phase: 'ready', title: share?.query ?? null, versions };
         } catch (error) {
-            return { phase: 'failed', text: failureText(error) };
+            return { phase: 'failed', text: versionFailureText(error) };
         }
     });
 

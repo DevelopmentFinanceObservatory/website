@@ -885,6 +885,7 @@ const CandidateList = ({
                 <li key={card.key} className={styles.readingCard}>
                     <p className={styles.cardTitle}>{card.label}</p>
                     {card.reason && <p className={styles.cardMeta}>{card.reason}</p>}
+                    {card.withdrawn && <p className={styles.cardMeta}>{WITHDRAWN_TEXT}</p>}
                     <Button
                         variant="outline"
                         className={styles.cardRetry}
