@@ -1,6 +1,7 @@
 import { type SharesBackend, SharesError, takeDown } from '../chat/apisShares.ts';
 import { ComponentError, mutatePage } from '../components/client.ts';
 import { COMPONENT_ID } from '../components/paths.ts';
+import { failureLine, messageOrFailure } from '../failure.ts';
 import type { ArtifactShare } from './store.ts';
 
 /**
@@ -42,7 +43,7 @@ export const takeDownShare = async (
             return error.code === 'not_found' ? 'done' : error.code;
         }
 
-        return String(error);
+        return messageOrFailure(error);
     }
 };
 
@@ -99,7 +100,7 @@ export const settleShare = async (
         console.error('share_cleanup_not_recorded', {
             share: share.shareId,
             reason: removed,
-            error: String(error),
+            error: failureLine(error),
         });
 
         return false;
@@ -146,7 +147,10 @@ export const withdraw = async (
 
         return 'not_found';
     } catch (error) {
-        console.error('library_withdrawal_not_written', { artifact: id, error: String(error) });
+        console.error('library_withdrawal_not_written', {
+            artifact: id,
+            error: failureLine(error),
+        });
 
         return { slug, outcome: 'unwritten' };
     }

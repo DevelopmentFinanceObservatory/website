@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { LibraryCardCite } from './artifact.ts';
+import { failureLine, ReportedError } from '../failure.ts';
 import { artifactPath } from './artifact.ts';
 import { libraryEnabled } from './enabled.ts';
 import { publishedArtifactOfShare, publishedSlugOfShare, type PublishedShare } from './store.ts';
@@ -48,7 +49,7 @@ const whileOpen = async <T>(shareId: string, read: () => Promise<T>, own: T): Pr
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
         timer = setTimeout(
-            () => reject(new Error(`no answer in ${CITE_LOOKUP_DEADLINE_MS} ms`)),
+            () => reject(new ReportedError(`no answer in ${CITE_LOOKUP_DEADLINE_MS} ms`)),
             CITE_LOOKUP_DEADLINE_MS,
         );
     });
@@ -60,7 +61,7 @@ const whileOpen = async <T>(shareId: string, read: () => Promise<T>, own: T): Pr
     } catch (error) {
         console.warn('library_citable_address_unavailable', {
             share: shareId,
-            error: error instanceof Error ? error.message : String(error),
+            error: failureLine(error),
         });
 
         return own;

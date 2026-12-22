@@ -231,6 +231,10 @@ A job that works on stored data runs its `main` through `runJob` (`db/job-errors
 
 A job's own text prints when its error is a `ReportedError`, whose message holds fixed text, counts, ids and names. Text about another error takes its words from `failureLine`. `db/test/job-errors.test.ts` runs every command under `db/` and `scripts/` that opens the database against a failing one, so add a new command to its `JOBS`.
 
+A failed migration names its file and the statement's place in it (`0036_name.sql, statement 2 of 5`), and both files when two hold the statement.
+
+The server follows the same rule line by line. `src/lib/failure.ts` holds `failureText` and `failureLine`, and a `console` call takes an error through one of them; ESLint refuses an error logged as it stands, outside the modules `eslint.config.mjs` lists. Better Auth logs through `src/lib/auth/authLog.ts`. Sentry gets `failureLine` in place of a database error's messages (`src/lib/sentryOptions.ts`). Next.js prints an error no route catches whole, so catch a database error that can quote a value.
+
 ### Card reference backfill
 
 `scripts/backfill-card-refs.ts` gives Studio cards stored without a

@@ -3,6 +3,7 @@ import { visitorToken } from '@/lib/tokens/visitor';
 
 import { accountFor } from './account';
 import { accountCaller, countedCaller } from './caller';
+import { failureText, ReportedError } from '@/lib/failure';
 
 import type { ForwardOptions } from './forward';
 
@@ -64,13 +65,16 @@ export const studioIdentity = (
                     readUserId(),
                     new Promise<never>((_, reject) => {
                         timer = setTimeout(
-                            () => reject(new Error(`no answer within ${timeoutMs} ms`)),
+                            () => reject(new ReportedError(`no answer within ${timeoutMs} ms`)),
                             timeoutMs,
                         );
                     }),
                 ]);
             } catch (error) {
-                console.error('studio: the session was not read for x-dfo-caller', error);
+                console.error(
+                    'studio: the session was not read for x-dfo-caller',
+                    failureText(error),
+                );
 
                 return null;
             } finally {

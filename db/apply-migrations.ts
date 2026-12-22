@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import type { Pool, PoolClient } from 'pg';
@@ -56,6 +57,9 @@ const MIGRATION_LOCK_RETRY_DELAY_MS = 500;
 export class MigrationTemplateError extends ReportedError {}
 
 export class MigrationLockError extends ReportedError {}
+
+/** A statement Postgres refused, named by its place in the migration files. */
+export class MigrationStatementError extends ReportedError {}
 
 function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -141,6 +145,36 @@ function renderMigrationsFolder(
     return scratchDir;
 }
 
+// Where drizzle-orm splits a file into the statements it runs one by one.
+const STATEMENT_BREAKPOINT = '--> statement-breakpoint';
+
+/**
+ * Names where `query` stands in `folder`'s migrations, as
+ * `0036_name.sql, statement 2 of 5`, once for each place that holds it. A
+ * query no file holds is one of drizzle-orm's own, on `__drizzle_migrations`.
+ */
+function placeOf(query: string, folder: string): string {
+    const places = fs
+        .readdirSync(folder)
+        .filter((entry) => entry.endsWith('.sql'))
+        .sort()
+        .flatMap((entry) => {
+            const statements = fs
+                .readFileSync(path.join(folder, entry), 'utf8')
+                .split(STATEMENT_BREAKPOINT);
+
+            return statements.flatMap((statement, index) =>
+                statement.trim() === query.trim()
+                    ? [`${entry}, statement ${index + 1} of ${statements.length}`]
+                    : [],
+            );
+        });
+
+    return places.length > 0
+        ? `migration failed: ${places.join(', or ')}`
+        : 'migration failed at a statement no migration file holds';
+}
+
 export interface ApplyMigrationsOptions {
     migrationsFolder: string;
     runtimeDbUser: string;
@@ -165,6 +199,9 @@ export interface ApplyMigrationsOptions {
  * `Pool | PoolClient | Client`, so handing it a checked-out `PoolClient`
  * is supported. Lock, migrate, unlock, release, all on that one
  * connection.
+ *
+ * A statement that fails rejects with a `MigrationStatementError`, which
+ * names its file and holds nothing of the query.
  */
 export async function applyMigrations(pool: Pool, options: ApplyMigrationsOptions): Promise<void> {
     const scratchDir = renderMigrationsFolder(options.migrationsFolder, {
@@ -185,6 +222,12 @@ export async function applyMigrations(pool: Pool, options: ApplyMigrationsOption
             migrationsFolder: scratchDir,
             migrationsSchema: MIGRATIONS_SCHEMA,
         });
+    } catch (error) {
+        if (error instanceof DrizzleQueryError) {
+            throw new MigrationStatementError(placeOf(error.query, scratchDir), { cause: error });
+        }
+
+        throw error;
     } finally {
         // Nested so a thrown unlock (dead connection, killed backend,
         // statement timeout) can't skip `client.release()`. At `max: 1`,

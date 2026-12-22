@@ -1,160 +1,16 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { inspect } from 'node:util';
-import { DatabaseError } from 'pg';
+
+import { failureText, ReportedError } from '../src/lib/failure.ts';
 
 /**
- * How a job reports a failure. Postgres quotes the row it refused in an
- * error's message, `detail` and `where`, drizzle adds the query and its
- * params to its own message, and JSON.parse quotes its input, so a job that
- * logs an error's text logs what people stored. Every job runs under runJob,
- * which prints an error by its class, code, the names the database gives and
- * its stack frames, and the same for each error in its `cause` chain.
+ * How a job reports a failure. Every job runs under runJob, which prints an
+ * error as src/lib/failure.ts describes it, without the values it quotes.
  *
  * A job's own text prints when its error is a ReportedError. Text about
  * another error takes its words from failureLine.
  */
-
-/** Marks an error whose message a job prints (ReportedError). */
-export const REPORTED = Symbol('reported');
-
-/**
- * An error whose message a job prints as it stands. The message holds fixed
- * text, counts, ids, names from the schema or the settings, and what
- * failureLine says of another error, and nothing a database, a parser or
- * another service answered.
- */
-export class ReportedError extends Error {
-    override name = 'ReportedError';
-    readonly [REPORTED] = true;
-}
-
-/** What a job may print of an error. */
-export type Failure = {
-    /** The error's class. */
-    type: string;
-    /** The message of a ReportedError, and of no other. */
-    message?: string;
-    /** The SQLSTATE of a database error, or the code another error carries. */
-    code?: string | number;
-    schema?: string;
-    table?: string;
-    column?: string;
-    constraint?: string;
-    /** The stack's frames, each a function with its file and line. */
-    at: string[];
-    cause?: Failure;
-    /** The errors of an AggregateError. */
-    errors?: Failure[];
-};
-
-const NAMES = ['schema', 'table', 'column', 'constraint'] as const;
-
-const CODE = /^\w{1,64}$/;
-
-/** `value` when it has a code's form, letters, digits and `_` alone. */
-export const codeOr = <T>(value: unknown, otherwise: T): string | T =>
-    typeof value === 'string' && CODE.test(value) ? value : otherwise;
-
-/** An id read from stored JSON, which a browser wrote, when it has an id's form. */
-export const printableId = (id: unknown): string =>
-    typeof id === 'string' && /^[\w.:-]{1,128}$/.test(id) ? id : '(an id of another form)';
-
-const typeOf = (error: unknown): string => {
-    if (!(error instanceof Error)) {
-        return typeof error;
-    }
-
-    // A DOMException's name, such as TimeoutError, is what tells one from another.
-    return codeOr(error instanceof DOMException ? error.name : error.constructor.name, 'Error');
-};
-
-// The stack opens with the message as it was when the error was made, so a
-// stack that does not hold the message as it is now has no part known to be
-// frames alone.
-const framesOf = ({ stack = '', message }: Error): string[] => {
-    const start = stack.indexOf(message);
-
-    if (start === -1) {
-        return [];
-    }
-
-    return stack
-        .slice(start + message.length)
-        .split('\n')
-        .filter((line) => /^\s+at /.test(line))
-        .map((line) => line.trim());
-};
-
-const failureWithin = (error: unknown, outer: readonly unknown[]): Failure => {
-    const type = typeOf(error);
-
-    if (!(error instanceof Error)) {
-        return { type, at: [] };
-    }
-
-    const { code } = error as { code?: unknown };
-    const inner = (value: unknown): Failure | undefined =>
-        value === undefined || value === null || outer.includes(value) || value === error
-            ? undefined
-            : failureWithin(value, [...outer, error]);
-    const cause = inner(error.cause);
-    const errors =
-        error instanceof AggregateError
-            ? error.errors.flatMap((value: unknown) => inner(value) ?? [])
-            : [];
-
-    return {
-        type,
-        ...(REPORTED in error && { message: error.message }),
-        ...((Number.isInteger(code) || codeOr(code, null) !== null) && {
-            code: code as string | number,
-        }),
-        ...(error instanceof DatabaseError &&
-            Object.fromEntries(
-                NAMES.flatMap((name) => (error[name] ? [[name, error[name]]] : [])),
-            )),
-        at: framesOf(error),
-        ...(cause && { cause }),
-        ...(errors.length > 0 && { errors }),
-    };
-};
-
-/** What a job may print of `error`, as fields for a JSON log line. */
-export const describeFailure = (error: unknown): Failure => failureWithin(error, []);
-
-const headOf = (failure: Failure): string =>
-    [
-        failure.type,
-        ...(failure.code === undefined ? [] : [`code ${failure.code}`]),
-        ...NAMES.flatMap((name) => (failure[name] ? [`${name} "${failure[name]}"`] : [])),
-    ].join(' ');
-
-const lineOf = (failure: Failure): string => {
-    if (failure.message !== undefined) {
-        return failure.message;
-    }
-
-    return [
-        headOf(failure),
-        ...(failure.errors ? [`(${failure.errors.map(lineOf).join('; ')})`] : []),
-        ...(failure.cause ? [`from ${lineOf(failure.cause)}`] : []),
-    ].join(' ');
-};
-
-/** `error` in one line without its stack: a ReportedError's message, or the
- *  class, code and names of any other and of its causes. */
-export const failureLine = (error: unknown): string => lineOf(describeFailure(error));
-
-const textOf = (failure: Failure): string =>
-    [
-        failure.message === undefined ? headOf(failure) : `${headOf(failure)}: ${failure.message}`,
-        ...failure.at.map((frame) => `    ${frame}`),
-        ...(failure.errors ?? []).map((error) => `with ${textOf(error)}`),
-        ...(failure.cause ? [`from ${textOf(failure.cause)}`] : []),
-    ].join('\n');
-
-/** `error` and its causes, each with its stack's frames under it. */
-export const failureText = (error: unknown): string => textOf(describeFailure(error));
+export * from '../src/lib/failure.ts';
 
 /** `read`'s settings. Its errors name environment variables alone, so they print. */
 export const settings = <T>(read: () => T): T => {

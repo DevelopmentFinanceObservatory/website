@@ -6,6 +6,7 @@ import { nextCookies } from 'better-auth/next-js';
 import { counterDb, db } from '@/lib/db';
 import * as schema from '../../../db/schema';
 import { API_KEY_PATHS, apiKeyPlugin } from '@/lib/auth/apiKeyOptions';
+import { authErrors, authLogger } from '@/lib/auth/authLog';
 import { CLIENT_IP_HEADER } from '@/lib/auth/clientIp';
 import { TOKEN_PATHS } from '@/lib/auth/closedPaths';
 import { takeCodeAllowance } from '@/lib/auth/codeLimit';
@@ -15,6 +16,7 @@ import { SharesError } from '@/lib/chat/apisShares';
 import { takeDownSharesOf } from '@/lib/chat/shareStore';
 import { CODE_SIGN_IN_PATH, emailSignInOptions } from '@/lib/auth/emailSignInOptions';
 import { track, userWho } from '@/lib/events/track';
+import { failureLine } from '@/lib/failure';
 import { sendMail } from '@/lib/mail/send';
 
 /** The sign-in providers, in the order the login page lists them. */
@@ -70,6 +72,8 @@ export const auth = betterAuth({
     database: drizzleAdapter(db, { provider: 'pg', schema }),
     baseURL: process.env.BETTER_AUTH_URL,
     secret: process.env.BETTER_AUTH_SECRET,
+    logger: authLogger,
+    onAPIError: authErrors,
     // Sign-in from a LAN device in dev (see DEV_ORIGINS in next.config): the
     // request origin isn't the baseURL, so it has to be trusted explicitly.
     trustedOrigins: (process.env.DEV_ORIGINS ?? '')
@@ -130,7 +134,7 @@ export const auth = betterAuth({
                     await takeDownSharesOf(request?.headers ?? new Headers(), doomed.id);
                 } catch (error) {
                     console.error('auth: account deletion stopped, shares not removed', {
-                        cause: error instanceof SharesError ? error.code : String(error),
+                        cause: error instanceof SharesError ? error.code : failureLine(error),
                     });
 
                     throw new APIError('SERVICE_UNAVAILABLE', {

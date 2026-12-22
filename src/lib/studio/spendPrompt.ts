@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { inboxOf } from '../auth/inbox.ts';
+import { failureText, ReportedError } from '../failure.ts';
 import { countedBucket } from '../proxy/caller.ts';
 import {
     refundReservation,
@@ -129,13 +130,13 @@ export const admitTurn = async (
             spend(),
             new Promise<never>((_, reject) => {
                 timer = setTimeout(
-                    () => reject(new Error(`no answer within ${timeoutMs} ms`)),
+                    () => reject(new ReportedError(`no answer within ${timeoutMs} ms`)),
                     timeoutMs,
                 );
             }),
         ]);
     } catch (error) {
-        console.error('studio: the prompt allowance could not be read', error);
+        console.error('studio: the prompt allowance could not be read', failureText(error));
 
         return problem({
             status: 503,

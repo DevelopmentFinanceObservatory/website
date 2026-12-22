@@ -3,6 +3,7 @@ import type { MetadataRoute } from 'next';
 import { API_REFERENCE_URL, apiReferenceServed } from '@/lib/docs/reference/reference';
 import { apiReference } from '@/lib/docs/reference/served';
 import { docsCorpus } from '@/lib/docs/source/source';
+import { failureText } from '@/lib/failure';
 import { libraryEnabled } from '@/lib/library/enabled';
 import { librarySlugs } from '@/lib/library/store';
 import { SITE_ORIGIN } from '@/lib/site';
@@ -19,7 +20,7 @@ const sourceIds = async (): Promise<string[]> => {
     try {
         return (await loadSources()).map((source) => source.id);
     } catch (error) {
-        console.error('sitemap: the source pages are left out', error);
+        console.error('sitemap: the source pages are left out', failureText(error));
 
         return [];
     }
@@ -30,7 +31,7 @@ const docsUrls = async (): Promise<string[]> => {
     try {
         return (await docsCorpus()).source.getPages().map((page) => page.url);
     } catch (error) {
-        console.error('sitemap: the docs pages are left out', error);
+        console.error('sitemap: the docs pages are left out', failureText(error));
 
         return [];
     }
@@ -55,7 +56,7 @@ const artifactSlugs = async (): Promise<string[]> => {
     try {
         return await librarySlugs();
     } catch (error) {
-        console.error('sitemap: the Library pages are left out', error);
+        console.error('sitemap: the Library pages are left out', failureText(error));
 
         return [];
     }

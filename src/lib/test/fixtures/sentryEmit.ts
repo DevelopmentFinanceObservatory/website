@@ -1,14 +1,18 @@
 /**
- * Sends one error and one transaction from a keyed request through Sentry,
+ * Sends two errors, one of them a failed query, and one transaction from a
+ * keyed request through Sentry,
  * set up with the site's options and a fake transport, and prints every
  * envelope it would have sent as JSON. Run in its own process per runtime by
  * src/lib/test/sentryHeaders.test.ts: plain `node` loads the Node SDK, and
  * `node --conditions=edge-light` loads the Edge one.
  *
- * SENTRY_EMIT_DEFAULTS=1 leaves the site's integrations out, so the test can
+ * SENTRY_EMIT_DEFAULTS=1 leaves the site's integrations and hooks out, so the test can
  * show that the probe catches the leak it guards against.
  */
 import { createRequire } from 'node:module';
+
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { DatabaseError } from 'pg';
 
 import type * as SentryModule from '@sentry/nextjs';
 
@@ -27,7 +31,11 @@ const options = sentryOptions(Sentry, {
 
 Sentry.init({
     ...options,
-    ...(process.env.SENTRY_EMIT_DEFAULTS === '1' && { integrations: [] }),
+    ...(process.env.SENTRY_EMIT_DEFAULTS === '1' && {
+        integrations: [],
+        beforeSend: undefined,
+        beforeBreadcrumb: undefined,
+    }),
     tracesSampleRate: 1,
     transport: () => ({
         send: async (envelope: unknown) => {
@@ -45,12 +53,26 @@ const headers = {
     'user-agent': 'sentry-probe/1',
 };
 
-// The error path: onRequestError in src/instrumentation.ts.
-Sentry.captureRequestError(
-    new Error('probe error'),
-    { path: '/api/v1/probe', method: 'GET', headers },
-    { routerKind: 'App Router', routePath: '/api/v1/[...path]', routeType: 'route' },
+// The error path: Next.js logs a request's error whole, then calls
+// onRequestError (src/instrumentation.ts).
+const refused = new DrizzleQueryError(
+    'insert into "user" ("email") values ($1)',
+    [process.env.PROBE_VALUE],
+    Object.assign(
+        new DatabaseError(`Failing row contains (${process.env.PROBE_VALUE}).`, 1, 'error'),
+        { severity: 'ERROR', code: '23505', table: 'user' },
+    ),
 );
+
+for (const error of [new Error('probe error'), refused]) {
+    // stdout holds the envelopes alone, and Sentry records the line first.
+    console.error(error);
+    Sentry.captureRequestError(
+        error,
+        { path: '/api/v1/probe', method: 'GET', headers },
+        { routerKind: 'App Router', routePath: '/api/v1/[...path]', routeType: 'route' },
+    );
+}
 
 // The transaction path: a sampled request with no error.
 Sentry.withIsolationScope((scope) => {

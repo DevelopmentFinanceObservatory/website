@@ -19,6 +19,7 @@ const fault = (): Error =>
             'error',
         ),
         {
+            severity: 'ERROR',
             code: '23505',
             detail: `Key (email)=(${marker}) already exists.`,
             hint: marker,

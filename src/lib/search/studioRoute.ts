@@ -6,6 +6,7 @@
  * Studio on `auto` and shows an inline Studio card on `offer`.
  */
 
+import { failureText } from '../failure.ts';
 import { guestPromptsUsed } from '../studio/promptAllowance.ts';
 
 import type { ResolveResponse, StudioRoute } from './types.ts';
@@ -139,7 +140,10 @@ export async function visitorIsGuest(readSession: () => Promise<unknown>): Promi
     try {
         return !(await readSession());
     } catch (error) {
-        console.error('data: the session read failed, so the page renders for a guest', error);
+        console.error(
+            'data: the session read failed, so the page renders for a guest',
+            failureText(error),
+        );
 
         return true;
     }

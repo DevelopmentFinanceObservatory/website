@@ -10,6 +10,7 @@ import { buildStudioShare, readShareJson } from '@/lib/chat/studioShare';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
+import { failureLine, messageOrFailure } from '@/lib/failure';
 import { createSearchShare, createSearchVersionShare } from '@/lib/search/searchShare';
 import { readSearchShareRequest } from '@/lib/search/searchShareRequest';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
@@ -68,7 +69,8 @@ const shareSearch = async (body: unknown, headers: Headers) => {
         // The platform refused the register/mint, or a v2 share's route 8
         // read — say which, don't store a link that can't open. The log
         // names the datasets and the cause.
-        const { message, cause } = error as Error;
+        const { cause } = error as Error;
+        const message = messageOrFailure(error);
         const code = (error as { code?: unknown }).code;
         const retryable = isRetryable(error as Error);
 
@@ -78,7 +80,7 @@ const shareSearch = async (body: unknown, headers: Headers) => {
                 ? v2.parts.map((part) => part.dataset)
                 : v1!.parts.map((part) => part.specId),
             error: message,
-            cause: cause instanceof Error ? cause.message : undefined,
+            cause: cause instanceof Error ? messageOrFailure(cause) : undefined,
         });
 
         return problem({
@@ -124,7 +126,7 @@ const snapshotServedAt = async (id: string): Promise<string | null> => {
     } catch (error) {
         console.error('share: a new snapshot could not be read back for its date', {
             share: id,
-            error: error instanceof SharesError ? error.code : String(error),
+            error: error instanceof SharesError ? error.code : failureLine(error),
         });
 
         return null;

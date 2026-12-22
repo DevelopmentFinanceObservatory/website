@@ -7,6 +7,7 @@ import { problem, rateLimitedProblem, requestInvalidProblem } from '@/lib/proxy/
 import { rateHeaders } from '@/lib/proxy/rateHeaders';
 import { hit } from '@/lib/proxy/rateLimit';
 import { getUser } from '@/lib/auth/session';
+import { failureLine, messageOrFailure } from '@/lib/failure';
 import {
     citeDownloadedVersion,
     keepDownloadedVersion,
@@ -64,7 +65,7 @@ const pin = async (req: NextRequest): Promise<Response> => {
     const text = await readBoundedText(req.body, MAX_DOWNLOAD_PIN_BODY).catch((error: unknown) => {
         // A client that hangs up mid-body, for one.
         console.error('download-pin: the body could not be read', {
-            error: error instanceof Error ? error.message : String(error),
+            error: failureLine(error),
         });
 
         return undefined;
@@ -143,8 +144,8 @@ const pin = async (req: NextRequest): Promise<Response> => {
         console.error('download-pin: the version frame is not pinned', {
             spec: body.specId,
             cv: body.contentVersion,
-            error: message,
-            cause: cause instanceof Error ? cause.message : undefined,
+            error: messageOrFailure(error),
+            cause: cause instanceof Error ? messageOrFailure(cause) : undefined,
         });
 
         if (message === VERSION_NOT_KEPT) {

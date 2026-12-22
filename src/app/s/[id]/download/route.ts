@@ -5,6 +5,7 @@ import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { readComponent } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
 import { readSharedBundle } from '@/lib/components/shareDrawing';
+import { messageOrFailure } from '@/lib/failure';
 import { getSearchShare } from '@/lib/search/searchShare';
 import {
     acceptsHtml,
@@ -105,7 +106,7 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
     } catch (error) {
         console.error('share-download: the download failed', {
             share: id,
-            error: error instanceof Error ? error.message : String(error),
+            error: messageOrFailure(error),
         });
 
         return reply(502, NOT_PREPARED);
@@ -292,13 +293,13 @@ const pinServed: PinServed = async ({ manifest, specId, digest }) => {
             principal,
         }),
     ).catch((error: unknown) => {
-        const { message, cause } = error as Error;
+        const { cause } = error as Error;
 
         console.error('share-download: the served version is not pinned', {
             spec: servedSpecId,
             cv: contentVersion,
-            error: message,
-            cause: cause instanceof Error ? cause.message : undefined,
+            error: messageOrFailure(error),
+            cause: cause instanceof Error ? messageOrFailure(cause) : undefined,
         });
     });
 };
