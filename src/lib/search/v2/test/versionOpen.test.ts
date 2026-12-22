@@ -13,6 +13,7 @@ import {
     latestFileHref,
     openLinkOf,
     openVersion,
+    openVersions,
     postVersionShare,
     seriesRows,
     shareTargets,
@@ -150,7 +151,7 @@ test('a version opens on route 10, and the facts name its dataset after a 308', 
     assert.deepEqual(calls, [`GET /v2/datasets/${SPEC}/versions/${CV}`]);
     assert.equal(opened.dataset, NEW_SPEC);
     assert.equal(opened.facts.id, NEW_CV);
-    assert.equal(opened.latestInstead, false);
+    assert.equal(opened.instead, null);
 });
 
 test('an old version the id map keeps no copy of opens the latest of the dataset its 404 names', async () => {
@@ -177,7 +178,7 @@ test('an old version the id map keeps no copy of opens the latest of the dataset
         `GET /v2/datasets/${SPEC}/versions/${CV}`,
         `POST /v2/datasets/${NEW_SPEC}/versions`,
     ]);
-    assert.equal(opened.latestInstead, true);
+    assert.equal(opened.instead, 'latest');
     assert.equal(opened.facts.id, NEW_CV);
 });
 
@@ -207,6 +208,80 @@ test('a dataset with no version opens its latest on route 8, and a refusal rejec
             { status, problem },
         );
     }
+});
+
+test('a link opens its other parts beside one that does not open', async () => {
+    const targets = [
+        { partIndex: 0, dataset: SPEC, version: CV, question: 'aid' },
+        { partIndex: 1, dataset: NEW_SPEC, version: NEW_CV, question: 'debt' },
+    ];
+    const opening = (code: string) =>
+        openVersions(targets, {
+            base: '',
+            fetchImpl: api((_, url) =>
+                url.includes(NEW_SPEC)
+                    ? json(200, versionFacts({ id: NEW_CV, dataset: NEW_SPEC }))
+                    : json(410, problemBody(410, code)),
+            ).fetchImpl,
+        });
+    const [gone, kept] = await opening('version_withdrawn');
+
+    assert.deepEqual(gone, { target: targets[0], facts: null, failure: null });
+    assert.equal(kept?.facts?.id, NEW_CV);
+
+    const [expired, beside] = await opening('version_expired');
+
+    assert.equal(expired?.facts, null);
+    assert.ok(expired && 'failure' in expired && expired.failure);
+    assert.equal(beside?.facts?.id, NEW_CV);
+});
+
+for (const [name, successor, code, failure] of [
+    ['opens at its successor', 200, null, undefined],
+    ['reads as withdrawn when its successor was', 410, 'version_withdrawn', null],
+    ['reads as withdrawn when its successor was replaced since', 410, 'version_replaced', null],
+    [
+        'says its data could not be read when its successor could not for now',
+        503,
+        'service_unavailable',
+        'The data could not be read.',
+    ],
+] as const) {
+    test(`a replaced version of a link ${name}`, async () => {
+        const target = { partIndex: 0, dataset: SPEC, version: CV, question: 'aid' };
+        const href = `/v2/datasets/${NEW_SPEC}/versions/${NEW_CV}`;
+        const { calls, fetchImpl } = api((_, url) =>
+            url.includes(NEW_CV)
+                ? json(
+                      successor,
+                      code
+                          ? problemBody(successor, code)
+                          : versionFacts({ id: NEW_CV, dataset: NEW_SPEC }),
+                      successor === 503 ? { 'Retry-After': '1', 'Cache-Control': 'no-store' } : {},
+                  )
+                : json(
+                      410,
+                      problemBody(410, 'version_replaced', { next: [{ method: 'GET', href }] }),
+                  ),
+        );
+        const [opened] = await openVersions([target], { base: '', fetchImpl });
+
+        assert.deepEqual(calls, [`GET /v2/datasets/${SPEC}/versions/${CV}`, `GET ${href}`]);
+        assert.deepEqual(opened?.target, target);
+        assert.equal(opened?.facts?.id, code ? undefined : NEW_CV);
+        assert.ok(opened);
+        assert.equal('instead' in opened ? opened.instead : null, code ? null : 'successor');
+        assert.equal('failure' in opened ? opened.failure : undefined, failure);
+    });
+}
+
+test('a replaced version of a link that names no successor reads as withdrawn', async () => {
+    const target = { partIndex: 0, dataset: SPEC, version: CV, question: 'aid' };
+    const { fetchImpl } = api(() => json(410, problemBody(410, 'version_replaced')));
+
+    assert.deepEqual(await openVersions([target], { base: '', fetchImpl }), [
+        { target, facts: null, failure: null },
+    ]);
 });
 
 test('a version offers each stored file at its route 11 link, with no column choice', () => {

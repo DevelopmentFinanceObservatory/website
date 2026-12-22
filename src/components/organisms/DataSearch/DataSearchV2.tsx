@@ -51,6 +51,7 @@ import {
     sharedVersionParts,
     versionShareBody,
 } from '@/lib/search/v2/versionOpen';
+import { isWithdrawn } from '@/lib/search/withdrawn';
 import { guestOutOfPrompts } from '@/lib/studio/promptAllowance';
 import { writeSeeds } from '@/lib/studio/seedStore';
 import { uuid } from '@/lib/uuid';
@@ -241,6 +242,13 @@ const DataSearchV2 = ({
     const interpreted = search.stream.interpretation?.parts ?? [];
     const declined = search.declined;
     const studioOffered = offerRoute !== null;
+    // An answer whose data was all withdrawn is not handed to Studio. Until
+    // it is whole, a part still to come may hold data.
+    const allWithdrawn =
+        phase === 'answered' &&
+        search.parts.length > 0 &&
+        search.parts.every(({ part }) => isWithdrawn(part));
+    const studioCard = studioOffered && !allWithdrawn;
     const onStudio = studioOffered || !studioSeed ? undefined : search.studioClick;
     const severalParts = search.parts.length > 1;
 
@@ -380,7 +388,8 @@ const DataSearchV2 = ({
                                         onStay={() => stay('button')}
                                     />
                                 ) : (
-                                    search.stayed && (
+                                    search.stayed &&
+                                    studioCard && (
                                         <StudioOffer
                                             onStudio={search.studioClick}
                                             inPlace
@@ -431,7 +440,7 @@ const DataSearchV2 = ({
                                                 }
                                                 onStudio={onStudio}
                                             />
-                                            {part.status === 'definite' && (
+                                            {part.status === 'definite' && !isWithdrawn(part) && (
                                                 <PartVersionActions dataset={part.dataset.id} />
                                             )}
                                         </div>
@@ -445,7 +454,7 @@ const DataSearchV2 = ({
                                     />
                                 )}
 
-                                {studioOffered && !search.stayed && move !== 'auto' && (
+                                {studioCard && !search.stayed && move !== 'auto' && (
                                     <StudioOffer
                                         onStudio={search.studioClick}
                                         onData={

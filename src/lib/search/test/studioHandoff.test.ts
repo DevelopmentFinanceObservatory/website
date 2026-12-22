@@ -23,6 +23,7 @@ import {
     studioHref,
 } from '../studioHandoff.ts';
 import {
+    type DefiniteHydratedPart,
     type HydratedPart,
     knownPart,
     type Operation,
@@ -31,7 +32,12 @@ import {
     type SentenceToken,
     type Spec,
 } from '../types.ts';
+import { searchSharePart } from '../searchShareRequest.ts';
 import type { AnswerStep, Part as PartV2 } from '../v2/types.ts';
+import { sharedVersionParts } from '../v2/versionOpen.ts';
+import { observationCount, withdrawnNotes } from '../view.ts';
+import { isWithdrawn, previewPart, servedParts, WITHDRAWN_TEXT } from '../withdrawn.ts';
+import { datasetRef } from '../../test/contractBodies.ts';
 import { readable, resolution } from './fixtures/resolution.ts';
 import { fixtures, type FixtureName } from './fixtures/index.ts';
 
@@ -580,3 +586,102 @@ test('a search asks an example when it was picked as one or reruns one that was'
     );
     assert.equal(handoffFromExample({ fromExample: true, edited: true }), false);
 });
+
+/** A definite part of one Spec id, as a settled run holds it. */
+const partOf = (specId: string, warnings: Part['warnings'] = []): HydratedPart => {
+    const [part] = hydratedParts('definite-single');
+    const known = knownPart(part!.part);
+
+    assert.ok(known?.status === 'definite');
+
+    const spec = { ...known.spec, spec_id: specId };
+
+    return { ...part!, part: { ...known, spec, warnings }, hydratedSpec: spec };
+};
+
+const WITHDRAWN = {
+    code: 'observations_withdrawn',
+    severity: 'warn',
+    message: 'withdrawn',
+};
+const kept = partOf('spec_kept');
+const byWarning = partOf('spec_gone', [WITHDRAWN]);
+const byReason = partOf('spec_gone');
+byReason.hydratedSpec = {
+    ...byReason.hydratedSpec!,
+    observations: {
+        series: [],
+        total_obs: 0,
+        truncated: false,
+        omitted: { reason: WITHDRAWN.code, message: WITHDRAWN.message },
+    },
+};
+
+test("a snapshot's captured rows show after the latest data was withdrawn, and only there", () => {
+    const captured = { series: [], total_obs: 7, truncated: false };
+
+    for (const gone of [byReason, byWarning]) {
+        const saved = { ...gone, captured } as DefiniteHydratedPart;
+        const preview = previewPart(saved);
+
+        assert.equal(preview.spec.observations, captured);
+        assert.equal(observationCount(preview.spec), 7);
+        assert.equal(isWithdrawn(preview), false);
+        // Until they land they are pending, which is not a withdrawal either.
+        assert.equal(previewPart({ ...saved, captured: null }).spec.observations, null);
+
+        // The share takes the latest version of each part, so this one stays out.
+        assert.deepEqual(
+            servedParts([saved, kept]).map((part) => searchSharePart(part).specId),
+            ['spec_kept'],
+        );
+        // Without them the part has its withdrawn line.
+        assert.deepEqual(withdrawnNotes([previewPart(gone as DefiniteHydratedPart)]), [
+            WITHDRAWN_TEXT,
+        ]);
+    }
+});
+
+const v2Part = (id: string, index: number, warnings?: PartV2['warnings']): PartV2 => ({
+    index,
+    status: 'definite',
+    dataset: datasetRef(id),
+    sentence: 's',
+    ...(warnings && { warnings }),
+});
+const v2Parts = [
+    v2Part('spec_gone', 0, [{ code: WITHDRAWN.code, severity: 'warn' }]),
+    v2Part('spec_kept', 1),
+];
+
+const controls: [string, () => string[]][] = [
+    ...[byReason, byWarning].flatMap((gone, at): [string, () => string[]][] => {
+        const how = at === 0 ? 'reason' : 'warning';
+
+        return [
+            [
+                `the v1 panel and share, by ${how}`,
+                () => servedParts([gone, kept]).map((part) => searchSharePart(part).specId),
+            ],
+            [
+                `the v1 Studio seeds, by ${how}`,
+                () => handoffSeeds([gone, kept]).map(({ spec }) => spec.spec_id),
+            ],
+        ];
+    }),
+    [
+        'the v2 share',
+        () =>
+            sharedVersionParts(
+                v2Parts.map((part, index) => ({ index, part })),
+                {},
+            ).map(({ dataset }) => dataset),
+    ],
+    ['the v2 Studio seeds', () => handoffSeedsV2(v2Parts).map(({ dataset }) => dataset.id)],
+];
+
+for (const [control, carried] of controls) {
+    test(`a withdrawn part is left out of ${control}, and the part beside it is kept`, () => {
+        assert.deepEqual(carried(), ['spec_kept']);
+    });
+}

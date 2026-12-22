@@ -14,6 +14,7 @@ import { entityChoiceGroups } from './parsedEdit.ts';
 import type { EntityChoiceGroup } from './parsedEdit.ts';
 import { entityOptionDcid } from './pickerState.ts';
 import type { OptionLike } from './pickerState.ts';
+import { isWithdrawn, WITHDRAWN_TEXT } from './withdrawn.ts';
 import type { ApiError, EntityOption } from './searchClient';
 import type {
     BreadthDim,
@@ -2360,6 +2361,23 @@ const OBSERVATIONS_OMISSION_TEXT: Record<
     observations_nothing_to_probe: 'There is nothing for the preview to fetch in this selection.',
     observations_clients_unavailable: 'The preview service is temporarily unavailable. Try again.',
 };
+
+/** The preview's line for each withdrawn part, led by the part's name when
+ *  the answer shows several. */
+export const withdrawnNotes = (
+    parts: {
+        variableText: string | null;
+        spec: SpecReading;
+        warnings?: { code?: string }[];
+    }[],
+): string[] =>
+    parts
+        .filter(isWithdrawn)
+        .map(({ variableText, spec }) =>
+            parts.length > 1
+                ? `${variableText ?? spec.shape?.label ?? '—'}: ${WITHDRAWN_TEXT}`
+                : WITHDRAWN_TEXT,
+        );
 
 const KNOWN_OMISSION_REASONS = new Set<string>([
     ...Object.keys(OBSERVATIONS_OMISSION_TEXT),

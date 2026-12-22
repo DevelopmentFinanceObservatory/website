@@ -11,15 +11,17 @@ import {
     datasetLinkHref,
     DOWNLOAD_FORMATS,
     latestFileHref,
-    openVersion,
+    openVersions,
     seriesRows,
     shareTargets,
     versionDownloads,
     type OpenedShare,
     type OpenedVersion,
+    type UnopenedVersion,
     type VersionDownloadLink,
     type VersionTarget,
 } from '@/lib/search/v2/versionOpen';
+import { WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
 const failureText = (error: unknown): string =>
     error instanceof Error && error.message ? error.message : 'The data could not be read.';
@@ -89,9 +91,11 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
         <div className={styles.results}>
             {opened.target.question && <p className={styles.eyebrow}>{opened.target.question}</p>}
             {facts.sentence && <p className={styles.resultsTitle}>{facts.sentence}</p>}
-            {opened.latestInstead && (
+            {opened.instead && (
                 <p className={styles.stepsLine}>
-                    The version this link names is no longer kept. This is the latest data.
+                    {opened.instead === 'latest'
+                        ? 'The version this link names is no longer kept. This is the latest data.'
+                        : 'This version was replaced. These are the figures of the version that replaced it.'}
                 </p>
             )}
             {series.length > 0 && (
@@ -139,7 +143,7 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
 type Opened =
     | { phase: 'loading' }
     | { phase: 'failed'; text: string }
-    | { phase: 'ready'; title: string | null; versions: OpenedVersion[] };
+    | { phase: 'ready'; title: string | null; versions: (OpenedVersion | UnopenedVersion)[] };
 
 const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare | null> => {
     const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
@@ -150,8 +154,8 @@ const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare |
 /**
  * A share or dataset link opened on the `/v2` version path
  * (src/lib/search/v2/versionOpen): each part's version facts, its series,
- * its first rows and its files. The parent keys it by the link, so another
- * link mounts a fresh view.
+ * its first rows and its files, or a line for one that did not open. The
+ * parent keys it by the link, so another link mounts a fresh view.
  */
 export const OpenedLinkView = ({
     link,
@@ -176,9 +180,7 @@ export const OpenedLinkView = ({
                 : link.kind === 'datasets'
                   ? link.targets
                   : [];
-            const versions = await Promise.all(
-                targets.map((target) => openVersion(target, { signal })),
-            );
+            const versions = await openVersions(targets, { signal });
 
             return { phase: 'ready', title: share?.query ?? null, versions };
         } catch (error) {
@@ -213,9 +215,26 @@ export const OpenedLinkView = ({
     return (
         <>
             {opened.title && <h1 className={styles.query}>{opened.title}</h1>}
-            {opened.versions.map((version) => (
-                <VersionFacts key={version.target.partIndex} opened={version} />
-            ))}
+            {opened.versions.map((version) =>
+                version.facts ? (
+                    <VersionFacts key={version.target.partIndex} opened={version} />
+                ) : (
+                    <div key={version.target.partIndex} className={styles.results}>
+                        {(version.target.question || opened.versions.length > 1) && (
+                            <p className={styles.eyebrow}>
+                                {version.target.question ?? version.target.dataset}
+                            </p>
+                        )}
+                        <p
+                            className={
+                                version.failure === null ? styles.resultsEmpty : styles.errorLine
+                            }
+                        >
+                            {version.failure ?? WITHDRAWN_TEXT}
+                        </p>
+                    </div>
+                ),
+            )}
         </>
     );
 };

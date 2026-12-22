@@ -62,6 +62,7 @@ import {
     type ViewEntry,
     whyRows,
 } from '@/lib/search/v2/view';
+import { isWithdrawn, WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
 /** Runs a view entry's action on the part, as the kind of edit it is. */
 export type ActV2 = (action: ViewAction, editKind: EditKind) => void;
@@ -566,8 +567,13 @@ const TokenRun = ({
     axes: ScopeAxis[];
     options: ReadOptions;
     onAct: ActV2;
-}) =>
-    tokens.map((token, index) => {
+}) => {
+    // A withdrawn part's sentence is plain text: its menus state counts.
+    if (isWithdrawn(part)) {
+        return tokens.map((token, index) => <span key={index}>{token.text}</span>);
+    }
+
+    return tokens.map((token, index) => {
         const axis = tokenAxis(token, axes);
         const role = pickerRole(token);
 
@@ -609,6 +615,7 @@ const TokenRun = ({
 
         return <span key={index}>{token.text}</span>;
     });
+};
 
 /** The class each segment's block takes: the heading is the part's <h2>. */
 const SEGMENT_CLASS: Record<Exclude<TokenSegment, 'heading'>, string | undefined> = {
@@ -1081,7 +1088,8 @@ const actionNote = (action: PartAction | undefined): string | null => {
  * One part of a v2 answer: its sentence with the measure, role and scope
  * menus, its own preview reading, the first rows of its version when
  * asked, "Also
- * available", the Why rows, and the part's callout or candidate cards.
+ * available", the Why rows, and the part's callout or candidate cards. A
+ * part whose data was withdrawn has its sentence and a line that says so.
  */
 export const PartView = ({
     part,
@@ -1108,14 +1116,15 @@ export const PartView = ({
     onPickReading: (card: CandidateCard) => void;
     onStudio?: () => void;
 }) => {
-    const value = part.status === 'definite' ? previewView(part.preview) : null;
-    const also = alsoAvailable(part);
+    const withdrawn = isWithdrawn(part);
+    const value = part.status === 'definite' && !withdrawn ? previewView(part.preview) : null;
+    const also = withdrawn ? [] : alsoAvailable(part);
     const { relatedTitle } = measureMenu(part);
     const callout = noDataCallout(part);
     const candidates = candidateCards(part);
     const loose = looseMatch(part);
     const note = actionNote(action);
-    const why: DepartureItem[] = whyRows(part).map((line) => {
+    const why: DepartureItem[] = (withdrawn ? [] : whyRows(part)).map((line) => {
         const lineAction = line.action;
 
         return {
@@ -1149,7 +1158,13 @@ export const PartView = ({
                     {value.unit && ` ${value.unit}`}
                 </p>
             )}
-            {part.status === 'definite' && (
+            {withdrawn && (
+                <div className={styles.results}>
+                    <p className={styles.resultsTitle}>Results Preview</p>
+                    <p className={styles.resultsEmpty}>{WITHDRAWN_TEXT}</p>
+                </div>
+            )}
+            {part.status === 'definite' && !withdrawn && (
                 <PreviewRowsTable preview={preview} onPreview={() => onPreview(part.dataset.id)} />
             )}
             {also.length > 0 && (
