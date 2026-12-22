@@ -257,6 +257,14 @@ test('a chart is estimated at the least height the page measures', () => {
     assert.equal(least(ranking(7), false, 28), 14);
     assert.equal(least(ranking(10), false, 28), 16);
     assert.equal(least(ranking(7, { leftOut: ['No figures for Italy.'] }), false, 28), 15);
+
+    // Under a left-out line a source takes the lines its name wraps to.
+    const named = (sourceName: string) => ({
+        ...ranking(7),
+        info: source(sourceName, { leftOut: ['No figures for Italy.'] }),
+    });
+
+    assert.equal(least(named('Multilateral development banks '.repeat(5)), false, 28), 16);
 });
 
 test('a ranking plot is one pitch per row plus the band; a ratio plot follows its width', () => {

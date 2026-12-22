@@ -2,11 +2,13 @@
 @use "mixins" as *;
 @use "shared" as *;
 
-// The card's bottom bar: the source line left, Built with right, level with
-// the source's first line. It is pinned to the card's bottom and never
-// crushed or clipped, and the content above it gives way.
+// The card's bottom bar, in two columns: the source at the left, over as many
+// lines as its name takes, and Built with at the right at its own width, level
+// with the source's last line. The bar is pinned to the card's bottom and never
+// crushed or clipped, so a longer source grows upwards and the content above
+// it gives way. lib/studio/footFit.ts estimates its height.
 .chrome {
-    @include flex(row, space-between, flex-start);
+    @include flex(row, space-between, flex-end);
 
     gap: rem(10);
     flex-shrink: 0;
@@ -55,7 +57,7 @@ button.leftOut {
 }
 
 // One line. The sentence clips with an ellipsis and the count stays whole,
-// except on a narrow stat card (see $stat-narrow-below).
+// except on a narrow stat card, where the sentence wraps ($stat-narrow-below).
 .leftOutLabel {
     min-width: 0;
     overflow: hidden;
@@ -71,6 +73,7 @@ button.leftOut {
 .chromeTags {
     @include flex(row, flex-start, center);
 
+    flex: 1;
     gap: rem(6);
     min-width: 0;
 }
@@ -99,9 +102,7 @@ button.leftOut {
 
 // The attribution line: the info mark, then the first source's full name
 // dotted underlined as a link and "+N more", wrapping under itself clear of
-// the mark. Under a left-out line it keeps to one line. The name gives way to
-// an ellipsis and "+N more" stays whole, so the foot takes two lines at most
-// before the note. A narrow stat card wraps both lines instead (below).
+// the mark. The name is shown whole on every card.
 .sourceLine {
     @include flex(row, flex-start, flex-start);
     @include font-size(11px, 1.35);
@@ -127,12 +128,7 @@ button.leftOut {
 .creditText {
     min-width: 0;
     overflow-wrap: anywhere;
-
-    .footLeftOut & {
-        @include flex(row, flex-start, baseline);
-
-        white-space: nowrap;
-    }
+    text-wrap: pretty;
 }
 
 .creditName {
@@ -145,20 +141,6 @@ button.leftOut {
         text-decoration-style: solid;
         text-decoration-color: currentColor;
     }
-
-    .footLeftOut & {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-}
-
-.creditMore {
-    flex-shrink: 0;
-
-    .footLeftOut & {
-        white-space: pre;
-    }
 }
 
 // A stat card narrower than 18 cells, statFit's KEY_NUMBER_ONE_LINE_W. A
@@ -170,40 +152,14 @@ button.leftOut {
 // frame.
 $stat-narrow-below: rem(316);
 
-// There the foot hides nothing. The Built with mark keeps the source's line
-// while both fit on it, and otherwise drops to a line of its own at the
-// right, which leaves the source the foot's full width to wrap across. The
-// left-out line and the source under it wrap too, in place of their
-// ellipses. The card's fit measures the foot as it wraps, so the card grows
-// by the lines it takes.
+// There the left-out line wraps in place of its ellipsis, and the card's fit
+// measures it as it wraps, so the card grows by the lines it takes.
 
 @container stat-card (width < #{$stat-narrow-below}) {
-    .chrome {
-        flex-wrap: wrap;
-        row-gap: rem(6);
-
-        > :last-child {
-            margin-left: auto;
-        }
-    }
-
     .leftOutLabel {
         overflow: visible;
         white-space: normal;
         overflow-wrap: anywhere;
-    }
-
-    .footLeftOut .creditText {
-        display: block;
-        white-space: normal;
-    }
-
-    .footLeftOut .creditName {
-        overflow: visible;
-    }
-
-    .footLeftOut .creditMore {
-        white-space: normal;
     }
 }
 

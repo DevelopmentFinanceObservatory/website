@@ -159,8 +159,8 @@ test('a table is read once, however many widths its height is asked at', () => {
 });
 
 // The rows Chrome lays out for a recorded key number at each width. At 14 cells
-// the title gives way to the three head buttons, and the Built with mark drops
-// under a source too long to stand beside it.
+// the title gives way to the three head buttons, and a long source wraps beside
+// the Built with mark.
 const LAID_OUT: [title: string, source: string, rows: Record<number, number>][] = [
     ['ODA, 2023', 'World Development Indicators', { 12: 9, 14: 8, 18: 8 }],
     [
@@ -192,6 +192,8 @@ const sourced = (label: string, sourceName: string, leftOut?: string[]): KeyNumb
         leftOut,
     },
 });
+const LONG_SOURCE =
+    'Joint Report on Multilateral Development Banks’ Climate Finance, with the annexes for low-income economies, 2024';
 const rowsAt = (widget: Widget, w: number) =>
     estimatedHeight(widget, resolveCardView(widget, undefined), w);
 
@@ -207,7 +209,7 @@ for (const [title, source, rows] of LAID_OUT) {
 
 test('a key number is estimated taller by each line its source, caption and left-out line take', () => {
     const plain = sourced('Aid', 'OECD DAC2A');
-    const twoLines = sourced(
+    const longName = sourced(
         'Aid',
         'World Bank International Debt Statistics (IDS) for developing countries',
     );
@@ -219,13 +221,17 @@ test('a key number is estimated taller by each line its source, caption and left
     const gap = ['No value for Kenya, Uganda or Tanzania in the latest year of the period'];
 
     assert.equal(rowsAt(plain, 14), 8);
-    // Two source lines, and the mark under them.
-    assert.equal(rowsAt(twoLines, 14), 10);
+    // Three source lines beside the mark at 14 cells, and two at 18.
+    assert.equal(rowsAt(longName, 14), 10);
+    assert.equal(rowsAt(longName, 18), 9);
     assert.equal(rowsAt(caption, 14), 9);
     assert.equal(rowsAt(caption, 18), 8);
     // The left-out line wraps under 18 cells and is cut to one line from there.
     assert.equal(rowsAt(sourced('Aid', 'OECD DAC2A', gap), 14), 10);
     assert.equal(rowsAt(sourced('Aid', 'OECD DAC2A', gap), 18), 9);
+    // A long source takes its lines under a left-out line too.
+    assert.equal(rowsAt(sourced('Aid', LONG_SOURCE, gap), 14), 12);
+    assert.equal(rowsAt(sourced('Aid', LONG_SOURCE, gap), 18), 11);
 });
 
 test('a key number starts at the wider width when its source makes it more than a row taller', () => {

@@ -4,6 +4,12 @@ import SiteOpenGraphImage from '@/app/opengraph-image';
 import { cardFonts } from '@/lib/cardFonts';
 import { kindLabel } from '@/lib/library/artifact';
 import { libraryEnabled } from '@/lib/library/enabled';
+import {
+    PREVIEW_SOURCES_LINE,
+    PREVIEW_TEXT_WIDTH,
+    PREVIEW_TITLE_LINE,
+    previewText,
+} from '@/lib/library/preview';
 import { artifactBySlug } from '@/lib/library/store';
 import { REVALIDATE_SECONDS } from '@/lib/share/readBudgets';
 import { shorten } from '@/lib/shorten';
@@ -56,7 +62,10 @@ const LibraryOpenGraphImage = async ({ params }: { params: Promise<{ slug: strin
 
     const { artifact } = found;
     const title = shorten(artifact.title, 90);
-    const sources = shorten(artifact.sources.map((source) => source.name).join(' · '), 70);
+    const { titleSize, sources, sourcesSize } = previewText(
+        title,
+        artifact.sources.map((source) => source.name),
+    );
 
     return new ImageResponse(
         <div
@@ -89,12 +98,13 @@ const LibraryOpenGraphImage = async ({ params }: { params: Promise<{ slug: strin
                 style={{
                     display: 'flex',
                     marginTop: 28,
-                    width: 560,
+                    width: PREVIEW_TEXT_WIDTH,
                     justifyContent: 'center',
-                    fontSize: title.length > 48 ? 44 : 56,
+                    fontSize: titleSize,
                     fontWeight: 500,
-                    lineHeight: 1.1,
+                    lineHeight: PREVIEW_TITLE_LINE,
                     letterSpacing: -1,
+                    wordBreak: 'break-word',
                 }}
             >
                 {title}
@@ -104,10 +114,11 @@ const LibraryOpenGraphImage = async ({ params }: { params: Promise<{ slug: strin
                     style={{
                         display: 'flex',
                         marginTop: 24,
-                        width: 560,
+                        width: PREVIEW_TEXT_WIDTH,
                         justifyContent: 'center',
-                        fontSize: 24,
-                        lineHeight: 1.3,
+                        fontSize: sourcesSize,
+                        lineHeight: PREVIEW_SOURCES_LINE,
+                        wordBreak: 'break-word',
                         color: '#5e5e52',
                     }}
                 >

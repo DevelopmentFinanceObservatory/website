@@ -24,8 +24,8 @@ import {
     tableDisplay,
     tableRows,
     tableWidthCells,
-    wrappedLines,
 } from '../../../../lib/studio/tableFit.ts';
+import { wrappedLines } from '../../../../lib/studio/textFit.ts';
 
 /**
  * The whiteboard's geometry: cells, card footprints and the "what does this
@@ -71,9 +71,8 @@ const TABLE_ROWS_MIN = tableRows({
 // the content column is 206 px. The longest compacted numbers ("27.09%",
 // "274.47", "22.9B") take about 100 px at 28 px type, the title wraps
 // beside the card's controls, the caption wraps under the number, and the
-// source name wraps across the foot with the Built with mark on a line of
-// its own (CardChrome.module.scss). From KEY_NUMBER_ONE_LINE_W the mark
-// sits beside the source.
+// source name wraps beside the Built with mark (CardChrome.module.scss). Under
+// KEY_NUMBER_ONE_LINE_W the line for what the data leaves out wraps too.
 // At 20 cells (400 px), the showcase's width, the longest source name we
 // carry ("World Bank International Debt Statistics (IDS)") fits on one line
 // beside the mark, and a title up to rem(280), about 38 characters at

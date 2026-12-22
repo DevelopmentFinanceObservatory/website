@@ -15,7 +15,7 @@
  */
 
 import type { ChartWidget } from '../chat/widgets';
-import { footPx } from './statFit.ts';
+import { footPx } from './footFit.ts';
 import { CARD_INSET, CELL_PX, headPx } from './tableFit.ts';
 
 /** Cells of plot height one category takes in a ranking, by default. */
@@ -259,8 +259,7 @@ const estimatedMetrics = (
 ): PlotMetrics => {
     const inner = widthCells * CELL_PX - CARD_INSET;
     const legend = shape.kind === 'ratio' && series.length > 1 ? LEGEND_PX : 0;
-    const chrome =
-        CARD_INSET + headPx(title, inner) + legend + 2 * CARD_GAP + footPx(info, inner, false);
+    const chrome = CARD_INSET + headPx(title, inner) + legend + 2 * CARD_GAP + footPx(info, inner);
 
     return {
         chrome: chrome / CELL_PX,
