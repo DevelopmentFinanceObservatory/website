@@ -11,7 +11,6 @@ import {
     SPAN_DEFAULT,
     SPAN_MAX,
     SPAN_MIN,
-    arrivalWidths,
     spawnSpan,
     tableOf,
     tidyFloor,
@@ -122,21 +121,6 @@ test('a fresh chart of many vertical bars starts no narrower than it reads', () 
     const resolved = resolveCardView(bars, undefined);
 
     assert.equal(spawnSpan(bars, resolved).w, widthRange(bars, resolved.view).min);
-});
-
-test('an arriving card narrows by 15% at most and widens to its kind limit', () => {
-    const widths = (...args: Parameters<typeof arrivalWidths>) => {
-        const { min, max } = arrivalWidths(...args);
-
-        return [min, max];
-    };
-
-    assert.deepEqual(widths('chart', 22), [19, 30]);
-    assert.deepEqual(widths('chart', 26, { min: 26, max: 34 }), [26, 30]);
-    assert.deepEqual(widths('table', 34), [29, 34]);
-    assert.deepEqual(widths('key_number', 14), [14, 18]);
-    assert.deepEqual(widths('key_number', 18), [14, 18]);
-    assert.deepEqual(widths('text', 14), [14, 18]);
 });
 
 test('a fresh note takes the rows its text wraps to', () => {
@@ -264,11 +248,11 @@ test('a chart yields one table object across calls, and a table is its own', () 
 });
 
 const WIDTHS: [name: string, widget: Widget, view: CardView | null, min: number, max: number][] = [
-    ['a line chart', chart, 'chart-line', 16, 34],
-    ['vertical bars of 3 categories', bars(3), 'chart-bar', 16, 34],
-    ['vertical bars of 20 categories', bars(20), 'chart-bar', 26, 34],
-    ['vertical bars of 40 categories', bars(40), 'chart-bar', 34, 34],
-    ['a ranking of 40 categories', { ...bars(40), horizontal: true }, 'chart-bar', 16, 34],
+    ['a line chart', chart, 'chart-line', 16, 38],
+    ['vertical bars of 3 categories', bars(3), 'chart-bar', 16, 38],
+    ['vertical bars of 20 categories', bars(20), 'chart-bar', 26, 38],
+    ['vertical bars of 40 categories', bars(40), 'chart-bar', 34, 38],
+    ['a ranking of 40 categories', { ...bars(40), horizontal: true }, 'chart-bar', 16, 38],
     ['a chart as a table', chart, 'chart-table', 16, 34],
     ['a table that cannot chart', table(['Country'], [['Kenya']]), null, 16, 34],
     ['a key number', stat, null, 12, 26],
@@ -331,7 +315,7 @@ const SNAPS: [
 ][] = [
     ['a readable line asked for 15 holds at 16', chart, 15, 16, false, 16],
     ['a readable line asked for 14 snaps to 10', chart, 14, 16, false, 10],
-    ['a readable line asked for 40 stops at 34', chart, 40, 22, false, 34],
+    ['a readable line asked for 40 stops at 38', chart, 40, 22, false, 38],
     ['a sparkline asked for 11 holds at 10', chart, 11, 10, false, 10],
     ['a sparkline asked for 15 holds at 10', chart, 15, 10, false, 10],
     ['a sparkline asked for 16 takes 16', chart, 16, 10, false, 16],

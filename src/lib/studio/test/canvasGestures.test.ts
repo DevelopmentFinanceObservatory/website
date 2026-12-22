@@ -154,6 +154,39 @@ type Press = Parameters<ReturnType<ReturnType<typeof UseCardResize>['startResize
 
 const asPress = (event: ReturnType<typeof pointer>) => event as unknown as Press;
 
+test("a chart that fills a phone's column resizes from the size it is drawn at", () => {
+    const flex = { min: 10, max: 36, ideal: 18 };
+    const cols = 22;
+    let state: RowsState = {
+        rows: [[['bars']]],
+        size: { bars: { w: 19, h: 15, flex, shaped: true } },
+        drawn: { bars: { rows: 18, width: cols, settled: true, shaped: true, flex } },
+    };
+    const hook = renderHook(() =>
+        useCardResize({
+            boardRef: noBoard,
+            CELL,
+            f: 1,
+            rows: state,
+            cols,
+            update: (change) => {
+                state = change(state);
+            },
+            settle: () => undefined,
+            height: 40,
+            column: () => true,
+        }),
+    );
+    const card = { widget: BARS, view: 'chart-bar' as const, widthOnly: false, noted: false };
+
+    hook.result().startResize('bars', card)(asPress(pointer(100, 100)));
+    hook.result().moveResize(asPress(pointer(100, 150)));
+    hook.result().endResize();
+    assert.equal(state.size.bars.w, cols);
+    assert.equal(state.size.bars.ask, 18 + 5);
+    hook.unmount();
+});
+
 test('a resize on a view narrower than the card minimum keeps the drawn width and asks the height there', () => {
     // BARS reads at 30 cells, wider than a 22-cell phone view, so
     // the card is drawn at 22 and its last report there is in `drawn`.
@@ -167,14 +200,29 @@ test('a resize on a view narrower than the card minimum keeps the drawn width an
     const update = (change: (rows: RowsState) => RowsState) => {
         state = change(state);
     };
+    let settled = 0;
+    const settle = () => {
+        settled += 1;
+    };
     const hook = renderHook(() =>
-        useCardResize({ boardRef: noBoard, CELL, f: 1, rows: state, cols, update, height: 40 }),
+        useCardResize({
+            boardRef: noBoard,
+            CELL,
+            f: 1,
+            rows: state,
+            cols,
+            update,
+            settle,
+            height: 40,
+        }),
     );
     const card = { widget: BARS, view: 'chart-bar' as const, widthOnly: false, noted: false };
 
     hook.result().startResize('bars', card)(asPress(pointer(100, 100)));
     hook.result().moveResize(asPress(pointer(100, 150)));
+    assert.equal(settled, 0, 'the lines it broke are packed at release');
     hook.result().endResize();
+    assert.equal(settled, 1);
 
     // The card answers the ask only at the width it is drawn at.
     assert.equal(rectsOf(state, cols).rects.bars.w, state.size.bars.w);
@@ -198,11 +246,15 @@ test('a resize on a view narrower than the card minimum keeps the drawn width an
     hook.unmount();
 });
 
-test("a card that fills a phone's column has no grip, and every other card has one", () => {
-    const state = rowsFromOrder(['k', 'c'], [[['k'], ['c']]], {
+test("a card that fills a phone's column has no grip unless its height can change", () => {
+    const loaded = rowsFromOrder(['k', 'c'], [[['k'], ['c']]], {
         k: { w: 14, h: 8 },
-        c: { w: 22, h: 20 },
+        c: { w: 19, h: 20 },
     });
+    const state = {
+        ...loaded,
+        size: { ...loaded.size, c: { ...loaded.size.c, shaped: true } },
+    };
     const grips = (column?: Column) => {
         const hook = renderHook(() =>
             useCardResize({
@@ -212,6 +264,7 @@ test("a card that fills a phone's column has no grip, and every other card has o
                 rows: state,
                 cols: 22,
                 update: () => undefined,
+                settle: () => undefined,
                 height: 40,
                 column,
             }),
@@ -224,7 +277,7 @@ test("a card that fills a phone's column has no grip, and every other card has o
     };
 
     assert.deepEqual(
-        grips((id) => id === 'k'),
+        grips(() => true),
         ['c'],
     );
     assert.deepEqual(grips(), ['k', 'c']);
@@ -246,6 +299,7 @@ test('a resize ends when its grip leaves the page, as a phone turned or the card
                 update: (change) => {
                     state = change(state);
                 },
+                settle: () => undefined,
                 height: 40,
                 column,
             }),

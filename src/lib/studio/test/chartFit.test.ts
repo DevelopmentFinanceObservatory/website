@@ -19,6 +19,7 @@ import {
     RATIO_MIN,
     ROW_PITCH,
     SPARK_SHAPE,
+    estimatedFlex,
     estimatedRows,
     fittedRows,
     flexRows,
@@ -230,6 +231,33 @@ for (const [name, widget, line, chrome, band, cells] of MEASURED) {
         assert.ok(Math.abs(estimatedRows(widget, line, 22) - cells) <= 2);
     });
 }
+
+test('a chart is estimated at the least height the page measures', () => {
+    const source = (sourceName: string, more: object = {}) =>
+        ({ sourceName, sourceCount: 1, indicatorCount: 1, ...more }) as ChartWidget['info'];
+    const least = (widget: ChartWidget, line: boolean, w: number) =>
+        estimatedFlex(widget, line, w).min;
+    const line = {
+        ...chart(26, 1, false),
+        title: 'OECD headline ODA from Group of Seven, 2000 to 2025',
+        info: source('OECD headline ODA (net flows to 2017, grant equivalents from 2018)'),
+    };
+
+    // Its title and source take two lines each at 22 cells, 6.45 cells of chrome.
+    assert.equal(least(line, true, 22), 13);
+    assert.equal(least({ ...line, title: 'ODA', info: source('OECD DAC1') }, true, 22), 12);
+
+    // One line each, 5.03 cells of chrome.
+    const ranking = (rows: number, more?: object) => ({
+        ...chart(rows, 1, true),
+        title: 'G7 member ODA (grant equivalents), 2025',
+        info: source('OECD DAC1', more),
+    });
+
+    assert.equal(least(ranking(7), false, 28), 14);
+    assert.equal(least(ranking(10), false, 28), 16);
+    assert.equal(least(ranking(7, { leftOut: ['No figures for Italy.'] }), false, 28), 15);
+});
 
 test('a ranking plot is one pitch per row plus the band; a ratio plot follows its width', () => {
     assert.equal(

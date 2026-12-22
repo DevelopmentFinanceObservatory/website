@@ -28,9 +28,9 @@ import { estimatedRows } from '@/lib/studio/chartFit';
  * a pad. A table of more than three rows turns it into the rows it shows.
  * A shorter table, a note and a sparkline resize in width alone. Like a drag,
  * holding the grip near the top or bottom edge auto-scrolls the sheet, and
- * the scrolled distance counts toward the resize (its own rAF loop). A card
- * that fills a phone's one column has no grip, since it is drawn at the
- * column's width whatever its own.
+ * the scrolled distance counts toward the resize (its own rAF loop). A key
+ * number, a note or a short table that fills a phone's one column has no grip.
+ * A chart or longer table there resizes from the column's width.
  */
 type UseCardResizeArgs = {
     boardRef: RefObject<HTMLDivElement | null>;
@@ -39,6 +39,8 @@ type UseCardResizeArgs = {
     rows: RowsState;
     cols: number;
     update: (change: (rows: RowsState) => RowsState) => void;
+    // Packs the cards the resize pushed off their line, once it has ended.
+    settle: () => void;
     // The sheet's height in cells, frozen as its floor while a grip is held.
     height: number;
     // The column as drawn (Column), which names the cards that fill it.
@@ -93,10 +95,12 @@ export const useCardResize = ({
     rows,
     cols,
     update,
+    settle,
     height,
     column = false,
 }: UseCardResizeArgs) => {
-    const canResize = (id: string) => typeof column !== 'function' || !column(id);
+    const fills = (id: string) => typeof column === 'function' && column(id);
+    const canResize = (id: string) => !fills(id) || rows.size[id]?.shaped === true;
     const startRef = useRef<{
         id: string;
         card: ResizeCard;
@@ -215,9 +219,9 @@ export const useCardResize = ({
                 return;
             }
 
-            // A card drawn narrower than its own width resizes from the width
+            // A card drawn at another width than its own resizes from the width
             // and height it is drawn at.
-            const w = Math.min(size.w, cols);
+            const w = fills(id) ? cols : Math.min(size.w, cols);
 
             if (w !== size.w) {
                 update((prev) => setWidth(prev, id, w));
@@ -229,7 +233,7 @@ export const useCardResize = ({
                 moved: false,
                 seen: {},
                 w,
-                h: size.w > cols ? (rows.drawn[id]?.rows ?? shownHeight(size)) : shownHeight(size),
+                h: w === size.w ? shownHeight(size) : (rows.drawn[id]?.rows ?? shownHeight(size)),
                 x: event.clientX,
                 y: event.clientY,
                 scrollTop: scrollerOf(boardRef)?.scrollTop ?? 0,
@@ -260,6 +264,7 @@ export const useCardResize = ({
         rafRef.current = 0;
         // The sheet may shrink to fit now — after the release, not mid-drag.
         setFloor(null);
+        settle();
     };
 
     // A grip that leaves the page under the pointer, as its card does or as a

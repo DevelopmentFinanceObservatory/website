@@ -2163,20 +2163,24 @@ test('Stop clears the cards on their way at once', async (t) => {
 
 test('an expected card shows on an empty page and on one that holds cards, and Stop clears it', async (t) => {
     const expecting = readFileSync(
-        new URL('./fixtures/event-25-activity-step-expected-card.json', import.meta.url),
+        new URL('./fixtures/event-25-activity-step-expected-cards.json', import.meta.url),
         'utf8',
     );
+    const frame = JSON.parse(expecting);
+    const search = { ...frame, step_id: 's8', tool: 'search', expected_cards: undefined };
+    // A page that holds cards outlines them once the turn looks for data.
+    let frames: unknown[] = [];
 
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
         if (String(input) !== '/api/studio/turn') return new Response('{}', { status: 404 });
 
-        // The frame arrives and the stream stays open.
+        // The frames arrive and the stream stays open.
         return new Response(
             new ReadableStream({
                 start(controller) {
                     controller.enqueue(
                         new TextEncoder().encode(
-                            `data: ${JSON.stringify(JSON.parse(expecting))}\n\n`,
+                            frames.map((each) => `data: ${JSON.stringify(each)}\n\n`).join(''),
                         ),
                     );
                 },
@@ -2189,6 +2193,8 @@ test('an expected card shows on an empty page and on one that holds cards, and S
     for (const saved of [null, drawn()]) {
         const page = renderHook(() => useChat());
 
+        frames = saved ? [frame, search] : [frame];
+
         if (saved) page.result().hydrate(saved);
 
         await page.settle();
@@ -2196,7 +2202,7 @@ test('an expected card shows on an empty page and on one that holds cards, and S
         await page.settle(20);
         assert.deepEqual(
             page.result().coming.map(({ id, expected }) => [id, expected]),
-            [['expected', true]],
+            [['expected.0', true]],
         );
         page.result().stop();
         await page.settle(20);
@@ -2209,7 +2215,7 @@ test('an expected card that comes after Stop on a switch, whose stream runs on, 
     const fixture = (name: string) =>
         JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
     const proposed = fixture('event-22-plan-proposed-unit.json');
-    const expecting = fixture('event-25-activity-step-expected-card.json');
+    const expecting = fixture('event-25-activity-step-expected-cards.json');
     const { choice_id: choice } = proposed.decisions[0];
     let send: (frame: unknown) => void = () => {};
 
@@ -2243,6 +2249,7 @@ test('an expected card that comes after Stop on a switch, whose stream runs on, 
     page.result().switchChoice(choice, 'EUR-current');
     await page.settle(40);
     send(expecting);
+    send({ ...expecting, step_id: 's8', tool: 'search', expected_cards: undefined });
     await page.settle(20);
     assert.equal(expected(), 1);
     page.result().stop();

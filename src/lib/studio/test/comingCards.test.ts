@@ -25,8 +25,8 @@ const read = <T>(name: string): T =>
 const line = read<ActivityStepFrame>('event-24-activity-step-coming-cards.json');
 const created = read<ComponentCreated>('event-06-component-created.json');
 const ids = (state: ComingState) => state.announced.map((card) => card.id);
-const after = (frames: StudioFrame[], state = NO_COMING) =>
-    frames.reduce((held, frame) => comingAfter(held, frame, 2), state);
+const after = (frames: StudioFrame[], state = NO_COMING, turn = 2) =>
+    frames.reduce((held, frame) => comingAfter(held, frame, turn), state);
 const step = (status: ActivityStepFrame['status'], id = line.step_id): ActivityStepFrame => ({
     event: 'activity.step',
     seq: 9,
@@ -57,7 +57,6 @@ test('an announced card holds a place from its running line until a card names i
 
     for (const end of [
         step('complete'),
-        step('failed'),
         { event: 'done', seq: 9, trace_id: 't' },
         { event: 'error', seq: 9, error: { error: 'internal', detail: 'x' } },
         read<StudioFrame>('event-03-plan-proposed.json'),
@@ -69,6 +68,24 @@ test('an announced card holds a place from its running line until a card names i
     // A stream that drops ends them too.
     assert.deepEqual(ids(comingEnded(announced)), []);
     assert.equal(comingEnded(NO_COMING), NO_COMING);
+});
+
+test('the cards of a drawing line that failed keep their places until another line announces cards, a card comes, or the stream ends', () => {
+    const failed = after([line, step('failed')]);
+    const again = {
+        ...line,
+        step_id: 's2',
+        coming: [{ ...line.coming![0]!, placeholder_id: 's2.0' }],
+    };
+
+    assert.deepEqual(ids(failed), ['s1.0', 's1.1']);
+    assert.deepEqual(ids(after([step('running', 's8'), step('complete', 's8')], failed)), [
+        's1.0',
+        's1.1',
+    ]);
+    assert.deepEqual(ids(after([again], failed)), ['s2.0']);
+    assert.deepEqual(ids(after([created], failed)), []);
+    assert.deepEqual(ids(after([{ event: 'done', seq: 9, trace_id: 't' }], failed)), []);
 });
 
 test('an announced entry of another type, or without an id or a title, is dropped', () => {
@@ -85,22 +102,36 @@ test('an announced entry of another type, or without an id or a title, is droppe
     assert.deepEqual(comingEntriesOf(null), []);
 });
 
-// The harness's second running frame of the open line s3, expecting a chart.
-const expecting = read<ActivityStepFrame>('event-25-activity-step-expected-card.json');
-const expected = () => comingAfter(NO_COMING, expecting, 2);
+// The harness's second running frame of the open line s3, expecting a line chart.
+const expecting = read<ActivityStepFrame>('event-25-activity-step-expected-cards.json');
+const search = { ...step('running', 's8'), tool: 'search' } as ActivityStepFrame;
+const afterIn = after;
+const expected = () => comingAfter(NO_COMING, expecting, 1);
 
-test('an expected card is outlined by a value the page knows, beside no other placeholder', () => {
+test('expected cards are outlined by the kinds the page knows, beside no other placeholder', () => {
     const outlined = (value: unknown) =>
         comingAfter(
             NO_COMING,
-            { ...expecting, expected_card: value } as ActivityStepFrame,
-            2,
+            { ...expecting, expected_cards: value } as ActivityStepFrame,
+            1,
         ).announced.map(({ id, type, title, expected: guess }) => [id, type, title, guess]);
 
-    assert.deepEqual(outlined('chart'), [['expected', 'line_chart', '', true]]);
-    assert.deepEqual(outlined('key_number'), [['expected', 'stat_card', '', true]]);
+    assert.deepEqual(outlined([{ type: 'line_chart' }]), [['expected.0', 'line_chart', '', true]]);
+    // In order, with a kind the page does not know dropped, and three at most.
+    assert.deepEqual(
+        outlined(
+            ['bar_chart', 'pie', 'table', 'stat_card', 'line_chart'].map((type) => ({
+                type,
+            })),
+        ),
+        [
+            ['expected.0', 'bar_chart', '', true],
+            ['expected.1', 'table', '', true],
+            ['expected.2', 'stat_card', '', true],
+        ],
+    );
 
-    for (const value of ['line_chart', 'table', '', 1, null, undefined]) {
+    for (const value of ['line_chart', ['line_chart'], [{ type: 'pie' }], [], 1, null]) {
         assert.deepEqual(outlined(value), [], String(value));
     }
 
@@ -108,7 +139,7 @@ test('an expected card is outlined by a value the page knows, beside no other pl
     const held = expected();
     const announced = after([line]);
 
-    assert.equal(comingAfter(held, expecting, 2), held);
+    assert.equal(comingAfter(held, expecting, 1), held);
     assert.equal(comingAfter(announced, expecting, 2), announced);
 
     const running = after([read<StudioFrame>('event-16-plan-approved.json')]);
@@ -118,6 +149,7 @@ test('an expected card is outlined by a value the page knows, beside no other pl
 
 test('an expected card outlives its line and ends at the first announced batch, any created card or the stream’s end', () => {
     const held = expected();
+    const after = (frames: StudioFrame[], state: ComingState) => afterIn(frames, state, 1);
 
     assert.equal(after([step('complete', expecting.step_id)], held), held);
     assert.equal(after([step('running', 's4'), step('failed', 's4')], held), held);
@@ -142,19 +174,22 @@ test('an expected card outlives its line and ends at the first announced batch, 
     for (const settled of [
         after([line, step('complete')], held),
         after([created], held),
-        comingStopped(held, 2),
+        comingStopped(held, 1),
     ]) {
         assert.deepEqual(ids(after([expecting], settled)), []);
-        assert.deepEqual(ids(comingAfter(settled, expecting, 3)), ['expected']);
+        assert.deepEqual(ids(comingAfter(comingAfter(settled, expecting, 3), search, 3)), [
+            'expected.0',
+        ]);
     }
 
     assert.deepEqual(ids(comingEnded(held)), []);
 });
 
-test('the tools a turn opens on keep its expected card when one is a search or a fetch, and end it otherwise', () => {
+test('the tools the first turn opens on keep its expected card when one is a search or a fetch, and end it otherwise', () => {
     const tool = (name: string | null, status: ActivityStepFrame['status'] = 'running') =>
         ({ ...step(status, 's8'), tool: name }) as ActivityStepFrame;
     const held = expected();
+    const after = (frames: StudioFrame[], state: ComingState) => afterIn(frames, state, 1);
     const sought = (state: ComingState) => state.announced.map((card) => !!card.sought);
 
     assert.deepEqual(sought(held), [false]);
@@ -202,8 +237,38 @@ test('the tools a turn opens on keep its expected card when one is a search or a
         // Neither the field sent again nor a later search brings it back.
         assert.deepEqual(ids(after([tool('search'), expecting], ended)), [], name);
         assert.deepEqual(ids(after([line], ended)), ['s1.0', 's1.1'], name);
-        assert.deepEqual(ids(comingAfter(ended, expecting, 3)), ['expected'], name);
+        assert.deepEqual(
+            ids(comingAfter(comingAfter(ended, expecting, 3), search, 3)),
+            ['expected.0'],
+            name,
+        );
     }
+});
+
+test('a later turn outlines its expected cards at its first search or fetch, whatever ran before', () => {
+    const tool = (name: string, status: ActivityStepFrame['status'] = 'running') =>
+        ({ ...step(status, `s-${name}`), tool: name }) as ActivityStepFrame;
+    const recalled = [tool('recall'), tool('recall', 'complete')];
+    const shown = (frames: StudioFrame[]) =>
+        after(frames).announced.map(({ id, type, sought }) => [id, type, !!sought]);
+
+    assert.deepEqual(shown([expecting, ...recalled]), []);
+
+    for (const name of ['search', 'fetch']) {
+        for (const frames of [
+            [expecting, tool(name)],
+            [expecting, ...recalled, tool(name)],
+            [...recalled, tool(name), expecting],
+        ]) {
+            assert.deepEqual(shown(frames), [['expected.0', 'line_chart', true]], name);
+        }
+    }
+
+    // A card, a stop, a running plan or the next turn leaves nothing for a later search.
+    assert.deepEqual(shown([expecting, created, search]), []);
+    assert.deepEqual(ids(after([search], comingStopped(after([expecting]), 2))), []);
+    assert.deepEqual(shown([expecting, read('event-16-plan-approved.json'), search]), []);
+    assert.deepEqual(ids(comingAfter(after([expecting]), search, 3)), []);
 });
 
 // The recorded plan run's approval stream (e2e/studio-replay/fixtures/
@@ -296,6 +361,26 @@ test('a waiting plan shows its answering step as planned, and a card drawn for a
 
     assert.deepEqual(planned([]), ['planned:pv1/s2']);
     assert.deepEqual(planned([drawn]), []);
+});
+
+test('a planned card carries the kind its turn was first expected to draw, which outlives the guess', () => {
+    const steps = [{ id: 's2', label: 'Chart aid', gives_answer: true }];
+    const guessOf = (state: ComingState, waiting: { steps: typeof steps } | null) =>
+        plannedCards({
+            state,
+            waiting: waiting && { ...waiting, answerStepId: null },
+            cards: [],
+        }).map(({ type, guess }) => [type, guess]);
+    const proposed = read<StudioFrame>('event-03-plan-proposed.json');
+    const offered = after([expecting, proposed]);
+    const approved = after([read<StudioFrame>('event-16-plan-approved.json')], offered);
+
+    assert.deepEqual(guessOf(offered, { steps }), [[null, 'line_chart']]);
+    assert.deepEqual(guessOf(approved, null)[0], [null, 'line_chart']);
+    // Another turn's guess says nothing about this plan.
+    assert.deepEqual(guessOf(comingAfter(after([expecting]), proposed, 3), { steps }), [
+        [null, undefined],
+    ]);
 });
 
 test('no placeholders read as the one empty list', () => {

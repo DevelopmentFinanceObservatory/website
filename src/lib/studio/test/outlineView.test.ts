@@ -33,16 +33,14 @@ test('a batch leaves the view alone only when the outline it replaces moved it',
     assert.equal(view.replaced(2, BOARD), false, 'a later batch is revealed');
 });
 
-test("a batch takes the outline's place only at the outline's corner, for its own turn", () => {
-    const at = (col: number, row: number, turn = 2) => ({ turn, col, row });
-    const outline = { ...at(23, 0), expected: true, leaving: true };
-    const batch = (...corners: ReturnType<typeof at>[]) =>
-        corners.map((corner) => ({ ...corner, expected: false, leaving: false }));
+test("a batch takes the outline's place only in the outline's element, at its corner", () => {
+    const at = (mark: number, col: number, row: number) => ({ mark, col, row, expected: false });
+    const outline = { ...at(1, 23, 0), expected: true };
 
-    assert.equal(takesOutline(batch(at(23, 0), at(0, 21)), [outline]), true);
-    assert.equal(takesOutline(batch(at(0, 21)), [outline]), false);
-    assert.equal(takesOutline(batch(at(23, 0, 3)), [outline]), false);
-    assert.equal(takesOutline(batch(at(23, 0)), [{ ...outline, leaving: false }]), false);
+    assert.equal(takesOutline([at(1, 23, 0), at(2, 0, 21)], [outline]), true);
+    assert.equal(takesOutline([at(1, 0, 21)], [outline]), false);
+    assert.equal(takesOutline([at(2, 23, 0)], [outline]), false);
+    assert.equal(takesOutline([at(1, 23, 0)], [{ ...outline, expected: false }]), false);
 });
 
 test('a turn that drew nothing goes back to where the outline found the view, unless the view is the reader’s', () => {

@@ -4,7 +4,10 @@ import { type RefObject, useEffect, useState } from 'react';
 
 import { type BoardView, scrollerOf } from './board';
 
-const COLS_SETTLE_MS = 100;
+// How long a width in cells holds before the lines are packed for it. The side
+// panel stands still for about 100 ms before it opens and slows to under a cell
+// in 100 ms as it stops, and neither is a width to pack for.
+const COLS_SETTLE_MS = 250;
 
 const sameView = (a: BoardView, b: BoardView): boolean =>
     a.left === b.left &&

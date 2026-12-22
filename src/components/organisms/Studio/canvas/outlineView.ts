@@ -6,17 +6,17 @@ import type { Rect } from './layout.ts';
  *  wrapped at, when it went, and the glide that carried it. */
 type Move = { from: number; cols: number; at: number; glide: Glide };
 
-type Outline = Pick<Rect, 'col' | 'row'> & { turn: number; expected: boolean; leaving: boolean };
+type Outline = Pick<Rect, 'col' | 'row'> & { mark: number; expected: boolean };
 
-/** Whether a placeholder of the batch `fresh` stands at the corner the outline
- *  of its turn's expected card is leaving. */
-export const takesOutline = (fresh: readonly Outline[], ghosts: readonly Outline[]): boolean =>
-    ghosts.some(
+/** Whether a placeholder of the batch `fresh` is drawn by the element that drew
+ *  an expected card's outline in `before`, the placeholders last drawn, and
+ *  stands at the corner it stood at. */
+export const takesOutline = (fresh: readonly Outline[], before: readonly Outline[]): boolean =>
+    before.some(
         (old) =>
-            old.leaving &&
             old.expected &&
             fresh.some(
-                ({ turn, col, row }) => turn === old.turn && col === old.col && row === old.row,
+                ({ mark, col, row }) => mark === old.mark && col === old.col && row === old.row,
             ),
     );
 

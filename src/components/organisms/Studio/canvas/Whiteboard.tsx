@@ -28,7 +28,8 @@ import { restingTop, scrollerOf, scrollView } from './board';
 import { DRAG_THRESHOLD, selectionAfter, type SelectTarget, selectTarget } from './cardPress';
 import CardBody from './cards/CardBody';
 import type { CardExtras } from './cards/types';
-import { type Coming, comingNotice, ghostLabel, titledGhosts } from './comingGhosts';
+import ComingOutline from './ComingOutline';
+import { type Coming, comingNotice, placeholderOf, titledGhosts } from './comingGhosts';
 import {
     type CardView,
     effectiveKind,
@@ -319,6 +320,7 @@ const Whiteboard = ({
         canUndo,
         fitCard,
         update,
+        settle,
         endUndo,
         raise,
         actions,
@@ -485,6 +487,7 @@ const Whiteboard = ({
         rows,
         cols: viewCols,
         update,
+        settle,
         height,
         column: drawnColumn,
     });
@@ -678,22 +681,24 @@ const Whiteboard = ({
 
     // A batch of placeholders moves the view, except one that stands at
     // the corner of an outline the view went to.
-    const followGhosts = useEffectEvent((fresh: readonly GhostSlot[]) => {
-        const [first] = fresh;
+    const followGhosts = useEffectEvent(
+        (fresh: readonly GhostSlot[], before: readonly GhostSlot[]) => {
+            const [first] = fresh;
 
-        if (first?.expected) {
-            outlineView.stand(first.turn, initialLayout);
-        } else if (
-            first &&
-            outlineView.replaced(first.turn, initialLayout) &&
-            takesOutline(fresh, ghosts) &&
-            !landed(first.turn)
-        ) {
-            return;
-        }
+            if (first?.expected) {
+                outlineView.stand(first.turn, initialLayout);
+            } else if (
+                first &&
+                outlineView.replaced(first.turn, initialLayout) &&
+                takesOutline(fresh, before) &&
+                !landed(first.turn)
+            ) {
+                return;
+            }
 
-        showGhosts(fresh);
-    });
+            showGhosts(fresh);
+        },
+    );
 
     // Each batch of placeholders that appears is announced once. A batch is
     // the placeholders standing that the board did not hold standing before,
@@ -702,6 +707,8 @@ const Whiteboard = ({
     // expected card's outline is a guess. It counts once its turn looks for
     // data, so until then it moves nothing, and it is not announced.
     const seenGhosts = useRef<Set<string>>(new Set());
+    // The placeholders of the render before.
+    const lastGhosts = useRef<readonly GhostSlot[]>([]);
     const noticeTimer = useRef(0);
     // The words for the latest batch, and the placeholders standing when it
     // came. The status reads them only while no other placeholder stands, so
@@ -711,6 +718,10 @@ const Whiteboard = ({
     const [notice, setNotice] = useState<{ words: string; keys: ReadonlySet<string> } | null>(null);
 
     useEffect(() => {
+        const before = lastGhosts.current;
+
+        lastGhosts.current = ghosts;
+
         const standing = ghosts.filter(
             (ghost) => !ghost.leaving && (!ghost.expected || ghost.sought),
         );
@@ -731,7 +742,7 @@ const Whiteboard = ({
             seenGhosts.current.add(ghost.key);
         }
 
-        followGhosts(fresh);
+        followGhosts(fresh, before);
 
         const announced = fresh.filter((ghost) => !ghost.expected);
 
@@ -1182,39 +1193,23 @@ const Whiteboard = ({
                 />
             )}
 
-            {/* The cards a running turn announced stand as dashed outlines in
-                the rows, moving with them, at the size their cards will take.
-                They take no pointer, focus or menu, and the status below
-                announces each batch once. One whose card landed fades under
-                it. An expected card's outline has no label and no
-                announcement. */}
-            {ghosts.map((ghost) => {
-                // A standing outline parts around a held card as the cards do.
-                const at = (!ghost.leaving && preview?.rects[ghost.key]) || ghost;
-
-                return (
-                    <div
-                        key={ghost.key}
-                        className={classNames(styles.coming, ghost.leaving && styles.comingLeaving)}
-                        style={{
-                            translate: `${origin.x + at.col * CELL}px ${origin.y + at.row * CELL}px`,
-                            width: at.w * CELL,
-                            height: at.h * CELL,
-                        }}
-                        aria-hidden="true"
-                        data-coming={ghost.id}
-                    >
-                        {!ghost.expected && (
-                            <p className={styles.comingLabel}>
-                                <span className={styles.comingKind}>{ghostLabel(ghost.type)}</span>
-                                {ghost.title && titledIds.has(ghost.id) && (
-                                    <span className={styles.comingTitle}>{ghost.title}</span>
-                                )}
-                            </p>
-                        )}
-                    </div>
-                );
-            })}
+            {/* The cards on their way stand as outlines in the rows, moving
+                with them, at the size their cards will take. They take no
+                pointer, focus or menu, and the status below announces each
+                batch once. An expected card's outline is a guess and is not
+                announced. */}
+            {ghosts.map((ghost) => (
+                <ComingOutline
+                    key={ghost.mark}
+                    ghost={ghost}
+                    // A standing outline parts around a held card as the
+                    // cards do.
+                    at={(!ghost.leaving && preview?.rects[ghost.key]) || ghost}
+                    origin={origin}
+                    cell={CELL}
+                    titled={titledIds.has(ghost.id)}
+                />
+            ))}
             {prompt && (
                 <span role="status" className={styles.comingStatus}>
                     {notice &&
@@ -1391,6 +1386,9 @@ const Whiteboard = ({
                         <div
                             className={styles.cardBox}
                             data-card-box=""
+                            // A card that took an outline's place takes over
+                            // from its sketch (Card and TableCard's styles).
+                            data-landed={placeholderOf(widget) ? '' : undefined}
                             // Read by cardPress.ts and the cursors: a read-only
                             // card or a fading one is not draggable, so a press
                             // on it pans the board.

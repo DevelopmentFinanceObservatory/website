@@ -19,21 +19,25 @@
  * save does not hold it and a read of the harness's state does not restore
  * it. An announced one starts at its drawing line's
  * running frame (`coming`) and ends when a card names it
- * (`created_from.placeholder_id`), when that line closes (`complete` or
- * `failed`), or when the stream ends (`done`, a pause, `error`) or drops
- * (comingEnded).
+ * (`created_from.placeholder_id`), when that line closes as `complete`, or
+ * when the stream ends (`done`, a pause, `error`) or drops (comingEnded). One
+ * whose line `failed` stays, since the harness mostly draws again
+ * (`retrying`), until a line announces cards, which take its place, or a card
+ * is created.
  *
- * An expected one (`expected`) is the outline of the card a question is
- * likely to draw first, before any line announces one. It starts at a
- * running line's `expected_card` and outlives that line. The tools a turn
- * opens on decide it: the running lines with a `tool` that come before the
+ * An expected one (`expected`) stands for a card a question is likely to
+ * draw, before any line announces one. A running line's `expected_cards`
+ * names one to three of them, which outlive that line and end together. In the
+ * conversation's first turn they start at that line. The tools the turn opens
+ * on then decide it: the running lines with a `tool` that come before the
  * first of them closes. A `search` or `fetch` among them lets the view go to
- * it from that line on (`sought`). When one closes and none was, it ends,
- * since such a turn mostly talks about the cards already shown. It also ends
- * when a line announces cards, when any card is created, or when the stream
- * ends or drops. Once it has ended, or the reader has stopped the turn, the
- * turn takes no other. The canvas leaves it out where it would move a card
- * (useSlots).
+ * them from that line on (`sought`). When one closes and none was, they end.
+ * In a later turn they start at its first `search` or `fetch`, since a turn
+ * that runs neither mostly talks about or edits the cards already shown. They also end
+ * when a line announces cards, which take their places in order, when any
+ * card is created, or when the stream ends or drops. Once they have ended, or
+ * the reader has stopped the turn, the turn takes no others. The canvas
+ * leaves one out where it would move a card (useSlots).
  */
 
 import { asRecord } from '../asRecord.ts';
@@ -50,9 +54,10 @@ const isComingType = (value: unknown): value is ComingType => TYPES.some((type) 
 /** One placeholder: its id, the kind that lands (null on a planned one),
  *  its title, the page turn it belongs to, and the step it stands for (the
  *  drawing line's `step_id`, or the plan step's id on a planned one). On an
- *  `expected` one the type gives the outline its size and names no kind,
- *  the title is empty, and `sought` is set once its turn opened on a
- *  search or a fetch. */
+ *  `expected` one the type is a guess, the title is empty, and `sought` is
+ *  set once its turn opened on a search or a fetch. `retrying` is set on an
+ *  announced one whose drawing line failed. A planned one carries the kind its
+ *  turn was first expected to draw (`guess`), which only its sketch shows. */
 export type ComingCard = {
     id: string;
     type: ComingType | null;
@@ -61,6 +66,8 @@ export type ComingCard = {
     stepId: string;
     expected?: true;
     sought?: true;
+    retrying?: true;
+    guess?: ComingType;
 };
 
 /** What the stream has told the page: the announced placeholders, the
@@ -68,7 +75,8 @@ export type ComingCard = {
  *  line of that turn announced cards), the page turn of the last plan
  *  offered (`planTurn`), whose placeholders a waiting plan shows, the page
  *  turn that is opening with the ids of the tool lines it has run
- *  (`opening`), the one that opened on a search or a fetch (`soughtTurn`),
+ *  (`opening`), the kinds a turn was expected to draw with the line that
+ *  said so (`guess`), the one that opened on a search or a fetch (`soughtTurn`),
  *  and the one that takes no expected card (`settledTurn`), since it opened
  *  on other tools, has announced or created a card, or was stopped. */
 export type ComingState = {
@@ -81,6 +89,7 @@ export type ComingState = {
     } | null;
     planTurn: number;
     opening: { turn: number; stepIds: readonly string[] };
+    guess: { turn: number; types: readonly ComingType[]; stepId: string } | null;
     soughtTurn: number;
     settledTurn: number;
 };
@@ -90,6 +99,7 @@ export const NO_COMING: ComingState = {
     running: null,
     planTurn: 0,
     opening: { turn: 0, stepIds: [] },
+    guess: null,
     soughtTurn: 0,
     settledTurn: 0,
 };
@@ -116,10 +126,16 @@ export const comingEntriesOf = (
             : [];
     });
 
-/** The type whose footprint a running line's `expected_card` asks for, or
- *  null for a value the page does not know. */
-const expectedType = (value: unknown): ComingType | null =>
-    value === 'chart' ? 'line_chart' : value === 'key_number' ? 'stat_card' : null;
+// The most cards a running line can expect.
+const EXPECTED_MAX = 3;
+
+/** The kinds a running line's `expected_cards` names, in order. An entry of
+ *  a kind the page does not know is dropped. */
+const expectedTypes = (value: unknown): ComingType[] =>
+    (Array.isArray(value) ? value : [])
+        .map((entry: unknown) => asRecord(entry)?.['type'])
+        .filter(isComingType)
+        .slice(0, EXPECTED_MAX);
 
 /** The placeholder a created card fills, or null. */
 export const placeholderOf = (from: unknown): string | null => {
@@ -140,6 +156,24 @@ const without = (state: ComingState, keep: (card: ComingCard) => boolean): Comin
 const settled = (state: ComingState, turn: number): ComingState =>
     state.settledTurn === turn ? state : { ...state, settledTurn: turn };
 
+// The outlines of the cards `guess` names.
+const expectedCards = (
+    { turn, types, stepId }: NonNullable<ComingState['guess']>,
+    sought: boolean,
+): ComingCard[] =>
+    types.map((type, index) => ({
+        id: `expected.${index}`,
+        type,
+        title: '',
+        turn,
+        stepId,
+        expected: true,
+        ...(sought && { sought: true }),
+    }));
+
+// The conversation's first page turn.
+const FIRST_TURN = 1;
+
 // The tools whose line, as a turn opens, says the turn is getting data.
 const DATA_TOOLS: readonly string[] = ['search', 'fetch'];
 
@@ -157,7 +191,7 @@ const toolCalled = (
     const ran = stepIds.includes(stepId);
 
     if (status !== 'running') {
-        return ran
+        return ran && turn === FIRST_TURN
             ? settled(
                   without(state, (card) => !card.expected),
                   turn,
@@ -169,12 +203,16 @@ const toolCalled = (
         return ran ? state : { ...state, opening: { turn, stepIds: [...stepIds, stepId] } };
     }
 
+    const { announced, guess, running } = state;
+    // Placeholders of a drawing line or a running plan say more than a guess.
+    const starts = guess?.turn === turn && announced.length === 0 && running === null;
+
     return {
         ...state,
         soughtTurn: turn,
-        announced: state.announced.map((card) =>
-            card.expected ? { ...card, sought: true } : card,
-        ),
+        announced: starts
+            ? expectedCards(guess, true)
+            : announced.map((card) => (card.expected ? { ...card, sought: true } : card)),
     };
 };
 
@@ -183,6 +221,20 @@ const toolCalled = (
 export const comingAfter = (state: ComingState, frame: StudioFrame, turn: number): ComingState => {
     switch (frame.event) {
         case 'activity.step': {
+            if (
+                frame.status === 'failed' &&
+                state.announced.some((card) => !card.expected && card.stepId === frame.step_id)
+            ) {
+                return {
+                    ...state,
+                    announced: state.announced.map((card) =>
+                        !card.expected && card.stepId === frame.step_id
+                            ? { ...card, retrying: true }
+                            : card,
+                    ),
+                };
+            }
+
             if (frame.status === 'complete' || frame.status === 'failed') {
                 return toolCalled(
                     without(state, (card) => !!card.expected || card.stepId !== frame.step_id),
@@ -196,11 +248,12 @@ export const comingAfter = (state: ComingState, frame: StudioFrame, turn: number
             const entries = comingEntriesOf(frame.coming);
 
             if (entries.length === 0) {
-                const type = expectedType(frame.expected_card);
+                const types = expectedTypes(frame.expected_cards);
 
                 // Placeholders of a drawing line or a running plan say more.
                 if (
-                    !type ||
+                    types.length === 0 ||
+                    state.guess?.turn === turn ||
                     state.settledTurn === turn ||
                     state.announced.length > 0 ||
                     state.running
@@ -208,23 +261,17 @@ export const comingAfter = (state: ComingState, frame: StudioFrame, turn: number
                     return toolCalled(state, frame, turn);
                 }
 
+                const guess = { turn, types, stepId: frame.step_id };
+                const sought = state.soughtTurn === turn;
+
                 return {
                     ...state,
-                    announced: [
-                        {
-                            id: 'expected',
-                            type,
-                            title: '',
-                            turn,
-                            stepId: frame.step_id,
-                            expected: true,
-                            ...(state.soughtTurn === turn && { sought: true }),
-                        },
-                    ],
+                    guess,
+                    announced: sought || turn === FIRST_TURN ? expectedCards(guess, sought) : [],
                 };
             }
 
-            const standing = state.announced.filter((card) => !card.expected);
+            const standing = state.announced.filter((card) => !card.expected && !card.retrying);
             const held = new Set(standing.map((card) => card.id));
             const fresh = entries
                 .filter((entry) => !held.has(entry.id))
@@ -250,7 +297,7 @@ export const comingAfter = (state: ComingState, frame: StudioFrame, turn: number
             const id = placeholderOf(frame.created_from);
 
             return settled(
-                without(state, (card) => !card.expected && card.id !== id),
+                without(state, (card) => !card.expected && !card.retrying && card.id !== id),
                 turn,
             );
         }
@@ -314,9 +361,11 @@ export const plannedCards = ({
     waiting: { steps: readonly PlanStep[]; answerStepId: string | null } | null;
     cards: readonly Widget[];
 }): ComingCard[] => {
-    const { running } = state;
+    const { running, guess } = state;
 
     if (running?.drawing) return [];
+
+    const guessed = (turn: number) => guess?.turn === turn && { guess: guess.types[0] };
 
     if (running) {
         const drawn = new Set(
@@ -338,6 +387,7 @@ export const plannedCards = ({
                           title: step.label,
                           turn: running.turn,
                           stepId: step.id ?? '',
+                          ...guessed(running.turn),
                       },
                   ]
                 : [];
@@ -356,6 +406,7 @@ export const plannedCards = ({
         title: step.label,
         turn: state.planTurn,
         stepId: step.id,
+        ...guessed(state.planTurn),
     }));
 };
 

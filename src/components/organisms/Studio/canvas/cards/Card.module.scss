@@ -96,6 +96,25 @@
     }
 }
 
+// On a card that took an outline's place, the number is uncovered from left to
+// right where the outline's sketch of it stood.
+
+@media (prefers-reduced-motion: no-preference) {
+    [data-landed] .keyFace {
+        animation: face-in 420ms $slot-ease backwards;
+    }
+}
+
+@keyframes face-in {
+    from {
+        clip-path: inset(-10% 100% -10% 0);
+    }
+
+    to {
+        clip-path: inset(-10% 0 -10% 0);
+    }
+}
+
 .keyNumber {
     @include font-size(28px, 0.95);
 

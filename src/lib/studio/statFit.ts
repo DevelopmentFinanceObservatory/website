@@ -65,10 +65,11 @@ const LEFT_OUT_LINE = LEFT_OUT_TYPE * 1.3;
 const LEFT_OUT_GAP = 8;
 const LEFT_OUT_MORE_GAP = 6;
 
-// The foot's height: what the data leaves out, the source, and the mark beside
-// the source or under it. On a card from KEY_NUMBER_ONE_LINE_W the left-out
-// line is cut to one line, as the source under it is.
-const footPx = (info: CardInfo | undefined, inner: number, narrow: boolean): number => {
+/** A card's foot in px: what the data leaves out, the source, and the mark
+ *  beside the source or under it. `narrow` is a stat card under
+ *  KEY_NUMBER_ONE_LINE_W, and any other card cuts the left-out line and the
+ *  source under it to one line each. */
+export const footPx = (info: CardInfo | undefined, inner: number, narrow: boolean): number => {
     const credit = info ? sourceLine(info) : null;
     const more = credit?.more ? ` +${credit.more} more` : '';
     const text = credit ? `${credit.first ?? credit.lead}${more}` : '';

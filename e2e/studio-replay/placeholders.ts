@@ -3,17 +3,18 @@
  * contract's placeholder members added (coming.ts). The Prompt layout draws
  * each placeholder (`data-coming`) from its drawing line's running frame
  * until its card lands in its place, the line closes or the stream ends.
- * An expected card's outline stands in the last row, without a label, from the
- * question's opening line until the first card takes its place or the first of
- * the turn's tools ends with no `search` or `fetch` started, which alone move
- * the view to it. The classic layout draws neither and behaves as it does without the
- * members.
+ * The outlines of expected cards stand in the last row, named by kind, until
+ * the announced cards take their places. In the first turn they come with the
+ * question's opening line, and go when the first of its tools ends with no
+ * `search` or `fetch` started. In a later turn they come with its first
+ * `search` or `fetch`, which alone move the view to them. The classic layout
+ * draws neither and behaves as it does without the members.
  */
 import assert from 'node:assert/strict';
 
 import type { Page } from 'playwright-core';
 
-import { withComing, withExpected } from './coming.ts';
+import { type Expected, withComing, withExpected } from './coming.ts';
 import { openStudio, playTurn, type Session, settle } from './page.ts';
 import {
     clean,
@@ -69,7 +70,8 @@ const ghosts = (page: Page) =>
 
             return {
                 id: ghost.dataset.coming!,
-                label: ghost.querySelector('[class*="comingKind"]')?.textContent ?? '',
+                label:
+                    ghost.querySelector('[class*="comingKind"]:not([data-off])')?.textContent ?? '',
                 left: Math.round(box.left - board.left),
                 top: Math.round(box.top - board.top),
                 width: Math.round(box.width),
@@ -77,6 +79,38 @@ const ghosts = (page: Page) =>
             };
         }),
     );
+
+// The properties the endless animations of the placeholders change.
+const waitsBy = (page: Page) =>
+    page.evaluate(() => {
+        const kept = new Set(['offset', 'computedOffset', 'easing', 'composite']);
+        const changed = [...document.querySelectorAll('[data-coming]')]
+            .flatMap((ghost) => ghost.getAnimations({ subtree: true }))
+            .map((one) => one.effect as KeyframeEffect)
+            .filter((effect) => effect.getComputedTiming().iterations === Infinity)
+            .flatMap((effect) => effect.getKeyframes().flatMap(Object.keys))
+            .filter((name) => !kept.has(name));
+
+        return [...new Set(changed)];
+    });
+
+// Keeps the element that draws each placeholder, to be asked for later.
+const keepGhosts = (page: Page) =>
+    page.evaluate(() => {
+        Object.assign(window, {
+            replayKept: [...document.querySelectorAll('[data-coming]')],
+        });
+    });
+
+// The places among the placeholders of the elements kept, in order.
+const keptGhosts = (page: Page) =>
+    page.evaluate(() => {
+        const drawn = [...document.querySelectorAll('[data-coming]')];
+
+        return (window as unknown as { replayKept: Element[] }).replayKept.map((one) =>
+            drawn.indexOf(one),
+        );
+    });
 
 // Where card `id` stands on the board, measured as `ghosts` measures.
 const placeOf = (page: Page, id: string) =>
@@ -137,7 +171,7 @@ const countGhosts = (page: Page) =>
 const ghostsSeen = (page: Page) =>
     page.evaluate(() => (window as unknown as { replayGhosts: Set<string> }).replayGhosts.size);
 
-// A placeholder leaves with a fade (comingLeaving) and is gone after it.
+// A placeholder leaves with a fade and is gone after it.
 const LEAVE_MS = 3000;
 
 const noGhosts = async (page: Page) => {
@@ -228,10 +262,10 @@ const canvasAfter = ({ turns }: Scenario): Manifest =>
         null,
     )!;
 
-// `five` asked on the canvas `charts` left, expecting a first card of `size`.
+// `five` asked on the canvas `charts` left, expecting cards of `types`.
 // It opens on a search, or on `opensOn` (withExpected).
 export const followUp = (
-    size: 'chart' | 'key_number',
+    types: readonly Expected[],
     opensOn?: string | readonly string[],
     charts = twoCharts(),
 ): Scenario => {
@@ -241,7 +275,7 @@ export const followUp = (
             name: 'chart-five',
             turns: [...charts.turns, onCanvas(loadScenario('five').turns[0]!, canvasAfter(charts))],
         }),
-        size,
+        types,
         opensOn,
     );
 };
@@ -260,7 +294,7 @@ export const undrawn = (opensOn: string | null = 'search'): Scenario => {
                 onCanvas(loadScenario('words').turns[0]!, canvasAfter(charts)),
             ],
         },
-        'chart',
+        ['line_chart'],
         opensOn,
     );
 };
@@ -291,9 +325,9 @@ export const EIGHT_LAST = 'cmp_replay_eight_c7';
 export const todayView: { eight?: Awaited<ReturnType<typeof canvasView>> } = {};
 
 // A question on the canvas `twoCharts` left whose expected card never comes. Its
-// first tool is `opensOn`, or it runs none (null). The outline scrolls the
-// view, unless the turn runs no search or the window is tall enough to show
-// it (`unmoved`). The view starts at `from`. `meanwhile` runs while the
+// first tool is `opensOn`, or it runs none (null), which outlines nothing. The
+// outline scrolls the view, unless the window is tall enough to show it
+// (`unmoved`). The view starts at `from`. `meanwhile` runs while the
 // outline stands, and the turn then ends, or is stopped. The view then goes
 // `back` to where it was, or `stays`.
 const noCard = (
@@ -343,7 +377,7 @@ const noCard = (
         await restedView(page);
         assert.deepEqual(
             (await ghosts(page)).map((ghost) => ghost.id),
-            ['expected'],
+            opensOn === null ? [] : ['expected.0'],
         );
 
         const moved = await scrollTop(page);
@@ -464,23 +498,30 @@ export const PLACEHOLDERS: Regression[] = [
                     wraps: await footWraps(page, FIVE[index]!),
                 })),
             );
-            // Each row of placeholders, by its top, and the rows its cards grew by.
-            const grown = [...new Set(stood.map((ghost) => ghost.top))].map((top) => {
-                const row = landed.filter(({ ghost }) => ghost.top === top);
+            // How far the cards above placeholder `at` pushed its card down,
+            // which is what the rows over its own columns grew by.
+            const shiftOf = (at: (typeof stood)[number]) => {
+                const above = landed.filter(
+                    ({ ghost }) =>
+                        ghost.top < at.top &&
+                        ghost.left < at.left + at.width &&
+                        at.left < ghost.left + ghost.width,
+                );
                 const tallest = (heights: number[]) => Math.max(...heights);
 
-                return {
-                    top,
-                    by:
-                        tallest(row.map(({ place }) => place.height)) -
-                        tallest(row.map(({ ghost }) => ghost.height)),
-                };
-            });
+                return [...new Set(above.map(({ ghost }) => ghost.top))]
+                    .map((top) => above.filter(({ ghost }) => ghost.top === top))
+                    .reduce(
+                        (sum, row) =>
+                            sum +
+                            tallest(row.map(({ place }) => place.height)) -
+                            tallest(row.map(({ ghost }) => ghost.height)),
+                        0,
+                    );
+            };
 
             for (const { ghost, place, wraps } of landed) {
-                const shift = grown
-                    .filter((row) => row.top < ghost.top)
-                    .reduce((sum, row) => sum + row.by, 0);
+                const shift = shiftOf(ghost);
                 const taller = place.height - ghost.height;
                 const spare = kinds.get(ghost.id) === 'stat_card' && wraps ? cell : 0;
 
@@ -519,18 +560,21 @@ export const PLACEHOLDERS: Regression[] = [
         },
     },
     {
-        // The outline outlives the line that carried it, with no label and
-        // nothing announced, and the first card lands where it stood.
-        name: 'an expected card is outlined without words and the first card takes its place',
+        // The outline outlives the line that carried it, named as a guess and
+        // not announced, and the first card lands where it stood.
+        name: 'an expected card is outlined by its kind and the first card takes its place',
         layout: 'prompt',
-        scenario: () => withExpected(withComing(loadScenario('five')), 'key_number'),
+        scenario: () => withExpected(withComing(loadScenario('five')), ['stat_card']),
         run: async (session) => {
             const { page } = session;
             const { release, played } = await heldAtDrawing(session);
             const [outline, ...others] = await ghosts(page);
 
-            assert.deepEqual([outline?.id, outline?.label, others.length], ['expected', '', 0]);
-            assert.equal(await page.locator('[data-coming]').textContent(), '');
+            assert.deepEqual(
+                [outline?.id, outline?.label, others.length],
+                ['expected.0', 'Key number', 0],
+            );
+            assert.deepEqual(await waitsBy(page), ['opacity'], 'the sketch stands still');
             assert.equal(await statusWords(page), '');
             release();
             await within('the turn', played, 40_000);
@@ -550,7 +594,7 @@ export const PLACEHOLDERS: Regression[] = [
     {
         name: 'Stop leaves no expected card’s outline',
         layout: 'prompt',
-        scenario: () => withExpected(withComing(loadScenario('five')), 'chart'),
+        scenario: () => withExpected(withComing(loadScenario('five')), ['line_chart']),
         run: async (session) => {
             const { page } = session;
 
@@ -568,7 +612,7 @@ export const PLACEHOLDERS: Regression[] = [
         // above keeps its place throughout.
         name: 'an expected card is outlined below the canvas’s cards and moves none of them',
         layout: 'prompt',
-        scenario: () => followUp('chart'),
+        scenario: () => followUp(['line_chart']),
         run: async (session) => {
             const { page, player } = session;
 
@@ -580,10 +624,15 @@ export const PLACEHOLDERS: Regression[] = [
             const { release, played } = await heldAtDrawing(session, 2);
             const [outline, ...others] = await ghosts(page);
 
-            assert.deepEqual([outline?.id, outline?.label, others.length], ['expected', '', 0]);
+            assert.deepEqual(
+                [outline?.id, outline?.label, others.length],
+                ['expected.0', 'Line chart', 0],
+            );
             assert.ok(stood && outline && outline.top >= stood.top + stood.height);
             assert.deepEqual(await placeOf(page, CHART), stood);
             assert.ok((await scrollTop(page)) > before, 'the view goes to the outline');
+
+            await keepGhosts(page);
 
             // A view moved without the reader's hand shows whether the batch
             // moves it again.
@@ -601,19 +650,15 @@ export const PLACEHOLDERS: Regression[] = [
             await settle(page);
             await still(page);
 
-            // The outline fades out before it leaves the page.
-            await page.waitForFunction(
-                () => !document.querySelector('[data-coming="expected"]'),
-                null,
-                { timeout: LEAVE_MS },
-            );
-
             const announced = await ghosts(page);
 
+            // The guess became the first of them in the element that drew it.
             assert.deepEqual(
                 announced.map((ghost) => ghost.id),
                 ['s13.0', 's13.1', 's13.2'],
             );
+            assert.match(announced[0]!.label, / · drawing$/);
+            assert.deepEqual(await keptGhosts(page), [0]);
             assert.deepEqual([announced[0]!.left, announced[0]!.top], [outline.left, outline.top]);
             assert.deepEqual(await placeOf(page, CHART), stood);
             assert.equal(await scrollTop(page), 0);
@@ -632,11 +677,12 @@ export const PLACEHOLDERS: Regression[] = [
     },
     {
         // Beside a lone chart the outline is in sight, so the search leaves the
-        // view where it is, a little below the sheet's top. The window is short
+        // view where it is, a little below the sheet's top. The outline fills
+        // the chart's line, so the two are sized together. The window is short
         // enough for the sheet to scroll and tall enough to show the chart.
         name: 'an expected card beside the only chart moves neither it nor the view',
         layout: 'prompt',
-        scenario: () => followUp('chart', undefined, loadScenario('chart')),
+        scenario: () => followUp(['line_chart'], undefined, loadScenario('chart')),
         run: async (session) => {
             const { page } = session;
             const from = 20;
@@ -659,11 +705,14 @@ export const PLACEHOLDERS: Regression[] = [
 
             const [outline, ...others] = await ghosts(page);
 
-            assert.deepEqual([outline?.id, others.length], ['expected', 0]);
+            assert.deepEqual([outline?.id, others.length], ['expected.0', 0]);
             assert.ok(stood && outline);
             assert.equal(outline.top, stood.top);
-            assert.ok(outline.left >= stood.left + stood.width);
-            assert.deepEqual(await placeOf(page, CHART), stood);
+
+            const joined = await placeOf(page, CHART);
+
+            assert.deepEqual([joined?.left, joined?.top], [stood.left, stood.top]);
+            assert.ok(joined && outline.left >= joined.left + joined.width);
             assert.equal(await scrollTop(page), from);
 
             release();
@@ -673,8 +722,18 @@ export const PLACEHOLDERS: Regression[] = [
 
             const place = await placeOf(page, FIVE[0]!);
 
-            assert.deepEqual([place?.left, place?.top], [outline.left, outline.top]);
-            assert.deepEqual(await placeOf(page, CHART), stood);
+            const beside = await placeOf(page, CHART);
+
+            // A key number came where a chart was outlined, so the line is
+            // sized for the two of them. Both stay on it, as far apart.
+            assert.ok(place && beside);
+            assert.deepEqual([beside.left, beside.top], [stood.left, stood.top]);
+            assert.equal(place.top, outline.top);
+            assert.equal(
+                place.left - (beside.left + beside.width),
+                outline.left - (joined.left + joined.width),
+            );
+            assert.equal(place.left + place.width, outline.left + outline.width);
             await noGhosts(page);
             clean(session);
         },
@@ -684,7 +743,7 @@ export const PLACEHOLDERS: Regression[] = [
         // cards that follow it.
         name: 'the cards after an expected card that moved no view are brought into view',
         layout: 'prompt',
-        scenario: () => followUp('chart'),
+        scenario: () => followUp(['line_chart']),
         run: async (session) => {
             const { page, player } = session;
 
@@ -733,16 +792,16 @@ export const PLACEHOLDERS: Regression[] = [
         view: 'unmoved',
         height: 1500,
     }),
-    noCard('an expected card of a turn that runs no tool moves nothing', {
+    noCard('a follow-up that runs no tool outlines no expected card and moves nothing', {
         view: 'unmoved',
         opensOn: null,
     }),
     {
-        // The view waits for the search, and the recall that starts ahead of it
-        // in the same response leaves the outline standing.
-        name: 'an expected card takes the view once a search starts',
+        // The outline comes with the search, not with the recall that starts
+        // ahead of it in the same response.
+        name: 'a follow-up outlines its expected card, and takes the view, once a search starts',
         layout: 'prompt',
-        scenario: () => followUp('chart', ['recall', 'search']),
+        scenario: () => followUp(['line_chart'], ['recall', 'search']),
         run: async (session) => {
             const { page, player } = session;
 
@@ -758,7 +817,7 @@ export const PLACEHOLDERS: Regression[] = [
             await restedView(page);
             assert.deepEqual(
                 (await ghosts(page)).map((ghost) => ghost.id),
-                ['expected'],
+                [],
             );
             assert.equal(await scrollTop(page), 0);
 
@@ -774,11 +833,12 @@ export const PLACEHOLDERS: Regression[] = [
         },
     },
     {
-        // The reader is asking about a card on show. The outline goes with the
-        // view untouched, and cards announced later come as they do without it.
-        name: 'an expected card ends when the turn opens on another tool, and its cards still come into view',
+        // The turn reads a card on show before it looks for data. Nothing is
+        // outlined for the reading, and the outline then stands until the
+        // announced cards take its place.
+        name: 'a follow-up that opens on another tool outlines its expected card at the search after it',
         layout: 'prompt',
-        scenario: () => followUp('chart', 'recall'),
+        scenario: () => followUp(['line_chart'], 'recall'),
         run: async (session) => {
             const { page, player } = session;
 
@@ -789,12 +849,26 @@ export const PLACEHOLDERS: Regression[] = [
 
             await countGhosts(page);
 
-            const { release, played } = await heldAtDrawing(session, 2);
+            const reached = new Promise((resolve) => player.once('held', resolve));
+            const search = player.holdNext((frame) => frame.tool === 'search');
+            const played = playTurn(session, 2);
 
-            await noGhosts(page);
+            played.catch(() => {});
+            await within('the search held', reached);
             await restedView(page);
-            assert.equal(await ghostsSeen(page), 1, 'the outline stood before the tool line');
+            assert.equal(await ghostsSeen(page), 0, 'the recall outlines nothing');
             assert.equal(await scrollTop(page), 0);
+
+            const drawing = new Promise((resolve) => player.once('held', resolve));
+            const release = player.holdNext((frame) => Array.isArray(frame.coming));
+
+            search();
+            await within('the drawing line held', drawing);
+            await restedView(page);
+            assert.deepEqual(
+                (await ghosts(page)).map((ghost) => ghost.id),
+                ['expected.0'],
+            );
 
             const held = new Promise((resolve) => player.once('held', resolve));
             const go = player.holdNext(created);
@@ -806,7 +880,7 @@ export const PLACEHOLDERS: Regression[] = [
                 (await ghosts(page)).map((ghost) => ghost.id),
                 ['s13.0', 's13.1', 's13.2'],
             );
-            assert.ok((await scrollTop(page)) > 0, 'the announced cards come into view');
+            assert.ok((await scrollTop(page)) > 0, 'the cards are in view');
             go();
             await within('the turn', played, 40_000);
             await still(page);
@@ -883,20 +957,6 @@ export const PLACEHOLDERS: Regression[] = [
 
                     void held.then(async () => {
                         await settle(page);
-                        // The Planned outline fades out before it leaves the
-                        // page.
-                        await page
-                            .waitForFunction(
-                                () =>
-                                    ![...document.querySelectorAll('[data-coming]')].some(
-                                        (ghost) =>
-                                            ghost.querySelector('[class*="comingKind"]')
-                                                ?.textContent === 'Planned',
-                                    ),
-                                null,
-                                { timeout: LEAVE_MS },
-                            )
-                            .catch(() => {});
                         drawing = await labels();
                         release();
                     });

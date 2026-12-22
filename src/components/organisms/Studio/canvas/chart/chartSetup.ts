@@ -9,12 +9,14 @@ import {
     Plugin,
     PointElement,
     Scale,
+    type ScriptableContext,
     Tooltip,
     TooltipModel,
 } from 'chart.js';
 import type { CSSProperties } from 'react';
 
 import styles from '../cards/ChartCard.module.scss';
+import { readSketch, type SketchEdge } from '../sketch';
 
 import { formatAxis } from '@/lib/chat/widgets';
 import { GUTTER_SHARE, LABEL_LINE_HEIGHT, labelFontSize, wrapLabel } from '@/lib/studio/chartFit';
@@ -673,5 +675,57 @@ export const buildChartOptions = (
         // A sparkline keeps room around the line for the hover dot.
         layout: { padding: spark ? 4 * scale : 0 },
         scales: spark ? sparkScales : readableScales,
+    };
+};
+
+// How long a chart's line or bars take from the sketch they land on to the data.
+const LAND_DUR = 560;
+
+// Chart.js's own.
+const ANIMATION_DUR = 1000;
+
+/**
+ * A chart's first draw over an outline. Its points, or a ranking's bars, start
+ * where the outline's sketch stands (sketch.ts) and move to the data, in place
+ * of growing from the axis. `first` says whether the draw is the first, and
+ * after it Chart.js's own animation applies.
+ */
+export const landingAnimations = (kind: 'line' | 'ranking', first: () => boolean) => {
+    let sketch: SketchEdge | null | undefined;
+    const [value, index] = kind === 'line' ? (['y', 'x'] as const) : (['x', 'y'] as const);
+
+    const landing = ({ type, mode, chart }: ScriptableContext<'line' | 'bar'>) => {
+        if (type !== 'data' || mode !== 'default' || !first()) {
+            return null;
+        }
+
+        if (sketch === undefined) {
+            sketch = readSketch(chart.canvas, kind);
+        }
+
+        return sketch;
+    };
+
+    return {
+        [value]: {
+            type: 'number' as const,
+            duration: (ctx: ScriptableContext<'line' | 'bar'>) =>
+                landing(ctx) ? LAND_DUR : ANIMATION_DUR,
+            easing: (ctx: ScriptableContext<'line' | 'bar'>) =>
+                landing(ctx) ? ('easeInOutCubic' as const) : ('easeOutQuart' as const),
+            from: (ctx: ScriptableContext<'line' | 'bar'>) => {
+                const edge = landing(ctx);
+                const at = edge && ctx.chart.scales[index]?.getPixelForValue(ctx.dataIndex);
+
+                if (!edge || typeof at !== 'number') {
+                    return undefined;
+                }
+
+                const { left, top } = ctx.chart.canvas.getBoundingClientRect();
+                const [start, across] = kind === 'line' ? [top, left] : [left, top];
+
+                return edge(across + at) - start;
+            },
+        },
     };
 };

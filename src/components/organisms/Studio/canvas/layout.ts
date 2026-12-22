@@ -7,7 +7,7 @@ import {
     type TextWidget,
     type Widget,
 } from '../../../../lib/chat/widgets.ts';
-import { estimatedRows, FITTED_ROWS_MAX } from '../../../../lib/studio/chartFit.ts';
+import { estimatedFlex, estimatedRows, FITTED_ROWS_MAX } from '../../../../lib/studio/chartFit.ts';
 import { keyNumberFace } from '../../../../lib/studio/statFace.ts';
 import {
     contentRows,
@@ -18,6 +18,7 @@ import {
     CARD_INSET,
     CELL_PX,
     headPx,
+    TABLE_ROWS_FLOOR,
     TABLE_WIDTH_DEFAULT,
     type TableDisplay,
     tableDisplay,
@@ -96,7 +97,7 @@ export const SPAN_MIN: Record<Widget['kind'], { w: number; h: number }> = {
 
 export const SPAN_MAX: Record<Widget['kind'], { w: number; h: number }> = {
     key_number: { w: 26, h: 13 },
-    chart: { w: 34, h: FITTED_ROWS_MAX },
+    chart: { w: 38, h: FITTED_ROWS_MAX },
     table: { w: 34, h: FITTED_ROWS_MAX },
     text: { w: 24, h: FITTED_ROWS_MAX },
 };
@@ -117,6 +118,7 @@ export const SNAP_HYSTERESIS = 2;
 
 // The cells vertical bars take beyond one per category to stay readable.
 const BARS_EXTRA = 6;
+const BARS_MIN_MOST = 34; // the most cells vertical bars are given as their narrowest width
 
 // Card-type filter tab → widget kind; everything else on the sheet fades down.
 export const FILTER_KIND: Record<string, Widget['kind']> = {
@@ -136,6 +138,10 @@ export type Slots = Record<string, Slot>;
 // How long a replaced card lingers while fading (matches the CSS opacity
 // transition, with margin).
 export const LEAVE_MS = 400;
+// How long a placeholder keeps its place once `coming` lists it no more. The
+// frame that creates a card ends its placeholder, and the canvas shows the card
+// from a later one, which the harness sends after a write to its store.
+export const LAND_MS = 200;
 
 export const clamp = (value: number, min: number, max: number) =>
     Math.min(Math.max(value, min), max);
@@ -353,6 +359,54 @@ export const estimatedHeight = (
         : SPAN_DEFAULT[widget.kind].h;
 };
 
+// The heights a card can take at a width, and the one it takes by itself.
+export type Band = { min: number; max: number; ideal: number };
+
+// A key number's or a note's band at a height, by the pad each may carry.
+export const smallBand = (kind: Widget['kind'], rows: number): Band => ({
+    min: rows,
+    max: kind === 'key_number' ? Math.max(SPAN_MAX.key_number.h, rows) : rows + CONTENT_PAD,
+    ideal: rows,
+});
+
+// The band a card is estimated to report at `w` cells wide (its FitReport's
+// `flex`). A table goes no lower than the rows it shows.
+export const estimatedBand = (widget: Widget, resolved: ResolvedView, w: number): Band => {
+    const rows = estimatedHeight(widget, resolved, w);
+
+    if (isSmallKind(widget.kind)) {
+        return smallBand(widget.kind, rows);
+    }
+
+    const { view, chartSource } = resolved;
+
+    if (chartSource && view !== 'chart-table') {
+        const { min, max, ideal } = estimatedFlex(chartSource, view === 'chart-line', w);
+
+        return {
+            min,
+            max: Math.min(max, FITTED_ROWS_MAX),
+            ideal: Math.min(ideal, FITTED_ROWS_MAX),
+        };
+    }
+
+    const table = widget.kind === 'chart' || widget.kind === 'table' ? tableOf(widget) : null;
+    const total = table?.rows.length ?? 0;
+
+    if (!table || total <= TABLE_ROWS_FLOOR) {
+        return { min: rows, max: rows + CONTENT_PAD, ideal: rows };
+    }
+
+    const whole = tableRows({
+        widget: table,
+        widthCells: w,
+        display: displayOf(table),
+        shown: total,
+    });
+
+    return { min: rows, max: clamp(whole, rows, FITTED_ROWS_MAX), ideal: rows };
+};
+
 // The footprint a fresh card spawns at, estimated from its content so the
 // measured fit that follows moves it by a cell or two at most. A key number
 // takes keyNumberWidth's width. A table view takes the width its columns need,
@@ -384,36 +438,12 @@ export const spawnSpan = (widget: Widget, resolved: ResolvedView): { w: number; 
     return { w, h: estimatedHeight(widget, resolved, w) };
 };
 
-// The widest a card grows to close its line as it arrives, unless it starts
-// wider.
-const ARRIVAL_MAX_W = { small: 18, large: 30 };
-
-// The share of its start width a card keeps when a line is short of room: a
-// chart or table as it arrives, and any card under Tidy.
+// The share of its start width a chart or table keeps when a line is short of
+// room.
 export const LEAST_WIDTH_SHARE = 0.85;
 
 // A key number or a note.
 export const isSmallKind = (kind: Widget['kind']) => kind === 'key_number' || kind === 'text';
-
-// The widths an arriving card of `kind` starting at `start` may take. A key
-// number and a note take no less than KEY_NUMBER_START_W, so a key number that
-// starts wider still keeps the width of a placeholder at the narrow one.
-export const arrivalWidths = (
-    kind: Widget['kind'],
-    start: number,
-    range: { min: number; max: number } = { min: SPAN_MIN[kind].w, max: SPAN_MAX[kind].w },
-): { start: number; min: number; max: number } => {
-    const small = isSmallKind(kind);
-    const widest = small ? ARRIVAL_MAX_W.small : ARRIVAL_MAX_W.large;
-
-    return {
-        start,
-        min: small
-            ? Math.min(start, KEY_NUMBER_START_W)
-            : Math.min(start, Math.max(Math.ceil(LEAST_WIDTH_SHARE * start), range.min)),
-        max: Math.max(start, Math.min(widest, range.max)),
-    };
-};
 
 // --- Widths and the sparkline -------------------------------------------------
 
@@ -433,7 +463,7 @@ export const widthRange = (widget: Widget, view: CardView | null): { min: number
 
     if (chart && view === 'chart-bar' && !chart.horizontal) {
         return {
-            min: Math.min(max, Math.max(SPAN_MIN.chart.w, chart.categories.length + BARS_EXTRA)),
+            min: clamp(chart.categories.length + BARS_EXTRA, SPAN_MIN.chart.w, BARS_MIN_MOST),
             max,
         };
     }
