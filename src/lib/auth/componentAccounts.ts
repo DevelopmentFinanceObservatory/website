@@ -1,8 +1,14 @@
+import { eq, sql } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+
+import { componentAccountsServed, user } from '../../../db/schema.ts';
 import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { apisServiceFetch, type Fetch } from '../apisAuth.ts';
 import { searchApiBase } from '../searchApi.ts';
 import { userSubject } from '../tokens/subject.ts';
+
+type ServedDb = Pick<NodePgDatabase, 'select' | 'insert' | 'update'>;
 
 type Operation =
     | { kind: 'delete-account'; userId: string }
@@ -80,4 +86,37 @@ export const syncComponentAccount = async (
 
         await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
     }
+};
+
+/**
+ * Records that this database is served with component accounts on. Idempotent
+ * across servers: the first insert keeps the row. `register()`
+ * (src/instrumentation.ts) calls it before the server takes a request.
+ */
+export const recordComponentAccountsServed = async (db: ServedDb): Promise<void> => {
+    await db.insert(componentAccountsServed).values({}).onConflictDoNothing();
+};
+
+/**
+ * Withdraws every component `userId` owns in dfo-apis, before the account is
+ * deleted. Asks whenever the database has been served with component accounts
+ * on, whatever V2_COMPONENT_ACCOUNTS_ENABLED says now, since the components
+ * outlive the setting. A database never served with it on has no components
+ * to delete, and its dfo-apis may lack the route, so nothing is asked.
+ * Throws when dfo-apis refuses or the record cannot be read. Once dfo-apis
+ * confirms, sets `components_deleted_at`, without which the database refuses
+ * to delete the `user` row (the `user_components_deleted` trigger).
+ */
+export const deleteAccountComponents = async (db: ServedDb, userId: string): Promise<void> => {
+    if (!componentAccountsEnabled()) {
+        const served = await db.select().from(componentAccountsServed).limit(1);
+
+        if (served.length === 0) return;
+    }
+
+    await syncComponentAccount({ kind: 'delete-account', userId });
+    await db
+        .update(user)
+        .set({ componentsDeletedAt: sql`now()` })
+        .where(eq(user.id, userId));
 };

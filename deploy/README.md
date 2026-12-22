@@ -240,6 +240,8 @@ gcloud run services update-traffic "$SERVICE_WEBSITE" --region "$REGION" --proje
 
 Traffic stays on that revision: later deploys create new revisions that serve nothing. To serve the newest one again, run the same command with `--to-latest` in place of `--to-revisions`. The database keeps its newest migrations either way.
 
+After a rollback to an image that does not write `user.components_deleted_at`, account deletion does not finish until a newer image serves again. This holds once the site has run with `V2_COMPONENT_ACCOUNTS_ENABLED` on: the `user_components_deleted` trigger then keeps every `user` row whose components the API has not confirmed deleted, because they would stay public. The older image removes the account's share links, sessions and linked sign-in providers before the database refuses, so the person sees an error and is signed out. They can sign in again by email code, or through a provider that verifies the same address, provided the account's own address was verified. For 15 minutes the account can make no new share link.
+
 ## GitHub vars and secrets
 
 `build-migrate-deploy.yml` reads these from a GitHub Environment matching the
