@@ -188,6 +188,12 @@ const focused = new WeakMap<ChartJS, number>();
 let shiftHeld = false;
 let tipShift = false;
 
+// The chart and category whose list the reader has scrolled, which keeps its
+// place while the tip is redrawn for them.
+let scrolledSlot: string | null = null;
+
+const slotOf = (chart: ChartJS, index: number) => `${chart.id}:${index}`;
+
 // What the card hears of the hover: the series named, or null when none.
 type SeriesFocusOptions = { onFocus?: (index: number | null) => void };
 
@@ -328,18 +334,32 @@ const onTipWheel = (event: WheelEvent) => {
         return;
     }
 
+    // The page misses a keyup sent to another frame or window, so the event says
+    // whether Shift is still down.
+    if (!event.shiftKey) {
+        shiftHeld = false;
+
+        if (tipChart.tooltip) {
+            htmlTooltip({ chart: tipChart, tooltip: tipChart.tooltip });
+        }
+
+        return;
+    }
+
     event.preventDefault();
     event.stopPropagation();
 
+    const point = tipChart.tooltip?.dataPoints?.[0];
     const line = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
 
     sharedTip.scrollTop += (event.deltaY || event.deltaX) * line;
+    scrolledSlot = point ? slotOf(tipChart, point.dataIndex) : null;
 };
 
 // Fits a tip in `room` px of height. One too tall takes the window's width, and
-// one still too tall opens at the series under the pointer and scrolls with the
-// wheel.
-const fitTip = (tip: HTMLElement, chart: ChartJS, room: number) => {
+// one still too tall opens at the series under the pointer, or at `kept`, and
+// scrolls with the wheel.
+const fitTip = (tip: HTMLElement, chart: ChartJS, room: number, kept: number | null) => {
     tip.classList.remove(styles.chartTipWide!);
     tip.classList.toggle(styles.chartTipWide!, tip.scrollHeight > room);
 
@@ -350,6 +370,12 @@ const fitTip = (tip: HTMLElement, chart: ChartJS, room: number) => {
     }
 
     chart.canvas.addEventListener('wheel', onTipWheel, { passive: false });
+
+    if (kept !== null) {
+        tip.scrollTop = kept;
+
+        return;
+    }
 
     const head = tip.querySelector<HTMLElement>(`.${styles.chartTipHead}`);
     const near = tip.querySelector<HTMLElement>(`.${styles.chartTipNear}`);
@@ -371,6 +397,7 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
 
         // Another chart's tip stays where it is.
         if (tipChart === chart) {
+            scrolledSlot = null;
             tip.style.opacity = '0';
             tipChart = null;
         }
@@ -381,6 +408,12 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
     setFocus(chart, near.datasetIndex);
     tipChart = chart;
     tipShift = shiftHeld;
+
+    if (!shiftHeld || scrolledSlot !== slotOf(chart, near.dataIndex)) {
+        scrolledSlot = null;
+    }
+
+    const kept = scrolledSlot === null ? null : tip.scrollTop;
 
     // Theme variables live on the canvas root — copy them across so the
     // portaled tip picks up the same popup face and ink.
@@ -444,7 +477,7 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
     const gap = 12;
     const edge = 8;
 
-    fitTip(tip, chart, window.innerHeight - 2 * edge);
+    fitTip(tip, chart, window.innerHeight - 2 * edge, kept);
 
     const tipW = tip.offsetWidth;
     const tipH = tip.offsetHeight;
