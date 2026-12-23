@@ -349,7 +349,7 @@ const singleOfFamily = [
             { label: 'Measure', value: 'Life Expectancy', variableId: 'LifeExpectancy_Person' },
             { label: 'Place', value: 'Ethiopia' },
             { label: 'Years', value: '1960 to 2023' },
-            { label: 'Unit', value: 'Year' },
+            { label: 'Unit', value: 'Years' },
         ],
     },
     {

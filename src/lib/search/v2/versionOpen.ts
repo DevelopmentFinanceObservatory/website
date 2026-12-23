@@ -23,6 +23,7 @@
  */
 
 import { apisCall, globalFetch } from '../../apis/call.ts';
+import { shownUnit } from '../../studio/statFace.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
@@ -40,7 +41,7 @@ import { isWithdrawn } from '../withdrawn.ts';
 
 import { DatasetsRequestError } from './datasets.ts';
 import type { PreviewRows, ShownPart } from './run.ts';
-import type { DatasetRef, FileDigest, NextRequest, Problem } from './types.ts';
+import type { Coverage, DatasetRef, FileDigest, NextRequest, Problem } from './types.ts';
 
 /** A dataset id the version routes take: an identity version 2 `spec_`, or
  *  an old `spec_` or `ops_` id the id map answers. */
@@ -171,6 +172,8 @@ export type OpenedFacts = {
     built_at?: string;
     series?: Series[];
     series_total?: number;
+    coverage?: Coverage;
+    dimensions?: { name: string; count?: number }[];
     preview?: Record<string, unknown>[];
     files?: Record<string, FactsFile>;
     citation?: { source?: string; url?: string; licence?: string }[];
@@ -408,11 +411,12 @@ export type SeriesRow = { label: string; unit: string | null; points: string; la
 const pointText = (point: SeriesPoint | undefined): string =>
     point ? `${valueFormat.format(point.value)} (${point.period})` : '—';
 
-/** A row per series of the facts: its label, unit, span and latest value. */
+/** A row per series of the facts: its label, unit in words, span and latest
+ *  value. */
 export const seriesRows = (facts: Pick<OpenedFacts, 'series'>): SeriesRow[] =>
     (facts.series ?? []).map((series) => ({
         label: series.label ?? '—',
-        unit: series.unit ?? null,
+        unit: shownUnit(series.unit),
         points:
             series.first && series.latest ? `${series.first.period}–${series.latest.period}` : '—',
         latest: pointText(series.latest),

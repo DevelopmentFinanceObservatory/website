@@ -78,7 +78,16 @@ const ISO_CURRENCY = /^[A-Z]{3}$/;
 // The platform's currency unit ref: "Currency" and an ISO 4217 code.
 const CURRENCY_REF = /^Currency([A-Z]{3})$/;
 
+// A length of time the graph names in the singular ("Year"). A number other
+// than 1 counts it in the plural, as the API words it.
+const TIME_NOUN = /^(year|month|day|hour)$/i;
+
 const CURRENCY_NAMES = new Intl.DisplayNames(['en'], { type: 'currency' });
+
+// A unit's name for what is counted in it: the plural of a length of time
+// ("Years"), unless the one value beside it is 1 ("1 Year").
+const countedName = (unit: string, one: boolean): string =>
+    TIME_NOUN.test(unit) && !one ? `${unit}s` : unitName(unit);
 
 // A unit's name: an ISO code or currency ref by Intl ("USD" and
 // "CurrencyUSD" → "US Dollar"), a graph label as it stands, a raw ref spaced
@@ -136,10 +145,11 @@ const readStructured = (unit: StructuredUnit): UnitReading => {
 };
 
 // One side of a composed unit. A percentage is named here, since a rate
-// per something takes no per cent sign.
-const readPart = (part: UnitPart): UnitReading => {
+// per something takes no per cent sign. A denominator is one of its unit
+// ("US Dollar per Year").
+const readPart = (part: UnitPart, one: boolean): UnitReading => {
     if (typeof part === 'string') {
-        return { ...NO_UNIT, words: unitName(part) };
+        return { ...NO_UNIT, words: countedName(part, one) };
     }
 
     return 'stat_var' in part ? { ...NO_UNIT, words: part.label } : readStructured(part);
@@ -162,7 +172,14 @@ const side = (words: string | null, qualifiers: (string | null)[]): string | nul
 const qualified = ({ words, magnitude, basis }: UnitReading): boolean =>
     Boolean(words ?? magnitude ?? basis);
 
-const readUnit = (unit: PayloadUnit | null | undefined): UnitReading => {
+// Whether a number reads as 1, as the face prints it.
+const readsAsOne = (value: number | undefined): boolean =>
+    value !== undefined && compact(Math.abs(value)) === '1';
+
+// The unit read for one number (`value`), or for several when there is none.
+const readUnit = (unit: PayloadUnit | null | undefined, value?: number): UnitReading => {
+    const one = readsAsOne(value);
+
     if (unit == null) {
         return NO_UNIT;
     }
@@ -174,15 +191,15 @@ const readUnit = (unit: PayloadUnit | null | undefined): UnitReading => {
 
         const percent = isPercentUnit(unit);
 
-        return { ...NO_UNIT, words: percent ? null : unitName(unit), percent };
+        return { ...NO_UNIT, words: percent ? null : countedName(unit, one), percent };
     }
 
     if (!('numerator' in unit)) {
         return readStructured(unit);
     }
 
-    const numerator = readPart(unit.numerator);
-    const per = readPart(unit.denominator);
+    const numerator = readPart(unit.numerator, one);
+    const per = readPart(unit.denominator, true);
 
     // A side that states nothing leaves no unit to read, and no scale.
     return qualified(numerator) && qualified(per) ? { ...numerator, per } : NO_UNIT;
@@ -303,9 +320,11 @@ export const unitDescription = (unit: PayloadUnit | null | undefined): string | 
 };
 
 /** The unit in words for a caption or a chip: "US Dollar", "Person", "US
- *  Dollar per Total population". A percentage and no unit give null. */
-export const unitWords = (unit: PayloadUnit | null | undefined): string | null => {
-    const reading = readUnit(unit);
+ *  Dollar per Total population". A length of time is plural ("Years") unless
+ *  `value`, the one number the words stand beside, is 1. A percentage and no
+ *  unit give null. */
+export const unitWords = (unit: PayloadUnit | null | undefined, value?: number): string | null => {
+    const reading = readUnit(unit, value);
 
     return unitPieces(reading.words, reading, [reading.basis], false)[0] ?? null;
 };
@@ -314,7 +333,7 @@ export const unitWords = (unit: PayloadUnit | null | undefined): string | null =
 export const faceText = ({ amount, suffix }: StatFace): string => `${amount}${suffix}`;
 
 export const statFace = ({ value, period, unit, change }: StatValue): StatFace => {
-    const reading = readUnit(unit);
+    const reading = readUnit(unit, value);
     const scaled = value * reading.scale;
 
     return {
@@ -339,7 +358,7 @@ export const keyNumberFace = (widget: KeyNumberWidget): StatFace => {
         return statFace(widget.stat);
     }
 
-    const reading = readUnit(widget.unit);
+    const reading = readUnit(widget.unit, Number(widget.value));
 
     return {
         amount: widget.value,
@@ -347,3 +366,9 @@ export const keyNumberFace = (widget: KeyNumberWidget): StatFace => {
         caption: [reading.words, widget.period, widget.change].filter(Boolean).join(' · '),
     };
 };
+
+/** A stored unit label as the site shows it: in words (`unitWords`), or as it
+ *  stands for a percentage, which `unitWords` leaves to the number's sign.
+ *  `value` is the one number the label stands beside. */
+export const shownUnit = (unit: string | null | undefined, value?: number): string | null =>
+    unitWords(unit, value) ?? (unit || null);

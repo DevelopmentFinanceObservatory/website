@@ -350,8 +350,9 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
     // The slot's series with a value, largest first.
     const order = largestFirst(points.map(({ parsed }) => valueOf(chart, parsed)));
     // Every series shares the chart's unit, so it shows once under the
-    // category and each row carries only its number.
-    const unit = tooltipUnit(chart);
+    // category and each row carries only its number. Without Shift the one row
+    // is the nearest series', whose number the unit stands beside.
+    const unit = tooltipUnit(chart, shiftHeld ? undefined : near.parsed);
     const title =
         `<span class="${styles.chartTipTitle}">${escapeHtml(tooltip.title.join(' '))}</span>` +
         (unit ? `<span class="${styles.chartTipUnit}">${escapeHtml(unit)}</span>` : '');

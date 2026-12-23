@@ -384,13 +384,13 @@ test('the facts give the series rows and the preview table', () => {
             series: [
                 {
                     label: 'Chad',
-                    unit: 'USD',
+                    unit: 'Year',
                     first: { period: '1990', value: 214.8 },
                     latest: { period: '2023', value: 103.3 },
                 },
             ],
         }),
-        [{ label: 'Chad', unit: 'USD', points: '1990–2023', latest: '103.3 (2023)' }],
+        [{ label: 'Chad', unit: 'Years', points: '1990–2023', latest: '103.3 (2023)' }],
     );
     assert.deepEqual(factsTable({ preview: [{ period: '1990', place: 'Chad', value: 214.8 }] }), {
         columns: ['period', 'place', 'value'],

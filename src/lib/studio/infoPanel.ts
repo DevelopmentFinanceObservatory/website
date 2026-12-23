@@ -21,6 +21,7 @@ import {
 import { periodRow } from './period.ts';
 import { warnDescriptionRefused } from './payload.ts';
 import type { ShareMint } from './shareDialog.ts';
+import { shownUnit } from './statFace.ts';
 import type { HeldPeriod } from './wire.ts';
 
 // A `spec_` or `ops_` id names the card's own frame, a sum of indicators,
@@ -98,7 +99,7 @@ export const legacyPanel = (info: CardInfo): LegacyView => {
         rows: [
             ...(when ? [when] : []),
             { label: 'Indicators', value: String(info.indicatorCount) },
-            ...(info.unit ? [{ label: 'Unit', value: info.unit }] : []),
+            ...(info.unit ? [{ label: 'Unit', value: shownUnit(info.unit) ?? info.unit }] : []),
             ...(info.dataThrough ? [{ label: 'Data through', value: info.dataThrough }] : []),
             ...(info.lastRefreshed ? [{ label: 'Last refreshed', value: info.lastRefreshed }] : []),
         ],

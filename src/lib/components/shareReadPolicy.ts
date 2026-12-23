@@ -1,9 +1,12 @@
 import type { SharesBackend } from '../chat/apisShares.ts';
 import { failedOperation } from '../proxy/failedOperation.ts';
 import { problem } from '../proxy/problem.ts';
+import { isBrowserPrefetch } from '../proxy/requestLog.ts';
 
-import { ComponentError, resolveComponentAlias } from './client.ts';
+import { ComponentError, isWithdrawal, readComponent, resolveComponentAlias } from './client.ts';
+import { COMPONENT_ID } from './paths.ts';
 import { legacyShareRedirect } from './shareRedirect.ts';
+import { withdrawnPage } from './withdrawnPage.ts';
 
 const LEGACY_SHARE = /^[A-Za-z0-9]{8}$/;
 const PAGE_PATH = /^\/(?:s|embed)\/([^/]+)$/;
@@ -11,7 +14,12 @@ const DOWNLOAD_PATH = /^\/s\/([^/]+)\/(?:data\.csv|download(?:\/preparing)?)$/;
 const PUBLIC_API_PATH =
     /^\/api\/share\/([^/]+)\/(?:embed-fallback|cards\/[^/]+\/(?:data|refresh))$/;
 const SLOT_REFRESH_PATH = /^\/api\/share\/([^/]+)\/cards\/[^/]+\/refresh$/;
+const COMPONENT_PAGE_PATH = /^\/s\/([^/]+)$/;
 const WITHDRAWN_TITLE = 'This share is no longer available.';
+// The words the embed shows for the same component (src/app/embed/not-found.tsx).
+const WITHDRAWN_COMPONENT_TITLE = 'This chart is no longer available.';
+// The longest the proxy holds a page for a withdrawal check.
+const CHECK_TIMEOUT_MS = 3_000;
 
 function legacyRead(request: Request, pathname: string): { id: string; page: boolean } | null {
     const page = PAGE_PATH.exec(pathname);
@@ -33,17 +41,17 @@ function legacyRead(request: Request, pathname: string): { id: string; page: boo
     }
 }
 
-function withdrawn(request: Request, page: boolean): Response {
+function withdrawn(request: Request, page: boolean, title = WITHDRAWN_TITLE): Response {
     const headers = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' };
     const response = page
-        ? new Response(
-              `<!doctype html><html lang="en"><meta charset="utf-8"><title>${WITHDRAWN_TITLE}</title><main><h1>${WITHDRAWN_TITLE}</h1></main></html>`,
-              { status: 410, headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } },
-          )
+        ? new Response(withdrawnPage(title, new URL(request.url).pathname.startsWith('/embed/')), {
+              status: 410,
+              headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
+          })
         : problem({
               status: 410,
               code: 'component_withdrawn',
-              detail: WITHDRAWN_TITLE,
+              detail: title,
               retryable: false,
               headers,
           });
@@ -53,6 +61,38 @@ function withdrawn(request: Request, page: boolean): Response {
     void response.body?.cancel();
 
     return new Response(null, { status: response.status, headers: response.headers });
+}
+
+const checkSignal = (request: Request): AbortSignal =>
+    AbortSignal.any([AbortSignal.timeout(CHECK_TIMEOUT_MS), request.signal]);
+
+/** The 410 page of a withdrawn component's `/s/<id>`, or null for any other request. A Next page can
+ *  answer 404 and no 410, so the proxy answers in its place. A check that fails leaves the request to
+ *  the page, and so does a browser's prefetch, which reads nothing. */
+export async function withdrawnComponentPage(
+    backend: SharesBackend,
+    request: Request,
+    url: Pick<URL, 'pathname'>,
+): Promise<Response | null> {
+    const id = COMPONENT_PAGE_PATH.exec(url.pathname.replace(/\/$/, ''))?.[1];
+
+    if (!id || !COMPONENT_ID.test(id) || !['GET', 'HEAD'].includes(request.method)) return null;
+    if (isBrowserPrefetch(request.headers)) return null;
+
+    try {
+        await readComponent({ ...backend, signal: checkSignal(request) }, id, {
+            throwWithdrawn: true,
+        });
+    } catch (error) {
+        if (isWithdrawal(error)) return withdrawn(request, true, WITHDRAWN_COMPONENT_TITLE);
+
+        // A reader who left cancels the read, and data past its keeping is the page's to say.
+        if (!request.signal.aborted && !(error instanceof ComponentError && error.status === 410)) {
+            failedOperation('share_component_read', error);
+        }
+    }
+
+    return null;
 }
 
 /** A fresh alias response can suppress a legacy drawing that the site still has cached. `redirects`
@@ -93,11 +133,9 @@ export async function legacyShareReadPolicy(
                 : null;
         }
 
-        await resolveComponentAlias(
-            { ...backend, signal: AbortSignal.any([AbortSignal.timeout(3_000), request.signal]) },
-            legacy.id,
-            { throwWithdrawn: true },
-        );
+        await resolveComponentAlias({ ...backend, signal: checkSignal(request) }, legacy.id, {
+            throwWithdrawn: true,
+        });
     } catch (error) {
         if (
             error instanceof ComponentError &&

@@ -98,28 +98,35 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                 </p>
             )}
             {series.length > 0 && (
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Series</th>
-                            <th>Unit</th>
-                            <th>Span</th>
-                            <th>Latest</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {series.map((row, index) => (
-                            <tr key={`${row.label}-${index}`}>
-                                <td>{row.label}</td>
-                                <td>{row.unit ?? '—'}</td>
-                                <td>{row.points}</td>
-                                <td>{row.latest}</td>
+                <div className={styles.seriesTable} role="region" aria-label="Series" tabIndex={0}>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Series</th>
+                                <th scope="col">Unit</th>
+                                <th scope="col">Span</th>
+                                <th scope="col">Latest</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody>
+                            {series.map((row, index) => (
+                                <tr key={`${row.label}-${index}`}>
+                                    <td>{row.label}</td>
+                                    <td>{row.unit ?? '—'}</td>
+                                    <td>{row.points}</td>
+                                    <td>{row.latest}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
             )}
-            <PreviewGrid rows={{ items: facts.preview ?? [] }} />
+            <PreviewGrid
+                rows={{
+                    items: facts.preview ?? [],
+                    total: { ...facts.coverage, dimensions: facts.dimensions },
+                }}
+            />
             <div className={styles.actions}>
                 {downloads.map((link) => (
                     <Button

@@ -80,6 +80,10 @@ test('the window, unit and source come from the card info when it has them', () 
     }
 });
 
+test('a length of time is read in the plural', () => {
+    assert.match(chartAlt(chart({ unit: 'Year' }), true), /, in years/);
+});
+
 test('a long chart reads the first series and counts the rest', () => {
     const alt = chartAlt(
         chart({

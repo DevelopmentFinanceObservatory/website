@@ -50,6 +50,7 @@ import {
     pickerClearAction,
     pickerCurrent,
     pickerOptions,
+    partTotal,
     previewTable,
     previewView,
     scopeOptions,
@@ -1117,6 +1118,82 @@ test('a preview table drops the columns every row shares and keeps the period an
         ['2024', '94,393,367'],
     ]);
     assert.equal(previewTable({ items: [row('2024', 1)] }).columns.length, 6);
+});
+
+test('a preview short of the result names its place and variable though the rows it shows share them', () => {
+    const row = (time_period: string) => ({
+        stat_var: 'LifeExpectancy_Person',
+        stat_var_label: 'Life Expectancy',
+        observationAbout: 'country/GHA',
+        observationAbout_label: 'Ghana',
+        observationAbout_code: 'GHA',
+        time_period,
+        value: 60,
+        unit: 'Year',
+        provenance: 'dc/base/WorldDevelopmentIndicators',
+    });
+    const items = [row('1960'), row('1961')];
+    const keys = (page: Parameters<typeof previewTable>[0]) =>
+        previewTable(page).columns.map(({ key }) => key);
+    const named = ['time_period', 'stat_var_label', 'observationAbout_label', 'value'];
+
+    assert.deepEqual(keys({ items, next_page_token: 'next' }), named);
+    assert.deepEqual(keys({ items, next_page_token: 'next', total: { series: 2 } }), named);
+    // One series, or every row on the page: the rows cannot differ further on.
+    for (const page of [
+        { items, next_page_token: 'next', total: { series: 1 } },
+        { items, total: { rows: 2, series: 2 } },
+    ]) {
+        assert.deepEqual(keys(page), ['time_period', 'value']);
+    }
+
+    // One variable over several places: its column drops and the place stays.
+    const part = { coverage: { rows: 500, series: 9 }, members: { count: 4, served: 1 } };
+
+    assert.deepEqual(keys({ items, next_page_token: 'next', total: partTotal(part) }), [
+        'time_period',
+        'observationAbout_label',
+        'value',
+    ]);
+    // A last page is whole, whatever row count the answer estimated.
+    assert.deepEqual(keys({ items, total: partTotal(part) }), ['time_period', 'value']);
+
+    // A version's facts preview gives its rows' labels alone, and no page token.
+    const facts = previewTable({
+        items: ['1960', '1961'].map((period) => ({
+            period,
+            provider: 'Germany',
+            observationAbout: 'Ghana',
+            value: 60,
+        })),
+        total: {
+            rows: 130,
+            series: 2,
+            dimensions: [
+                { name: 'provider', count: 1 },
+                { name: 'observationAbout', count: 2 },
+            ],
+        },
+    });
+
+    assert.deepEqual(facts.rows[0], ['1960', 'Ghana', '60']);
+    assert.equal(facts.columns[1]?.label, 'Place');
+    assert.equal(facts.more, true);
+});
+
+test('a preview words the unit for the value beside it', () => {
+    const items = [
+        { period: '1960', unit: 'Year', value: 60 },
+        { period: '1961', unit: 'Year', value: 1 },
+        { period: '1962', unit: 'Percent', value: 5 },
+    ];
+
+    assert.deepEqual(
+        previewTable({ items }).rows.map(([, unit]) => unit),
+        ['Years', 'Year', 'Percent'],
+    );
+    assert.equal(previewView({ period: '1960', value: 60, unit: 'Year' })?.unit, 'Years');
+    assert.equal(previewView({ period: '1961', value: 1, unit: 'Year' })?.unit, 'Year');
 });
 
 test("a preview table shows a role's label in place of its id, code and party columns", () => {

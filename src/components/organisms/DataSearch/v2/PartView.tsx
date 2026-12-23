@@ -57,6 +57,7 @@ import {
     emptyFilterNote,
     pickerOptions,
     pickerRole,
+    partTotal,
     previewTable,
     previewView,
     type ScopeAxis,
@@ -919,12 +920,15 @@ const previewFailureText = (failure: RunFailure): string => {
  *  table. */
 const PreviewRowsTable = ({
     preview,
+    total,
     onPreview,
 }: {
     preview: PreviewRows | undefined;
+    /** what the part's whole result holds */
+    total: PreviewPage['total'];
     onPreview: () => void;
 }) => {
-    if (preview?.phase === 'ready') return <PreviewGrid rows={preview.rows} />;
+    if (preview?.phase === 'ready') return <PreviewGrid rows={{ ...preview.rows, total }} />;
 
     return (
         <div className={styles.results}>
@@ -1174,7 +1178,11 @@ export const PartView = ({
                 </div>
             )}
             {part.status === 'definite' && !withdrawn && (
-                <PreviewRowsTable preview={preview} onPreview={() => onPreview(part.dataset.id)} />
+                <PreviewRowsTable
+                    preview={preview}
+                    total={partTotal(part)}
+                    onPreview={() => onPreview(part.dataset.id)}
+                />
             )}
             {also.length > 0 && (
                 <SlotMenu label="Also available" title="Also available" ariaLabel="Also available">

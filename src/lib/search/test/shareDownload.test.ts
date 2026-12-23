@@ -685,7 +685,7 @@ const serveVersion = (fetchImpl: typeof fetch) =>
         fetchImpl,
     });
 
-test('with the setting on, a /v2 part reads its facts, then answers the CSV link 302 to storage', async () => {
+test('a /v2 part whose version has no zip answers the link of the CSV under its digest 302 to storage', async () => {
     const { calls, fetchImpl } = versionPath();
 
     assert.deepEqual(await serveVersion(fetchImpl), {
@@ -699,21 +699,79 @@ test('with the setting on, a /v2 part reads its facts, then answers the CSV link
     ]);
 });
 
-test('a /v2 part serves the file stored under its digest, before and after the bundle is ready', async () => {
+test('a /v2 part serves its version as the zip, and waits for one being written', async () => {
     const bundle = { href: `${V2_VERSION}/data?format=bundle` };
-    // Listed first with a digest of its own, so only the digest asked for picks the CSV.
-    const parquet = V2_PARQUET;
 
-    for (const files of [
-        { parquet, bundle: { ...bundle, state: 'pending' }, csv: V2_CSV },
-        { parquet, bundle: { ...bundle, state: 'stored' }, csv: V2_CSV },
-    ]) {
-        const { calls, fetchImpl } = versionPath({ files });
+    const stored = versionPath({
+        files: { bundle: { ...bundle, state: 'stored' }, csv: V2_CSV },
+    });
 
-        await serveVersion(fetchImpl);
+    assert.equal((await serveVersion(stored.fetchImpl)).kind, 'redirect');
+    assert.equal(stored.calls[1]!.url, `https://api${bundle.href}`);
 
-        assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=csv`, files.bundle.state);
-    }
+    const pending = await serveVersion(
+        versionPath({
+            files: { bundle: { ...bundle, state: 'pending', ready_in: 9 }, csv: V2_CSV },
+        }).fetchImpl,
+    );
+
+    assert.ok(pending.kind === 'reply');
+    assert.deepEqual([pending.status, pending.retryAfter], [503, '9']);
+});
+
+test('a /v2 part with a zip serves it though the version lists no file under the stored digest', async (t) => {
+    const warned = t.mock.method(console, 'warn', () => {});
+    const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' };
+    const { calls, fetchImpl } = versionPath({
+        files: { bundle, csv: { ...V2_CSV, sha256: 'd6'.repeat(32) } },
+    });
+
+    assert.equal((await serveVersion(fetchImpl)).kind, 'redirect');
+    assert.equal(calls[1]!.url, `https://api${bundle.href}`);
+    assert.equal(warned.mock.callCount(), 0);
+});
+
+test('a zip listed with no wait is asked for, and one that failed for good gives way to the CSV', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'pending' };
+    const stored = () => new Response(null, { status: 302, headers: { location: STORAGE } });
+    const serve = async (...answers: (() => Response)[]) => {
+        const { calls, fetchImpl } = versionPath({
+            files: { bundle, csv: V2_CSV },
+            data: () => answers.shift()!(),
+        });
+        const answer = await serveVersion(fetchImpl);
+
+        return {
+            answer: answer.kind === 'reply' ? [answer.status, answer.retryAfter] : answer.kind,
+            read: calls.slice(1).map(({ url }) => url.split('format=')[1]),
+        };
+    };
+
+    assert.deepEqual(await serve(stored), { answer: 'redirect', read: ['bundle'] });
+    assert.deepEqual(
+        await serve(() =>
+            problemReply(
+                503,
+                'service_unavailable',
+                { cause: 'file_pending' },
+                { 'Retry-After': '61' },
+            ),
+        ),
+        { answer: [503, '61'], read: ['bundle'] },
+    );
+    assert.deepEqual(await serve(() => problemReply(410, 'version_withdrawn')), {
+        answer: [410, undefined],
+        read: ['bundle'],
+    });
+    assert.deepEqual(
+        await serve(() => problemReply(503, 'capacity_exhausted'), stored).then(({ read }) => read),
+        ['bundle'],
+    );
+    assert.deepEqual(
+        await serve(() => problemReply(500, 'internal_error', { action: 'stop' }), stored),
+        { answer: 'redirect', read: ['bundle', 'csv'] },
+    );
 });
 
 test('a /v2 file not written yet answers 503 with the Retry-After route 11 names', async () => {
@@ -736,8 +794,7 @@ test('a /v2 file not written yet answers 503 with the Retry-After route 11 names
 test('a /v2 link whose digest the version lists no more serves its CSV, waits for one being written, and logs each file served', async (t) => {
     const warned = t.mock.method(console, 'warn', () => {});
     const csv = { ...V2_CSV, sha256: 'd6'.repeat(32) };
-    const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' };
-    const { calls, fetchImpl } = versionPath({ files: { parquet: V2_PARQUET, bundle, csv } });
+    const { calls, fetchImpl } = versionPath({ files: { parquet: V2_PARQUET, csv } });
 
     assert.equal((await serveVersion(fetchImpl)).kind, 'redirect');
     assert.equal(calls[1]!.url, `https://api${V2_VERSION}/data?format=csv`);
@@ -750,7 +807,6 @@ test('a /v2 link whose digest the version lists no more serves its CSV, waits fo
         versionPath({
             files: {
                 parquet: V2_PARQUET,
-                bundle,
                 csv: { href: V2_CSV.href, state: 'pending', ready_in: 9 },
             },
         }).fetchImpl,
@@ -766,10 +822,7 @@ test('a /v2 version listing no CSV and nothing under the digest answers 502, its
 
     const unlisted = await serveVersion(
         versionPath({
-            files: {
-                parquet: V2_PARQUET,
-                bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
-            },
+            files: { parquet: V2_PARQUET },
         }).fetchImpl,
     );
 

@@ -270,6 +270,7 @@ for (const [name, unit, value, change, expected] of CASES) {
 test('statFace: a span period reads with an en dash, and no period leaves the caption to the unit', () => {
     assert.equal(statFace({ value: 1, period: '2018/2022' }).caption, '2018–2022');
     assert.equal(statFace({ value: 1, unit: 'Year' }).caption, 'Year');
+    assert.equal(statFace({ value: 62.3, unit: 'Year' }).caption, 'Years');
 });
 
 const DESCRIPTIONS: [string, PayloadUnit | null, string | null][] = [
@@ -360,6 +361,8 @@ const WORDS: [string, PayloadUnit, string | null][] = [
         'per constant 2020 prices',
     ],
     ['structured, qualifiers left to the face', dollars({ magnitude: 'millions' }), 'US Dollar'],
+    ['a length of time', 'Year', 'Years'],
+    ['per a length of time', { numerator: 'USDollar', denominator: 'Year' }, 'US Dollar per Year'],
 ];
 
 for (const [name, unit, expected] of WORDS) {

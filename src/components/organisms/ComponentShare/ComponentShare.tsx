@@ -4,6 +4,7 @@ import { type Component, hasDrawing } from '@/lib/components/client';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
+import { shownUnit } from '@/lib/studio/statFace';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
 
@@ -38,6 +39,15 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
         (column) => column !== (named ? 'stat_var' : 'stat_var_label'),
     );
     const variable = columnReader(rows, 'stat_var_label');
+    const text = (row: Component['rows'][number], column: string) => {
+        if (column === 'stat_var_label') return cell(variable(row));
+
+        const value = row[column];
+
+        return column === 'unit' && typeof value === 'string'
+            ? shownUnit(value, typeof row.value === 'number' ? row.value : undefined)
+            : cell(value);
+    };
 
     return (
         <div className={styles.rows}>
@@ -55,11 +65,7 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
                     {rows.map((row, index) => (
                         <tr key={index}>
                             {columns.map((column) => (
-                                <td key={column}>
-                                    {cell(
-                                        column === 'stat_var_label' ? variable(row) : row[column],
-                                    )}
-                                </td>
+                                <td key={column}>{text(row, column)}</td>
                             ))}
                         </tr>
                     ))}

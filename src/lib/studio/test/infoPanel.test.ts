@@ -98,6 +98,16 @@ const periodRowsOf = (view: ReturnType<typeof panelViewOf>) =>
         (row) => row.label === 'Years' || row.label === 'Period',
     );
 
+test('the legacy panel words a stored unit', () => {
+    const view = panelViewOf(cardInfo({ unit: 'Year' }), { retrievedOn: '2026-10-12' });
+
+    assert.ok(view.kind !== 'described');
+    assert.equal(
+        view.blocks.flatMap(({ rows }) => rows).find(({ label }) => label === 'Unit')?.value,
+        'Years',
+    );
+});
+
 test('the legacy period row reads the period fields alone', () => {
     const rowsOf = (patch: Partial<CardInfo>) => periodRowsOf(legacyPanel(cardInfo(patch)));
 

@@ -419,7 +419,7 @@ const ChartCard = ({
         const point = chart.tooltip?.dataPoints?.[0];
 
         if (say) {
-            const unit = tooltipUnit(chart);
+            const unit = tooltipUnit(chart, point?.parsed);
 
             say.textContent =
                 sparkPoint == null || !point
