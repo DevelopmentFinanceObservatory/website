@@ -22,19 +22,23 @@ export const valueAxisTitle = (unit: string | undefined): { display: boolean; te
     return { display: words != null, text: words ?? '' };
 };
 
+type Point = { x?: number | null; y?: number | null };
+
+// The point's number on the value axis: y, or x once the chart is transposed.
+const pointValue = (chart: { options: unknown }, parsed: Point): number =>
+    parsed[(chart.options as { indexAxis?: string }).indexAxis === 'y' ? 'x' : 'y'] ?? 0;
+
 /** A tooltip point's value as a number, read off the value axis: y, or x
  *  once the chart is transposed. A percentage carries its % sign ("5.33%");
  *  any other unit is left to `tooltipUnit`. */
-export const tooltipValue = (
-    chart: { options: unknown },
-    parsed: { x?: number | null; y?: number | null },
-): string => {
-    const { indexAxis, valueUnit } = chart.options as { indexAxis?: string; valueUnit?: string };
-
-    return formatAxis(parsed[indexAxis === 'y' ? 'x' : 'y'] ?? 0, valueUnit);
-};
+export const tooltipValue = (chart: { options: unknown }, parsed: Point): string =>
+    formatAxis(pointValue(chart, parsed), (chart.options as { valueUnit?: string }).valueUnit);
 
 /** The chart's unit in words ("US Dollar"), which the tooltip shows once
- *  for all its series, or null for a percentage or a chart with no unit. */
-export const tooltipUnit = (chart: { options: unknown }): string | null =>
-    unitWords((chart.options as { valueUnit?: string }).valueUnit);
+ *  for all its series, or null for a percentage or a chart with no unit.
+ *  `parsed` is the one point the words stand beside, when there is one. */
+export const tooltipUnit = (chart: { options: unknown }, parsed?: Point): string | null =>
+    unitWords(
+        (chart.options as { valueUnit?: string }).valueUnit,
+        parsed && pointValue(chart, parsed),
+    );

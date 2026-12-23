@@ -82,6 +82,7 @@ test('the tooltip and the value axis write the hovered value in the chart unit',
             'USD millions (constant 2023)',
         ],
         ['Person', false, '5.33', 'Person', 'Person'],
+        ['Year', false, '5.33', 'Years', 'Years'],
         [undefined, false, '5.33', null, null],
         [undefined, true, '5.33', null, null],
     ];
@@ -93,4 +94,11 @@ test('the tooltip and the value axis write the hovered value in the chart unit',
             `${unit} ${horizontal}`,
         );
     }
+});
+
+test('the unit beside one hovered value is singular when the value is 1', () => {
+    const chart = { options: { indexAxis: 'y', valueUnit: 'Year' } };
+
+    assert.equal(tooltipUnit(chart, { x: 1, y: 7 }), 'Year');
+    assert.equal(tooltipUnit(chart, { x: 7, y: 1 }), 'Years');
 });

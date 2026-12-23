@@ -1119,6 +1119,55 @@ test('a preview table drops the columns every row shares and keeps the period an
     assert.equal(previewTable({ items: [row('2024', 1)] }).columns.length, 6);
 });
 
+test('a preview short of the result names its place and variable though the rows it shows share them', () => {
+    const row = (time_period: string) => ({
+        stat_var: 'LifeExpectancy_Person',
+        stat_var_label: 'Life Expectancy',
+        observationAbout: 'country/GHA',
+        observationAbout_label: 'Ghana',
+        observationAbout_code: 'GHA',
+        time_period,
+        value: 60,
+        unit: 'Year',
+        provenance: 'dc/base/WorldDevelopmentIndicators',
+    });
+    const items = [row('1960'), row('1961')];
+    const keys = (page: Parameters<typeof previewTable>[0]) =>
+        previewTable(page).columns.map(({ key }) => key);
+    const named = ['time_period', 'stat_var_label', 'observationAbout_label', 'value'];
+
+    assert.deepEqual(keys({ items, next_page_token: 'next' }), named);
+    assert.deepEqual(keys({ items, next_page_token: 'next', total: { series: 2 } }), named);
+    // One series, or every row on the page: the rows cannot differ further on.
+    for (const page of [
+        { items, next_page_token: 'next', total: { series: 1 } },
+        { items, total: { rows: 2, series: 2 } },
+    ]) {
+        assert.deepEqual(keys(page), ['time_period', 'value']);
+    }
+
+    // A version's facts preview gives its rows' labels alone, and no page token.
+    const facts = previewTable({
+        items: ['1960', '1961'].map((period) => ({
+            period,
+            provider: 'Germany',
+            observationAbout: 'Ghana',
+            value: 60,
+        })),
+        total: {
+            rows: 130,
+            series: 2,
+            dimensions: [
+                { name: 'provider', count: 1 },
+                { name: 'observationAbout', count: 2 },
+            ],
+        },
+    });
+
+    assert.deepEqual(facts.rows[0], ['1960', 'Ghana', '60']);
+    assert.equal(facts.more, true);
+});
+
 test("a preview table shows a role's label in place of its id, code and party columns", () => {
     const row = (recipient: string, label: string, code: string) => ({
         stat_var: 'Amount_Net_Disbursement',

@@ -40,7 +40,7 @@ import { isWithdrawn } from '../withdrawn.ts';
 
 import { DatasetsRequestError } from './datasets.ts';
 import type { PreviewRows, ShownPart } from './run.ts';
-import type { DatasetRef, FileDigest, NextRequest, Problem } from './types.ts';
+import type { Coverage, DatasetRef, FileDigest, NextRequest, Problem } from './types.ts';
 
 /** A dataset id the version routes take: an identity version 2 `spec_`, or
  *  an old `spec_` or `ops_` id the id map answers. */
@@ -171,6 +171,8 @@ export type OpenedFacts = {
     built_at?: string;
     series?: Series[];
     series_total?: number;
+    coverage?: Coverage;
+    dimensions?: { name: string; count?: number }[];
     preview?: Record<string, unknown>[];
     files?: Record<string, FactsFile>;
     citation?: { source?: string; url?: string; licence?: string }[];

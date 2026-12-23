@@ -2,9 +2,9 @@
  * A snapshot share saved on the `/v2` version path, reopened on every
  * download path: V2_VERSIONS_ENABLED on (routes 10 and 11), off (the v1
  * version door), and the previous website release, which reads the stored
- * row without its `version`. Each path must serve the bytes whose SHA-256 is
- * the digest the share stored, before and after the version's bundle is
- * written. A row saved on the v1 path keeps the v1 door with the setting on.
+ * row without its `version`. The first serves the version's zip, and the
+ * v1 door the bytes whose SHA-256 is the digest the share stored, before and
+ * after the zip is written. A row saved on the v1 path keeps the v1 door with the setting on.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -239,7 +239,7 @@ const withoutVersion = (payload: { parts: Record<string, unknown>[] }) => ({
     }),
 });
 
-test('a /v2 snapshot share serves its stored CSV bytes on every path, before and after the bundle is ready', async () => {
+test('a /v2 snapshot share serves its zip, and its stored CSV bytes through the v1 door', async () => {
     const api = fakeApi();
     const payload = await save(api);
 
@@ -250,7 +250,6 @@ test('a /v2 snapshot share serves its stored CSV bytes on every path, before and
         api.setBundle(bundle);
 
         for (const [path, opened] of [
-            ['on', () => download(api, payload, true)],
             ['off', () => download(api, payload, false)],
             ['previous release', () => download(api, withoutVersion(payload), false)],
         ] as const) {
@@ -260,6 +259,8 @@ test('a /v2 snapshot share serves its stored CSV bytes on every path, before and
             assert.equal(bytes, BYTES.csv, `${path}, bundle ${bundle}`);
         }
     }
+
+    assert.equal((await download(api, payload, true)).bytes, BYTES.bundle);
 });
 
 test('a row saved on the v1 path reads the v1 door by its digest with the setting on', async () => {
@@ -295,22 +296,18 @@ test('a sparse v2 snapshot serves the same edited part through either reader', a
     api.setBundle('stored');
 
     for (const read of [step4.searchShareOf, searchShareOf]) {
-        const { bytes, digest } = await download(
-            api,
-            stored,
-            true,
-            read,
-            new URLSearchParams('part=7'),
-        );
+        const { bytes } = await download(api, stored, true, read, new URLSearchParams('part=7'));
 
-        assert.equal(bytes, BYTES.csv);
-        assert.equal(digest, `sha256:${sha256(bytes)}`);
+        assert.equal(bytes, BYTES.bundle);
     }
 });
 
 test('a derived snapshot downloads by its version when the v1 parts omit it', async () => {
     const api = fakeApi();
     const captured = (await save(api)).parts[0];
+
+    api.setBundle('stored');
+
     const base = {
         ...captured,
         part_index: 2,
@@ -365,7 +362,7 @@ test('a derived snapshot downloads by its version when the v1 parts omit it', as
             });
 
             assert.equal(answer.kind, 'redirect');
-            assert.equal(api.served(answer.location), BYTES.csv);
+            assert.equal(api.served(answer.location), BYTES.bundle);
         }
     }
 });

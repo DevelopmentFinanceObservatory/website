@@ -363,7 +363,7 @@ type StatFields = Pick<KeyNumberWidget, 'value' | 'unit' | 'period' | 'change' |
 const statFields = (stat: StatValue): StatFields => ({
     stat,
     value: faceText(statFace(stat)),
-    unit: unitWords(stat.unit) ?? undefined,
+    unit: unitWords(stat.unit, stat.value) ?? undefined,
     period: undefined,
     change: undefined,
 });

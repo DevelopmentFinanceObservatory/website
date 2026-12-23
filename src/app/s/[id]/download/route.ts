@@ -57,7 +57,7 @@ type Redirect = (status: 302 | 303, location: string) => Response;
 // V2_VERSIONS_ENABLED is on reads routes 10 and 11 by the same rule
 // (serveVersionDownload). A v2 answer's share reads the
 // `/v2` version path whatever the switches say: a snapshot routes 10 and 11
-// by its digest first, a live part routes 8 and 11 (serveLatestVersionDownload),
+// for its version's bundle, a live part routes 8 and 11 (serveLatestVersionDownload),
 // each read holding a slot of the waits gate (shareDownloadReader). 404 for
 // a missing or non-search share or an unknown part, 400 for a bad query, 429 past the `api` allowance, 503 with
 // `Retry-After` when busy, and the door's own 400 or 422 passed on; 502 when

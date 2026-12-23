@@ -119,7 +119,12 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                     </tbody>
                 </table>
             )}
-            <PreviewGrid rows={{ items: facts.preview ?? [] }} />
+            <PreviewGrid
+                rows={{
+                    items: facts.preview ?? [],
+                    total: { ...facts.coverage, dimensions: facts.dimensions },
+                }}
+            />
             <div className={styles.actions}>
                 {downloads.map((link) => (
                     <Button

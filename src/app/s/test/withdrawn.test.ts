@@ -1,6 +1,7 @@
 import '../../../lib/test/serverModules.ts';
 
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { apisReplies, problemReply } from '../../../lib/test/contractBodies.ts';
@@ -164,6 +165,49 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
     assert.deepEqual(calls.splice(0), [ALIAS]);
     assert.equal(next(await proxy(request(`/s/${SHARE}`, 'POST'))), true);
     assert.equal(next(await proxy(request(`/api/share/${SHARE}`, 'DELETE'))), true);
-    assert.equal(next(await proxy(request(`/s/${PAGE.split('/').at(-1)}`))), true);
+    assert.deepEqual(calls, []);
+});
+
+test("a withdrawn component's page answers 410 in the embed's words, and any other read is left to the page", async (t) => {
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    const logged = t.mock.method(console, 'error', () => {});
+    let answer = () => gone();
+    const calls: string[] = [];
+    t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (input: string | URL) => {
+            calls.push(new URL(input).pathname);
+            return answer();
+        }),
+    );
+    const page = `/s/${PAGE.split('/').at(-1)}`;
+    const embedWords = /<p>([^<]+)<\/p>/.exec(
+        await readFile(new URL('../../embed/not-found.tsx', import.meta.url), 'utf8'),
+    )?.[1];
+    const response = await proxy(request(page));
+
+    assert.equal(response.status, 410);
+    assert.ok(embedWords);
+    assert.ok((await response.text()).includes(`<h1>${embedWords}</h1>`));
+    answer = () => gone('version_withdrawn');
+    assert.equal((await proxy(request(page, 'HEAD'))).status, 410);
+    assert.deepEqual(calls.splice(0), [PAGE, PAGE]);
+
+    for (const other of [
+        () => gone('version_expired'),
+        () => problemReply(404, 'not_found'),
+        () => {
+            throw new Error('Backend is unavailable');
+        },
+    ]) {
+        answer = other;
+        assert.equal(next(await proxy(request(page))), true);
+    }
+
+    assert.equal(logged.mock.callCount(), 1);
+    calls.splice(0);
+    assert.equal(next(await proxy(request(page, 'POST'))), true);
+    assert.equal(next(await proxy(request(`${page}/download`))), true);
     assert.deepEqual(calls, []);
 });

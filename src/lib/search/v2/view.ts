@@ -1313,7 +1313,17 @@ export type PreviewColumn = { key: string; label: string };
 
 /** The rows a preview table shows: route 11's first page (RowPage), or a
  *  version's facts `preview`, whose rows hold each role's label. */
-export type PreviewPage = { items: readonly Record<string, unknown>[]; next_page_token?: string };
+export type PreviewPage = {
+    items: readonly Record<string, unknown>[];
+    next_page_token?: string;
+    /** How many rows and series the whole result holds (Coverage), and how many
+     *  members on each dimension, by its column, where they are known. */
+    total?: {
+        rows?: number;
+        series?: number;
+        dimensions?: readonly { name: string; count?: number }[];
+    };
+};
 
 export type PreviewTable = {
     columns: PreviewColumn[];
@@ -1406,16 +1416,32 @@ const labelledAway = (label: string): string[] => {
     ];
 };
 
+/** The columns of a row (FrameRow) that say something of its value. Every
+ *  other one but the period is a dimension, which tells series apart. */
+const VALUE_FACTS: ReadonlySet<string> = new Set([
+    'unit',
+    'measurementMethod',
+    'provenance',
+    'status',
+]);
+
 /** A version's first page as a table, the rows route 11 read
  *  (PREVIEW_ROWS, rowsHref) or its facts preview, in the rows' own order,
  *  with the period first and the value last. A column shows when some row has text for it
  *  and, on a page of two or more rows, its text differs between rows: a fact
  *  every row shares is the part's sentence, unit or source, which the page
- *  states above the table. A role shows by its `<role>_label`, under the
+ *  states above the table. A page short of the result's rows cannot say what
+ *  the rest share, so there every dimension shows (all but VALUE_FACTS), unless the
+ *  result is one series or holds one member on it. A role shows by its `<role>_label`, under the
  *  role's heading, in place of its id, code and party columns, and a
  *  variable by its `stat_var_label` in place of its id. A row whose label is
  *  null shows the id. The period and value columns always show. */
 export const previewTable = (page: PreviewPage): PreviewTable => {
+    const more = page.next_page_token !== undefined || (page.total?.rows ?? 0) > page.items.length;
+    const unsettled = more && page.total?.series !== 1;
+    const single = new Set(
+        page.total?.dimensions?.flatMap(({ name, count }) => (count === 1 ? [name] : [])),
+    );
     const present = [...new Set(page.items.flatMap((row) => Object.keys(row)))].filter((key) =>
         page.items.some((row) => cellText(row[key], key) !== null),
     );
@@ -1427,6 +1453,7 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
     const always = (key: string) => PERIODS.includes(key) || key === 'value';
     const varies = (key: string) =>
         page.items.length < 2 ||
+        (unsettled && !VALUE_FACTS.has(key) && !single.has(key)) ||
         new Set(page.items.map((row) => columnIdentity(row, key))).size > 1;
     const keys = present.filter((key) => !replaced.has(key) && (always(key) || varies(key)));
     const heading = (key: string) =>
@@ -1441,6 +1468,6 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
     return {
         columns,
         rows: page.items.map((row) => readers.map((read) => read(row) ?? '—')),
-        more: page.next_page_token !== undefined,
+        more,
     };
 };
