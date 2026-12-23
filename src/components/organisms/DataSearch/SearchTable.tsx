@@ -26,6 +26,7 @@ import {
 import { tableCaptionNotes } from '@/lib/search/resultNotes';
 import type { SpecReading, Warning } from '@/lib/search/types';
 import { isWithdrawn } from '@/lib/search/withdrawn';
+import { shownUnit } from '@/lib/studio/statFace';
 
 type TablePart = {
     index: number;
@@ -176,7 +177,7 @@ const SearchTable = ({
         { key: 'year', label: 'Year' },
         ...previewColumns(parts),
         ...(rows.some((row) => row.method != null) ? [{ key: 'method', label: 'Method' }] : []),
-        { key: 'value', label: sharedUnit ? `Value (${sharedUnit})` : 'Value' },
+        { key: 'value', label: sharedUnit ? `Value (${shownUnit(sharedUnit)})` : 'Value' },
     ];
 
     const marked = markedTotalColumns(parts);
@@ -191,7 +192,9 @@ const SearchTable = ({
                 return methodCellText(row);
             case 'value':
                 return `${formatValue(row.value)}${
-                    !sharedUnit && row.unit && row.value != null ? ` ${row.unit}` : ''
+                    !sharedUnit && row.unit && row.value != null
+                        ? ` ${shownUnit(row.unit, row.value)}`
+                        : ''
                 }`;
             default:
                 return previewCellText(row, key, marked);

@@ -25,6 +25,7 @@ import { capitalise } from '../capitalise.ts';
 import { groupSourceCodes, type SourceCodeGroups } from '../sourceCodes.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import { type CardPeriod, formatPeriod, formatWindow, periodRow } from './period.ts';
+import { shownUnit } from './statFace.ts';
 
 export type PanelRow = { label: string; value: string };
 
@@ -197,15 +198,18 @@ const priceWords = (unit: SimpleUnit): string | null => {
 };
 
 // One side of a composed unit, its price basis in brackets so the words stay
-// with their side: "Nigerian naira (constant 2024 prices, donor prices)".
-const sideWords = (side: UnitSide): string => {
+// with their side: "Nigerian naira (constant 2024 prices, donor prices)". A
+// denominator is one of its unit, so its `value` is 1.
+const sideWords = (side: UnitSide, value?: number): string => {
     if ('stat_var' in side) {
         return side.label;
     }
 
     const prices = priceWords(side);
 
-    return prices ? `${side.label} (${prices})` : side.label;
+    const label = shownUnit(side.label, value) ?? side.label;
+
+    return prices ? `${label} (${prices})` : label;
 };
 
 /** A unit in words: its label with its price basis ("US dollars, constant
@@ -217,12 +221,14 @@ export const unitWords = (unit: DescriptionUnit): string => {
     if ('numerator' in unit) {
         return sameSide(unit.numerator, unit.denominator)
             ? 'Ratio'
-            : `${sideWords(unit.numerator)} per ${sideWords(unit.denominator)}`;
+            : `${sideWords(unit.numerator)} per ${sideWords(unit.denominator, 1)}`;
     }
 
     const prices = priceWords(unit);
 
-    return prices ? `${unit.label}, ${prices}` : unit.label;
+    const label = shownUnit(unit.label) ?? unit.label;
+
+    return prices ? `${label}, ${prices}` : label;
 };
 
 /** The licence of the description's source at `index` in words: as

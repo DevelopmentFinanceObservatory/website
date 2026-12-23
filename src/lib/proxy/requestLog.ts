@@ -98,6 +98,11 @@ const purposeOf = (headers: Headers): string[] =>
         ?.split(';')
         .map((token) => token.trim().toLowerCase()) ?? [];
 
+/** Whether the browser fetches ahead of a visit, a prerender included. Next.js's
+ *  own router prefetch carries no such header. */
+export const isBrowserPrefetch = (headers: Headers): boolean =>
+    purposeOf(headers).includes('prefetch');
+
 /**
  * What a request is, and whether it is a prerender. `headers` are the
  * request's raw headers, which keep the RSC and prefetch headers Next.js

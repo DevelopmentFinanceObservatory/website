@@ -1138,7 +1138,7 @@ test("how a card was made holds the card's own steps and not the source pipeline
     );
 });
 
-test('a composed unit reads its sides, and one unit over itself reads Ratio', () => {
+test('a unit reads in words, a composed one by its sides, and one unit over itself reads Ratio', () => {
     const quotient = vectorInput('description-computed-quotient.json');
     const about = quotient['about'] as Record<string, unknown>;
     const usd = { ref: 'USDollar', label: 'US dollars' };
@@ -1146,7 +1146,10 @@ test('a composed unit reads its sides, and one unit over itself reads Ratio', ()
         describedPanel(described({ ...quotient, about: { ...about, unit } })).rows.find(
             (row) => row.label === 'Unit',
         )?.value;
+    const year = { ref: 'Year', label: 'Year' };
     const cases: [unknown, string][] = [
+        [year, 'Years'],
+        [{ numerator: usd, denominator: year }, 'US dollars per Year'],
         [{ numerator: usd, denominator: usd }, 'Ratio'],
         [
             {

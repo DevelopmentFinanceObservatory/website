@@ -44,7 +44,8 @@ const COPY: Record<SearchShareMode, string> = {
 
 const DOWNLOAD_COPY: Record<SearchShareMode, string> = {
     live: 'Downloads the latest data as a zip, with its citation.',
-    snapshot: 'Downloads this frozen data as a zip, with its citation.',
+    snapshot:
+        'Downloads this frozen data as a zip with its citation, or as a CSV alone where it has no zip.',
 };
 
 /** A URL and the button that copies it; the tick shows for a moment after.

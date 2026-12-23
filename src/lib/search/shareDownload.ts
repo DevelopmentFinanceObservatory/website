@@ -51,6 +51,7 @@ import {
 import { artifactHref, DATASET_FORMATS } from './searchClient.ts';
 import type { SearchShare, SearchShareRef } from './searchShare';
 import { MINT_DEFAULT_RENDERING, renderingArtifact, type FileRendering } from './snapshot.ts';
+import { isProblem } from './v2/problem.ts';
 import {
     SPEC_SHAPE,
     storedDownload,
@@ -837,6 +838,22 @@ const serveFileLink = async ({
     return reply(502, NOT_PREPARED);
 };
 
+/** Whether route 11 answered that a file will never be written: the problem of
+ *  the job that failed for good. A 503 `file_pending` is a file to wait for, a
+ *  404 or 410 speaks of the version and a 429 of the caller. */
+const failedForGood = async (answer: Response | null): Promise<boolean> => {
+    if (!answer || answer.status < 400 || [404, 410, 429].includes(answer.status)) {
+        return false;
+    }
+
+    const body: unknown = await answer
+        .clone()
+        .json()
+        .catch(() => null);
+
+    return isProblem(body) && body.cause !== 'file_pending';
+};
+
 /** Keeps the version link printed in a bundle before its file is delivered. */
 type CiteBundle = (specId: string, version: string, csvDigest: string) => Promise<void>;
 
@@ -868,10 +885,11 @@ const citeBundleBeforeRedirect = async (
  * file's link (route 11) without following it, answering its 302 to storage
  * as a 302. The bundle zips the version's own CSV with its README, sources
  * and citation, so it holds the rows captured. A version kept from a pinned
- * frame makes no bundle. It serves the file whose `sha256:<sha256>` is the
- * part's stored `artifactDigest` (the CSV its capture kept, see
- * captureVersion), or its CSV when a rewrite gave that another digest
- * (logDigestFallback). A v1 capture's
+ * frame makes no bundle, and a bundle listed with no wait can have failed for
+ * good, which its link says (failedForGood). Either serves the file whose
+ * `sha256:<sha256>` is the part's stored `artifactDigest` (the CSV its capture
+ * kept, see captureVersion), or its CSV when a rewrite gave that another
+ * digest (logDigestFallback). A v1 capture's
  * `content_version` reads the same way: the id map answers 308 to its kept
  * version, which `fetch` follows. A file not written yet (a facts entry
  * marked pending, or route 11's 503 `file_pending`) answers 503 with route
@@ -928,10 +946,36 @@ export const serveVersionDownload = async ({
             ({ sha256 }) => !!sha256 && `sha256:${sha256}` === artifactDigest,
         );
     const bundle = fileFor({ format: 'csv', bundle: true }, facts);
+    const serve = async (file: VersionFile, name: string, readFile: VersionRead = read) =>
+        citeBundleBeforeRedirect(
+            await serveFileLink({ file, read: readFile, withdrawn: STORED_WITHDRAWN, log }),
+            cite,
+            name,
+            facts,
+            specId,
+            version,
+            STORED_WITHDRAWN,
+        );
+
+    // The facts name no wait for a bundle that no job is writing, so its own
+    // link says whether one will be written.
+    const listed = facts.files?.bundle;
+    const unscheduled =
+        bundle.kind === 'pending' && listed?.href && listed.ready_in === undefined ? listed : null;
+
+    if (unscheduled) {
+        const answer = await read(unscheduled.href, { redirect: 'manual' });
+
+        if (!(await failedForGood(answer))) {
+            return serve(unscheduled, bundle.name, async () => answer);
+        }
+
+        log('the bundle failed for good, so the version CSV is served', {});
+    }
+
+    const csv = artifactDigest && !unlisted ? { digest: artifactDigest } : PLAIN_CSV;
     const found =
-        bundle.kind === 'absent' && artifactDigest
-            ? fileFor(unlisted ? PLAIN_CSV : { digest: artifactDigest }, facts)
-            : bundle;
+        unscheduled || (bundle.kind === 'absent' && artifactDigest) ? fileFor(csv, facts) : bundle;
 
     if (found.kind === 'absent') {
         log(
@@ -952,22 +996,7 @@ export const serveVersionDownload = async ({
         logDigestFallback(specId, version, artifactDigest);
     }
 
-    const answer = await serveFileLink({
-        file: found.file,
-        read,
-        withdrawn: STORED_WITHDRAWN,
-        log,
-    });
-
-    return citeBundleBeforeRedirect(
-        answer,
-        cite,
-        found.name,
-        facts,
-        specId,
-        version,
-        STORED_WITHDRAWN,
-    );
+    return serve(found.file, found.name);
 };
 
 /**

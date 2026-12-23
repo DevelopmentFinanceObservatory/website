@@ -366,3 +366,9 @@ export const keyNumberFace = (widget: KeyNumberWidget): StatFace => {
         caption: [reading.words, widget.period, widget.change].filter(Boolean).join(' · '),
     };
 };
+
+/** A stored unit label as the site shows it: in words (`unitWords`), or as it
+ *  stands for a percentage, which `unitWords` leaves to the number's sign.
+ *  `value` is the one number the label stands beside. */
+export const shownUnit = (unit: string | null | undefined, value?: number): string | null =>
+    unitWords(unit, value) ?? (unit || null);

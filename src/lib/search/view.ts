@@ -8,6 +8,7 @@ import { originLine } from '../dataCommons.ts';
 import { capitalise } from '../capitalise.ts';
 import { groupSourceCodes, type SourceCodeGroups } from '../sourceCodes.ts';
 import { spaceCamel } from '../spaceCamel.ts';
+import { shownUnit } from '../studio/statFace.ts';
 import type { MemberRef, MembersRead } from './definitionMembers.ts';
 import { coverageRichness, coverageState, partitionOptions } from './optionCoverage.ts';
 import { entityChoiceGroups } from './parsedEdit.ts';
@@ -1794,7 +1795,7 @@ export const formatMethod = (
  *  a currency with its price basis as the byline states it ("Constant 2020
  *  US dollars"), any other unit by its symbol or label. */
 export const specUnit = (spec: SpecReading): string | null =>
-    unitWithBasis(spec) ?? formatUnit(spec?.facets?.unit);
+    unitWithBasis(spec) ?? shownUnit(formatUnit(spec?.facets?.unit));
 
 // The unit in words ("Constant 2020 US dollars", "Percentage"), as the Why
 // panel and the download details name it.
@@ -1802,7 +1803,7 @@ const unitText = (spec: SpecReading): string | null => {
     const unit = spec?.facets?.unit;
     const text = unit?.label ?? unit?.ref ?? null;
 
-    return unitWithBasis(spec) ?? (text ? spaceCamel(text) : null);
+    return unitWithBasis(spec) ?? (text ? shownUnit(spaceCamel(text)) : null);
 };
 
 /** Fallback label for a constraint property with no shape-declared slot.

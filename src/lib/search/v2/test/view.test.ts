@@ -50,6 +50,7 @@ import {
     pickerClearAction,
     pickerCurrent,
     pickerOptions,
+    partTotal,
     previewTable,
     previewView,
     scopeOptions,
@@ -1146,6 +1147,17 @@ test('a preview short of the result names its place and variable though the rows
         assert.deepEqual(keys(page), ['time_period', 'value']);
     }
 
+    // One variable over several places: its column drops and the place stays.
+    const part = { coverage: { rows: 500, series: 9 }, members: { count: 4, served: 1 } };
+
+    assert.deepEqual(keys({ items, next_page_token: 'next', total: partTotal(part) }), [
+        'time_period',
+        'observationAbout_label',
+        'value',
+    ]);
+    // A last page is whole, whatever row count the answer estimated.
+    assert.deepEqual(keys({ items, total: partTotal(part) }), ['time_period', 'value']);
+
     // A version's facts preview gives its rows' labels alone, and no page token.
     const facts = previewTable({
         items: ['1960', '1961'].map((period) => ({
@@ -1165,7 +1177,23 @@ test('a preview short of the result names its place and variable though the rows
     });
 
     assert.deepEqual(facts.rows[0], ['1960', 'Ghana', '60']);
+    assert.equal(facts.columns[1]?.label, 'Place');
     assert.equal(facts.more, true);
+});
+
+test('a preview words the unit for the value beside it', () => {
+    const items = [
+        { period: '1960', unit: 'Year', value: 60 },
+        { period: '1961', unit: 'Year', value: 1 },
+        { period: '1962', unit: 'Percent', value: 5 },
+    ];
+
+    assert.deepEqual(
+        previewTable({ items }).rows.map(([, unit]) => unit),
+        ['Years', 'Year', 'Percent'],
+    );
+    assert.equal(previewView({ period: '1960', value: 60, unit: 'Year' })?.unit, 'Years');
+    assert.equal(previewView({ period: '1961', value: 1, unit: 'Year' })?.unit, 'Year');
 });
 
 test("a preview table shows a role's label in place of its id, code and party columns", () => {

@@ -23,6 +23,7 @@
  */
 
 import { apisCall, globalFetch } from '../../apis/call.ts';
+import { shownUnit } from '../../studio/statFace.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
@@ -410,11 +411,12 @@ export type SeriesRow = { label: string; unit: string | null; points: string; la
 const pointText = (point: SeriesPoint | undefined): string =>
     point ? `${valueFormat.format(point.value)} (${point.period})` : '—';
 
-/** A row per series of the facts: its label, unit, span and latest value. */
+/** A row per series of the facts: its label, unit in words, span and latest
+ *  value. */
 export const seriesRows = (facts: Pick<OpenedFacts, 'series'>): SeriesRow[] =>
     (facts.series ?? []).map((series) => ({
         label: series.label ?? '—',
-        unit: series.unit ?? null,
+        unit: shownUnit(series.unit),
         points:
             series.first && series.latest ? `${series.first.period}–${series.latest.period}` : '—',
         latest: pointText(series.latest),

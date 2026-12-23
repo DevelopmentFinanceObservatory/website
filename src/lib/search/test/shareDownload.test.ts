@@ -719,6 +719,57 @@ test('a /v2 part serves its version as the zip, and waits for one being written'
     assert.deepEqual([pending.status, pending.retryAfter], [503, '9']);
 });
 
+test('a /v2 part with a zip serves it though the version lists no file under the stored digest', async (t) => {
+    const warned = t.mock.method(console, 'warn', () => {});
+    const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' };
+    const { calls, fetchImpl } = versionPath({
+        files: { bundle, csv: { ...V2_CSV, sha256: 'd6'.repeat(32) } },
+    });
+
+    assert.equal((await serveVersion(fetchImpl)).kind, 'redirect');
+    assert.equal(calls[1]!.url, `https://api${bundle.href}`);
+    assert.equal(warned.mock.callCount(), 0);
+});
+
+test('a zip listed with no wait is asked for, and one that failed for good gives way to the CSV', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'pending' };
+    const stored = () => new Response(null, { status: 302, headers: { location: STORAGE } });
+    const serve = async (...answers: (() => Response)[]) => {
+        const { calls, fetchImpl } = versionPath({
+            files: { bundle, csv: V2_CSV },
+            data: () => answers.shift()!(),
+        });
+        const answer = await serveVersion(fetchImpl);
+
+        return {
+            answer: answer.kind === 'reply' ? [answer.status, answer.retryAfter] : answer.kind,
+            read: calls.slice(1).map(({ url }) => url.split('format=')[1]),
+        };
+    };
+
+    assert.deepEqual(await serve(stored), { answer: 'redirect', read: ['bundle'] });
+    assert.deepEqual(
+        await serve(() =>
+            problemReply(
+                503,
+                'service_unavailable',
+                { cause: 'file_pending' },
+                { 'Retry-After': '61' },
+            ),
+        ),
+        { answer: [503, '61'], read: ['bundle'] },
+    );
+    assert.deepEqual(await serve(() => problemReply(410, 'version_withdrawn')), {
+        answer: [410, undefined],
+        read: ['bundle'],
+    });
+    assert.deepEqual(await serve(() => problemReply(500, 'internal_error'), stored), {
+        answer: 'redirect',
+        read: ['bundle', 'csv'],
+    });
+});
+
 test('a /v2 file not written yet answers 503 with the Retry-After route 11 names', async () => {
     const { fetchImpl } = versionPath({
         data: () =>

@@ -222,6 +222,29 @@ test('a table whose rows mix units has no one unit', () => {
     assert.equal(tableUnit({ info: info(null), data: data(['USD']) }), null);
 });
 
+test('a table words its units, one to a row beside its value', () => {
+    assert.equal(tableUnit({ info: info('Year'), data: undefined }), 'Years');
+
+    const columns = [
+        { key: 'recipient', label: 'Recipient' },
+        { key: 'value', label: 'Value' },
+    ];
+    const { view } = tableDisplay({
+        columns: ['Recipient', 'Unit', 'Value'],
+        rows: [
+            ['Kenya', 'Year', '60'],
+            ['Ghana', 'Year', '1'],
+            ['Chad', 'Percent', '5'],
+        ],
+        data: { columns: [...columns, { key: 'unit', label: 'Unit' }], rows: [] },
+    });
+
+    assert.deepEqual(
+        view.rows.map((row) => row[1]?.text),
+        ['Years', 'Year', 'Percent'],
+    );
+});
+
 test('the estimated width grows with the text and holds the padding when empty', () => {
     const short = tableWidthCells(tableDisplay(recipients(3)));
     const longer = recipients(3);

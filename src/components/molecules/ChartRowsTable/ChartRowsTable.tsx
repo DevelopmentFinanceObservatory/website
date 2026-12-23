@@ -8,11 +8,17 @@ import {
     tableColumnsOf,
 } from '@/lib/share/cardFacts';
 import { formatPeriod, formatWindow } from '@/lib/studio/period';
+import { shownUnit } from '@/lib/studio/statFace';
 
 const count = (n: number): string => n.toLocaleString('en-GB');
 
-const cellOf = (row: Row, column: TableColumn): string =>
-    column === 'period' ? formatPeriod(row.period) : (row[column] ?? '');
+const cellOf = (row: Row, column: TableColumn): string => {
+    if (column === 'period') {
+        return formatPeriod(row.period);
+    }
+
+    return (column === 'unit' ? shownUnit(row.unit, row.value) : row[column]) ?? '';
+};
 
 /** "Showing 250 of 2,000 rows, 2016–2023.", and "Showing none of 2,000
  *  rows." for a table the page has no rows left for. */
@@ -38,7 +44,7 @@ export const ChartRowsTable = ({
 }): React.JSX.Element => {
     const { shown, shared } = tableColumnsOf(table.rows);
     const sharedPeriod = shared.period === undefined ? [] : [formatPeriod(shared.period)];
-    const context = [shared.series ?? [], sharedPeriod, shared.unit ?? []].flat();
+    const context = [shared.series ?? [], sharedPeriod, shownUnit(shared.unit) ?? []].flat();
     const headings: Record<TableColumn, string> = {
         series: table.seriesHeading,
         period: table.periodHeading,

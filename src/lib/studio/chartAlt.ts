@@ -16,7 +16,7 @@
 import { type ChartWidget, firstCreditName } from '../chat/widgets.ts';
 
 import { legendLabels } from './seriesLabels.ts';
-import { compact } from './statFace.ts';
+import { compact, shownUnit } from './statFace.ts';
 
 // Series read out in full before the rest are counted. Past this a listener
 // is being read a spreadsheet, not a description.
@@ -96,7 +96,7 @@ export const chartAlt = (widget: ChartWidget, line: boolean): string => {
         return head;
     }
 
-    const unit = widget.info?.unit ?? widget.unit;
+    const unit = shownUnit(widget.info?.unit ?? widget.unit);
     const years = widget.info?.years;
     const covers = years
         ? `${years.start} to ${years.end}`

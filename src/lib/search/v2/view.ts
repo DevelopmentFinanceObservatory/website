@@ -55,6 +55,7 @@ import type {
     TokenSegment,
     Warning,
 } from './types.ts';
+import { shownUnit } from '../../studio/statFace.ts';
 import type { EditKind } from '../searchEvents.ts';
 import { isWithdrawn, WITHDRAWAL_CHECK_FAILED, WITHDRAWN_CODE } from '../withdrawn.ts';
 
@@ -1294,6 +1295,7 @@ export type PreviewView = {
     /** the value as the engine sent it, US separators, at most two
      *  decimals; an em dash for no value */
     value: string;
+    /** in words, for the value beside it */
     unit: string | null;
 };
 
@@ -1305,7 +1307,7 @@ export const previewView = (preview: PartPreview | undefined): PreviewView | nul
               label: preview.label ?? null,
               period: preview.period ?? null,
               value: preview.value == null ? '—' : valueFormat.format(preview.value),
-              unit: preview.unit ?? null,
+              unit: shownUnit(preview.unit, preview.value ?? undefined),
           }
         : null;
 
@@ -1317,13 +1319,25 @@ export type PreviewPage = {
     items: readonly Record<string, unknown>[];
     next_page_token?: string;
     /** How many rows and series the whole result holds (Coverage), and how many
-     *  members on each dimension, by its column, where they are known. */
+     *  members on each dimension, by its column's id (`stat_var`, a role), where
+     *  they are known. */
     total?: {
         rows?: number;
         series?: number;
         dimensions?: readonly { name: string; count?: number }[];
     };
 };
+
+/** What a definite part says of its whole result, for its preview: its number
+ *  of series, and its one variable when it serves one. The rows of its
+ *  coverage are left out, since a page that ends says so itself. */
+export const partTotal = ({
+    coverage,
+    members,
+}: Pick<Part, 'coverage' | 'members'>): PreviewPage['total'] => ({
+    series: coverage?.series,
+    ...(members?.served === 1 ? { dimensions: [{ name: 'stat_var', count: 1 }] } : {}),
+});
 
 export type PreviewTable = {
     columns: PreviewColumn[];
@@ -1351,8 +1365,11 @@ const cellText = (value: unknown, key: string): string | null => {
 };
 
 /** A column key as a heading: financingRecipient and time_period read
- *  "Financing recipient" and "Time period". */
+ *  "Financing recipient" and "Time period", and observationAbout reads "Place",
+ *  the site's word for it. */
 const columnLabel = (key: string): string => {
+    if (key === 'observationAbout') return 'Place';
+
     const words = key
         .replaceAll('_', ' ')
         .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -1451,19 +1468,26 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
             .flatMap(labelledAway),
     );
     const always = (key: string) => PERIODS.includes(key) || key === 'value';
+    const name = (key: string) =>
+        key.endsWith(LABEL_SUFFIX) ? key.slice(0, -LABEL_SUFFIX.length) : key;
     const varies = (key: string) =>
         page.items.length < 2 ||
-        (unsettled && !VALUE_FACTS.has(key) && !single.has(key)) ||
+        (unsettled && !VALUE_FACTS.has(key) && !single.has(name(key))) ||
         new Set(page.items.map((row) => columnIdentity(row, key))).size > 1;
     const keys = present.filter((key) => !replaced.has(key) && (always(key) || varies(key)));
-    const heading = (key: string) =>
-        columnLabel(key.endsWith(LABEL_SUFFIX) ? key.slice(0, -LABEL_SUFFIX.length) : key);
     const rank = (key: string) => (PERIODS.includes(key) ? 0 : key === 'value' ? 2 : 1);
     const columns = keys
         .toSorted((a, b) => rank(a) - rank(b))
-        .map((key) => ({ key, label: heading(key) }));
+        .map((key) => ({ key, label: columnLabel(name(key)) }));
 
-    const readers = columns.map(({ key }) => columnReader(page.items, key));
+    const readers = columns.map(({ key }) => {
+        const read = columnReader(page.items, key);
+
+        return key === 'unit'
+            ? (row: Record<string, unknown>) =>
+                  shownUnit(read(row), typeof row.value === 'number' ? row.value : undefined)
+            : read;
+    });
 
     return {
         columns,

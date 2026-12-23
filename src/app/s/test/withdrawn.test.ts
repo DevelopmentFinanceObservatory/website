@@ -209,5 +209,10 @@ test("a withdrawn component's page answers 410 in the embed's words, and any oth
     calls.splice(0);
     assert.equal(next(await proxy(request(page, 'POST'))), true);
     assert.equal(next(await proxy(request(`${page}/download`))), true);
+
+    const ahead = request(page);
+
+    ahead.headers.set('Sec-Purpose', 'prefetch;prerender');
+    assert.equal(next(await proxy(ahead)), true);
     assert.deepEqual(calls, []);
 });

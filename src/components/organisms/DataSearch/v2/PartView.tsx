@@ -57,6 +57,7 @@ import {
     emptyFilterNote,
     pickerOptions,
     pickerRole,
+    partTotal,
     previewTable,
     previewView,
     type ScopeAxis,
@@ -1179,7 +1180,7 @@ export const PartView = ({
             {part.status === 'definite' && !withdrawn && (
                 <PreviewRowsTable
                     preview={preview}
-                    total={part.coverage}
+                    total={partTotal(part)}
                     onPreview={() => onPreview(part.dataset.id)}
                 />
             )}

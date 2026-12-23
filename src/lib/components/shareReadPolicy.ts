@@ -1,6 +1,7 @@
 import type { SharesBackend } from '../chat/apisShares.ts';
 import { failedOperation } from '../proxy/failedOperation.ts';
 import { problem } from '../proxy/problem.ts';
+import { isBrowserPrefetch } from '../proxy/requestLog.ts';
 
 import { ComponentError, isWithdrawal, readComponent, resolveComponentAlias } from './client.ts';
 import { COMPONENT_ID } from './paths.ts';
@@ -66,7 +67,7 @@ const checkSignal = (request: Request): AbortSignal =>
 
 /** The 410 page of a withdrawn component's `/s/<id>`, or null for any other request. A Next page can
  *  answer 404 and no 410, so the proxy answers in its place. A check that fails leaves the request to
- *  the page. */
+ *  the page, and so does a browser's prefetch, which reads nothing. */
 export async function withdrawnComponentPage(
     backend: SharesBackend,
     request: Request,
@@ -75,6 +76,7 @@ export async function withdrawnComponentPage(
     const id = COMPONENT_PAGE_PATH.exec(url.pathname.replace(/\/$/, ''))?.[1];
 
     if (!id || !COMPONENT_ID.test(id) || !['GET', 'HEAD'].includes(request.method)) return null;
+    if (isBrowserPrefetch(request.headers)) return null;
 
     try {
         await readComponent({ ...backend, signal: checkSignal(request) }, id, {

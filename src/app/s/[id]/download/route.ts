@@ -54,8 +54,8 @@ type Redirect = (status: 302 | 303, location: string) => Response;
 // budget. A snapshot share serves the file its capture pinned, or a
 // `/v2` version's plain CSV when the version lists that file no more
 // (sharedSnapshotFile). A part captured on the `/v2` version path while
-// V2_VERSIONS_ENABLED is on reads routes 10 and 11 by the same rule
-// (serveVersionDownload). A v2 answer's share reads the
+// V2_VERSIONS_ENABLED is on reads routes 10 and 11 for its version's zip, or
+// the CSV of a version with no zip (serveVersionDownload). A v2 answer's share reads the
 // `/v2` version path whatever the switches say: a snapshot routes 10 and 11
 // for its version's bundle, a live part routes 8 and 11 (serveLatestVersionDownload),
 // each read holding a slot of the waits gate (shareDownloadReader). 404 for

@@ -622,6 +622,10 @@ test('detailRows describes the file: years, series, unit, licence linked to its 
         { label: 'File size', value: '48.2 MB' },
         { label: 'Gaps', value: '301 variables state no modality' },
     ]);
+
+    const years = partialSpec({ facets: { unit: { ref: 'Year', label: 'Year' } } });
+
+    assert.equal(detailRows(years).find(({ label }) => label === 'Unit')?.value, 'Years');
 });
 
 test('detailRows leaves out what the API did not send, and links no licence for an answer over several sources', () => {
