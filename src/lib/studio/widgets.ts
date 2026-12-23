@@ -400,12 +400,7 @@ const statWidget = (frame: ComponentCreated): KeyNumberWidget => {
     };
 };
 
-export const chartWidget = (
-    frame: Pick<
-        ComponentCreated,
-        'component_id' | 'revision' | 'type' | 'payload' | 'fact_summary'
-    >,
-): ChartWidget | null => {
+const chartWidget = (frame: ComponentCreated): ChartWidget | null => {
     const facts = frame.fact_summary;
     const chart = payloadChart(frame.payload);
     const plot = chart ? payloadPlot(chart) : sketchPlot(facts);

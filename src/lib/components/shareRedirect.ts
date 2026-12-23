@@ -1,12 +1,23 @@
 import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
+import { boundedCache } from '../boundedCache.ts';
 import { SHARE_ID, readShare, type ShareRecord, type SharesBackend } from '../chat/apisShares.ts';
 import type { FrameRef } from '../chat/widgets.ts';
 import { failedOperation } from '../proxy/failedOperation.ts';
-import { ComponentError, readComponent, resolveComponentAlias, type Component } from './client.ts';
+import {
+    type Component,
+    ComponentError,
+    hasDrawing,
+    readComponent,
+    resolveComponentAlias,
+} from './client.ts';
+import { everyInThrees } from './everyInThrees.ts';
+import { everyCardDraws } from './shareChart.ts';
 
 const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
-// These presentation choices have no equivalent in a component page yet.
+// What a v1 share says of its cards that their components do not hold, so a
+// share with any of it stays on its v1 page. `views` is the share's own choice
+// for a card, and mapping the card does not carry it over.
 const PAGE_ONLY_CONTENT = ['notes', 'titles', 'textCards', 'views', 'pitches', 'shownRows'];
 
 const hasEntries = (value: unknown): boolean =>
@@ -52,13 +63,8 @@ const equivalent = (
     component.text === null &&
     component.items.length === slots.length &&
     component.items.every((item, index) => {
-        // An expanded legacy chart carries rows without its saved drawing.
-        if (
-            typeof item === 'string' ||
-            item.rows.length === 0 ||
-            item.kind === 'line' ||
-            item.kind === 'bar'
-        ) {
+        // A card with no intent has no drawing, so its page would show bare rows.
+        if (typeof item === 'string' || item.rows.length === 0 || !hasDrawing(item)) {
             return false;
         }
 
@@ -101,8 +107,49 @@ const equivalentFrame = async (
     return response.status === 308 && response.headers.get('location') === canonical;
 };
 
+// Whether component page `target` shows all that share `id` does, each card's drawing included.
+const pageReplacesShare = async (
+    backend: SharesBackend,
+    drawingFetch: SharesBackend['fetch'],
+    id: string,
+    target: string,
+): Promise<boolean> => {
+    const page = await readComponent(backend, target, { expand: true, throwWithdrawn: true });
+
+    if (!page) return false;
+
+    const share = await readShare(backend, id);
+
+    if (!share || (share.kind !== 'canvas' && share.kind !== 'card')) return false;
+
+    const slots = legacySlots(share);
+
+    if (!slots || !equivalent(share, slots, page.component)) return false;
+
+    const cards = page.component.items.filter((item) => typeof item !== 'string');
+    const sameFrames = await everyInThrees(cards, backend.signal, (card, index, signal) =>
+        equivalentFrame({ ...backend, signal }, slots[index]?.card?.frame, card),
+    );
+
+    return sameFrames && everyCardDraws({ ...backend, fetch: drawingFetch }, cards);
+};
+
+const DECISION_MS = 3_000;
+const REMEMBERED_MS = 60_000;
+// Whether each link moves, by the link and the component it names. A decision takes up to two reads
+// for each card, and the drawings among them count against the one allowance every visitor shares.
+const decisions = boundedCache<boolean>(500, () => Date.now());
+
+/**
+ * The component page an old share link moves to, or null when it stays. It moves only when the page
+ * shows all the share does, each card's drawing included. The drawings are read last, with
+ * `drawingFetch`, which must carry the site's proof (`apisFirstPartyFetch`). A decision not made in
+ * DECISION_MS keeps the link. A decision, that one included, holds for REMEMBERED_MS. The link's
+ * component is asked for on every visit, so a withdrawn one throws its 410 at once.
+ */
 export const legacyShareRedirect = async (
     backend: SharesBackend,
+    drawingFetch: SharesBackend['fetch'],
     { pathname, search }: Pick<URL, 'pathname' | 'search'>,
     method: string,
 ): Promise<string | null> => {
@@ -113,45 +160,36 @@ export const legacyShareRedirect = async (
         return null;
     }
 
+    const deadline = AbortSignal.timeout(DECISION_MS);
     const probe = {
         ...backend,
-        signal: AbortSignal.any([
-            AbortSignal.timeout(3_000),
-            ...(backend.signal ? [backend.signal] : []),
-        ]),
+        signal: backend.signal ? AbortSignal.any([deadline, backend.signal]) : deadline,
     };
+    let remember: (moves: boolean) => void = () => {};
 
     try {
         const alias = await resolveComponentAlias(probe, id, { throwWithdrawn: true });
 
         if (!alias) return null;
 
-        const target = await readComponent(probe, alias.id, { expand: true, throwWithdrawn: true });
+        const key = `${id} ${alias.id}`;
+        let moves = decisions.get(key);
 
-        if (!target) return null;
-
-        const share = await readShare(probe, id);
-
-        if (!share || (share.kind !== 'canvas' && share.kind !== 'card')) return null;
-
-        const slots = legacySlots(share);
-
-        if (!slots) return null;
-
-        if (!equivalent(share, slots, target.component)) return null;
-
-        for (const [index, item] of target.component.items.entries()) {
-            if (
-                typeof item === 'string' ||
-                !(await equivalentFrame(probe, slots[index]?.card?.frame, item))
-            ) {
-                return null;
-            }
+        if (moves === undefined) {
+            remember = (decided) => {
+                // A visitor who left cut the reads short, which decides nothing.
+                if (!backend.signal?.aborted) {
+                    decisions.set(key, decided, Date.now() + REMEMBERED_MS);
+                }
+            };
+            moves = await pageReplacesShare(probe, drawingFetch, id, alias.id);
+            remember(moves);
         }
 
-        return `/${match?.[1]}/${alias.id}`;
+        return moves ? `/${match?.[1]}/${alias.id}` : null;
     } catch (error) {
         if (error instanceof ComponentError && error.status === 410) throw error;
+        if (deadline.aborted) remember(false);
         if (!backend.signal?.aborted) failedOperation('share_alias_read', error);
 
         return null;

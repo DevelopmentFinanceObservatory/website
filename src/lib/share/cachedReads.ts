@@ -11,14 +11,15 @@ import { revalidateTag, unstable_cache } from 'next/cache.js';
 
 import { asRecord } from '../asRecord.ts';
 import {
-    readShare,
+    readShareRecord,
     SHARE_ID,
     SharesError,
     type ShareRecord,
     type SharesBackend,
 } from '../chat/apisShares.ts';
 import { SHARE_MAX_CARDS } from '../chat/sharePayload.ts';
-import type { Widget } from '../chat/widgets.ts';
+import type { FrameRef, Widget } from '../chat/widgets.ts';
+import { VERSION_WITHDRAWN } from '../search/withdrawn.ts';
 import {
     type SlotCheck,
     pinLoadFailure,
@@ -49,8 +50,8 @@ export const FILL_DEADLINE_MS = 10_000;
  * A card of a share's page that draws from a slot, as the share's entry
  * keeps it: its payload id, its place among the cards the page shows (from
  * 1), its read's target (`slotTargetOf`), the card the page holds until the slot
- * fills it, and the title the share saved for it. Plain JSON, so the cache
- * can hold it.
+ * fills it, the title the share saved for it, and the frame it was shared on,
+ * which its slot can move on from. Plain JSON, so the cache can hold it.
  */
 export type ShareCard = {
     id: string;
@@ -58,6 +59,7 @@ export type ShareCard = {
     target: SlotTarget;
     held: Widget;
     title: string | null;
+    sharedOn: FrameRef | null;
 };
 
 /**
@@ -132,19 +134,28 @@ const permanentRefusal = (error: unknown): SlotRefusal | null =>
  * (`slotTargetOf`), and leaves out a snapshot card whose slot recorded no
  * frame. `slotCards` holds every card the page draws that names a slot
  * (`pageCards`), that card included. A share
- * dfo-apis refuses in a way a later read will not change is kept in
- * `refused`. Null for a share dfo-apis does not have. Any other failed read
+ * dfo-apis refuses in a way a later read will not change, one whose data was
+ * withdrawn included, is kept in `refused`. Null for a share dfo-apis does not
+ * have. Any other failed read
  * throws its `SharesError`.
  */
 const readShareCards = async (
     shares: SharesBackend,
     shareId: string,
 ): Promise<ShareCards | null> => {
-    let share: ShareRecord | null;
+    let share: ShareRecord;
 
     try {
-        share = await readShare(shares, shareId);
+        share = await readShareRecord(shares, shareId);
     } catch (error) {
+        if (
+            error instanceof SharesError &&
+            error.status === 404 &&
+            error.code !== VERSION_WITHDRAWN
+        ) {
+            return null;
+        }
+
         const refusal = permanentRefusal(error);
 
         if (refusal) {
@@ -152,10 +163,6 @@ const readShareCards = async (
         }
 
         throw error;
-    }
-
-    if (!share) {
-        return null;
     }
 
     const record = share;
@@ -185,6 +192,9 @@ const readShareCards = async (
                           target,
                           held: page.held,
                           title: savedTitle(payload, page.id) ?? null,
+                          sharedOn:
+                              record.slots.find(({ slot }) => slot === page.slot)?.card?.frame ??
+                              null,
                       },
                   ]
                 : [];
@@ -281,7 +291,7 @@ export const cachedShareCards = async (
     };
 
     try {
-        const cached = await unstable_cache(read, ['library-share-cards-v8'], {
+        const cached = await unstable_cache(read, ['library-share-cards-v9'], {
             revalidate: REVALIDATE_SECONDS,
             tags: [shareCacheTag(shareId)],
         })(shareId);
@@ -313,8 +323,8 @@ export const cachedShareCards = async (
     }
 };
 
-// `pending`, or a `backend_timeout` once `signal` aborts, while `pending`
-// runs on under its own deadline to fill its cache entry.
+/** `pending`, or a `backend_timeout` once `signal` aborts, while `pending`
+ *  runs on under its own deadline to fill its cache entry. */
 const untilAborted = <T>(pending: Promise<T>, signal: AbortSignal | undefined): Promise<T> =>
     signal
         ? new Promise<T>((resolve, reject) => {
@@ -343,10 +353,13 @@ const expireShare = (shareId: string): void => {
     }
 };
 
-// The share's cards read afresh, outside the cache, under
-// `FILL_DEADLINE_MS`: a share dfo-apis does not have, or an id outside the
-// share id pattern, gives a share of no cards.
-const freshShareCards = async (backend: SharesBackend, shareId: string): Promise<ShareCards> =>
+/** The share's cards read afresh, outside the cache, under
+ *  `FILL_DEADLINE_MS`: a share dfo-apis does not have, or an id outside the
+ *  share id pattern, gives a share of no cards. */
+export const freshShareCards = async (
+    backend: SharesBackend,
+    shareId: string,
+): Promise<ShareCards> =>
     (SHARE_ID.test(shareId) && (await readShareCards(filling(backend), shareId))) || noCards();
 
 /**

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { build } from 'esbuild';
-import { createElement, type FunctionComponent } from 'react';
+import { createElement, type FunctionComponent, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { componentOf, type Component } from '../../../lib/components/client.ts';
+import type { ChartWidget } from '../../../lib/chat/widgets.ts';
 
+let cells = 24;
 let ComponentShare: FunctionComponent<{ component: Component }>;
 
 test.before(async () => {
@@ -23,33 +26,60 @@ test.before(async () => {
         bundle: true,
         write: false,
         platform: 'node',
-        format: 'esm',
+        format: 'cjs',
+        // The one React the renderer below uses too, since a hook needs its own.
+        external: ['react', 'react/jsx-runtime'],
         jsx: 'automatic',
         loader: { '.scss': 'empty' },
         plugins: [
             {
-                name: 'stub-chart-and-image',
+                name: 'stub-cards-and-image',
                 setup(build) {
                     build.onResolve(
-                        { filter: /^(?:next\/image|\.\/SharedChart)$/ },
+                        {
+                            filter: /^(?:next\/image|\.\/(?:ChartCard|TableCard|TextCard|LivePlaceholder))$/,
+                        },
                         ({ path }) => ({
                             path,
                             namespace: 'stub',
                         }),
                     );
-                    build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+                    build.onLoad({ filter: /\.svg$/ }, () => ({
+                        contents: 'export default () => null',
+                    }));
+                    // A card says which it is, and the columns of its table.
+                    build.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({
                         resolveDir: import.meta.dirname,
                         contents: `import { createElement } from 'react';
-                            export const SharedChart = () => createElement('figure');
-                            export default ({ src, alt }) => createElement('img', { src, alt });`,
+                            export default ({ src, alt, line, spark, widget }) =>
+                                ${JSON.stringify(path)} === 'next/image'
+                                    ? createElement('img', { src, alt })
+                                    : createElement(
+                                          'figure',
+                                          null,
+                                          ${JSON.stringify(path)} === './TableCard'
+                                              ? 'table:' + widget.columns.join()
+                                              : (line ? 'line' : 'bar') + (spark ? ' spark' : ''),
+                                      );`,
                     }));
                 },
             },
         ],
     });
-    const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`;
+    const nodeRequire = createRequire(import.meta.url);
+    // React, with the width a shared card starts at, in cells, set to `cells`.
+    const react = {
+        ...nodeRequire('react'),
+        useState: (initial: unknown) => useState(initial === 24 ? cells : initial),
+    };
+    const built = { exports: {} as { ComponentShare: typeof ComponentShare } };
 
-    ({ ComponentShare } = await import(moduleUrl));
+    new Function('require', 'module', 'exports', outputFiles[0].text)(
+        (id: string) => (id === 'react' ? react : nodeRequire(id)),
+        built,
+        built.exports,
+    );
+    ({ ComponentShare } = built.exports);
 });
 
 const common = { revision: 1, published: true, created_at: '2026-12-17T00:00:00Z' };
@@ -129,6 +159,113 @@ const drawn = (kind: string, rows: object[]) => ({
     payload: { rows },
 });
 const CSV_LINK = /data\.csv/;
+const chartOf = (categories: string[]): ChartWidget => ({
+    kind: 'chart',
+    id: 'comp_00000000000000000000000007',
+    chartType: 'line',
+    title: 'Aid',
+    categories,
+    series: [{ label: 'Kenya', values: categories.map(() => 42) }],
+});
+
+test('a chart is drawn in its view, a line of one point as bars, and no image stands in for another view', () => {
+    const image = `/v2/components/${chartOf([]).id}?format=png`;
+
+    for (const [view, categories, card] of [
+        [undefined, ['2019', '2020'], 'line'],
+        ['line', ['2019', '2020'], 'line'],
+        ['bar', ['2019', '2020'], 'bar'],
+        ['table', ['2019', '2020'], 'table:,Kenya'],
+        // A view the site does not know draws the kind.
+        ['map', ['2019', '2020'], 'line'],
+        [undefined, ['2020'], 'bar'],
+        ['line', ['2020'], 'bar'],
+    ] as const) {
+        const component = componentOf({ ...drawn('line', [row]), view, links: { image } });
+
+        assert.ok(component);
+
+        const html = renderToStaticMarkup(
+            createElement(ComponentShare, {
+                component: { ...component, chart: chartOf([...categories]) },
+            }),
+        );
+
+        assert.ok(html.includes(`<figure>${card}</figure>`), `${view} ${categories.length}`);
+
+        const undrawn = renderToStaticMarkup(createElement(ComponentShare, { component }));
+
+        assert.equal(undrawn.includes('<img'), view !== 'table' && view !== 'bar');
+        assert.match(undrawn, /<table>/);
+    }
+});
+
+test('a line keeps its axes and source on a narrow screen', (t) => {
+    const component = componentOf(drawn('line', [row]));
+
+    assert.ok(component);
+    t.after(() => {
+        cells = 24;
+    });
+    cells = 10;
+
+    const html = renderToStaticMarkup(
+        createElement(ComponentShare, {
+            component: { ...component, chart: chartOf(['2019', '2020']) },
+        }),
+    );
+
+    assert.match(html, /<figure>line</);
+});
+
+test('a card Studio draws has one heading, its sources by name, and all it leaves out', () => {
+    const component = componentOf({ ...drawn('key_number', [row]), title: 'Aid to Kenya' });
+    const source = (name: string) => ({
+        id: name,
+        name,
+        licence: null,
+        url: null,
+        retrieved: null,
+    });
+
+    assert.ok(component);
+
+    const html = renderToStaticMarkup(
+        createElement(ComponentShare, {
+            component: {
+                ...component,
+                chart: {
+                    kind: 'key_number',
+                    id: component.id,
+                    label: 'Aid to Kenya',
+                    value: '42',
+                    source: 'WDI, CRS, WDI',
+                    info: {
+                        label: 'WDI, CRS',
+                        sourceId: 'WDI',
+                        sourceName: 'WDI',
+                        sourceCount: 2,
+                        indicatorCount: 1,
+                        years: null,
+                        unit: null,
+                        licence: null,
+                        dataThrough: null,
+                        lastRefreshed: null,
+                        citation: null,
+                        sources: [source('WDI'), source('CRS'), { ...source('WDI'), id: 'WDI2' }],
+                        leftOut: ['No data for 2019', 'No data for 2021', 'No data for 2019'],
+                    },
+                },
+            },
+        }),
+    );
+
+    assert.equal(html.match(/<h2[^>]*>Aid to Kenya<\/h2>/g)?.length, 1);
+    assert.match(html, /Sources:<\/span> WDI, CRS</);
+    assert.equal(html.match(/No data for 2019/g)?.length, 1);
+    assert.ok(html.includes('No data for 2021'));
+    assert.doesNotMatch(html, /more</);
+});
 
 test('a card whose rows were not all read says so, and shows no table and no CSV link', () => {
     const unread = { ...row, time_period: undefined };
@@ -164,12 +301,39 @@ test('a card whose rows were not all read says so, and shows no table and no CSV
 
     assert.ok(component);
 
-    const chart = { ...component, chart: {} as NonNullable<Component['chart']> };
+    const chart = { ...component, chart: chartOf(['2019', '2020']) };
     const html = renderToStaticMarkup(createElement(ComponentShare, { component: chart }));
 
-    assert.match(html, /<figure>/);
+    assert.match(html, /<figure>line</);
     assert.doesNotMatch(html, /<p>/);
     assert.doesNotMatch(html, CSV_LINK);
+});
+
+test('a card whose drawing was refused says so, with its values or without, and one that draws does not', () => {
+    const asked = { select: { intent: {} } };
+    const partly = />This card could not be loaded in full\. Its values are listed here\.</;
+    const wholly = />This card could not be loaded\.</;
+
+    for (const kind of ['line', 'table', 'key_number']) {
+        const listed = rendered({ ...drawn(kind, [row]), ...asked });
+
+        assert.match(listed, partly);
+        assert.match(listed, /<table>/);
+        assert.match(rendered({ ...drawn(kind, []), ...asked }), wholly);
+    }
+
+    const component = componentOf({ ...drawn('line', [row]), ...asked });
+
+    assert.ok(component);
+
+    const html = renderToStaticMarkup(
+        createElement(ComponentShare, {
+            component: { ...component, chart: chartOf(['2019', '2020']) },
+        }),
+    );
+
+    assert.match(html, /<figure>line</);
+    assert.doesNotMatch(html, /could not be loaded/);
 });
 
 test('a row with no variable name shows its id, whether the name is null or left out', () => {

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { readFileSync } from 'node:fs';
 
 import { createApisFetch } from '../apisAuth.ts';
 import {
@@ -9,14 +8,15 @@ import {
     componentOf,
     mutatePage,
     readComponent,
-    readComponentChart,
     resolveComponentAlias,
-    withCharts,
 } from '../components/client.ts';
+import { componentEmbedText } from '../components/embedText.ts';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components/paths.ts';
 import { readSharedBundle } from '../components/shareDrawing.ts';
+import { readComponentChart, readSharedComponent, withCharts } from '../components/shareChart.ts';
 import { componentShareCsv } from '../components/shareCsv.ts';
 import { SharesError } from '../chat/apisShares.ts';
+import { tableUnit } from '../studio/tableFit.ts';
 import {
     CardsRefusedError,
     componentPageDraft,
@@ -30,6 +30,8 @@ import {
     problemReply,
 } from './contractBodies.ts';
 import { contractExempt } from './contractReplies.ts';
+import { fakeClock } from './fakeClock.ts';
+import { lineDrawing } from './lineDrawing.ts';
 
 const APIS = 'https://apis.example.org';
 const ID = 'comp_00000000000000000000000001';
@@ -126,7 +128,6 @@ test('a component page reads ordered items, version history, and only its checke
 
 const CV_1 = 'cv_00000000000000000000000000000001';
 const CV_2 = 'cv_00000000000000000000000000000002';
-const DATASET = 'spec_00000000000000000000000000000061';
 
 /** The first-party drawing of the line chart `id` at `revision`, drawn on `version`, whose one
  *  value is 212.4 in 2020. `drawnRevision` is the revision the drawing inside it names. */
@@ -135,16 +136,6 @@ const drawingReply = (
     revision: number,
     { drawnRevision = revision, version = CV_1 }: { drawnRevision?: number; version?: string } = {},
 ): Response => {
-    const drawing = JSON.parse(
-        readFileSync(
-            new URL(
-                '../studio/test/fixtures/descriptions/envelope-line-chart-described.json',
-                import.meta.url,
-            ),
-            'utf8',
-        ),
-    );
-
     return componentJson(
         {
             ...COMPONENT,
@@ -154,58 +145,7 @@ const drawingReply = (
             drawn_on: { version },
             payload: {
                 rows: [row(212.4)],
-                chart: {
-                    catalog_version: 'v1',
-                    stored_intent: {},
-                    resolved_payload: {
-                        ...drawing,
-                        // The saved card's description lives on the legacy read alone.
-                        description: undefined,
-                        component_id: id,
-                        revision: drawnRevision,
-                        provenance: {
-                            inputs: [{ spec_id: DATASET, content_version: version }],
-                            execution_ref: null,
-                            sources: [
-                                {
-                                    id: 'src_wdi',
-                                    name: 'World Development Indicators',
-                                    url: 'https://datatopics.worldbank.org/world-development-indicators/',
-                                    licence: 'CC BY 4.0',
-                                    retrieved: '2026-12-22',
-                                    ref: 'dc/base/WorldDevelopmentIndicators',
-                                },
-                            ],
-                            warnings: [],
-                        },
-                    },
-                    // dfo-apis' closed fact summary, which has no attribution.
-                    fact_summary: {
-                        changed: [],
-                        series: [
-                            {
-                                id: 's_1',
-                                label: 'Kenya',
-                                coordinates: { stat_var: 'dcid:Count_Person', unit: null },
-                                point_count: 1,
-                                first_value: '212',
-                                last_value: '212',
-                            },
-                        ],
-                        series_cut: 0,
-                        window: { start: '2020', end: '2020' },
-                        unit: null,
-                        change: null,
-                        source_refs: null,
-                        order: null,
-                        defaults: [],
-                    },
-                    period_mode: null,
-                    period_start: null,
-                    period_end: null,
-                    period_grain: null,
-                    latest_periods: null,
-                },
+                chart: lineDrawing(id, { revision: drawnRevision, version }),
             },
         },
         { headers: { 'cache-control': CACHE.noStore } },
@@ -217,6 +157,7 @@ const lineItem = (id: string, version: string, live: boolean) => ({
     ...COMPONENT,
     id,
     kind: 'line',
+    select: { intent: { type: 'line_chart' } },
     source: { ...SOURCE, ...(live ? {} : { version }) },
     drawn_on: { version, ...(live ? { since: COMPONENT.created_at } : {}) },
     payload: { rows: [row(212.4)] },
@@ -272,13 +213,121 @@ test('a native chart comes from the first-party drawing, of a fixed card’s rev
         assert.equal(itemOf(page).chart, null);
 
         const drawn = await withCharts(backend, page, 'owner');
+
+        assert.ok(drawn);
+
         const { chart } = itemOf(drawn);
 
         assert.deepEqual(calls.splice(0), [{ path, authorization: 'Bearer owner' }]);
         assert.equal(drawn.chart, null);
-        assert.equal(chart?.chartType, 'line');
-        assert.equal(chart?.series[0]?.values[0], 212.4);
-        assert.equal(chart?.source, 'World Development Indicators');
+        assert.ok(chart?.kind === 'chart');
+        assert.equal(chart.chartType, 'line');
+        assert.equal(chart.series[0]?.values[0], 212.4);
+        assert.equal(chart.source, 'World Development Indicators');
+    }
+
+    assert.equal(errors.mock.callCount(), 0);
+});
+
+// How dfo-apis resolves a table and a key number over one value, by the kind of the card.
+const RESOLVED = {
+    table: {
+        type: 'table',
+        title: { text: 'Population', authorship: 'user' },
+        columns: [
+            { key: 'recipient', label: 'Recipient' },
+            { key: 'period', label: 'Period' },
+            { key: 'value', label: 'Value' },
+        ],
+        rows: [
+            {
+                series_id: 's_1',
+                dimensions: { recipient: 'Kenya' },
+                period: '2023',
+                source_ref: 'src_wdi',
+                unit: 'Person',
+                value: 55339003,
+            },
+        ],
+    },
+    key_number: {
+        type: 'stat_card',
+        title: { text: 'Population of Kenya', authorship: 'user' },
+        value: 55339003,
+        label: 'Kenya',
+        period: '2023',
+        unit: 'Person',
+    },
+} as const;
+
+/** `drawingReply`'s drawing of ITEM, with the component of a table or key number in it. */
+const cardDrawing = async (kind: 'line' | keyof typeof RESOLVED) => {
+    const body = await drawingReply(ITEM, 1).json();
+
+    body.kind = kind;
+    if (kind !== 'line') body.payload.chart.resolved_payload.component = RESOLVED[kind];
+    body.payload.chart.fact_summary.unit = 'Person';
+
+    return body;
+};
+
+test('a chart, a table and a key number draw as Studio cards, with their unit and source', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+
+    for (const kind of ['line', 'table', 'key_number'] as const) {
+        const { backend } = drawingBackend(async () =>
+            componentJson(await cardDrawing(kind), {
+                headers: { 'cache-control': CACHE.noStore },
+            }),
+        );
+        const page = componentOf({
+            ...PAYLOAD,
+            items: [{ ...lineItem(ITEM, CV_1, false), kind }],
+        });
+
+        assert.ok(page);
+
+        const drawn = await withCharts(backend, page);
+
+        assert.ok(drawn);
+
+        const { chart } = itemOf(drawn);
+
+        assert.equal(chart?.kind, kind === 'line' ? 'chart' : kind);
+        assert.equal(chart.source, 'World Development Indicators');
+        // The unit that heads a table's values.
+        assert.equal(tableUnit(chart), 'Person');
+
+        const text = componentEmbedText(drawn, 'https://site.test/s/x');
+
+        assert.equal(text.complete, true);
+        assert.ok(text.lines.some((line) => line.includes('World Development Indicators')));
+    }
+
+    assert.equal(errors.mock.callCount(), 0);
+});
+
+test('a card whose rows were chosen without an intent keeps them, and reads and logs nothing', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+
+    for (const kind of ['line', 'table', 'key_number']) {
+        for (const select of [{ latest: 1 }, undefined]) {
+            const { backend, calls } = drawingBackend(() => problemReply(404, 'not_found'));
+            const item = { ...lineItem(ITEM, CV_1, false), kind, select };
+            const page = componentOf({ ...PAYLOAD, items: [item] });
+
+            assert.ok(page);
+
+            const drawn = await withCharts(backend, page);
+
+            assert.ok(drawn);
+
+            assert.equal(calls.length, 0);
+            assert.equal(itemOf(drawn).chart, null);
+            assert.equal(itemOf(drawn).rows.length, 1);
+            // Nothing is left to read, so the dialog does not ask again.
+            assert.equal(componentEmbedText(drawn, 'https://site.test/s/x').complete, true);
+        }
     }
 
     assert.equal(errors.mock.callCount(), 0);
@@ -340,6 +389,229 @@ test('a drawing read that fails, or draws another card, revision or version, sho
     }
 });
 
+test('a card whose drawing is refused as withdrawn leaves the page, and any other refused card keeps its rows', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    for (const [status, code, withdrawn] of [
+        [410, 'version_withdrawn', true],
+        [410, 'version_replaced', true],
+        [410, 'component_withdrawn', true],
+        // The file is past its keeping, and its values stand.
+        [410, 'version_expired', false],
+        [503, 'service_unavailable', false],
+    ] as const) {
+        const { backend } = drawingBackend((url) =>
+            url.pathname.includes(ITEM)
+                ? contractExempt(problemReply(status, code), 'a drawing declares no 410')
+                : drawingReply(LAST, 1),
+        );
+        const page = componentOf({
+            ...PAYLOAD,
+            items: [lineItem(ITEM, CV_1, false), lineItem(LAST, CV_1, false)],
+        });
+        const single = componentOf(lineItem(ITEM, CV_1, false));
+
+        assert.ok(page && single);
+
+        const drawn = await withCharts(backend, page);
+        const [first, second] = drawn?.items ?? [];
+
+        if (withdrawn) {
+            // As dfo-apis names an item it does not serve.
+            assert.equal(first, ITEM, code);
+        } else {
+            assert.ok(typeof first === 'object' && first.rows.length === 1, code);
+        }
+
+        assert.ok(drawn && typeof second === 'object' && second.chart);
+
+        const text = componentEmbedText(drawn, 'https://site.test/s/x');
+
+        // The line names the publisher of every card shown, or none.
+        assert.equal(text.lines.length, withdrawn ? 1 : 0, code);
+        assert.equal(text.complete, withdrawn, code);
+        assert.equal((await withCharts(backend, single)) === null, withdrawn, code);
+    }
+});
+
+test('a Library page is withdrawn with every data card it shows, and any other refusal keeps the page', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const card = { ...lineItem(ITEM, CV_1, false), select: { intent: {} } };
+    const note = { ...COMPONENT, id: LAST, kind: 'note', text: 'Notes', live: undefined };
+    // The page as `createComponentShare` makes it, and its items as dfo-apis serves them.
+    const page = (...items: unknown[]) => componentJson({ ...PAYLOAD, items });
+    const gone = (code: string) =>
+        contractExempt(problemReply(410, code), 'a drawing declares no 410');
+    const unread = () => assert.fail('an extra read');
+
+    for (const [label, top, item, drawing, expected, itemReads, withdrawn = []] of [
+        [
+            'item withdrawn',
+            () => page(ITEM),
+            () => problemReply(410, 'component_withdrawn'),
+            unread,
+            'withdrawn',
+            1,
+        ],
+        [
+            'version withdrawn',
+            () => page(ITEM),
+            () => problemReply(410, 'version_withdrawn'),
+            unread,
+            'withdrawn',
+            1,
+        ],
+        [
+            'version replaced',
+            () => page(ITEM),
+            () => problemReply(410, 'version_replaced'),
+            unread,
+            'withdrawn',
+            1,
+        ],
+        ['expired', () => page(ITEM), () => problemReply(410, 'version_expired'), unread, ID, 1],
+        ['missing', () => page(ITEM), () => problemReply(404, 'not_found'), unread, ID, 1],
+        ['failed', () => page(ITEM), () => problemReply(503, 'service_unavailable'), unread, ID, 1],
+        ['served', () => page(ITEM), () => componentJson(card), unread, ID, 1],
+        [
+            'drawing withdrawn',
+            () => page(card),
+            unread,
+            () => gone('version_withdrawn'),
+            'withdrawn',
+            0,
+        ],
+        ['drawing expired', () => page(card), unread, () => gone('version_expired'), ID, 0],
+        [
+            'every card withdrawn',
+            () => page(ITEM, ITEM, note),
+            () => gone('version_withdrawn'),
+            unread,
+            'withdrawn',
+            2,
+        ],
+        [
+            'a card stands',
+            () => page(ITEM, { ...card, id: LAST }),
+            () => gone('version_withdrawn'),
+            () => drawingReply(LAST, 1),
+            ID,
+            1,
+            [ITEM],
+        ],
+        ['only notes', () => page(note), unread, unread, ID, 0],
+        [
+            'page withdrawn',
+            () => problemReply(410, 'component_withdrawn'),
+            unread,
+            unread,
+            'withdrawn',
+            0,
+        ],
+        ['page expired', () => problemReply(410, 'version_expired'), unread, unread, null, 0],
+        ['page missing', () => problemReply(404, 'not_found'), unread, unread, null, 0],
+    ] as const) {
+        const { backend, calls } = drawingBackend((url) =>
+            url.pathname.endsWith('/drawing')
+                ? drawing()
+                : url.pathname.endsWith(ID)
+                  ? top()
+                  : item(),
+        );
+        const read = await readSharedComponent(backend, backend, ID, { byCards: true });
+
+        assert.equal(read && typeof read === 'object' ? read.id : read, expected, label);
+        assert.deepEqual((read as Component | null)?.withdrawnItems ?? [], withdrawn, label);
+        assert.equal(
+            calls.filter(({ path }) => path.startsWith(`/v2/components/${ITEM}`)).length,
+            itemReads,
+            label,
+        );
+    }
+
+    const { backend } = drawingBackend(() => problemReply(503, 'service_unavailable'));
+
+    await assert.rejects(readSharedComponent(backend, backend, ID, { byCards: true }), {
+        status: 503,
+    });
+});
+
+test('an item with no answer hides no other withdrawal of a Library page, and its reads end with the caller', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const ids = Array.from({ length: 5 }, (_, n) => `comp_0000000000000000000000001${n}`);
+    const read = (item: (id: string) => Response | Promise<Response>, signal?: AbortSignal) => {
+        const { backend, calls } = drawingBackend((url) =>
+            url.pathname.endsWith(ID)
+                ? componentJson({ ...PAYLOAD, items: ids })
+                : item(url.pathname.split('/').at(-1)!),
+        );
+        const bounded = { ...backend, ...(signal && { signal }) };
+
+        return readSharedComponent(bounded, bounded, ID, { byCards: true }).then((shown) => ({
+            withdrawnItems: (shown as Component).withdrawnItems,
+            reads: calls.length - 1,
+        }));
+    };
+
+    assert.deepEqual(
+        await read((id) =>
+            id === ids[0]
+                ? problemReply(503, 'service_unavailable')
+                : problemReply(410, 'version_withdrawn'),
+        ),
+        { withdrawnItems: ids.slice(1), reads: 5 },
+    );
+
+    // One item has no answer, and then the caller's time ends in the second group.
+    const deadline = new AbortController();
+
+    assert.deepEqual(
+        await read((id) => {
+            if (id === ids[0]) return problemReply(503, 'service_unavailable');
+            if (id === ids[3]) deadline.abort(new DOMException('late', 'TimeoutError'));
+
+            return id === ids[3] || id === ids[4]
+                ? Promise.reject(new Error('late'))
+                : problemReply(410, 'version_withdrawn');
+        }, deadline.signal),
+        { withdrawnItems: ids.slice(1, 3), reads: 5 },
+    );
+});
+
+test('the check of a page of 24 withdrawn items has ten seconds, and leaves the page when they run out', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const ids = Array.from({ length: 24 }, (_, n) => `comp_000000000000000000000000${n + 10}`);
+    const clock = fakeClock(t);
+
+    for (const [itemMs, withdrawn, elapsed] of [
+        [200, 'withdrawn', 1_600],
+        // Two groups of three end in time.
+        [4_000, ids.slice(0, 6), 10_000],
+    ] as const) {
+        const backend = {
+            base: APIS,
+            fetch: async (target: string | URL | Request, init?: RequestInit) =>
+                new URL(String(target)).pathname.endsWith(ID)
+                    ? componentJson({ ...PAYLOAD, items: ids })
+                    : clock.after(
+                          itemMs,
+                          () => problemReply(410, 'version_withdrawn'),
+                          init?.signal,
+                      ),
+        };
+        const read = await clock.run(readSharedComponent(backend, backend, ID, { byCards: true }));
+        const { value } = read;
+
+        assert.deepEqual(
+            [value === 'withdrawn' ? value : value?.withdrawnItems, read.elapsed],
+            [withdrawn, elapsed],
+        );
+    }
+});
+
 test('a page reads its charts three at a time, each into its own place', async () => {
     const ids = Array.from({ length: 7 }, (_, index) => `comp_0000000000000000000000001${index}`);
     let open = 0;
@@ -363,6 +635,7 @@ test('a page reads its charts three at a time, each into its own place', async (
 
     const drawn = await withCharts(backend, page);
 
+    assert.ok(drawn);
     assert.equal(most, 3);
     assert.equal(calls.length, ids.length);
     assert.deepEqual(
@@ -381,7 +654,10 @@ test(
         t.mock.method(AbortSignal, 'timeout', (ms: number) => {
             const controller = new AbortController();
 
-            setTimeout(() => controller.abort(), ms / 1000);
+            setTimeout(
+                () => controller.abort(new DOMException('Timed out', 'TimeoutError')),
+                ms / 1000,
+            );
 
             return controller.signal;
         });
@@ -407,6 +683,8 @@ test(
         assert.ok(page);
 
         const drawn = await withCharts({ base: APIS, fetch: hangs }, page);
+
+        assert.ok(drawn);
 
         assert.equal(reads, 3);
         // One line for each read cut, and one for the four never sent.
@@ -499,7 +777,7 @@ test('a native page carries its data items and notes, with conversations kept on
         payload: {
             widgets: [
                 { id: 'notes', kind: 'text', body: 'Notes' },
-                { id: 'chart', kind: 'chart', slot: 0 },
+                { id: 'chart', kind: 'chart', chartType: 'line', slot: 0 },
             ],
         },
     };
@@ -508,7 +786,7 @@ test('a native page carries its data items and notes, with conversations kept on
         title: 'A page',
         items: [
             { kind: 'note', on: 'notes', text: 'Notes' },
-            { component: ITEM, on: 'chart' },
+            { component: ITEM, on: 'chart', view: 'line' },
         ],
     });
     assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
@@ -542,7 +820,7 @@ test('a titled text card stays in canvas order as a native note', async () => {
             latest: true,
             cards: [{ component_id: ITEM, revision: 1 }],
             payload: {
-                widgets: [{ id: 'chart', kind: 'chart', slot: 0 }],
+                widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
                 textCards: [{ id: 'context', kind: 'text', title: 'Context', body: 'Notes' }],
                 order: [['context'], ['chart']],
             },
@@ -557,7 +835,7 @@ test('a titled text card stays in canvas order as a native note', async () => {
 });
 
 test('native shares reject omitted cards and what a page cannot hold before a write', async () => {
-    const widgets = [{ id: 'chart', kind: 'chart', slot: 0 }];
+    const widgets = [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }];
     const base = {
         kind: 'canvas' as const,
         title: 'Saved canvas',
@@ -627,15 +905,15 @@ test('native shares reject omitted cards and what a page cannot hold before a wr
     }
     // The API refuses an empty title, so the page is sent without one.
     assert.deepEqual(componentPageDraft({ ...base, title: '' }), {
-        items: [{ component: ITEM, on: 'chart' }],
+        items: [{ component: ITEM, on: 'chart', view: 'line' }],
     });
     assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
         title: 'é'.repeat(120),
-        items: [{ component: ITEM, on: 'chart' }],
+        items: [{ component: ITEM, on: 'chart', view: 'line' }],
     });
 });
 
-test('a page draft holds the words and table views of a canvas, and names each part it cannot hold', () => {
+test('a page draft holds the words and views of a canvas, and names each part it cannot hold', () => {
     const widgets = [
         { id: 'line', kind: 'chart', chartType: 'line', slot: 0 },
         { id: 'bar', kind: 'chart', chartType: 'bar', slot: 1 },
@@ -663,15 +941,14 @@ test('a page draft holds the words and table views of a canvas, and names each p
         draftOf({
             titles: { line: 'My\ntitle' },
             notes: { bar: 'Read\nthis' },
-            // The bar's view is the one it draws by itself.
-            views: { line: 'chart-table', bar: 'chart-bar' },
+            views: { line: 'chart-table' },
             pads: { line: 0 },
         }),
         {
             title: 'Aid',
             items: [
-                { component: ITEM, on: 'line', title: 'My title', asTable: true },
-                { component: LAST, on: 'bar', note: 'Read\nthis' },
+                { component: ITEM, on: 'line', title: 'My title', view: 'table' },
+                { component: LAST, on: 'bar', note: 'Read\nthis', view: 'bar' },
                 note,
             ],
         },
@@ -692,7 +969,14 @@ test('a page draft holds the words and table views of a canvas, and names each p
     for (const [extra, limits] of [
         [{ titles: { line: past } }, [{ cause: 'title', id: 'line' }]],
         [{ notes: { bar: past } }, [{ cause: 'note', id: 'bar' }]],
-        [{ views: { line: 'chart-bar' } }, [{ cause: 'view', id: 'line' }]],
+        // A component made as a table has no chart to show.
+        [
+            {
+                widgets: [{ id: 'made', kind: 'table', slot: 0 }, widgets[1]],
+                views: { made: 'chart-bar' },
+            },
+            [{ cause: 'view', id: 'made' }],
+        ],
         [
             { ratios: { line: 2 }, shownRows: { bar: 4 } },
             [
@@ -860,69 +1144,91 @@ test('a share refused at its third card withdraws the two copies it made and nam
     assert.equal(cut.left, 2);
 });
 
-test('a retitled, noted chart shown as a table is shared as a table that holds them', async () => {
-    const copyId = 'comp_00000000000000000000000004';
-    const chart = {
-        ...COMPONENT,
-        kind: 'line',
-        id: ITEM,
-        source: SOURCE,
-        title: 'Made title',
-        text: 'Made text',
-        select: { intent: { select: { country: 'KEN' }, scale: 'log', range: { min: 0, max: 9 } } },
-    };
-    const question = `Which donors gave ${'the most aid '.repeat(12)}?`;
-    const writes: Record<string, unknown>[] = [];
-    let copy: unknown;
-    const backend = {
-        base: APIS,
-        fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-            if (init?.method === 'POST') {
-                const body = JSON.parse(String(init.body));
+/** A component reply that can carry `view`, which the pinned contract does not have. */
+const viewJson = (body: unknown): Response =>
+    contractExempt(componentJson(body), 'the pinned contract has no component view');
 
-                writes.push(body);
-                if (body.kind === 'page') return componentJson({ ...PAYLOAD, ...body });
-                copy = { ...COMPONENT, ...served(body), id: copyId };
+// How the component is shown, the canvas's choice for its card, its new title, and the view of the
+// copy that is made of it.
+for (const [label, own, picked, title, asked] of [
+    ['a retitled line chart shown as a table', undefined, 'chart-table', 'My title', 'table'],
+    ['a line chart shown as bars', undefined, 'chart-bar', undefined, 'bar'],
+    ['a component of a table view shown as its line', 'table', undefined, undefined, undefined],
+    ['a component of a table view shown as it is', 'table', 'chart-table', undefined, null],
+    ['a component of a view the site does not know', 'map', undefined, undefined, null],
+] as const) {
+    test(`${label} is shared ${asked === null ? 'as it is' : 'as a copy of its kind and whole selection'}`, async () => {
+        const copyId = 'comp_00000000000000000000000004';
+        const select = {
+            intent: { select: { country: 'KEN' }, scale: 'log', range: { min: 0, max: 9 } },
+        };
+        const chart = { ...COMPONENT, kind: 'line', id: ITEM, source: SOURCE, select, view: own };
+        const question = `Which donors gave ${'the most aid '.repeat(12)}?`;
+        const writes: Record<string, unknown>[] = [];
+        let item: unknown = chart;
+        let page: Record<string, unknown> = {};
+        const backend = {
+            base: APIS,
+            fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+                if (init?.method === 'POST') {
+                    const body = JSON.parse(String(init.body));
 
-                return componentJson(copy);
-            }
+                    if (body.kind === 'page') {
+                        page = body;
 
-            return componentJson(
-                String(input).endsWith(ITEM)
-                    ? chart
-                    : { ...PAYLOAD, title: writes[1]?.title, text: writes[1]?.text, items: [copy] },
-            );
-        },
-    };
+                        return componentJson({ ...PAYLOAD, ...body });
+                    }
 
-    await createComponentShare(
-        backend,
-        {
-            kind: 'canvas',
-            title: question,
-            latest: true,
-            cards: [{ component_id: ITEM, revision: 1 }],
-            payload: {
-                widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
-                titles: { chart: 'My title' },
-                notes: { chart: 'My note' },
-                views: { chart: 'chart-table' },
+                    writes.push(body);
+                    item = { ...COMPONENT, ...served(body), id: copyId };
+
+                    return viewJson(item);
+                }
+
+                return viewJson(
+                    String(input).endsWith(ITEM)
+                        ? chart
+                        : { ...PAYLOAD, title: page.title, text: page.text, items: [item] },
+                );
             },
-        },
-        'token',
-        { action: 'share-one' },
-    );
+        };
 
-    assert.deepEqual(writes[0], {
-        kind: 'table',
-        published: true,
-        title: 'My title',
-        text: 'Made text\n\nMy note',
-        source: { dataset: 'spec_00000000000000000000000000000061' },
-        select: { intent: { select: { country: 'KEN' } } },
+        await createComponentShare(
+            backend,
+            {
+                kind: 'canvas',
+                title: question,
+                latest: true,
+                cards: [{ component_id: ITEM, revision: 1 }],
+                payload: {
+                    widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
+                    ...(title && { titles: { chart: title }, notes: { chart: 'My note' } }),
+                    ...(picked && { views: { chart: picked } }),
+                },
+            },
+            'token',
+            { action: 'share-one' },
+        );
+
+        assert.deepEqual(
+            writes,
+            asked === null
+                ? []
+                : [
+                      {
+                          kind: 'line',
+                          ...(asked && { view: asked }),
+                          published: true,
+                          ...(title && { title, text: 'My note' }),
+                          source: { dataset: 'spec_00000000000000000000000000000061' },
+                          select,
+                      },
+                  ],
+        );
+        assert.deepEqual(page.items, [asked === null ? ITEM : copyId]);
+        assert.equal(page.text, question);
     });
-    assert.equal(writes[1]?.text, question);
-});
+}
 
 for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as const) {
     test(`a ${mode} share publishes only a validated page of its selected items`, async () => {

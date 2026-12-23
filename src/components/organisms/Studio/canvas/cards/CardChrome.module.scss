@@ -68,6 +68,14 @@ button.leftOut {
     white-space: nowrap;
 }
 
+.leftOutAll {
+    @include flex(column, flex-start, stretch);
+
+    gap: rem(4);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .chromeTags {
     @include flex(row, flex-start, center);
 
@@ -95,6 +103,19 @@ button.leftOut {
     &:hover {
         color: var(--th-muted, var(--color-stone));
     }
+}
+
+// The credit of a card with no More Info: text alone, which wraps.
+.sourceText {
+    @include font-size(11px, 1.35);
+
+    position: relative;
+    min-width: 0;
+    font-family: var(--font-outfit);
+    font-weight: 300;
+    color: var(--th-muted, var(--color-stone));
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
 }
 
 // The attribution line: the info mark, then the first source's full name

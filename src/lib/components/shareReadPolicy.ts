@@ -55,12 +55,15 @@ function withdrawn(request: Request, page: boolean): Response {
     return new Response(null, { status: response.status, headers: response.headers });
 }
 
-/** A fresh alias response can suppress a legacy drawing that the site still has cached. */
+/** A fresh alias response can suppress a legacy drawing that the site still has cached. `redirects`
+ *  moves a page that its component page replaces, whose drawings `drawingFetch` reads
+ *  (`legacyShareRedirect`). */
 export async function legacyShareReadPolicy(
     backend: SharesBackend,
     request: Request,
     url: Pick<URL, 'href' | 'pathname' | 'search'>,
     redirects: boolean,
+    drawingFetch: SharesBackend['fetch'],
 ): Promise<Response | null> {
     const pathname = url.pathname.replace(/\/$/, '');
     const legacy = legacyRead(request, pathname);
@@ -71,6 +74,7 @@ export async function legacyShareReadPolicy(
         if (redirects && legacy.page && url.search === '' && pathname.endsWith(`/${legacy.id}`)) {
             const location = await legacyShareRedirect(
                 backend,
+                drawingFetch,
                 { pathname, search: '' },
                 request.method,
             );

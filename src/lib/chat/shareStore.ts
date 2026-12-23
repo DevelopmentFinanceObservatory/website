@@ -21,8 +21,9 @@ import { ownsShare, shareTokensFenced } from './shareTokens';
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { deleteAccountComponents } from '@/lib/auth/componentAccounts';
 import { db } from '@/lib/db';
-import { ComponentError, mutatePage, readComponent, withCharts } from '@/lib/components/client';
+import { ComponentError, mutatePage } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
+import { readSharedComponent } from '@/lib/components/shareChart';
 import {
     asSharesError,
     componentShareWritesEnabled,
@@ -66,17 +67,44 @@ export const getShare = cache(async (id: string): Promise<ShareRecord | null> =>
     readShare(sharesBackendFor(await headers()), id),
 );
 
-/** A published v2 component page or card, deduplicated within the request. */
-export const getComponentShare = cache(async (id: string) => {
+const readShared = async (
+    id: string,
+    { deadlineMs, ...options }: { expand?: boolean; byCards?: boolean; deadlineMs?: number } = {},
+) => {
     if (!componentPagesEnabled() || !COMPONENT_ID.test(id)) return null;
 
-    const backend = sharesBackendFor(await headers());
-    const found = await readComponent(backend, id, { expand: true });
+    const signal = deadlineMs === undefined ? undefined : AbortSignal.timeout(deadlineMs);
+    const backend = { ...sharesBackendFor(await headers()), signal };
 
-    return found?.component.published
-        ? withCharts({ ...backend, fetch: apisFirstPartyFetch }, found.component)
-        : null;
+    return readSharedComponent(backend, { ...backend, fetch: apisFirstPartyFetch }, id, options);
+};
+
+/** A published v2 component page or card, deduplicated within the request. */
+export const getComponentShare = cache(async (id: string) => {
+    const shared = await readShared(id);
+
+    return shared === 'withdrawn' ? null : shared;
 });
+
+/** The component a Library artifact shows: `withdrawn` when dfo-apis says so of it or of
+ *  every data card it shows, and null when it cannot be read for any other reason, a failed read
+ *  included, so the artifact's page stays. With `deadlineMs`, all its reads end that long after the
+ *  first. */
+export const getLibraryComponent = async (
+    id: string,
+    options: { expand?: boolean; deadlineMs?: number } = {},
+) => {
+    try {
+        return await readShared(id, { ...options, byCards: true });
+    } catch (error) {
+        console.error('library_component_unavailable', {
+            component: id,
+            code: error instanceof ComponentError ? error.code : String(error),
+        });
+
+        return null;
+    }
+};
 
 /** Whether `userId` made the share, for the `viewer` prop of its view
  *  events. A failed read rejects, so shareViewEvent records `unknown`. */

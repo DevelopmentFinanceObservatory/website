@@ -89,6 +89,36 @@ test('a live share a page cannot hold names the card, and its snapshot stores ev
     }
 });
 
+test('a line picked for a chart of one point, which Studio draws as bars, is not shared', async () => {
+    for (const name of FLAGS) process.env[name] = 'true';
+
+    for (const [years, views] of [
+        [['2024'], {}],
+        [['2023', '2024'], { c1: 'chart-line' }],
+    ] as const) {
+        const widget = {
+            ...WIDGET,
+            chartType: 'bar',
+            categories: years,
+            series: [{ label: 'Kenya', values: years.map(() => 1) }],
+        };
+        const share = await buildStudioShare(deps, {
+            saved: {
+                ...saved,
+                widgets: [widget],
+                ratios: {},
+                views: { c1: 'chart-line' },
+            } as unknown as SavedConversation,
+            kind: 'card',
+            cardId: 'c1',
+            mode: 'live',
+        });
+
+        assert.ok(!(share instanceof Response));
+        assert.deepEqual(share.payload.views, views);
+    }
+});
+
 test("a limit only the component's own text shows names the card live, and stores a snapshot", async () => {
     for (const name of FLAGS) process.env[name] = 'true';
 

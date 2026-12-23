@@ -17,6 +17,16 @@
     }
 }
 
+.srOnly {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    white-space: nowrap;
+    clip-path: inset(50%);
+}
+
 .text {
     white-space: pre-wrap;
 }
@@ -35,12 +45,25 @@
 .downloads {
     display: flex;
     flex-wrap: wrap;
-    gap: 1rem;
+    gap: 0.5rem 1.5rem;
+    padding: 0;
+    list-style: none;
 }
 
-.chart {
+.chart,
+.table,
+.keyNumber {
     --cell: 24px;
 
-    height: clamp(21rem, 55vw, 37rem);
     min-width: 0;
+}
+
+// The plot has a height of its own, and the card grows with the text around it.
+.chart {
+    --plot-height: clamp(15.5rem, 55vw - 5.5rem, 31.5rem);
+}
+
+// The width Studio gives a key number (SPAN_DEFAULT, in cells).
+.keyNumber {
+    max-width: calc(20 * var(--cell));
 }

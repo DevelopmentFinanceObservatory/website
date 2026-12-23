@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { apisFetch } from '@/lib/apisAuth';
+import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { componentPagesEnabled } from '@/lib/components/paths';
 import { legacyShareReadPolicy } from '@/lib/components/shareReadPolicy';
 import { setApisCaller } from '@/lib/proxy/caller';
@@ -139,6 +139,7 @@ export const proxy = async (request: NextRequest) => {
             request,
             request.nextUrl,
             process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true',
+            apisFirstPartyFetch,
         );
 
         if (legacy) return legacy;

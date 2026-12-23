@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { LibraryArtifact } from '../artifact.ts';
-import { type CardCitation, cardCitations, type DrawnCards } from '../citation.ts';
+import type { Component } from '../../components/client.ts';
+import { type CardCitation, cardCitations, componentCards, type DrawnCards } from '../citation.ts';
 
 const page = 'https://developmentfinance.org/library/ghana-debt';
 const accessed = new Date('2027-01-27T09:00:00Z');
@@ -17,10 +18,11 @@ const twoSources = [
 const drawn: DrawnCards = {
     dataIds: ['c1', 'c2', 'c3', 'c4'],
     charts: [
-        { id: 'c1', title: 'Debt service' },
-        { id: 'c3', title: 'Health spending' },
-        { id: 'c4', title: 'Reserves' },
+        { id: 'c1', title: 'Debt service', citeTitle: null },
+        { id: 'c3', title: 'Health spending', citeTitle: null },
+        { id: 'c4', title: 'Reserves', citeTitle: null },
     ],
+    withdrawn: ['c2'],
 };
 
 const cite = (
@@ -45,13 +47,25 @@ const cite = (
         },
         page,
         accessed,
-        cards,
+        {
+            ...cards,
+            // dfo-apis still serves the title a source's own citation was stored with.
+            charts: cards.charts.map((chart) => {
+                const place = cards.dataIds.indexOf(chart.id);
+                const stored = cardCites.find(({ card }) => card === chart.id) ?? cardCites[place];
+
+                return {
+                    ...chart,
+                    citeTitle: stored && 'text' in stored ? stored.title : null,
+                };
+            }),
+        },
     );
 
-const live = (label: string | null, text: string, dataset: string): CardCitation => ({
+const live = (label: string | null, text: string, dataset: string | null): CardCitation => ({
     label,
     short: `${text}. ${page}`,
-    full: `${text}. "${dataset}" [dataset]. Retrieved 27 January 2027 from ${page}.`,
+    full: `${text}${dataset === null ? '' : `. "${dataset}"`} [dataset]. Retrieved 27 January 2027 from ${page}.`,
 });
 
 test('each citation gives the Short and Reference list forms, in page order, under its cards', () => {
@@ -93,7 +107,7 @@ test('each citation gives the Short and Reference list forms, in page order, und
         ],
         [
             'a row stored before citations named their cards, matched by place',
-            cite([wdi, crs]),
+            cite([wdi, crs], { cards: { ...drawn, dataIds: ['c1', 'c2'] } }),
             [live('Debt service', wdi.text, wdi.title), live('Card 2', crs.text, crs.title)],
         ],
         [
@@ -124,7 +138,7 @@ test('each citation gives the Short and Reference list forms, in page order, und
                 { ...wdi, card: 'c3' },
             ]),
             [
-                live('Debt service', 'OECD CRS and World Bank', 'Health ODA to Ghana'),
+                live('Debt service', 'OECD CRS and World Bank', 'Debt service'),
                 live('Health spending', wdi.text, wdi.title),
             ],
         ],
@@ -140,8 +154,8 @@ test('each citation gives the Short and Reference list forms, in page order, und
             [
                 {
                     label: 'Debt service',
-                    short: `"Notes". ${page}`,
-                    full: `"Notes". Retrieved 27 January 2027 from ${page}.`,
+                    short: `"Debt service". ${page}`,
+                    full: `"Debt service". Retrieved 27 January 2027 from ${page}.`,
                 },
                 live('Health spending', wdi.text, wdi.title),
             ],
@@ -159,8 +173,8 @@ test('each citation gives the Short and Reference list forms, in page order, und
                 live('Debt service', crs.text, crs.title),
                 {
                     label: 'Health spending',
-                    short: `"Debt per head". ${page}`,
-                    full: `"Debt per head". Retrieved 27 January 2027 from ${page}.`,
+                    short: `"Health spending". ${page}`,
+                    full: `"Health spending". Retrieved 27 January 2027 from ${page}.`,
                 },
             ],
         ],
@@ -176,7 +190,7 @@ test('each citation gives the Short and Reference list forms, in page order, und
         ],
         [
             'a share whose read failed, so no card is drawn',
-            cite([wdi, crs], { cards: { dataIds: [], charts: [] } }),
+            cite([wdi, crs], { cards: { dataIds: [], charts: [], withdrawn: [] } }),
             [live('Card 1', wdi.text, wdi.title), live('Card 2', crs.text, crs.title)],
         ],
         [
@@ -195,4 +209,99 @@ test('each citation gives the Short and Reference list forms, in page order, und
     for (const [name, actual, expected] of rows) {
         assert.deepEqual(actual, expected, name);
     }
+});
+
+const TYPED = 'Ethiopia received 1913.2 million';
+
+test('a citation loses its stored title when its card is withdrawn or served under another, and on no other answer', () => {
+    const stored = { sources: ['OECD DAC2A'], title: TYPED };
+    const from = `Retrieved 27 January 2027 from ${page}.`;
+    const line = (
+        cites: LibraryArtifact['cardCites'],
+        cards: Partial<DrawnCards>,
+        dataIds = ['c1'],
+    ) =>
+        cite(cites, { cards: { dataIds, charts: [], withdrawn: [], ...cards } }).map(
+            ({ full }) => full,
+        );
+    const withdrawn = { withdrawn: ['c1'] };
+    const untitled = `OECD DAC2A [dataset]. ${from}`;
+    const kept = `OECD DAC2A. "${TYPED}" [dataset]. ${from}`;
+
+    for (const card of [undefined, 'c1']) {
+        const cites = [{ ...stored, ...(card && { card }) }];
+
+        assert.deepEqual(line(cites, withdrawn), [untitled]);
+        // The slot moved to corrected data, under dfo-apis' own title.
+        assert.deepEqual(
+            line(cites, { charts: [{ id: 'c1', title: 'Aid received', citeTitle: null }] }),
+            [`OECD DAC2A. "Aid received" [dataset]. ${from}`],
+        );
+        // The card's read was late or failed, and so did the share's.
+        assert.deepEqual(line(cites, {}), [kept]);
+        assert.deepEqual(line(cites, {}, []), [kept]);
+        // dfo-apis serves a stored card it withdrew as a note.
+        assert.deepEqual(line(cites, {}, ['c2', 'c3']), [untitled]);
+    }
+
+    assert.deepEqual(line([{ sources: [], title: TYPED, card: 'c1' }], withdrawn), [
+        `Development Finance Observatory (2026) [dataset]. ${from}`,
+    ]);
+    // A source's own citation names its dataset, which the card's withdrawal leaves.
+    assert.deepEqual(line([{ ...wdi, card: 'c1' }], withdrawn), [
+        `${wdi.text}. "${wdi.title}" [dataset]. ${from}`,
+    ]);
+});
+
+test("a component page's citations take the titles its cards are served with", () => {
+    const line = (title: string | null, more: Partial<Component> = {}) =>
+        ({ id: 'comp_x', kind: 'line', title, chart: null, ...more }) as unknown as Component;
+    const pageOf = (items: Component['items'], withdrawnItems: string[] = []) =>
+        ({ id: 'comp_page', kind: 'page', items, withdrawnItems }) as unknown as Component;
+    const note = line('Notes', { kind: 'note' });
+    const cites = [
+        { sources: ['OECD'], title: TYPED, card: 'w1' },
+        { sources: ['IMF'], title: 'Debt', card: 'w2' },
+        { sources: ['WHO'], title: 'Health', card: 'w3' },
+    ];
+    const answered = (component: Component | null, stored = cites) => {
+        const { charts, withdrawn } = componentCards(component, stored);
+
+        return [charts.map(({ id, title }) => [id, title]), withdrawn];
+    };
+    const [debt, health] = [
+        ['w2', 'Debt'],
+        ['w3', 'Health'],
+    ];
+
+    // One card of three served under another title, whatever the page's order.
+    const aid = ['w1', 'Aid received'];
+
+    assert.deepEqual(answered(pageOf([line('Aid received'), note, line('Debt'), line('Health')])), [
+        [aid, debt, health],
+        [],
+    ]);
+    assert.deepEqual(answered(pageOf([line('Health'), line('Aid received'), line('Debt')])), [
+        [aid, debt, health],
+        [],
+    ]);
+    // One withdrawn, or served as an id for another cause.
+    const rest = [line('Debt'), line('Health')];
+
+    assert.deepEqual(answered(pageOf(['comp_a', ...rest], ['comp_a'])), [[debt, health], ['w1']]);
+    assert.deepEqual(answered(pageOf(['comp_a', ...rest])), [[debt, health], []]);
+    // Two left over on each side cannot be told apart, so neither takes a title.
+    assert.deepEqual(
+        answered(pageOf([line('Aid received'), 'comp_a', line('Health')], ['comp_a'])),
+        [[health], ['w1', 'w2']],
+    );
+    assert.deepEqual(answered(pageOf(['comp_a', 'comp_b', line('Health')])), [[health], []]);
+    // Items and citations differ in number, so the withdrawn one has no place.
+    assert.deepEqual(answered(pageOf(['comp_a', line('Debt')], ['comp_a'])), [
+        [debt],
+        ['w1', 'w3'],
+    ]);
+    // A title dfo-apis leaves out is served as none.
+    assert.deepEqual(answered(line(null), cites.slice(0, 1)), [[['w1', '']], []]);
+    assert.deepEqual(answered(null), [[], []]);
 });

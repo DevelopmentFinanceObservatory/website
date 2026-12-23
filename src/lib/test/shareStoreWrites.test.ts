@@ -16,6 +16,7 @@ import {
     datasetRef,
     problemReply,
 } from './contractBodies.ts';
+import { fakeClock } from './fakeClock.ts';
 import type { SharesError } from '../chat/apisShares.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { StudioShareRequest } from '../chat/shareMode.ts';
@@ -57,7 +58,7 @@ process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
 delete process.env.V2_COMPONENT_SHARE_WRITES_ENABLED;
 
-const { makeShare, sharesBackendFor, slotDepsFor, writeOwnShare } =
+const { getLibraryComponent, makeShare, sharesBackendFor, slotDepsFor, writeOwnShare } =
     await import('../chat/shareStore.ts');
 const { buildStudioShare, studioShareRefusal } = await import('../chat/studioShare.ts');
 const { makeStudioShare } = await import('../chat/makeStudioShare.ts');
@@ -245,7 +246,7 @@ test('a retried submit makes one page, and two shares of the same cards make two
             cards: [{ component_id: card, revision: 1 }],
             payload: {
                 widgets: [
-                    { id: 'chart', kind: 'chart', slot: 0 },
+                    { id: 'chart', kind: 'chart', chartType: 'line', slot: 0 },
                     { id: 'one', kind: 'text', body: 'Note' },
                     { id: 'two', kind: 'text', body: 'Note' },
                 ],
@@ -516,4 +517,41 @@ test('a Library publish of v1 and v2 cards, which have no slots in common, sends
     // The publish body itself was taken.
     assert.equal('pointer' in refusal, false);
     assert.deepEqual(calls, []);
+});
+
+test("a Library page waits for its component's own read, and its preview for no longer than it says", async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const components = process.env.V2_COMPONENTS_ENABLED;
+
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    t.after(() => {
+        if (components === undefined) delete process.env.V2_COMPONENTS_ENABLED;
+        else process.env.V2_COMPONENTS_ENABLED = components;
+    });
+
+    const clock = fakeClock(t);
+
+    t.mock.method(globalThis, 'fetch', (_input: string | URL, init?: RequestInit) =>
+        clock.after(
+            5_000,
+            () =>
+                componentJson({
+                    ...COMPONENT_BASE,
+                    id: PAGE,
+                    kind: 'page',
+                    items: [],
+                    live: false,
+                }),
+            init?.signal,
+        ),
+    );
+
+    const page = await clock.run(getLibraryComponent(PAGE));
+    const preview = await clock.run(
+        getLibraryComponent(PAGE, { expand: false, deadlineMs: 3_000 }),
+    );
+
+    assert.deepEqual([page.value !== 'withdrawn' && page.value?.id, page.elapsed], [PAGE, 5_000]);
+    assert.deepEqual([preview.value, preview.elapsed], [null, 3_000]);
 });

@@ -8,7 +8,7 @@ import styles from './CardChrome.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';
 import HoverPopup from '@/components/molecules/HoverPopup/HoverPopup';
-import { type CardInfo, sourceLine } from '@/lib/chat/widgets';
+import { type CardInfo, creditedNames, sourceLine } from '@/lib/chat/widgets';
 import { faceCaveatsOf } from '@/lib/studio/liveCards';
 import { noteParts } from '@/lib/studio/noteLinks';
 
@@ -62,6 +62,25 @@ const SourceLine = ({ info, onInfo }: { info: CardInfo; onInfo: () => void }) =>
                 </span>
             )}
         </button>
+    );
+};
+
+// The credit of a card with no More Info to open: every source by name, led by
+// the word `SourceLine` reads out.
+const PlainSource = ({ source, info }: { source?: string; info?: CardInfo }) => {
+    const names = creditedNames({ source, info });
+
+    if (names.length === 0) {
+        const credit = info && sourceLine(info);
+
+        return credit && <span className={styles.sourceText}>{credit.lead}</span>;
+    }
+
+    return (
+        <span className={styles.sourceText}>
+            <span className={styles.srOnly}>{names.length > 1 ? 'Sources:' : 'Source:'}</span>{' '}
+            {names.join(', ')}
+        </span>
     );
 };
 
@@ -133,27 +152,24 @@ const NoteLine = ({ note }: { note: string }) => {
 // What the card's data leaves out, on one line above the source. It shows
 // the first gap in the platform's words, clipped to the card's width, and
 // how many more there are. A click opens More Info, which lists every one in
-// full.
-const LeftOutLine = ({ leftOut, onInfo }: { leftOut: string[]; onInfo?: (() => void) | null }) => {
-    const line = (
-        <>
+// full. A card with no More Info to open lists them all here.
+const LeftOutLine = ({ leftOut, onInfo }: { leftOut: string[]; onInfo?: (() => void) | null }) =>
+    onInfo ? (
+        <button type="button" className={styles.leftOut} data-left-out="" onClick={onInfo}>
             <span className={styles.leftOutLabel}>{leftOut[0]}</span>
             {leftOut.length > 1 && (
                 <span className={styles.leftOutMore}>+{leftOut.length - 1} more</span>
             )}
-        </>
-    );
-
-    return onInfo ? (
-        <button type="button" className={styles.leftOut} data-left-out="" onClick={onInfo}>
-            {line}
         </button>
     ) : (
-        <p className={styles.leftOut} data-left-out="">
-            {line}
-        </p>
+        <div className={styles.leftOutAll} data-left-out="">
+            {[...new Set(leftOut)].map((text) => (
+                <p key={text} className={styles.leftOut}>
+                    {text}
+                </p>
+            ))}
+        </div>
     );
-};
 
 type CardChromeProps = {
     source?: string;
@@ -182,7 +198,9 @@ const CardChrome = ({ note, ...bar }: CardChromeProps) => {
 const ChromeBar = ({ source, info, onInfo }: Omit<CardChromeProps, 'note'>) => (
     <div className={styles.chrome}>
         <span className={styles.chromeTags}>
-            {info && onInfo ? (
+            {!onInfo ? (
+                <PlainSource source={source} info={info} />
+            ) : info ? (
                 <SourceLine info={info} onInfo={onInfo} />
             ) : (
                 <InfoTag label="Source Name" content={source} />

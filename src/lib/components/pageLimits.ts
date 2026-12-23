@@ -3,8 +3,8 @@ import { asRecord } from '../asRecord.ts';
 /**
  * What a component page can hold, and the parts of a canvas past it. A page is a title, a text and
  * a list of components, each with its own title and text (`ComponentCreateRequest` in dfo-apis'
- * contract/v2/openapi.yaml). It has no member for a card's size, a chart redrawn as another chart
- * type, or a theme.
+ * contract/v2/openapi.yaml), and a line or bar chart also its view. It has no member for a card's
+ * size, a table switched to a chart, or a theme.
  *
  * No server or path-alias dependency, so the Share dialog and `node --test` import it.
  */
@@ -71,7 +71,7 @@ const limitText = (limit: NamedLimit): string => {
         case 'own_text':
             return `The text of ${named(limit.title)} is over ${TEXT_MAX_CHARS} characters.`;
         case 'view':
-            return `${named(limit.title)} is switched to another chart type.`;
+            return `${named(limit.title)} is a table switched to a chart.`;
         case 'size':
             return `${named(limit.title)} has been resized.`;
     }

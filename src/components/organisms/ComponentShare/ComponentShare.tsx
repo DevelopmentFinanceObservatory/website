@@ -1,12 +1,13 @@
 import Image from 'next/image';
 
-import type { Component } from '@/lib/components/client';
+import { type Component, hasDrawing } from '@/lib/components/client';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
+import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
 
-import { SharedChart } from './SharedChart';
+import { SharedCard } from './SharedCard';
 import styles from './ComponentShare.module.scss';
 
 // The kinds a card shows by its own members. A kind outside them is one this site does not know,
@@ -78,8 +79,11 @@ const Card = ({
     slot?: number;
 }) => {
     const { id, kind, imageHref, since, history, versionDataHref } = component;
+    const title = component.title || (component.chart && widgetTitle(component.chart));
     const known = KNOWN_KINDS.has(kind);
-    const image = kind === 'line' || kind === 'bar' || !known ? imageHref : null;
+    // The image draws a chart as its kind, so one shown another way falls back to its rows.
+    const charted = (kind === 'line' || kind === 'bar') && (component.view ?? kind) === kind;
+    const image = charted || !known ? imageHref : null;
     const citeHref = httpUrl(component.citeAs);
     const version = component.drawnVersion ?? component.sourceVersion;
     const bundle =
@@ -95,14 +99,15 @@ const Card = ({
 
     return (
         <section className={styles.card}>
-            {component.title && !component.chart && <h2>{component.title}</h2>}
+            {/* Studio's card draws its title as text, so its heading is for screen readers. */}
+            {title && <h2 className={component.chart ? styles.srOnly : undefined}>{title}</h2>}
             {component.text && <p className={styles.text}>{component.text}</p>}
             {citeHref && (
                 <p className={styles.text}>
                     <a href={citeHref}>{component.citeAs}</a>
                 </p>
             )}
-            {component.chart && <SharedChart widget={component.chart} />}
+            {component.chart && <SharedCard widget={component.chart} view={component.view} />}
             {!component.chart && image && (
                 <Image
                     src={image}
@@ -120,6 +125,13 @@ const Card = ({
             )}
             {!component.chart && short && (
                 <p>The data for this card could not be read in full, so its rows are not shown.</p>
+            )}
+            {!component.chart && !short && hasDrawing(component) && (
+                <p>
+                    {component.rows.length > 0
+                        ? 'This card could not be loaded in full. Its values are listed here.'
+                        : 'This card could not be loaded.'}
+                </p>
             )}
             {!component.chart && !short && component.rows.length > 0 && (
                 <Rows rows={component.rows} />

@@ -1,18 +1,14 @@
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { after } from 'next/server';
 
+import EditArtifact from '@/components/organisms/Library/EditArtifact';
 import LibraryArtifact from '@/components/organisms/Library/LibraryArtifact';
 import WithdrawnArtifact from '@/components/organisms/Library/WithdrawnArtifact';
-import { getComponentShare, sharesBackendFor } from '@/lib/chat/shareStore';
-import { COMPONENT_ID } from '@/lib/components/paths';
 import { libraryAdmin, libraryView } from '@/lib/library/server';
-import { artifactPath } from '@/lib/library/artifact';
-import { libraryPageData } from '@/lib/library/chartData';
 import { citableAddress, citedBy } from '@/lib/library/citableAddress';
 import { artifactBySlug, replacementChoices } from '@/lib/library/store';
-import { NOT_FOUND_METADATA, pageOpenGraph, SITE_ORIGIN } from '@/lib/site';
+import { artifactData, artifactMetadata } from '@/lib/library/withdrawnData';
+import { NOT_FOUND_METADATA, SITE_ORIGIN } from '@/lib/site';
 import { SHARE_REVISION_PARAM, shareRevisionOfQuery } from '@/lib/studio/embedHost';
 import { embedPageFallback } from '@/lib/studio/embedSnippet';
 
@@ -23,7 +19,15 @@ type LibraryArtifactPageProps = {
     searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export const generateMetadata = async ({ params }: LibraryArtifactPageProps): Promise<Metadata> => {
+// The revision of the share's record the artifact's embed found a card moved
+// on under (ArtifactEmbed). The page's cards come from a record no older.
+const seenRevisionOf = async (searchParams: LibraryArtifactPageProps['searchParams']) =>
+    shareRevisionOfQuery((await searchParams)?.[SHARE_REVISION_PARAM]);
+
+export const generateMetadata = async ({
+    params,
+    searchParams,
+}: LibraryArtifactPageProps): Promise<Metadata> => {
     const view = await libraryView();
 
     if (view === null) {
@@ -45,21 +49,7 @@ export const generateMetadata = async ({ params }: LibraryArtifactPageProps): Pr
         };
     }
 
-    const { artifact } = found;
-
-    // While LIBRARY_ENABLED is off, admins see each artifact under its own
-    // title, unindexed. The card is ./opengraph-image.tsx.
-    return {
-        title: `${artifact.title} — DFO Library`,
-        description: artifact.description,
-        alternates: { canonical: artifactPath(artifact.slug) },
-        openGraph: pageOpenGraph({
-            title: artifact.title,
-            description: artifact.description,
-            image: null,
-        }),
-        ...(view === 'preview' ? { robots: { index: false, follow: false } } : {}),
-    };
+    return artifactMetadata(found.artifact, view === 'open', await seenRevisionOf(searchParams));
 };
 
 const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPageProps) => {
@@ -96,41 +86,35 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
         );
     }
 
-    // The share's citable address and stored citations, as the embed text
-    // route reads them (`citedShareOf`): the artifact's page while the
-    // Library is open, else the share's own.
-    const cited = citedBy(found.artifact.shareId, view === 'open' ? found.artifact : null);
-    // Each data card the artifact shows (`cachedCardLoad`), with its lead,
-    // source line and, where its values make rows, its table, Dataset block
-    // and ./data.csv address; the ids of the data cards the share shows; and
-    // the text after the embed frame from the same loads. `share_revision`
-    // is the share record's revision the artifact's embed found a card moved
-    // on under (ArtifactEmbed), and the cards come from a record no older.
-    const componentPage = COMPONENT_ID.test(found.artifact.shareId)
-        ? await getComponentShare(found.artifact.shareId)
-        : null;
-    const {
-        charts: chartData,
-        dataIds,
-        embedText,
-    } = componentPage
-        ? {
-              charts: [],
-              dataIds: found.artifact.cardCites.flatMap(({ card }) => (card ? [card] : [])),
-              embedText: null,
-          }
-        : await libraryPageData(
-              sharesBackendFor(await headers()),
-              found.artifact,
-              SITE_ORIGIN,
-              cited,
-              {
-                  waitUntil: after,
-                  seenRevision: shareRevisionOfQuery((await searchParams)?.[SHARE_REVISION_PARAM]),
-              },
-          );
+    const { withdrawn, component, charts, drawn, embedText } = await artifactData(
+        found.artifact,
+        view === 'open',
+        await seenRevisionOf(searchParams),
+    );
+
+    if (withdrawn) {
+        return (
+            <main>
+                <WithdrawnArtifact
+                    edit={
+                        replacements && (
+                            <EditArtifact artifact={found.artifact} replacements={replacements} />
+                        )
+                    }
+                />
+            </main>
+        );
+    }
+
+    // The share's citable address, as the embed text route gives it
+    // (`citedShareOf`): the artifact's page while the Library is open, else
+    // the share's own.
+    const { citeAs: shareCiteAs } = citedBy(
+        found.artifact.shareId,
+        view === 'open' ? found.artifact : null,
+    );
     // The page cites itself, in preview too. The embed text cites the share
-    // by its citable address (`cited`), which is this page only while the
+    // by its citable address (`shareCiteAs`), which is this page only while the
     // Library is open.
     const citeAs = citableAddress(found.artifact.shareId, found.artifact.slug);
 
@@ -138,19 +122,19 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
         <main>
             <LibraryArtifact
                 artifact={found.artifact}
-                chartData={chartData}
+                chartData={charts}
                 // The page link alone when the share's read failed or ran
                 // late, which the Embed panel asks the route to complete.
                 embedText={
                     embedText ??
-                    embedPageFallback(found.artifact.mode, new URL(cited.citeAs).pathname)
+                    embedPageFallback(found.artifact.mode, new URL(shareCiteAs).pathname)
                 }
                 origin={SITE_ORIGIN}
                 citeAs={citeAs}
-                dataIds={dataIds}
+                drawn={drawn}
                 accessed={new Date()}
                 replacements={replacements}
-                componentPage={componentPage ?? undefined}
+                componentPage={component}
             />
         </main>
     );
