@@ -96,17 +96,27 @@ const overlapText = (params: Record<string, unknown> | undefined): string | null
         : `${shared.label} is counted twice here: ${both} both include it.`;
 };
 
+/** The first day on which data that the `not_kept` warnings of `warnings` are
+ *  about goes, such as "22 January 2027". Null where none gives a date. */
+export const keptUntil = (warnings: readonly Warning[]): string | null => {
+    const [first] = warnings
+        .flatMap(({ code, params }) => {
+            const at = code === 'not_kept' ? params?.expires_at : null;
+
+            return typeof at === 'string' && Number.isFinite(Date.parse(at)) ? [at] : [];
+        })
+        .toSorted((a, b) => Date.parse(a) - Date.parse(b));
+
+    return first === undefined ? null : sourceDateText(first);
+};
+
 /** What a `not_kept` warning says: how long the version drawn is kept, where
  *  its `params` say. The component itself stays, so the sentence is about the
  *  data alone. */
-const keepingText = (params: Record<string, unknown> | undefined): string => {
-    const at = params?.expires_at;
-    const day = typeof at === 'string' ? sourceDateText(at) : null;
+const keepingText = (warning: Warning): string => {
+    const day = keptUntil([warning]);
 
-    // Text that names no date comes back as it is.
-    return day !== null && day !== at
-        ? `The data shown here is kept until ${day}.`
-        : WARNING_TEXT.not_kept!;
+    return day ? `The data shown here is kept until ${day}.` : WARNING_TEXT.not_kept!;
 };
 
 /** A code the page has no text for, as words: `some_code` reads "Some code". */
@@ -125,7 +135,7 @@ export const warningText = (warning: Warning): string => {
         return overlapText(warning.params) ?? WARNING_TEXT.places_or_donors_overlap!;
     }
 
-    if (warning.code === 'not_kept') return keepingText(warning.params);
+    if (warning.code === 'not_kept') return keepingText(warning);
 
     const members = labelsOf(warning.params?.members);
     const text = warning.detail ?? WARNING_TEXT[warning.code] ?? codeWords(warning.code);

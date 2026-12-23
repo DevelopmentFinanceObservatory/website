@@ -801,9 +801,9 @@ const payloadValues = (
 };
 
 // The info of a card redrawn from `frame`, whose info was `info`: the
-// payload's own when it carries provenance or a description (a refused one included), else the info it had
-// with the summary's unit and period fields. Its warnings are the frame's, so
-// a frame that names none clears those it had.
+// payload's own when it carries provenance or a description (a refused one
+// included), else `info` with the summary's unit and period fields. Its
+// warnings are the frame's, so a frame that names none clears those it had.
 const revisedInfo = (
     info: CardInfo | undefined,
     frame: ComponentRevised,
@@ -820,7 +820,7 @@ const revisedInfo = (
                   unit: infoUnit(frame.fact_summary),
               };
 
-    return revised && withWarnings(revised, payload, frame.warnings ?? info?.warnings);
+    return revised && withWarnings(revised, payload, frame.warnings);
 };
 
 /**

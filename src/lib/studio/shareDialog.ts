@@ -17,6 +17,7 @@ import {
     type CardsRefusal,
     readRefusedCards,
 } from '../components/refusedCards.ts';
+import { keptUntil, warningsOf } from '../search/v2/warnings.ts';
 import { dataCardsOf } from './liveCards.ts';
 
 /**
@@ -393,6 +394,39 @@ export const canvasLinkText = (
                 : 'Shares the canvas as it looks right now — every card, its layout and your theme — without the conversation. Read-only, frozen at this moment.',
         embed: 'Drops the read-only canvas into any page. It follows the theme it was shared with.',
     };
+};
+
+/**
+ * What the dialog tells a guest of a link. A component page (`id`, as in
+ * `canvasLinkText`) stays up, and says that a chart is unavailable once its
+ * data is no longer kept. A snapshot's data is that of the cards in `saved`,
+ * so it goes on the day their warnings give. A live link moves to newer data,
+ * whose day nobody knows yet. A v1 share holds its own copy of the figures.
+ */
+export const guestLinkText = (
+    id: string | undefined,
+    mode: ShareMode,
+    saved: SavedConversation | null,
+    kind: StudioShareKind,
+    cardId: string | undefined,
+): string => {
+    const cannot =
+        'Without an account, you cannot make a link a snapshot or remove it later. Sign in to manage your links.';
+
+    if (id === undefined || !COMPONENT_ID.test(id)) return cannot;
+
+    const day =
+        saved && mode === 'snapshot'
+            ? keptUntil(
+                  pruneForShare(saved, kind, cardId).widgets.flatMap((widget) =>
+                      widget.kind === 'text' ? [] : warningsOf(widget.info?.warnings),
+                  ),
+              )
+            : null;
+
+    return day
+        ? `This link shows all its data until ${day}. ${cannot}`
+        : `This link may stop showing its data later. ${cannot}`;
 };
 
 const NAMES = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });

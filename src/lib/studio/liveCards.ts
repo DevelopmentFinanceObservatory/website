@@ -19,12 +19,12 @@ import type {
     Widget,
 } from '../chat/widgets.ts';
 import { THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
-import { OVERLAP_CODE, warningsOf, warningText } from '../search/v2/warnings.ts';
+import { OVERLAP_CODE, warningText } from '../search/v2/warnings.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
 import { gateOf } from './gate.ts';
-import { cardDescription, heldLabels } from './infoPanel.ts';
+import { cardDescription, cardWarnings, heldLabels } from './infoPanel.ts';
 import { describedBy, payloadDescription, payloadProvenance } from './payload.ts';
 import { revisedValues, reviseWidget } from './widgets.ts';
 import type { FactSummary } from './wire.ts';
@@ -765,7 +765,7 @@ export const faceCaveatsOf = (
         ...(description
             ? description.caveats.filter(({ kind }) => FACE_CAVEAT_KINDS.has(kind))
             : (info?.leftOut ?? []).map((text) => ({ kind: 'coverage_gap', text }))),
-        ...warningsOf(info?.warnings).map((warning) => ({
+        ...(info ? cardWarnings(info) : []).map((warning) => ({
             kind: warning.code,
             text: warningText(warning),
         })),

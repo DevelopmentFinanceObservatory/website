@@ -1,3 +1,4 @@
+import classNames from 'classnames';
 import Image from 'next/image';
 
 import { type Component, hasDrawing } from '@/lib/components/client';
@@ -188,8 +189,18 @@ const Card = ({
     );
 };
 
+// Whether the page shows one key number and nothing else.
+const isLoneNumber = ({ kind, items }: Component): boolean => {
+    const [only, ...others] = items;
+
+    return (
+        kind === 'key_number' ||
+        (others.length === 0 && typeof only === 'object' && only.kind === 'key_number')
+    );
+};
+
 export const ComponentShare = ({ component }: { component: Component }) => (
-    <article className={styles.share}>
+    <article className={classNames(styles.share, isLoneNumber(component) && styles.lone)}>
         {component.kind === 'page' ? (
             <>
                 <h1>{component.title ?? 'Shared page'}</h1>

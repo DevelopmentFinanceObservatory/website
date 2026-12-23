@@ -6,7 +6,8 @@
  */
 
 import type { CardInfo, CardSource, Widget } from '../chat/widgets.ts';
-import { warningSentences } from '../search/v2/warnings.ts';
+import type { Warning } from '../search/v2/types.ts';
+import { OVERLAP_CODE, warningSentences, warningsOf } from '../search/v2/warnings.ts';
 import { CARDS_REFUSED_CODE, DATA_WITHDRAWN_CODE } from '../components/refusedCards.ts';
 import { readDescription, type Description } from './description.ts';
 import {
@@ -89,8 +90,9 @@ export const heldLabels = (
 /**
  * The legacy view: the citation, every source (whose graph name and link
  * the panel looks up by id on open), the years, indicator count, unit and
- * freshness, the warnings of its version, what the card's data leaves out, then each indicator a saved
- * card holds, with its id and description where a reader can use them.
+ * freshness, the warnings of its version, what the card's data leaves out,
+ * then each indicator a saved card holds, with its id and description where a
+ * reader can use them.
  */
 export const legacyPanel = (info: CardInfo): LegacyView => {
     const when = cardPeriodRow(info);
@@ -104,7 +106,10 @@ export const legacyPanel = (info: CardInfo): LegacyView => {
             ...(info.dataThrough ? [{ label: 'Data through', value: info.dataThrough }] : []),
             ...(info.lastRefreshed ? [{ label: 'Last refreshed', value: info.lastRefreshed }] : []),
         ],
-        items: [...heldLabels(info.held, info.dataThrough), ...warningSentences(info.warnings)],
+        items: [
+            ...heldLabels(info.held, info.dataThrough),
+            ...warningSentences(cardWarnings(info)),
+        ],
     };
     const leftOut: PanelBlock = {
         key: 'left_out',
@@ -161,6 +166,17 @@ export const cardDescription = (info: Pick<CardInfo, 'description'>): Descriptio
     }
 
     return readByObject.get(description);
+};
+
+/** The warnings of a card's version (`info.warnings`), less those its
+ *  description states as a caveat of the same kind. An overlap comes first,
+ *  since a list of more than a few notes folds the last ones. */
+export const cardWarnings = (info: Pick<CardInfo, 'warnings' | 'description'>): Warning[] => {
+    const stated = new Set(cardDescription(info)?.caveats.map(({ kind }) => kind));
+
+    return warningsOf(info.warnings)
+        .filter(({ code }) => !stated.has(code))
+        .toSorted((a, b) => Number(b.code === OVERLAP_CODE) - Number(a.code === OVERLAP_CODE));
 };
 
 /** The id a source opens under and is known by across cards and a Library
@@ -260,7 +276,11 @@ export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView =>
 
     return {
         ...view,
-        keepInMind: [...view.keepInMind, ...heldLabels(info.held, info.dataThrough)],
+        keepInMind: [
+            ...view.keepInMind,
+            ...heldLabels(info.held, info.dataThrough),
+            ...warningSentences(cardWarnings(info)),
+        ],
     };
 };
 
