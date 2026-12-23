@@ -55,12 +55,12 @@ import {
     previewView,
     scopeOptions,
     sentenceBlocks,
-    warningText,
     whyRows,
     type Callout,
     type ViewAction,
     type ViewEntry,
 } from '../view.ts';
+import { warningText } from '../warnings.ts';
 import { datasetRequest } from '../run.ts';
 import { generatedAnswers } from './fixtureTypes.ts';
 import { assertSchema } from './runFixtures.ts';
@@ -532,6 +532,23 @@ test('an overlap warning names the places by their labels and shows no id', () =
             text,
         );
         assert.doesNotMatch(text, /Earth|country\/|undefined/);
+    }
+});
+
+test('a version that is not kept says until when, where the warning gives a date', () => {
+    const textOf = (params?: Record<string, unknown>) =>
+        warningText({
+            code: 'not_kept',
+            severity: 'warn',
+            detail: 'This component does not keep its version.',
+            ...(params ? { params } : {}),
+        });
+
+    assert.match(textOf({ expires_at: '2027-01-22T23:30:00Z' }), /kept until 22 January 2027\.$/);
+
+    for (const params of [undefined, {}, { expires_at: 'soon' }, { expires_at: 7 }]) {
+        assert.match(textOf(params), /not kept/);
+        assert.doesNotMatch(textOf(params), /until|soon|version/);
     }
 });
 

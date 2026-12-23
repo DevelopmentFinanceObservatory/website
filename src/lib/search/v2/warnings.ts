@@ -1,0 +1,139 @@
+/**
+ * The warnings of a version, an answer or a component: read from a body
+ * (warningsOf) and worded for a reader (warningText).
+ */
+
+import { asRecord } from '../../asRecord.ts';
+import { sourceDateText } from '../../sources/updateDates.ts';
+import type { Warning } from './types.ts';
+
+/** The code of figures that count a place or donor twice, or may. */
+export const OVERLAP_CODE = 'places_or_donors_overlap';
+
+/** The warnings `value` lists, whatever their codes. An entry with no code is left out, and so is a
+ *  `detail` or `params` of another type than the contract's. */
+export const warningsOf = (value: unknown): Warning[] =>
+    (Array.isArray(value) ? value : []).flatMap((entry) => {
+        const { code, severity, detail, params } = asRecord(entry) ?? {};
+        const fields = asRecord(params);
+
+        return typeof code === 'string' && code
+            ? [
+                  {
+                      code,
+                      severity: typeof severity === 'string' ? severity : 'warn',
+                      ...(typeof detail === 'string' && detail.trim() ? { detail } : {}),
+                      ...(fields ? { params: fields } : {}),
+                  },
+              ]
+            : [];
+    });
+
+const isLabelled = (value: unknown): value is { id: string; label: string } =>
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { label?: unknown }).label === 'string';
+
+/** The labels of a value that lists nodes, or of a warning's
+ *  `params.members`. */
+export const labelsOf = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter(isLabelled).map((node) => node.label) : [];
+
+/** What a warning with no detail says, by code (the contract's
+ *  x-warning-codes). loose_match is the Closest match notice (looseMatch). */
+const WARNING_TEXT: Record<string, string> = {
+    not_refreshed: 'The source has not been refreshed recently; the figures may be out of date',
+    binding_folded: 'This part asks for the same data as an earlier part and is answered with it',
+    not_kept: 'The data shown here is not kept permanently.',
+    members_left_out: 'Some members of the group are left out',
+    group_total_differs: "The members' sum differs from the group's published total",
+    unit_per_series: 'Each series is in its own unit',
+    sums_components: 'The series adds its components together',
+    splices_components: 'The series joins its components end to end',
+    places_or_donors_overlap:
+        'Some amounts may be counted twice here: it could not be checked whether the places or donors added up overlap.',
+};
+
+/** What a `places_or_donors_overlap` warning says by the names in its
+ *  `params`, or null where they name nothing. Its `detail` puts an id beside
+ *  each name. The API labels a node it has no name for by its id, which
+ *  counts as no name here. */
+const overlapText = (params: Record<string, unknown> | undefined): string | null => {
+    const nodes = Array.isArray(params?.members) ? params.members.filter(isLabelled) : [];
+    const shared = isLabelled(params?.shared) ? params.shared : null;
+    const partly = params?.in_some_years_of;
+
+    if (nodes.length === 0) return null;
+
+    if ([...nodes, ...(shared ? [shared] : [])].some(({ id, label }) => label === id)) {
+        return shared && partly === undefined
+            ? 'Some amounts are counted twice here: the places or donors added up overlap.'
+            : 'Some amounts may be counted twice here: the places or donors added up may overlap.';
+    }
+
+    const [one, other] = nodes;
+
+    if (!other) return `${one!.label} is counted more than once here.`;
+
+    const both = `${one!.label} and ${other.label}`;
+
+    if (!shared) {
+        return `Some amounts may be counted twice here: it could not be checked whether ${both} overlap.`;
+    }
+
+    const wholes = nodes.filter(({ id }) => id !== shared.id);
+
+    if (partly !== undefined) {
+        const whole = wholes.find(({ id }) => id === partly);
+
+        return whole
+            ? `${shared.label} may be counted twice here: ${whole.label} may include it in some years.`
+            : `${shared.label} may be counted twice here.`;
+    }
+
+    return wholes.length === 1
+        ? `${shared.label} is counted twice here: ${wholes[0]!.label} already includes it.`
+        : `${shared.label} is counted twice here: ${both} both include it.`;
+};
+
+/** What a `not_kept` warning says: how long the version drawn is kept, where
+ *  its `params` say. The component itself stays, so the sentence is about the
+ *  data alone. */
+const keepingText = (params: Record<string, unknown> | undefined): string => {
+    const at = params?.expires_at;
+    const day = typeof at === 'string' ? sourceDateText(at) : null;
+
+    // Text that names no date comes back as it is.
+    return day !== null && day !== at
+        ? `The data shown here is kept until ${day}.`
+        : WARNING_TEXT.not_kept!;
+};
+
+/** A code the page has no text for, as words: `some_code` reads "Some code". */
+const codeWords = (code: string): string => {
+    const words = code.replaceAll('_', ' ');
+
+    return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** A warning's line, then the members it names. A warning reads its detail,
+ *  whether or not the page knows its code; one with none reads the code's text
+ *  (WARNING_TEXT), or the code in words. An overlap and a version that is not
+ *  kept read the page's own sentences (overlapText, keepingText). */
+export const warningText = (warning: Warning): string => {
+    if (warning.code === OVERLAP_CODE) {
+        return overlapText(warning.params) ?? WARNING_TEXT.places_or_donors_overlap!;
+    }
+
+    if (warning.code === 'not_kept') return keepingText(warning.params);
+
+    const members = labelsOf(warning.params?.members);
+    const text = warning.detail ?? WARNING_TEXT[warning.code] ?? codeWords(warning.code);
+
+    return members.length > 0 ? `${text} (${members.join(', ')})` : text;
+};
+
+/** The sentence of each warning `value` lists, once each. */
+export const warningSentences = (value: unknown): string[] => [
+    ...new Set(warningsOf(value).map(warningText)),
+];

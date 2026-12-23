@@ -6,6 +6,7 @@
  */
 
 import type { CardInfo, CardSource, Widget } from '../chat/widgets.ts';
+import { warningSentences } from '../search/v2/warnings.ts';
 import { CARDS_REFUSED_CODE, DATA_WITHDRAWN_CODE } from '../components/refusedCards.ts';
 import { readDescription, type Description } from './description.ts';
 import {
@@ -88,7 +89,7 @@ export const heldLabels = (
 /**
  * The legacy view: the citation, every source (whose graph name and link
  * the panel looks up by id on open), the years, indicator count, unit and
- * freshness, what the card's data leaves out, then each indicator a saved
+ * freshness, the warnings of its version, what the card's data leaves out, then each indicator a saved
  * card holds, with its id and description where a reader can use them.
  */
 export const legacyPanel = (info: CardInfo): LegacyView => {
@@ -103,7 +104,7 @@ export const legacyPanel = (info: CardInfo): LegacyView => {
             ...(info.dataThrough ? [{ label: 'Data through', value: info.dataThrough }] : []),
             ...(info.lastRefreshed ? [{ label: 'Last refreshed', value: info.lastRefreshed }] : []),
         ],
-        items: heldLabels(info.held, info.dataThrough),
+        items: [...heldLabels(info.held, info.dataThrough), ...warningSentences(info.warnings)],
     };
     const leftOut: PanelBlock = {
         key: 'left_out',

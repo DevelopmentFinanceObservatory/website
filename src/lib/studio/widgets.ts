@@ -34,6 +34,7 @@ import {
     payloadStat,
     payloadTable,
     payloadTitle,
+    statedCodes,
     type DescriptionRead,
     type PayloadChart,
     type PayloadProvenance,
@@ -42,6 +43,7 @@ import {
     type PayloadUnit,
     type StructuredUnit,
 } from './payload.ts';
+import { warningsOf } from '../search/v2/warnings.ts';
 import type { Description } from './description.ts';
 import { gapsOf, isInputSource, licenceWords } from './descriptionBlocks.ts';
 import { formatPeriod } from './period.ts';
@@ -643,6 +645,22 @@ const infoOf = (
     };
 };
 
+// `info` with `warnings`, those of the version it is of, in place of its own.
+// The card's face already words those its payload states as gaps (`leftOut`).
+const withWarnings = (
+    info: CardInfo,
+    payload: Record<string, unknown>,
+    warnings: unknown,
+): CardInfo => {
+    const stated = statedCodes(payload, info.leftOut ?? []);
+    const others = warningsOf(warnings).filter(({ code }) => !stated.has(code));
+    const next = { ...info };
+
+    delete next.warnings;
+
+    return others.length > 0 ? { ...next, warnings: others } : next;
+};
+
 const componentWidget = (
     frame: ComponentCreated,
     description: Description | undefined,
@@ -696,7 +714,11 @@ export const widgetFromComponent = (frame: ComponentCreated): Widget | null => {
     return {
         ...widget,
         frame: payloadFrameRef(frame.payload) ?? frame.provenance.inputs[0],
-        info: infoOf(frame.fact_summary, provenanceOf(frame), description),
+        info: withWarnings(
+            infoOf(frame.fact_summary, provenanceOf(frame), description),
+            frame.payload,
+            frame.warnings,
+        ),
         ...(frame.unit_change && { unitChange: frame.unit_change }),
         ...(cardChanges && { cardChanges }),
         ...(planStep && { planStep }),
@@ -779,22 +801,26 @@ const payloadValues = (
 };
 
 // The info of a card redrawn from `frame`, whose info was `info`: the
-// payload's own when it carries provenance or a description (a refused one
-// included), else `info` with the summary's unit and period fields.
+// payload's own when it carries provenance or a description (a refused one included), else the info it had
+// with the summary's unit and period fields. Its warnings are the frame's, so
+// a frame that names none clears those it had.
 const revisedInfo = (
     info: CardInfo | undefined,
     frame: ComponentRevised,
     read: DescriptionRead | undefined,
 ): CardInfo | undefined => {
-    const provenance = frame.payload && payloadProvenance(frame.payload);
+    const payload = frame.payload ?? {};
+    const provenance = payloadProvenance(payload);
+    const revised =
+        provenance || read
+            ? infoOf(frame.fact_summary, provenance ?? LINEAGE_ONLY, describedBy(read))
+            : info && {
+                  ...withoutPeriod(info),
+                  ...periodInfoOf(frame.fact_summary),
+                  unit: infoUnit(frame.fact_summary),
+              };
 
-    return provenance || read
-        ? infoOf(frame.fact_summary, provenance ?? LINEAGE_ONLY, describedBy(read))
-        : info && {
-              ...withoutPeriod(info),
-              ...periodInfoOf(frame.fact_summary),
-              unit: infoUnit(frame.fact_summary),
-          };
+    return revised && withWarnings(revised, payload, frame.warnings ?? info?.warnings);
 };
 
 /**

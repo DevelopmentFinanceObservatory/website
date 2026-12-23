@@ -19,6 +19,7 @@ import {
     percentNumber,
     type StatValue,
 } from '../studio/statFace.ts';
+import type { Warning } from '../search/v2/types.ts';
 import type { CardChanges, HeldPeriod, PlanStepLink, UnitChange } from '../studio/wire.ts';
 
 /** One source a card cites, as the platform names it. */
@@ -76,6 +77,11 @@ export type CardInfo = {
     // scope the frame covers less than. A live share's card and its More Info
     // show it.
     leftOut?: string[];
+    // The warnings of the version the card draws, as dfo-apis states them of
+    // the component, less those `leftOut` words. Absent on a card with none,
+    // and on one whose frame or read did not carry them. A saved card holds
+    // whatever JSON was saved, so readers take it through `warningSentences`.
+    warnings?: Warning[];
     // The card's stored description, which More Info renders with no request.
     // Absent on a card issued without one and on one saved before it existed,
     // whose More Info renders the fields above. A saved card holds whatever

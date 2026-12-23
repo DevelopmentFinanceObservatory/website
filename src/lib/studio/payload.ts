@@ -400,6 +400,24 @@ export const payloadProvenance = (
     };
 };
 
+/** The codes of the warnings in the provenance of `payload` whose text is one of `sentences`. */
+export const statedCodes = (
+    payload: UnknownRecord | null | undefined,
+    sentences: readonly string[],
+): ReadonlySet<string> => {
+    const warnings = asRecord(payload?.['provenance'])?.['warnings'];
+
+    return new Set(
+        (Array.isArray(warnings) ? warnings : []).flatMap((entry) => {
+            const warning = asRecord(entry);
+            const code = nonBlank(warning?.['code']);
+            const detail = nonBlank(warning?.['detail']);
+
+            return code && detail && sentences.includes(detail) ? [code] : [];
+        }),
+    );
+};
+
 /** A description read from an untyped value, or why it is refused. */
 export type DescriptionRead = ReturnType<typeof readDescription>;
 

@@ -3,6 +3,7 @@ import { ApisProofError, ApisRedirectError } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
+import { warningsOf } from '../search/v2/warnings.ts';
 import type { ComponentKind, FrameRow, Warning } from '../search/v2/types.ts';
 import type { SharedWidget } from './shareChart.ts';
 import { COMPONENT_ID, componentPath, legacyComponentId } from './paths.ts';
@@ -93,25 +94,6 @@ export class ComponentError extends Error {
 }
 
 export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
-
-/** The warnings `value` lists, whatever their codes. An entry with no code is left out, and so is a
- *  `detail` or `params` of another type than the contract's. */
-const warningsOf = (value: unknown): Warning[] =>
-    (Array.isArray(value) ? value : []).flatMap((entry) => {
-        const { code, severity, detail, params } = asRecord(entry) ?? {};
-        const fields = asRecord(params);
-
-        return typeof code === 'string' && code
-            ? [
-                  {
-                      code,
-                      severity: text(severity) ?? 'warn',
-                      ...(typeof detail === 'string' && detail.trim() ? { detail } : {}),
-                      ...(fields ? { params: fields } : {}),
-                  },
-              ]
-            : [];
-    });
 
 export const componentOf = (value: unknown, expanded = true): Component | null => {
     const body = asRecord(value);

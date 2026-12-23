@@ -365,7 +365,7 @@ test('a chart lists the warnings of its version, each sentence once, and one wit
         [[overlap], [/Kenya.*World/]],
         [
             [overlap, notKept],
-            [/Kenya.*World/, /does not keep/],
+            [/Kenya.*World/, /22 January 2027/],
         ],
         [[unknown], [/^Read this with care\.$/]],
         [[unknown, unknown], [/^Read this with care\.$/]],

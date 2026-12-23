@@ -3,7 +3,8 @@ import Image from 'next/image';
 import { type Component, hasDrawing } from '@/lib/components/client';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
-import { columnReader, warningText } from '@/lib/search/v2/view';
+import { columnReader } from '@/lib/search/v2/view';
+import { warningSentences } from '@/lib/search/v2/warnings';
 import { shownUnit } from '@/lib/studio/statFace';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
@@ -75,11 +76,10 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
     );
 };
 
-// Each sentence once: two warnings can read alike.
 const Warnings = ({ warnings }: Pick<Component, 'warnings'>) =>
     warnings.length > 0 && (
         <ul className={styles.warnings} aria-label="Warnings">
-            {[...new Set(warnings.map(warningText))].map((sentence) => (
+            {warningSentences(warnings).map((sentence) => (
                 <li key={sentence}>{sentence}</li>
             ))}
         </ul>

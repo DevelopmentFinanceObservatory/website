@@ -46,6 +46,27 @@ test('a stashed session is read back once', () => {
     assert.equal(takeGuestSession(get), null);
 });
 
+test('a session taken back by an account does not say its data will go', () => {
+    const storage = new MemoryStorage();
+    const get = () => storage;
+    const codesOf = (session: SavedConversation | null) =>
+        session?.widgets.map((widget) =>
+            widget.kind === 'text' ? null : widget.info?.warnings?.map(({ code }) => code),
+        );
+    const cards = [
+        {
+            kind: 'chart',
+            info: { warnings: [{ code: 'official_donors_read' }, { code: 'not_kept' }] },
+        },
+        { kind: 'chart', info: {} },
+        { kind: 'text', body: 'Notes' },
+    ];
+
+    stashGuestSession(get, { ...saved, widgets: cards } as unknown as SavedConversation);
+
+    assert.deepEqual(codesOf(takeGuestSession(get)), [['official_donors_read'], undefined, null]);
+});
+
 test('nothing to stash clears what an earlier one left', () => {
     const storage = new MemoryStorage();
     const get = () => storage;

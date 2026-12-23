@@ -856,6 +856,7 @@ export const widgetFromRead = (
                       changed: [],
                       fact_summary: facts,
                       payload: read.payload,
+                      warnings: read.warnings,
                   },
                   description,
               )
@@ -870,6 +871,7 @@ export const widgetFromRead = (
                   payload: read.payload,
                   fact_summary: facts,
                   provenance: provenanceOfRead(read),
+                  warnings: read.warnings,
                   unit_change: stored?.unit_change ?? null,
                   card_changes: stored?.card_changes ?? null,
                   ...(stored && {

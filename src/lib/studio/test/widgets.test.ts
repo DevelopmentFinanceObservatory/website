@@ -14,12 +14,15 @@ import {
     sourceLine,
     type TableWidget,
     type TextWidget,
+    type Widget,
 } from '../../chat/widgets.ts';
+import { legacyPanel } from '../infoPanel.ts';
+import { faceCaveatsOf } from '../liveCards.ts';
 import { periodRow } from '../period.ts';
 import { keyNumberFace } from '../statFace.ts';
 import { tableDisplay } from '../tableFit.ts';
 import { reviseWidget, widgetFromComponent } from '../widgets.ts';
-import type { ComponentCreated, ComponentType, FactSummary } from '../wire.ts';
+import type { ComponentCreated, ComponentRevised, ComponentType, FactSummary } from '../wire.ts';
 import {
     composedUnit,
     envelopeComposedUnit,
@@ -1036,6 +1039,51 @@ test('More Info: a revised payload brings its own citation and sources', () => {
         revised.info?.sources?.map((source) => [source.id, source.licence, source.url]),
         [['src_dc_base_worlddevelopmentindicators_9957fdf7', null, null]],
     );
+});
+
+test('warnings: a card states those of its version, an overlap first, on its face and in More Info', () => {
+    const overlap = {
+        code: 'places_or_donors_overlap',
+        severity: 'warn',
+        params: {
+            members: [
+                { id: 'Earth', label: 'World' },
+                { id: 'country/KEN', label: 'Kenya' },
+            ],
+            shared: { id: 'country/KEN', label: 'Kenya' },
+        },
+    };
+    const official = { code: 'official_donors_read', severity: 'info', detail: 'Donors: some.' };
+    const other = { code: 'some_new_code', severity: 'info', detail: 'Read this with care.' };
+    const gap = { ...official, kind: 'coverage_gap', detail: 'Donors: some, for Kenya.' };
+    const payload = {
+        ...entityBarChart,
+        provenance: { ...entityBarChart.provenance, sources: [], warnings: [gap] },
+    };
+    const created = frame('bar_chart', payload);
+    const drawn = widgetFromComponent({ ...created, warnings: [other, official, overlap] })!;
+    const face = (widget: Widget) => faceCaveatsOf((widget as ChartWidget).info);
+    const stated = face(drawn);
+
+    // The gap the payload words is stated once, in the payload's words.
+    assert.equal(stated.length, 3);
+    assert.match(stated[0]!, /^Kenya .*World/);
+    assert.deepEqual(stated.slice(1), [gap.detail, other.detail]);
+
+    const panel = legacyPanel(asChart(drawn).info!);
+
+    assert.deepEqual(panel.blocks.flatMap(({ items }) => items).toSorted(), stated.toSorted());
+
+    // A revision's list replaces the card's; an empty or absent one clears it.
+    const revised = (warnings?: ComponentRevised['warnings']) =>
+        face(reviseWidget(drawn, { ...revisedFrame(2, payload), ...(warnings && { warnings }) }));
+
+    assert.deepEqual(revised([overlap]), stated.slice(0, 2));
+    assert.deepEqual(revised([]), [gap.detail]);
+    assert.deepEqual(revised(), [gap.detail]);
+
+    // A card saved with no such field draws as its gaps alone.
+    assert.deepEqual(face(widgetFromComponent(created)!), [gap.detail]);
 });
 
 test('unit change: the offer goes when the redrawn frame reads another spec than the offer', () => {

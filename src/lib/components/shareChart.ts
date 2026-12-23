@@ -2,6 +2,7 @@ import { asRecord } from '../asRecord.ts';
 import type { TextWidget, Widget } from '../chat/widgets.ts';
 import type { LiveFactSummary } from '../studio/liveBackend.ts';
 import { faceCaveatsOf, widgetFromLiveCard } from '../studio/liveCards.ts';
+import { statedCodes } from '../studio/payload.ts';
 import { widgetTitle } from '../studio/widgetTitle.ts';
 import {
     type Component,
@@ -77,23 +78,7 @@ export const shareChartOf = (
     return drawn.kind === 'key_number' ? { ...drawn, label: title } : { ...drawn, title };
 };
 
-/** The codes of the warnings in the provenance of `drawing` whose text `chart` states on its face. */
-const codesOnFace = (chart: SharedWidget, drawing: unknown): ReadonlySet<string> => {
-    const warnings = asRecord(asRecord(drawing)?.provenance)?.warnings;
-    const face = new Set(faceCaveatsOf(chart.info));
-
-    return new Set(
-        (Array.isArray(warnings) ? warnings : []).flatMap((entry) => {
-            const warning = asRecord(entry);
-            const code = text(warning?.code);
-            const detail = text(warning?.detail);
-
-            return code !== null && detail !== null && face.has(detail) ? [code] : [];
-        }),
-    );
-};
-
-/** A component's card, and the codes of the warnings it states on its face (`codesOnFace`). */
+/** A component's card, and the codes of the warnings it states on its face (`statedCodes`). */
 type DrawnChart = { chart: SharedWidget; onFace: ReadonlySet<string> };
 
 type DrawnCard = Pick<
@@ -155,7 +140,10 @@ export const readComponentChart = async (
 
         if (!chart) throw new ComponentError('backend_invalid', res.status);
 
-        return { chart, onFace: codesOnFace(chart, drawing?.resolved_payload) };
+        return {
+            chart,
+            onFace: statedCodes(asRecord(drawing?.resolved_payload), faceCaveatsOf(chart.info)),
+        };
     } catch (error) {
         if (!calledOff(backend.signal)) logDrawingFailure(card.id, error);
 

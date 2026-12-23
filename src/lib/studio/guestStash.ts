@@ -13,6 +13,7 @@
  */
 
 import type { SavedConversation } from '../chat/history.ts';
+import { warningsOf } from '../search/v2/warnings.ts';
 
 type StashStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -42,6 +43,28 @@ export const stashGuestSession = (
     }
 };
 
+// The account takes over the guest's components and keeps their data, so a
+// card taken back says nothing of when its data would have gone.
+const keptByAccount = (saved: SavedConversation): SavedConversation =>
+    Array.isArray(saved.widgets)
+        ? {
+              ...saved,
+              widgets: saved.widgets.map((widget) =>
+                  widget.kind !== 'text' && widget.info?.warnings
+                      ? {
+                            ...widget,
+                            info: {
+                                ...widget.info,
+                                warnings: warningsOf(widget.info.warnings).filter(
+                                    ({ code }) => code !== 'not_kept',
+                                ),
+                            },
+                        }
+                      : widget,
+              ),
+          }
+        : saved;
+
 /** The stashed session, removed as it is read, or null when there is none
  *  worth reopening. */
 export const takeGuestSession = (storage: () => StashStorage): SavedConversation | null => {
@@ -58,7 +81,7 @@ export const takeGuestSession = (storage: () => StashStorage): SavedConversation
             typeof (saved as SavedConversation).id === 'string' &&
             Array.isArray((saved as SavedConversation).messages) &&
             (saved as SavedConversation).messages.length > 0
-            ? (saved as SavedConversation)
+            ? keptByAccount(saved as SavedConversation)
             : null;
     } catch {
         return null;

@@ -19,6 +19,7 @@ import type {
     Widget,
 } from '../chat/widgets.ts';
 import { THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
+import { OVERLAP_CODE, warningsOf, warningText } from '../search/v2/warnings.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
@@ -740,7 +741,7 @@ const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set([
     'coverage_gap',
     'reporters_summed',
     'reporters_combined',
-    'places_or_donors_overlap',
+    OVERLAP_CODE,
     'official_donors_read',
 ]);
 
@@ -748,23 +749,31 @@ const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set([
  *  card is shown: the owner's Studio, a snapshot, an embed, or a live share.
  *  A described card reads the sentences of the caveats in FACE_CAVEAT_KINDS,
  *  and its other caveats stay in More Info. A legacy card reads the coverage gaps its provenance warned of.
- *  A served partial or projected period's label (`heldLabels`) comes first,
- *  ahead of any caveat folded into "+N more". */
+ *  A card with the `warnings` of its version states each of them. A foot of
+ *  one line shows the first sentence and folds the others into "+N more", so
+ *  an amount counted twice comes first, then a served partial or projected
+ *  period's label (`heldLabels`). */
 export const faceCaveatsOf = (
     info:
-        | (Pick<CardInfo, 'leftOut' | 'description'> &
+        | (Pick<CardInfo, 'leftOut' | 'warnings' | 'description'> &
               Partial<Pick<CardInfo, 'held' | 'dataThrough'>>)
         | null
         | undefined,
 ): string[] => {
     const description = info && cardDescription(info);
-    const gaps = description
-        ? description.caveats
-              .filter(({ kind }) => FACE_CAVEAT_KINDS.has(kind))
-              .map(({ text }) => text)
-        : (info?.leftOut ?? []);
+    const caveats = [
+        ...(description
+            ? description.caveats.filter(({ kind }) => FACE_CAVEAT_KINDS.has(kind))
+            : (info?.leftOut ?? []).map((text) => ({ kind: 'coverage_gap', text }))),
+        ...warningsOf(info?.warnings).map((warning) => ({
+            kind: warning.code,
+            text: warningText(warning),
+        })),
+    ];
+    const texts = (overlaps: boolean) =>
+        caveats.filter(({ kind }) => (kind === OVERLAP_CODE) === overlaps).map(({ text }) => text);
 
-    return [...heldLabels(info?.held, info?.dataThrough ?? null), ...gaps];
+    return [...texts(true), ...heldLabels(info?.held, info?.dataThrough ?? null), ...texts(false)];
 };
 
 /** A data card of a live canvas: every card but the user's text cards and

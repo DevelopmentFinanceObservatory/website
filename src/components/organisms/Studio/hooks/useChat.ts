@@ -1654,14 +1654,14 @@ export const useChat = (
                             // revision's payload is read by id. A newer
                             // revision, or a reset, makes the read stale.
                             void fetchComponentRevision(frame.component_id, frame.revision).then(
-                                (payload) => {
+                                (read) => {
                                     if (
-                                        payload &&
+                                        read &&
                                         generationRef.current === generation &&
                                         revisionsRef.current.get(frame.component_id) ===
                                             frame.revision
                                     ) {
-                                        revise({ ...frame, payload });
+                                        revise({ ...frame, ...read });
                                     }
                                 },
                             );
