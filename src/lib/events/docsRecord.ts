@@ -18,23 +18,25 @@ export type OpenedResult = { url: string; rank: number };
 
 /**
  * When a docs search is recorded: its answer has stood on screen for
- * SEARCH_STANDS_MS, or one of its results is opened. An answer is one object
- * per response, and stands once however often it is shown. An opened result
- * always records, with `repeat` when its answer already has: the rows without
- * `repeat` count the searches.
+ * SEARCH_STANDS_MS, or one of its results is opened. `keyOf` names an answer,
+ * and one with the key of the last recorded is that answer, fetched again or
+ * not. An opened result always records, with `repeat` when its answer already
+ * has: the rows without `repeat` count the searches.
  */
-export const searchRecorder = <Answer extends object>(
+export const searchRecorder = <Answer>(
+    keyOf: (answer: Answer) => string,
     send: (answer: Answer, page: string, repeat: boolean, opened?: OpenedResult) => void,
     schedule: Schedule = withTimeout,
 ) => {
-    const sent = new WeakSet<Answer>();
+    let last: string | undefined;
     let cancel = () => {};
 
     const record = (answer: Answer, page: string, opened?: OpenedResult) => {
-        const repeat = sent.has(answer);
+        const key = keyOf(answer);
+        const repeat = key === last;
 
         cancel();
-        sent.add(answer);
+        last = key;
         send(answer, page, repeat, opened);
     };
 
@@ -45,9 +47,10 @@ export const searchRecorder = <Answer extends object>(
          */
         shown: (answer: Answer, page: string): (() => void) => {
             cancel();
-            cancel = sent.has(answer)
-                ? () => {}
-                : schedule(() => record(answer, page), SEARCH_STANDS_MS);
+            cancel =
+                keyOf(answer) === last
+                    ? () => {}
+                    : schedule(() => record(answer, page), SEARCH_STANDS_MS);
 
             return cancel;
         },

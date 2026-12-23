@@ -155,6 +155,9 @@ const useDocsSearch = (text: string): State => {
     return query === '' ? { status: 'idle' } : state;
 };
 
+// A failure and a later answer to the same query are two answers.
+const answerKey = ({ status, query }: Answer) => `${status} ${query}`;
+
 const trackSearch = (answer: Answer, page: string, repeat: boolean, opened?: OpenedResult) =>
     track(
         'docs.search',
@@ -186,7 +189,7 @@ export const DocsSearchBox = () => {
     const shownRows = state.status === 'done' ? state.rows : [];
     const showPanel = open && state.status !== 'idle';
 
-    const [recorder] = useState(() => searchRecorder(trackSearch));
+    const [recorder] = useState(() => searchRecorder(answerKey, trackSearch));
 
     // The cleanup runs when a newer query or answer arrives, the panel closes
     // or the box unmounts.

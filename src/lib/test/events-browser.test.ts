@@ -4,6 +4,7 @@ import test from 'node:test';
 import { isBrowserEventName } from '../events/browserEvents.ts';
 import { recordCopy, SEARCH_STANDS_MS, searchRecorder } from '../events/docsRecord.ts';
 import { type LayoutEventName, layoutEventProblem } from '../events/studioLayoutEvents.ts';
+import { visitor } from '../events/visitor.ts';
 
 // POST /api/events takes a name only when isBrowserEventName passes it.
 test('POST /api/events takes the browser names and refuses server events', async (t) => {
@@ -79,6 +80,7 @@ const searches = () => {
     let due: { at: number; run: () => void }[] = [];
     const sent: [string, string | null, boolean][] = [];
     const recorder = searchRecorder<{ name: string }>(
+        ({ name }) => name,
         (answer, _page, repeat, opened) => sent.push([answer.name, opened?.url ?? null, repeat]),
         (run, ms) => {
             const timer = { at: now + ms, run };
@@ -115,6 +117,16 @@ test('a docs search is recorded when its answer stands or a result opens', async
                 recorder.shown(first, '/docs');
                 wait(SEARCH_STANDS_MS);
                 recorder.shown(first, '/docs');
+                wait(SEARCH_STANDS_MS);
+            },
+            [['first', null, false]],
+        ],
+        [
+            'an answer fetched again for the same query is sent once',
+            ({ recorder, wait }) => {
+                recorder.shown(first, '/docs');
+                wait(SEARCH_STANDS_MS);
+                recorder.shown({ ...first }, '/docs');
                 wait(SEARCH_STANDS_MS);
             },
             [['first', null, false]],
@@ -211,4 +223,27 @@ test('a copy is recorded against the page it started on', async (t) => {
             assert.deepEqual(records, [[ok, '/docs/a']]);
         });
     }
+});
+
+test('a visitor id lasts while consent stands, in every tab', () => {
+    const stored = new Map<string, string>();
+    const storage = () => ({
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => void stored.set(key, value),
+        removeItem: (key: string) => void stored.delete(key),
+    });
+    const [here, there] = [visitor(storage), visitor(storage)];
+
+    assert.equal(here.id(), null);
+    here.report(true);
+    there.report(true);
+    assert.ok(here.id());
+    assert.equal(here.id(), there.id());
+
+    there.report(false);
+    assert.equal(here.id(), null);
+    assert.equal(stored.size, 0);
+
+    there.report(true);
+    assert.equal(here.id(), there.id());
 });
