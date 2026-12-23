@@ -20,6 +20,7 @@ import {
     type StatValue,
 } from '../studio/statFace.ts';
 import type { Warning } from '../search/v2/types.ts';
+import { warningsOf } from '../search/v2/warnings.ts';
 import type { CardChanges, HeldPeriod, PlanStepLink, UnitChange } from '../studio/wire.ts';
 
 /** One source a card cites, as the platform names it. */
@@ -532,3 +533,18 @@ export const chartFromTable = (widget: TableWidget): ChartWidget | null => {
         ...carried(widget),
     };
 };
+
+/** `widget` without the warning that its version is not kept, for a card whose
+ *  figures stay: one an account takes over, or one stored whole in a share. */
+export const withoutExpiry = <TWidget extends Widget>(widget: TWidget): TWidget =>
+    widget.kind !== 'text' && widget.info?.warnings
+        ? {
+              ...widget,
+              info: {
+                  ...widget.info,
+                  warnings: warningsOf(widget.info.warnings).filter(
+                      ({ code }) => code !== 'not_kept',
+                  ),
+              },
+          }
+        : widget;

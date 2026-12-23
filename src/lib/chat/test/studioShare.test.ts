@@ -89,6 +89,37 @@ test('a live share a page cannot hold names the card, and its snapshot stores ev
     }
 });
 
+test('a card stored whole says nothing of an expiry, and keeps its other warnings', async () => {
+    for (const name of FLAGS) process.env[name] = 'true';
+
+    const overlap = { code: 'places_or_donors_overlap', severity: 'warn' };
+    const notKept = {
+        code: 'not_kept',
+        severity: 'warn',
+        params: { expires_at: '2027-01-22T00:00:00Z' },
+    };
+    const native = { ...WIDGET, info: { warnings: [notKept, overlap] } };
+    const legacy = { ...WIDGET, id: 'c2', ref: { component_id: 'cmp_a', revision: 1 } };
+
+    for (const [kind, widgets] of [
+        ['canvas', [native, legacy]],
+        ['conversation', [native]],
+    ] as const) {
+        const share = await buildStudioShare(deps, {
+            saved: { ...saved, widgets } as unknown as SavedConversation,
+            kind,
+            mode: 'snapshot',
+        });
+
+        assert.ok(!(share instanceof Response));
+        assert.deepEqual(share.cards, []);
+
+        const [stored] = share.payload.widgets as (typeof native)[];
+
+        assert.deepEqual(stored, { ...native, info: { warnings: [overlap] } });
+    }
+});
+
 test('a line picked for a chart of one point, which Studio draws as bars, is not shared', async () => {
     for (const name of FLAGS) process.env[name] = 'true';
 
