@@ -50,7 +50,9 @@ import type { ThemeDerived } from '@/lib/studio/theme';
 
 // The card's chrome in px (its padding, borders, row gaps and every child
 // but the plot, each of which keeps its own height whatever the card's) and
-// the width the plot gets at `widthCells`. The used heights come from
+// the width the plot gets at `widthCells`. A legend that scrolls (an embed's)
+// counts whole, so the embed asks its host for the height that shows all of
+// it. The used heights come from
 // computed style: fractional px, where offsetHeight rounds to whole px and
 // getBoundingClientRect takes in the lift transform. The borders count as a
 // share of the cell (CARD_BORDERS), so the figures scale with it.
@@ -69,7 +71,10 @@ const cardMetrics = (
 
     for (const child of card.children) {
         if (child !== plot) {
-            chrome += parseFloat(getComputedStyle(child).height) || 0;
+            const { height, overflowY } = getComputedStyle(child);
+            const used = parseFloat(height) || 0;
+
+            chrome += overflowY === 'auto' ? Math.max(used, child.scrollHeight) : used;
         }
     }
 
@@ -235,7 +240,7 @@ const ChartCard = ({
                 };
             }
 
-            const floor = pitchFloor(!!layout?.wrapped);
+            const floor = pitchFloor(layout?.lines ?? 1);
             const own: PlotShape =
                 shape.kind === 'rows' ? { ...shape, pitch: clampPitch(shape.pitch, floor) } : shape;
             const flex = flexRows(own, metrics, floor);

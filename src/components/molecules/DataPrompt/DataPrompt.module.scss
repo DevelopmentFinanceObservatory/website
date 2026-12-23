@@ -30,6 +30,11 @@
     }
 }
 
+// A text field matches :focus-visible on a click too. The cursor marks its focus.
+.search .input {
+    outline: none;
+}
+
 // The custom bar plays the cursor, so the native caret stays hidden until text
 // exists (then the bar is gone and the real caret takes over).
 .search:not(.searchFilled) .input {

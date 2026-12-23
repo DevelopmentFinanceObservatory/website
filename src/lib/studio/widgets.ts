@@ -233,22 +233,29 @@ const sketchData = (facts: FactSummary): CardData => {
 // category in each series.
 type Plot = Pick<ChartWidget, 'categories' | 'series'>;
 
+// A plot with the platform's own strings for the periods it covers, which
+// `categories` may show formatted.
+type PeriodPlot = Plot & { periods: string[] };
+
 // The fact-summary sketch: each series' first and last value over the
 // window. Null when the summary names no period.
-const sketchPlot = (facts: FactSummary): Plot | null => {
+const sketchPlot = (facts: FactSummary): PeriodPlot | null => {
     const periods = periodsOf(facts);
 
-    return periods.length ? { categories: periods, series: seriesValues(facts, periods) } : null;
+    return periods.length
+        ? { categories: periods, series: seriesValues(facts, periods), periods }
+        : null;
 };
 
 // The payload's resolved chart. An entity-mode bar chart draws one bar per
 // series, labelled by the series, at its one shared period; every other
 // chart draws each series across the periods its points cover.
-const payloadPlot = (chart: PayloadChart): Plot => {
+const payloadPlot = (chart: PayloadChart): PeriodPlot => {
     const { entityPeriod } = chart;
 
     if (entityPeriod) {
         return {
+            periods: [entityPeriod],
             categories: chart.series.map((series) => series.label),
             series: [
                 {
@@ -269,6 +276,7 @@ const payloadPlot = (chart: PayloadChart): Plot => {
     ].sort();
 
     return {
+        periods: categories,
         categories: categories.map(formatPeriod),
         series: chart.series.map((series) => {
             const byPeriod = new Map(series.points.map((point) => [point.period, point.value]));
@@ -409,6 +417,8 @@ const chartWidget = (frame: ComponentCreated): ChartWidget | null => {
         return null;
     }
 
+    const { periods, ...drawn } = plot;
+
     return comparison(
         {
             kind: 'chart',
@@ -416,13 +426,13 @@ const chartWidget = (frame: ComponentCreated): ChartWidget | null => {
             chartType: frame.type === 'bar_chart' ? 'bar' : 'line',
             title: titleOf(frame.payload, facts),
             unit: payloadUnitText(asUnit(facts.unit)),
-            ...plot,
+            ...drawn,
             ref: refOf(frame),
             data: chart ? chartData(chart) : sketchData(facts),
             source: facts.attribution.label,
         },
-        plot.categories,
-        plot.series,
+        periods,
+        drawn.series,
         chart?.entityPeriod,
     );
 };
@@ -719,12 +729,12 @@ const redraw = (widget: Widget, payload: Record<string, unknown>): Widget | unde
                 return undefined;
             }
 
-            const plot = payloadPlot(chart);
+            const { periods, ...drawn } = payloadPlot(chart);
 
             return comparison(
-                { ...widget, ...plot, data: chartData(chart) },
-                plot.categories,
-                plot.series,
+                { ...widget, ...drawn, data: chartData(chart) },
+                periods,
+                drawn.series,
                 chart.entityPeriod,
             );
         }
