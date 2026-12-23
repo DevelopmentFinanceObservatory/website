@@ -38,7 +38,6 @@ import type {
 
 import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
-import type { Warning } from '../search/v2/types.ts';
 import { warningsOf } from '../search/v2/warnings.ts';
 import { SIGN_IN_REQUIRED } from './studioAccess.ts';
 import { isTextTooLong, TEXT_TOO_LONG_MESSAGE } from './interruptText.ts';
@@ -1618,7 +1617,7 @@ export const heldTurnListener = (token: string): StreamHandlers | null => {
 /** One component revision as the Presentation API's read route answers it:
  *  the resolved payload (`payload`), dfo-apis' fact summary, the catalogue it
  *  minted under, and a `comp_` component's `warnings`. */
-export type ComponentRead = LiveCard & { catalog_version: string; warnings?: Warning[] };
+export type ComponentRead = LiveCard & { catalog_version: string };
 
 // One component revision's read body, through the site's proxy of the
 // Presentation API's read route: a `comp_` component's chart, with the

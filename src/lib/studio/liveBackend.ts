@@ -30,6 +30,8 @@ import { readComponent as readV2Component } from '../components/client.ts';
 import { readLegacyDrawing } from '../components/legacyDrawing.ts';
 import { COMPONENT_ID as V2_COMPONENT_ID, componentPagesEnabled } from '../components/paths.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
+import type { Warning } from '../search/v2/types.ts';
+import { warningsOf } from '../search/v2/warnings.ts';
 import { namedWithdrawal } from '../search/withdrawn.ts';
 
 type UnknownRecord = Record<string, unknown>;
@@ -72,6 +74,8 @@ export type LiveCard = {
     revision: number;
     payload: UnknownRecord;
     fact_summary: LiveFactSummary;
+    // Absent where the read names none, which leaves them unknown.
+    warnings?: Warning[];
 } & PeriodFields;
 
 export type PeriodMode = 'fixed' | 'rolling';
@@ -248,6 +252,7 @@ const cardOf = (body: UnknownRecord): LiveCard => {
         // dfo-apis' closed fact summary, passed on as it came.
         fact_summary: facts as LiveFactSummary,
         ...periodFieldsOf(body),
+        ...(Array.isArray(body['warnings']) && { warnings: warningsOf(body['warnings']) }),
     };
 };
 

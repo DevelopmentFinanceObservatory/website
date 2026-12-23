@@ -7,7 +7,7 @@ import { asRecord } from '../../asRecord.ts';
 import { sourceDateText } from '../../sources/updateDates.ts';
 import type { Warning } from './types.ts';
 
-/** The code of figures that count a place or donor twice, or may. */
+/** The code of figures that a place or donor comes into twice, or may. */
 export const OVERLAP_CODE = 'places_or_donors_overlap';
 
 /** The warnings `value` lists, whatever their codes. An entry with no code is left out, and so is a
@@ -51,13 +51,14 @@ const WARNING_TEXT: Record<string, string> = {
     sums_components: 'The series adds its components together',
     splices_components: 'The series joins its components end to end',
     places_or_donors_overlap:
-        'Some amounts may be counted twice here: it could not be checked whether the places or donors added up overlap.',
+        'Some amounts may come into this figure twice: it could not be checked whether the places or donors in it overlap.',
 };
 
 /** What a `places_or_donors_overlap` warning says by the names in its
  *  `params`, or null where they name nothing. Its `detail` puts an id beside
- *  each name. The API labels a node it has no name for by its id, which
- *  counts as no name here. */
+ *  each name. A figure can add the two up, average them or take both away, and
+ *  `params` does not say which, so each sentence holds for all. The API labels
+ *  a node it has no name for by its id, which counts as no name here. */
 const overlapText = (params: Record<string, unknown> | undefined): string | null => {
     const nodes = Array.isArray(params?.members) ? params.members.filter(isLabelled) : [];
     const shared = isLabelled(params?.shared) ? params.shared : null;
@@ -67,18 +68,18 @@ const overlapText = (params: Record<string, unknown> | undefined): string | null
 
     if ([...nodes, ...(shared ? [shared] : [])].some(({ id, label }) => label === id)) {
         return shared && partly === undefined
-            ? 'Some amounts are counted twice here: the places or donors added up overlap.'
-            : 'Some amounts may be counted twice here: the places or donors added up may overlap.';
+            ? 'Some amounts come into this figure more than once: the places or donors in it overlap.'
+            : 'Some amounts may come into this figure twice: the places or donors in it may overlap.';
     }
 
     const [one, other] = nodes;
 
-    if (!other) return `${one!.label} is counted more than once here.`;
+    if (!other) return `${one!.label} comes into this figure more than once.`;
 
     const both = `${one!.label} and ${other.label}`;
 
     if (!shared) {
-        return `Some amounts may be counted twice here: it could not be checked whether ${both} overlap.`;
+        return `Some amounts may come into this figure twice: it could not be checked whether ${both} overlap.`;
     }
 
     const wholes = nodes.filter(({ id }) => id !== shared.id);
@@ -87,13 +88,13 @@ const overlapText = (params: Record<string, unknown> | undefined): string | null
         const whole = wholes.find(({ id }) => id === partly);
 
         return whole
-            ? `${shared.label} may be counted twice here: ${whole.label} may include it in some years.`
-            : `${shared.label} may be counted twice here.`;
+            ? `${shared.label} may come into this figure twice: ${whole.label} may include it in some years.`
+            : `${shared.label} may come into this figure twice.`;
     }
 
     return wholes.length === 1
-        ? `${shared.label} is counted twice here: ${wholes[0]!.label} already includes it.`
-        : `${shared.label} is counted twice here: ${both} both include it.`;
+        ? `${shared.label} comes into this figure twice: ${wholes[0]!.label} already includes it.`
+        : `${shared.label} comes into this figure twice: ${both} both include it.`;
 };
 
 /** The first day on which data that the `not_kept` warnings of `warnings` are

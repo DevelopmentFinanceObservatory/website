@@ -507,18 +507,34 @@ test('an overlap warning names the places by their labels and shows no id', () =
             ...(params ? { params } : {}),
         });
     const cases: [Record<string, unknown> | undefined, string[], RegExp][] = [
-        [{ members: [world, kenya], shared: kenya }, ['Kenya', 'World'], /^Kenya is counted twice/],
-        [{ members: [kenya, world], shared: kenya }, ['Kenya', 'World'], /^Kenya is counted twice/],
-        [{ members: [world, africa], shared: kenya }, ['Kenya', 'World', 'Africa'], /^Kenya is /],
+        [
+            { members: [world, kenya], shared: kenya },
+            ['Kenya', 'World'],
+            /^Kenya comes into .* twice/,
+        ],
+        [
+            { members: [kenya, world], shared: kenya },
+            ['Kenya', 'World'],
+            /^Kenya comes into .* twice/,
+        ],
+        [
+            { members: [world, africa], shared: kenya },
+            ['Kenya', 'World', 'Africa'],
+            /^Kenya comes into .* twice/,
+        ],
         [
             { members: [world, africa], shared: kenya, in_some_years_of: 'africa' },
             ['Kenya', 'Africa'],
-            /^Kenya may be /,
+            /^Kenya may come into /,
         ],
-        [{ members: [world, kenya] }, ['World', 'Kenya'], /may be .* not be checked/],
+        [{ members: [world, kenya] }, ['World', 'Kenya'], /may come into .* not be checked/],
         [{ members: [kenya], shared: kenya }, ['Kenya'], /more than once/],
-        [{ members: [world, nameless], shared: nameless }, [], /are counted twice/],
-        [{ members: [world, nameless] }, [], /may be counted twice/],
+        [
+            { members: [world, nameless], shared: nameless },
+            [],
+            /^Some amounts come into .* more than once/,
+        ],
+        [{ members: [world, nameless] }, [], /may come into .* twice/],
         [{ members: 'Kenya' }, [], /not be checked/],
         [undefined, [], /not be checked/],
     ];
@@ -532,6 +548,8 @@ test('an overlap warning names the places by their labels and shows no id', () =
             text,
         );
         assert.doesNotMatch(text, /Earth|country\/|undefined/);
+        // The figure may take the two away, so no sentence says that it adds or counts them.
+        assert.doesNotMatch(text, /count|add|sum|total/i);
     }
 });
 

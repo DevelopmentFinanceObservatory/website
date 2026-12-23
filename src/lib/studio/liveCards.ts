@@ -681,8 +681,9 @@ const shapedFor = (held: Widget, card: LiveCard): Widget => {
 // The refresh route's card as the `component.revised` frame `reviseWidget`
 // applies, with its payload's description as read. The card is a component
 // revision without the stream's envelope fields, which `reviseWidget` does
-// not read.
-const revisionOf = (card: LiveCard) => {
+// not read. A card that names no `warnings` says nothing of them, so the held
+// card's stay, where a frame that names none has none.
+const revisionOf = (held: Widget, card: LiveCard) => {
     const read = payloadDescription(card.payload);
 
     return {
@@ -695,6 +696,7 @@ const revisionOf = (card: LiveCard) => {
             revision: card.revision,
             payload: card.payload,
             fact_summary: factsOf(card, describedBy(read)),
+            warnings: card.warnings ?? held.info?.warnings,
         },
     };
 };
@@ -708,7 +710,7 @@ const revisionOf = (card: LiveCard) => {
  */
 export const widgetFromLiveCard = (held: Widget, card: LiveCard): Widget | null => {
     try {
-        const { frame, read } = revisionOf(card);
+        const { frame, read } = revisionOf(held, card);
         const drawn = reviseWidget(shapedFor(held, card), frame, read);
 
         return drawn.kind !== 'text' && drawn.data ? drawn : null;
@@ -727,7 +729,7 @@ export const liveCardValuesOf = (
     card: LiveCard,
 ): { info: CardInfo | undefined; values: CardValues } | null => {
     try {
-        const { frame, read } = revisionOf(card);
+        const { frame, read } = revisionOf(held, card);
 
         return revisedValues(shapedFor(held, card), frame, read);
     } catch {
@@ -751,8 +753,8 @@ const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set([
  *  and its other caveats stay in More Info. A legacy card reads the coverage gaps its provenance warned of.
  *  A card with the `warnings` of its version states each of them. A foot of
  *  one line shows the first sentence and folds the others into "+N more", so
- *  an amount counted twice comes first, then a served partial or projected
- *  period's label (`heldLabels`). */
+ *  an overlap comes first, then a served partial or projected period's label
+ *  (`heldLabels`). */
 export const faceCaveatsOf = (
     info:
         | (Pick<CardInfo, 'leftOut' | 'warnings' | 'description'> &

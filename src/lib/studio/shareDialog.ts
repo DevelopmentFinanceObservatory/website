@@ -400,7 +400,8 @@ export const canvasLinkText = (
  * What the dialog tells a guest of a link. A component page (`id`, as in
  * `canvasLinkText`) stays up, and says that a chart is unavailable once its
  * data is no longer kept. A snapshot's data is that of the cards in `saved`,
- * so it goes on the day their warnings give. A live link moves to newer data,
+ * so it starts to go on the first day their warnings give. A card with no day
+ * may go sooner, and the sentence then speaks of some of the data. A live link moves to newer data,
  * whose day nobody knows yet. A v1 share holds its own copy of the figures.
  */
 export const guestLinkText = (
@@ -415,18 +416,19 @@ export const guestLinkText = (
 
     if (id === undefined || !COMPONENT_ID.test(id)) return cannot;
 
-    const day =
+    const cards =
         saved && mode === 'snapshot'
-            ? keptUntil(
-                  pruneForShare(saved, kind, cardId).widgets.flatMap((widget) =>
-                      widget.kind === 'text' ? [] : warningsOf(widget.info?.warnings),
-                  ),
+            ? pruneForShare(saved, kind, cardId).widgets.flatMap((widget) =>
+                  widget.kind === 'text' ? [] : [warningsOf(widget.info?.warnings)],
               )
-            : null;
+            : [];
+    const day = keptUntil(cards.flat());
 
-    return day
+    if (!day) return `This link may stop showing its data later. ${cannot}`;
+
+    return cards.every((warnings) => keptUntil(warnings))
         ? `This link shows all its data until ${day}. ${cannot}`
-        : `This link may stop showing its data later. ${cannot}`;
+        : `Some of this link's data is kept only until ${day}. ${cannot}`;
 };
 
 const NAMES = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });

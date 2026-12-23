@@ -414,9 +414,15 @@ test('a guest is told how long a link shows its data, by what the link opens', (
     const says = (id: string | undefined, mode: ShareMode, cardId?: string) =>
         guestLinkText(id, mode, conversation, cardId ? 'card' : 'canvas', cardId);
 
-    // The first of the days, among the cards the link shows.
-    assert.match(says(page, 'snapshot'), /until 22 January 2027\./);
-    assert.match(says(page, 'snapshot', 'a'), /until 3 February 2027\./);
+    // The first of the days, and of all the data only where every card has one.
+    const dated = { ...conversation, widgets: conversation.widgets.filter(({ id }) => id !== 'c') };
+
+    assert.match(says(page, 'snapshot'), /^Some of .* until 22 January 2027\./);
+    assert.match(
+        guestLinkText(page, 'snapshot', dated, 'canvas', undefined),
+        / all its data until 22 January 2027\./,
+    );
+    assert.match(says(page, 'snapshot', 'a'), / all its data until 3 February 2027\./);
 
     // No day where a card gives none, or where the link moves to newer data.
     for (const text of [
