@@ -764,10 +764,14 @@ test('a zip listed with no wait is asked for, and one that failed for good gives
         answer: [410, undefined],
         read: ['bundle'],
     });
-    assert.deepEqual(await serve(() => problemReply(500, 'internal_error'), stored), {
-        answer: 'redirect',
-        read: ['bundle', 'csv'],
-    });
+    assert.deepEqual(
+        await serve(() => problemReply(503, 'capacity_exhausted'), stored).then(({ read }) => read),
+        ['bundle'],
+    );
+    assert.deepEqual(
+        await serve(() => problemReply(500, 'internal_error', { action: 'stop' }), stored),
+        { answer: 'redirect', read: ['bundle', 'csv'] },
+    );
 });
 
 test('a /v2 file not written yet answers 503 with the Retry-After route 11 names', async () => {

@@ -839,10 +839,10 @@ const serveFileLink = async ({
 };
 
 /** Whether route 11 answered that a file will never be written: the problem of
- *  the job that failed for good. A 503 `file_pending` is a file to wait for, a
- *  404 or 410 speaks of the version and a 429 of the caller. */
+ *  the job that failed for good. A problem whose action is `retry` is a file to
+ *  wait for or a brief fault, and a 404 or 410 speaks of the version. */
 const failedForGood = async (answer: Response | null): Promise<boolean> => {
-    if (!answer || answer.status < 400 || [404, 410, 429].includes(answer.status)) {
+    if (!answer || answer.status < 400 || [404, 410].includes(answer.status)) {
         return false;
     }
 
@@ -851,7 +851,7 @@ const failedForGood = async (answer: Response | null): Promise<boolean> => {
         .json()
         .catch(() => null);
 
-    return isProblem(body) && body.cause !== 'file_pending';
+    return isProblem(body) && body.action !== 'retry';
 };
 
 /** Keeps the version link printed in a bundle before its file is delivered. */
