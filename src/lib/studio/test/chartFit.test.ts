@@ -1,6 +1,6 @@
 /**
  * `chartFit.ts`: a chart card's height in cells from its shape and chrome,
- * and the two-line rule for a ranking's category names. The px figures were
+ * and how a ranking's category names wrap. The px figures were
  * measured at a 23.390625 px cell on a 22-cell card.
  */
 import assert from 'node:assert/strict';
@@ -126,9 +126,10 @@ const metricsGrid = (): PlotMetrics[] => {
 
 const SHAPES: [name: string, shape: PlotShape, floor: number][] = [
     ['a ratio chart', { kind: 'ratio', ratio: PLOT_RATIO }, PITCH_MIN],
-    ['a 3-row ranking', { kind: 'rows', rows: 3, pitch: ROW_PITCH }, pitchFloor(false)],
-    ['a 24-row ranking', { kind: 'rows', rows: 24, pitch: ROW_PITCH }, pitchFloor(false)],
-    ['a ranking whose names wrap', { kind: 'rows', rows: 24, pitch: ROW_PITCH }, pitchFloor(true)],
+    ['a 3-row ranking', { kind: 'rows', rows: 3, pitch: ROW_PITCH }, pitchFloor(1)],
+    ['a 24-row ranking', { kind: 'rows', rows: 24, pitch: ROW_PITCH }, pitchFloor(1)],
+    ['a ranking whose names wrap', { kind: 'rows', rows: 24, pitch: ROW_PITCH }, pitchFloor(2)],
+    ['a ranking of four-line names', { kind: 'rows', rows: 6, pitch: ROW_PITCH }, pitchFloor(4)],
 ];
 
 for (const [name, shape, floor] of SHAPES) {
@@ -151,7 +152,10 @@ for (const [name, shape, floor] of SHAPES) {
                 if (asked.kind === 'ratio') {
                     assert.ok(asked.ratio >= RATIO_MIN && asked.ratio <= RATIO_MAX, label);
                 } else if (asked.kind === 'rows') {
-                    assert.ok(asked.pitch >= floor && asked.pitch <= PITCH_MAX, label);
+                    assert.ok(
+                        asked.pitch >= floor && asked.pitch <= Math.max(PITCH_MAX, floor),
+                        label,
+                    );
                 }
             }
         }
@@ -186,9 +190,9 @@ for (const [name, shape, floor] of SHAPES) {
 test('a ranking whose names wrap cannot be pressed under two label lines a row', () => {
     const shape: PlotShape = { kind: 'rows', rows: 24, pitch: ROW_PITCH };
     const metrics = { chrome: 7 * 20, plotWidth: 400, band: 56, cell: 20 };
-    const plain = flexRows(shape, metrics, pitchFloor(false));
-    const wrapped = flexRows(shape, metrics, pitchFloor(true));
-    const pressed = shapeForRows(shape, plain.min, metrics, pitchFloor(true));
+    const plain = flexRows(shape, metrics, pitchFloor(1));
+    const wrapped = flexRows(shape, metrics, pitchFloor(2));
+    const pressed = shapeForRows(shape, plain.min, metrics, pitchFloor(2));
 
     assert.ok(wrapped.min > plain.min);
     assert.equal(wrapped.max, plain.max);
@@ -231,6 +235,36 @@ for (const [name, widget, line, chrome, band, cells] of MEASURED) {
         assert.ok(Math.abs(estimatedRows(widget, line, 22) - cells) <= 2);
     });
 }
+
+test('a chart is estimated with the lines its long names wrap to', () => {
+    const programme = (at: number) =>
+        `Bureau of Population, Refugees and Migration, United States Department of State, programme ${at}`;
+    const named = (name: (at: number) => string): ChartWidget => {
+        const base = chart(22, 4, false);
+
+        return { ...base, series: base.series.map((s, at) => ({ ...s, label: name(at) })) };
+    };
+    const ranked = (name: (at: number) => string): ChartWidget => ({
+        ...chart(6, 1, true),
+        categories: Array.from({ length: 6 }, (_, at) => name(at)),
+    });
+    const extra = (long: ChartWidget, short: ChartWidget, line: boolean) =>
+        estimatedRows(long, line, 22) - estimatedRows(short, line, 22);
+
+    // Two legend rows of three 13 px lines and a gap, 75 px over the one line.
+    assert.equal(extra(named(programme), named(String), true), 4);
+    // Names on one line each keep the one-line budget.
+    assert.equal(
+        extra(
+            named((at) => `Country ${at}`),
+            named(String),
+            true,
+        ),
+        0,
+    );
+    // Six rows of three 9.6 px lines and a 4 px gap, 1.64 cells, in place of six cells.
+    assert.equal(extra(ranked(programme), ranked(String), false), 4);
+});
 
 test('a chart is estimated at the least height the page measures', () => {
     const source = (sourceName: string, more: object = {}) =>
@@ -338,8 +372,8 @@ test('two label lines fit the default pitch and the floor of names that wrap, at
         const lines = LABEL_LINES * LABEL_LINE_HEIGHT * labelFontSize(scale);
 
         assert.ok(lines <= ROW_PITCH * GRID_CELL * scale, `scale ${scale}`);
-        assert.ok(lines <= pitchFloor(true) * GRID_CELL * scale + 1e-9, `scale ${scale}`);
-        assert.ok(lines > pitchFloor(false) * GRID_CELL * scale, `scale ${scale}`);
+        assert.ok(lines <= pitchFloor(2) * GRID_CELL * scale + 1e-9, `scale ${scale}`);
+        assert.ok(lines > pitchFloor(1) * GRID_CELL * scale, `scale ${scale}`);
     }
 });
 
@@ -384,11 +418,16 @@ test('a long name wraps at a word break', () => {
     );
 });
 
-test('a second line that still overflows is cut with an ellipsis', () => {
-    const lines = wrapLabel(
-        'Arab Bank for Economic Development in Africa and its partners',
-        within(24),
-    );
+test('a name takes the lines it needs, and is cut with an ellipsis past a limit', () => {
+    const name = 'Arab Bank for Economic Development in Africa and its partners';
+
+    assert.deepEqual(wrapLabel(name, within(24)), [
+        'Arab Bank for Economic',
+        'Development in Africa',
+        'and its partners',
+    ]);
+
+    const lines = wrapLabel(name, within(24), 2);
 
     assert.deepEqual(lines, ['Arab Bank for Economic', 'Development in Africa a…']);
     assert.ok(within(24)(lines[1]!));

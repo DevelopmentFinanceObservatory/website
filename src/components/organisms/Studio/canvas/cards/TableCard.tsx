@@ -14,7 +14,7 @@ import { CONTENT_PAD } from '../layout';
 import Icon from '@/components/atoms/Icon/Icon';
 import type { TableWidget } from '@/lib/chat/widgets';
 import {
-    CELL_PX,
+    rowPx,
     rowsShown,
     SHOW_ALL_PX,
     showControl,
@@ -39,14 +39,6 @@ const blockHeight = (element: Element | null): number => {
         (parseFloat(cs.marginTop) || 0) +
         (parseFloat(cs.marginBottom) || 0)
     );
-};
-
-// A body row's height in px, read from the second row, which has the plain
-// padding and its rule (the first has more padding on top, the last no rule).
-const rowPitch = (table: HTMLTableElement): number => {
-    const row = table.tBodies[0]?.rows[1];
-
-    return row ? parseFloat(getComputedStyle(row).height) || row.offsetHeight : 0;
 };
 
 // A data table: sticky checkered header, numbers right-aligned in tabular
@@ -122,7 +114,8 @@ const TableCard = ({
     const control = showControl(total, count, fewer);
     const order = useMemo(() => sortOrder(view.rows, view.numeric, sort), [view, sort]);
     const visible = useMemo(() => order.slice(0, count), [order, count]);
-    const repeated = useMemo(() => repeatedNames(view, visible), [view, visible]);
+    // Over every row: a row's repeat depends only on the one above it.
+    const repeated = useMemo(() => repeatedNames(view, order), [view, order]);
 
     const pick = useCallback(
         (rows: number, by: 'press' | 'ask') => {
@@ -200,18 +193,42 @@ const TableCard = ({
                 return contentFit(rows, rows + CONTENT_PAD);
             }
 
-            // The height at another count. Every body row past the floor has one
-            // pitch, and the control's block comes and goes with showControl. An
-            // absent control is taken at its design size.
+            // The height at another count. A shown row has its own height and a
+            // hidden one is priced from its labels (rowPx), in the root's
+            // scale, since a phone's cell shrinks on its own. The control's
+            // block comes and goes with showControl. An absent control is taken
+            // at its design size.
+            const scale =
+                (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
             const more = moreRef.current;
             const controlPx = more
                 ? (parseFloat(cs.rowGap) || 0) + blockHeight(more)
-                : (SHOW_ALL_PX * cell) / CELL_PX;
-            const pitch = rowPitch(table);
+                : SHOW_ALL_PX * scale;
+            const body = Array.from(table.tBodies[0]?.rows ?? []);
+            const hidden = order.slice(count).map((rowIndex, at) =>
+                rowPx(view.rows[rowIndex]!, {
+                    namesColumn: view.namesColumn,
+                    frameWidth: frame.clientWidth,
+                    scale,
+                    repeated: repeated[count + at],
+                }),
+            );
+            const sum = (heights: number[]) => heights.reduce((total, one) => total + one, 0);
+            const rowsPx = (rows: number) =>
+                rows >= count
+                    ? sum(hidden.slice(0, rows - count))
+                    : -sum(
+                          body
+                              .slice(rows)
+                              .map(
+                                  (row) =>
+                                      parseFloat(getComputedStyle(row).height) || row.offsetHeight,
+                              ),
+                      );
             const heightAt = (rows: number) =>
                 cells(
                     px +
-                        (rows - count) * pitch +
+                        rowsPx(rows) +
                         (Number(showControl(total, rows, fewer) !== null) - Number(!!more)) *
                             controlPx,
                 );
@@ -243,25 +260,37 @@ const TableCard = ({
 
             return { rows: fit.rows, settled: true, shaped: true, flex: fit.flex, asked: ask };
         },
-        [total, count, fewer, ask, widthCells, fontsReady, pick],
+        [total, count, fewer, ask, widthCells, fontsReady, pick, view, order, repeated],
     );
 
-    // One value per set of measuring inputs. Sorting reorders rows of one
-    // pitch, and a view switch remounts the card (see CardBody), so neither
-    // is an input. The count, the control and the ask are, so a new count
-    // measures again and a new ask is answered.
+    // One value per set of measuring inputs. Sorting changes which rows show
+    // and which names repeat, and rows differ in height, so the order is one.
+    // So are the count, the control and the ask: a new count measures again
+    // and a new ask is answered. A view switch remounts the card (see
+    // CardBody).
     const token = useMemo(
         () => ({
             widget,
             widthCells,
             count,
+            order,
             control: control?.label,
             ask,
             title: extras.title,
             note: extras.note,
             fontsReady,
         }),
-        [widget, widthCells, count, control?.label, ask, extras.title, extras.note, fontsReady],
+        [
+            widget,
+            widthCells,
+            count,
+            order,
+            control?.label,
+            ask,
+            extras.title,
+            extras.note,
+            fontsReady,
+        ],
     );
 
     useFittedRows({ cardRef, widthCells, token, measure, onFit });
@@ -365,7 +394,15 @@ const TableCard = ({
                                         sort?.column === index ? sort.direction : undefined;
 
                                     return (
-                                        <th key={index} aria-sort={direction}>
+                                        <th
+                                            key={index}
+                                            aria-sort={direction}
+                                            className={
+                                                index === view.namesColumn
+                                                    ? styles.names
+                                                    : undefined
+                                            }
+                                        >
                                             <button
                                                 type="button"
                                                 className={styles.sort}
@@ -398,9 +435,9 @@ const TableCard = ({
                                     {view.rows[rowIndex]!.map((cell, cellIndex) => (
                                         <td
                                             key={cellIndex}
-                                            // A row label can end in an
-                                            // ellipsis, so its title holds
-                                            // it whole.
+                                            // The label may be a short
+                                            // form, so the title holds the
+                                            // whole one.
                                             title={
                                                 cell.full ??
                                                 (cellIndex === 0 ? cell.text : undefined)
@@ -416,6 +453,8 @@ const TableCard = ({
                                                 >
                                                     {cell.text}
                                                 </span>
+                                            ) : cellIndex === view.namesColumn ? (
+                                                <span className={styles.label}>{cell.text}</span>
                                             ) : (
                                                 cell.text
                                             )}

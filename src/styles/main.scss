@@ -86,9 +86,10 @@ body {
         -webkit-text-size-adjust: none;
         text-size-adjust: none;
         box-sizing: border-box;
+    }
 
-        &:focus {
-            outline: none;
-        }
+    // Script-focused containers take no ring; a component's own rule still wins.
+    [tabindex="-1"]:focus-visible {
+        outline: none;
     }
 }

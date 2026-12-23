@@ -29,14 +29,13 @@ const zimbabwe = tableView(
     1,
 );
 
-test('a column with one value in every row and the shared name text go to the caption', () => {
+test('a column with one value in every row goes to the caption, and free text names stay whole', () => {
     assert.deepEqual(zimbabwe.caption, {
-        lead: 'Outstanding external debt denominated in …',
-        details: ['% of public or publicly guaranteed external debt', 'Recipient: Zimbabwe'],
+        details: ['Recipient: Zimbabwe'],
     });
     assert.deepEqual(zimbabwe.columns, ['Variable', 'Period', 'Value']);
     assert.deepEqual(zimbabwe.rows[0], [
-        { text: 'Swiss Franc', full: debt('Swiss Franc') },
+        { text: debt('Swiss Franc') },
         { text: '2000' },
         { text: '1.25' },
     ]);
@@ -69,25 +68,45 @@ test('only the names column is shortened, and places and donors stay whole', () 
     const donors = tableView(
         ['Donor', 'Variable', 'Value'],
         [
-            ['United States', 'Gross ODA disbursements', '1.0'],
-            ['United Kingdom', 'Net ODA disbursements', '2.0'],
+            ['United States', 'Gross ODA disbursements / current US$', '1.0'],
+            ['United Kingdom', 'Net ODA disbursements / current US$', '2.0'],
         ],
         1,
     );
 
-    assert.equal(donors.caption?.lead, '… ODA disbursements');
+    assert.equal(donors.caption?.lead, 'current US$');
     assert.deepEqual(donors.rows, [
         [
             { text: 'United States' },
-            { text: 'Gross', full: 'Gross ODA disbursements' },
+            { text: 'Gross ODA disbursements', full: 'Gross ODA disbursements / current US$' },
             { text: '1.0' },
         ],
         [
             { text: 'United Kingdom' },
-            { text: 'Net', full: 'Net ODA disbursements' },
+            { text: 'Net ODA disbursements', full: 'Net ODA disbursements / current US$' },
             { text: '2.0' },
         ],
     ]);
+});
+
+test('every part dropped from a name is still said in the caption', () => {
+    const labels = ['Domestic private', 'External'].map(
+        (category) => `Health spend [Category=${category}, Base=Current spend] / Kenya`,
+    );
+    const view = tableView(
+        ['Variable', 'Value'],
+        labels.map((label, at) => [label, `${at}.0`]),
+        0,
+    );
+    const said = [view.caption?.lead ?? '', ...view.rows.map(([name]) => name!.text)].join(' ');
+
+    for (const part of ['Health spend', 'Category', 'Base=Current spend', 'Kenya']) {
+        assert.ok(said.includes(part), part);
+    }
+    assert.deepEqual(
+        view.rows.map(([name]) => name!.text),
+        ['Domestic private', 'External'],
+    );
 });
 
 test('a table whose rows differ only in value keeps every column', () => {
@@ -247,9 +266,9 @@ test('a text column sorts by its shown text, blanks last', () => {
     const down: TableSort = { column: 0, direction: 'descending' };
 
     assert.deepEqual(texts(zimbabwe.rows, zimbabwe.numeric, down), [
-        'Swiss Franc',
-        'Swiss Franc',
-        'Euro',
+        debt('Swiss Franc'),
+        debt('Swiss Franc'),
+        debt('Euro'),
     ]);
     // Ties keep their order.
     assert.deepEqual(texts(zimbabwe.rows, zimbabwe.numeric, down, 1), ['2000', '2001', '2000']);
