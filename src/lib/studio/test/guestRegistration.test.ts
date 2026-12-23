@@ -72,14 +72,23 @@ test('Studio registration sends one same-origin challenge and reuses the issued 
         return response;
     });
 
-    assert.equal(await registerStudioGuest('invalid'), false);
+    assert.equal(await registerStudioGuest('invalid'), 'failed');
     assert.equal(verifiedStudioGuest(incoming), false);
-    assert.equal(await registerStudioGuest('verified'), true);
+    assert.equal(await registerStudioGuest('verified'), 'registered');
     assert.equal(verifiedStudioGuest(incoming), true);
     assert.equal(studioGuestChallenge(incoming), undefined);
-    assert.equal(await registerStudioGuest('unused'), true);
+    assert.equal(await registerStudioGuest('unused'), 'registered');
     assert.equal(challenges, 2);
     assert.equal(registrations, 1);
+    incoming.delete('cookie');
+    guestDeps.hitDaily = async (_caller, limit) => ({
+        allowed: false,
+        limit,
+        remaining: 0,
+        reset: 100,
+    });
+    assert.equal(await registerStudioGuest('verified'), 'limited');
+    assert.equal(verifiedStudioGuest(incoming), false);
     delete process.env.V2_COMPONENTS_ENABLED;
     assert.equal(studioGuestChallenge(new Headers()), undefined);
 });

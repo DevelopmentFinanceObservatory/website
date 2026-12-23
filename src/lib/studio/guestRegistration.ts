@@ -1,4 +1,7 @@
-export async function registerStudioGuest(token: string): Promise<boolean> {
+/** `limited` is the day's guest registrations of the visitor's address used up. */
+export type GuestRegistration = 'registered' | 'limited' | 'failed';
+
+export async function registerStudioGuest(token: string): Promise<GuestRegistration> {
     try {
         const response = await fetch('/api/guest', {
             method: 'POST',
@@ -9,8 +12,10 @@ export async function registerStudioGuest(token: string): Promise<boolean> {
             signal: AbortSignal.timeout(10_000),
         });
 
-        return response.status === 204;
+        if (response.status === 429) return 'limited';
+
+        return response.status === 204 ? 'registered' : 'failed';
     } catch {
-        return false;
+        return 'failed';
     }
 }
