@@ -14,6 +14,7 @@ type GuestVerificationProps = { siteKey: string | null; onVerified: () => void }
 const GuestVerification = ({ siteKey, onVerified }: GuestVerificationProps) => {
     const [attempt, setAttempt] = useState(0);
     const [failed, setFailed] = useState(false);
+    const [limited, setLimited] = useState(false);
     const [checking, setChecking] = useState(false);
     const inFlight = useRef(false);
 
@@ -22,7 +23,8 @@ const GuestVerification = ({ siteKey, onVerified }: GuestVerificationProps) => {
 
         inFlight.current = true;
         setChecking(true);
-        if (await registerStudioGuest(token)) {
+        const registration = await registerStudioGuest(token);
+        if (registration === 'registered') {
             onVerified();
 
             return;
@@ -30,21 +32,26 @@ const GuestVerification = ({ siteKey, onVerified }: GuestVerificationProps) => {
 
         inFlight.current = false;
         setChecking(false);
-        setFailed(true);
+        if (registration === 'limited') setLimited(true);
+        else setFailed(true);
     };
+
+    const open = siteKey && !limited;
 
     return (
         <section className={styles.wall} aria-label="Guest access to Studio">
             <p className={styles.copy} role="status">
                 {!siteKey
                     ? 'Guest access is temporarily unavailable.'
-                    : failed
-                      ? 'Verification could not be completed. Try again.'
-                      : checking
-                        ? 'Verifying your guest access…'
-                        : 'Verify your guest access to start Studio.'}
+                    : limited
+                      ? "Today's guest sessions from this network are used up. Sign in, or try again tomorrow."
+                      : failed
+                        ? 'Verification could not be completed. Try again.'
+                        : checking
+                          ? 'Verifying your guest access…'
+                          : 'Verify your guest access to start Studio.'}
             </p>
-            {siteKey && !failed && (
+            {open && !failed && (
                 <Turnstile
                     key={attempt}
                     siteKey={siteKey}
@@ -54,7 +61,7 @@ const GuestVerification = ({ siteKey, onVerified }: GuestVerificationProps) => {
                     }}
                 />
             )}
-            {siteKey && failed && (
+            {open && failed && (
                 <Button
                     variant="dark"
                     onClick={() => {
@@ -65,7 +72,7 @@ const GuestVerification = ({ siteKey, onVerified }: GuestVerificationProps) => {
                     Try again
                 </Button>
             )}
-            {!siteKey && <Link href="/login?next=/studio">Sign in</Link>}
+            {!open && <Link href="/login?next=/studio">Sign in</Link>}
         </section>
     );
 };
