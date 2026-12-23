@@ -316,29 +316,48 @@ const tipRow = (
     return `<span class="${rowClass}"><span class="${styles.chartTipDot}" style="--series-dark:${dark};--series-light:${light}"></span><span class="${styles.chartTipLabel}">${escapeHtml(name)}</span><span class="${styles.chartTipValue}">${escapeHtml(tooltipValue(chart, point.parsed))}</span></span>`;
 };
 
-// How far past the plot's middle the pointer goes to reach either end of a tall
-// tip, as a multiple of the plot's half length. It stops short of the edges,
-// where the hover ends.
-const TIP_REACH = 0.8;
+// The wheel over a chart scrolls its tip while Shift holds a list open that is
+// taller than the window. Shift turns a wheel's travel sideways in most
+// browsers, so either axis counts.
+const onTipWheel = (event: WheelEvent) => {
+    const canvas = event.currentTarget as HTMLCanvasElement;
 
-// Scrolls a tip taller than the window as the pointer crosses the plot along
-// the value axis, end to end, so every row can be read however close its values
-// lie.
-const scrollTip = (tip: HTMLElement, chart: ChartJS) => {
-    const pointer = pointers.get(chart);
+    if (!sharedTip || tipChart?.canvas !== canvas || !tipShift) {
+        canvas.removeEventListener('wheel', onTipWheel);
 
-    if (!pointer) {
         return;
     }
 
-    const { left, right, top, bottom } = chart.chartArea;
-    const share =
-        chart.options.indexAxis === 'y'
-            ? (pointer.x - left) / (right - left)
-            : (pointer.y - top) / (bottom - top);
+    event.preventDefault();
+    event.stopPropagation();
 
-    tip.scrollTop =
-        (0.5 + (share - 0.5) / TIP_REACH) * Math.max(0, tip.scrollHeight - tip.clientHeight);
+    const line = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+
+    sharedTip.scrollTop += (event.deltaY || event.deltaX) * line;
+};
+
+// Fits a tip in `room` px of height. One too tall takes the window's width, and
+// one still too tall opens at the series under the pointer and scrolls with the
+// wheel.
+const fitTip = (tip: HTMLElement, chart: ChartJS, room: number) => {
+    tip.classList.remove(styles.chartTipWide!);
+    tip.classList.toggle(styles.chartTipWide!, tip.scrollHeight > room);
+
+    if (tip.scrollHeight <= tip.clientHeight) {
+        chart.canvas.removeEventListener('wheel', onTipWheel);
+
+        return;
+    }
+
+    chart.canvas.addEventListener('wheel', onTipWheel, { passive: false });
+
+    const head = tip.querySelector<HTMLElement>(`.${styles.chartTipHead}`);
+    const near = tip.querySelector<HTMLElement>(`.${styles.chartTipNear}`);
+
+    // The head stays on top, so the row is centred in what is left under it.
+    tip.scrollTop = near
+        ? near.offsetTop - (tip.clientHeight + (head?.offsetHeight ?? 0) - near.offsetHeight) / 2
+        : 0;
 };
 
 const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip }) => {
@@ -425,10 +444,7 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
     const gap = 12;
     const edge = 8;
 
-    // A tip too tall for the window takes its width, then scrolls.
-    tip.classList.remove(styles.chartTipWide!);
-    tip.classList.toggle(styles.chartTipWide!, tip.scrollHeight > window.innerHeight - 2 * edge);
-    scrollTip(tip, chart);
+    fitTip(tip, chart, window.innerHeight - 2 * edge);
 
     const tipW = tip.offsetWidth;
     const tipH = tip.offsetHeight;
@@ -485,8 +501,6 @@ const seriesFocus: Plugin<'bar' | 'line', SeriesFocusOptions> = {
         ) {
             htmlTooltip({ chart, tooltip });
             args.changed = true;
-        } else if (tipChart === chart && sharedTip) {
-            scrollTip(sharedTip, chart);
         }
     },
     // A card removed mid-hover takes its tip with it.
