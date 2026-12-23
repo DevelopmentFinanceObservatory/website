@@ -14,6 +14,8 @@ import {
 
 import Icon from '@/components/atoms/Icon/Icon';
 import type { DocsSearchResponse } from '@/lib/docs/search/handler';
+import { sendsTypedQuery, track } from '@/lib/events/client';
+import { searchRecorder, type OpenedResult } from '@/lib/events/docsRecord';
 import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text';
 
 /**
@@ -25,16 +27,21 @@ import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text
  * closes the panel, and Cmd-K, Ctrl-K or "/" puts the cursor in the box. On a
  * phone the box heads the contents drawer, and its panel takes the drawer's
  * width.
+ *
+ * A search records `docs.search` when its answer, or its failure, has stood in
+ * the open panel for a second, and when the reader opens one of its results.
+ * A newer query, a closed panel or leaving the box inside that second records
+ * nothing.
  */
 
 const DELAY_MS = 100;
 const RETRY_FALLBACK_SECONDS = 30;
 
 type Row = { key: string; url: string; kind: 'page' | 'section'; title: string; path?: string };
-type State =
-    | { status: 'idle' }
+type Answer =
     | { status: 'done'; query: string; rows: Row[] }
     | { status: 'failed'; query: string; text: string };
+type State = { status: 'idle' } | Answer;
 
 /** Why the last search gave no results, in words for the reader. */
 const failureText = (response: Response | undefined): string => {
@@ -148,6 +155,23 @@ const useDocsSearch = (text: string): State => {
     return query === '' ? { status: 'idle' } : state;
 };
 
+// A failure and a later answer to the same query are two answers.
+const answerKey = ({ status, query }: Answer) => `${status} ${query}`;
+
+const trackSearch = (answer: Answer, page: string, repeat: boolean, opened?: OpenedResult) =>
+    track(
+        'docs.search',
+        {
+            query: sendsTypedQuery() ? answer.query : null,
+            results: answer.status === 'done' ? answer.rows.length : 0,
+            failed: answer.status === 'failed',
+            opened: opened?.url ?? null,
+            rank: opened?.rank ?? null,
+            repeat,
+        },
+        page,
+    );
+
 export const DocsSearchBox = () => {
     const router = useRouter();
     const listId = useId();
@@ -164,6 +188,16 @@ export const DocsSearchBox = () => {
     const stale = state.status !== 'idle' && state.query !== searchQuery(text);
     const shownRows = state.status === 'done' ? state.rows : [];
     const showPanel = open && state.status !== 'idle';
+
+    const [recorder] = useState(() => searchRecorder(answerKey, trackSearch));
+
+    // The cleanup runs when a newer query or answer arrives, the panel closes
+    // or the box unmounts.
+    useEffect(() => {
+        if (showPanel && !stale) {
+            return recorder.shown(state, location.pathname);
+        }
+    }, [showPanel, stale, state, recorder]);
 
     // Cmd-K, Ctrl-K or "/" outside a text field puts the cursor in the box.
     useEffect(() => {
@@ -211,16 +245,17 @@ export const DocsSearchBox = () => {
     }, [open]);
 
     const go = useCallback(
-        (row: Row | undefined) => {
-            if (!row) {
+        (row: Row | undefined, rank: number) => {
+            if (!row || state.status === 'idle') {
                 return;
             }
 
+            recorder.opened(state, location.pathname, { url: row.url, rank });
             setOpen(false);
             inputRef.current?.blur();
             router.push(row.url);
         },
-        [router],
+        [router, recorder, state],
     );
 
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -236,7 +271,7 @@ export const DocsSearchBox = () => {
 
             // A closed panel shows no row to open.
             if (showPanel) {
-                go(rows[active]);
+                go(rows[active], active);
             }
         } else if (event.key === 'Escape') {
             if (open && text !== '') {
@@ -320,7 +355,7 @@ export const DocsSearchBox = () => {
                                         event.preventDefault();
 
                                         if (!stale) {
-                                            go(row);
+                                            go(row, index);
                                         }
                                     }}
                                 >

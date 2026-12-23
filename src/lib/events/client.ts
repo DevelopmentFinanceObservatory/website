@@ -1,60 +1,35 @@
 'use client';
 
 import { hasServiceConsent, onServiceConsent, USAGE_STATS_SERVICE } from '@/lib/consent';
-import { uuid } from '@/lib/uuid';
 
 import type { BrowserEventName } from './browserEvents';
 import type { LayoutEventName, LayoutEventProps } from './studioLayoutEvents';
 import type { EventProps } from './track';
+import { visitor } from './visitor';
 
-// A random id per browser so a visitor's events string together without an
-// account or a cookie. Not an identity: clearing site data makes a new one.
-// Stored only with consent to "DFO usage statistics". Events sent without it
-// carry a null id.
-const VISITOR_KEY = 'dfo-visitor';
-
-// The consent the CMP last reported, cached so track() stays synchronous for
-// events sent as a page unloads. False until the CMP reports.
-let consented = false;
+// Read synchronously, so track() works for events sent as a page unloads.
+const browser = visitor(() => localStorage);
 
 if (typeof window !== 'undefined') {
     let heard = false;
 
     onServiceConsent(USAGE_STATS_SERVICE, (given) => {
         heard = true;
-        consented = given;
-
-        if (!given) {
-            try {
-                localStorage.removeItem(VISITOR_KEY);
-            } catch {
-                // Storage is blocked, so nothing was stored.
-            }
-        }
+        browser.report(given);
     });
 
-    // UC_CONSENT may have fired before this module loaded, so ask once.
+    // UC_CONSENT may have fired before this module loaded, so ask once. A CMP
+    // that is still loading answers no here, so only a yes counts.
     void hasServiceConsent(USAGE_STATS_SERVICE).then((given) => {
-        if (!heard) consented = given;
+        if (!heard && given) browser.report(true);
     });
 }
 
-const visitorId = (): string | null => {
-    if (!consented) return null;
-
-    try {
-        let id = localStorage.getItem(VISITOR_KEY);
-
-        if (!id) {
-            id = uuid();
-            localStorage.setItem(VISITOR_KEY, id);
-        }
-
-        return id;
-    } catch {
-        return null;
-    }
-};
+/**
+ * Whether `docs.search` carries the text typed in the docs search box: only for
+ * visitors who accept usage statistics as it is sent.
+ */
+export const sendsTypedQuery = (): boolean => browser.id() !== null;
 
 /**
  * Record a usage event from the browser (POST /api/events). Fire-and-forget
@@ -74,7 +49,7 @@ export const track = (
             body: JSON.stringify({
                 name,
                 props,
-                visitorId: visitorId(),
+                visitorId: browser.id(),
                 page,
             }),
             keepalive: true,

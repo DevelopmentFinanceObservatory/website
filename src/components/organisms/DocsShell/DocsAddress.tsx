@@ -11,7 +11,10 @@ import Icon from '@/components/atoms/Icon/Icon';
  * writes it as a labelled line (blocks.ts).
  */
 const DocsAddress = ({ address, label }: { address: string; label: string }) => {
-    const [state, onClick] = useDocsCopy(() => navigator.clipboard.writeText(address), address);
+    const [state, onClick] = useDocsCopy(() => navigator.clipboard.writeText(address), address, {
+        action: 'copy_address',
+        label,
+    });
     const checked = state === 'copied';
 
     return (
