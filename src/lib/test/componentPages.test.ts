@@ -307,6 +307,51 @@ test('a chart, a table and a key number draw as Studio cards, with their unit an
     assert.equal(errors.mock.callCount(), 0);
 });
 
+test('a warning the card states on its face leaves the list beside it, and the others stay', async (t) => {
+    t.mock.method(console, 'error', () => {});
+
+    const warning = (code: string) => ({ code, severity: 'warn', detail: `The ${code} text.` });
+    const card = {
+        ...lineItem(ITEM, CV_1, false),
+        warnings: ['official_donors_read', 'reporters_summed', 'empty_result'].map(warning),
+    };
+    const body = await cardDrawing('line');
+
+    // The drawing words a gap with the names of its places. One with no text shows nowhere on it.
+    body.payload.chart.resolved_payload.provenance.warnings = [
+        {
+            code: 'official_donors_read',
+            kind: 'coverage_gap',
+            detail: 'Official donors only: Kenya.',
+        },
+        { code: 'reporters_summed', kind: 'comparability_break', detail: 'Reporters overlap.' },
+        { code: 'empty_result', kind: 'coverage_gap', detail: ' ' },
+    ];
+
+    const codesBeside = async (answer: () => Response) => {
+        const page = componentOf({ ...PAYLOAD, items: [card] });
+
+        assert.ok(page);
+
+        return itemOf(await withCharts(drawingBackend(answer).backend, page)).warnings.map(
+            ({ code }) => code,
+        );
+    };
+
+    assert.deepEqual(
+        await codesBeside(() =>
+            componentJson(body, { headers: { 'cache-control': CACHE.noStore } }),
+        ),
+        ['reporters_summed', 'empty_result'],
+    );
+    // With no card drawn, the list is the only place that states them.
+    assert.deepEqual(await codesBeside(() => problemReply(404, 'not_found')), [
+        'official_donors_read',
+        'reporters_summed',
+        'empty_result',
+    ]);
+});
+
 test('a card whose rows were chosen without an intent keeps them, and reads and logs nothing', async (t) => {
     const errors = t.mock.method(console, 'error', () => {});
 

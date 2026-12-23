@@ -1,3 +1,6 @@
+@use "variables" as *;
+@use "mixins" as *;
+
 .share {
     display: grid;
     gap: 1.5rem;
@@ -39,6 +42,28 @@
         border-bottom: 1px solid currentColor;
         padding: 0.35rem 0.75rem;
         text-align: start;
+    }
+}
+
+// The site's quiet notice, one per sentence. The page sizes itself to its content, so the sentences
+// are kept out of that size and wrap to the chart's width.
+.warnings {
+    display: grid;
+    contain: inline-size;
+    gap: rem(6);
+    padding: 0;
+    list-style: none;
+
+    li {
+        @include font-size(14px, 1.35);
+
+        padding: rem(8) rem(10);
+        overflow-wrap: anywhere;
+        font-family: var(--font-outfit);
+        color: var(--color-charcoal);
+        background-color: var(--color-net-light);
+        border-left: 2px solid var(--color-stone-light);
+        border-radius: rem(6);
     }
 }
 

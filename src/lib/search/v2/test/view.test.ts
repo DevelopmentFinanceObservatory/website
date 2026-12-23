@@ -55,6 +55,7 @@ import {
     previewView,
     scopeOptions,
     sentenceBlocks,
+    warningText,
     whyRows,
     type Callout,
     type ViewAction,
@@ -491,6 +492,47 @@ test('a warning whose code the page does not know shows its detail', () => {
         rows.map((row) => [row.key, row.text]),
         [['warning:retrieval_score_weak', detail]],
     );
+});
+
+test('an overlap warning names the places by their labels and shows no id', () => {
+    const world = { id: 'Earth', label: 'World' };
+    const kenya = { id: 'country/KEN', label: 'Kenya' };
+    const africa = { id: 'africa', label: 'Africa' };
+    const nameless = { id: 'country/XYZ', label: 'country/XYZ' };
+    const textOf = (params?: Record<string, unknown>) =>
+        warningText({
+            code: 'places_or_donors_overlap',
+            severity: 'warn',
+            detail: 'World (Earth) includes Kenya (country/KEN).',
+            ...(params ? { params } : {}),
+        });
+    const cases: [Record<string, unknown> | undefined, string[], RegExp][] = [
+        [{ members: [world, kenya], shared: kenya }, ['Kenya', 'World'], /^Kenya is counted twice/],
+        [{ members: [kenya, world], shared: kenya }, ['Kenya', 'World'], /^Kenya is counted twice/],
+        [{ members: [world, africa], shared: kenya }, ['Kenya', 'World', 'Africa'], /^Kenya is /],
+        [
+            { members: [world, africa], shared: kenya, in_some_years_of: 'africa' },
+            ['Kenya', 'Africa'],
+            /^Kenya may be /,
+        ],
+        [{ members: [world, kenya] }, ['World', 'Kenya'], /may be .* not be checked/],
+        [{ members: [kenya], shared: kenya }, ['Kenya'], /more than once/],
+        [{ members: [world, nameless], shared: nameless }, [], /are counted twice/],
+        [{ members: [world, nameless] }, [], /may be counted twice/],
+        [{ members: 'Kenya' }, [], /not be checked/],
+        [undefined, [], /not be checked/],
+    ];
+
+    for (const [params, names, reading] of cases) {
+        const text = textOf(params);
+
+        assert.match(text, reading);
+        assert.ok(
+            names.every((name) => text.includes(name)),
+            text,
+        );
+        assert.doesNotMatch(text, /Earth|country\/|undefined/);
+    }
 });
 
 test('a filter that leaves no row says so only once every page is read', () => {

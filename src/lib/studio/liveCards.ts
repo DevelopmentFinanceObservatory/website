@@ -740,13 +740,14 @@ const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set([
     'coverage_gap',
     'reporters_summed',
     'reporters_combined',
+    'places_or_donors_overlap',
+    'official_donors_read',
 ]);
 
 /** The caveats a card states on its face, one sentence each, wherever the
  *  card is shown: the owner's Studio, a snapshot, an embed, or a live share.
- *  A described card reads the sentences of its coverage gaps and of figures
- *  that sum or combine several reporting organisations, and its other caveats stay in
- *  More Info. A legacy card reads the coverage gaps its provenance warned of.
+ *  A described card reads the sentences of the caveats in FACE_CAVEAT_KINDS,
+ *  and its other caveats stay in More Info. A legacy card reads the coverage gaps its provenance warned of.
  *  A served partial or projected period's label (`heldLabels`) comes first,
  *  ahead of any caveat folded into "+N more". */
 export const faceCaveatsOf = (

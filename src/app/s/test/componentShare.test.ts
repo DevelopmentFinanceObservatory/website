@@ -336,6 +336,67 @@ test('a card whose drawing was refused says so, with its values or without, and 
     assert.doesNotMatch(html, /could not be loaded/);
 });
 
+test('a chart lists the warnings of its version, each sentence once, and one with none has no list', () => {
+    const overlap = {
+        code: 'places_or_donors_overlap',
+        severity: 'warn',
+        detail: 'World (Earth) includes Kenya (country/KEN).',
+        params: {
+            members: [
+                { id: 'Earth', label: 'World' },
+                { id: 'country/KEN', label: 'Kenya' },
+            ],
+            shared: { id: 'country/KEN', label: 'Kenya' },
+            period: '2016',
+        },
+    };
+    const notKept = {
+        code: 'not_kept',
+        severity: 'warn',
+        detail: 'This component does not keep its version.',
+        params: { version: 'cv_a1', expires_at: '2027-01-22T00:00:00Z' },
+    };
+    const unknown = { code: 'some_new_code', severity: 'odd', detail: 'Read this with care.' };
+    const itemsOf = (html: string) =>
+        [...html.matchAll(/<li>([^<]+)<\/li>/g)].map(([, sentence]) => sentence);
+    const plain = rendered(drawn('bar', [row]));
+
+    for (const [warnings, shown] of [
+        [[overlap], [/Kenya.*World/]],
+        [
+            [overlap, notKept],
+            [/Kenya.*World/, /does not keep/],
+        ],
+        [[unknown], [/^Read this with care\.$/]],
+        [[unknown, unknown], [/^Read this with care\.$/]],
+        // A code alone reads as words, and an entry the site cannot read is left out.
+        [[{ code: 'some_new_code' }, null, { detail: 'No code' }], [/^Some new code$/]],
+    ] as const) {
+        const card = { ...drawn('bar', [row]), warnings };
+        const page = {
+            ...common,
+            id: 'comp_00000000000000000000000008',
+            kind: 'page',
+            live: true,
+            items: [card],
+        };
+
+        for (const html of [rendered(card), rendered(page)]) {
+            const items = itemsOf(html);
+
+            assert.equal(items.length, shown.length);
+            shown.forEach((reading, index) => assert.match(items[index]!, reading));
+            assert.doesNotMatch(html, /Earth|country\//);
+        }
+    }
+
+    for (const warnings of [[], undefined, 'none']) {
+        assert.equal(rendered({ ...drawn('bar', [row]), warnings }), plain);
+    }
+
+    assert.deepEqual(itemsOf(plain), []);
+});
+
 test('a row with no variable name shows its id, whether the name is null or left out', () => {
     const unnamed = (stat_var_label: null | undefined) => ({
         ...row,

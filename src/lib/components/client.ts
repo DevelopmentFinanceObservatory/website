@@ -3,7 +3,7 @@ import { ApisProofError, ApisRedirectError } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
-import type { ComponentKind, FrameRow } from '../search/v2/types.ts';
+import type { ComponentKind, FrameRow, Warning } from '../search/v2/types.ts';
 import type { SharedWidget } from './shareChart.ts';
 import { COMPONENT_ID, componentPath, legacyComponentId } from './paths.ts';
 
@@ -47,6 +47,9 @@ export type Component = {
     /** How many of the drawing's rows are not frame rows (isFrameRow), and so
      *  are left out of `rows`. */
     droppedRows: number;
+    /** The warnings of the version drawn, in the order served. `withCharts` leaves out those its
+     *  card states on its face. */
+    warnings: Warning[];
     /** The card a data component draws, which only the first-party routes
      *  serve (`withCharts`). Null from every other read. */
     chart: SharedWidget | null;
@@ -90,6 +93,25 @@ export class ComponentError extends Error {
 }
 
 export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
+/** The warnings `value` lists, whatever their codes. An entry with no code is left out, and so is a
+ *  `detail` or `params` of another type than the contract's. */
+const warningsOf = (value: unknown): Warning[] =>
+    (Array.isArray(value) ? value : []).flatMap((entry) => {
+        const { code, severity, detail, params } = asRecord(entry) ?? {};
+        const fields = asRecord(params);
+
+        return typeof code === 'string' && code
+            ? [
+                  {
+                      code,
+                      severity: text(severity) ?? 'warn',
+                      ...(typeof detail === 'string' && detail.trim() ? { detail } : {}),
+                      ...(fields ? { params: fields } : {}),
+                  },
+              ]
+            : [];
+    });
 
 export const componentOf = (value: unknown, expanded = true): Component | null => {
     const body = asRecord(value);
@@ -161,6 +183,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
         live: body.kind === 'page' ? (body.live as boolean) : null,
         rows,
         droppedRows: served.length - rows.length,
+        warnings: warningsOf(body.warnings),
         chart: null,
         citeAs: text(body.cite_as),
         rowsHref: links?.rows === `${path}?format=csv` ? links.rows : null,

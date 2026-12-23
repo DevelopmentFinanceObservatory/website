@@ -1625,6 +1625,16 @@ test("the card face reads a described card's coverage gaps and a legacy card's l
         }),
         [coverageGap!.text, combined.text, summed.text],
     );
+    // So do amounts counted twice and figures of official donors.
+    const overlap = { kind: 'places_or_donors_overlap', text: 'World includes Kenya.' };
+    const official = { kind: 'official_donors_read', text: 'Official donors only.' };
+
+    assert.deepEqual(
+        faceCaveatsOf({
+            description: described({ ...quotient, caveats: [estimated, overlap, official] }),
+        }),
+        [overlap.text, official.text],
+    );
     assert.deepEqual(faceCaveatsOf({ leftOut: ['No 2024 value for Ghana.'] }), [
         'No 2024 value for Ghana.',
     ]);
