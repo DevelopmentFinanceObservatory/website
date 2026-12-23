@@ -6,6 +6,7 @@ import { isBrowserPrefetch } from '../proxy/requestLog.ts';
 import { ComponentError, isWithdrawal, readComponent, resolveComponentAlias } from './client.ts';
 import { COMPONENT_ID } from './paths.ts';
 import { legacyShareRedirect } from './shareRedirect.ts';
+import { withdrawnPage } from './withdrawnPage.ts';
 
 const LEGACY_SHARE = /^[A-Za-z0-9]{8}$/;
 const PAGE_PATH = /^\/(?:s|embed)\/([^/]+)$/;
@@ -43,10 +44,10 @@ function legacyRead(request: Request, pathname: string): { id: string; page: boo
 function withdrawn(request: Request, page: boolean, title = WITHDRAWN_TITLE): Response {
     const headers = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' };
     const response = page
-        ? new Response(
-              `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1></main></html>`,
-              { status: 410, headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } },
-          )
+        ? new Response(withdrawnPage(title, new URL(request.url).pathname.startsWith('/embed/')), {
+              status: 410,
+              headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
+          })
         : problem({
               status: 410,
               code: 'component_withdrawn',

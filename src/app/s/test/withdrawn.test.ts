@@ -81,7 +81,12 @@ test('a withdrawn alias blocks cached page, embed and slot responses without red
         assert.equal(response.headers.has('etag'), false);
         assert.ok(response.headers.get('content-type')?.includes(representation), url);
         if (method === 'HEAD') assert.equal(await response.text(), '');
-        else if (representation === 'problem+json') {
+        else if (representation === 'html') {
+            assert.equal(
+                (await response.text()).includes('target="_blank"'),
+                url.startsWith('/embed/'),
+            );
+        } else if (representation === 'problem+json') {
             assert.equal((await response.json()).code, 'component_withdrawn');
         }
     }
@@ -189,7 +194,22 @@ test("a withdrawn component's page answers 410 in the embed's words, and any oth
 
     assert.equal(response.status, 410);
     assert.ok(embedWords);
-    assert.ok((await response.text()).includes(`<h1>${embedWords}</h1>`));
+
+    const html = await response.text();
+    const tokens = await readFile(
+        new URL('../../../styles/_variables.scss', import.meta.url),
+        'utf8',
+    );
+    const colours = html.match(/#[0-9a-f]{3,6}\b/g) ?? [];
+
+    assert.ok(html.includes(`<h1>${embedWords}</h1>`));
+    assert.match(html, /<a href="\/">/);
+    assert.doesNotMatch(html, /<script|<link|url\(|@import/);
+    assert.ok(colours.length);
+    assert.deepEqual(
+        colours.filter((colour) => !tokens.includes(`: ${colour};`)),
+        [],
+    );
     answer = () => gone('version_withdrawn');
     assert.equal((await proxy(request(page, 'HEAD'))).status, 410);
     assert.deepEqual(calls.splice(0), [PAGE, PAGE]);
