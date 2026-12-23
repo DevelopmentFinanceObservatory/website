@@ -8,13 +8,14 @@
 import type { ChatMessage, TurnWidget } from '@/components/organisms/Studio/hooks/useChat';
 
 import type { CardInfo, Widget } from '../chat/widgets.ts';
+import { warningSentences } from '../search/v2/warnings.ts';
 import type { CardHistory } from './cardReplace';
 import type { ActivityEntry, ActivityTool } from './activity';
 import { standingFor } from './cardIdentity.ts';
 import { planLinks, producedTurns } from './planLink.ts';
 import type { Clarify } from './clarify';
 import { sourceEntries } from './descriptionBlocks.ts';
-import { cardDescription, cardSources } from './infoPanel.ts';
+import { cardDescription, cardSources, cardWarnings } from './infoPanel.ts';
 import { plainTextFromNote } from './note.ts';
 import { firstSentence, promptsOf } from './questions.ts';
 import {
@@ -613,7 +614,7 @@ const sourcesOf = (input: SessionInput): SourceRow[] => {
     });
 };
 
-/** The distinct caveats of the cards on the canvas, then of each approved
+/** The distinct caveats and warnings of the cards on the canvas, then of each approved
  *  plan, in first-seen order. A plan's caveat names that plan's cards. */
 const keepOf = (input: SessionInput, turns: Turn[], byTurn: Map<number, CardRow[]>): Keep[] => {
     const byId = new Map(input.widgets.map((widget) => [widget.id, widget]));
@@ -635,6 +636,7 @@ const keepOf = (input: SessionInput, turns: Turn[], byTurn: Map<number, CardRow[
         const description = info && cardDescription(info);
 
         for (const caveat of description?.caveats ?? []) add(caveat.text, [id]);
+        for (const text of info ? warningSentences(cardWarnings(info)) : []) add(text, [id]);
     }
 
     for (const turn of turns) {

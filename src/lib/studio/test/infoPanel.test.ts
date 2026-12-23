@@ -11,6 +11,7 @@ import {
     type CiteLink,
 } from '../infoPanel.ts';
 import type { CardInfo } from '../../chat/widgets.ts';
+import { faceCaveatsOf } from '../liveCards.ts';
 import type { HeldPeriod } from '../wire.ts';
 
 import revision from './fixtures/descriptions/description-card-revision.json' with { type: 'json' };
@@ -39,6 +40,36 @@ test('cardDescription reads one stored description object once', () => {
     assert.ok(first);
     assert.equal(cardDescription({ description: info.description }), first);
     assert.notEqual(cardDescription({ description: structuredClone(revision.input) }), first);
+});
+
+test('a described card lists the warnings of its version, less those its caveats state', () => {
+    const caveat = { kind: 'places_or_donors_overlap', text: 'Africa includes Kenya.' };
+    const warnings = [
+        { code: 'some_new_code', severity: 'info', detail: 'Read this with care.' },
+        { code: 'places_or_donors_overlap', severity: 'warn', detail: 'The same again.' },
+    ];
+    const listed = (caveats: object[]) => {
+        const description = { ...structuredClone(revision.input), caveats };
+        const info = { description, warnings } as unknown as CardInfo;
+        const view = panelViewOf(info, { retrievedOn: '' });
+
+        assert.ok(view.kind === 'described');
+
+        const face = faceCaveatsOf(info);
+
+        // In the face's order, so an overlap is not the note a long list folds.
+        assert.deepEqual(
+            view.keepInMind.filter((text) => face.includes(text)),
+            face,
+        );
+
+        return face;
+    };
+    const both = listed([caveat]);
+
+    assert.deepEqual(both, [caveat.text, 'Read this with care.']);
+    assert.equal(listed([]).length, 2);
+    assert.notEqual(listed([])[0], caveat.text);
 });
 
 const held = (patch: Partial<HeldPeriod>): HeldPeriod => ({

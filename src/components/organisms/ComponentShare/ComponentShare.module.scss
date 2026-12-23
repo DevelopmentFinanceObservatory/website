@@ -1,9 +1,25 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+// The width Studio gives a key number (SPAN_DEFAULT, in cells).
+$key-number-width: 20 * 24px;
+
 .share {
+    --padding: clamp(1rem, 3vw, 2rem);
+
     display: grid;
     gap: 1.5rem;
+
+    // The body is a flex column, where an item with auto margins shrinks to its content.
+    width: 100%;
     margin-inline: auto;
     max-width: 72rem;
-    padding: clamp(1rem, 3vw, 2rem);
+    padding: var(--padding);
+}
+
+// A key number alone takes the column down to its own width, so that it stands in the middle.
+.lone {
+    max-width: calc(#{$key-number-width} + 2 * var(--padding));
 }
 
 .card {
@@ -42,6 +58,26 @@
     }
 }
 
+// The site's quiet notice, one per sentence.
+.warnings {
+    display: grid;
+    gap: rem(6);
+    padding: 0;
+    list-style: none;
+
+    li {
+        @include font-size(14px, 1.35);
+
+        padding: rem(8) rem(10);
+        overflow-wrap: anywhere;
+        font-family: var(--font-outfit);
+        color: var(--color-charcoal);
+        background-color: var(--color-net-light);
+        border-left: 2px solid var(--color-stone-light);
+        border-radius: rem(6);
+    }
+}
+
 .downloads {
     display: flex;
     flex-wrap: wrap;
@@ -63,7 +99,6 @@
     --plot-height: clamp(15.5rem, 55vw - 5.5rem, 31.5rem);
 }
 
-// The width Studio gives a key number (SPAN_DEFAULT, in cells).
 .keyNumber {
-    max-width: calc(20 * var(--cell));
+    max-width: $key-number-width;
 }

@@ -4,7 +4,7 @@ import { savedCanvasWidgetsOf } from './canvas.ts';
 import type { SavedConversation } from './history.ts';
 import type { ShareMode, StudioShareKind, StudioShareRequest } from './shareMode.ts';
 import { pruneForShare } from './sharePrune.ts';
-import type { CardRef, FrameRef } from './widgets.ts';
+import { type CardRef, type FrameRef, withoutExpiry } from './widgets.ts';
 
 /**
  * What a Studio share holds in dfo-apis: its slots, the data cards dfo-apis
@@ -109,7 +109,8 @@ export const SHARE_MAX_CARDS = 24;
  * share needs a slot for every shown data card, and holds every data card,
  * because live share pages show none of the numbers stored with the share. A
  * snapshot slots its first `maxSlots` shown cards with a ref, and keeps the
- * rest and a card with no ref as stored, with the cards that only a
+ * rest and a card with no ref as stored, without a warning that their version
+ * is not kept (`withoutExpiry`), with the cards that only a
  * conversation share's transcript shows.
  */
 export const slotCanvas = (
@@ -148,7 +149,7 @@ export const slotCanvas = (
         const slot = slotIndex.get(widget);
         const held = slot !== undefined || (mode === 'live' && widget.kind !== 'text');
 
-        return held ? heldCard(widget, slot) : widget;
+        return held ? heldCard(widget, slot) : withoutExpiry(widget);
     });
 
     return { slots, widgets };

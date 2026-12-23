@@ -1572,6 +1572,26 @@ test('a card a missed unit change drew takes the slot of the card it replaced, w
     );
 });
 
+test('a card read by id carries the warnings of its read, drawn anew or held', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () =>
+        Response.json({ ...bodyOf('component_read.at_revision'), revision: 1 }),
+    );
+
+    const read = {
+        ...(await readComponent(CARD, 1))!,
+        warnings: [{ code: 'x', severity: 'warn' }],
+    };
+    const [block] = manifestOf([[CARD, 1]]).blocks;
+    const warned = (widget: Widget | null) =>
+        widget && widget.kind !== 'text' ? widget.info?.warnings : null;
+    const drawn = widgetFromRead(block!, read);
+    const held = widgetFromRead(block!, { ...read, warnings: [] }, drawn!);
+
+    assert.deepEqual(warned(drawn), read.warnings);
+    assert.equal(warned(held), undefined);
+    assert.deepEqual(warned(widgetFromRead(block!, read, held!)), read.warnings);
+});
+
 test('a reloaded card links to the plan and step its stored card names, drawn from the read or held', async (t) => {
     t.mock.method(globalThis, 'fetch', async () =>
         Response.json({ ...bodyOf('component_read.at_revision'), revision: 1 }),

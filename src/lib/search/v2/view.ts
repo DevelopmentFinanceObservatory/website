@@ -56,6 +56,7 @@ import type {
     Warning,
 } from './types.ts';
 import { shownUnit } from '../../studio/statFace.ts';
+import { labelsOf, warningText } from './warnings.ts';
 import type { EditKind } from '../searchEvents.ts';
 import { isWithdrawn, WITHDRAWAL_CHECK_FAILED, WITHDRAWN_CODE } from '../withdrawn.ts';
 
@@ -1029,52 +1030,12 @@ const codeLines = (names: readonly Name[]): WhyLine[] =>
             : [],
     );
 
-const isLabelled = (value: unknown): value is { id: string; label: string } =>
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { label?: unknown }).label === 'string';
-
-/** The labels of a value that lists nodes, or of a warning's
- *  `params.members`. */
-const labelsOf = (value: unknown): string[] =>
-    Array.isArray(value) ? value.filter(isLabelled).map((node) => node.label) : [];
-
 const valueText = (value: unknown): string | null => {
     const labels = labelsOf(value);
 
     if (labels.length > 0) return labels.join(', ');
 
     return typeof value === 'string' || typeof value === 'number' ? String(value) : null;
-};
-
-/** What a warning with no detail says, by code (the contract's
- *  x-warning-codes). loose_match is the Closest match notice (looseMatch). */
-const WARNING_TEXT: Record<string, string> = {
-    not_refreshed: 'The source has not been refreshed recently; the figures may be out of date',
-    binding_folded: 'This part asks for the same data as an earlier part and is answered with it',
-    not_kept: 'This version is not kept and will expire',
-    members_left_out: 'Some members of the group are left out',
-    group_total_differs: "The members' sum differs from the group's published total",
-    unit_per_series: 'Each series is in its own unit',
-    sums_components: 'The series adds its components together',
-    splices_components: 'The series joins its components end to end',
-};
-
-/** A code the page has no text for, as words: `some_code` reads "Some code". */
-const codeWords = (code: string): string => {
-    const words = code.replaceAll('_', ' ');
-
-    return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
-/** A warning's line, then the members it names. A warning reads its detail,
- *  whether or not the page knows its code; one with none reads the code's text
- *  (WARNING_TEXT), or the code in words. */
-export const warningText = (warning: Warning): string => {
-    const members = labelsOf(warning.params?.members);
-    const text = warning.detail ?? WARNING_TEXT[warning.code] ?? codeWords(warning.code);
-
-    return members.length > 0 ? `${text} (${members.join(', ')})` : text;
 };
 
 const editLine = (

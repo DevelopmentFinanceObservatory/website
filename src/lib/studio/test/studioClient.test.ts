@@ -82,7 +82,7 @@ test('fetchComponentRevision: the resolved payload comes back as read', async (t
     );
 
     assert.deepEqual(await fetchComponentRevision('cmp_9f8e', 3), {
-        component: { type: 'stat_card' },
+        payload: { component: { type: 'stat_card' } },
     });
 });
 
@@ -96,6 +96,7 @@ test('a saved native manifest restores the drawing of its exact revision', async
         counts: { all: 1, stats: 0, charts: 0, tables: 1, notes: 0 },
     });
     const drawing = { component_id: id, revision: 3, component: { type: 'table' } };
+    const warnings = [{ code: 'places_or_donors_overlap', severity: 'warn' }];
     let returnedRevision = 3;
 
     t.mock.method(globalThis, 'fetch', async (url: string) => {
@@ -103,6 +104,7 @@ test('a saved native manifest restores the drawing of its exact revision', async
         return Response.json({
             id,
             revision: returnedRevision,
+            warnings,
             payload: {
                 chart: {
                     resolved_payload: drawing,
@@ -119,7 +121,8 @@ test('a saved native manifest restores the drawing of its exact revision', async
 
     assert.deepEqual(restored?.payload, drawing);
     assert.equal(restored?.period_mode, 'fixed');
-    assert.deepEqual(await fetchComponentRevision(id, 3), drawing);
+    assert.deepEqual(restored?.warnings, warnings);
+    assert.deepEqual(await fetchComponentRevision(id, 3), { payload: drawing, warnings });
     returnedRevision = 4;
     assert.equal(await readComponent(id, 3), null);
 });

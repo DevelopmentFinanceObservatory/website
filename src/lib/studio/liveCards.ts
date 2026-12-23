@@ -19,11 +19,12 @@ import type {
     Widget,
 } from '../chat/widgets.ts';
 import { THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
+import { OVERLAP_CODE, warningText } from '../search/v2/warnings.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
 import { gateOf } from './gate.ts';
-import { cardDescription, heldLabels } from './infoPanel.ts';
+import { cardDescription, cardWarnings, heldLabels } from './infoPanel.ts';
 import { describedBy, payloadDescription, payloadProvenance } from './payload.ts';
 import { revisedValues, reviseWidget } from './widgets.ts';
 import type { FactSummary } from './wire.ts';
@@ -680,8 +681,9 @@ const shapedFor = (held: Widget, card: LiveCard): Widget => {
 // The refresh route's card as the `component.revised` frame `reviseWidget`
 // applies, with its payload's description as read. The card is a component
 // revision without the stream's envelope fields, which `reviseWidget` does
-// not read.
-const revisionOf = (card: LiveCard) => {
+// not read. A card that names no `warnings` says nothing of them, so the held
+// card's stay, where a frame that names none has none.
+const revisionOf = (held: Widget, card: LiveCard) => {
     const read = payloadDescription(card.payload);
 
     return {
@@ -694,6 +696,7 @@ const revisionOf = (card: LiveCard) => {
             revision: card.revision,
             payload: card.payload,
             fact_summary: factsOf(card, describedBy(read)),
+            warnings: card.warnings ?? held.info?.warnings,
         },
     };
 };
@@ -707,7 +710,7 @@ const revisionOf = (card: LiveCard) => {
  */
 export const widgetFromLiveCard = (held: Widget, card: LiveCard): Widget | null => {
     try {
-        const { frame, read } = revisionOf(card);
+        const { frame, read } = revisionOf(held, card);
         const drawn = reviseWidget(shapedFor(held, card), frame, read);
 
         return drawn.kind !== 'text' && drawn.data ? drawn : null;
@@ -726,7 +729,7 @@ export const liveCardValuesOf = (
     card: LiveCard,
 ): { info: CardInfo | undefined; values: CardValues } | null => {
     try {
-        const { frame, read } = revisionOf(card);
+        const { frame, read } = revisionOf(held, card);
 
         return revisedValues(shapedFor(held, card), frame, read);
     } catch {
@@ -740,30 +743,39 @@ const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set([
     'coverage_gap',
     'reporters_summed',
     'reporters_combined',
+    OVERLAP_CODE,
+    'official_donors_read',
 ]);
 
 /** The caveats a card states on its face, one sentence each, wherever the
  *  card is shown: the owner's Studio, a snapshot, an embed, or a live share.
- *  A described card reads the sentences of its coverage gaps and of figures
- *  that sum or combine several reporting organisations, and its other caveats stay in
- *  More Info. A legacy card reads the coverage gaps its provenance warned of.
- *  A served partial or projected period's label (`heldLabels`) comes first,
- *  ahead of any caveat folded into "+N more". */
+ *  A described card reads the sentences of the caveats in FACE_CAVEAT_KINDS,
+ *  and its other caveats stay in More Info. A legacy card reads the coverage gaps its provenance warned of.
+ *  A card with the `warnings` of its version states each of them. A foot of
+ *  one line shows the first sentence and folds the others into "+N more", so
+ *  an overlap comes first, then a served partial or projected period's label
+ *  (`heldLabels`). */
 export const faceCaveatsOf = (
     info:
-        | (Pick<CardInfo, 'leftOut' | 'description'> &
+        | (Pick<CardInfo, 'leftOut' | 'warnings' | 'description'> &
               Partial<Pick<CardInfo, 'held' | 'dataThrough'>>)
         | null
         | undefined,
 ): string[] => {
     const description = info && cardDescription(info);
-    const gaps = description
-        ? description.caveats
-              .filter(({ kind }) => FACE_CAVEAT_KINDS.has(kind))
-              .map(({ text }) => text)
-        : (info?.leftOut ?? []);
+    const caveats = [
+        ...(description
+            ? description.caveats.filter(({ kind }) => FACE_CAVEAT_KINDS.has(kind))
+            : (info?.leftOut ?? []).map((text) => ({ kind: 'coverage_gap', text }))),
+        ...(info ? cardWarnings(info) : []).map((warning) => ({
+            kind: warning.code,
+            text: warningText(warning),
+        })),
+    ];
+    const texts = (overlaps: boolean) =>
+        caveats.filter(({ kind }) => (kind === OVERLAP_CODE) === overlaps).map(({ text }) => text);
 
-    return [...heldLabels(info?.held, info?.dataThrough ?? null), ...gaps];
+    return [...texts(true), ...heldLabels(info?.held, info?.dataThrough ?? null), ...texts(false)];
 };
 
 /** A data card of a live canvas: every card but the user's text cards and

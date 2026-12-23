@@ -12,12 +12,13 @@ import type { SlotPin } from '../../chat/apisShares.ts';
 import type { PinPolicy } from '../../share/servedCard.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import type { Widget } from '../../chat/widgets.ts';
-import type { LiveCard, LiveFactSummary } from '../liveBackend.ts';
+import { componentReadOf, type LiveCard, type LiveFactSummary } from '../liveBackend.ts';
 import {
     cardLiveOf,
     cardsToFill,
     factsOf as liveFactsOf,
     isLiveCanvas,
+    liveCardValuesOf,
     LIVE_CLIENT_CODES,
     LIVE_REFRESH_CONCURRENCY,
     liveCardFailure,
@@ -34,6 +35,7 @@ import {
 import { widgetFromComponent } from '../widgets.ts';
 import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../../search/withdrawn.ts';
 import type { ComponentCreated, ComponentType, FactSummary } from '../wire.ts';
+import { DATASET_FRAME, slotRead } from './fixtures/component-read.ts';
 import { bodyOf } from './fixtures/recorded-wire.ts';
 
 const SOURCE = 'src_oecd_crs_1a2b3c4d';
@@ -363,6 +365,41 @@ test('a held card takes the kind of the component its slot serves', () => {
         source: 'OECD CRS',
         info: { ...expected.info!, label: 'OECD CRS' },
     });
+});
+
+test('a slot that names no warnings leaves those the card holds, and an empty list clears them', () => {
+    const own = [{ code: 'places_or_donors_overlap', severity: 'warn' }];
+    const other = [{ code: 'not_kept', severity: 'warn' }];
+    const [heldChart] = sharedViewOf(row('canvas', 'live')).saved.widgets;
+    const chart = widgetFromLiveCard(heldChart!, liveCardOf(CURRENT.cmp_chart))!;
+    const held = { ...chart, info: { ...chart.info!, warnings: own } } as typeof chart;
+
+    // The second answer draws another kind of card in the slot.
+    for (const current of [CURRENT.cmp_chart, CURRENT.cmp_stat]) {
+        const answer = liveCardOf(current);
+
+        for (const [card, expected] of [
+            [answer, own],
+            [{ ...answer, warnings: [] }, undefined],
+            [{ ...answer, warnings: other }, other],
+        ] as const) {
+            const values = liveCardValuesOf(held, card as LiveCard);
+
+            assert.deepEqual(widgetFromLiveCard(held, card as LiveCard)?.info?.warnings, expected);
+            assert.deepEqual(values?.info?.warnings, expected);
+        }
+    }
+});
+
+test("a slot read's card has the warnings the read names, and no list where it names none", () => {
+    const body = slotRead('cmp_a', 1, DATASET_FRAME, DATASET_FRAME);
+    const warnings = [{ code: 'not_kept', severity: 'warn' }];
+
+    assert.equal('warnings' in componentReadOf(body).card, false);
+
+    for (const named of [[], warnings]) {
+        assert.deepEqual(componentReadOf({ ...body, warnings: named }).card.warnings, named);
+    }
 });
 
 test('an answer that resolves no component draws nothing', () => {

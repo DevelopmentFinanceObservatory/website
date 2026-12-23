@@ -9,6 +9,7 @@
  */
 
 import { asRecord } from '../asRecord.ts';
+import type { Warning } from '../search/v2/types.ts';
 import type { PayloadUnit } from './payload.ts';
 
 // ---------------------------------------------------------------------------
@@ -830,6 +831,8 @@ export type ComponentCreated = {
     // unit, or an edit the harness redrew). The page keeps the old card's
     // turn, pin, place, size, title and note on the new id.
     replaces?: string | null;
+    // The `warnings` of the component's body, as dfo-apis serves them.
+    warnings?: Warning[] | null;
 };
 
 export type ComponentRevised = {
@@ -846,6 +849,9 @@ export type ComponentRevised = {
     // ComponentCreated's shape. Present sets the offer and `null` removes
     // it. Absent leaves the offer to reviseWidget's rule.
     card_changes?: CardChanges | null;
+    // The `warnings` of the component's body, as dfo-apis serves them. They
+    // replace the card's, so an empty or absent list clears them.
+    warnings?: Warning[] | null;
 };
 
 export type ElicitationOption = {

@@ -33,6 +33,7 @@ import {
 import { embedFallbackPath, embedPageFallback, embedSnippet } from '@/lib/studio/embedSnippet';
 import {
     canvasLinkText,
+    guestLinkText,
     openShareLink,
     OWN_WORDS_TEXT,
     type ShareLink,
@@ -95,7 +96,8 @@ type ShareModalProps = {
     offerLive: boolean;
     createShare: ShareLinkDeps['createShare'];
     // Signed out: the site keeps no write token for the links, so the dialog
-    // says they are permanent and offers no switch to a snapshot.
+    // says what a guest cannot do with one (`guestLinkText`) and offers no
+    // switch to a snapshot.
     guest: boolean;
     // The conversation as it is saved, or null when there is none.
     snapshot: () => SavedConversation | null;
@@ -142,7 +144,6 @@ const COPY = {
     toSnapshot:
         'To stop live updates, make this link a snapshot. Everyone who has the link then sees the numbers it shows now, and they stay that way. This cannot be undone.',
     nowSnapshot: 'This link is now a snapshot. It keeps the numbers it showed when you switched.',
-    guest: 'Without an account, a link stays up as made, and you cannot make it a snapshot or remove it later. Sign in to manage your links.',
     shareLimit: "This network has made today's links. Try again tomorrow.",
     tooLarge: 'This is too large to share as a link.',
     refused: 'This cannot be shared as it stands.',
@@ -470,7 +471,11 @@ const ShareModal = ({
                         {saved && kind && sharesOwnWords(saved, kind, cardId) && (
                             <p className={styles.note}>{OWN_WORDS_TEXT}</p>
                         )}
-                        {guest && <p className={styles.note}>{COPY.guest}</p>}
+                        {guest && kind && (
+                            <p className={styles.note}>
+                                {guestLinkText(id, shownMode, saved, kind, cardId)}
+                            </p>
+                        )}
                         {/* Always present where a link can be live, so a
                             screen reader hears each line as it arrives. */}
                         {hasMode && (

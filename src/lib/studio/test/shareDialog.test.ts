@@ -11,6 +11,7 @@ import type { SavedConversation } from '../../chat/history.ts';
 import type { ShareMode, StudioShareKind } from '../../chat/shareMode.ts';
 import {
     canvasLinkText,
+    guestLinkText,
     openShareLink,
     readShareAnswer,
     type SharedCard,
@@ -385,6 +386,58 @@ test('the dialog describes the kind of link its share is', () => {
 
     assert.match(canvasLinkText(page, 'live').link, /each card at the page's own width/);
     assert.notEqual(canvasLinkText(page, 'live').link, canvasLinkText(page, 'snapshot').link);
+});
+
+test('a guest is told how long a link shows its data, by what the link opens', () => {
+    const page = 'comp_00000000000000000000000001';
+    const until = (day: string) => [
+        { code: 'not_kept', severity: 'warn', params: { expires_at: `${day}T00:00:00Z` } },
+    ];
+    const card = (id: string, warnings?: unknown) => ({
+        kind: 'table',
+        id,
+        turn: 1,
+        info: { warnings },
+    });
+    const conversation = {
+        id: 'c',
+        title: '',
+        messages: [],
+        layout: {},
+        widgets: [
+            card('a', until('2027-02-03')),
+            card('b', until('2027-01-22')),
+            card('c'),
+            { kind: 'text', id: 'd', turn: 1, body: '' },
+        ],
+    } as unknown as SavedConversation;
+    const says = (id: string | undefined, mode: ShareMode, cardId?: string) =>
+        guestLinkText(id, mode, conversation, cardId ? 'card' : 'canvas', cardId);
+
+    // The first of the days, and of all the data only where every card has one.
+    const dated = { ...conversation, widgets: conversation.widgets.filter(({ id }) => id !== 'c') };
+
+    assert.match(says(page, 'snapshot'), /^Some of .* until 22 January 2027\./);
+    assert.match(
+        guestLinkText(page, 'snapshot', dated, 'canvas', undefined),
+        / all its data until 22 January 2027\./,
+    );
+    assert.match(says(page, 'snapshot', 'a'), / all its data until 3 February 2027\./);
+
+    // No day where a card gives none, or where the link moves to newer data.
+    for (const text of [
+        says(page, 'snapshot', 'c'),
+        says(page, 'live'),
+        guestLinkText(page, 'snapshot', null, 'canvas', undefined),
+    ]) {
+        assert.match(text, /may stop showing/);
+        assert.doesNotMatch(text, /2027/);
+    }
+
+    // A v1 share keeps its figures, and with no link yet nothing is claimed.
+    for (const id of ['Ab3dEf7h', undefined]) {
+        assert.doesNotMatch(says(id, 'snapshot'), /data/);
+    }
 });
 
 test('a link made again repeats its key, until the key is refused or the dialog opens anew', async () => {

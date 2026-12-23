@@ -38,6 +38,7 @@ import type {
 
 import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
+import { warningsOf } from '../search/v2/warnings.ts';
 import { SIGN_IN_REQUIRED } from './studioAccess.ts';
 import { isTextTooLong, TEXT_TOO_LONG_MESSAGE } from './interruptText.ts';
 import { type LiveCard, periodFieldsOf } from './liveBackend.ts';
@@ -1614,12 +1615,13 @@ export const heldTurnListener = (token: string): StreamHandlers | null => {
 };
 
 /** One component revision as the Presentation API's read route answers it:
- *  the resolved payload (`payload`), dfo-apis' fact summary, and the
- *  catalogue it minted under. */
+ *  the resolved payload (`payload`), dfo-apis' fact summary, the catalogue it
+ *  minted under, and a `comp_` component's `warnings`. */
 export type ComponentRead = LiveCard & { catalog_version: string };
 
 // One component revision's read body, through the site's proxy of the
-// Presentation API's read route. Null on any failure, logged with the ids.
+// Presentation API's read route: a `comp_` component's chart, with the
+// component's `warnings` in it. Null on any failure, logged with the ids.
 const readComponentBody = async (
     componentId: string,
     revision: number,
@@ -1650,7 +1652,7 @@ const readComponentBody = async (
             body.revision === revision &&
             drawing?.component_id === componentId &&
             drawing.revision === revision
-            ? (chart ?? null)
+            ? { ...chart, warnings: warningsOf(body.warnings) }
             : null;
     } catch (error) {
         console.warn('component revision read failed', { componentId, revision, error });
@@ -1680,18 +1682,27 @@ export const readComponent = async (
               payload,
               fact_summary: facts as ComponentRead['fact_summary'],
               ...periodFieldsOf(body ?? {}),
+              ...(COMPONENT_ID.test(componentId) && { warnings: warningsOf(body?.['warnings']) }),
           }
         : null;
 };
 
 /**
- * The resolved payload of one component revision. A `component.revised`
- * frame may leave its payload out; the card then reads it by id. Null on any
- * failure, and the card keeps what it holds.
+ * The resolved payload of one component revision, with a `comp_` component's
+ * `warnings`. A `component.revised` frame may leave its payload out; the card
+ * then reads it by id. Null on any failure, and the card keeps what it holds.
  */
 export const fetchComponentRevision = async (
     componentId: string,
     revision: number,
-): Promise<Record<string, unknown> | null> => {
-    return asRecord((await readComponentBody(componentId, revision))?.['resolved_payload']) ?? null;
+): Promise<Pick<ComponentRead, 'payload' | 'warnings'> | null> => {
+    const body = await readComponentBody(componentId, revision);
+    const payload = asRecord(body?.['resolved_payload']);
+
+    return payload
+        ? {
+              payload,
+              ...(COMPONENT_ID.test(componentId) && { warnings: warningsOf(body?.['warnings']) }),
+          }
+        : null;
 };

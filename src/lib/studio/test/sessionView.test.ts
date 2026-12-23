@@ -450,6 +450,22 @@ test('the plan line and page read an approved plan, and a live plan waits for th
     assert.deepEqual(overviewOf(waiting).keep, []);
 });
 
+test('the session keeps in mind the warnings of the cards on the canvas', () => {
+    const warnings = [{ code: 'some_new_code', severity: 'info', detail: 'Read this with care.' }];
+    const widgets = [chart('a', 1, { warnings }), chart('b', 1, { warnings }), chart('c', 1)];
+    const messages = [ask('Q', 1), reply('Here.')];
+
+    assert.deepEqual(overviewOf(input({ messages, widgets, canvasIds: ['a', 'b', 'c'] })).keep, [
+        {
+            text: 'Read this with care.',
+            cards: [
+                { id: 'a', title: 'Title a' },
+                { id: 'b', title: 'Title b' },
+            ],
+        },
+    ]);
+});
+
 test('a follow-up plan page takes the card that replaced an older one, on the step it named', () => {
     const one = approved('One', {
         plan_version_id: 'pv1',

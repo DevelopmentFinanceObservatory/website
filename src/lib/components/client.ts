@@ -3,7 +3,8 @@ import { ApisProofError, ApisRedirectError } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
-import type { ComponentKind, FrameRow } from '../search/v2/types.ts';
+import { warningsOf } from '../search/v2/warnings.ts';
+import type { ComponentKind, FrameRow, Warning } from '../search/v2/types.ts';
 import type { SharedWidget } from './shareChart.ts';
 import { COMPONENT_ID, componentPath, legacyComponentId } from './paths.ts';
 
@@ -47,6 +48,9 @@ export type Component = {
     /** How many of the drawing's rows are not frame rows (isFrameRow), and so
      *  are left out of `rows`. */
     droppedRows: number;
+    /** The warnings of the version drawn, in the order served. `withCharts` leaves out those its
+     *  card states on its face. */
+    warnings: Warning[];
     /** The card a data component draws, which only the first-party routes
      *  serve (`withCharts`). Null from every other read. */
     chart: SharedWidget | null;
@@ -161,6 +165,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
         live: body.kind === 'page' ? (body.live as boolean) : null,
         rows,
         droppedRows: served.length - rows.length,
+        warnings: warningsOf(body.warnings),
         chart: null,
         citeAs: text(body.cite_as),
         rowsHref: links?.rows === `${path}?format=csv` ? links.rows : null,

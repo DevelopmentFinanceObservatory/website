@@ -1,9 +1,11 @@
+import classNames from 'classnames';
 import Image from 'next/image';
 
 import { type Component, hasDrawing } from '@/lib/components/client';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
+import { warningSentences } from '@/lib/search/v2/warnings';
 import { shownUnit } from '@/lib/studio/statFace';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
@@ -75,6 +77,15 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
     );
 };
 
+const Warnings = ({ warnings }: Pick<Component, 'warnings'>) =>
+    warnings.length > 0 && (
+        <ul className={styles.warnings} aria-label="Warnings">
+            {warningSentences(warnings).map((sentence) => (
+                <li key={sentence}>{sentence}</li>
+            ))}
+        </ul>
+    );
+
 const Card = ({
     component,
     share,
@@ -124,6 +135,7 @@ const Card = ({
                 />
             )}
             {!known && !image && <p>{id}</p>}
+            <Warnings warnings={component.warnings} />
             {since && (
                 <p>
                     Served since <time dateTime={since}>{since.slice(0, 10)}</time>
@@ -177,12 +189,23 @@ const Card = ({
     );
 };
 
+// Whether the page shows one key number and nothing else.
+const isLoneNumber = ({ kind, items }: Component): boolean => {
+    const [only, ...others] = items;
+
+    return (
+        kind === 'key_number' ||
+        (others.length === 0 && typeof only === 'object' && only.kind === 'key_number')
+    );
+};
+
 export const ComponentShare = ({ component }: { component: Component }) => (
-    <article className={styles.share}>
+    <article className={classNames(styles.share, isLoneNumber(component) && styles.lone)}>
         {component.kind === 'page' ? (
             <>
                 <h1>{component.title ?? 'Shared page'}</h1>
                 {component.text && <p className={styles.text}>{component.text}</p>}
+                <Warnings warnings={component.warnings} />
                 {component.items.map((item, index) =>
                     typeof item === 'string' ? (
                         <p key={index}>This component is unavailable.</p>
