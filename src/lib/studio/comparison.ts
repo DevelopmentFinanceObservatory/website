@@ -1,4 +1,5 @@
 import type { ChartWidget } from '../chat/widgets';
+import { formatPeriod } from './period.ts';
 
 /**
  * Bars over a single period compare named things, not moments: the series ARE
@@ -13,12 +14,15 @@ import type { ChartWidget } from '../chat/widgets';
  * chart only needs marking. Without it the fact-summary sketch is tested the
  * same way and transposed here.
  *
+ * `periods` and `transposedPeriod` are the platform's own strings
+ * ("2015/2024"), whatever the chart's categories show.
+ *
  * `horizontal` is always set, so a chart redrawn from a fresh payload loses
  * the shape as readily as it gains it.
  */
 export const comparison = (
     chart: ChartWidget,
-    categories: string[],
+    periods: string[],
     series: { label: string; values: (number | null)[] }[],
     transposedPeriod?: string | null,
 ): ChartWidget => {
@@ -30,9 +34,9 @@ export const comparison = (
         return { ...chart, title: titled(chart.title, transposedPeriod), horizontal: true };
     }
 
-    const period = categories[0];
+    const period = periods[0];
 
-    if (categories.length !== 1 || series.length < 2 || !period) {
+    if (periods.length !== 1 || series.length < 2 || !period) {
         return { ...chart, horizontal: false };
     }
 
@@ -40,10 +44,19 @@ export const comparison = (
         ...chart,
         title: titled(chart.title, period),
         categories: series.map((entry) => entry.label),
-        series: [{ label: period, values: series.map((entry) => entry.values[0] ?? null) }],
+        series: [
+            { label: formatPeriod(period), values: series.map((entry) => entry.values[0] ?? null) },
+        ],
         horizontal: true,
     };
 };
 
-const titled = (title: string, period: string): string =>
-    title.includes(period) ? title : `${title}, ${period}`;
+// A period arrives as "2015/2024"; titles write it that way, with a dash or
+// with "to", and any of the three already states it.
+const titled = (title: string, period: string): string => {
+    const worded = period.replace('/', ' to ');
+
+    return [period, period.replace('/', '–'), worded].some((said) => title.includes(said))
+        ? title
+        : `${title}, ${worded}`;
+};

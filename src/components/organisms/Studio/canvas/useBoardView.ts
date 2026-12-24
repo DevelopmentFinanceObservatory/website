@@ -4,7 +4,10 @@ import { type RefObject, useEffect, useState } from 'react';
 
 import { type BoardView, scrollerOf } from './board';
 
-const COLS_SETTLE_MS = 100;
+// How long a width in cells holds before the lines are packed for it. The side
+// panel stands still for about 100 ms before it opens and slows to under a cell
+// in 100 ms as it stops, and neither is a width to pack for.
+const COLS_SETTLE_MS = 250;
 
 const sameView = (a: BoardView, b: BoardView): boolean =>
     a.left === b.left &&
@@ -27,7 +30,8 @@ export type SheetFrame = { inset: number; reserveRight: number };
  * scroll position + size, which anchors the off-screen beacons), the width
  * in cells the rows wrap at, and the origin offset that lands this sheet's
  * grid on the same screen lines as the static pattern it covers, so the
- * mount swap is pixel-invisible.
+ * mount swap is pixel-invisible. `moving` is whether the view's width is on
+ * its way to other columns than the committed ones.
  */
 export const useBoardView = (
     boardRef: RefObject<HTMLDivElement | null>,
@@ -140,5 +144,5 @@ export const useBoardView = (
         return () => window.clearTimeout(timer);
     }, [liveCols, viewCols]);
 
-    return { view, origin, viewCols };
+    return { view, origin, viewCols, moving: liveCols !== viewCols };
 };

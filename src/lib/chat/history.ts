@@ -1,6 +1,7 @@
 import type { CardView } from '@/components/organisms/Studio/canvas/layout';
 import type { OwedRemoval } from '@/lib/studio/owedRemovals';
 import type { ChatMessage, TurnWidget } from '@/components/organisms/Studio/hooks/useChat';
+import type { SessionTitle } from '@/lib/chat/sessionTitle';
 import type { CardRef, TextWidget } from '@/lib/chat/widgets';
 import type { ActivityEntry } from '@/lib/studio/activity';
 import type { CanvasBaseline } from '@/lib/studio/composition';
@@ -15,6 +16,10 @@ import type { StudioTheme } from '@/lib/studio/theme';
 
 export type CardLayout = Record<string, { col: number; row: number; w: number; h: number }>;
 
+// The cards the reader moved or resized, by widget id. The board leaves their
+// lines as they are until the reader tidies it.
+export type ReaderMarks = Record<string, 'moved' | 'sized' | 'tidied'>;
+
 export type SavedConversation = {
     id: string;
     // The agent's conversation id — restored so follow-ups keep the
@@ -23,6 +28,9 @@ export type SavedConversation = {
     // Refs known to this session; inherited cards in a shared copy are excluded.
     componentRefs?: CardRef[];
     title: string;
+    // The names `title` was chosen from. titleOfSave reads a save without
+    // them.
+    sessionTitle?: SessionTitle;
     updatedAt: number;
     messages: ChatMessage[];
     widgets: TurnWidget[];
@@ -63,6 +71,10 @@ export type SavedConversation = {
     // written. A save without it gives a key number its pad from its saved
     // height and every other card none.
     pads?: Record<string, number>;
+    // The cards the reader moved or resized, `tidied` for one they resized
+    // before Tidy packed its line. A save without it has them read from its
+    // widths and the heights and row counts it holds (useSlots).
+    mine?: ReaderMarks;
     // Canvas theme (Customize).
     theme?: StudioTheme;
     // Per-card visualisation picked in the kebab (chart↔table↔line).

@@ -54,12 +54,12 @@ const NO_VIEWS: NonNullable<SavedConversation['views']> = {};
 
 // The bottom edge of the root's content, read with nothing stretching it to
 // the frame. Each child's min-height is lifted (the whiteboard and a text
-// card fill the frame otherwise), and with `liftHeight` its height too, for
-// a table card, which fills its frame and scrolls the rows it cannot show. A
-// chart or key number card draws to the frame it gets and has no height of
-// its own, so its height stays. The styles are put back before the browser
-// paints. The root is each child's offset parent. A fixed child (the live
-// strip) sits outside the scroll and is left out.
+// card fill the frame otherwise), and with `liftHeight` its height too, for a
+// table card, which fills its frame and scrolls the rows it cannot show, and a
+// key number, which clips what does not fit. A chart draws to the frame it gets
+// and has no height of its own, so its height stays. The styles are put back
+// before the browser paints. The root is each child's offset parent. A fixed
+// child (the live strip) sits outside the scroll and is left out.
 const contentBottom = (root: HTMLElement, liftHeight: boolean): number => {
     let bottom = 0;
 
@@ -93,9 +93,9 @@ const contentBottom = (root: HTMLElement, liftHeight: boolean): number => {
 // (lib/studio/embedHeight): when the frame or what it holds changes size, and
 // when the host asks. The message carries one number and goes to any origin,
 // since any site may frame a share and the height says nothing private.
-// `liftHeight` measures a table card's rows and `contentMin` is the least
-// height a chart card needs (0 for any other content), both from the view
-// drawn (embedContentOf). A change to either measures again and keeps the
+// `liftHeight` measures a table's rows or a key number's lines and
+// `contentMin` is the least height a chart card needs (0 for any other
+// content), both from the view drawn (embedContentOf). A change to either measures again and keeps the
 // height last posted, so a content that shrinks posts its smaller height.
 const useReportHeight = (
     rootRef: React.RefObject<HTMLDivElement | null>,
@@ -199,6 +199,12 @@ const useReportHeight = (
         });
 
         observeAll();
+
+        // Text wraps anew when its face loads, inside a card whose box keeps
+        // the frame's height.
+        let mounted = true;
+
+        void document.fonts.ready.then(() => mounted && schedule());
         changed.observe(root, {
             childList: true,
             subtree: true,
@@ -208,6 +214,7 @@ const useReportHeight = (
         window.addEventListener('message', onRequest);
 
         return () => {
+            mounted = false;
             rescheduleRef.current = null;
             resized.disconnect();
             changed.disconnect();
@@ -543,7 +550,11 @@ const EmbedView = ({
           })
         : 'other';
 
-    useReportHeight(rootRef, content === 'table', content === 'chart' ? contentMin : 0);
+    useReportHeight(
+        rootRef,
+        content === 'table' || content === 'key_number',
+        content === 'chart' ? contentMin : 0,
+    );
 
     const hostDraws = useHostFoot({
         enabled: footHost,
@@ -599,6 +610,7 @@ const EmbedView = ({
                     initialLayout={saved.layout}
                     initialOrder={saved.order}
                     initialPads={saved.pads}
+                    initialMine={saved.mine}
                     turns={turns}
                     flyToCardRef={flyToCardRef}
                     theme={theme}

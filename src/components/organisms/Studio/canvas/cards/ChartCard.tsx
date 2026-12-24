@@ -50,7 +50,9 @@ import type { ThemeDerived } from '@/lib/studio/theme';
 
 // The card's chrome in px (its padding, borders, row gaps and every child
 // but the plot, each of which keeps its own height whatever the card's) and
-// the width the plot gets at `widthCells`. The used heights come from
+// the width the plot gets at `widthCells`. A legend that scrolls (an embed's)
+// counts whole, so the embed asks its host for the height that shows all of
+// it. The used heights come from
 // computed style: fractional px, where offsetHeight rounds to whole px and
 // getBoundingClientRect takes in the lift transform. The borders count as a
 // share of the cell (CARD_BORDERS), so the figures scale with it.
@@ -69,7 +71,10 @@ const cardMetrics = (
 
     for (const child of card.children) {
         if (child !== plot) {
-            chrome += parseFloat(getComputedStyle(child).height) || 0;
+            const { height, overflowY } = getComputedStyle(child);
+            const used = parseFloat(height) || 0;
+
+            chrome += overflowY === 'auto' ? Math.max(used, child.scrollHeight) : used;
         }
     }
 
@@ -212,7 +217,6 @@ const ChartCard = ({
 
             const { chrome, plotWidth } = cardMetrics(card, plot, widthCells, cell);
             const metrics = { chrome, plotWidth, band: layout?.band ?? 0, cell };
-            const settled = !rows || !!layout?.settled;
             const sameWidth =
                 measuredWidthRef.current == null || measuredWidthRef.current === widthCells;
 
@@ -229,14 +233,14 @@ const ChartCard = ({
 
                 return {
                     rows: fit,
-                    settled,
+                    settled: true,
                     shaped: false,
                     flex: { min: fit, max: fit, ideal: fit },
                     asked: ask,
                 };
             }
 
-            const floor = pitchFloor(!!layout?.wrapped);
+            const floor = pitchFloor(layout?.lines ?? 1);
             const own: PlotShape =
                 shape.kind === 'rows' ? { ...shape, pitch: clampPitch(shape.pitch, floor) } : shape;
             const flex = flexRows(own, metrics, floor);
@@ -244,8 +248,7 @@ const ChartCard = ({
             if (ask != null) {
                 const target = shapeForRows(own, ask, metrics, floor);
 
-                // A ranking's band is a low reading until its layout settles.
-                if (settled && !sameShape(target, shape)) {
+                if (!sameShape(target, shape)) {
                     if (target.kind === 'ratio') {
                         onRatio?.(target.ratio);
                     } else if (target.kind === 'rows') {
@@ -260,7 +263,7 @@ const ChartCard = ({
                         cell,
                         shape: target,
                     }),
-                    settled,
+                    settled: true,
                     shaped: true,
                     flex,
                     asked: ask,
@@ -277,7 +280,7 @@ const ChartCard = ({
 
             return {
                 rows: Math.min(Math.max(fit, flex.min), flex.max),
-                settled,
+                settled: true,
                 shaped: true,
                 flex,
             };
@@ -350,8 +353,9 @@ const ChartCard = ({
                 spark,
                 onLayout,
                 onFocus: setFocusedSeries,
+                landsOn: line ? 'line' : widget.horizontal ? 'ranking' : undefined,
             }),
-        [widget, scale, theme, rows, fontsReady, showLegend, spark, onLayout],
+        [line, widget, scale, theme, rows, fontsReady, showLegend, spark, onLayout],
     );
     const barData = useMemo(
         () => ({

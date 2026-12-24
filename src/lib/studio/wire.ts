@@ -444,9 +444,9 @@ export type PlacesOptions = {
     truncated: boolean;
 };
 
-/** A question form a client renders: a `unit` question, a `multi_select`
- *  question. */
-export type ClientFeature = 'unit_question' | 'multi_select';
+/** What the harness sends only to a client that says it renders it: a `unit`
+ *  question, a `multi_select` question, and the session's title. */
+export type ClientFeature = 'unit_question' | 'multi_select' | 'session_title';
 
 /** Where a turn's question came from when the reader picked it: a Studio
  *  landing example (`example`), the "What data is available?" drawer's
@@ -461,6 +461,11 @@ export type TurnRequest = {
     /** Absent only beside `apply_choice`, `apply_unit` or `apply_change`. The harness reads
      *  an absent message as "". */
     message?: string;
+    /** What the user typed, on a turn whose `message` opens with a recap of the
+     *  transcript (sessionRecap). `message` is this turn's text, and `earlier`
+     *  holds up to ten questions before it, oldest first. The harness names the
+     *  session from these. */
+    authored?: { message: string; earlier: string[] };
     /** Set only on the turn whose `message` is the picked question. */
     prompt_source?: PromptSource;
     surface?: 'studio' | 'download' | 'embed';
@@ -490,8 +495,8 @@ export type TurnRequest = {
     apply_unit?: ApplyUnit | null;
     /** A card's change of years or places, alone as `apply_unit` is. */
     apply_change?: ApplyChange | null;
-    /** The question forms this client renders. The harness asks a form only
-     *  of a client that names it, and keeps the set the latest request
+    /** Which of the things the harness sends only on request (ClientFeature)
+     *  this client renders. The harness keeps the set the latest request
      *  declared. */
     client_features?: ClientFeature[];
     /** Hold a removal's `composition.updated` until after the turn's next
@@ -783,7 +788,13 @@ export type ActivityStepFrame = {
     // On the running line of a drawing call: the cards it is about to draw,
     // in its order (comingEntriesOf narrows it).
     coming?: ComingEntry[] | null;
+    // On a running line before any card is announced: the cards the answer
+    // is likely to draw, one to three in order (comingAfter narrows it).
+    expected_cards?: ExpectedCard[] | null;
 };
+
+/** A card an answer is likely to draw, before any line announces it. */
+export type ExpectedCard = { type: 'line_chart' | 'bar_chart' | 'stat_card' | 'table' };
 
 /** A card a drawing call announces: its placeholder's id
  *  (`<step_id>.<index>`), the type that lands, and its title as asked (the
@@ -940,6 +951,9 @@ export type StudioFrame =
     | ElicitationRequest
     | LegacyElicitationRequest
     | { event: 'suggestions'; seq: number; items: (SuggestionItem | ApplyChoiceSuggestion)[] }
+    // The title the harness wrote for the conversation, one line of 1 to 80
+    // characters, at most once per stream.
+    | { event: 'session.title'; seq: number; title: string }
     | { event: 'error'; seq: number; error: ToolError }
     | {
           event: 'done';
@@ -1038,7 +1052,7 @@ export type PendingPause = {
  *  `closed_since` holds the closed turns after the request's `since` (oldest
  *  first, at most 3), `closed_total` how many closed turns the conversation
  *  holds (the index of the last), `pause` the open pause of a paused turn,
- *  and `manifest` the canvas. */
+ *  `manifest` the canvas, and `title` the latest title the harness wrote. */
 export type ConversationRead = {
     conversation_id: string;
     turn?: TurnState | null;
@@ -1046,4 +1060,5 @@ export type ConversationRead = {
     closed_total?: number;
     pause?: PendingPause | null;
     manifest?: CompositionManifest | null;
+    title?: string | null;
 };

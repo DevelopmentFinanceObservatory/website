@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { DEFAULT_THEME } from '../studio/theme.ts';
 import { asRecord } from '../asRecord.ts';
+import { TABLE_ROWS_COLLAPSED } from '../studio/tableFit.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
 import type { CardRef } from '../chat/widgets.ts';
 import {
@@ -54,6 +55,15 @@ export const COMPONENT_PAGE_OVERRIDES = [
     'shownRows',
     'pads',
 ] as const;
+
+/** Whether the size of a canvas's card `id` is its owner's choice. `mine` is the canvas's record of
+ *  the cards they moved or resized, and the board sizes the others itself, to fill and level its
+ *  lines. A `tidied` card may keep the height or rows they chose. Every size of a canvas with no record counts as its owner's. */
+export const isOwnersSize = (mine: unknown, id: string): boolean => {
+    const marks = asRecord(mine);
+
+    return !marks || marks[id] === 'sized' || marks[id] === 'tidied';
+};
 
 const CONTROLS = /[\p{Cc}\p{Cs}]/gu;
 
@@ -170,12 +180,14 @@ const noteOf = (on: string, body: string, title: string): Note | CardCause[] => 
 };
 
 /** What a page holds of the data card `id`, `widget` drawing `component`, or the causes it cannot.
- *  `own` reads the card's entry in one of the canvas's override maps. */
+ *  `own` reads the card's entry in one of the canvas's override maps, and `sized` is
+ *  `isOwnersSize` of it. */
 const placedOf = (
     component: string,
     id: string,
     widget: Record<string, unknown>,
     own: (key: (typeof COMPONENT_PAGE_OVERRIDES)[number]) => unknown,
+    sized: boolean,
 ): Placed | CardCause[] => {
     const title = oneLine(String(own('titles') ?? ''));
     const note = plainText(String(own('notes') ?? ''));
@@ -184,7 +196,12 @@ const placedOf = (
         ...(fits(title, TITLE_MAX_CHARS) ? [] : (['title'] as const)),
         ...(fits(note, TEXT_MAX_CHARS) ? [] : (['note'] as const)),
         ...(view === null ? (['view'] as const) : []),
-        ...((['pitches', 'ratios', 'shownRows', 'pads'] as const).some((key) => own(key))
+        ...(sized &&
+        (own('pitches') ||
+            own('ratios') ||
+            own('pads') ||
+            // A page's table opens at TABLE_ROWS_COLLAPSED rows.
+            (own('shownRows') ?? TABLE_ROWS_COLLAPSED) !== TABLE_ROWS_COLLAPSED)
             ? (['size'] as const)
             : []),
     ];
@@ -280,7 +297,13 @@ export const componentPageDraft = ({
                 return null;
             }
 
-            item = placedOf(card.component_id, id, widget, (key) => asRecord(content[key])?.[id]);
+            item = placedOf(
+                card.component_id,
+                id,
+                widget,
+                (key) => asRecord(content[key])?.[id],
+                isOwnersSize(content.mine, id),
+            );
             slot++;
         }
 

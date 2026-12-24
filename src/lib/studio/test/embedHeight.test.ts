@@ -53,7 +53,7 @@ test('a one-card embed measures the view it draws', () => {
         { kind: 'table', view: 'chart-table', content: 'table' },
         // A table whose data cannot chart draws itself.
         { kind: 'table', view: null, content: 'table' },
-        { kind: 'key_number', view: null, content: 'other' },
+        { kind: 'key_number', view: null, content: 'key_number' },
         { kind: 'text', view: null, content: 'other' },
     ] as const;
 

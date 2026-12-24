@@ -1,9 +1,19 @@
 // Relative .ts imports, so the node test runner loads this module as it is.
 import type { Widget } from '../../../../lib/chat/widgets.ts';
 import type { ComingCard } from '../../../../lib/studio/comingCards.ts';
-import { estimatedRows } from '../../../../lib/studio/chartFit.ts';
+import { estimatedFlex, estimatedRows } from '../../../../lib/studio/chartFit.ts';
 import { keyNumberRows } from '../../../../lib/studio/statFit.ts';
-import { clamp, SPAN_DEFAULT, SPAN_MAX, SPAN_MIN } from './layout.ts';
+import {
+    type Band,
+    clamp,
+    CONTENT_PAD,
+    KEY_NUMBER_START_W,
+    keyNumberSpan,
+    smallBand,
+    SPAN_DEFAULT,
+    SPAN_MAX,
+    SPAN_MIN,
+} from './layout.ts';
 
 /**
  * The placeholders of the cards a running turn has announced: the footprint
@@ -27,28 +37,58 @@ export const kindOf = (type: ComingType): Widget['kind'] =>
 // A chart's height is not known before its data arrives. A placeholder takes
 // the height a fresh card of one series spawns at (spawnSpan's estimate), so a
 // line chart lands close to its placeholder.
-const CHART_ROWS = clamp(
-    estimatedRows({ categories: [], horizontal: false, series: [] }, true, SPAN_DEFAULT.chart.w),
-    SPAN_MIN.chart.h,
-    SPAN_MAX.chart.h,
-);
+const oneSeries = (title: string) => ({ title, categories: [], horizontal: false, series: [] });
+const chartRows = (title: string, w: number) =>
+    clamp(estimatedRows(oneSeries(title), true, w), SPAN_MIN.chart.h, SPAN_MAX.chart.h);
 
-/** The footprint, in cells, of a placeholder. A key number holds the rows
- *  its announced title needs (statFit.ts states what else moves it). */
-export const ghostSpan = ({
-    type,
-    title,
-}: Pick<Coming, 'type' | 'title'>): { w: number; h: number } => {
-    const kind = kindOf(type);
-    const { w, h } = SPAN_DEFAULT[kind];
-    const rows =
-        kind === 'chart'
-            ? CHART_ROWS
-            : type === 'stat_card'
-              ? keyNumberRows({ title, widthCells: w })
-              : h;
+type Announced = Pick<Coming, 'type' | 'title'>;
 
-    return { w, h: type === null ? Math.min(rows, PLANNED_ROWS_MAX) : rows };
+// The rows a placeholder holds at `w` cells. A key number whose title is not
+// known holds the rows a fresh one spawns at.
+const ghostRows = ({ type, title }: Announced, w: number): number => {
+    if (type === 'stat_card') {
+        return title ? keyNumberRows({ title, widthCells: w }) : SPAN_DEFAULT.key_number.h;
+    }
+
+    const rows = kindOf(type) === 'chart' ? chartRows(title, w) : SPAN_DEFAULT.table.h;
+
+    return type === null ? Math.min(rows, PLANNED_ROWS_MAX) : rows;
+};
+
+/** The footprint, in cells, of a placeholder. A key number holds the size a
+ *  card of its announced title starts at (statFit.ts states what else moves
+ *  it). */
+export const ghostSpan = (ghost: Announced): { w: number; h: number } => {
+    const { w } =
+        ghost.type === 'stat_card' ? keyNumberSpan(ghost.title) : SPAN_DEFAULT[kindOf(ghost.type)];
+
+    return { w, h: ghostRows(ghost, w) };
+};
+
+// The heights a placeholder may take at a width, which are its card's. A
+// waiting plan's placeholder of no kind stays low.
+const ghostBand = (ghost: Announced, w: number): Band => {
+    const rows = ghostRows(ghost, w);
+
+    if (ghost.type === 'stat_card') {
+        return smallBand('key_number', rows);
+    }
+
+    return ghost.type === null || ghost.type === 'table'
+        ? { min: rows, max: rows + CONTENT_PAD, ideal: rows }
+        : estimatedFlex(oneSeries(ghost.title), true, w);
+};
+
+/** The widths a placeholder may take on its line, and its heights at each. */
+export const ghostSizing = (ghost: Announced) => {
+    const kind = kindOf(ghost.type);
+
+    return {
+        start: ghostSpan(ghost).w,
+        min: kind === 'key_number' ? KEY_NUMBER_START_W : SPAN_MIN[kind].w,
+        max: SPAN_MAX[kind].w,
+        bandAt: (w: number) => ghostBand(ghost, w),
+    };
 };
 
 // The kind's name as the session panel shows it.
@@ -59,10 +99,19 @@ const KIND_WORDS: Record<Exclude<ComingType, null>, string> = {
     table: 'Table',
 };
 
-/** A placeholder's label, such as `Line chart · drawing`, or `Planned` for a
- *  card whose kind a waiting plan has not named. */
+/** A placeholder's label: its kind, or `Planned` for a card whose kind a
+ *  waiting plan has not named. */
 export const ghostLabel = (type: ComingType): string =>
-    type === null ? 'Planned' : `${KIND_WORDS[type]} · drawing`;
+    type === null ? 'Planned' : KIND_WORDS[type];
+
+/** The words after the label of a card a drawing call has announced. */
+export const DRAWING = ' · drawing';
+
+// How long each placeholder of a batch waits after the first before it comes
+// in, in ms. The gaps shrink, and the ones past the last come with it.
+const LATE_MS = [0, 60, 110, 150];
+
+export const lateMs = (order: number): number => LATE_MS[Math.min(order, LATE_MS.length - 1)] ?? 0;
 
 /** The placeholders whose label another in the same list shares, which show
  *  their titles to be told apart. */

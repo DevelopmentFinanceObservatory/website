@@ -15,6 +15,10 @@
  */
 
 import type { ChartWidget } from '../chat/widgets';
+import { footPx } from './footFit.ts';
+import { legendLabels } from './seriesLabels.ts';
+import { CARD_INSET, CELL_PX, headPx } from './tableFit.ts';
+import { textWidth, wrappedLines } from './textFit.ts';
 
 /** Cells of plot height one category takes in a ranking, by default. */
 export const ROW_PITCH = 1;
@@ -36,7 +40,7 @@ export const PLOT_RATIO = 16 / 9;
 
 /** The band of a plot's ratio, from the tallest plot to the flattest. */
 export const RATIO_MIN = 5 / 4;
-export const RATIO_MAX = 21 / 9;
+export const RATIO_MAX = 3;
 
 /** A sparkline's plot height in cells. */
 export const SPARK_PLOT_ROWS = 3;
@@ -62,8 +66,8 @@ export const KEEP_DISTANCE = 0.6;
  *  so counting their px would tie the height in cells to the window's width. */
 export const CARD_BORDERS = 0.1;
 
-/** Lines a category name may run to, and the line height Chart.js gives
- *  each as a multiple of the font size. */
+/** Lines a category name may run to in a plot too short for all it needs, and
+ *  the line height Chart.js gives each as a multiple of the font size. */
 export const LABEL_LINES = 2;
 export const LABEL_LINE_HEIGHT = 1.2;
 
@@ -73,13 +77,17 @@ export const labelFontSize = (scale: number): number => 8 * scale;
 /** The design cell in px, which `scale` is measured against. */
 const DESIGN_CELL = 20;
 
-/** The least pitch, in cells, of a ranking any of whose names wraps. It is
- *  two label lines, so autoSkip keeps every name. */
-export const PITCH_WRAPPED = (LABEL_LINES * LABEL_LINE_HEIGHT * labelFontSize(1)) / DESIGN_CELL;
+/** The px kept between two names of more than LABEL_LINES lines, so each reads
+ *  as its own block. */
+const LABEL_GAP = 4;
 
-/** The least pitch a ranking may take, by whether any of its names wraps. */
-export const pitchFloor = (wrapped: boolean): number =>
-    wrapped ? Math.max(PITCH_MIN, PITCH_WRAPPED) : PITCH_MIN;
+/** The least pitch, in cells, of a ranking whose longest name runs to `lines`
+ *  lines. It holds them all, so autoSkip keeps every name. */
+export const pitchFloor = (lines: number): number => {
+    const gap = lines > LABEL_LINES ? LABEL_GAP : 0;
+
+    return Math.max(PITCH_MIN, (lines * LABEL_LINE_HEIGHT * labelFontSize(1) + gap) / DESIGN_CELL);
+};
 
 const clampTo = (value: number, min: number, max: number): number =>
     Math.min(Math.max(value, min), max);
@@ -88,9 +96,10 @@ const clampTo = (value: number, min: number, max: number): number =>
  *  it is stored, so a stored ratio flatter than the band grows on open. */
 export const clampRatio = (ratio: number): number => clampTo(ratio, RATIO_MIN, RATIO_MAX);
 
-/** A row pitch inside the band, floored at `floor` (pitchFloor). */
+/** A row pitch inside the band, floored at `floor` (pitchFloor), which may
+ *  pass the band's top. */
 export const clampPitch = (pitch: number, floor = PITCH_MIN): number =>
-    clampTo(pitch, Math.max(PITCH_MIN, floor), PITCH_MAX);
+    clampTo(pitch, Math.max(PITCH_MIN, floor), Math.max(PITCH_MAX, floor));
 
 export type PlotShape =
     | { kind: 'rows'; rows: number; pitch: number }
@@ -240,68 +249,130 @@ export const shapeForRows = (
     return shape;
 };
 
-// Budgets in cells for what a card measures once it mounts: the title, the
-// left-out line and the source line; the legend's one line; the value axis
-// under a ranking; and the card's padding on either side of the plot.
-const CHROME_BUDGET = 7.5;
-const LEGEND_BUDGET = 1;
-const BAND_BUDGET = 2.5;
-const INSET_BUDGET = 1.7;
+// What a card measures once it mounts, in px at the design cell: the card's
+// 16 px gap (Card.module.scss) on either side of the plot, and a legend's 10 px
+// type at line height 1.3, its 10 px swatch 4 px before the name, its entries'
+// least width and its 10 px gaps (ChartCard.module.scss). The band is the value
+// axis and its name under a ranking, as Chart.js lays them out.
+const CARD_GAP = 16;
+const LEGEND_TYPE = 10;
+const LEGEND_LINE = LEGEND_TYPE * 1.3;
+const LEGEND_MARK = 10 + 4;
+const LEGEND_GAP = 10;
+const LEGEND_ENTRY_MIN = 120;
+const BAND_BUDGET = 2.7;
 
-/** The height in cells a fresh card spawns at, before anything is measured:
- *  the same rules over the budgets, so the measured fit moves the card by a
- *  cell or two at most. */
-export const estimatedRows = (
-    chart: Shaped & Pick<ChartWidget, 'series'>,
-    line: boolean,
-    widthCells: number,
-): number => {
-    const shape = plotShape(chart, line);
-    const legend = shape.kind === 'ratio' && chart.series.length > 1 ? LEGEND_BUDGET : 0;
+type Estimated = Shaped & Pick<ChartWidget, 'title' | 'series' | 'info'>;
 
-    return fittedRows({
-        chrome: CHROME_BUDGET + legend,
-        plot: plotHeight(shape, {
-            plotWidth: widthCells - INSET_BUDGET,
-            band: BAND_BUDGET,
-            cell: 1,
-        }),
-        cell: 1,
-        shape,
-    });
+// A legend's height with its gap. An entry is as wide as its name, up to half
+// the legend, and rows fill in order. A legend whose names each fit one line is
+// budgeted as one row.
+const legendPx = (series: Estimated['series'], inner: number): number => {
+    const most = (inner - LEGEND_GAP) / 2;
+    const rows: { width: number; lines: number }[] = [];
+
+    for (const name of legendLabels(series.map(({ label }) => label))) {
+        const natural = LEGEND_MARK + textWidth(name, 400, LEGEND_TYPE);
+        const width = Math.min(Math.max(natural, LEGEND_ENTRY_MIN), most);
+        const lines = wrappedLines(name, most - LEGEND_MARK, 400, LEGEND_TYPE, 'anywhere');
+        const row = rows.at(-1);
+
+        if (row && row.width + LEGEND_GAP + width <= inner) {
+            row.width += LEGEND_GAP + width;
+            row.lines = Math.max(row.lines, lines);
+        } else {
+            rows.push({ width, lines });
+        }
+    }
+
+    if (rows.every(({ lines }) => lines <= 1)) {
+        return LEGEND_LINE + CARD_GAP;
+    }
+
+    return (
+        rows.reduce((sum, { lines }) => sum + lines * LEGEND_LINE, 0) +
+        (rows.length - 1) * LEGEND_GAP +
+        CARD_GAP
+    );
 };
 
+// The least pitch a chart is estimated to take as a ranking, from the lines
+// its longest name needs in the gutter.
+const estimatedFloor = ({ categories }: Estimated, widthCells: number): number => {
+    const gutter = (widthCells * CELL_PX - CARD_INSET) * GUTTER_SHARE;
+
+    return pitchFloor(
+        Math.max(1, ...categories.map((name) => wrappedLines(name, gutter, 700, labelFontSize(1)))),
+    );
+};
+
+const estimatedMetrics = (
+    { title, info, series }: Estimated,
+    shape: PlotShape,
+    widthCells: number,
+): PlotMetrics => {
+    const inner = widthCells * CELL_PX - CARD_INSET;
+    const legend = shape.kind === 'ratio' && series.length > 1 ? legendPx(series, inner) : 0;
+    const chrome = CARD_INSET + headPx(title, inner) + legend + 2 * CARD_GAP + footPx(info, inner);
+
+    return {
+        chrome: chrome / CELL_PX,
+        plotWidth: inner / CELL_PX,
+        band: BAND_BUDGET,
+        cell: 1,
+    };
+};
+
+/** The heights a fresh card is estimated to take at a width (flexRows): the
+ *  same rules over the estimates, before anything is measured. */
+export const estimatedFlex = (chart: Estimated, line: boolean, widthCells: number) => {
+    const shape = plotShape(chart, line);
+    const floor = shape.kind === 'rows' ? estimatedFloor(chart, widthCells) : PITCH_MIN;
+
+    return flexRows(shape, estimatedMetrics(chart, shape, widthCells), floor);
+};
+
+/** The height in cells a fresh card spawns at, its default shape's, so the
+ *  measured fit moves the card by a cell or two at most. */
+export const estimatedRows = (chart: Estimated, line: boolean, widthCells: number): number =>
+    estimatedFlex(chart, line, widthCells).ideal;
+
 /**
- * A category name set in the label gutter: whole while it fits, broken into
- * two lines at a word when it does not, and cut with an ellipsis only when
- * the second line still overflows. `fits` reports whether a string fits the
- * gutter in the label type.
+ * A category name set in the label gutter: whole while it fits, broken at
+ * words into the lines it needs when it does not. Past `limit` lines the last
+ * one is cut with an ellipsis. `fits` reports whether a string fits the gutter
+ * in the label type.
  */
-export const wrapLabel = (label: string, fits: (text: string) => boolean): string | string[] => {
+export const wrapLabel = (
+    label: string,
+    fits: (text: string) => boolean,
+    limit = Infinity,
+): string | string[] => {
     if (fits(label)) {
         return label;
     }
 
-    const [head = '', ...words] = label.split(' ');
-    let first = head;
+    const lines: string[] = [];
 
-    while (words[0] != null && fits(`${first} ${words[0]}`)) {
-        first = `${first} ${words.shift()}`;
+    for (const word of label.split(' ')) {
+        const line = lines.at(-1);
+
+        if (line !== undefined && fits(`${line} ${word}`)) {
+            lines[lines.length - 1] = `${line} ${word}`;
+        } else {
+            lines.push(word);
+        }
     }
 
-    let second = words.join(' ');
+    if (lines.length > limit) {
+        let last = lines.splice(limit - 1).join(' ');
 
-    if (!second) {
-        return first;
-    }
-
-    if (!fits(second)) {
-        while (second.length > 1 && !fits(`${second}…`)) {
-            second = second.slice(0, -1);
+        while (last.length > 1 && !fits(`${last}…`)) {
+            last = last.slice(0, -1);
         }
 
-        second = `${second.trimEnd()}…`;
+        lines.push(`${last.trimEnd()}…`);
     }
 
-    return [first, second];
+    return lines.length > 1 ? lines : lines[0]!;
 };

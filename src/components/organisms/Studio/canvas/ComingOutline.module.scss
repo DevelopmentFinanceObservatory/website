@@ -1,0 +1,358 @@
+@use "variables" as *;
+@use "mixins" as *;
+@use "../shells/prompt/textFloor" as *;
+@use "slotMotion" as *;
+
+// How long an outline that no card took goes for, and how long the sketch and
+// the words of any outline that goes take to clear what comes in its place.
+$leave: 160ms;
+$clear: 80ms;
+
+// A kind's sketch and words giving way to another's, inside the outline's
+// change of size.
+$swap: 200ms;
+
+// The time a waiting sketch takes to fade down, and again to come back.
+$breath: 1.8s;
+
+// A card on its way: the card's own surface at low strength behind a light
+// dashed border, a member of the rows at the size its card will take, so the
+// card lands in its place. It is placed by its inline `translate` as a slot
+// is, on the slot's curve, so it moves with the cards around it. It lies
+// under its neighbours (z-index 0), as a leaving card does. What changes state
+// is a transition, so each change starts from where the one before it had got
+// to. Only the entrance waits (`--late`, its place in the batch).
+.coming {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    box-sizing: border-box;
+    pointer-events: none;
+    background-color: color-mix(
+        in sRGB,
+        var(--th-card, var(--color-white)) var(--th-outline-face, 60%),
+        transparent
+    );
+    border: 1px dashed var(--color-gray-1600);
+    border-radius: rem(6);
+    transform-origin: 0 0;
+    transition:
+        translate $slot-dur $slot-ease,
+        width 0.2s $ease-out,
+        height 0.2s $ease-out,
+        opacity $slot-dur $ease-out var(--late),
+        scale $slot-dur $slot-ease var(--late);
+
+    @starting-style {
+        opacity: 0;
+        scale: 0.97;
+    }
+}
+
+// It leaves without a card, faster than it came.
+.comingLeaving {
+    opacity: 0;
+    scale: 0.98;
+    transition-delay: 0s;
+    transition-duration: $slot-dur, 0.2s, 0.2s, $leave, $leave;
+}
+
+// Its card fades in over it at the same rect. The surface and the border hold
+// until the card covers them, so the frame is never empty, and the sketch and
+// the words go at once to clear the card's own.
+.comingLanded {
+    opacity: 0;
+    transition-delay: 0s, 0s, 0s, $prompt-arrive, 0s;
+    transition-duration: $slot-dur, 0.2s, 0.2s, 60ms, $slot-dur;
+}
+
+.comingLeaving,
+.comingLanded {
+    .kind,
+    .comingLabel {
+        opacity: 0;
+        transition-duration: $clear;
+    }
+
+    .sketch {
+        animation-play-state: paused;
+    }
+}
+
+// The sketch stands still and fades down and back for as long as the outline
+// waits, on the compositor, so a page busy with an answer does not hold it up.
+// Every sketch runs on one clock (`inStep`). It is held at the strength it has
+// when the outline goes.
+.sketch {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    animation: breathe $breath ease-in-out var(--clock, 0s) infinite alternate;
+}
+
+@keyframes breathe {
+    to {
+        opacity: 0.45;
+    }
+}
+
+.kind {
+    position: absolute;
+    transition:
+        opacity $swap $ease-out,
+        filter $swap $ease-out;
+
+    // A sketch that replaces another. The blur hides the two overlapping.
+
+    @starting-style {
+        opacity: 0;
+        filter: blur(3px);
+    }
+
+    &[data-off] {
+        opacity: 0;
+        filter: blur(3px);
+    }
+
+    svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+    }
+}
+
+// A sketch that comes with its surface fades in with it.
+.kindFirst {
+    @starting-style {
+        opacity: 1;
+        filter: none;
+    }
+}
+
+// Where a chart card draws its plot: under a title, over a source line.
+.kindChart {
+    inset: rem(72) rem(16) rem(56);
+}
+
+// Where a key number card has its figure and caption, which stand a fixed
+// height above its foot.
+.kindStat {
+    right: rem(16);
+    bottom: rem(52);
+    left: rem(16);
+}
+
+.rule {
+    fill: none;
+    stroke: var(--th-line, var(--color-net-mid));
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+
+// The line is drawn from left to right as the surface settles.
+// The room above and below keeps its stroke whole.
+.trend {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(-10% 0 -10% 0);
+
+    .kindFirst & {
+        transition: clip-path 400ms $slot-ease calc(var(--late) + 40ms);
+
+        @starting-style {
+            clip-path: inset(-10% 100% -10% 0);
+        }
+    }
+
+    path {
+        fill: none;
+        stroke: var(--color-sage);
+        stroke-width: 2.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        vector-effect: non-scaling-stroke;
+    }
+}
+
+// A ranking, since a bar chart compares names in all but a few answers: a bar a
+// row, right of the room their names take.
+.ranking {
+    position: absolute;
+    inset: 0 0 0 24%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+}
+
+.bar {
+    position: relative;
+    height: 9%;
+    transform-origin: 0 50%;
+
+    // The name.
+    &::before {
+        position: absolute;
+        top: 50%;
+        right: calc(100% + #{rem(8)});
+        width: calc(12% + var(--bar) * 1.6%);
+        height: rem(6);
+        content: "";
+        background-color: var(--color-sage);
+        border-radius: rem(3);
+        opacity: 0.4;
+        translate: 0 -50%;
+    }
+
+    .kindFirst & {
+        transition: scale $slot-dur $slot-ease calc(var(--late) + var(--bar) * 20ms);
+
+        @starting-style {
+            scale: 0 1;
+        }
+    }
+
+    span {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: var(--length);
+        background-color: var(--color-sage);
+        border-radius: 0 rem(4) rem(4) 0;
+        opacity: 0.55;
+    }
+}
+
+.figure,
+.caption {
+    display: block;
+    background-color: var(--color-sage);
+    border-radius: rem(3);
+    transform-origin: 0 50%;
+
+    .kindFirst & {
+        transition: scale $slot-dur $slot-ease calc(var(--late) + 40ms);
+
+        @starting-style {
+            scale: 0.6 1;
+        }
+    }
+}
+
+.figure {
+    width: rem(92);
+    height: rem(26);
+    opacity: 0.6;
+}
+
+.caption {
+    width: rem(64);
+    height: rem(8);
+    margin-top: rem(10);
+    opacity: 0.4;
+}
+
+.comingLabel {
+    position: absolute;
+    top: rem(14);
+    right: rem(16);
+    left: rem(16);
+    color: var(--th-outline-label, var(--color-stone));
+    transition: opacity $swap $ease-out;
+}
+
+// Every kind the outline has been, one over the other.
+.words {
+    display: grid;
+    margin: 0;
+    font-family: var(--font-dm-mono);
+    font-size: rem-floor(11);
+    line-height: rem(16);
+    letter-spacing: -0.02em;
+}
+
+.comingKind {
+    grid-area: 1 / 1;
+    white-space: nowrap;
+    transition:
+        opacity $swap $ease-out,
+        filter $swap $ease-out;
+
+    // Words that replace others.
+    &:not(:first-child) {
+        @starting-style {
+            opacity: 0;
+            filter: blur(2px);
+        }
+    }
+
+    &[data-off] {
+        opacity: 0;
+        filter: blur(2px);
+    }
+}
+
+.drawing,
+.comingTitle {
+    transition: opacity $swap $ease-out;
+
+    @starting-style {
+        opacity: 0;
+    }
+}
+
+.comingTitle {
+    margin: rem(4) 0 0;
+    font-family: var(--font-outfit);
+    font-size: rem-floor(13);
+    line-height: rem(18);
+}
+
+// Under reduced motion an outline takes its place and its size at once, its
+// sketch comes drawn and nothing in it moves. The fades stay, and a batch comes
+// together.
+
+@media (prefers-reduced-motion: reduce) {
+    .coming,
+    .comingLeaving {
+        scale: none;
+        transition-delay: 0s;
+        transition-duration: 0s, 0s, 0s, 200ms, 0s;
+
+        @starting-style {
+            scale: none;
+        }
+    }
+
+    .comingLanded {
+        transition-delay: 0s, 0s, 0s, $prompt-arrive, 0s;
+        transition-duration: 0s, 0s, 0s, 60ms, 0s;
+    }
+
+    .sketch {
+        animation: none;
+    }
+
+    .kind,
+    .comingKind {
+        filter: none;
+
+        &[data-off] {
+            filter: none;
+        }
+
+        @starting-style {
+            filter: none;
+        }
+    }
+
+    .kindFirst {
+        .trend,
+        .bar,
+        .figure,
+        .caption {
+            transition: none;
+        }
+    }
+}

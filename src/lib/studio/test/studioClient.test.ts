@@ -249,7 +249,7 @@ test('runInterrupt: a switch posts exactly the interrupt members and the switch 
         conversation_id: 'conv',
         interrupt_id: 'int-1',
         ...switchReply,
-        client_features: ['unit_question', 'multi_select'],
+        client_features: ['unit_question', 'multi_select', 'session_title'],
     });
 });
 
@@ -459,7 +459,10 @@ test('runApplyChoice: a chip posts the harness fixture request, with no message'
     assert.equal(fetch.mock.calls[0]?.arguments[0], '/api/studio/turn');
     const body = JSON.parse(init.body as string) as { apply_choice: Record<string, unknown> };
 
-    assert.deepEqual(body, { ...request, client_features: ['unit_question', 'multi_select'] });
+    assert.deepEqual(body, {
+        ...request,
+        client_features: ['unit_question', 'multi_select', 'session_title'],
+    });
     assert.equal(body.apply_choice.turn, chip.turn);
     assert.equal(body.apply_choice.spec_id, chip.spec_id);
 });
@@ -489,7 +492,7 @@ test('runApplyUnit: a card pick posts the harness fixture request, with no messa
     assert.equal(fetch.mock.calls[0]?.arguments[0], '/api/studio/turn');
     assert.deepEqual(JSON.parse(init.body as string), {
         ...request,
-        client_features: ['unit_question', 'multi_select'],
+        client_features: ['unit_question', 'multi_select', 'session_title'],
     });
 });
 
@@ -1108,7 +1111,7 @@ test('runApplyChange: a years change posts the harness fixture request, with no 
     assert.equal(fetch.mock.calls[0]?.arguments[0], '/api/studio/turn');
     assert.deepEqual(JSON.parse(init.body as string), {
         ...request,
-        client_features: ['unit_question', 'multi_select'],
+        client_features: ['unit_question', 'multi_select', 'session_title'],
     });
 });
 
@@ -1305,7 +1308,7 @@ test('a stream-starting request carries hold_removals only when asked, else the 
     };
     // The bodies a page sends without hold_removals, with the years change as
     // the contract names it.
-    const features = ['unit_question', 'multi_select'];
+    const features = ['unit_question', 'multi_select', 'session_title'];
     const production = [
         {
             kind: 'turn.request',

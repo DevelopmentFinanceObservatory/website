@@ -70,7 +70,11 @@ export const studioIdentity = (
                     }),
                 ]);
             } catch (error) {
-                console.error('studio: the session was not read for x-dfo-caller', error);
+                // A session read error can carry the cookie it read, so only its name.
+                console.error(
+                    'studio: the session was not read for x-dfo-caller',
+                    error instanceof Error ? error.name : 'unknown',
+                );
 
                 return null;
             } finally {

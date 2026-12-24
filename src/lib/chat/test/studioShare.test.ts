@@ -1,14 +1,28 @@
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
+import { build } from 'esbuild';
+
+import { SPAN_DEFAULT } from '../../../components/organisms/Studio/canvas/layout.ts';
+import type {
+    SavedBoard,
+    useSlots as UseSlots,
+} from '../../../components/organisms/Studio/canvas/useSlots.ts';
+import type { renderHook as RenderHook } from '../../studio/test/hookRuntime.ts';
 import type { SavedConversation } from '../history.ts';
+import type { Widget } from '../widgets.ts';
 
 const { buildStudioShare, studioShareRefusal } = await import('../studioShare.ts');
 const { makeStudioShare } = await import('../makeStudioShare.ts');
 const { CardsRefusedError, PageLimitsError } = await import('../../components/sharePages.ts');
 
+const REPO = join(import.meta.dirname, '../../../..');
 const FLAGS = ['V2_COMPONENTS_ENABLED', 'V2_COMPONENT_SHARE_WRITES_ENABLED'] as const;
 const before = FLAGS.map((name) => process.env[name]);
 
@@ -221,6 +235,183 @@ test('a snapshot is made of components only when its cards stand in the default 
     assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, row: 11 } } }), 2);
     // One card dragged wider.
     assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, row: 11, w: 30 } } }), 0);
+});
+
+// The board's hook, bundled with React's test runtime (hookRuntime.ts).
+const openBoard = async () => {
+    const out = await mkdtemp(join(tmpdir(), 'share-board-'));
+    const outfile = join(out, 'board.mjs');
+
+    try {
+        await build({
+            stdin: {
+                contents: [
+                    "export { useSlots } from '@/components/organisms/Studio/canvas/useSlots';",
+                    "export { renderHook } from './src/lib/studio/test/hookRuntime.ts';",
+                ].join('\n'),
+                resolveDir: REPO,
+                loader: 'ts',
+            },
+            absWorkingDir: REPO,
+            bundle: true,
+            platform: 'node',
+            format: 'esm',
+            outfile,
+            alias: { '@': './src', react: './src/lib/studio/test/hookRuntime.ts' },
+            logLevel: 'error',
+        });
+        Object.assign(globalThis, {
+            window: globalThis,
+            requestAnimationFrame: (run: () => void) => setImmediate(run),
+            cancelAnimationFrame: (id: NodeJS.Immediate) => clearImmediate(id),
+        });
+
+        return (await import(pathToFileURL(outfile).href)) as {
+            useSlots: typeof UseSlots;
+            renderHook: typeof RenderHook;
+        };
+    } finally {
+        await rm(out, { recursive: true, force: true });
+    }
+};
+
+test('a share keeps a size its owner chose or names it, and ignores one the board gave', async () => {
+    for (const name of FLAGS) process.env[name] = 'true';
+
+    const { useSlots, renderHook } = await openBoard();
+    const table = {
+        ...WIDGET,
+        kind: 'table',
+        columns: ['Year', 'Aid'],
+        rows: Array.from({ length: 40 }, (_, at) => [String(1980 + at), '1']),
+    };
+    // A card at the width it starts with, which names no size of its owner's.
+    const startOf = (kind: 'chart' | 'table') => ({
+        c1: { col: 0, row: 0, w: SPAN_DEFAULT[kind].w, h: 14 },
+    });
+    type Slots = ReturnType<typeof UseSlots>;
+    const showAll = (slots: Slots) => slots.claimSize('c1');
+    const tidy = (slots: Slots) => void slots.actions.tidy();
+    const cases: {
+        name: string;
+        widget?: object;
+        // The sizes the canvas holds beside the board.
+        shapes?: object;
+        // A saved board that is opened again.
+        opened?: {
+            initialLayout: ReturnType<typeof startOf>;
+            initialPads?: Record<string, number>;
+        };
+        acts?: ((slots: Slots) => void)[];
+        kept?: boolean;
+    }[] = [
+        { name: 'untouched', shapes: { ratios: { c1: 2 } } },
+        { name: 'rows the board gave', widget: table, shapes: { shownRows: { c1: 14 } } },
+        {
+            name: 'Show all',
+            widget: table,
+            shapes: { shownRows: { c1: 40 } },
+            acts: [showAll],
+            kept: true,
+        },
+        {
+            name: 'Show all, then Tidy',
+            widget: table,
+            shapes: { shownRows: { c1: 40 } },
+            acts: [showAll, tidy],
+            kept: true,
+        },
+        {
+            name: 'Show all, then Show fewer',
+            widget: table,
+            shapes: { shownRows: { c1: 10 } },
+            acts: [showAll, showAll],
+        },
+        ...(
+            [
+                ['ratios', 'chart'],
+                ['pitches', 'chart'],
+                ['shownRows', 'table'],
+            ] as const
+        ).map(([key, kind]) => ({
+            name: `a save with no marks and ${key}`,
+            widget: kind === 'table' ? table : WIDGET,
+            shapes: { [key]: { c1: 20 } },
+            opened: { initialLayout: startOf(kind) },
+            kept: true,
+        })),
+        {
+            name: 'a save with no marks and pads',
+            opened: { initialLayout: startOf('chart'), initialPads: { c1: 2 } },
+            kept: true,
+        },
+    ];
+
+    for (const { name, widget = WIDGET, shapes, opened, acts = [], kept = false } of cases) {
+        const sizes = { ratios: {}, pitches: {}, shownRows: {}, ...shapes };
+        const props = {
+            widgets: [widget] as unknown as Widget[],
+            views: {},
+            notes: {},
+            turns: {},
+            viewCols: 34,
+            shapes: sizes,
+            ...opened,
+        };
+        let board: SavedBoard | undefined;
+        const onLayoutChange = (saved: SavedBoard) => {
+            board = saved;
+        };
+        const hook = renderHook(() => useSlots({ ...props, onLayoutChange }));
+
+        await hook.settle();
+
+        for (const act of acts) {
+            act(hook.result());
+            await hook.settle();
+        }
+
+        hook.unmount();
+        assert.ok(board?.layout.c1, name);
+
+        const request = {
+            saved: {
+                ...saved,
+                widgets: [widget],
+                ...sizes,
+                ...board,
+            } as unknown as SavedConversation,
+            cardId: 'c1',
+        };
+
+        for (const kind of ['canvas', 'card'] as const) {
+            const label = `${name}, ${kind}`;
+            const live = await buildStudioShare(deps, { ...request, kind, mode: 'live' });
+            const snapshot = await buildStudioShare(deps, { ...request, kind, mode: 'snapshot' });
+
+            assert.ok(!(snapshot instanceof Response), label);
+
+            if (!kept) {
+                assert.ok(!(live instanceof Response), label);
+                assert.equal(live.cards.length, 1, label);
+
+                continue;
+            }
+
+            assert.ok(live instanceof Response, label);
+
+            const { code, limits } = await live.json();
+
+            assert.equal(code, 'share_page_limits', label);
+            assert.deepEqual(limits, [{ cause: 'size', id: 'c1', title: 'Aid to Kenya' }], label);
+            // The snapshot holds the card and its size whole.
+            assert.deepEqual(snapshot.cards, [], label);
+
+            for (const [key, value] of Object.entries({ ...shapes, pads: board.pads })) {
+                assert.deepEqual(snapshot.payload[key], value, label);
+            }
+        }
+    }
 });
 
 test('an order that is no list, or holds a member that is none, is ignored', async () => {

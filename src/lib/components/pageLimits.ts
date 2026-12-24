@@ -73,7 +73,7 @@ const limitText = (limit: NamedLimit): string => {
         case 'view':
             return `${named(limit.title)} is a table switched to a chart.`;
         case 'size':
-            return `${named(limit.title)} has been resized.`;
+            return `${named(limit.title)} has another size or number of rows than a page gives it.`;
     }
 };
 

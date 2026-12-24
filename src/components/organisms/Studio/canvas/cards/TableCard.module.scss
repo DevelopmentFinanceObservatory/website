@@ -1,6 +1,7 @@
 @use "variables" as *;
 @use "mixins" as *;
 @use "shared" as *;
+@use "../slotMotion" as *;
 
 // The sizes here are the ones lib/studio/tableFit estimates a card from:
 // the row pitch, the header's padding and label width, the caption's pull
@@ -58,6 +59,25 @@ $tint: color-mix(
         background: linear-gradient(90deg, transparent, var(--th-card, var(--color-white)));
         opacity: 0;
         transition: opacity 0.15s $ease-out;
+    }
+}
+
+// On a card that took an outline's place, the rows are uncovered from the top
+// down, over the outline's sketch of them.
+
+@media (prefers-reduced-motion: no-preference) {
+    [data-landed] .tableFrame {
+        animation: rows-in 420ms $slot-ease backwards;
+    }
+}
+
+@keyframes rows-in {
+    0% {
+        clip-path: inset(0 0 100%);
+    }
+
+    100% {
+        clip-path: inset(0);
     }
 }
 
@@ -154,6 +174,11 @@ $tint: color-mix(
         left: 0;
     }
 
+    // A names column's labels read from the left, and so does its header.
+    .names {
+        text-align: left;
+    }
+
     th:first-child {
         z-index: 2;
         text-align: left;
@@ -180,17 +205,18 @@ $tint: color-mix(
     }
 }
 
-// A row label stops at ROW_LABEL_MAX (lib/studio/tableFit) and ends in an
-// ellipsis, so the held first column leaves the values most of the table.
-// On a table narrower than the narrowest card the cap is 40% of the table.
-// The cell's title and the text itself keep the whole label. It stays on one
-// line, so the row pitch holds.
+// A row label or a variable's name stops at ROW_LABEL_MAX
+// (lib/studio/tableFit) and wraps, so it leaves the values most of the table and two long names
+// that differ near the end read apart. On a table narrower than the narrowest
+// card the cap is 40% of the table. The width keeps the column at the label's
+// one-line width up to the cap.
 .label {
     display: block;
+    width: max-content;
     max-width: min(rem(160), 40cqi);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    text-align: left;
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
 
 // A name that repeats the row above: gone for the eye, read by a screen

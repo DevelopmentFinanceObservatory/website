@@ -226,7 +226,7 @@ test('the card answers the harness fixture frame with the fixture reply', async 
     assert.ok(answers);
     assert.deepEqual(await posted(t, request, clarifyReply(clarify, answers)), {
         ...request,
-        client_features: ['unit_question', 'multi_select'],
+        client_features: ['unit_question', 'multi_select', 'session_title'],
     });
 });
 
@@ -271,7 +271,7 @@ test('a fallback unit pick is a plain single-select question answered with an op
     assert.ok(answers);
     assert.deepEqual(await posted(t, request, clarifyReply(clarify, answers)), {
         ...request,
-        client_features: ['unit_question', 'multi_select'],
+        client_features: ['unit_question', 'multi_select', 'session_title'],
     });
     assert.equal(clarifyAnswer(clarify, answers), 'You chose: Current US dollars');
 });

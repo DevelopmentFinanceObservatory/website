@@ -61,9 +61,9 @@ export const naturalEmbedHeight = ({
 /**
  * What a one-card embed draws, which decides how its height is measured. A
  * `chart` fills its container and holds its content to the chart's least
- * height (`contentMin` above); a `table` grows with its rows, so the embed
- * lifts the card's height to measure them; anything else (a key number, a
- * text card) measures as laid out. `kind` is the card's kind and `view` the
+ * height (`contentMin` above); a `table` grows with its rows and a
+ * `key_number` with the lines its text wraps to, so the embed lifts the card's
+ * height to measure either; anything else (a text card) measures as laid out. `kind` is the card's kind and `view` the
  * view it is drawn in (layout's resolveCardView, null for a card with no
  * chart form), so a chart shown as a table measures as a table and a table
  * shown as a chart as a chart.
@@ -74,8 +74,12 @@ export const embedContentOf = ({
 }: {
     kind: 'chart' | 'table' | 'key_number' | 'text';
     view: 'chart-bar' | 'chart-line' | 'chart-table' | null;
-}): 'chart' | 'table' | 'other' => {
-    if (kind === 'key_number' || kind === 'text') {
+}): 'chart' | 'table' | 'key_number' | 'other' => {
+    if (kind === 'key_number') {
+        return kind;
+    }
+
+    if (kind === 'text') {
         return 'other';
     }
 
