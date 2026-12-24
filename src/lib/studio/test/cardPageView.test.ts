@@ -94,7 +94,7 @@ test('a described card keys its rows years, unit, shows, counts, within, then ho
 test('a computed card keeps its calculation and says who computed it', () => {
     const view = page({ widget: card(info(COMPUTED)) });
 
-    assert.deepEqual(keys(view), ['years', 'unit']);
+    assert.deepEqual(keys(view), ['years', 'unit', 'data_through', 'last_refreshed']);
     assert.ok(view?.calculation);
     assert.ok(view?.from);
     assert.deepEqual(view?.inputs, []);
