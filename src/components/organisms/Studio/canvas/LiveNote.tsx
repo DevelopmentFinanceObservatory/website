@@ -4,6 +4,14 @@ import styles from './LiveNote.module.scss';
 
 import { isLiveCanvas, type LiveCanvas, liveNote } from '@/lib/studio/liveCards';
 
+/** A line on how current what the page shows is, beside the live dot. */
+export const CanvasNote = ({ children, className }: { children: string; className?: string }) => (
+    <span className={classNames(styles.note, className)} data-live-note="">
+        <span className={styles.dot} aria-hidden="true" />
+        {children}
+    </span>
+);
+
 /**
  * The one line a live canvas carries: its data is current or may not be the
  * latest, how recent it is when `dataThrough` is given, and its titles and
@@ -21,10 +29,7 @@ const LiveNote = ({
     className?: string;
 }) =>
     isLiveCanvas(live) ? (
-        <span className={classNames(styles.note, className)} data-live-note="">
-            <span className={styles.dot} aria-hidden="true" />
-            {liveNote(live, dataThrough)}
-        </span>
+        <CanvasNote className={className}>{liveNote(live, dataThrough)}</CanvasNote>
     ) : null;
 
 export default LiveNote;

@@ -22,6 +22,8 @@ export type BoardCards = {
     titles: Record<string, string>;
     notes: Record<string, string>;
     views: Record<string, CardView>;
+    /** What each card whose data may not be the latest says of it in More Info. */
+    staleLines: Record<string, string>;
     /** The cards with nothing to draw, and what each says in its box. */
     unavailable: Record<string, string>;
 };
@@ -113,6 +115,7 @@ export const SharedBoard = ({
                         // Its files are in `data`.
                         widget={null}
                         open={infoId !== null}
+                        staleLine={infoId === null ? undefined : cards.staleLines[infoId]}
                         autoFocus
                         returnFocus={() =>
                             boardRef.current?.querySelector<HTMLElement>(

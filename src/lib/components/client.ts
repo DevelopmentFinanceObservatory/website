@@ -36,6 +36,9 @@ export type Component = {
     sourceVersion: string | null;
     selection: Record<string, unknown> | null;
     drawnVersion: string | null;
+    /** Whether the drawing may not be the latest, of a card that follows its dataset
+     *  (`drawn_on.stale`). False from a read that does not say. */
+    stale: boolean;
     since: string | null;
     history: { version: string; since: string }[];
     items: (string | Component)[];
@@ -155,6 +158,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
         selection: asRecord(body.select) ?? null,
         drawnVersion: text(drawn?.version),
         since: text(drawn?.since),
+        stale: drawn?.stale === true,
         history: Array.isArray(body.history)
             ? body.history.flatMap((entry) => {
                   const fields = asRecord(entry);

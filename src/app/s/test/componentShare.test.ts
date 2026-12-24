@@ -525,7 +525,8 @@ test('a page with a layout is drawn on the board, each card in its place, with i
         kind: 'page',
         live: true,
         items: [
-            { ...drawn('line', [row]), select },
+            // It follows its dataset and may not be the latest; a card that says nothing is not.
+            { ...drawn('line', [row]), select, drawn_on: { version: 'cv_a1', stale: true } },
             withdrawn,
             { ...common, id: 'comp_00000000000000000000000008', kind: 'note', text: 'Notes' },
             { ...drawn('bar', [row]), title: 'Debt', select },
@@ -564,6 +565,29 @@ test('a page with a layout is drawn on the board, each card in its place, with i
     const board = (component: Component) =>
         /<pre>(.*)<\/pre>/.exec(html(component))?.[1].replaceAll('&quot;', '"');
 
+    const behind = 'Data may not be the latest';
+    const fresh = {
+        ...page,
+        items: page.items.map((item) =>
+            typeof item === 'string' ? item : { ...item, stale: false },
+        ),
+    };
+
+    // The page says once that its data may not be the latest, whichever way it is laid out.
+    for (const component of [page, { ...page, layout: null }]) {
+        assert.equal(html(component).split(behind).length, 2);
+    }
+
+    assert.ok(!html(fresh).includes(behind));
+    assert.ok(
+        rendered({
+            ...common,
+            ...drawn('line', [row]),
+            drawn_on: { version: 'cv_a1', stale: true },
+        })
+            .split('</section>')[1]
+            ?.includes(behind),
+    );
     // The server sends the column, and the room the board will take.
     assert.match(html(page), /--rows:\d+/);
     assert.match(html(page), /line<\/figure>/);
@@ -606,6 +630,7 @@ test('a page with a layout is drawn on the board, each card in its place, with i
         );
         const files = html(page).split('</pre>')[1];
         const stated = [
+            behind,
             'Kenya has no value for 2023.',
             'Reporters overlap.',
             'No value for 2022.',

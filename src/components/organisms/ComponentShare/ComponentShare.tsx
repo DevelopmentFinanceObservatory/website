@@ -2,6 +2,7 @@ import classNames from 'classnames';
 import Image from 'next/image';
 import type { CSSProperties, ReactNode } from 'react';
 
+import { CanvasNote } from '@/components/organisms/Studio/canvas/LiveNote';
 import { type Component, hasDrawing, isDrawn } from '@/lib/components/client';
 import { boardOf } from '@/lib/components/pageBoard';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
@@ -10,7 +11,9 @@ import { creditedNames, sourceLine, type Widget } from '@/lib/chat/widgets';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
 import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
+import { cardDataDates, dataThroughText } from '@/lib/studio/dataThrough';
 import { cardDescription, legacySources } from '@/lib/studio/infoPanel';
+import { staleText } from '@/lib/studio/liveCards';
 import { shownUnit } from '@/lib/studio/statFace';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
@@ -309,6 +312,31 @@ const isLoneNumber = ({ kind, items }: Component): boolean => {
     );
 };
 
+// What is said of `cards` once one of them may not be the latest, in the words of the live note
+// of a Studio canvas, with the period their data runs through. Null while all are current.
+const staleLineOf = (cards: readonly Component[]): string | null =>
+    cards.some(({ stale }) => stale)
+        ? staleText(
+              dataThroughText(
+                  cards
+                      .filter(({ kind }) => kind !== 'note')
+                      .map(({ chart }) => cardDataDates(chart?.info).dataThrough),
+              ),
+          )
+        : null;
+
+const StaleNote = ({ cards }: { cards: readonly Component[] }) => {
+    const line = staleLineOf(cards);
+
+    return (
+        line && (
+            <p>
+                <CanvasNote>{line}</CanvasNote>
+            </p>
+        )
+    );
+};
+
 // The id on the board of a page's item at `index`.
 const cardId = (index: number): string => `card-${index + 1}`;
 
@@ -317,7 +345,14 @@ const UNAVAILABLE = 'This component is unavailable.';
 // The cards of a page as the Studio board draws them, or null for a page with a card the board has
 // no form for, such as a citation or bare rows.
 const boardCardsOf = (items: Component['items']): BoardCards | null => {
-    const cards: BoardCards = { widgets: [], titles: {}, notes: {}, views: {}, unavailable: {} };
+    const cards: BoardCards = {
+        widgets: [],
+        titles: {},
+        notes: {},
+        views: {},
+        staleLines: {},
+        unavailable: {},
+    };
 
     for (const [index, item] of items.entries()) {
         const id = cardId(index);
@@ -341,6 +376,10 @@ const boardCardsOf = (items: Component['items']): BoardCards | null => {
         if (!hasDrawing(item)) return null;
         if (item.text) cards.notes[id] = item.text;
         if (item.view) cards.views[id] = `chart-${item.view}`;
+
+        const staleLine = staleLineOf([item]);
+
+        if (staleLine) cards.staleLines[id] = staleLine;
         if (item.chart) {
             cards.widgets.push({ ...withSources(withWarnings(item.chart, item.warnings)), id });
         } else {
@@ -449,6 +488,7 @@ const Page = ({ component }: { component: Component }) => {
             <h1>{component.title ?? 'Shared page'}</h1>
             {component.text && <p className={styles.text}>{component.text}</p>}
             <Warnings warnings={warnings} />
+            <StaleNote cards={items.filter((item) => typeof item !== 'string')} />
             {cards && board ? (
                 <SharedBoard
                     cards={cards}
@@ -490,5 +530,6 @@ export const ComponentShare = ({ component }: { component: Component }) =>
     ) : (
         <Frame component={component}>
             <Card component={component} share={component} />
+            <StaleNote cards={[component]} />
         </Frame>
     );
