@@ -357,9 +357,12 @@ export const openShareLink = async (
     report({ status: 'ready', id: mint.id, mode });
 };
 
-// A component page's one layout, whatever the canvas looks like.
-const PAGE_LAYOUT =
-    "The page shows one column, each card at the page's own width, in the Observatory's theme.";
+// What a component page keeps of the canvas. A live page keeps its layout. A snapshot page is a
+// plain column or a live page made a snapshot, which its id does not tell apart.
+const PAGE_LAYOUT: Record<ShareMode, string> = {
+    live: "The page keeps the canvas's layout, or one column on a narrow screen, in the Observatory's theme.",
+    snapshot: "The page keeps the order of the cards, in the Observatory's theme.",
+};
 const LIVE_DATA =
     'Each data card shows the latest data whenever the link opens, and your titles, notes and text stay as written.';
 
@@ -378,9 +381,9 @@ export const canvasLinkText = (
         return {
             link:
                 mode === 'live'
-                    ? `Shares the canvas without the conversation. Read-only. ${PAGE_LAYOUT} ${LIVE_DATA}`
-                    : `Shares the cards of the canvas without the conversation. Read-only, with numbers that stay as they are. ${PAGE_LAYOUT}`,
-            embed: `Drops the read-only page into any site. ${PAGE_LAYOUT}`,
+                    ? `Shares the canvas without the conversation. Read-only. ${PAGE_LAYOUT.live} ${LIVE_DATA}`
+                    : `Shares the cards of the canvas without the conversation. Read-only, with numbers that stay as they are. ${PAGE_LAYOUT.snapshot}`,
+            embed: `Drops the read-only page into any site. ${PAGE_LAYOUT[mode]}`,
         };
     }
 

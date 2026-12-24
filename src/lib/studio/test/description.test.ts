@@ -395,6 +395,15 @@ test('the card vector shows what it draws, what it is within, its source, citati
             lookup: null,
         },
     ]);
+
+    // A source that two series cite is listed once.
+    const input = vectorInput('description-card-revision.json');
+    const sources = input['sources'] as object[];
+
+    assert.deepEqual(
+        describedPanel(described({ ...input, sources: [...sources, ...sources] })).sources,
+        view.sources,
+    );
 });
 
 // The kit's card vector whose drawn values each carry their World Bank code.

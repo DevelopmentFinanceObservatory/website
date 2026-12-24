@@ -8,7 +8,6 @@ import { effectiveKind, resolveCardView } from '@/components/organisms/Studio/ca
 import type { ComponentView } from '@/lib/components/client';
 import type { SharedWidget } from '@/lib/components/shareChart';
 import { DEFAULT_THEME, deriveTheme, themeVars } from '@/lib/studio/theme';
-import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 import styles from './ComponentShare.module.scss';
 
@@ -36,11 +35,19 @@ const READ_ONLY: Omit<CardExtras, 'title' | 'view'> = {
 
 /** A shared component drawn as its Studio card, a chart in its `view`. */
 export const SharedCard = ({
+    title,
+    note,
     widget,
     view: picked,
+    rowsShown,
 }: {
+    title: string;
+    /** The text of the card, shown in full in its foot. */
+    note: string | null;
     widget: SharedWidget;
     view: ComponentView | null;
+    /** The body rows a table opens at. The site's own default without it. */
+    rowsShown?: number;
 }) => {
     const host = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(24);
@@ -63,6 +70,7 @@ export const SharedCard = ({
     return (
         <div
             ref={host}
+            data-page=""
             className={kind === 'key_number' ? styles.keyNumber : styles[kind]}
             style={themeVars(theme) as CSSProperties}
         >
@@ -76,9 +84,11 @@ export const SharedCard = ({
                 // The readable card at every width: a sparkline has no axes or source.
                 ownWidth={0}
                 onFit={noop}
+                shown={rowsShown}
                 extras={{
                     ...READ_ONLY,
-                    title: widgetTitle(widget),
+                    title,
+                    note: note ?? undefined,
                     view,
                 }}
             />

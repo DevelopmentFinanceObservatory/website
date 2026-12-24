@@ -3,8 +3,9 @@ import { asRecord } from '../asRecord.ts';
 /**
  * What a component page can hold, and the parts of a canvas past it. A page is a title, a text and
  * a list of components, each with its own title and text (`ComponentCreateRequest` in dfo-apis'
- * contract/v2/openapi.yaml), and a line or bar chart also its view. It has no member for a card's
- * size, a table switched to a chart, or a theme.
+ * contract/v2/openapi.yaml), and a line or bar chart also its view. Its layout holds where
+ * each card stands and its size (./pageLayout.ts). It has no member for a table switched to a
+ * chart, or a theme.
  *
  * No server or path-alias dependency, so the Share dialog and `node --test` import it.
  */
@@ -17,16 +18,7 @@ export const TEXT_MAX_CHARS = 1000;
 export const PAGE_LIMITS_CODE = 'share_page_limits';
 
 const CANVAS_CAUSES = ['count', 'theme'] as const;
-const CARD_CAUSES = [
-    'title',
-    'note',
-    'note_and_text',
-    'text',
-    'own_text',
-    'view',
-    'size',
-    'rows',
-] as const;
+const CARD_CAUSES = ['title', 'note', 'note_and_text', 'text', 'own_text', 'view'] as const;
 
 type CanvasCause = (typeof CANVAS_CAUSES)[number];
 export type CardCause = (typeof CARD_CAUSES)[number];
@@ -81,10 +73,6 @@ const limitText = (limit: NamedLimit): string => {
             return `The text of ${named(limit.title)} is over ${TEXT_MAX_CHARS} characters.`;
         case 'view':
             return `${named(limit.title)} is a table switched to a chart.`;
-        case 'size':
-            return `${named(limit.title)} has been resized.`;
-        case 'rows':
-            return `${named(limit.title)} shows a different number of rows than a page opens with. Select "Show fewer" under the table if it is there.`;
     }
 };
 

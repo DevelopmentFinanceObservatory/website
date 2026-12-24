@@ -8,9 +8,15 @@ import { createElement, type FunctionComponent, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { componentOf, type Component } from '../../../lib/components/client.ts';
-import type { ChartWidget } from '../../../lib/chat/widgets.ts';
+import { SPAN_DEFAULT } from '../../../components/organisms/Studio/canvas/layout.ts';
+import { warningsOf } from '../../../lib/search/v2/warnings.ts';
+import type { CardInfo, ChartWidget } from '../../../lib/chat/widgets.ts';
 
 let cells = 24;
+// Whether the page is past its server HTML, on a wide screen.
+let mounted = false;
+// The card whose More Info is open, which the board's own state holds in a browser.
+let opened: string | null = null;
 let ComponentShare: FunctionComponent<{ component: Component }>;
 
 test.before(async () => {
@@ -37,7 +43,7 @@ test.before(async () => {
                 setup(build) {
                     build.onResolve(
                         {
-                            filter: /^(?:next\/image|\.\/(?:ChartCard|TableCard|TextCard|LivePlaceholder))$/,
+                            filter: /^(?:next\/image|@\/components\/molecules\/Modal\/Modal|@\/components\/organisms\/Studio\/canvas\/Whiteboard|\.\/(?:ChartCard|TableCard|TextCard|LivePlaceholder))$/,
                         },
                         ({ path }) => ({
                             path,
@@ -51,8 +57,13 @@ test.before(async () => {
                     build.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({
                         resolveDir: import.meta.dirname,
                         contents: `import { createElement } from 'react';
-                            export default ({ src, alt, line, spark, widget }) =>
-                                ${JSON.stringify(path)} === 'next/image'
+                            export default ({ src, alt, line, spark, widget, open, children, ...board }) =>
+                                ${JSON.stringify(path.endsWith('/Modal'))}
+                                    ? open && createElement('dialog', null, children)
+                                    : ${JSON.stringify(path.endsWith('/Whiteboard'))}
+                                    ? ((globalThis.openCardInfo = board.onCardInfo),
+                                      createElement('pre', null, JSON.stringify(board)))
+                                    : ${JSON.stringify(path)} === 'next/image'
                                     ? createElement('img', { src, alt })
                                     : createElement(
                                           'figure',
@@ -70,7 +81,13 @@ test.before(async () => {
     // React, with the width a shared card starts at, in cells, set to `cells`.
     const react = {
         ...nodeRequire('react'),
-        useState: (initial: unknown) => useState(initial === 24 ? cells : initial),
+        useState: (initial: unknown) => {
+            const state = useState(initial === 24 ? cells : initial);
+
+            return initial === null ? [opened, (id: string | null) => (opened = id)] : state;
+        },
+        useSyncExternalStore: (_: unknown, client: () => boolean, server: () => boolean) =>
+            mounted ? client() : server(),
     };
     const built = { exports: {} as { ComponentShare: typeof ComponentShare } };
 
@@ -471,4 +488,212 @@ test('two variables that share a name show their ids beside it', () => {
 
     assert.match(html, /<td>Aid \(sv1\)<\/td>/);
     assert.match(html, /<td>Aid \(sv2\)<\/td>/);
+});
+
+const INFO: CardInfo = {
+    label: '',
+    sourceId: null,
+    sourceName: 'World Development Indicators',
+    sourceCount: 2,
+    // Two series of one source list it twice.
+    sources: [
+        'World Development Indicators',
+        'Creditor Reporting System',
+        'World Development Indicators',
+    ].map((name) => ({
+        id: null,
+        name,
+        licence: null,
+        url: 'https://example.org/',
+        retrieved: null,
+    })),
+    leftOut: ['Kenya has no value for 2023.'],
+    indicatorCount: 1,
+    years: null,
+    unit: null,
+    licence: null,
+    dataThrough: null,
+    lastRefreshed: null,
+};
+
+test('a page with a layout is drawn on the board, each card in its place, with its files under it', () => {
+    const withdrawn = 'comp_00000000000000000000000009';
+    const select = { intent: { type: 'line_chart' } };
+    const page = componentOf({
+        ...common,
+        id: 'comp_00000000000000000000000001',
+        kind: 'page',
+        live: true,
+        items: [
+            { ...drawn('line', [row]), select },
+            withdrawn,
+            { ...common, id: 'comp_00000000000000000000000008', kind: 'note', text: 'Notes' },
+            { ...drawn('bar', [row]), title: 'Debt', select },
+        ],
+        layout: [
+            { place: 'new_line', width: 30, height: 25, plot_ratio: 1.5 },
+            { place: 'beside', width: 16, height: 9 },
+            { place: 'below', width: 16 },
+            { place: 'new_line', width: 20, height: 12 },
+        ],
+    });
+
+    assert.ok(page);
+
+    const [first] = page.items;
+
+    assert.ok(typeof first !== 'string');
+    first.chart = {
+        ...chartOf(['2020', '2021']),
+        info: INFO,
+    };
+    first.warnings = warningsOf([
+        { code: 'reporters_summed', severity: 'warn', detail: 'Reporters overlap.' },
+        { code: 'empty_result', severity: 'warn', detail: 'No value for 2022.' },
+    ]);
+
+    const last = page.items[3];
+
+    assert.ok(typeof last === 'object');
+    last.warnings = warningsOf([
+        { code: 'reporters_summed', severity: 'warn', detail: 'Debt overlaps.' },
+    ]);
+
+    const html = (component: Component) =>
+        renderToStaticMarkup(createElement(ComponentShare, { component }));
+    const board = (component: Component) =>
+        /<pre>(.*)<\/pre>/.exec(html(component))?.[1].replaceAll('&quot;', '"');
+
+    // The server sends the column, and the room the board will take.
+    assert.match(html(page), /--rows:\d+/);
+    assert.match(html(page), /line<\/figure>/);
+    assert.equal(board(page), undefined);
+
+    Object.assign(globalThis, { window: { matchMedia: () => ({ matches: false }) } });
+    mounted = true;
+
+    try {
+        const props = JSON.parse(board(page) ?? '');
+
+        assert.deepEqual(props.initialOrder, [[['card-1'], ['card-2', 'card-3']], [['card-4']]]);
+        assert.deepEqual(Object.entries(props.initialLayout as Record<string, object>), [
+            ['card-1', { col: 0, row: 0, w: 30, h: 25 }],
+            ['card-2', { col: 31, row: 0, w: 16, h: 9 }],
+            ['card-3', { col: 31, row: 10, w: 16, h: SPAN_DEFAULT.text.h }],
+            ['card-4', { col: 0, row: 26, w: 20, h: 12 }],
+        ]);
+        assert.deepEqual(new Set(Object.values(props.initialMine)), new Set(['moved']));
+        assert.deepEqual(props.initialPads, {});
+        // No card has spare cells, so each takes the height of its content.
+        assert.deepEqual(props.page.fromContent, ['card-1', 'card-2', 'card-3', 'card-4']);
+        assert.deepEqual(props.ratios, { 'card-1': 1.5 });
+        assert.deepEqual(
+            props.widgets.map(({ id, kind }: { id: string; kind: string }) => [id, kind]),
+            [
+                ['card-1', 'chart'],
+                ['card-2', 'table'],
+                ['card-3', 'text'],
+                ['card-4', 'table'],
+            ],
+        );
+        // The withdrawn card and the one whose drawing was not read say so in their boxes.
+        assert.deepEqual(Object.keys(props.page.unavailable), ['card-2', 'card-4']);
+        assert.ok(!html(page).includes(withdrawn));
+        // A drawn card carries its warnings to the board, which folds them to one line.
+        assert.deepEqual(
+            props.widgets[0].info.warnings.map(({ code }: { code: string }) => code),
+            ['reporters_summed', 'empty_result'],
+        );
+        const files = html(page).split('</pre>')[1];
+        const stated = [
+            'Kenya has no value for 2023.',
+            'Reporters overlap.',
+            'No value for 2022.',
+            'World Development Indicators',
+            'Creditor Reporting System',
+        ];
+
+        // The card's line opens its More Info, which lists every warning and source, each once, and
+        // the rows under the board leave them to it.
+        assert.doesNotMatch(files, /<dialog>/);
+        (globalThis as { openCardInfo?: (id: string) => void }).openCardInfo?.('card-1');
+
+        const [, panel, rows] = /<dialog>(.*)<\/dialog>(.*)/.exec(html(page)) ?? [];
+
+        opened = null;
+
+        for (const text of stated) {
+            assert.equal(panel?.split(text).length, 2, text);
+            assert.ok(!rows?.includes(text), text);
+        }
+
+        // The card that could not be drawn has no More Info, so its row has its warnings.
+        assert.match(files, /Debt.*Debt overlaps\./);
+        // Each data card has a row of files, and the unread card's values follow its own.
+        assert.deepEqual(
+            [...files.matchAll(/<th scope="row">([^<]*)/g)].map(([, title]) => title),
+            ['Aid', 'Debt'],
+        );
+        assert.match(files, /slot=1.*Debt.*slot=4.*<td>Aid<\/td>/);
+
+        // A page with no layout, or with a card the board has no form for, is one column.
+        const cite = componentOf({ ...common, id: withdrawn, kind: 'citation' });
+
+        assert.ok(cite);
+
+        for (const column of [
+            { ...page, layout: null },
+            { ...page, items: [...page.items.slice(1), cite] },
+        ]) {
+            assert.equal(board(column), undefined);
+            assert.doesNotMatch(html(column), /--rows/);
+        }
+    } finally {
+        mounted = false;
+        opened = null;
+        Reflect.deleteProperty(globalThis, 'openCardInfo');
+        Reflect.deleteProperty(globalThis, 'window');
+    }
+});
+
+test('a card in the column states its title, its warnings and its text itself, each once', () => {
+    const card = componentOf({
+        ...common,
+        id: 'comp_00000000000000000000000007',
+        kind: 'key_number',
+        title: 'My own title',
+        text: 'Read this figure with care.',
+        source: { version: 'cv_a1' },
+        payload: { rows: [row] },
+        warnings: [
+            { code: 'reporters_summed', severity: 'warn', detail: 'Reporters overlap.' },
+            { code: 'empty_result', severity: 'warn', detail: 'No value for 2022.' },
+        ],
+    });
+
+    assert.ok(card);
+    card.chart = {
+        kind: 'key_number',
+        id: card.id,
+        label: 'The drawing title',
+        value: '42',
+        info: INFO,
+    };
+
+    const html = renderToStaticMarkup(createElement(ComponentShare, { component: card }));
+    const [, face, beside] =
+        /<div[^>]*data-page=""[^>]*>(.*)<\/div>(.*?Data \(CSV\).*)/.exec(html) ?? [];
+
+    for (const text of [
+        'My own title',
+        'Reporters overlap.',
+        'No value for 2022.',
+        'Read this figure with care.',
+    ]) {
+        assert.equal(face?.split(text).length, 2, text);
+    }
+
+    assert.doesNotMatch(html, /The drawing title/);
+    assert.doesNotMatch(beside ?? '', /Reporters overlap|Read this figure/);
+    assert.ok(!html.split('data-page')[0]!.includes('Read this figure'));
 });
