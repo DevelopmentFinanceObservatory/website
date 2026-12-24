@@ -6,7 +6,7 @@ import { savedCanvasWidgetsOf } from './canvas';
 import type { Widget } from './widgets';
 import { type SharesError } from './apisShares';
 import type { SavedConversation } from './history';
-import { pruneForShare } from './sharePrune';
+import { CANVAS_EMPTY_CODE, isEmptyCanvasShare, pruneForShare } from './sharePrune';
 import { sharesRefusal } from './shareRefusal';
 import { studioShareBody, type StudioShareBody } from './sharePayload';
 import type { StudioShareRequest } from './shareMode';
@@ -205,7 +205,8 @@ const inDefaultColumn = (saved: SavedConversation): boolean => {
  * made (`liveCardsRefusal`), so none is left behind when its cards fail:
  * `live_cards_blocked` names a data card it shows that names no component
  * revision, or one that cannot follow newer data, and `live_too_many_cards`
- * gives the cap. A card share whose card has no saved revision is
+ * gives the cap. A canvas share with no card to show is `canvas_empty`. A
+ * card share whose card has no saved revision is
  * `request_invalid`. `deps` reads the live cards (`slotDepsFor`).
  *
  * A canvas or card of v2 components is made as a component page. When a page
@@ -223,6 +224,15 @@ export const buildStudioShare = async (
     request: StudioShareRequest,
     { stored: storable = true }: { stored?: boolean } = {},
 ): Promise<StudioShareBody | Response> => {
+    if (isEmptyCanvasShare(request.saved, request.kind)) {
+        return problem({
+            status: 400,
+            code: CANVAS_EMPTY_CODE,
+            detail: 'The canvas has no cards to share.',
+            retryable: false,
+        });
+    }
+
     const share = studioShareBody(request);
 
     if ('unslotted' in share) {

@@ -348,6 +348,7 @@ test('a share the site refuses to make is withdrawn, failed, limited or refused'
         [{ refusal: { code: 'failed' } }, { status: 'failed' }],
         [{ refusal: { code: 'share_limit' } }, { status: 'limited' }],
         [{ refusal: { code: 'payload_too_large' } }, { status: 'refused', reason: 'too_large' }],
+        [{ refusal: { code: 'canvas_empty' } }, { status: 'refused', reason: 'empty' }],
         [{ refusal: { code: 'share_refused' } }, { status: 'refused', reason: 'refused' }],
         [{ refusal: { code: 'share_data_withdrawn' } }, { status: 'refused', reason: 'withdrawn' }],
         [{ refusal: { code: 'not_retryable' } }, { status: 'refused', reason: 'refused' }],
@@ -491,14 +492,16 @@ test('the withdrawal sentence names every card in the way, and the limit with th
         {
             reason: 'page',
             limits: [
-                { cause: 'size', title: 'Debt service' },
+                { cause: 'rows', title: 'Debt service' },
                 { cause: 'title', title: 'x'.repeat(130) },
             ],
         },
         false,
     );
 
-    assert.ok(page.includes('"Debt service"') && page.includes('…"'));
+    assert.ok(
+        page.includes('"Debt service"') && page.includes('"Show fewer"') && page.includes('…"'),
+    );
     assert.equal(page.includes('x'.repeat(61)), false);
 });
 

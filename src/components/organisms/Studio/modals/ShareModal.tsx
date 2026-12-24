@@ -146,6 +146,7 @@ const COPY = {
     nowSnapshot: 'This link is now a snapshot. It keeps the numbers it showed when you switched.',
     shareLimit: "This network has made today's links. Try again tomorrow.",
     tooLarge: 'This is too large to share as a link.',
+    empty: 'The canvas has no cards to share. Add a card, then share it.',
     refused: 'This cannot be shared as it stands.',
 };
 
@@ -508,7 +509,9 @@ const ShareModal = ({
                                       ? COPY.tooLarge
                                       : refused.reason === 'withdrawn'
                                         ? dataWithdrawnText(kind === 'conversation')
-                                        : COPY.refused}
+                                        : refused.reason === 'empty'
+                                          ? COPY.empty
+                                          : COPY.refused}
                             </p>
                         )}
                         {withdrawal && (
