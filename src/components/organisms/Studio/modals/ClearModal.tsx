@@ -1,6 +1,8 @@
 'use client';
 
+import * as Dialog from '@radix-ui/react-dialog';
 import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 
 import styles from './ClearModal.module.scss';
 
@@ -22,15 +24,20 @@ const ClearModal = ({
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onClear: () => void;
-    // Runs as the guest leaves for /login.
-    onSignIn: () => void;
+    // Keeps the canvas as the guest leaves for /login. False when it could not
+    // be kept, and the guest then stays.
+    onSignIn: () => boolean;
 }) => {
     const router = useRouter();
+    const [unkept, setUnkept] = useState(false);
 
     return (
         <Modal
             open={open}
-            onOpenChange={onOpenChange}
+            onOpenChange={(next) => {
+                setUnkept(false);
+                onOpenChange(next);
+            }}
             title="Clear this canvas?"
             placement="center"
             initialFocus="[data-keep]"
@@ -48,8 +55,8 @@ const ClearModal = ({
                         variant="dark"
                         data-keep=""
                         onClick={() => {
-                            onSignIn();
-                            router.push('/login?next=/studio');
+                            if (onSignIn()) router.push('/login?next=/studio');
+                            else setUnkept(true);
                         }}
                     >
                         Sign in to keep it
@@ -57,10 +64,16 @@ const ClearModal = ({
                 </div>
             }
         >
-            <p className={styles.copy}>
+            <Dialog.Description className={styles.copy}>
                 You are not signed in, so this canvas is not saved. Once cleared, it cannot be
                 brought back.
-            </p>
+            </Dialog.Description>
+            {unkept && (
+                <p className={styles.error} role="alert">
+                    Your browser could not store this canvas, so signing in would lose it. Nothing
+                    has been cleared.
+                </p>
+            )}
         </Modal>
     );
 };

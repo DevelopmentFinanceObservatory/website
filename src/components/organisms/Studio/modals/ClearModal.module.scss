@@ -9,6 +9,17 @@
     color: var(--color-charcoal);
 }
 
+.error {
+    @include font-size(12px, 1.3);
+
+    margin-top: rem(12);
+    padding: rem(8) rem(10);
+    font-family: var(--font-outfit);
+    color: var(--color-red);
+    background-color: var(--color-net-light);
+    border-radius: rem(6);
+}
+
 .actions {
     @include flex(row, flex-end, center);
 

@@ -1059,6 +1059,16 @@ export const REGRESSIONS: Regression[] = [
                         await dialog.waitFor({ timeout: SHOW_MS });
                         // A click outside counts once the dialog has opened.
                         await settle(page);
+                        // A screen reader reads the text as the dialog opens.
+                        assert.match(
+                            await dialog.evaluate(
+                                (element) =>
+                                    document.getElementById(
+                                        element.getAttribute('aria-describedby') ?? '',
+                                    )?.textContent ?? '',
+                            ),
+                            /not saved/,
+                        );
                         assert.ok(
                             await focused(
                                 dialog.getByRole('button', { name: 'Sign in to keep it' }),
@@ -1091,7 +1101,7 @@ export const REGRESSIONS: Regression[] = [
                         .click();
                     await page.waitForURL(/\/login\?next=\/studio$/, { timeout: SHOW_MS });
                     await page.waitForFunction(
-                        (id) => sessionStorage.getItem('studio-guest-session')?.includes(id),
+                        (id) => sessionStorage.getItem('studio-guest-aside')?.includes(id),
                         CHART,
                         { timeout: SHOW_MS },
                     );
@@ -1115,7 +1125,7 @@ export const REGRESSIONS: Regression[] = [
                     await leaveToSignIn(page, start);
                     assert.ok(
                         await page.evaluate(
-                            (id) => sessionStorage.getItem('studio-guest-session')?.includes(id),
+                            (id) => sessionStorage.getItem('studio-guest-aside')?.includes(id),
                             CHART,
                         ),
                     );
@@ -1165,6 +1175,73 @@ export const REGRESSIONS: Regression[] = [
                 },
             },
             {
+                name: 'a canvas that comes back counts none of its prompts again',
+                layout,
+                scenario: () => ({
+                    name: 'three-prompts',
+                    description: 'The chart, an answer in words, then a question that waits.',
+                    turns: [
+                        turnOf('chart'),
+                        onCanvas(turnOf('words'), chartCanvas()),
+                        onCanvas(turnOf('plan'), chartCanvas()),
+                    ],
+                }),
+                run: async (session) => {
+                    const { page, player } = session;
+                    const used = () =>
+                        page.evaluate(() => localStorage.getItem('dfo-guest-prompts'));
+                    const [asked, answered] = player.scenario.turns[2]!.segments;
+
+                    await playTurn(session, 1);
+                    await playTurn(session, 2);
+                    await playTurn(session, 3, { until: 0 });
+                    assert.equal(await used(), '3');
+
+                    await leaveToSignIn(page, start);
+                    await page.goBack();
+                    await visible(page, pauseWords(asked!)!).first().waitFor({ timeout: SHOW_MS });
+                    await settle(page);
+                    assert.equal(await used(), '3');
+
+                    // The question still takes its answer.
+                    const ended = segmentEnd(player, 3, 1);
+
+                    await answer(page, answered!.act!, asked!.frames.at(-1)!);
+                    await within('the answer', ended);
+                    clean(session);
+                },
+            },
+            {
+                name: 'a canvas the browser cannot store stays on the page, and the question says so',
+                layout,
+                scenario: () => loadScenario('chart'),
+                run: async (session) => {
+                    const { page } = session;
+
+                    await playTurn(session, 1);
+                    await page.evaluate(() => {
+                        const write = Storage.prototype.setItem;
+
+                        Storage.prototype.setItem = function (name, value) {
+                            if (this === sessionStorage) {
+                                throw new DOMException('quota', 'QuotaExceededError');
+                            }
+
+                            write.call(this, name, value);
+                        };
+                    });
+                    await page.getByRole('button', { name: start, exact: true }).click();
+                    await clearDialog(page)
+                        .getByRole('button', { name: 'Sign in to keep it' })
+                        .click();
+                    await clearDialog(page).getByRole('alert').waitFor({ timeout: SHOW_MS });
+                    await settle(page);
+                    assert.equal(new URL(page.url()).pathname, '/studio');
+                    assert.ok(await page.locator(`[data-card-id="${CHART}"]`).count());
+                    clean(session);
+                },
+            },
+            {
                 name: 'a guest is asked before a running prompt is cleared',
                 layout,
                 scenario: () => loadScenario('words'),
@@ -1182,12 +1259,11 @@ export const REGRESSIONS: Regression[] = [
                     release();
                     await ended;
 
-                    // The answer drew no card, so nothing is left to lose.
+                    // The answer drew no card, and clearing loses it all the same.
+                    await settle(page);
+                    assert.equal(await page.locator('[data-card-id]').count(), 0);
                     await page.getByRole('button', { name: start, exact: true }).click();
-                    await page
-                        .getByRole('button', { name: start, exact: true })
-                        .waitFor({ state: 'detached', timeout: SHOW_MS });
-                    assert.equal(await clearDialog(page).count(), 0);
+                    await clearDialog(page).waitFor({ timeout: SHOW_MS });
                     clean(session);
                 },
             },

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+    ASIDE_MS,
     putGuestSessionAside,
     returnGuestSession,
     stashGuestSession,
@@ -119,33 +120,84 @@ test('a half-written or empty session is not reopened', () => {
     assert.equal(takeGuestSession(get), null);
 });
 
+const pause = { turn: 1, pause: { interruptId: 'int_a' }, turnPlan: null };
+const other = { ...saved, id: 'conv_b' };
+
 test('a guest gets back only the session they put aside, once', () => {
     const storage = new MemoryStorage();
     const get = () => storage;
-    const pause = { turn: 1, pause: { interruptId: 'int_a' }, turnPlan: null };
 
     // A plain reload.
     stashGuestSession(get, saved);
     assert.equal(returnGuestSession(get), null);
 
-    putGuestSessionAside(get, saved.id, pause);
-    stashGuestSession(get, saved);
-    // An empty Studio that unmounts leaves it there.
+    assert.equal(putGuestSessionAside(get, saved, pause), true);
+
+    // The page that leaves brings it up to date, and an empty Studio that
+    // unmounts leaves it there.
+    const later = { ...saved, updatedAt: 2 };
+
+    stashGuestSession(get, later);
     stashGuestSession(get, null);
-    assert.deepEqual(returnGuestSession(get), { saved, pause });
+    assert.deepEqual(returnGuestSession(get), { saved: later, pause });
 
     stashGuestSession(get, saved);
     assert.equal(returnGuestSession(get), null);
+});
 
-    // Another session took the stash's place.
-    putGuestSessionAside(get, saved.id, null);
-    stashGuestSession(get, { ...saved, id: 'conv_b' });
-    assert.equal(returnGuestSession(get), null);
+test('the account that signs in uses up the session put aside', () => {
+    const storage = new MemoryStorage();
+    const get = () => storage;
 
-    // The account that signs in uses it up.
-    putGuestSessionAside(get, saved.id, null);
+    putGuestSessionAside(get, saved, null);
     stashGuestSession(get, saved);
+
     assert.deepEqual(takeGuestSession(get), saved);
-    stashGuestSession(get, saved);
+    assert.equal(takeGuestSession(get), null);
     assert.equal(returnGuestSession(get), null);
+});
+
+test('a session started before the first came back does not replace it', () => {
+    const storage = new MemoryStorage();
+    const get = () => storage;
+
+    putGuestSessionAside(get, saved, pause);
+    stashGuestSession(get, other);
+    assert.equal(takeGuestSession(get)?.id, 'conv_b');
+    assert.equal(takeGuestSession(get)?.id, 'conv_a');
+
+    putGuestSessionAside(get, saved, pause);
+    putGuestSessionAside(get, other, null);
+    assert.equal(returnGuestSession(get)?.saved.id, 'conv_b');
+    assert.deepEqual(returnGuestSession(get), { saved, pause });
+});
+
+test('a session put aside is dropped after its time', () => {
+    const storage = new MemoryStorage();
+    const get = () => storage;
+
+    for (const read of [returnGuestSession, takeGuestSession]) {
+        putGuestSessionAside(get, saved, pause, 0);
+        // Leaving the page does not start the time again.
+        stashGuestSession(get, saved, ASIDE_MS - 1);
+
+        assert.equal(read(get, ASIDE_MS), null);
+        assert.equal(storage.items.size, 0);
+    }
+
+    putGuestSessionAside(get, saved, pause, 0);
+    assert.deepEqual(returnGuestSession(get, ASIDE_MS - 1), { saved, pause });
+});
+
+test('a session the storage refuses is reported, and one put aside stays', () => {
+    const storage = new MemoryStorage();
+    const get = () => storage;
+
+    putGuestSessionAside(get, saved, pause);
+    storage.setItem = () => {
+        throw new DOMException('quota', 'QuotaExceededError');
+    };
+
+    assert.equal(putGuestSessionAside(get, other, null), false);
+    assert.deepEqual(returnGuestSession(get), { saved, pause });
 });

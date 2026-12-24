@@ -33,8 +33,9 @@ type StudioModalsProps = {
     guest?: boolean;
     // Clears the canvas once the guest has said so.
     onClear: () => void;
-    // The guest leaves to sign in and keep the canvas.
-    onSignIn: () => void;
+    // Keeps the canvas for a guest who leaves to sign in. False when it could
+    // not be kept.
+    onSignIn: () => boolean;
     // A card's title as its face shows it (the Publish tab's list).
     cardTitleOf: (id: string) => string;
 };
