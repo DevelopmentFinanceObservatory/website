@@ -38,9 +38,12 @@ const READ_ONLY: Omit<CardExtras, 'title' | 'view'> = {
 export const SharedCard = ({
     widget,
     view: picked,
+    rowsShown,
 }: {
     widget: SharedWidget;
     view: ComponentView | null;
+    /** The body rows a table opens at. The site's own default without it. */
+    rowsShown?: number;
 }) => {
     const host = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(24);
@@ -76,6 +79,7 @@ export const SharedCard = ({
                 // The readable card at every width: a sparkline has no axes or source.
                 ownWidth={0}
                 onFit={noop}
+                shown={rowsShown}
                 extras={{
                     ...READ_ONLY,
                     title: widgetTitle(widget),

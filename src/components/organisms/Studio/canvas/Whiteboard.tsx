@@ -41,6 +41,7 @@ import {
     resolveCardView,
 } from './layout';
 import { createOutlineView, takesOutline } from './outlineView';
+import UnavailableCard from './cards/UnavailableCard';
 import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
 import { moveTo, shapedAt, step } from './rows';
 import { useArrivals } from './useArrivals';
@@ -225,6 +226,10 @@ export type WhiteboardProps = {
     live?: LiveCanvas;
     // The Prompt layout's canvas. Absent in the classic layout.
     prompt?: PromptCanvas;
+    // A read-only sheet laid out whole in a page that does the scrolling: it
+    // neither pans nor draws a grid or waves, and its text can be selected. The cards
+    // `unavailable` names keep their boxes, each with its sentence.
+    page?: { unavailable: Readonly<Record<string, string>> };
 };
 
 /**
@@ -278,6 +283,7 @@ const Whiteboard = ({
     centerSingle = false,
     live,
     prompt,
+    page,
 }: WhiteboardProps) => {
     // Fluid cell: GRID_CELL scaled by the live root font-size. All cell↔px
     // math uses it; `f` scales the raw-px interaction constants (scroll
@@ -407,7 +413,7 @@ const Whiteboard = ({
         view,
         theme,
         // The Prompt canvas draws no wave under reduced motion.
-        enabled: !centerSingle && !(prompt && reduceMotion),
+        enabled: !centerSingle && !page && !(prompt && reduceMotion),
     });
 
     const { drag, grab, held } = dragging;
@@ -1119,6 +1125,7 @@ const Whiteboard = ({
                 styles.board,
                 pan.panning && styles.boardPanning,
                 dockAware && styles.boardPrompt,
+                page && styles.boardPage,
             )}
             // As wide as the view, and as tall as the rows with a cell of air
             // below; under Prompt, with the prompt's foot below that.
@@ -1147,10 +1154,12 @@ const Whiteboard = ({
                             : null;
                 },
             })}
-            onPointerDown={pan.startPan}
-            onPointerMove={pan.movePan}
-            onPointerUp={pan.endPan}
-            onPointerCancel={pan.endPan}
+            {...(!page && {
+                onPointerDown: pan.startPan,
+                onPointerMove: pan.movePan,
+                onPointerUp: pan.endPan,
+                onPointerCancel: pan.endPan,
+            })}
             // Test rig for the arrival shockwave: on the classic canvas a plain
             // click on the empty sheet (no pan, no card, no interactive
             // target) ripples from wherever you clicked.
@@ -1209,23 +1218,27 @@ const Whiteboard = ({
                 <span className={styles.footProbe} data-board-foot="" aria-hidden="true" />
             )}
 
-            <div
-                className={styles.gridLayer}
-                style={{ top: gridOrigin.y - CELL, left: gridOrigin.x - CELL }}
-            >
-                <GridPattern variant="light" cell={CELL} />
-            </div>
+            {!page && (
+                <div
+                    className={styles.gridLayer}
+                    style={{ top: gridOrigin.y - CELL, left: gridOrigin.x - CELL }}
+                >
+                    <GridPattern variant="light" cell={CELL} />
+                </div>
+            )}
 
             {/* The effects canvas — shockwaves draw here procedurally (one
                 2D surface instead of hundreds of animated DOM cells). */}
-            <div className={styles.fxLayer}>
-                <canvas
-                    ref={fxCanvasRef}
-                    className={styles.fxCanvas}
-                    style={{ width: view.width, height: view.height }}
-                    aria-hidden="true"
-                />
-            </div>
+            {!page && (
+                <div className={styles.fxLayer}>
+                    <canvas
+                        ref={fxCanvasRef}
+                        className={styles.fxCanvas}
+                        style={{ width: view.width, height: view.height }}
+                        aria-hidden="true"
+                    />
+                </div>
+            )}
 
             {/* Where the held card lands if it is let go now. */}
             {marker && (
@@ -1520,46 +1533,53 @@ const Whiteboard = ({
                                         </svg>
                                     </span>
                                 )}
-                            <CardBody
-                                widget={widget}
-                                view={cardView}
-                                chartSource={chartSource}
-                                scale={f}
-                                theme={theme}
-                                widthCells={slot.w}
-                                ownWidth={size?.w}
-                                heightCells={slot.h}
-                                // A loaded height is read at the card's own
-                                // width, as an ask is.
-                                loadedCells={size && slot.w === size.w ? size.saved : undefined}
-                                onFit={(report) => fitCard(widget.id, report)}
-                                // A card drawn narrower than its own width
-                                // would answer an ask at the drawn width, so
-                                // the ask is answered when the view widens.
-                                ask={size && slot.w === size.w ? size.ask : undefined}
-                                ratio={ratios[widget.id]}
-                                onRatio={(ratio) => onRatioChange(widget.id, ratio)}
-                                pitch={pitches?.[widget.id]}
-                                onPitch={
-                                    onPitchChange
-                                        ? (pitch) => onPitchChange(widget.id, pitch)
-                                        : undefined
-                                }
-                                shown={shownRows?.[widget.id]}
-                                onShown={
-                                    onShownRowsChange
-                                        ? (count, by) => {
-                                              // A press on the control is the
-                                              // reader's change, and the answer
-                                              // to an ask follows the grip or
-                                              // Tidy, which keep their own Undo.
-                                              if (by === 'press') claimSize(widget.id);
-                                              onShownRowsChange(widget.id, count);
-                                          }
-                                        : undefined
-                                }
-                                extras={extras}
-                            />
+                            {page?.unavailable[widget.id] ? (
+                                <UnavailableCard
+                                    title={title}
+                                    message={page.unavailable[widget.id]}
+                                />
+                            ) : (
+                                <CardBody
+                                    widget={widget}
+                                    view={cardView}
+                                    chartSource={chartSource}
+                                    scale={f}
+                                    theme={theme}
+                                    widthCells={slot.w}
+                                    ownWidth={size?.w}
+                                    heightCells={slot.h}
+                                    // A loaded height is read at the card's own
+                                    // width, as an ask is.
+                                    loadedCells={size && slot.w === size.w ? size.saved : undefined}
+                                    onFit={(report) => fitCard(widget.id, report)}
+                                    // A card drawn narrower than its own width
+                                    // would answer an ask at the drawn width, so
+                                    // the ask is answered when the view widens.
+                                    ask={size && slot.w === size.w ? size.ask : undefined}
+                                    ratio={ratios[widget.id]}
+                                    onRatio={(ratio) => onRatioChange(widget.id, ratio)}
+                                    pitch={pitches?.[widget.id]}
+                                    onPitch={
+                                        onPitchChange
+                                            ? (pitch) => onPitchChange(widget.id, pitch)
+                                            : undefined
+                                    }
+                                    shown={shownRows?.[widget.id]}
+                                    onShown={
+                                        onShownRowsChange
+                                            ? (count, by) => {
+                                                  // A press on the control is the
+                                                  // reader's change, and the answer
+                                                  // to an ask follows the grip or
+                                                  // Tidy, which keep their own Undo.
+                                                  if (by === 'press') claimSize(widget.id);
+                                                  onShownRowsChange(widget.id, count);
+                                              }
+                                            : undefined
+                                    }
+                                    extras={extras}
+                                />
+                            )}
                         </div>
                     </div>
                 );

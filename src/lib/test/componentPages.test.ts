@@ -16,6 +16,7 @@ import { readSharedBundle } from '../components/shareDrawing.ts';
 import { readComponentChart, readSharedComponent, withCharts } from '../components/shareChart.ts';
 import { componentShareCsv } from '../components/shareCsv.ts';
 import { SharesError } from '../chat/apisShares.ts';
+import { SPAN_DEFAULT } from '../../components/organisms/Studio/canvas/layout.ts';
 import { tableUnit } from '../studio/tableFit.ts';
 import {
     CardsRefusedError,
@@ -850,7 +851,9 @@ test('a titled text card stays in canvas order as a native note', async () => {
                 const body = JSON.parse(String(init.body));
                 writes.push(body);
                 return componentJson(
-                    body.kind === 'note' ? savedNote : { ...PAYLOAD, ...served(body) },
+                    body.kind === 'note'
+                        ? savedNote
+                        : { ...PAYLOAD, ...served(body), layout: undefined },
                 );
             }
             if (String(input).endsWith(ITEM)) return componentJson(chart);
@@ -868,6 +871,10 @@ test('a titled text card stays in canvas order as a native note', async () => {
                 widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
                 textCards: [{ id: 'context', kind: 'text', title: 'Context', body: 'Notes' }],
                 order: [['context'], ['chart']],
+                layout: {
+                    context: { col: 0, row: 0, w: 14, h: 7 },
+                    chart: { col: 0, row: 8, w: 30, h: 25 },
+                },
             },
         },
         'token',
@@ -875,8 +882,115 @@ test('a titled text card stays in canvas order as a native note', async () => {
     );
     assert.deepEqual(writes, [
         { ...note, published: true },
-        { kind: 'page', published: false, title: 'Share', items: [noteId, ITEM] },
+        {
+            kind: 'page',
+            published: false,
+            title: 'Share',
+            items: [noteId, ITEM],
+            layout: [
+                { place: 'line', width: 14, height: 7 },
+                { place: 'line', width: 30, height: 25 },
+            ],
+        },
     ]);
+});
+
+test('a page draft lays its items out as the rows of the canvas, within the bounds of the API', () => {
+    const ids = ['a', 'b', 'c', 'd', 'late'];
+    const widgets = [
+        { id: 'a', kind: 'table', slot: 0 },
+        ...ids.slice(1).map((id) => ({ id, kind: 'text', title: id, body: id })),
+    ];
+    const rect = (col: number, row: number, w: number, h: number) => ({ col, row, w, h });
+    const layout = {
+        a: rect(17, 0, 16, 9),
+        b: rect(0, 0, 16, 20),
+        c: rect(17, 10, 16.4, 9.6),
+        d: rect(0, 21, 140, 30_000),
+    };
+    const draftOf = (extra: object) => {
+        const draft = componentPageDraft({
+            kind: 'canvas',
+            title: 'Aid',
+            latest: true,
+            cards: [{ component_id: ITEM, revision: 1 }],
+            payload: { widgets, layout, ...extra },
+        });
+
+        assert.ok(draft && 'items' in draft);
+
+        return [draft.items.map((item) => item.on), draft.layout];
+    };
+    const late = { place: 'line', width: SPAN_DEFAULT.text.w, height: SPAN_DEFAULT.text.h };
+    const laid = [
+        ['b', 'a', 'c', 'd', 'late'],
+        [
+            { place: 'line', width: 16, height: 20 },
+            { place: 'beside', width: 16, height: 9 },
+            { place: 'below', width: 16, height: 10 },
+            { place: 'line', width: 100, height: 20_000 },
+            late,
+        ],
+    ];
+
+    // By the save's rows, and by its rects when it has none. A card neither places comes last.
+    assert.deepEqual(draftOf({ order: [[['b'], ['a', 'c']], [['d']]] }), laid);
+    assert.deepEqual(draftOf({}), laid);
+
+    // The shapes of a card, whoever chose them, and none that is no size.
+    const [, shaped] = draftOf({
+        order: ids.map((id) => [[id]]),
+        ratios: { a: 9, b: 1.25 },
+        pitches: { a: 0.1 },
+        shownRows: { a: 5000, b: 12 },
+        pads: { a: 2.4, b: 0 },
+    });
+
+    assert.deepEqual(shaped?.slice(0, 2), [
+        {
+            place: 'line',
+            width: 16,
+            height: 9,
+            plot_ratio: 6,
+            row_pitch: 0.5,
+            rows_shown: 2000,
+            spare: 2,
+        },
+        { place: 'line', width: 16, height: 20, plot_ratio: 1.25, rows_shown: 12 },
+    ]);
+});
+
+test('a page is laid out only when each of its items has a size', () => {
+    const items = [
+        { ...COMPONENT, id: ITEM, kind: 'note' },
+        { ...COMPONENT, id: LAST, kind: 'note' },
+    ];
+    const size = { width: 20, height: 9 };
+    const layoutOf = (layout?: unknown) => componentOf({ ...PAYLOAD, items, layout })?.layout;
+
+    // A place the site does not know starts a line.
+    assert.deepEqual(
+        layoutOf([
+            { place: 'line', ...size, plot_ratio: 1.5 },
+            { place: 'above', ...size, rows_shown: 'all' },
+        ]),
+        [
+            { place: 'line', ...size, plot_ratio: 1.5 },
+            { place: 'line', ...size },
+        ],
+    );
+
+    for (const layout of [
+        undefined,
+        null,
+        [{ place: 'line', ...size }],
+        [
+            { place: 'line', ...size },
+            { place: 'below', width: 20 },
+        ],
+    ]) {
+        assert.equal(layoutOf(layout), null);
+    }
 });
 
 test('native shares reject omitted cards and what a page cannot hold before a write', async () => {
@@ -892,7 +1006,7 @@ test('native shares reject omitted cards and what a page cannot hold before a wr
         { ...base, cards: Array(25).fill(base.cards[0]) },
         { ...base, kind: 'card' as const, cards: [...base.cards, ...base.cards] },
         { ...base, payload: { widgets: [...widgets, { id: 'unslotted', kind: 'table' }] } },
-        { ...base, payload: { widgets, ratios: { chart: 2 } } },
+        { ...base, payload: { widgets, theme: { font: 'other' } } },
         {
             ...base,
             payload: {
@@ -1021,13 +1135,6 @@ test('a page draft holds the words and views of a canvas, and names each part it
                 views: { made: 'chart-bar' },
             },
             [{ cause: 'view', id: 'made' }],
-        ],
-        [
-            { ratios: { line: 2 }, shownRows: { bar: 4 } },
-            [
-                { cause: 'size', id: 'line' },
-                { cause: 'rows', id: 'bar' },
-            ],
         ],
         [
             { textCards: [{ id: 'long', kind: 'text', title: past, body: past }] },

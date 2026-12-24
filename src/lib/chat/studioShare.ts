@@ -29,13 +29,13 @@ import {
     componentPageDraft,
     CardsRefusedError,
     componentShareWritesEnabled,
-    isOwnersSize,
     nativeCards,
     PageLimitsError,
 } from '@/lib/components/sharePages';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { liveCardsRefusal, type SlotDeps } from '@/lib/studio/slotCards';
+import { TABLE_ROWS_COLLAPSED } from '@/lib/studio/tableFit';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 /**
@@ -162,11 +162,22 @@ export const studioShareRefusal = (request: StudioShareRequest, error: SharesErr
           });
 };
 
-// Whether the cards `saved` shows stand as a component page shows them, one
-// above another at the width each kind of card starts with. The rows are the
-// save's own, or read from its rects. A card with no saved place may land
-// beside another. A width counts only where the owner set it (`isOwnersSize`).
-// A changed height is a page limit (`componentPageDraft`).
+// Whether the size of a canvas's card `id` is its owner's choice. `mine` is the
+// canvas's record of the cards they moved or resized, and the board sizes the
+// others itself, to fill and level its lines. A `tidied` card may keep the
+// height or rows they chose. Every size of a canvas with no record counts as
+// its owner's.
+const isOwnersSize = (mine: unknown, id: string): boolean => {
+    const marks = asRecord(mine);
+
+    return !marks || marks[id] === 'sized' || marks[id] === 'tidied';
+};
+
+// Whether the cards `saved` shows stand in the plain column of a component page
+// with no layout, one above another at the width each kind of card starts with
+// and the height its content takes. The rows are the save's own, or read from
+// its rects. A card with no saved place may land beside another. A size counts
+// only where the owner set it (`isOwnersSize`).
 const inDefaultColumn = (saved: SavedConversation): boolean => {
     const cards = savedCanvasWidgetsOf(saved);
     const ids = cards.map(({ id }) => id);
@@ -188,13 +199,14 @@ const inDefaultColumn = (saved: SavedConversation): boolean => {
                 ids.toSorted(),
             )) &&
         cards.every((card) => {
-            const width = layout[card.id]?.w;
+            const { id } = card;
+            const width = layout[id]?.w;
+            const plain = () =>
+                !(saved.pitches?.[id] || saved.ratios?.[id] || saved.pads?.[id]) &&
+                (saved.shownRows?.[id] ?? TABLE_ROWS_COLLAPSED) === TABLE_ROWS_COLLAPSED &&
+                (width === undefined || width === defaultWidth(card));
 
-            return (
-                width === undefined ||
-                !isOwnersSize(saved.mine, card.id) ||
-                width === defaultWidth(card)
-            );
+            return !isOwnersSize(saved.mine, id) || plain();
         })
     );
 };
@@ -213,7 +225,8 @@ const inDefaultColumn = (saved: SavedConversation): boolean => {
  * cannot hold a part of it, a live share is refused with `share_page_limits`,
  * which names each part, and a snapshot is made with every card stored in its
  * payload, which keeps them all. So is a snapshot of cards side by side or of
- * a width their owner gave them, since a page shows one plain column.
+ * a size their owner gave them. A snapshot page is one plain column, and a live
+ * page keeps the canvas's layout (`pageLayoutOf`), as a publish does.
  * A snapshot that no page can be made of, such as one of v1 and v2 cards, is
  * stored whole as well. `stored: false` refuses all of these, for a caller
  * that needs a slot for each card. The stored form of a card is a canvas of
@@ -315,7 +328,12 @@ export const buildStudioShare = async (
 
         const keepsWhole = !share.latest && storable;
 
-        if (!('limits' in page) && (!keepsWhole || inDefaultColumn(saved))) return draft;
+        if (!('limits' in page)) {
+            if (!keepsWhole) return draft;
+            // With no layout in its payload, the page is a plain column.
+            if (inDefaultColumn(saved))
+                return { ...draft, payload: { ...payload, layout: undefined } };
+        }
 
         const stored = keepsWhole ? studioShareBody({ ...request, maxSlots: 0 }) : null;
 

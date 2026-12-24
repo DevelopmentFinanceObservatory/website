@@ -11,6 +11,8 @@ import { componentOf, type Component } from '../../../lib/components/client.ts';
 import type { ChartWidget } from '../../../lib/chat/widgets.ts';
 
 let cells = 24;
+// Whether the page is past its server HTML, on a wide screen.
+let mounted = false;
 let ComponentShare: FunctionComponent<{ component: Component }>;
 
 test.before(async () => {
@@ -37,7 +39,7 @@ test.before(async () => {
                 setup(build) {
                     build.onResolve(
                         {
-                            filter: /^(?:next\/image|\.\/(?:ChartCard|TableCard|TextCard|LivePlaceholder))$/,
+                            filter: /^(?:next\/image|@\/components\/organisms\/Studio\/canvas\/Whiteboard|\.\/(?:ChartCard|TableCard|TextCard|LivePlaceholder))$/,
                         },
                         ({ path }) => ({
                             path,
@@ -51,8 +53,10 @@ test.before(async () => {
                     build.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({
                         resolveDir: import.meta.dirname,
                         contents: `import { createElement } from 'react';
-                            export default ({ src, alt, line, spark, widget }) =>
-                                ${JSON.stringify(path)} === 'next/image'
+                            export default ({ src, alt, line, spark, widget, ...board }) =>
+                                ${JSON.stringify(path.endsWith('/Whiteboard'))}
+                                    ? createElement('pre', null, JSON.stringify(board))
+                                    : ${JSON.stringify(path)} === 'next/image'
                                     ? createElement('img', { src, alt })
                                     : createElement(
                                           'figure',
@@ -71,6 +75,8 @@ test.before(async () => {
     const react = {
         ...nodeRequire('react'),
         useState: (initial: unknown) => useState(initial === 24 ? cells : initial),
+        useSyncExternalStore: (_: unknown, client: () => boolean, server: () => boolean) =>
+            mounted ? client() : server(),
     };
     const built = { exports: {} as { ComponentShare: typeof ComponentShare } };
 
@@ -471,4 +477,94 @@ test('two variables that share a name show their ids beside it', () => {
 
     assert.match(html, /<td>Aid \(sv1\)<\/td>/);
     assert.match(html, /<td>Aid \(sv2\)<\/td>/);
+});
+
+test('a page with a layout is drawn on the board, each card in its place, with its files under it', () => {
+    const withdrawn = 'comp_00000000000000000000000009';
+    const select = { intent: { type: 'line_chart' } };
+    const page = componentOf({
+        ...common,
+        id: 'comp_00000000000000000000000001',
+        kind: 'page',
+        live: true,
+        items: [
+            { ...drawn('line', [row]), select },
+            withdrawn,
+            { ...common, id: 'comp_00000000000000000000000008', kind: 'note', text: 'Notes' },
+            { ...drawn('bar', [row]), title: 'Debt', select },
+        ],
+        layout: [
+            { place: 'line', width: 30, height: 25, plot_ratio: 1.5 },
+            { place: 'beside', width: 16, height: 9 },
+            { place: 'below', width: 16, height: 7 },
+            { place: 'line', width: 20, height: 12 },
+        ],
+    });
+
+    assert.ok(page);
+
+    const [first] = page.items;
+
+    assert.ok(typeof first !== 'string');
+    first.chart = chartOf(['2020', '2021']);
+
+    const html = (component: Component) =>
+        renderToStaticMarkup(createElement(ComponentShare, { component }));
+    const board = (component: Component) =>
+        /<pre>(.*)<\/pre>/.exec(html(component))?.[1].replaceAll('&quot;', '"');
+
+    // The server sends the column, and the room the board will take.
+    assert.match(html(page), /--rows:\d+/);
+    assert.match(html(page), /line<\/figure>/);
+    assert.equal(board(page), undefined);
+
+    Object.assign(globalThis, { window: { matchMedia: () => ({ matches: false }) } });
+    mounted = true;
+
+    try {
+        const props = JSON.parse(board(page) ?? '');
+
+        assert.deepEqual(props.initialOrder, [[['card-1'], ['card-2', 'card-3']], [['card-4']]]);
+        assert.deepEqual(Object.entries(props.initialLayout as Record<string, object>), [
+            ['card-1', { col: 0, row: 0, w: 30, h: 25 }],
+            ['card-2', { col: 31, row: 0, w: 16, h: 9 }],
+            ['card-3', { col: 31, row: 10, w: 16, h: 7 }],
+            ['card-4', { col: 0, row: 26, w: 20, h: 12 }],
+        ]);
+        assert.deepEqual(props.ratios, { 'card-1': 1.5 });
+        assert.deepEqual(
+            props.widgets.map(({ id, kind }: { id: string; kind: string }) => [id, kind]),
+            [
+                ['card-1', 'chart'],
+                ['card-2', 'table'],
+                ['card-3', 'text'],
+                ['card-4', 'table'],
+            ],
+        );
+        // The withdrawn card and the one whose drawing was not read say so in their boxes.
+        assert.deepEqual(Object.keys(props.page.unavailable), ['card-2', 'card-4']);
+        assert.ok(!html(page).includes(withdrawn));
+        // Each data card's files stand under the board, and the unread card's rows with them.
+        assert.deepEqual(html(page).match(/id="about-card-\d"/g), [
+            'id="about-card-1"',
+            'id="about-card-4"',
+        ]);
+        assert.match(html(page), /id="about-card-4".*<td>Aid<\/td>/);
+
+        // A page with no layout, or with a card the board has no form for, is one column.
+        const cite = componentOf({ ...common, id: withdrawn, kind: 'citation' });
+
+        assert.ok(cite);
+
+        for (const column of [
+            { ...page, layout: null },
+            { ...page, items: [...page.items.slice(1), cite] },
+        ]) {
+            assert.equal(board(column), undefined);
+            assert.doesNotMatch(html(column), /--rows/);
+        }
+    } finally {
+        mounted = false;
+        Reflect.deleteProperty(globalThis, 'window');
+    }
 });

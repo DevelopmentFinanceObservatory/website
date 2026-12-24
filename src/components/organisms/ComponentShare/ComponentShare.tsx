@@ -1,8 +1,11 @@
 import classNames from 'classnames';
 import Image from 'next/image';
+import type { CSSProperties, ReactNode } from 'react';
 
 import { type Component, hasDrawing, isDrawn } from '@/lib/components/client';
+import { boardOf } from '@/lib/components/pageBoard';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
+import type { Widget } from '@/lib/chat/widgets';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
 import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
@@ -10,6 +13,8 @@ import { shownUnit } from '@/lib/studio/statFace';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
 
+import { aboutId, cardId } from './cardIds';
+import { type BoardCards, SharedBoard } from './SharedBoard';
 import { SharedCard } from './SharedCard';
 import styles from './ComponentShare.module.scss';
 
@@ -124,22 +129,16 @@ const withKeepingOnce = (page: Component): Component => {
         : others(page);
 };
 
-const Card = ({
-    component,
-    share,
-    slot,
-}: {
-    component: Component;
-    share: Component;
-    slot?: number;
-}) => {
-    const { id, kind, imageHref, since, history, versionDataHref } = component;
-    const title = component.title || (component.chart && widgetTitle(component.chart));
-    const known = KNOWN_KINDS.has(kind);
-    // The image draws a chart as its kind, so one shown another way falls back to its rows.
-    const charted = (kind === 'line' || kind === 'bar') && (component.view ?? kind) === kind;
-    const image = charted || !known ? imageHref : null;
-    const citeHref = httpUrl(component.citeAs);
+type CardProps = { component: Component; share: Component; slot?: number };
+
+// The title the card itself draws, its own or its drawing's.
+const titleOf = ({ title, chart }: Component): string =>
+    title || (chart && widgetTitle(chart)) || '';
+
+// What a card says beside its drawing: its warnings, when its version was first served, the rows of a
+// drawing that could not be read, its files and its versions.
+const Facts = ({ component, share, slot }: CardProps) => {
+    const { since, history, versionDataHref } = component;
     const version = component.drawnVersion ?? component.sourceVersion;
     const bundle =
         versionDataHref && version
@@ -153,26 +152,7 @@ const Card = ({
             : null;
 
     return (
-        <section className={styles.card}>
-            {/* Studio's card draws its title as text, so its heading is for screen readers. */}
-            {title && <h2 className={component.chart ? styles.srOnly : undefined}>{title}</h2>}
-            {component.text && <p className={styles.text}>{component.text}</p>}
-            {citeHref && (
-                <p className={styles.text}>
-                    <a href={citeHref}>{component.citeAs}</a>
-                </p>
-            )}
-            {component.chart && <SharedCard widget={component.chart} view={component.view} />}
-            {!component.chart && image && (
-                <Image
-                    src={image}
-                    alt={component.title ?? (known ? 'Chart' : id)}
-                    width={960}
-                    height={540}
-                    unoptimized
-                />
-            )}
-            {!known && !image && <p>{id}</p>}
+        <>
             <Warnings warnings={component.warnings} />
             {since && (
                 <p>
@@ -223,6 +203,44 @@ const Card = ({
                     </ul>
                 </details>
             )}
+        </>
+    );
+};
+
+// `rowsShown` is the rows a table opens at when the page's author set them.
+const Card = ({ component, share, slot, rowsShown }: CardProps & { rowsShown?: number }) => {
+    const { id, kind, imageHref } = component;
+    const title = titleOf(component);
+    const known = KNOWN_KINDS.has(kind);
+    // The image draws a chart as its kind, so one shown another way falls back to its rows.
+    const charted = (kind === 'line' || kind === 'bar') && (component.view ?? kind) === kind;
+    const image = charted || !known ? imageHref : null;
+    const citeHref = httpUrl(component.citeAs);
+
+    return (
+        <section className={styles.card}>
+            {/* Studio's card draws its title as text, so its heading is for screen readers. */}
+            {title && <h2 className={component.chart ? styles.srOnly : undefined}>{title}</h2>}
+            {component.text && <p className={styles.text}>{component.text}</p>}
+            {citeHref && (
+                <p className={styles.text}>
+                    <a href={citeHref}>{component.citeAs}</a>
+                </p>
+            )}
+            {component.chart && (
+                <SharedCard widget={component.chart} view={component.view} rowsShown={rowsShown} />
+            )}
+            {!component.chart && image && (
+                <Image
+                    src={image}
+                    alt={component.title ?? (known ? 'Chart' : id)}
+                    width={960}
+                    height={540}
+                    unoptimized
+                />
+            )}
+            {!known && !image && <p>{id}</p>}
+            <Facts component={component} share={share} slot={slot} />
         </section>
     );
 };
@@ -237,36 +255,128 @@ const isLoneNumber = ({ kind, items }: Component): boolean => {
     );
 };
 
+const UNAVAILABLE = 'This component is unavailable.';
+
+// The cards of a page as the Studio board draws them, or null for a page with a card the board has
+// no form for, such as a citation or bare rows.
+const boardCardsOf = (items: Component['items']): BoardCards | null => {
+    const cards: BoardCards = { widgets: [], titles: {}, notes: {}, views: {}, unavailable: {} };
+
+    for (const [index, item] of items.entries()) {
+        const id = cardId(index);
+        const blank: Widget = { kind: 'table', id, title: '', columns: [], rows: [] };
+
+        if (typeof item === 'string') {
+            cards.widgets.push(blank);
+            cards.unavailable[id] = UNAVAILABLE;
+            continue;
+        }
+
+        const title = titleOf(item);
+
+        cards.titles[id] = title;
+
+        if (item.kind === 'note') {
+            cards.widgets.push({ kind: 'text', id, title, body: item.text ?? '' });
+            continue;
+        }
+
+        if (!hasDrawing(item)) return null;
+        if (item.text) cards.notes[id] = item.text;
+        if (item.view) cards.views[id] = `chart-${item.view}`;
+        if (item.chart) {
+            cards.widgets.push({ ...item.chart, id });
+        } else {
+            cards.widgets.push(blank);
+            cards.unavailable[id] = 'This card could not be loaded.';
+        }
+    }
+
+    return cards;
+};
+
+const Items = ({ items, share }: { items: Component['items']; share: Component }) =>
+    items.map((item, index) =>
+        typeof item === 'string' ? (
+            <p key={index}>{UNAVAILABLE}</p>
+        ) : (
+            <Card
+                key={`${item.id}:${index}`}
+                component={item}
+                share={share}
+                slot={index + 1}
+                rowsShown={share.layout?.[index]?.rows_shown}
+            />
+        ),
+    );
+
+// The board draws no card's facts, so they stand under it, a section for each data card.
+const About = ({ items, share }: { items: Component['items']; share: Component }) =>
+    items.map((item, index) =>
+        typeof item === 'string' || item.kind === 'note' ? null : (
+            <section
+                key={index}
+                id={aboutId(cardId(index))}
+                tabIndex={-1}
+                className={classNames(styles.card, styles.about)}
+            >
+                <h2>{titleOf(item)}</h2>
+                <Facts component={item} share={share} slot={index + 1} />
+            </section>
+        ),
+    );
+
 const Page = ({ component }: { component: Component }) => {
     const { warnings, items } = withKeepingOnce(component);
+    const cards = component.layout && boardCardsOf(items);
+    const board = component.layout && boardOf(component.layout, cardId);
+    const column = <Items items={items} share={component} />;
 
     return (
-        <>
+        <Frame component={component} cols={cards && board ? board.cols : null}>
             <h1>{component.title ?? 'Shared page'}</h1>
             {component.text && <p className={styles.text}>{component.text}</p>}
             <Warnings warnings={warnings} />
-            {items.map((item, index) =>
-                typeof item === 'string' ? (
-                    <p key={index}>This component is unavailable.</p>
-                ) : (
-                    <Card
-                        key={`${item.id}:${index}`}
-                        component={item}
-                        share={component}
-                        slot={index + 1}
-                    />
-                ),
+            {cards && board ? (
+                <SharedBoard
+                    cards={cards}
+                    board={board}
+                    column={column}
+                    about={<About items={items} share={component} />}
+                />
+            ) : (
+                column
             )}
-        </>
+        </Frame>
     );
 };
 
-export const ComponentShare = ({ component }: { component: Component }) => (
-    <article className={classNames(styles.share, isLoneNumber(component) && styles.lone)}>
-        {component.kind === 'page' ? (
-            <Page component={component} />
-        ) : (
-            <Card component={component} share={component} />
+// `cols` is the width of the page's board in cells, or null for a column.
+const Frame = ({
+    component,
+    cols = null,
+    children,
+}: {
+    component: Component;
+    cols?: number | null;
+    children: ReactNode;
+}) => (
+    <article
+        className={classNames(
+            styles.share,
+            cols === null ? isLoneNumber(component) && styles.lone : styles.laidOut,
         )}
+        style={cols === null ? undefined : ({ '--cols': cols } as CSSProperties)}
+    >
+        {children}
     </article>
 );
+
+export const ComponentShare = ({ component }: { component: Component }) =>
+    component.kind === 'page' ? (
+        <Page component={component} />
+    ) : (
+        <Frame component={component}>
+            <Card component={component} share={component} />
+        </Frame>
+    );

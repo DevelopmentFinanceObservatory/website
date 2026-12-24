@@ -124,7 +124,7 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
                 code: 'share_page_limits',
                 retryable: false,
                 limits: [
-                    { cause: 'size', id: 'cmp_b', title: 'Debt service' },
+                    { cause: 'view', id: 'cmp_b', title: 'Debt service' },
                     { cause: 'theme' },
                     { cause: 'unknown' },
                 ],
@@ -132,7 +132,7 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
             {
                 refusal: {
                     code: 'share_page_limits',
-                    limits: [{ cause: 'size', title: 'Debt service' }, { cause: 'theme' }],
+                    limits: [{ cause: 'view', title: 'Debt service' }, { cause: 'theme' }],
                 },
             },
         ],
@@ -364,14 +364,18 @@ test('the dialog describes the kind of link its share is', () => {
     const says = (id: string | undefined, mode: 'live' | 'snapshot') => {
         const { link, embed } = canvasLinkText(id, mode);
 
-        return [link, embed].map((text) => [/one column/.test(text), /layout|follows/.test(text)]);
+        return [link, embed].map((text) => [
+            /Observatory's theme/.test(text),
+            /layout|follows/.test(text),
+        ]);
     };
 
-    // A live component page, and the same link made a snapshot: one column for both.
+    // A component page has the site's theme. A live one keeps the canvas's layout, and a snapshot
+    // may have none.
     for (const mode of ['live', 'snapshot'] as const) {
         assert.deepEqual(says(page, mode), [
-            [true, false],
-            [true, false],
+            [true, mode === 'live'],
+            [true, mode === 'live'],
         ]);
         // A v1 share keeps the canvas's layout and theme.
         assert.deepEqual(says('Ab3dEf7h', mode), [
@@ -385,7 +389,7 @@ test('the dialog describes the kind of link its share is', () => {
         ]);
     }
 
-    assert.match(canvasLinkText(page, 'live').link, /each card at the page's own width/);
+    assert.match(canvasLinkText(page, 'live').link, /one column on a narrow screen/);
     assert.notEqual(canvasLinkText(page, 'live').link, canvasLinkText(page, 'snapshot').link);
 });
 
@@ -492,16 +496,14 @@ test('the withdrawal sentence names every card in the way, and the limit with th
         {
             reason: 'page',
             limits: [
-                { cause: 'rows', title: 'Debt service' },
+                { cause: 'view', title: 'Debt service' },
                 { cause: 'title', title: 'x'.repeat(130) },
             ],
         },
         false,
     );
 
-    assert.ok(
-        page.includes('"Debt service"') && page.includes('"Show fewer"') && page.includes('…"'),
-    );
+    assert.ok(page.includes('"Debt service"') && page.includes('…"'));
     assert.equal(page.includes('x'.repeat(61)), false);
 });
 

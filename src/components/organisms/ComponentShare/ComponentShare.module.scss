@@ -22,6 +22,46 @@ $key-number-width: 20 * 24px;
     max-width: calc(#{$key-number-width} + 2 * var(--padding));
 }
 
+// A page with a layout takes its board's width: its cells (GRID_CELL) and one spare on each side.
+.laidOut {
+    --cell: #{rem(20)};
+
+    max-width: calc(max(30rem, (var(--cols) + 3) * var(--cell)) + 2 * var(--padding));
+
+    > :not(.wide) {
+        max-width: 72rem;
+    }
+}
+
+// The server sends both, and SharedBoard keeps the one the screen takes.
+.column,
+.wide {
+    display: grid;
+    gap: 1.5rem;
+    min-width: 0;
+}
+
+.wide {
+    @media (max-width: 659px) {
+        display: none;
+    }
+}
+
+.column {
+    @media (min-width: 660px) {
+        display: none;
+    }
+}
+
+// Holds the height of the lines before the cards are drawn.
+.board {
+    min-height: calc((var(--rows) + 2) * var(--cell));
+}
+
+.about {
+    max-width: 72rem;
+}
+
 .card {
     display: grid;
     gap: 0.75rem;
