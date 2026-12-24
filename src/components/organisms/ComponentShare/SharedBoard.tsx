@@ -1,15 +1,15 @@
 'use client';
 
-import { type CSSProperties, type ReactNode, useSyncExternalStore } from 'react';
+import { type CSSProperties, type ReactNode, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { CardView } from '@/components/organisms/Studio/canvas/layout';
 import Whiteboard from '@/components/organisms/Studio/canvas/Whiteboard';
+import CardInfoPanel from '@/components/organisms/Studio/modals/CardInfoPanel';
 import { useIsPhone } from '@/hooks/useMediaQuery';
 import type { Widget } from '@/lib/chat/widgets';
 import type { PageBoard } from '@/lib/components/pageBoard';
 import { DEFAULT_THEME, deriveTheme, themeVars } from '@/lib/studio/theme';
 
-import { aboutId } from './cardIds';
 import styles from './ComponentShare.module.scss';
 
 const theme = deriveTheme(DEFAULT_THEME);
@@ -29,29 +29,23 @@ export type BoardCards = {
 const NO_PINS: string[] = [];
 const NO_TURNS: Record<string, number> = {};
 
-const showAbout = (id: string): void => {
-    const about = document.getElementById(aboutId(id));
-
-    about?.scrollIntoView({ block: 'start' });
-    about?.focus({ preventScroll: true });
-};
-
 /**
  * A page's cards as its author arranged them, on the read-only Studio board the embed of a snapshot
- * draws too, with `about` under it. A card's source line leads to its section there. A narrow screen
- * shows `column`. The server sends the column and the board's empty box, and the stylesheet shows
- * the one the screen takes, so nothing moves when the cards come.
+ * draws too, with `data` under it. A card's source line and its warnings open its More Info beside
+ * it, as in Studio, which lists every warning and source in full. A narrow screen shows `column`.
+ * The server sends the column and the board's empty box, and the stylesheet shows the one the
+ * screen takes, so nothing moves when the cards come.
  */
 export const SharedBoard = ({
     cards,
     board,
     column,
-    about,
+    data,
 }: {
     cards: BoardCards;
     board: PageBoard;
     column: ReactNode;
-    about: ReactNode;
+    data: ReactNode;
 }) => {
     const drawn = useSyncExternalStore(
         never,
@@ -59,6 +53,15 @@ export const SharedBoard = ({
         () => false,
     );
     const isPhone = useIsPhone();
+    const [infoId, setInfoId] = useState<string | null>(null);
+    const boardRef = useRef<HTMLDivElement>(null);
+    // The card whose panel was last opened. It is drawn over the dim while the panel is open, so
+    // the control that opened it is a new element after.
+    const lastInfoId = useRef<string | null>(null);
+    const openInfo = (id: string) => {
+        lastInfoId.current = id;
+        setInfoId(id);
+    };
 
     return (
         <>
@@ -66,6 +69,7 @@ export const SharedBoard = ({
             {(!drawn || !isPhone) && (
                 <div className={styles.wide}>
                     <div
+                        ref={boardRef}
                         className={styles.board}
                         style={{ '--rows': board.rows, ...themeVars(theme) } as CSSProperties}
                     >
@@ -94,13 +98,30 @@ export const SharedBoard = ({
                                 onRatioChange={noop}
                                 pitches={board.pitches}
                                 shownRows={board.shownRows}
-                                onCardInfo={showAbout}
+                                onCardInfo={openInfo}
+                                focusedId={infoId}
                                 readOnly
-                                page={{ unavailable: cards.unavailable }}
+                                page={{
+                                    unavailable: cards.unavailable,
+                                    fromContent: board.fromContent,
+                                }}
                             />
                         )}
                     </div>
-                    {about}
+                    <CardInfoPanel
+                        info={cards.widgets.find(({ id }) => id === infoId)?.info ?? null}
+                        // Its files are in `data`.
+                        widget={null}
+                        open={infoId !== null}
+                        autoFocus
+                        returnFocus={() =>
+                            boardRef.current?.querySelector<HTMLElement>(
+                                `[data-card-id="${lastInfoId.current}"] button[title="More Info"]`,
+                            )
+                        }
+                        onOpenChange={(next) => !next && setInfoId(null)}
+                    />
+                    {data}
                 </div>
             )}
         </>

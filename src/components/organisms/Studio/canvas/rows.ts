@@ -23,6 +23,9 @@ export type CardSize = {
     // A key number loaded from a save without pads takes its pad from `saved`
     // at the first settled fit.
     padFromSaved?: boolean;
+    // `saved` only holds the card's place: at its first settled fit the card
+    // takes the height its content needs, with its pad (LoadedPads).
+    fromContent?: boolean;
     flex?: FitReport['flex'];
     shaped?: boolean;
     // The card keeps the width of its save although it reads at another, so the
@@ -72,8 +75,13 @@ type LoadingCard = { id: string; small: boolean };
 
 // The pads a loaded card takes at its first settled fit. These are the save's
 // `pads` when it has them. A save without them gives a key number its pad from
-// its saved height and every other card none.
-export type LoadedPads = { pads?: Record<string, number>; keyNumber: (id: string) => boolean };
+// its saved height and every other card none. The cards of `fromContent` keep no
+// saved height past that fit.
+export type LoadedPads = {
+    pads?: Record<string, number>;
+    keyNumber: (id: string) => boolean;
+    fromContent?: readonly string[];
+};
 
 const NO_PADS: LoadedPads = { keyNumber: () => false };
 
@@ -177,7 +185,7 @@ const withRows = (state: RowsState, rows: string[][][]): RowsState => ({ ...stat
 const loadedSize = (
     id: string,
     { w, h }: { w: number; h: number },
-    { pads, keyNumber }: LoadedPads,
+    { pads, keyNumber, fromContent }: LoadedPads,
 ): CardSize => {
     const size: CardSize = { w, h, saved: h };
     if (!pads) {
@@ -185,6 +193,7 @@ const loadedSize = (
     } else if (pads[id]) {
         size.pad = pads[id];
     }
+    if (fromContent?.includes(id)) size.fromContent = true;
     return size;
 };
 
@@ -344,6 +353,7 @@ const sameSize = (a: CardSize, b: CardSize) =>
     a.ask === b.ask &&
     a.saved === b.saved &&
     a.padFromSaved === b.padFromSaved &&
+    a.fromContent === b.fromContent &&
     a.shaped === b.shaped &&
     a.held === b.held &&
     a.fitAt === b.fitAt &&
@@ -404,7 +414,8 @@ const withoutDrawn = (state: RowsState, id: string): RowsState => {
  * pad, within `flex.max`. A loaded pad, or for a key number from a save
  * without pads its loaded height, sets the pad at the first settled report.
  * Until then an unsettled report leaves a loaded height in place. A loaded
- * height past the card's band was its line's, and is kept (`level`), as is an
+ * height past the card's band was its line's, and is kept (`level`) unless the
+ * card stands at its content's height (`fromContent`), as is an
  * ask a packed card answers at another height, which is then not asked again.
  */
 export const fit = (state: RowsState, id: string, report: FitReport): RowsState => {
@@ -419,6 +430,8 @@ export const fit = (state: RowsState, id: string, report: FitReport): RowsState 
     const { rows, settled, shaped, flex } = report;
     const holdsSaved = size.saved !== undefined && !settled;
     const next: CardSize = { w: size.w, h: size.h, flex, shaped, ...lineState(size) };
+    // The height the save asks the card to stand at, past its band too.
+    const stands = size.fromContent ? size.pad && rows + size.pad : size.saved;
     const { packed } = next;
     if (size.held) next.held = true;
     if (size.tidied) next.tidied = true;
@@ -427,6 +440,7 @@ export const fit = (state: RowsState, id: string, report: FitReport): RowsState 
     if (holdsSaved) {
         next.saved = size.saved;
         if (size.padFromSaved) next.padFromSaved = true;
+        if (size.fromContent) next.fromContent = true;
     }
 
     if (shaped) {
@@ -436,7 +450,7 @@ export const fit = (state: RowsState, id: string, report: FitReport): RowsState 
         if (packed && answered && size.ask !== undefined && rows !== size.ask)
             next.level = size.ask;
         if (size.pad && holdsSaved) next.pad = size.pad;
-        if (size.pad && settled) next.level = size.saved;
+        if (size.pad && settled) next.level = stands;
         return withSize(base, id, next);
     }
 
@@ -446,7 +460,7 @@ export const fit = (state: RowsState, id: string, report: FitReport): RowsState 
         const pad = clamp(wanted, 0, Math.max(0, flex.max - rows));
         next.h = rows + pad;
         if (pad) next.pad = pad;
-        if (size.saved !== undefined && size.saved > flex.max) next.level = size.saved;
+        if (size.saved !== undefined && stands && stands > flex.max) next.level = stands;
     } else if (size.pad !== undefined) {
         next.pad = size.pad;
     }

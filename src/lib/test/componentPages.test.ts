@@ -937,6 +937,23 @@ test('a page draft lays its items out as the rows of the canvas, within the boun
     assert.deepEqual(draftOf({ order: [[['b'], ['a', 'c']], [['d']]] }), laid);
     assert.deepEqual(draftOf({}), laid);
 
+    // A row wider than the author's canvas, which drew its last two cells on a second line.
+    const wrapped = draftOf({
+        order: [[['a'], ['b'], ['c', 'd'], ['late']]],
+        layout: {
+            a: rect(0, 0, 22, 9),
+            b: rect(23, 0, 22, 9),
+            c: rect(0, 10, 22, 9),
+            d: rect(0, 20, 22, 9),
+            late: rect(23, 10, 22, 9),
+        },
+    });
+
+    assert.deepEqual(
+        (wrapped[1] as { place: string }[]).map(({ place }) => place),
+        ['new_line', 'beside', 'new_line', 'below', 'beside'],
+    );
+
     // The shapes of a card, whoever chose them, and none that is no size.
     const [, shaped] = draftOf({
         order: ids.map((id) => [[id]]),

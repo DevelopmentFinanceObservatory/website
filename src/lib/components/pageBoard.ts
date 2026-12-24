@@ -44,7 +44,8 @@ const orderOf = (order: readonly unknown[]): string[][][] =>
 /**
  * The cards of a canvas in reading order, each with its entry of a page's layout. `canvas` is the
  * share's payload. The rows are the save's own, or read from its rects, and a card they lack
- * follows on a line of its own. A card with no saved size takes its kind's.
+ * follows on a line of its own. A row wider than the author's canvas wrapped there, so a cell their
+ * board drew at its left edge starts a line. A card with no saved size takes its kind's.
  */
 export const pageLayoutOf = (
     cards: readonly { id: string; kind: Widget['kind'] }[],
@@ -93,7 +94,12 @@ export const pageLayoutOf = (
                 return {
                     id,
                     card: {
-                        place: depth > 0 ? 'below' : column > 0 ? 'beside' : 'new_line',
+                        place:
+                            depth > 0
+                                ? 'below'
+                                : column > 0 && rects[id]?.col !== 0
+                                  ? 'beside'
+                                  : 'new_line',
                         width: whole(w, WIDTH),
                         height: whole(h, HEIGHT),
                         ...(ratio === null ? {} : { plot_ratio: clamp(ratio, ...SHAPE) }),
@@ -113,6 +119,8 @@ export type PageBoard = {
     initialOrder: string[][][];
     initialPads: Record<string, number>;
     initialMine: ReaderMarks;
+    /** The cards whose height only holds their place: all but those with a height and spare cells. */
+    fromContent: string[];
     ratios: Record<string, number>;
     pitches: Record<string, number>;
     shownRows: Record<string, number>;
@@ -160,6 +168,9 @@ export const boardOf = (
         initialPads: by(({ spare_height: spare }) => spare),
         // The author's lines stand as they are: the board packs none of them.
         initialMine: by(() => 'moved' as const),
+        fromContent: layout.flatMap(({ height, spare_height: spare }, index) =>
+            height && spare ? [] : [idOf(index)],
+        ),
         ratios: by(({ plot_ratio: ratio }) => ratio),
         pitches: by(({ bar_pitch: pitch }) => pitch),
         shownRows: by(({ rows_shown: rows }) => rows),

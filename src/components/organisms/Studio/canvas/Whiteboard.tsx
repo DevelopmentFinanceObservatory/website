@@ -229,7 +229,11 @@ export type WhiteboardProps = {
     // A read-only sheet laid out whole in a page that does the scrolling: it
     // neither pans nor draws a grid or waves, and its text can be selected. The cards
     // `unavailable` names keep their boxes, each with its sentence.
-    page?: { unavailable: Readonly<Record<string, string>> };
+    page?: {
+        unavailable: Readonly<Record<string, string>>;
+        // The cards that stand at the height of their content (useSlots).
+        fromContent: readonly string[];
+    };
 };
 
 /**
@@ -357,6 +361,7 @@ const Whiteboard = ({
         initialOrder,
         initialPads,
         initialMine,
+        fromContent: page?.fromContent,
         viewCols,
         column,
         onLayoutChange,
@@ -1127,6 +1132,7 @@ const Whiteboard = ({
                 dockAware && styles.boardPrompt,
                 page && styles.boardPage,
             )}
+            data-page={page && ''}
             // As wide as the view, and as tall as the rows with a cell of air
             // below; under Prompt, with the prompt's foot below that.
             // min-height covers the empty state.
@@ -1212,7 +1218,7 @@ const Whiteboard = ({
                 );
             }}
         >
-            <BeaconLayer beacons={beacons} onFly={flyTo} clearPrompt={dockAware} />
+            {!page && <BeaconLayer beacons={beacons} onFly={flyTo} clearPrompt={dockAware} />}
 
             {dockAware && (
                 <span className={styles.footProbe} data-board-foot="" aria-hidden="true" />
@@ -1419,6 +1425,8 @@ const Whiteboard = ({
                         // The card's own module reads these (lift tint, inert
                         // when filtered out).
                         data-card-id={widget.id}
+                        // Over the dim it is outside the board, and keeps its page form.
+                        data-page={page && ''}
                         data-dragging={isDragged ? '' : undefined}
                         data-dimmed={dimmed ? '' : undefined}
                         style={
