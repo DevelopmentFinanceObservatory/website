@@ -1,11 +1,11 @@
 import classNames from 'classnames';
 import Image from 'next/image';
 
-import { type Component, hasDrawing } from '@/lib/components/client';
+import { type Component, hasDrawing, isDrawn } from '@/lib/components/client';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
-import { warningSentences } from '@/lib/search/v2/warnings';
+import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
 import { shownUnit } from '@/lib/studio/statFace';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
@@ -85,6 +85,44 @@ const Warnings = ({ warnings }: Pick<Component, 'warnings'>) =>
             ))}
         </ul>
     );
+
+type ItemWarnings = Pick<Component, 'warnings'>;
+
+const isKeeping = ({ code }: Component['warnings'][number]): boolean => code === 'not_kept';
+
+// A page and its cards with how long the data is kept said once. The page's own warning can give no
+// day where its cards' do, so it goes unless it gives a day that no card gives. Where several data
+// cards all say the same, the page says it for them, and otherwise each keeps its own sentence.
+const withKeepingOnce = (page: Component): Component => {
+    const cards = page.items.filter((item) => typeof item !== 'string');
+    const keeping = ({ warnings }: ItemWarnings) => warnings.filter(isKeeping);
+    const others = <T extends ItemWarnings>(of: T): T => ({
+        ...of,
+        warnings: of.warnings.filter((warning) => !isKeeping(warning)),
+    });
+    const own = keeping(page);
+    const stating = cards.filter((card) => keeping(card).length > 0);
+    const said = stating.flatMap(keeping);
+    const sentences = warningSentences(said);
+
+    if (stating.length === 0) return page;
+    if (keptUntil(own) && !warningSentences(own).every((each) => sentences.includes(each))) {
+        return page;
+    }
+
+    const alike =
+        stating.length > 1 &&
+        sentences.length === 1 &&
+        cards.every((card) => !isDrawn(card.kind) || stating.includes(card));
+
+    return alike
+        ? {
+              ...page,
+              warnings: [...others(page).warnings, said[0]!],
+              items: page.items.map((item) => (typeof item === 'string' ? item : others(item))),
+          }
+        : others(page);
+};
 
 const Card = ({
     component,
@@ -199,26 +237,34 @@ const isLoneNumber = ({ kind, items }: Component): boolean => {
     );
 };
 
+const Page = ({ component }: { component: Component }) => {
+    const { warnings, items } = withKeepingOnce(component);
+
+    return (
+        <>
+            <h1>{component.title ?? 'Shared page'}</h1>
+            {component.text && <p className={styles.text}>{component.text}</p>}
+            <Warnings warnings={warnings} />
+            {items.map((item, index) =>
+                typeof item === 'string' ? (
+                    <p key={index}>This component is unavailable.</p>
+                ) : (
+                    <Card
+                        key={`${item.id}:${index}`}
+                        component={item}
+                        share={component}
+                        slot={index + 1}
+                    />
+                ),
+            )}
+        </>
+    );
+};
+
 export const ComponentShare = ({ component }: { component: Component }) => (
     <article className={classNames(styles.share, isLoneNumber(component) && styles.lone)}>
         {component.kind === 'page' ? (
-            <>
-                <h1>{component.title ?? 'Shared page'}</h1>
-                {component.text && <p className={styles.text}>{component.text}</p>}
-                <Warnings warnings={component.warnings} />
-                {component.items.map((item, index) =>
-                    typeof item === 'string' ? (
-                        <p key={index}>This component is unavailable.</p>
-                    ) : (
-                        <Card
-                            key={`${item.id}:${index}`}
-                            component={item}
-                            share={component}
-                            slot={index + 1}
-                        />
-                    ),
-                )}
-            </>
+            <Page component={component} />
         ) : (
             <Card component={component} share={component} />
         )}
