@@ -60,7 +60,7 @@ const page = (input: Partial<CardPageInput> & { widget: CardPageInput['widget'] 
 
 const keys = (view: ReturnType<typeof page>) => view?.measures.map((row) => row.key);
 
-test('a described card keys its rows years, unit, shows, counts, then within', () => {
+test('a described card keys its rows years, unit, shows, counts, within, then how recent its data is', () => {
     const counted = structuredClone(DESCRIBED);
 
     counted.about.drawn.dimensions.push({
@@ -71,7 +71,15 @@ test('a described card keys its rows years, unit, shows, counts, then within', (
 
     const view = page({ widget: card(info(counted)) });
 
-    assert.deepEqual(keys(view), ['years', 'unit', 'shows', 'count:Providers', 'within']);
+    assert.deepEqual(keys(view), [
+        'years',
+        'unit',
+        'shows',
+        'count:Providers',
+        'within',
+        'data_through',
+        'last_refreshed',
+    ]);
     assert.equal(view?.measures[1]?.value, 'US dollars, current prices');
     // The recipient the card is fixed to, which carries no definition.
     assert.equal(view?.measures[4]?.value, 'recipient: Nigeria');

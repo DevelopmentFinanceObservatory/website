@@ -111,8 +111,9 @@ export type CardPageInput = {
     offers?: readonly ChangeOffer[];
 };
 
-// The legacy facts block's labels, as `legacyPanel` writes them.
-const LEGACY_KEYS: Record<string, string> = {
+// The labels of the legacy facts block (`legacyPanel`) and of a described
+// card's recency rows (`recencyRows`).
+const FACT_KEYS: Record<string, string> = {
     Years: 'years',
     Indicators: 'indicators',
     Unit: 'unit',
@@ -127,6 +128,9 @@ const row = (key: string, label: string, value: string): MeasureRow => ({
     terms: null,
     offer: null,
 });
+
+const factRow = ({ label, value }: { label: string; value: string }): MeasureRow =>
+    row(FACT_KEYS[label] ?? label.toLowerCase(), label, value);
 
 // `aboutRows` writes a count per listed dimension, then the period (labelled
 // `Years` or `Period`) when the card's period fields or, for a card saved
@@ -167,6 +171,7 @@ const describedMeasures = (
         ...lists.filter((entry) => entry.key !== 'within'),
         ...keyed.filter((entry) => entry.key.startsWith('count:')),
         ...withinRow(about, offers),
+        ...view.recency.map(factRow),
     ];
 };
 
@@ -236,9 +241,7 @@ const measureOf = (view: DescribedView, widget: Widget): CardPageView['measure']
 };
 
 const legacyMeasures = (view: LegacyView): MeasureRow[] =>
-    (view.blocks.find((block) => block.key === 'facts')?.rows ?? []).map((entry) =>
-        row(LEGACY_KEYS[entry.label] ?? entry.label.toLowerCase(), entry.label, entry.value),
-    );
+    (view.blocks.find((block) => block.key === 'facts')?.rows ?? []).map(factRow);
 
 // The question the card's turn asked, and the words of each card change
 // that drew a card of its chain (`changedIn`, which placeCard records only

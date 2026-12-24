@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import type { SlotPin } from '../../chat/apisShares.ts';
-import type { PinPolicy } from '../../share/servedCard.ts';
+import type { PinPolicy, ServedCard, SlotFreshness } from '../../share/servedCard.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import type { Widget } from '../../chat/widgets.ts';
 import { componentReadOf, type LiveCard, type LiveFactSummary } from '../liveBackend.ts';
@@ -31,6 +31,7 @@ import {
     refreshLiveCards,
     sharedViewOf,
     widgetFromLiveCard,
+    type LiveCardState,
 } from '../liveCards.ts';
 import { widgetFromComponent } from '../widgets.ts';
 import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../../search/withdrawn.ts';
@@ -828,19 +829,65 @@ test('a card whose data was withdrawn says so and offers no retry, whatever its 
 });
 
 test('the live note dates the text by the UTC day the share was made', () => {
-    assert.match(liveNote('2026-10-07T23:59:30.000Z'), /written 7 Oct 2026$/);
-    assert.match(liveNote('2026-10-08T00:00:30.000Z'), /written 8 Oct 2026$/);
+    const on = (createdAt: string | undefined) => ({ createdAt, states: {}, served: {} });
+
+    assert.match(liveNote(on('2026-10-07T23:59:30.000Z')), /written 7 Oct 2026$/);
+    assert.match(liveNote(on('2026-10-08T00:00:30.000Z')), /written 8 Oct 2026$/);
     // September stays "Sep", whatever the ICU version prints for en-GB.
-    assert.match(liveNote('2026-09-28T12:00:00.000Z'), /written 28 Sep 2026$/);
+    assert.match(liveNote(on('2026-09-28T12:00:00.000Z')), /written 28 Sep 2026$/);
     // A canvas with no creation time.
-    assert.doesNotMatch(liveNote(undefined), /written/);
-    assert.doesNotMatch(liveNote('not a date'), /written|Invalid/);
+    assert.doesNotMatch(liveNote(on(undefined)), /written/);
+    assert.doesNotMatch(liveNote(on('not a date')), /written|Invalid/);
     // The period every card reaches (`liveDataThrough`), or none.
     assert.equal(
-        liveNote('2026-10-07T12:00:00.000Z', '2024'),
+        liveNote(on('2026-10-07T12:00:00.000Z'), '2024'),
         'Live data through 2024 · titles and notes written 7 Oct 2026',
     );
-    assert.equal(liveNote(undefined, null), 'Live data');
+    assert.equal(liveNote(on(undefined), null), 'Live data');
+});
+
+test('the live note says the data may not be the latest once any drawn card is from a stale slot', () => {
+    const served = (cardId: string, freshness: SlotFreshness): ServedCard => ({
+        shareId: 'Ab3dEf7h',
+        cardId,
+        slot: 1,
+        card: { component_id: 'cmp_a', revision: 1 },
+        frame: { spec_id: 'spec_a', content_version: 'cv_a' },
+        mode: 'live',
+        shareRevision: 1,
+        freshness,
+    });
+    const page: LiveCardState = { status: 'ready', outcome: 'page' };
+    const filled = (freshness: SlotFreshness): LiveCardState => ({
+        status: 'ready',
+        outcome: 'current',
+        card: {
+            component_id: 'cmp_a',
+            revision: 1,
+            payload: {},
+            fact_summary: { series: [], series_cut: 0, window: null, unit: null },
+        },
+        frame: null,
+        freshness,
+    });
+    const failed: LiveCardState = { status: 'error', code: 'backend_timeout' };
+    const note = (
+        states: Record<string, LiveCardState>,
+        freshness: SlotFreshness,
+        through: string | null = '2023',
+    ) => {
+        const live = { createdAt: undefined, states, served: { a: served('a', freshness) } };
+
+        return liveNote(live, through);
+    };
+    const older = 'Data through 2023 · may not be the latest';
+
+    assert.equal(note({ a: page }, 'stale'), older);
+    assert.equal(note({ a: page, b: filled('stale') }, 'current'), older);
+    assert.equal(note({ a: page }, 'stale', null), 'Data may not be the latest');
+    assert.equal(note({ a: page, b: filled('pending') }, 'current'), 'Live data through 2023');
+    // A failed card draws nothing, so its slot says nothing of the data shown.
+    assert.equal(note({ a: failed }, 'stale', null), 'Live data');
 });
 
 test('a card of a live canvas retries itself, and a card off it has no live state', () => {

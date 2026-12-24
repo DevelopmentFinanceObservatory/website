@@ -433,7 +433,8 @@ export const sourceName = (name: string): string =>
 
 /**
  * How the Library cites one published card titled `title`. A card whose
- * description gives a citation (`cite`) keeps it, and any other card keeps
+ * description gives a citation (`cite`) keeps it, with the day its data was
+ * read where it states one, and any other card keeps
  * its own title. Every card keeps the names of the sources its panel view
  * lists, each once, for its citation (`cardCitations` in ./citation.ts), and the
  * sources it credits as its drawn copy credits them (`credited`, from
@@ -445,7 +446,7 @@ export const sourceName = (name: string): string =>
 export const publishedCite = (
     title: string,
     view: PanelView | null,
-    cite: { text: string; title: string } | null,
+    cite: { text: string; title: string; retrieved?: string } | null,
     credited: {
         sources: readonly { key: string; name: string; licence: string | null }[];
         computed: boolean;
@@ -475,7 +476,12 @@ export const publishedCite = (
     };
 
     if (text && dataset) {
-        return { text, title: dataset, ...facts };
+        return {
+            text,
+            title: dataset,
+            ...(cite?.retrieved ? { retrieved: cite.retrieved } : {}),
+            ...facts,
+        };
     }
 
     return { sources, title: clip(title, LIMITS.line), ...facts };

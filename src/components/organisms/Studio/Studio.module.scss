@@ -257,6 +257,15 @@
         --ws-top: calc(#{rem(148)} + var(--ws-safe-top));
     }
 
+    // So does the live note of a share that shows its chat.
+    .section.noteRow {
+        --ws-top: calc(#{rem(148)} + var(--ws-safe-top));
+    }
+
+    .section.noteRow.filtersRow {
+        --ws-top: calc(#{rem(186)} + var(--ws-safe-top));
+    }
+
     // Chat on screen: the sheet is fully out of sight (it peeked out under
     // the panel otherwise).
     .section.chatShown .canvasDocked,

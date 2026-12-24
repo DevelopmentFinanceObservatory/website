@@ -21,6 +21,7 @@ import test from 'node:test';
 import { type CardInfo, type ChartWidget, sourceLine, type Widget } from '../../chat/widgets.ts';
 import { readDescription, type Description } from '../description.ts';
 import {
+    citeForms,
     describedPanel as describedPanelOn,
     type DescribedView,
     type LegacyView,
@@ -48,7 +49,7 @@ const FIXTURES = new URL('./fixtures/descriptions/', import.meta.url);
 const readFixture = (name: string): Record<string, unknown> =>
     JSON.parse(readFileSync(new URL(name, FIXTURES), 'utf8'));
 
-// The day the reader reads the card, which the full citation names.
+// The day the reader opens the card, which a citation naming an address gives.
 const TODAY = '2026-10-12';
 
 const describedPanel = (description: Description, options: Partial<PanelOptions> = {}) =>
@@ -324,12 +325,16 @@ test('the card vector shows what it draws, what it is within, its source, citati
                 { label: 'Years', value: '2010–2024' },
                 { label: 'Unit', value: 'US dollars, current prices' },
             ],
+            recency: [
+                { label: 'Data through', value: '2024' },
+                { label: 'Last refreshed', value: '28 September 2026' },
+            ],
             keepInMind: [CAVEAT_TEXT, REACH_TEXT],
             from: null,
             inputs: [],
             cite: {
                 short: 'OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory',
-                full: 'OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory. "Gross disbursements to Nigeria for health" [dataset]. Retrieved 12 October 2026.',
+                full: 'OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory. "Gross disbursements to Nigeria for health" [dataset]. Retrieved 28 September 2026.',
                 // Only the card's owner is offered a link.
                 offer: null,
             },
@@ -768,34 +773,67 @@ test('a cite link is kept per card, revision and frame version', () => {
     assert.equal(new Set(keys).size, 4);
 });
 
-test('both forms name a snapshot, and the reference-list form is retrieved today with its capture date', () => {
-    const description = described(vectorInput('description-card-revision.json'));
-    const fullOf = (options: Partial<PanelOptions>) =>
-        describedPanel(description, options).cite.full;
-    const shortOf = (options: Partial<PanelOptions>) =>
-        describedPanel(description, options).cite.short;
+test('a citation retrieves an address today, and dates the data by the day it was read', () => {
+    const input = vectorInput('description-card-revision.json');
+    const read = described(input);
+    const unread = described({ ...input, cite: { ...(input['cite'] as object), retrieved: 'x' } });
     const cited =
         'OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory. "Gross disbursements to Nigeria for health" [dataset].';
     const link = 'https://dfo.one.org/s/abc123';
+    const snapshot = { snapshotUrl: link, snapshotAsOf: '2026-10-05' };
 
-    assert.deepEqual(
+    for (const [name, description, options, expected] of [
         [
-            fullOf({}),
-            fullOf({ snapshotUrl: link, snapshotAsOf: '2026-09-28' }),
-            fullOf({ snapshotUrl: link, snapshotAsOf: null }),
+            'a snapshot',
+            read,
+            snapshot,
+            `${cited} Retrieved 12 October 2026 from ${link} (snapshot, data as of 28 Sep 2026).`,
         ],
         [
-            // The description's own date is when the version was prepared,
-            // so it is never the retrieval date.
-            `${cited} Retrieved 12 October 2026.`,
-            `${cited} Retrieved 12 October 2026 from ${link} (snapshot, data as of 28 Sep 2026).`,
+            'a snapshot of a card with no read date',
+            unread,
+            snapshot,
+            `${cited} Retrieved 12 October 2026 from ${link} (snapshot, data as of 5 Oct 2026).`,
+        ],
+        [
+            'a snapshot with neither date',
+            unread,
+            { snapshotUrl: link },
             `${cited} Retrieved 12 October 2026 from ${link} (snapshot).`,
         ],
+        [
+            'a live address',
+            read,
+            { pageUrl: link },
+            `${cited} Retrieved 12 October 2026 from ${link}.`,
+        ],
+        ['no address', read, {}, `${cited} Retrieved 28 September 2026.`],
+        ['no address and no read date', unread, {}, cited],
+    ] satisfies [string, Description, Partial<PanelOptions>, string][]) {
+        const forms = citeForms(description, { retrievedOn: TODAY, ...options });
+
+        assert.equal(forms.full, expected, name);
+        assert.equal(
+            forms.short,
+            'snapshotUrl' in options || 'pageUrl' in options
+                ? `${description.cite.text}. ${link}`
+                : description.cite.text,
+            name,
+        );
+    }
+});
+
+test('more info says how recent the data is only as far as the description does', () => {
+    const input = vectorInput('description-card-revision.json');
+    const { recency } = describedPanel(
+        described({
+            ...input,
+            cite: { ...(input['cite'] as object), retrieved: undefined },
+            freshness: { ...(input['freshness'] as object), latest_period: '2018/2022' },
+        }),
     );
-    assert.deepEqual(
-        [shortOf({}), shortOf({ snapshotUrl: link })],
-        [description.cite.text, `${description.cite.text}. ${link}`],
-    );
+
+    assert.deepEqual(recency, [{ label: 'Data through', value: '2018–2022' }]);
 });
 
 test('a moment is read as the calendar day it falls on where the reader is', () => {

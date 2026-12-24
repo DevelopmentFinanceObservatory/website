@@ -4,8 +4,9 @@ import test from 'node:test';
 
 import type { LibraryCardDates } from '../../../../db/schema.ts';
 import type { CardInfo, TableWidget, TextWidget } from '../../chat/widgets.ts';
-import { cardDataDates, dataThroughText, liveDataThrough } from '../dataThrough.ts';
-import type { LiveCanvas, LiveCardState } from '../liveCards.ts';
+import { cardDataDates, dataThroughText, liveDataThrough, staleNoteOf } from '../dataThrough.ts';
+import { panelViewOf } from '../infoPanel.ts';
+import { type LiveCanvas, type LiveCardState, liveNote } from '../liveCards.ts';
 
 const info = (partial: Partial<CardInfo>): CardInfo => ({
     label: 'OECD CRS',
@@ -90,7 +91,12 @@ const card = (id: string, period: string | null): TableWidget => ({
 });
 const text: TextWidget = { kind: 'text', id: 'n1', title: 'Mine', body: 'Words' };
 
-const READY: LiveCardState = {
+// A live render names the frame it drew on.
+const LIVE_FRAME = {
+    rendering: 'live',
+    frame: { id: `spec_${'a'.repeat(32)}`, content_version: `cv_${'a'.repeat(32)}` },
+};
+const READY: Extract<LiveCardState, { outcome: 'current' | 'redrawn' }> = {
     status: 'ready',
     outcome: 'current',
     card: {
@@ -172,4 +178,36 @@ test('a live canvas names a period only once every data card has filled and name
 
         assert.equal(liveDataThrough(widgets, live), expected, name);
     }
+});
+
+test("a stale slot's card says in More Info what the page's note says, and a current one that it is live", () => {
+    const widget: TableWidget = {
+        ...card('c1', null),
+        info: info({ description: { ...(described as object), ...LIVE_FRAME } }),
+    };
+    const lineOf = (freshness: 'stale' | 'current') => {
+        const live: LiveCanvas = {
+            shareId: 'Ab3dEf7h',
+            snapshot: false,
+            createdAt: undefined,
+            served: {},
+            states: { c1: { ...READY, freshness } },
+            retry: () => {},
+        };
+        const view = panelViewOf(widget.info!, {
+            retrievedOn: '2026-10-12',
+            staleNote: staleNoteOf(widget, live),
+        });
+
+        assert.ok(view.kind === 'described');
+
+        return [view.live, liveNote(live, liveDataThrough([widget], live))];
+    };
+    const older = 'Data through 2024 · may not be the latest';
+
+    assert.deepEqual(lineOf('stale'), [older, older]);
+    assert.deepEqual(lineOf('current'), [
+        'Drawn live from the latest data',
+        'Live data through 2024',
+    ]);
 });

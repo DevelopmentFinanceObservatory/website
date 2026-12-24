@@ -15,6 +15,7 @@ import Modal from '@/components/molecules/Modal/Modal';
 import type { CardInfo, Widget } from '@/lib/chat/widgets';
 import { sourceCodeChips, sourceCodeText } from '@/lib/sourceCodes';
 import type { SharedCardAddress } from '@/lib/studio/cardDownload';
+import { staleNoteOf } from '@/lib/studio/dataThrough';
 import {
     type DescribedView,
     type LegacyView,
@@ -28,6 +29,7 @@ import {
     type PanelTerm,
 } from '@/lib/studio/descriptionBlocks';
 import { CITE_REFUSAL_TEXT, panelViewOf } from '@/lib/studio/infoPanel';
+import type { LiveCanvas } from '@/lib/studio/liveCards';
 
 type SourceDoc = { name: string | null; description: string | null; url: string | null };
 
@@ -375,7 +377,9 @@ const DescribedPanel = ({
         {view.codes && <SourceCodes codes={view.codes} className={styles.codes} />}
 
         <div>
-            {view.rows.length > 0 && <Rows rows={view.rows} />}
+            {view.rows.length + view.recency.length > 0 && (
+                <Rows rows={[...view.rows, ...view.recency]} />
+            )}
             {view.terms.map((list) => (
                 <div key={list.key} className={styles.termBlock} data-block={list.key}>
                     <p className={styles.label}>{list.label}</p>
@@ -541,12 +545,12 @@ const snapshotAsOfOf = (snapshot: { servedAt?: string } | undefined): string | n
  * owner (`canShare`) can add a snapshot link to the citation, which
  * `onCiteLink` asks for and `citeLink` reports: being made, refused or made.
  * The caller keeps it, so the card keeps one link, and one request for it,
- * however often the panel opens on it. The full citation is retrieved
- * today. On a snapshot share (`snapshot`) it names the address the page
- * gives for citing the share (`citeAs`) and the day the card's data dates
- * from. With `autoFocus` focus moves into the
- * panel when it opens; either way it returns to the control that opened it,
- * or to `returnFocus()` when that control has left the page.
+ * however often the panel opens on it. The full citation gives the day the
+ * card's data was read. On a snapshot share (`snapshot`) it also names the
+ * address the page gives for citing the share (`citeAs`), retrieved today.
+ * With `autoFocus` focus moves into the panel when it opens; either way it
+ * returns to the control that opened it, or to `returnFocus()` when that
+ * control has left the page.
  */
 const CardInfoPanel = ({
     info,
@@ -555,6 +559,7 @@ const CardInfoPanel = ({
     onOpenChange,
     shared,
     snapshot,
+    live,
     canShare = false,
     citeLink,
     onCiteLink,
@@ -569,6 +574,9 @@ const CardInfoPanel = ({
     shared?: SharedCardAddress | null;
     // The snapshot share page the card is shown on.
     snapshot?: CitedPage;
+    // The live canvas the card is shown on, whose slot says how current its
+    // data is.
+    live?: LiveCanvas;
     canShare?: boolean;
     // Where the snapshot link to cite the card stands, when it was asked for.
     citeLink?: CitedSnapshot | CiteAsk;
@@ -587,6 +595,7 @@ const CardInfoPanel = ({
             snapshotUrl: snapshot ? snapshot.citeAs : snapshotUrlOf(made?.id),
             snapshotAsOf: snapshotAsOfOf(snapshot ?? made),
             canShare,
+            staleNote: widget && staleNoteOf(widget, live),
         });
     const download = widget && <CardDownload widget={widget} shared={shared} />;
 

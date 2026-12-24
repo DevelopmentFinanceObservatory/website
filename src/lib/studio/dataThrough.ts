@@ -5,7 +5,7 @@
  */
 
 import { cardDescription } from './infoPanel.ts';
-import type { LiveCanvas } from './liveCards.ts';
+import { isLiveCanvas, isStaleCard, type LiveCanvas, staleText } from './liveCards.ts';
 import type { CardInfo, Widget } from '../chat/widgets.ts';
 
 /** One card's data dates. Either is null when the card does not say. */
@@ -95,3 +95,11 @@ export const liveDataThrough = (widgets: readonly Widget[], live: LiveCanvas): s
                     : null;
             }),
     );
+
+/** What a card's More Info says of its data when a live canvas draws the card
+ *  from a `stale` slot, in the words of the canvas's note, or null for any
+ *  other card. */
+export const staleNoteOf = (widget: Widget, live: LiveCanvas | undefined): string | null =>
+    isLiveCanvas(live) && isStaleCard(live, widget.id)
+        ? staleText(liveDataThrough([widget], live))
+        : null;

@@ -130,6 +130,8 @@ export type DescribedView = {
     measure: { label: string; definition: string } | null;
     codes: SourceCodeGroups | null;
     rows: PanelRow[];
+    // How recent the card's data is (`recencyRows`).
+    recency: PanelRow[];
     terms: PanelTerms[];
     keepInMind: string[];
     from: string | null;
@@ -523,26 +525,44 @@ export const localDay = (moment: Date): string =>
         String(moment.getDate()).padStart(2, '0'),
     ].join('-');
 
+// The day a card's data was read from its sources, or null when its
+// description states no calendar date.
+const dataReadOn = ({ cite }: { cite: Pick<Description['cite'], 'retrieved'> }): Date | null =>
+    cite.retrieved ? calendarDate(cite.retrieved) : null;
+
+/** How recent a described card's data is, in the rows an older card has: the
+ *  last period it reaches, then the day it was read from its sources. Each is left out when the description states
+ *  none. */
+export const recencyRows = (description: Description): PanelRow[] => {
+    const { latest_period: latest } = description.freshness;
+    const read = dataReadOn(description);
+
+    return [
+        ...(latest ? [{ label: 'Data through', value: formatPeriod(latest) }] : []),
+        ...(read ? [{ label: 'Last refreshed', value: DATE.format(read) }] : []),
+    ];
+};
+
 const LIVE_NOTE = 'A live link can show new numbers later.';
 
 /** The citation's short form, the description's line, and its
- *  reference-list form: `{text}. "{title}" [dataset]. Retrieved {date}.`,
- *  where the date is the day the reader reads the card (`retrievedOn`).
- *  Cited from a snapshot share (`snapshotUrl`), the short form ends `.
- *  {url}` and the full form ` from {url} (snapshot, data as of {date}).`,
- *  the date the snapshot captured its data (`snapshotAsOf`), or
- *  `(snapshot)` alone when that date is unknown. Cited from a live page
- *  (`pageUrl`), both forms name its address as they name a snapshot's,
- *  with no snapshot note. Only the card's owner (`canShare`), who can make
- *  a snapshot, is offered one while the citation names none. A citation
- *  with no author (`text` empty) gives its quoted title in place of both,
- *  as `"{title}". Retrieved {date}.`, and one with no title leaves it out, as
- *  `{text} [dataset]. Retrieved {date}.`. It reads the description's `cite` and
- *  `rendering` alone, so a citation the Library stored cites through it
- *  too. */
+ *  reference-list form, `{text}. "{title}" [dataset].` and then a date. Cited
+ *  from an address, a snapshot share's (`snapshotUrl`) or a live page's
+ *  (`pageUrl`), both forms name it, and the date is the day the reader opens
+ *  it (`retrievedOn`), as `Retrieved {date} from {url}.`. A snapshot's address
+ *  is followed by `(snapshot, data as of {date})`, the day the card's data was
+ *  read from its sources (`cite.retrieved`), else the day the snapshot
+ *  captured it (`snapshotAsOf`), or by `(snapshot)` when neither is known.
+ *  With no address the date is the day the data was read, as
+ *  `Retrieved {date}.`, left out when the description states none. Only the
+ *  card's owner (`canShare`), who can make a snapshot, is offered one while
+ *  the citation names none. A citation with no author (`text` empty) gives its
+ *  quoted title in place of both, and one with no title is `{text} [dataset]`.
+ *  It reads the description's `cite` and `rendering` alone, so a citation the
+ *  Library stored cites through it too. */
 export const citeForms = (
     description: {
-        cite: Pick<Description['cite'], 'text' | 'title'>;
+        cite: Pick<Description['cite'], 'text' | 'title' | 'retrieved'>;
         rendering?: Description['rendering'];
     },
     {
@@ -554,13 +574,15 @@ export const citeForms = (
     }: PanelOptions,
 ): PanelCite => {
     const { cite } = description;
-    const asOf = snapshotAsOf && calendarDate(snapshotAsOf);
+    const read = dataReadOn(description);
+    const asOf = read ?? (snapshotAsOf ? calendarDate(snapshotAsOf) : null);
     const snapshot = asOf ? `snapshot, data as of ${shortDateText(asOf)}` : 'snapshot';
     const url = snapshotUrl || pageUrl;
-    const from = snapshotUrl
-        ? ` from ${snapshotUrl} (${snapshot})`
-        : pageUrl
-          ? ` from ${pageUrl}`
+    const address = snapshotUrl ? `${snapshotUrl} (${snapshot})` : pageUrl;
+    const dated = address
+        ? ` Retrieved ${dateWords(retrievedOn)} from ${address}.`
+        : read
+          ? ` Retrieved ${DATE.format(read)}.`
           : '';
 
     // A citation that names no author (`text` empty) is its title alone.
@@ -570,7 +592,7 @@ export const citeForms = (
 
     return {
         short: url ? `${lead}. ${url}` : lead,
-        full: `${work}. Retrieved ${dateWords(retrievedOn)}${from}.`,
+        full: `${work}.${dated}`,
         offer:
             canShare && !snapshotUrl
                 ? { note: description.rendering === 'live' ? LIVE_NOTE : null }
@@ -712,13 +734,15 @@ export const isComputed = (description: Description): boolean =>
 const COMPUTED_BY = 'Computed by the Development Finance Observatory.';
 
 export type PanelOptions = {
-    // The day the reader reads the card (`2026-10-12`), in their own time
-    // zone, which the full citation gives as its retrieval date.
+    // The day the reader opens the card (`2026-10-12`), in their own time
+    // zone, which the full citation gives as the day they retrieved the
+    // address it names.
     retrievedOn: string;
     // The link of the snapshot share the card is shown on, which the full
     // citation names.
     snapshotUrl?: string | null;
-    // The day that snapshot captured its data (`2026-09-28`), when known.
+    // The day that snapshot captured its data (`2026-09-28`), when known,
+    // which a card whose description states no read date gives.
     snapshotAsOf?: string | null;
     // The address of the live page the card is cited from, which both
     // forms name. A snapshot's link (`snapshotUrl`) takes its place.
@@ -726,6 +750,9 @@ export type PanelOptions = {
     // Whether the viewer owns the card and can share it, so is told how to
     // get a link to cite.
     canShare?: boolean;
+    // What the panel says of a card a share draws from a `stale` slot
+    // (`staleNoteOf`), in place of its data being live.
+    staleNote?: string | null;
     // The card's period fields, which the period row reads (`periodRow`).
     period?: CardPeriod;
     // The span a card saved without period fields shows (`infoPanel.ts`
@@ -742,6 +769,7 @@ export const describedPanel = (
         snapshotUrl = null,
         snapshotAsOf = null,
         canShare = false,
+        staleNote = null,
         period = {},
         savedSpan,
     }: PanelOptions,
@@ -752,13 +780,16 @@ export const describedPanel = (
     return {
         kind: 'described',
         title: description.title,
-        live: description.rendering === 'live' ? 'Drawn live from the latest data' : null,
+        live:
+            staleNote ??
+            (description.rendering === 'live' ? 'Drawn live from the latest data' : null),
         calculation,
         measure: measure?.definition
             ? { label: capitalise(measure.label), definition: measure.definition }
             : null,
         codes: unlistedCodes(description),
         rows: aboutRows(description, period, savedSpan ?? describedSpan(description)),
+        recency: recencyRows(description),
         terms,
         keepInMind: keepInMind(description),
         from: isComputed(description) ? COMPUTED_BY : null,

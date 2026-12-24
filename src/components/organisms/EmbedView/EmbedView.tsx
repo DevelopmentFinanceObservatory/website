@@ -477,7 +477,8 @@ const SingleCard = ({
  * filled and named a period, the strip names it too: the one period they
  * share, or the earliest and latest for a canvas whose cards differ
  * (`liveDataThrough`). Until then, and when a card names none or fails, it
- * reads "Live data".
+ * reads "Live data". A card from a `stale` slot turns the line to "Data
+ * through 2023 · may not be the latest" (`liveNote`).
  *
  * With `footHost` the embed offers its foot to the page framing it, and
  * leaves out the strip once a page of the site answers that it draws the
@@ -560,7 +561,7 @@ const EmbedView = ({
         enabled: footHost,
         rootRef,
         foot: {
-            note: noted ? liveNote(live.createdAt, dataThrough) : null,
+            note: noted ? liveNote(live, dataThrough) : null,
             // A live card is photographed once it has stopped loading, its
             // error face included.
             image: single !== undefined && singleState?.status !== 'loading',
@@ -643,6 +644,7 @@ const EmbedView = ({
                 returnFocus={sourceLineOf}
                 onOpenChange={(next) => !next && setInfoCardId(null)}
                 shared={infoWidget && sharedCardAddress(shared, infoWidget.id, live)}
+                live={live}
                 snapshot={
                     shared.live
                         ? undefined

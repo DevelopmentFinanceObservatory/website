@@ -22,6 +22,7 @@ import Button from '@/components/atoms/Button/Button';
 import FeedbackWidget from '@/components/organisms/FeedbackWidget/FeedbackWidget';
 import Header from '@/components/organisms/Header/Header';
 import { sharedCardAddress } from '@/lib/studio/cardDownload';
+import { isLiveCanvas } from '@/lib/studio/liveCards';
 import { themeVars } from '@/lib/studio/theme';
 
 /**
@@ -100,6 +101,7 @@ const ClassicShell = () => {
             className={classNames(
                 styles.section,
                 filtersRow && styles.filtersRow,
+                !solo && isLiveCanvas(liveCanvas) && styles.noteRow,
                 chatShown && styles.chatShown,
             )}
             data-arrival={arrival ? 'route' : undefined}
@@ -139,6 +141,7 @@ const ClassicShell = () => {
                 open={infoCardId !== null}
                 onOpenChange={(next) => !next && setInfoCardId(null)}
                 shared={infoWidget && sharedCardAddress(shared, infoWidget.id, model.canvas.live)}
+                live={model.canvas.live}
                 // A share row's `live` is set either way (readRecordView).
                 snapshot={
                     shared?.live === false
@@ -259,7 +262,7 @@ const ClassicShell = () => {
                         canUndo={canUndo}
                         tidyMessage={tidyMessage}
                         note={
-                            liveCanvas ? (
+                            isLiveCanvas(liveCanvas) ? (
                                 <LiveNote live={liveCanvas} dataThrough={liveDataThrough} />
                             ) : undefined
                         }
