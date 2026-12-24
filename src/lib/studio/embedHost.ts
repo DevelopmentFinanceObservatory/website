@@ -145,7 +145,8 @@ export const EMBED_IMAGE_REQUEST = 'dfo:embed-image-request';
 export const EMBED_IMAGE_RESULT = 'dfo:embed-image-result';
 
 /** The embed's foot. `note` is the live line, null for a snapshot or a
- *  canvas with no data card. `strip` is the height in CSS pixels of the strip
+ *  canvas with no data card, and `stale` whether it says the data may not be
+ *  the latest. `strip` is the height in CSS pixels of the strip
  *  that draws the line at the embed's foot on any other page, 0 without one.
  *  `image` says whether Download image can photograph its card. `revision`
  *  is the revision of the share record the embed read when a card the page
@@ -153,6 +154,7 @@ export const EMBED_IMAGE_RESULT = 'dfo:embed-image-result';
  *  at it (`withShareRevision`). */
 export type EmbedFoot = {
     note: string | null;
+    stale: boolean;
     strip: number;
     image: boolean;
     revision: number | null;
@@ -196,18 +198,20 @@ export const embedFootMessage = (foot: EmbedFoot) => ({ type: EMBED_FOOT_MESSAGE
 export const readEmbedFoot = (data: unknown): EmbedFoot | null => {
     const message = typed(data, EMBED_FOOT_MESSAGE);
     const note = message?.['note'];
+    const stale = message?.['stale'] ?? false;
     const strip = message?.['strip'];
     const image = message?.['image'];
     const revision = message?.['revision'] ?? null;
 
     return message &&
         (note === null || typeof note === 'string') &&
+        typeof stale === 'boolean' &&
         typeof strip === 'number' &&
         Number.isFinite(strip) &&
         strip >= 0 &&
         typeof image === 'boolean' &&
         (revision === null || isRevision(revision))
-        ? { note, strip, image, revision }
+        ? { note, stale, strip, image, revision }
         : null;
 };
 

@@ -5,7 +5,13 @@
  */
 
 import { cardDescription } from './infoPanel.ts';
-import { cardFreshnessOf, isLiveCanvas, type LiveCanvas, staleText } from './liveCards.ts';
+import {
+    cardFreshnessOf,
+    isLiveCanvas,
+    isStaleCanvas,
+    type LiveCanvas,
+    staleText,
+} from './liveCards.ts';
 import { lastPoint } from './period.ts';
 import type { CardInfo, Widget } from '../chat/widgets.ts';
 
@@ -93,6 +99,14 @@ export const liveDataThrough = (widgets: readonly Widget[], live: LiveCanvas): s
                     : null;
             }),
     );
+
+/** What a card of a live canvas says on its face when its data may not be the
+ *  latest, or undefined when it is current or the canvas's note says it for
+ *  every card. */
+export const faceStaleLine = (widget: Widget, live: LiveCanvas | undefined): string | undefined =>
+    isLiveCanvas(live) && !isStaleCanvas(live) && cardFreshnessOf(live, widget.id) === 'stale'
+        ? staleText(liveDataThrough([widget], live))
+        : undefined;
 
 /** What a card's More Info says of how current its data is, from the slot a
  *  live canvas draws the card from. A `stale` slot gives the words of the

@@ -22,7 +22,7 @@ export type BoardCards = {
     titles: Record<string, string>;
     notes: Record<string, string>;
     views: Record<string, CardView>;
-    /** What each card whose data may not be the latest says of it in More Info. */
+    /** What each card whose data may not be the latest says of it, on its face and in More Info. */
     staleLines: Record<string, string>;
     /** The cards with nothing to draw, and what each says in its box. */
     unavailable: Record<string, string>;
@@ -41,11 +41,14 @@ const NO_TURNS: Record<string, number> = {};
 export const SharedBoard = ({
     cards,
     board,
+    staleAbove,
     column,
     data,
 }: {
     cards: BoardCards;
     board: PageBoard;
+    /** Whether a line above says it for every card, so that none says it on its face. */
+    staleAbove: boolean;
     column: ReactNode;
     data: ReactNode;
 }) => {
@@ -105,6 +108,7 @@ export const SharedBoard = ({
                                 readOnly
                                 page={{
                                     unavailable: cards.unavailable,
+                                    staleLines: staleAbove ? {} : cards.staleLines,
                                     fromContent: board.fromContent,
                                 }}
                             />

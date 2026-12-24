@@ -846,7 +846,7 @@ test('the live note dates the text by the UTC day the share was made', () => {
     assert.equal(liveNote(on(undefined), null), 'Live data');
 });
 
-test('the live note says the data may not be the latest once any drawn card is from a stale slot', () => {
+test('the live note says the data may not be the latest only when every drawn card is from a stale slot', () => {
     const served = (cardId: string, freshness: SlotFreshness): ServedCard => ({
         shareId: 'Ab3dEf7h',
         cardId,
@@ -883,7 +883,11 @@ test('the live note says the data may not be the latest once any drawn card is f
     const older = 'Data through 2023 · may not be the latest';
 
     assert.equal(note({ a: page }, 'stale'), older);
-    assert.equal(note({ a: page, b: filled('stale') }, 'current'), older);
+    assert.equal(note({ a: page, b: filled('stale') }, 'stale'), older);
+    // One stale card of two says it on its own face, and so while the other may prove current.
+    assert.equal(note({ a: page, b: filled('stale') }, 'current'), 'Live data through 2023');
+    assert.equal(note({ a: page, b: { status: 'loading' } }, 'stale'), 'Live data through 2023');
+    assert.equal(note({ a: page, b: failed }, 'stale'), older);
     assert.equal(note({ a: page }, 'stale', null), 'Data may not be the latest');
     assert.equal(note({ a: page, b: filled('pending') }, 'current'), 'Live data through 2023');
     // A failed card draws nothing, so its slot says nothing of the data shown.

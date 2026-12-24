@@ -289,14 +289,24 @@ export const cardFreshnessOf = (
     return (state.outcome === 'page' ? served[cardId]?.freshness : state.freshness) ?? null;
 };
 
-/** What the live note and a card's More Info say of data from a `stale` slot,
+/** Whether every card a live canvas has drawn is from a `stale` slot. Its one
+ *  note then says so for them all, and otherwise each stale card says it on
+ *  its own face. A failed card draws nothing, and one still loading may prove
+ *  current. */
+export const isStaleCanvas = (live: Pick<LiveCanvas, 'states' | 'served'>): boolean => {
+    const shown = Object.keys(live.states).filter((id) => live.states[id].status !== 'error');
+
+    return shown.length > 0 && shown.every((id) => cardFreshnessOf(live, id) === 'stale');
+};
+
+/** What the live note, a card's face and its More Info say of data from a `stale` slot,
  *  which runs `through` the period given, when it is known. */
 export const staleText = (through?: string | null): string =>
     through ? `Data through ${through} · may not be the latest` : 'Data may not be the latest';
 
 /**
- * The line a live canvas shows once. It says its data is current, or that it
- * may not be the latest when the slot of any drawn card is `stale`, how recent
+ * The line a live canvas shows once. It says its data is live, or that it
+ * may not be the latest when every drawn card is stale (`isStaleCanvas`), how recent
  * it is when `through` is given (`liveDataThrough`: the period every card
  * reaches, or the earliest and latest), and that its titles and notes are as
  * old as the share. The date is the UTC day of `createdAt`, so the server's
@@ -308,10 +318,7 @@ export const liveNote = (
 ): string => {
     const written = live.createdAt ? new Date(live.createdAt) : null;
     const current = through ? `Live data through ${through}` : 'Live data';
-    const stale = Object.keys(live.states).some(
-        (cardId) => cardFreshnessOf(live, cardId) === 'stale',
-    );
-    const data = stale ? staleText(through) : current;
+    const data = isStaleCanvas(live) ? staleText(through) : current;
 
     return written && !Number.isNaN(written.getTime())
         ? `${data} · titles and notes written ${shortDateText(written)}`

@@ -38,6 +38,7 @@ import {
     cardLiveOf,
     embedCardsOf,
     isLiveCanvas,
+    isStaleCanvas,
     type LiveCanvas,
     liveNote,
     type SharedView,
@@ -286,7 +287,7 @@ const useHostFoot = ({
     foot: Omit<EmbedFoot, 'strip'>;
     title: string;
 }): boolean => {
-    const { note, image, revision } = foot;
+    const { note, stale, image, revision } = foot;
     const [drawn, setDrawn] = useState(false);
 
     useEffect(() => {
@@ -301,7 +302,7 @@ const useHostFoot = ({
         // the frame for a strip of 0.
         let stripHeight = strip?.getBoundingClientRect().height ?? 0;
         const postFoot = () =>
-            post(embedFootMessage({ note, strip: stripHeight, image, revision }));
+            post(embedFootMessage({ note, stale, strip: stripHeight, image, revision }));
         // Follows the strip as its line wraps or the frame's width changes.
         const measured = new ResizeObserver(() => {
             const height = strip?.getBoundingClientRect().height ?? 0;
@@ -353,7 +354,7 @@ const useHostFoot = ({
             measured.disconnect();
             window.removeEventListener('message', onMessage);
         };
-    }, [enabled, rootRef, note, image, revision, title]);
+    }, [enabled, rootRef, note, stale, image, revision, title]);
 
     return enabled && drawn;
 };
@@ -562,6 +563,7 @@ const EmbedView = ({
         rootRef,
         foot: {
             note: noted ? liveNote(live, dataThrough) : null,
+            stale: noted && isStaleCanvas(live),
             // A live card is photographed once it has stopped loading, its
             // error face included.
             image: single !== undefined && singleState?.status !== 'loading',

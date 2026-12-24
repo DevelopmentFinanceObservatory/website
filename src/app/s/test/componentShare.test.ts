@@ -50,6 +50,10 @@ test.before(async () => {
                             namespace: 'stub',
                         }),
                     );
+                    // The dot's classes are its colour.
+                    build.onLoad({ filter: /LiveNote\.module\.scss$/ }, () => ({
+                        contents: 'export default new Proxy({}, { get: (_, name) => name })',
+                    }));
                     build.onLoad({ filter: /\.svg$/ }, () => ({
                         contents: 'export default () => null',
                     }));
@@ -566,43 +570,7 @@ test('a page with a layout is drawn on the board, each card in its place, with i
         /<pre>(.*)<\/pre>/.exec(html(component))?.[1].replaceAll('&quot;', '"');
 
     const behind = 'Data may not be the latest';
-    const fresh = {
-        ...page,
-        items: page.items.map((item) =>
-            typeof item === 'string' ? item : { ...item, stale: false },
-        ),
-    };
 
-    // The page says once that its data may not be the latest, whichever way it is laid out.
-    for (const component of [page, { ...page, layout: null }]) {
-        assert.equal(html(component).split(behind).length, 2);
-    }
-
-    assert.ok(!html(fresh).includes(behind));
-
-    // A citation has no data, so it takes no part in the period.
-    const cite = componentOf({
-        ...common,
-        id: 'comp_00000000000000000000000006',
-        kind: 'citation',
-    });
-    const dated = { ...first, chart: { ...first.chart, info: { ...INFO, dataThrough: '2023' } } };
-
-    assert.ok(cite);
-    assert.ok(
-        html({ ...page, layout: null, items: [dated, cite] }).includes(
-            'Data through 2023 · may not be the latest',
-        ),
-    );
-    assert.ok(
-        rendered({
-            ...common,
-            ...drawn('line', [row]),
-            drawn_on: { version: 'cv_a1', stale: true },
-        })
-            .split('</section>')[1]
-            ?.includes(behind),
-    );
     // The server sends the column, and the room the board will take.
     assert.match(html(page), /--rows:\d+/);
     assert.match(html(page), /line<\/figure>/);
@@ -635,6 +603,9 @@ test('a page with a layout is drawn on the board, each card in its place, with i
                 ['card-4', 'table'],
             ],
         );
+        // The card that may not be the latest says so itself, and no line above does.
+        assert.deepEqual(props.page.staleLines, { 'card-1': behind });
+        assert.ok(!html(page).split('<pre>')[0]?.includes(behind));
         // The withdrawn card and the one whose drawing was not read say so in their boxes.
         assert.deepEqual(Object.keys(props.page.unavailable), ['card-2', 'card-4']);
         assert.ok(!html(page).includes(withdrawn));
@@ -736,4 +707,108 @@ test('a card in the column states its title, its warnings and its text itself, e
     assert.doesNotMatch(html, /The drawing title/);
     assert.doesNotMatch(beside ?? '', /Reporters overlap|Read this figure/);
     assert.ok(!html.split('data-page')[0]!.includes('Read this figure'));
+});
+
+test('a card that may not be the latest says so on its face, and a page only where all its cards may not', () => {
+    const [first, second] = ['2022', '2023'].map((dataThrough, index) => {
+        const card = componentOf({
+            ...common,
+            id: `comp_0000000000000000000000001${index}`,
+            kind: 'key_number',
+            title: `Card ${index + 1}`,
+            source: { version: 'cv_a1' },
+            select: { intent: { type: 'key_number' } },
+            drawn_on: { version: 'cv_a1', stale: true },
+            payload: { rows: [row] },
+        });
+
+        assert.ok(card);
+        card.chart = {
+            kind: 'key_number',
+            id: card.id,
+            label: 'Aid',
+            value: '42',
+            info: { ...INFO, dataThrough },
+        };
+
+        return card;
+    });
+    const page = componentOf({
+        ...common,
+        id: 'comp_00000000000000000000000001',
+        kind: 'page',
+        live: true,
+        items: [{ ...common, id: 'comp_00000000000000000000000008', kind: 'note', text: 'Notes' }],
+        layout: [{ place: 'new_line', width: 16, height: 9 }],
+    });
+
+    assert.ok(page);
+
+    // What is said above the cards, on each card's face, and to the board for its faces.
+    const said = (items: Component['items'], laidOut: boolean) => {
+        const all = [...items, ...page.items];
+        const html = renderToStaticMarkup(
+            createElement(ComponentShare, {
+                component: {
+                    ...page,
+                    items: all,
+                    layout: laidOut ? all.map(() => page.layout![0]!) : null,
+                },
+            }),
+        );
+        const [above, ...faces] = html.split('data-page=""');
+        const line = (part = '') => /[^<>]*may not be the latest/.exec(part)?.[0] ?? null;
+        const board = /<pre>(.*)<\/pre>/.exec(html)?.[1].replaceAll('&quot;', '"');
+
+        // Every line has the caution's dot, and no dot is the green of live data.
+        assert.equal(
+            html.split('may not be the latest').length,
+            html.split('class="dot dotStale"').length +
+                (board?.split('may not be').length ?? 1) -
+                1,
+        );
+        assert.doesNotMatch(html, /class="dot"/);
+
+        return [
+            line(above.split('<pre>')[0]),
+            board ? JSON.parse(board).page.staleLines : faces.map(line),
+        ];
+    };
+    const current = { ...second!, stale: false };
+    const older = 'Data through 2022 · may not be the latest';
+    const both = 'Data through 2022–2023 · may not be the latest';
+    const cases: [Component['items'], string | null, (string | null)[]][] = [
+        [[first!, current], null, [older, null]],
+        [[first!], null, [older]],
+        [[first!, second!], both, [null, null]],
+        [[{ ...first!, stale: false }, current], null, [null, null]],
+    ];
+
+    Object.assign(globalThis, { window: { matchMedia: () => ({ matches: false }) } });
+
+    try {
+        for (const [items, above, faces] of cases) {
+            assert.deepEqual(said(items, false), [above, faces]);
+
+            mounted = true;
+            assert.deepEqual(said(items, true), [
+                above,
+                Object.fromEntries(
+                    faces.flatMap((face, i) => (face ? [[`card-${i + 1}`, face]] : [])),
+                ),
+            ]);
+            mounted = false;
+        }
+    } finally {
+        mounted = false;
+        Reflect.deleteProperty(globalThis, 'window');
+        Reflect.deleteProperty(globalThis, 'openCardInfo');
+    }
+
+    // A card shared alone says it on its face too, and one that was not drawn beside its values.
+    const alone = (component: Component) =>
+        renderToStaticMarkup(createElement(ComponentShare, { component }));
+
+    assert.ok(alone(first!).split('data-page=""')[1]?.includes(older));
+    assert.match(alone({ ...first!, chart: null }), /dotStale.*Data may not be the latest/);
 });

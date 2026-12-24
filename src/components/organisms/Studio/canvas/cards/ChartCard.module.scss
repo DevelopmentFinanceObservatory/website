@@ -262,6 +262,13 @@
     }
 }
 
+.sparkStale {
+    @include flex(row, center, center);
+
+    flex-shrink: 0;
+    margin-left: rem(6);
+}
+
 .sparkInfoIcon {
     display: block;
     width: rem(10);

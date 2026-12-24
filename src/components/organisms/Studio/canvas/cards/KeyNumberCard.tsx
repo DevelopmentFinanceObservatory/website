@@ -68,9 +68,10 @@ const KeyNumberCard = ({
             widthCells,
             title: extras.title,
             note: extras.note,
+            staleLine: extras.staleLine,
             fontsReady,
         }),
-        [widget, widthCells, extras.title, extras.note, fontsReady],
+        [widget, widthCells, extras.title, extras.note, extras.staleLine, fontsReady],
     );
 
     useFittedRows({ cardRef, widthCells, token, measure, onFit });
@@ -90,6 +91,7 @@ const KeyNumberCard = ({
                 info={widget.info}
                 onInfo={extras.onInfo}
                 note={extras.note}
+                staleLine={extras.staleLine}
             />
         </article>
     );

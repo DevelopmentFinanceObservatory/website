@@ -26,6 +26,7 @@ import styles from './ChartCard.module.scss';
 import CardActions from './CardActions';
 import CardChrome from './CardChrome';
 import CardHead from './CardHead';
+import { LiveDot } from '../LiveNote';
 import type { CardExtras, FitReport } from './types';
 import { cardEdges, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
 
@@ -106,7 +107,8 @@ const FORM_FADE: KeyframeAnimationOptions = {
 
 // A sparkline's head, which is CardHead's row with the foot's More Info mark
 // after the title, since a sparkline has no foot. Like the foot, it shows
-// the mark only for a card that has info to open.
+// the mark only for a card that has info to open. Its data may not be the
+// latest where a dot says so.
 const SparkHead = ({ hasInfo, ...extras }: CardExtras & { hasInfo: boolean }) => (
     <header className={cardStyles.cardHead} data-drag-handle="">
         <div className={styles.sparkTitle}>
@@ -121,6 +123,16 @@ const SparkHead = ({ hasInfo, ...extras }: CardExtras & { hasInfo: boolean }) =>
                 >
                     <Icon name="info" className={styles.sparkInfoIcon} />
                 </button>
+            )}
+            {extras.staleLine && (
+                <span
+                    role="img"
+                    className={styles.sparkStale}
+                    aria-label={extras.staleLine}
+                    title={extras.staleLine}
+                >
+                    <LiveDot stale />
+                </span>
             )}
         </div>
         <CardActions {...extras} />
@@ -299,9 +311,10 @@ const ChartCard = ({
             ask,
             title: extras.title,
             note: extras.note,
+            staleLine: extras.staleLine,
             fontsReady,
         }),
-        [widget, widthCells, shape, ask, extras.title, extras.note, fontsReady],
+        [widget, widthCells, shape, ask, extras.title, extras.note, extras.staleLine, fontsReady],
     );
     const onLayout = useFittedRows({ cardRef, widthCells, token, measure, onFit });
 
@@ -529,6 +542,7 @@ const ChartCard = ({
                     info={widget.info}
                     onInfo={extras.onInfo}
                     note={extras.note}
+                    staleLine={extras.staleLine}
                 />
             )}
         </article>
