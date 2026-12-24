@@ -397,6 +397,59 @@ test('a chart lists the warnings of its version, each sentence once, and one wit
     assert.deepEqual(itemsOf(plain), []);
 });
 
+test('a page says how long its data is kept once, and each day where its charts differ', () => {
+    const undated = { code: 'not_kept', severity: 'warn' };
+    const until = (day: string) => ({ ...undated, params: { expires_at: `${day}T00:00:00Z` } });
+    const overlap = {
+        code: 'places_or_donors_overlap',
+        severity: 'warn',
+        params: {
+            members: [
+                { id: 'Earth', label: 'World' },
+                { id: 'country/KEN', label: 'Kenya' },
+            ],
+            shared: { id: 'country/KEN', label: 'Kenya' },
+        },
+    };
+    const none = 'The data shown here is not kept permanently.';
+    const january = 'The data shown here is kept until 22 January 2027.';
+    const february = 'The data shown here is kept until 3 February 2027.';
+    const twice = 'Kenya comes into this figure twice: World already includes it.';
+
+    // The page's list, then each card's.
+    for (const [page, cards, shown] of [
+        [[undated], [[until('2027-01-22')]], [[], [january]]],
+        [[until('2027-01-22')], [[until('2027-01-22')]], [[], [january]]],
+        [[undated], [[overlap, until('2027-01-22')]], [[], [twice, january]]],
+        [[undated, overlap], [[until('2027-01-22')]], [[twice], [january]]],
+        [[undated], [[until('2027-01-22')], [until('2027-01-22')]], [[january], [], []]],
+        [[undated], [[until('2027-01-22')], [until('2027-02-03')]], [[], [january], [february]]],
+        // One chart's data is kept, so the day stays with the other.
+        [[undated], [[until('2027-01-22')], []], [[], [january], []]],
+        [[undated], [[until('2027-01-22')], [undated]], [[], [january], [none]]],
+        [[undated], [[undated]], [[], [none]]],
+        [[undated], [[]], [[none], []]],
+        [[], [[until('2027-01-22')]], [[], [january]]],
+        [[until('2027-02-03')], [[until('2027-01-22')]], [[february], [january]]],
+    ] as const) {
+        const html = rendered({
+            ...common,
+            id: 'comp_00000000000000000000000008',
+            kind: 'page',
+            live: true,
+            warnings: page,
+            items: cards.map((warnings) => ({ ...drawn('bar', [row]), warnings })),
+        });
+        const lists = html
+            .split('<section>')
+            .map((part) =>
+                [...part.matchAll(/<li>([^<]+)<\/li>/g)].map(([, sentence]) => sentence),
+            );
+
+        assert.deepEqual(lists, shown);
+    }
+});
+
 test('a row with no variable name shows its id, whether the name is null or left out', () => {
     const unnamed = (stat_var_label: null | undefined) => ({
         ...row,
