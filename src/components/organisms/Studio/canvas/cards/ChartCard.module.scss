@@ -228,6 +228,13 @@
     }
 }
 
+.sparkLines {
+    @include flex(column, flex-start, stretch);
+
+    gap: rem(4);
+    min-width: 0;
+}
+
 // The title and its More Info mark share the line, and the title gives way.
 .sparkTitle {
     @include flex(row, flex-start, center);
@@ -260,13 +267,6 @@
         outline: 1px solid var(--color-sage-dark);
         outline-offset: -2px;
     }
-}
-
-.sparkStale {
-    @include flex(row, center, center);
-
-    flex-shrink: 0;
-    margin-left: rem(6);
 }
 
 .sparkInfoIcon {

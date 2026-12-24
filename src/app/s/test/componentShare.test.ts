@@ -11,6 +11,7 @@ import { componentOf, type Component } from '../../../lib/components/client.ts';
 import { SPAN_DEFAULT } from '../../../components/organisms/Studio/canvas/layout.ts';
 import { warningsOf } from '../../../lib/search/v2/warnings.ts';
 import type { CardInfo, ChartWidget } from '../../../lib/chat/widgets.ts';
+import { DEFAULT_THEME, deriveTheme } from '../../../lib/studio/theme.ts';
 
 let cells = 24;
 // Whether the page is past its server HTML, on a wide screen.
@@ -811,4 +812,49 @@ test('a card that may not be the latest says so on its face, and a page only whe
 
     assert.ok(alone(first!).split('data-page=""')[1]?.includes(older));
     assert.match(alone({ ...first!, chart: null }), /dotStale.*Data may not be the latest/);
+});
+
+test('a sparkline says in words that its data may not be the latest', async () => {
+    const { outputFiles } = await build({
+        entryPoints: [
+            fileURLToPath(
+                new URL(
+                    '../../../components/organisms/Studio/canvas/cards/ChartCard.tsx',
+                    import.meta.url,
+                ),
+            ),
+        ],
+        bundle: true,
+        write: false,
+        platform: 'node',
+        format: 'cjs',
+        external: ['react', 'react/jsx-runtime', 'react-dom'],
+        jsx: 'automatic',
+        loader: { '.scss': 'empty', '.svg': 'empty' },
+    });
+    const built = { exports: {} as { default: FunctionComponent<Record<string, unknown>> } };
+
+    new Function('require', 'module', 'exports', outputFiles[0].text)(
+        createRequire(import.meta.url),
+        built,
+        built.exports,
+    );
+
+    const staleLine = 'Data through 2023 · may not be the latest';
+    const html = renderToStaticMarkup(
+        createElement(built.exports.default, {
+            widget: chartOf(['2020', '2021']),
+            line: true,
+            spark: true,
+            scale: 1,
+            theme: deriveTheme(DEFAULT_THEME),
+            widthCells: 10,
+            onFit: () => {},
+            title: 'Aid',
+            staleLine,
+            readOnly: true,
+        }),
+    );
+
+    assert.ok(html.replaceAll(/<[^>]*>/g, ' ').includes(staleLine));
 });

@@ -170,6 +170,14 @@ const LeftOutLine = ({ leftOut, onInfo }: { leftOut: string[]; onInfo?: (() => v
         </div>
     );
 
+/** That the card's data may not be the latest, in words after the caution's dot. */
+export const StaleLine = ({ children }: { children: string }) => (
+    <p className={styles.staleLine}>
+        <LiveDot stale />
+        <span>{children}</span>
+    </p>
+);
+
 type CardChromeProps = {
     source?: string;
     info?: CardInfo;
@@ -186,12 +194,7 @@ const CardChrome = ({ note, staleLine, ...bar }: CardChromeProps) => {
     return leftOut.length > 0 || staleLine || note ? (
         <div className={styles.foot}>
             {leftOut.length > 0 && <LeftOutLine leftOut={leftOut} onInfo={bar.onInfo} />}
-            {staleLine && (
-                <p className={styles.staleLine}>
-                    <LiveDot stale />
-                    {staleLine}
-                </p>
-            )}
+            {staleLine && <StaleLine>{staleLine}</StaleLine>}
             <ChromeBar {...bar} />
             {note && <NoteLine note={note} />}
         </div>
