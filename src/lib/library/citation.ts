@@ -10,7 +10,7 @@ import { LIBRARY_AUTHOR, type LibraryArtifact } from './artifact.ts';
 import type { Component } from '../components/client.ts';
 import { drawingUnread } from '../components/shareChart.ts';
 import { citeTitleOf, listOf } from '../share/cardFacts.ts';
-import { citeForms, type PanelCite } from '../studio/descriptionBlocks.ts';
+import { citeForms, type PanelCite, utcDay } from '../studio/descriptionBlocks.ts';
 import { widgetTitle } from '../studio/widgetTitle.ts';
 
 /** One citation in the two forms the panel shows, under `label`, the titles
@@ -99,9 +99,6 @@ export const componentCards = (
         withdrawn: dataIds.filter((_, place) => matches[place]?.withdrawn ?? !unread),
     };
 };
-
-// A moment's UTC calendar day (`2026-12-12`), the day the Library prints.
-const utcDay = (moment: string | Date): string => new Date(moment).toISOString().slice(0, 10);
 
 /**
  * The page's citations (`CardCitation`), cited from `citeAs`, the page's

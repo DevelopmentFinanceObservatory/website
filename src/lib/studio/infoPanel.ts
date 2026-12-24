@@ -20,7 +20,7 @@ import {
     type PanelView,
     sourceEntries,
 } from './descriptionBlocks.ts';
-import { periodRow } from './period.ts';
+import { lastPoint, periodRow } from './period.ts';
 import { warnDescriptionRefused } from './payload.ts';
 import type { ShareMint } from './shareDialog.ts';
 import { shownUnit } from './statFace.ts';
@@ -88,13 +88,13 @@ export const heldLabels = (
         });
 
 /**
- * The legacy view: the citation, every source (whose graph name and link
+ * The legacy view: how current the data is (`slotLine`), the citation, every source (whose graph name and link
  * the panel looks up by id on open), the years, indicator count, unit and
  * freshness, the warnings of its version, what the card's data leaves out,
  * then each indicator a saved card holds, with its id and description where a
  * reader can use them.
  */
-export const legacyPanel = (info: CardInfo): LegacyView => {
+export const legacyPanel = (info: CardInfo, slotLine: string | null = null): LegacyView => {
     const when = cardPeriodRow(info);
     const facts: PanelBlock = {
         key: 'facts',
@@ -103,7 +103,9 @@ export const legacyPanel = (info: CardInfo): LegacyView => {
             ...(when ? [when] : []),
             { label: 'Indicators', value: String(info.indicatorCount) },
             ...(info.unit ? [{ label: 'Unit', value: shownUnit(info.unit) ?? info.unit }] : []),
-            ...(info.dataThrough ? [{ label: 'Data through', value: info.dataThrough }] : []),
+            ...(info.dataThrough
+                ? [{ label: 'Data through', value: lastPoint(info.dataThrough) }]
+                : []),
             ...(info.lastRefreshed ? [{ label: 'Last refreshed', value: info.lastRefreshed }] : []),
         ],
         items: [
@@ -120,6 +122,7 @@ export const legacyPanel = (info: CardInfo): LegacyView => {
 
     return {
         kind: 'legacy',
+        live: slotLine,
         citation: info.citation ?? null,
         sources: legacySources(info).map((source) => ({
             key: source.id ?? source.name,
@@ -265,7 +268,7 @@ export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView =>
     const description = cardDescription(info);
 
     if (!description) {
-        return legacyPanel(info);
+        return legacyPanel(info, options.slotLine);
     }
 
     const view = describedPanel(description, {

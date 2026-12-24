@@ -24,7 +24,7 @@ import type {
 import { capitalise } from '../capitalise.ts';
 import { groupSourceCodes, type SourceCodeGroups } from '../sourceCodes.ts';
 import { shortDateText } from '../sources/updateDates.ts';
-import { type CardPeriod, formatPeriod, formatWindow, periodRow } from './period.ts';
+import { type CardPeriod, formatPeriod, formatWindow, lastPoint, periodRow } from './period.ts';
 import { shownUnit } from './statFace.ts';
 
 export type PanelRow = { label: string; value: string };
@@ -58,6 +58,8 @@ export type PanelIndicator = {
 /** The view of a card that carries no description. */
 export type LegacyView = {
     kind: 'legacy';
+    // How current the card's data is (`slotLineOf`).
+    live: string | null;
     citation: string | null;
     sources: PanelSource[];
     blocks: PanelBlock[];
@@ -526,14 +528,20 @@ export const dateWords = (date: string): string => {
     return parsed ? DATE.format(parsed) : date;
 };
 
-/** The calendar date (`2026-10-12`) a moment falls on in the reader's own
- *  time zone, as the snapshot banner reads it. */
-export const localDay = (moment: Date): string =>
-    [
-        String(moment.getFullYear()).padStart(4, '0'),
-        String(moment.getMonth() + 1).padStart(2, '0'),
-        String(moment.getDate()).padStart(2, '0'),
-    ].join('-');
+/** The calendar date (`2026-10-12`) a moment falls on in UTC, the day every
+ *  date in a citation is given in. */
+export const utcDay = (moment: Date | string): string =>
+    new Date(moment).toISOString().slice(0, 10);
+
+/** The day a snapshot card's data dates from: when its slot began to show it.
+ *  Null when the share's history does not say, so the citation gives no date.
+ *  The day the share was made is no stand-in: a live share made a snapshot
+ *  later serves newer data. */
+export const snapshotAsOfOf = (snapshot: { servedAt?: string } | undefined): string | null => {
+    const at = snapshot?.servedAt;
+
+    return at && !Number.isNaN(Date.parse(at)) ? utcDay(at) : null;
+};
 
 // The day a card's data was read from its sources, or null when its
 // description states no calendar date.
@@ -548,7 +556,7 @@ export const recencyRows = (description: Description): PanelRow[] => {
     const read = dataReadOn(description);
 
     return [
-        ...(latest ? [{ label: 'Data through', value: formatPeriod(latest) }] : []),
+        ...(latest ? [{ label: 'Data through', value: lastPoint(latest) }] : []),
         ...(read ? [{ label: 'Last refreshed', value: DATE.format(read) }] : []),
     ];
 };
@@ -744,8 +752,7 @@ export const isComputed = (description: Description): boolean =>
 const COMPUTED_BY = 'Computed by the Development Finance Observatory.';
 
 export type PanelOptions = {
-    // The day the reader opens the card (`2026-10-12`), in their own time
-    // zone, which the full citation gives as the day they retrieved the
+    // The UTC day the reader opens the card (`2026-10-12`), which the full citation gives as the day they retrieved the
     // address it names.
     retrievedOn: string;
     // The link of the snapshot share the card is shown on, which the full
@@ -760,9 +767,9 @@ export type PanelOptions = {
     // Whether the viewer owns the card and can share it, so is told how to
     // get a link to cite.
     canShare?: boolean;
-    // What the panel says of a card a share draws from a `stale` slot
-    // (`staleNoteOf`), in place of its data being live.
-    staleNote?: string | null;
+    // What the slot a share draws the card from says of how current its data
+    // is (`slotLineOf`).
+    slotLine?: string | null;
     // The card's period fields, which the period row reads (`periodRow`).
     period?: CardPeriod;
     // The span a card saved without period fields shows (`infoPanel.ts`
@@ -779,7 +786,7 @@ export const describedPanel = (
         snapshotUrl = null,
         snapshotAsOf = null,
         canShare = false,
-        staleNote = null,
+        slotLine = null,
         period = {},
         savedSpan,
     }: PanelOptions,
@@ -790,9 +797,7 @@ export const describedPanel = (
     return {
         kind: 'described',
         title: description.title,
-        live:
-            staleNote ??
-            (description.rendering === 'live' ? 'Drawn live from the latest data' : null),
+        live: slotLine,
         calculation,
         measure: measure?.definition
             ? { label: capitalise(measure.label), definition: measure.definition }

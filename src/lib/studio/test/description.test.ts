@@ -25,10 +25,11 @@ import {
     describedPanel as describedPanelOn,
     type DescribedView,
     type LegacyView,
-    localDay,
     type PanelOptions,
     type PanelView,
     documentedSource,
+    snapshotAsOfOf,
+    utcDay,
 } from '../descriptionBlocks.ts';
 import {
     cardDescription,
@@ -664,7 +665,7 @@ test('a source with no document has no page link', () => {
     assert.equal(view.made?.pages.length, 0);
 });
 
-test('a live rendering says so under its title and defines its measure', () => {
+test('a live rendering names its frame, defines its measure, and says it is live only as its slot does', () => {
     const description = described(vectorInput('description-card-live-rendering.json'));
     const view = describedPanel(description);
 
@@ -673,7 +674,8 @@ test('a live rendering says so under its title and defines its measure', () => {
         id: 'spec_91d7345eec81a029629938b3d0ffd775',
         content_version: 'cv_b785befb9f87471de96eb31cd7c56f5c',
     });
-    assert.equal(view.live, 'Drawn live from the latest data');
+    // A page that does not know the slot's freshness says nothing of it.
+    assert.equal(view.live, null);
     assert.deepEqual(view.measure, {
         label: 'Gross disbursements',
         definition:
@@ -842,11 +844,17 @@ test('more info says how recent the data is only as far as the description does'
         }),
     );
 
-    assert.deepEqual(recency, [{ label: 'Data through', value: '2018–2022' }]);
+    assert.deepEqual(recency, [{ label: 'Data through', value: '2022' }]);
 });
 
-test('a moment is read as the calendar day it falls on where the reader is', () => {
-    assert.equal(localDay(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
+test("a citation's days are UTC days, the snapshot's from when its slot began to show the data", () => {
+    // 5 January still in New York, the 6th in UTC.
+    const late = '2026-01-05T23:30:00-05:00';
+
+    assert.equal(utcDay(new Date(late)), '2026-01-06');
+    assert.equal(snapshotAsOfOf({ servedAt: late }), '2026-01-06');
+    assert.equal(snapshotAsOfOf({ servedAt: 'not a date' }), null);
+    assert.equal(snapshotAsOfOf({}), null);
 });
 
 test('a lead reads through as a string, and any other value is left out', () => {
@@ -1568,9 +1576,7 @@ test('a live card carries its live description to the panel', () => {
     // description's sources.
     assert.equal(drawn?.info?.sourceCount, 1);
     assert.equal(drawn?.info?.label, 'OECD Creditor Reporting System (CRS)');
-    const view = panelViewOf(drawn!.info!);
-
-    assert.equal(view.kind === 'described' && view.live, 'Drawn live from the latest data');
+    assert.equal(panelViewOf(drawn!.info!).kind, 'described');
 });
 
 test('an undescribed card renders the legacy rows', () => {

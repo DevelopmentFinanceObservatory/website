@@ -61,7 +61,7 @@ export type PlanRow = { key: string; label: string; value: string };
 
 export type CardPageView = {
     title: string;
-    /** "Drawn live from the latest data", for a live card. */
+    /** How current the card's data is (`slotLineOf`). */
     live: string | null;
     origin: CardOrigin | null;
     /** Each change made to the card since, in the words its turn showed. */
@@ -459,7 +459,7 @@ const fromView = (view: PanelView, input: CardPageInput): CardPageView => {
 
     return {
         ...base,
-        live: null,
+        live: view.live,
         calculation: null,
         measure: null,
         codes: null,

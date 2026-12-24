@@ -4,7 +4,8 @@ import test from 'node:test';
 
 import type { LibraryCardDates } from '../../../../db/schema.ts';
 import type { CardInfo, TableWidget, TextWidget } from '../../chat/widgets.ts';
-import { cardDataDates, dataThroughText, liveDataThrough, staleNoteOf } from '../dataThrough.ts';
+import { cardDataDates, dataThroughText, liveDataThrough, slotLineOf } from '../dataThrough.ts';
+import type { SlotFreshness } from '../../share/servedCard.ts';
 import { panelViewOf } from '../infoPanel.ts';
 import { type LiveCanvas, type LiveCardState, liveNote } from '../liveCards.ts';
 
@@ -180,34 +181,49 @@ test('a live canvas names a period only once every data card has filled and name
     }
 });
 
-test("a stale slot's card says in More Info what the page's note says, and a current one that it is live", () => {
-    const widget: TableWidget = {
-        ...card('c1', null),
-        info: info({ description: { ...(described as object), ...LIVE_FRAME } }),
-    };
-    const lineOf = (freshness: 'stale' | 'current') => {
-        const live: LiveCanvas = {
+test("More Info says of a card's data what its slot does, in the words of the page's note", () => {
+    const LIVE_LINE = 'Drawn live from the latest data';
+    const older = 'Data through 2022 · may not be the latest';
+    const live = structuredClone(described) as { freshness: { latest_period: string } };
+
+    // A span runs through its last point, in the line and in the row.
+    live.freshness.latest_period = '2018/2022';
+
+    for (const [name, cardInfo, lines] of [
+        ['a described card', info({ description: { ...live, ...LIVE_FRAME } }), [older, LIVE_LINE]],
+        ['a card with no description', info({ dataThrough: '2018/2022' }), [older, null]],
+    ] as const) {
+        const widget: TableWidget = { ...card('c1', null), info: cardInfo };
+        const on = (freshness: SlotFreshness | null): LiveCanvas => ({
             shareId: 'Ab3dEf7h',
             snapshot: false,
             createdAt: undefined,
             served: {},
             states: { c1: { ...READY, freshness } },
             retry: () => {},
-        };
-        const view = panelViewOf(widget.info!, {
-            retrievedOn: '2026-10-12',
-            staleNote: staleNoteOf(widget, live),
         });
+        const viewOn = (canvas: LiveCanvas | undefined) =>
+            panelViewOf(cardInfo, {
+                retrievedOn: '2026-10-12',
+                slotLine: slotLineOf(widget, canvas),
+            });
+        const stale = viewOn(on('stale'));
+        const rows =
+            stale.kind === 'described'
+                ? stale.recency
+                : stale.blocks.flatMap((block) => block.rows);
 
-        assert.ok(view.kind === 'described');
+        assert.equal(
+            stale.live,
+            liveNote(on('stale'), liveDataThrough([widget], on('stale'))),
+            name,
+        );
+        assert.deepEqual([stale.live, viewOn(on('current')).live], lines, name);
+        assert.equal(rows.find(({ label }) => label === 'Data through')?.value, '2022', name);
 
-        return [view.live, liveNote(live, liveDataThrough([widget], live))];
-    };
-    const older = 'Data through 2024 · may not be the latest';
-
-    assert.deepEqual(lineOf('stale'), [older, older]);
-    assert.deepEqual(lineOf('current'), [
-        'Drawn live from the latest data',
-        'Live data through 2024',
-    ]);
+        // Newer data is building, or the page does not know the slot's freshness.
+        for (const canvas of [on('pending'), on(null), undefined]) {
+            assert.equal(viewOn(canvas).live, null, name);
+        }
+    }
 });

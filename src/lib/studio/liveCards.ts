@@ -273,21 +273,20 @@ export const servedOfFill = (
 export const isLiveCanvas = (canvas: LiveCanvas | undefined): canvas is LiveCanvas =>
     canvas !== undefined && !canvas.snapshot && Object.keys(canvas.states).length > 0;
 
-/** Whether a live canvas draws `cardId` from a `stale` slot. A card the page
- *  drew has its freshness in `served`; one the browser filled, in its state. */
-export const isStaleCard = (
+/** How current the slot is that a live canvas draws `cardId` from, or null
+ *  when it draws none or the slot's read did not say. A card the page drew
+ *  has its freshness in `served`; one the browser filled, in its state. */
+export const cardFreshnessOf = (
     { states, served }: Pick<LiveCanvas, 'states' | 'served'>,
     cardId: string,
-): boolean => {
+): SlotFreshness | null => {
     const state = states[cardId];
 
     if (state?.status !== 'ready') {
-        return false;
+        return null;
     }
 
-    const freshness = state.outcome === 'page' ? served[cardId]?.freshness : state.freshness;
-
-    return freshness === 'stale';
+    return (state.outcome === 'page' ? served[cardId]?.freshness : state.freshness) ?? null;
 };
 
 /** What the live note and a card's More Info say of data from a `stale` slot,
@@ -309,7 +308,9 @@ export const liveNote = (
 ): string => {
     const written = live.createdAt ? new Date(live.createdAt) : null;
     const current = through ? `Live data through ${through}` : 'Live data';
-    const stale = Object.keys(live.states).some((cardId) => isStaleCard(live, cardId));
+    const stale = Object.keys(live.states).some(
+        (cardId) => cardFreshnessOf(live, cardId) === 'stale',
+    );
     const data = stale ? staleText(through) : current;
 
     return written && !Number.isNaN(written.getTime())

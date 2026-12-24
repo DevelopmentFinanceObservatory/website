@@ -15,11 +15,10 @@ import Modal from '@/components/molecules/Modal/Modal';
 import type { CardInfo, Widget } from '@/lib/chat/widgets';
 import { sourceCodeChips, sourceCodeText } from '@/lib/sourceCodes';
 import type { SharedCardAddress } from '@/lib/studio/cardDownload';
-import { staleNoteOf } from '@/lib/studio/dataThrough';
+import { slotLineOf } from '@/lib/studio/dataThrough';
 import {
     type DescribedView,
     type LegacyView,
-    localDay,
     type PanelBlock,
     type PanelCite,
     type PanelMade,
@@ -27,6 +26,8 @@ import {
     type PanelSource,
     type PanelStep,
     type PanelTerm,
+    snapshotAsOfOf,
+    utcDay,
 } from '@/lib/studio/descriptionBlocks';
 import { CITE_REFUSAL_TEXT, panelViewOf } from '@/lib/studio/infoPanel';
 import type { LiveCanvas } from '@/lib/studio/liveCards';
@@ -439,7 +440,7 @@ const DescribedPanel = ({
     </div>
 );
 
-// A card without a description shows the citation, every source, the years,
+// A card without a description shows how current its data is, the citation, every source, the years,
 // indicator count, unit and freshness, what the card's data leaves out, then
 // each indicator with its id and description.
 const LegacyPanel = ({
@@ -452,6 +453,7 @@ const LegacyPanel = ({
     download: ReactNode;
 }) => (
     <div className={styles.panel}>
+        {view.live && <p className={styles.live}>{view.live}</p>}
         {view.citation && (
             <div className={styles.citation}>
                 <p className={styles.fieldLabel}>Cite as</p>
@@ -525,17 +527,6 @@ const snapshotUrlOf = (shareId: string | undefined): string | null =>
         ? `${window.location.origin}/s/${encodeURIComponent(shareId)}`
         : null;
 
-// The day a snapshot card's data dates from, in the reader's time zone:
-// when its slot began to show it. Null when the share's history does not
-// say, so the citation gives no date. The day the share was made is no
-// stand-in: a live share made a snapshot later serves newer data.
-const snapshotAsOfOf = (snapshot: { servedAt?: string } | undefined): string | null => {
-    const at = snapshot?.servedAt;
-    const moment = at ? new Date(at) : null;
-
-    return moment && !Number.isNaN(moment.getTime()) ? localDay(moment) : null;
-};
-
 /**
  * More Info, the back of the card. A card that carries a description shows
  * it as `DescribedPanel` lays it out, with no request. A card without one
@@ -591,11 +582,11 @@ const CardInfoPanel = ({
     const view =
         info &&
         panelViewOf(info, {
-            retrievedOn: localDay(new Date()),
+            retrievedOn: utcDay(new Date()),
             snapshotUrl: snapshot ? snapshot.citeAs : snapshotUrlOf(made?.id),
             snapshotAsOf: snapshotAsOfOf(snapshot ?? made),
             canShare,
-            staleNote: widget && staleNoteOf(widget, live),
+            slotLine: widget && slotLineOf(widget, live),
         });
     const download = widget && <CardDownload widget={widget} shared={shared} />;
 
