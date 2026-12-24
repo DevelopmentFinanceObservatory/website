@@ -1199,7 +1199,7 @@ for (const { label, record, share, library, replies = {}, answer, byRoute } of c
 const noComponent = async () => null;
 
 test('no read of a stored canvas gives a card its owner took off', async () => {
-    const gone = { ...stored('gone', 987), title: 'Taken off' };
+    const gone = { ...stored('gone', 987.125), title: 'Taken off' };
     const record = recordOf({
         slots: [1, 2],
         payload: {
@@ -1236,7 +1236,7 @@ test('no read of a stored canvas gives a card its owner took off', async () => {
     };
 
     for (const [label, answer] of Object.entries(reads)) {
-        assert.doesNotMatch(JSON.stringify(answer), /gone|Taken off|987/, label);
+        assert.doesNotMatch(JSON.stringify(answer), /gone|Taken off|987\.125/, label);
     }
 
     assert.deepEqual(
