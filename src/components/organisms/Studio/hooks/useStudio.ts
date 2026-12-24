@@ -57,7 +57,12 @@ import {
     routedArrival,
     STUDIO_DRAFT_PARAM,
 } from '@/lib/studio/examples';
-import { stashGuestSession, takeGuestSession } from '@/lib/studio/guestStash';
+import {
+    putGuestSessionAside,
+    returnGuestSession,
+    stashGuestSession,
+    takeGuestSession,
+} from '@/lib/studio/guestStash';
 import {
     type CiteLink,
     citeLinkKey,
@@ -211,8 +216,16 @@ export type StudioModel = {
         ) => void;
         /** A follow-up typed into the landing's field while it leaves. */
         sendDraft: (text: string, source?: PromptSource) => void;
-        /** New Chat: save, record the session's end, back to the landing. */
-        startNew: () => void;
+        /** New Chat: `clear`, asking first (modals.clear) when that would
+         *  lose a guest's cards or answers, an answer on its way, or a plan
+         *  or question that waits. `onLeave` runs once
+         *  the canvas is about to go, and not when the guest cancels. */
+        startNew: (onLeave?: () => void) => void;
+        /** Save, record the session's end, back to the landing. */
+        clear: () => void;
+        /** Lets the canvas reopen for a guest who leaves to sign in and comes
+         *  back without doing so. False when the browser could not store it. */
+        putAside: () => boolean;
     };
 
     /** The section and the grid backdrop. */
@@ -462,6 +475,9 @@ export const useStudio = ({
         conversation.messages.filter(isRefundedPrompt).length + conversation.droppedRefunds;
     const sentRef = useRef(sentCount);
     const refundedRef = useRef(refundedCount);
+    // Set as a guest's own canvas comes back, whose prompts were counted when
+    // they were sent.
+    const reopeningRef = useRef(false);
 
     useEffect(() => {
         const spent = Math.max(0, sentCount - sentRef.current);
@@ -469,6 +485,12 @@ export const useStudio = ({
 
         sentRef.current = sentCount;
         refundedRef.current = refundedCount;
+
+        if (reopeningRef.current) {
+            reopeningRef.current = false;
+
+            return;
+        }
 
         if (guest && spent !== refunded) {
             addGuestUsed(spent - refunded);
@@ -729,7 +751,11 @@ export const useStudio = ({
 
         setRouted(null);
 
-        window.history.replaceState(null, '', `/studio/${saved.id}`);
+        // A guest's canvas has no URL of its own (begin).
+        if (account) {
+            window.history.replaceState(null, '', `/studio/${saved.id}`);
+        }
+
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
         logRefusedDescriptions(saved.widgets);
         save.track(saved.id, saved.layout, saved.order, saved.pads, saved.mine);
@@ -772,7 +798,8 @@ export const useStudio = ({
     };
 
     // Signed in, with a guest canvas waiting in this tab, Studio reopens it
-    // instead of the empty landing. Saving is on by then, so hydrating it
+    // instead of the empty landing. A guest gets back only the canvas they put
+    // aside to sign in for (putAside), once. Saving is on by then, so hydrating it
     // also writes it to history. Deferred by a tick on purpose. `openSaved`
     // starts the landing's stage-out on a timer that the mount effect's
     // cleanup clears, and in development React mounts, cleans up and mounts
@@ -781,7 +808,7 @@ export const useStudio = ({
     const restored = useRef(false);
 
     useEffect(() => {
-        if (!account || openId || shared || handover) {
+        if (readOnly || openId || shared || handover) {
             return;
         }
 
@@ -796,6 +823,18 @@ export const useStudio = ({
 
             restored.current = true;
 
+            if (guest) {
+                const aside = returnGuestSession(() => window.sessionStorage);
+
+                if (aside) {
+                    reopeningRef.current = true;
+                    openSaved(aside.saved);
+                    chat.reopenPause(aside.pause);
+                }
+
+                return;
+            }
+
             const saved = takeGuestSession(() => window.sessionStorage);
 
             if (saved) {
@@ -807,7 +846,7 @@ export const useStudio = ({
         // `openSaved` is rebuilt every render; the ref is what makes this
         // run once.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [account, openId, shared, handover]);
+    }, [guest, readOnly, openId, shared, handover]);
 
     const landingHistory = useLandingHistory({
         onLanding: mode === 'start' && account,
@@ -816,11 +855,15 @@ export const useStudio = ({
         onOpen: openSaved,
     });
 
-    // Back to the landing: flush the pending save so the canvas being left
-    // is not lost.
-    const startNew = () => {
+    // Back to the landing: flush an account's pending save so the canvas
+    // being left is not lost. A guest's is not saved.
+    const onLeaveRef = useRef<(() => void) | undefined>(undefined);
+    const clear = () => {
+        onLeaveRef.current?.();
+        onLeaveRef.current = undefined;
         endSession();
-        save.flush();
+        if (account) save.flush();
+
         save.track(null, {});
         window.history.replaceState(null, '', '/studio');
         window.clearTimeout(leaveTimer.current);
@@ -834,6 +877,31 @@ export const useStudio = ({
         modals.closeAll();
         chat.reset();
         setMode('start');
+    };
+    const startNew = (onLeave?: () => void) => {
+        onLeaveRef.current = onLeave;
+
+        const working = chat.thinking || chat.plan?.live || chat.clarify !== null;
+        const answered = chat.messages.some((message) => message.role === 'bot' && message.text);
+
+        if (guest && (visibleWidgets.length > 0 || working || answered)) {
+            modals.clear.show();
+        } else {
+            clear();
+        }
+    };
+    const putAside = (): boolean => {
+        const saved = save.buildSnapshot();
+
+        // A running turn has no pause to answer.
+        return (
+            saved !== null &&
+            putGuestSessionAside(
+                () => window.sessionStorage,
+                saved,
+                chat.thinking ? null : chat.heldPause(),
+            )
+        );
     };
 
     // A live share's canvas: its data cards drawn on current data as each
@@ -1151,6 +1219,8 @@ export const useStudio = ({
             begin,
             sendDraft,
             startNew,
+            clear,
+            putAside,
         },
         stage: {
             sectionRef,

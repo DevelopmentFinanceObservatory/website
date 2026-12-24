@@ -305,6 +305,8 @@ const chatOf = (spec: DemoSpec): ReturnType<typeof useChat> => {
         stop: noop,
         reset: noop,
         hydrate: noop,
+        heldPause: () => null,
+        reopenPause: noop,
         reattach: noop,
         snapshot: () => ({
             sessionId: null,

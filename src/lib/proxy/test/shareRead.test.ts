@@ -31,7 +31,7 @@ const SHARE = {
         widgets: [
             { kind: 'chart', id: 'c1', turn: 1, slot: 0 },
             { kind: 'chart', id: 'gone', turn: 1, slot: 1 },
-            { kind: 'key_number', id: 'gone-2', turn: 1, label: 'Taken off', value: '987' },
+            { kind: 'key_number', id: 'gone-2', turn: 1, label: 'Taken off', value: '987.125' },
         ],
         removedIds: ['gone', 'gone-2'],
         titles: { gone: 'Taken off' },
@@ -120,7 +120,7 @@ test('the read of a share gives the cards it shows, and nothing of a card taken 
     const body = await res.json();
 
     assert.equal(res.status, 200);
-    assert.doesNotMatch(JSON.stringify(body), /gone|Taken off|987/);
+    assert.doesNotMatch(JSON.stringify(body), /gone|Taken off|987\.125/);
     assert.deepEqual(body.payload.widgets, [SHARE.payload.widgets[0]]);
     assert.deepEqual(body.slots, [SHARE.slots[0], { ...SHARE.slots[1], card: null }]);
     assert.deepEqual([body.id, body.title, body.created_at], [SHARE.id, 'Aid', SHARE.created_at]);
