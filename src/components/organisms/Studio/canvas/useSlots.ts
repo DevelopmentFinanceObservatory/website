@@ -109,7 +109,8 @@ type UseSlotsArgs = {
     // without them predates pads (LoadedPads).
     initialPads?: Record<string, number>;
     // The cards the reader moved or resized. A save without them has them read
-    // from the widths (claimSizedRows).
+    // from the widths (claimSizedRows), and from the heights and row counts it
+    // holds (`shapes`, `initialPads`), which each count as the reader's.
     initialMine?: ReaderMarks;
     // The width in cells the rows wrap at.
     viewCols: number;
@@ -384,6 +385,8 @@ type SyncArgs = Required<
     >
 > &
     Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine'> & {
+        // The cards the save holds a shape for, by saved id.
+        shapedIds: readonly string[];
         // The width the board is drawn at.
         cols: number;
         column: Column;
@@ -420,11 +423,19 @@ const standingAnchors = (
 const standingSave = (
     args: Pick<
         SyncArgs,
-        'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine' | 'replacedIds'
+        | 'initialLayout'
+        | 'initialOrder'
+        | 'initialPads'
+        | 'initialMine'
+        | 'replacedIds'
+        | 'shapedIds'
     >,
     byId: Readonly<Record<string, Widget>>,
-): Pick<SyncArgs, 'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine'> => {
-    const { initialLayout, initialOrder, initialPads, initialMine, replacedIds } = args;
+): Pick<
+    SyncArgs,
+    'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine' | 'shapedIds'
+> => {
+    const { initialLayout, initialOrder, initialPads, initialMine, replacedIds, shapedIds } = args;
     const onBoard = { has: (id: string) => !!byId[id] };
     const standing = (id: string) => standingFor(id, onBoard, replacedIds) ?? id;
     const rekey = <T>(record: Record<string, T> | undefined) =>
@@ -436,6 +447,7 @@ const standingSave = (
         initialOrder: initialOrder?.map((row) => row.map((cell) => cell.map(standing))),
         initialPads: rekey(initialPads),
         initialMine: rekey(initialMine),
+        shapedIds: shapedIds.map(standing),
     };
 };
 
@@ -475,9 +487,13 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     const { widgets, views, notes, turns, replacedIds, coming, anchors, cols, column, at } = args;
     const byId: Record<string, Widget> = Object.fromEntries(widgets.map((w) => [w.id, w]));
     const loading = args.initialLayout !== prev.opened;
-    const { initialLayout, initialOrder, initialPads, initialMine }: Partial<SyncArgs> = loading
-        ? standingSave(args, byId)
-        : {};
+    const {
+        initialLayout,
+        initialOrder,
+        initialPads,
+        initialMine,
+        shapedIds = [],
+    }: Partial<SyncArgs> = loading ? standingSave(args, byId) : {};
     const viewOf = (widget: Widget) => viewIn(widget, views);
     const ghosts = { ...prev.ghosts };
     const ghostsLeaving = { ...prev.ghostsLeaving };
@@ -680,10 +696,15 @@ const sync = (prev: Board, args: SyncArgs): Board => {
 
             rows = initialMine
                 ? withMarks(rows, loadedIds, initialMine)
-                : claimSizedRows(rows, loadedIds, ctx, (id) => [
-                      newCard(byId[id], views).w,
-                      SPAN_DEFAULT[byId[id].kind].w,
-                  ]);
+                : loadedIds
+                      .filter((id) => shapedIds.includes(id) || initialPads?.[id])
+                      .reduce(
+                          (next, id) => claim(next, id, 'sized'),
+                          claimSizedRows(rows, loadedIds, ctx, (id) => [
+                              newCard(byId[id], views).w,
+                              SPAN_DEFAULT[byId[id].kind].w,
+                          ]),
+                      );
         }
     }
 
@@ -957,6 +978,12 @@ export const useSlots = ({
     anchors = NO_ANCHORS,
 }: UseSlotsArgs) => {
     const [board, setBoard] = useState<Board>(EMPTY_BOARD);
+    // Read when a save loads, since the shapes change with every measurement.
+    const latestShapes = useRef(shapes);
+
+    useEffect(() => {
+        latestShapes.current = shapes;
+    }, [shapes]);
 
     // rAF-wrapped by the house convention.
     useEffect(() => {
@@ -981,6 +1008,7 @@ export const useSlots = ({
                     initialOrder,
                     initialPads,
                     initialMine,
+                    shapedIds: Object.values(latestShapes.current).flatMap(Object.keys),
                     cols: viewCols,
                     // The cards this sync takes off the board are still
                     // drawn as they stood.
@@ -1458,10 +1486,21 @@ export const useSlots = ({
         [],
     );
 
-    // A reader's change to a card that moves no row, such as the rows a
-    // table shows, ends the chance to undo as `update` does.
-    const endUndo = useCallback(
-        () => setBoard((prev) => (prev.undo ? { ...prev, undo: undefined } : prev)),
+    // A reader's change to a card's size from inside the card, such as the rows
+    // a table shows. It marks the card and ends the chance to undo, as `update`
+    // does.
+    const claimSize = useCallback(
+        (id: string) =>
+            setBoard((prev) =>
+                prev.rows.size[id]
+                    ? {
+                          ...prev,
+                          rows: releaseRows(claim(prev.rows, id, 'sized')),
+                          undo: undefined,
+                          changes: prev.changes + 1,
+                      }
+                    : prev,
+            ),
         [],
     );
 
@@ -1481,7 +1520,7 @@ export const useSlots = ({
         update,
         preview,
         settle,
-        endUndo,
+        claimSize,
         raise,
         actions: { tidy, undo, gather: gatherCards, canGather },
     };

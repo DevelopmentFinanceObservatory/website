@@ -18,7 +18,7 @@ export type CardLayout = Record<string, { col: number; row: number; w: number; h
 
 // The cards the reader moved or resized, by widget id. The board leaves their
 // lines as they are until the reader tidies it.
-export type ReaderMarks = Record<string, 'moved' | 'sized'>;
+export type ReaderMarks = Record<string, 'moved' | 'sized' | 'tidied'>;
 
 export type SavedConversation = {
     id: string;
@@ -71,8 +71,9 @@ export type SavedConversation = {
     // written. A save without it gives a key number its pad from its saved
     // height and every other card none.
     pads?: Record<string, number>;
-    // The cards the reader moved or resized. A save without it has them read
-    // from its widths (claimSizedRows).
+    // The cards the reader moved or resized, `tidied` for one they resized
+    // before Tidy packed its line. A save without it has them read from its
+    // widths and the heights and row counts it holds (useSlots).
     mine?: ReaderMarks;
     // Canvas theme (Customize).
     theme?: StudioTheme;

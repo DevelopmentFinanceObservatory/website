@@ -42,6 +42,9 @@ export type CardSize = {
     // The reader moved or resized the card, which makes its line the reader's.
     // The packer leaves that line as it is.
     mine?: 'moved' | 'sized';
+    // The reader resized the card and Tidy has packed its line since. The line
+    // is the packer's, and the card may keep the height or rows they chose.
+    tidied?: boolean;
     // The width the card had before it gave way to one the reader is sizing on
     // its line, until they let go. It takes that width back as they narrow it.
     gave?: number;
@@ -348,6 +351,7 @@ const sameSize = (a: CardSize, b: CardSize) =>
     a.hold === b.hold &&
     a.level === b.level &&
     a.mine === b.mine &&
+    a.tidied === b.tidied &&
     a.gave === b.gave &&
     a.flex?.min === b.flex?.min &&
     a.flex?.max === b.flex?.max &&
@@ -417,6 +421,7 @@ export const fit = (state: RowsState, id: string, report: FitReport): RowsState 
     const next: CardSize = { w: size.w, h: size.h, flex, shaped, ...lineState(size) };
     const { packed } = next;
     if (size.held) next.held = true;
+    if (size.tidied) next.tidied = true;
     const fitAt = settled ? size.w : size.fitAt;
     if (fitAt !== undefined) next.fitAt = fitAt;
     if (holdsSaved) {
@@ -601,6 +606,7 @@ export const rename = (
     const next: CardSize = { w, h };
     if (!size && was.held) next.held = true;
     if (was.mine) next.mine = was.mine;
+    if (was.tidied) next.tidied = true;
     if (was.packed) {
         next.packed = true;
         next.hold = shownHeight(was);
@@ -752,7 +758,9 @@ export const saveOf = (state: RowsState, cols: number) => {
     }
     const sizes = Object.entries(state.size);
     const mine: ReaderMarks = Object.fromEntries(
-        sizes.flatMap(([id, size]) => (size.mine ? [[id, size.mine]] : [])),
+        sizes.flatMap(([id, { mine: mark, tidied }]) =>
+            mark || tidied ? [[id, mark ?? 'tidied']] : [],
+        ),
     );
     // A key number taking its pad from a save without pads has no pad to
     // write, so the save stays one without pads.
@@ -925,14 +933,20 @@ export const withMarks = (
 ): RowsState =>
     ids
         .filter((id) => marks[id])
-        .reduce((next, id) => withSize(next, id, { ...next.size[id], mine: marks[id] }), state);
+        .reduce((next, id) => {
+            const mark = marks[id];
+            return withSize(next, id, {
+                ...next.size[id],
+                ...(mark === 'tidied' ? { tidied: true } : { mine: mark }),
+            });
+        }, state);
 
 /** Marks a card the reader moved or resized. It leaves its line's height. */
 export const claim = (state: RowsState, id: string, mine: 'moved' | 'sized'): RowsState => {
     const size = state.size[id];
     return withSize(state, id, {
         ...withoutLine(size),
-        mine: size.mine === 'sized' ? 'sized' : mine,
+        mine: size.mine === 'sized' || size.tidied ? 'sized' : mine,
     });
 };
 

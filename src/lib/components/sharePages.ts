@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { DEFAULT_THEME } from '../studio/theme.ts';
 import { asRecord } from '../asRecord.ts';
+import { TABLE_ROWS_COLLAPSED } from '../studio/tableFit.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
 import type { CardRef } from '../chat/widgets.ts';
 import {
@@ -57,11 +58,11 @@ export const COMPONENT_PAGE_OVERRIDES = [
 
 /** Whether the size of a canvas's card `id` is its owner's choice. `mine` is the canvas's record of
  *  the cards they moved or resized, and the board sizes the others itself, to fill and level its
- *  lines. Every size of a canvas with no record counts as its owner's. */
+ *  lines. A `tidied` card may keep the height or rows they chose. Every size of a canvas with no record counts as its owner's. */
 export const isOwnersSize = (mine: unknown, id: string): boolean => {
     const marks = asRecord(mine);
 
-    return !marks || marks[id] === 'sized';
+    return !marks || marks[id] === 'sized' || marks[id] === 'tidied';
 };
 
 const CONTROLS = /[\p{Cc}\p{Cs}]/gu;
@@ -195,7 +196,12 @@ const placedOf = (
         ...(fits(title, TITLE_MAX_CHARS) ? [] : (['title'] as const)),
         ...(fits(note, TEXT_MAX_CHARS) ? [] : (['note'] as const)),
         ...(view === null ? (['view'] as const) : []),
-        ...(sized && (['pitches', 'ratios', 'shownRows', 'pads'] as const).some((key) => own(key))
+        ...(sized &&
+        (own('pitches') ||
+            own('ratios') ||
+            own('pads') ||
+            // A page's table opens at TABLE_ROWS_COLLAPSED rows.
+            (own('shownRows') ?? TABLE_ROWS_COLLAPSED) !== TABLE_ROWS_COLLAPSED)
             ? (['size'] as const)
             : []),
     ];

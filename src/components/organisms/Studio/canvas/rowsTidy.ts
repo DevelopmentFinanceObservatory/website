@@ -591,12 +591,19 @@ export const packRows = (
 
 /**
  * Tidy, at the view width `ctx.cols`. It drops every size and place the reader
- * chose but the order, and packs the whole board.
+ * chose but the order, and packs the whole board. A card keeps a height or a
+ * row count they chose where its line has room for it, so one they resized is
+ * marked `tidied`.
  */
 export const tidyWidths = (state: RowsState, ctx: TidyContext): RowsState => {
     let next = state;
     for (const [id, size] of Object.entries(state.size)) {
-        if (size.mine) next = withSize(next, id, withoutLine(size));
+        if (!size.mine) continue;
+        const { mine, ...rest } = size;
+        next = withSize(next, id, {
+            ...withoutLine(rest),
+            ...(mine === 'sized' && { tidied: true }),
+        });
     }
     return packRows(next, ctx);
 };

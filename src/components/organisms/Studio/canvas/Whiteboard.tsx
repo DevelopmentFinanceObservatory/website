@@ -339,7 +339,7 @@ const Whiteboard = ({
         update,
         preview: previewOf,
         settle,
-        endUndo,
+        claimSize,
         raise,
         actions,
     } = useSlots({
@@ -1553,7 +1553,7 @@ const Whiteboard = ({
                                               // reader's change, and the answer
                                               // to an ask follows the grip or
                                               // Tidy, which keep their own Undo.
-                                              if (by === 'press') endUndo();
+                                              if (by === 'press') claimSize(widget.id);
                                               onShownRowsChange(widget.id, count);
                                           }
                                         : undefined
