@@ -67,6 +67,7 @@ import { standingFor } from '@/lib/studio/cardIdentity';
 import { cardRefOf } from '@/lib/studio/cardDownload';
 import { cardImageName, cardNode, downloadCardImage } from '@/lib/studio/cardImage';
 import { cardUnitOffer } from '@/lib/studio/cardUnit';
+import { faceStaleLine } from '@/lib/studio/dataThrough';
 import { cardLiveOf, type LiveCanvas } from '@/lib/studio/liveCards';
 import { flyTarget } from '@/lib/studio/promptShell';
 import { type ThemeDerived, themeVars } from '@/lib/studio/theme';
@@ -231,6 +232,8 @@ export type WhiteboardProps = {
     // `unavailable` names keep their boxes, each with its sentence.
     page?: {
         unavailable: Readonly<Record<string, string>>;
+        // What each card says whose data may not be the latest.
+        staleLines: Readonly<Record<string, string>>;
         // The cards that stand at the height of their content (useSlots).
         fromContent: readonly string[];
     };
@@ -1393,6 +1396,7 @@ const Whiteboard = ({
                               },
                     readOnly,
                     live: cardLiveOf(live, widget.id),
+                    staleLine: page ? page.staleLines[widget.id] : faceStaleLine(widget, live),
                     onViewPlan:
                         onViewPlan && !readOnly && viewPlanIds?.has(widget.id)
                             ? () => onViewPlan(widget.id)

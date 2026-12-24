@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 import BuiltWithMark from './BuiltWithMark';
 import styles from './CardChrome.module.scss';
+import { LiveDot } from '../LiveNote';
 
 import Icon from '@/components/atoms/Icon/Icon';
 import HoverPopup from '@/components/molecules/HoverPopup/HoverPopup';
@@ -169,21 +170,31 @@ const LeftOutLine = ({ leftOut, onInfo }: { leftOut: string[]; onInfo?: (() => v
         </div>
     );
 
+/** That the card's data may not be the latest, in words after the caution's dot. */
+export const StaleLine = ({ children }: { children: string }) => (
+    <p className={styles.staleLine}>
+        <LiveDot stale />
+        <span>{children}</span>
+    </p>
+);
+
 type CardChromeProps = {
     source?: string;
     info?: CardInfo;
     onInfo?: (() => void) | null;
     note?: string;
+    staleLine?: string;
 };
 
-// The card's foot holds what its data leaves out (`info.leftOut`), then the
-// bar, then the user's note.
-const CardChrome = ({ note, ...bar }: CardChromeProps) => {
+// The card's foot holds what its data leaves out (`info.leftOut`), then that
+// it may not be the latest, then the bar, then the user's note.
+const CardChrome = ({ note, staleLine, ...bar }: CardChromeProps) => {
     const leftOut = faceCaveatsOf(bar.info);
 
-    return leftOut.length > 0 || note ? (
+    return leftOut.length > 0 || staleLine || note ? (
         <div className={styles.foot}>
             {leftOut.length > 0 && <LeftOutLine leftOut={leftOut} onInfo={bar.onInfo} />}
+            {staleLine && <StaleLine>{staleLine}</StaleLine>}
             <ChromeBar {...bar} />
             {note && <NoteLine note={note} />}
         </div>
@@ -193,7 +204,7 @@ const CardChrome = ({ note, ...bar }: CardChromeProps) => {
 };
 
 // The source, and Built with on the right.
-const ChromeBar = ({ source, info, onInfo }: Omit<CardChromeProps, 'note'>) => (
+const ChromeBar = ({ source, info, onInfo }: Omit<CardChromeProps, 'note' | 'staleLine'>) => (
     <div className={styles.chrome}>
         <span className={styles.chromeTags}>
             {!onInfo ? (

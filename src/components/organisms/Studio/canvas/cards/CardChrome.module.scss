@@ -15,8 +15,8 @@
     margin-top: auto;
 }
 
-// A card whose data leaves something out, or that carries a note, stacks the
-// left-out line over the bar and the note under it, and pins them to the
+// A card whose data leaves something out or may not be the latest, or that
+// carries a note, stacks those lines over the bar and the note under it, and pins them to the
 // card's bottom as the bar is pinned alone.
 .foot {
     @include flex(column, flex-start, stretch);
@@ -45,6 +45,22 @@
     letter-spacing: -0.01em;
     background: none;
     border: 0;
+}
+
+.staleLine {
+    @include flex(row, flex-start, flex-start);
+    @include font-size(12px, 1.3);
+
+    gap: rem(6);
+    font-family: var(--font-outfit);
+    font-weight: 300;
+    color: var(--th-muted, var(--color-stone));
+    letter-spacing: -0.01em;
+
+    // The dot, centred on the first line of words that wrap.
+    > [aria-hidden] {
+        margin-top: rem(4.8);
+    }
 }
 
 button.leftOut {

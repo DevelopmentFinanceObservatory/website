@@ -278,6 +278,7 @@ const TableCard = ({
             ask,
             title: extras.title,
             note: extras.note,
+            staleLine: extras.staleLine,
             fontsReady,
         }),
         [
@@ -289,6 +290,7 @@ const TableCard = ({
             ask,
             extras.title,
             extras.note,
+            extras.staleLine,
             fontsReady,
         ],
     );
@@ -495,6 +497,7 @@ const TableCard = ({
                 info={widget.info}
                 onInfo={extras.onInfo}
                 note={extras.note}
+                staleLine={extras.staleLine}
             />
         </article>
     );

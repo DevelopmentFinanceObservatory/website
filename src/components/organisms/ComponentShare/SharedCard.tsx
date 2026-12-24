@@ -37,6 +37,7 @@ const READ_ONLY: Omit<CardExtras, 'title' | 'view'> = {
 export const SharedCard = ({
     title,
     note,
+    staleLine,
     widget,
     view: picked,
     rowsShown,
@@ -44,6 +45,8 @@ export const SharedCard = ({
     title: string;
     /** The text of the card, shown in full in its foot. */
     note: string | null;
+    /** What its foot says when its data may not be the latest. */
+    staleLine: string | null;
     widget: SharedWidget;
     view: ComponentView | null;
     /** The body rows a table opens at. The site's own default without it. */
@@ -89,6 +92,7 @@ export const SharedCard = ({
                     ...READ_ONLY,
                     title,
                     note: note ?? undefined,
+                    staleLine: staleLine ?? undefined,
                     view,
                 }}
             />

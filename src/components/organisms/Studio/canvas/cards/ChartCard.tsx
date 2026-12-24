@@ -24,7 +24,7 @@ import {
 import cardStyles from './Card.module.scss';
 import styles from './ChartCard.module.scss';
 import CardActions from './CardActions';
-import CardChrome from './CardChrome';
+import CardChrome, { StaleLine } from './CardChrome';
 import CardHead from './CardHead';
 import type { CardExtras, FitReport } from './types';
 import { cardEdges, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
@@ -106,22 +106,26 @@ const FORM_FADE: KeyframeAnimationOptions = {
 
 // A sparkline's head, which is CardHead's row with the foot's More Info mark
 // after the title, since a sparkline has no foot. Like the foot, it shows
-// the mark only for a card that has info to open.
+// the mark only for a card that has info to open, and it says under the title
+// when the card's data may not be the latest.
 const SparkHead = ({ hasInfo, ...extras }: CardExtras & { hasInfo: boolean }) => (
     <header className={cardStyles.cardHead} data-drag-handle="">
-        <div className={styles.sparkTitle}>
-            <p className={cardStyles.cardTitle}>{extras.title}</p>
-            {hasInfo && extras.onInfo && (
-                <button
-                    type="button"
-                    className={styles.sparkInfo}
-                    aria-label="More Info about this card"
-                    title="More Info"
-                    onClick={extras.onInfo}
-                >
-                    <Icon name="info" className={styles.sparkInfoIcon} />
-                </button>
-            )}
+        <div className={styles.sparkLines}>
+            <div className={styles.sparkTitle}>
+                <p className={cardStyles.cardTitle}>{extras.title}</p>
+                {hasInfo && extras.onInfo && (
+                    <button
+                        type="button"
+                        className={styles.sparkInfo}
+                        aria-label="More Info about this card"
+                        title="More Info"
+                        onClick={extras.onInfo}
+                    >
+                        <Icon name="info" className={styles.sparkInfoIcon} />
+                    </button>
+                )}
+            </div>
+            {extras.staleLine && <StaleLine>{extras.staleLine}</StaleLine>}
         </div>
         <CardActions {...extras} />
     </header>
@@ -299,9 +303,10 @@ const ChartCard = ({
             ask,
             title: extras.title,
             note: extras.note,
+            staleLine: extras.staleLine,
             fontsReady,
         }),
-        [widget, widthCells, shape, ask, extras.title, extras.note, fontsReady],
+        [widget, widthCells, shape, ask, extras.title, extras.note, extras.staleLine, fontsReady],
     );
     const onLayout = useFittedRows({ cardRef, widthCells, token, measure, onFit });
 
@@ -529,6 +534,7 @@ const ChartCard = ({
                     info={widget.info}
                     onInfo={extras.onInfo}
                     note={extras.note}
+                    staleLine={extras.staleLine}
                 />
             )}
         </article>

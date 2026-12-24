@@ -4,7 +4,13 @@ import test from 'node:test';
 
 import type { LibraryCardDates } from '../../../../db/schema.ts';
 import type { CardInfo, TableWidget, TextWidget } from '../../chat/widgets.ts';
-import { cardDataDates, dataThroughText, liveDataThrough, slotLineOf } from '../dataThrough.ts';
+import {
+    cardDataDates,
+    dataThroughText,
+    faceStaleLine,
+    liveDataThrough,
+    slotLineOf,
+} from '../dataThrough.ts';
 import type { SlotFreshness } from '../../share/servedCard.ts';
 import { panelViewOf } from '../infoPanel.ts';
 import { type LiveCanvas, type LiveCardState, liveNote } from '../liveCards.ts';
@@ -226,4 +232,36 @@ test("More Info says of a card's data what its slot does, in the words of the pa
             assert.equal(viewOn(canvas).live, null, name);
         }
     }
+});
+
+test('a stale card says so on its face, unless the canvas says it of every card', () => {
+    const widgets = ['a', 'b'].map((id): TableWidget => ({
+        kind: 'table',
+        id,
+        title: id,
+        columns: [],
+        rows: [],
+        info: info({ dataThrough: '2023' }),
+    }));
+    const faces = (...freshness: SlotFreshness[]) => {
+        const live = {
+            shareId: 'Ab3dEf7h',
+            snapshot: false,
+            createdAt: undefined,
+            served: {},
+            states: Object.fromEntries(
+                freshness.map((each, index) => [widgets[index].id, { ...READY, freshness: each }]),
+            ),
+            retry: () => {},
+        };
+
+        return widgets.map((widget) => faceStaleLine(widget, live) ?? null);
+    };
+
+    assert.deepEqual(faces('stale', 'current'), [
+        'Data through 2023 · may not be the latest',
+        null,
+    ]);
+    assert.deepEqual(faces('stale', 'stale'), [null, null]);
+    assert.deepEqual(faces('current', 'current'), [null, null]);
 });
