@@ -1,15 +1,21 @@
 import classNames from 'classnames';
 import Image from 'next/image';
+import type { CSSProperties, ReactNode } from 'react';
 
 import { type Component, hasDrawing, isDrawn } from '@/lib/components/client';
+import { boardOf } from '@/lib/components/pageBoard';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
+import type { SharedWidget } from '@/lib/components/shareChart';
+import { creditedNames, sourceLine, type Widget } from '@/lib/chat/widgets';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
 import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
+import { cardDescription, legacySources } from '@/lib/studio/infoPanel';
 import { shownUnit } from '@/lib/studio/statFace';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
 
+import { type BoardCards, SharedBoard } from './SharedBoard';
 import { SharedCard } from './SharedCard';
 import styles from './ComponentShare.module.scss';
 
@@ -124,45 +130,148 @@ const withKeepingOnce = (page: Component): Component => {
         : others(page);
 };
 
-const Card = ({
-    component,
-    share,
-    slot,
-}: {
-    component: Component;
-    share: Component;
-    slot?: number;
-}) => {
-    const { id, kind, imageHref, since, history, versionDataHref } = component;
-    const title = component.title || (component.chart && widgetTitle(component.chart));
+type CardProps = { component: Component; share: Component; slot?: number };
+
+// The title the card itself draws, its own or its drawing's.
+const titleOf = ({ title, chart }: Component): string =>
+    title || (chart && widgetTitle(chart)) || '';
+
+const Since = ({ since }: { since: string }) => <time dateTime={since}>{since.slice(0, 10)}</time>;
+
+// The files of a card, each link read out with the card's title, `of`.
+const Downloads = ({ component, share, slot, of }: CardProps & { of: string }) => {
+    const version = component.drawnVersion ?? component.sourceVersion;
+    // A table or file short of rows would read as whole, so neither is offered.
+    const csv =
+        version && component.rows.length && component.droppedRows === 0
+            ? sharedComponentCsvHref(share, component, version, slot)
+            : null;
+    const bundle =
+        version && component.versionDataHref
+            ? sharedComponentBundleHref(share, component, version, slot)
+            : null;
+    const files = [
+        { href: csv, name: 'Data (CSV)' },
+        { href: bundle, name: 'Version bundle' },
+    ].filter(({ href }) => href !== null);
+
+    return (
+        files.length > 0 && (
+            <ul className={styles.downloads}>
+                {files.map(({ href, name }) => (
+                    <li key={name}>
+                        <a href={href!} download>
+                            {name}
+                            {of && <span className={styles.srOnly}> for {of}</span>}
+                        </a>
+                    </li>
+                ))}
+            </ul>
+        )
+    );
+};
+
+const hasHistory = ({ history }: Component): boolean => history.length > 1;
+
+const History = ({ history }: Pick<Component, 'history'>) => (
+    <details>
+        <summary>Version history</summary>
+        <ul>
+            {history.map(({ version, since }, index) => (
+                <li key={`${version}:${since}:${index}`}>
+                    <Since since={since} /> · {version}
+                </li>
+            ))}
+        </ul>
+    </details>
+);
+
+// What stands in for the drawing of a card whose drawing was not read: why, and its rows.
+const Undrawn = ({ component }: { component: Component }) => {
+    if (component.chart) return null;
+    if (component.droppedRows > 0) {
+        return <p>The data for this card could not be read in full, so its rows are not shown.</p>;
+    }
+
+    return (
+        <>
+            {hasDrawing(component) && (
+                <p>
+                    {component.rows.length > 0
+                        ? 'This card could not be loaded in full. Its values are listed here.'
+                        : 'This card could not be loaded.'}
+                </p>
+            )}
+            {component.rows.length > 0 && <Rows rows={component.rows} />}
+        </>
+    );
+};
+
+// `chart` with the warnings of its card that it does not state yet, so that it shows them on its
+// face as a Studio card does: all of them, or on the board the first and how many more.
+const withWarnings = (chart: SharedWidget, warnings: Component['warnings']): SharedWidget => {
+    const stated = chart.info?.warnings ?? [];
+    const more = warnings.filter(({ code }) => !stated.some((own) => own.code === code));
+
+    return chart.info && more.length > 0
+        ? { ...chart, info: { ...chart.info, warnings: [...stated, ...more] } }
+        : chart;
+};
+
+// `chart` with the sources its More Info lists: each name it credits, once. A described card lists
+// those of its description.
+const withSources = (chart: SharedWidget): SharedWidget => {
+    const { info } = chart;
+
+    if (!info || cardDescription(info)) return chart;
+
+    const listed = legacySources(info);
+    const names = creditedNames(chart);
+    const first = sourceLine(info)?.first;
+    const sources = (names.length > 0 || !first ? names : [first]).map(
+        (name) =>
+            listed.find((source) => source.name === name) ?? {
+                id: null,
+                name,
+                licence: null,
+                url: null,
+                retrieved: null,
+            },
+    );
+
+    return { ...chart, info: { ...info, sources } };
+};
+
+// `rowsShown` is the rows a table opens at when the page's author set them.
+const Card = ({ component, share, slot, rowsShown }: CardProps & { rowsShown?: number }) => {
+    const { id, kind, imageHref } = component;
+    const title = titleOf(component);
     const known = KNOWN_KINDS.has(kind);
     // The image draws a chart as its kind, so one shown another way falls back to its rows.
     const charted = (kind === 'line' || kind === 'bar') && (component.view ?? kind) === kind;
     const image = charted || !known ? imageHref : null;
     const citeHref = httpUrl(component.citeAs);
-    const version = component.drawnVersion ?? component.sourceVersion;
-    const bundle =
-        versionDataHref && version
-            ? sharedComponentBundleHref(share, component, version, slot)
-            : null;
-    // A table or file short of rows would read as whole, so neither is offered.
-    const short = component.droppedRows > 0;
-    const csv =
-        version && component.rows.length && !short
-            ? sharedComponentCsvHref(share, component, version, slot)
-            : null;
 
     return (
         <section className={styles.card}>
             {/* Studio's card draws its title as text, so its heading is for screen readers. */}
             {title && <h2 className={component.chart ? styles.srOnly : undefined}>{title}</h2>}
-            {component.text && <p className={styles.text}>{component.text}</p>}
+            {/* The author's words on a drawn card stand in its foot, as on the board. */}
+            {!component.chart && component.text && <p className={styles.text}>{component.text}</p>}
             {citeHref && (
                 <p className={styles.text}>
                     <a href={citeHref}>{component.citeAs}</a>
                 </p>
             )}
-            {component.chart && <SharedCard widget={component.chart} view={component.view} />}
+            {component.chart && (
+                <SharedCard
+                    title={title}
+                    widget={withWarnings(component.chart, component.warnings)}
+                    note={component.text}
+                    view={component.view}
+                    rowsShown={rowsShown}
+                />
+            )}
             {!component.chart && image && (
                 <Image
                     src={image}
@@ -173,55 +282,18 @@ const Card = ({
                 />
             )}
             {!known && !image && <p>{id}</p>}
-            <Warnings warnings={component.warnings} />
-            {since && (
-                <p>
-                    Served since <time dateTime={since}>{since.slice(0, 10)}</time>
-                </p>
-            )}
-            {!component.chart && short && (
-                <p>The data for this card could not be read in full, so its rows are not shown.</p>
-            )}
-            {!component.chart && !short && hasDrawing(component) && (
-                <p>
-                    {component.rows.length > 0
-                        ? 'This card could not be loaded in full. Its values are listed here.'
-                        : 'This card could not be loaded.'}
-                </p>
-            )}
-            {!component.chart && !short && component.rows.length > 0 && (
-                <Rows rows={component.rows} />
-            )}
-            {(csv || bundle) && (
-                <ul className={styles.downloads}>
-                    {csv && (
-                        <li>
-                            <a href={csv} download>
-                                Download data (CSV)
-                            </a>
-                        </li>
+            {!component.chart?.info && <Warnings warnings={component.warnings} />}
+            <Undrawn component={component} />
+            {kind !== 'note' && (
+                <div className={styles.facts}>
+                    {component.since && (
+                        <p>
+                            Served since <Since since={component.since} />
+                        </p>
                     )}
-                    {bundle && (
-                        <li>
-                            <a href={bundle} download>
-                                Download version bundle
-                            </a>
-                        </li>
-                    )}
-                </ul>
-            )}
-            {history.length > 1 && (
-                <details>
-                    <summary>Version history</summary>
-                    <ul>
-                        {history.map(({ version, since: firstServed }, index) => (
-                            <li key={`${version}:${firstServed}:${index}`}>
-                                <time dateTime={firstServed}>{firstServed.slice(0, 10)}</time> ·{' '}
-                                {version}
-                            </li>
-                        ))}
-                    </ul>
-                </details>
+                    <Downloads component={component} share={share} slot={slot} of={title} />
+                    {hasHistory(component) && <History history={component.history} />}
+                </div>
             )}
         </section>
     );
@@ -237,36 +309,186 @@ const isLoneNumber = ({ kind, items }: Component): boolean => {
     );
 };
 
-const Page = ({ component }: { component: Component }) => {
-    const { warnings, items } = withKeepingOnce(component);
+// The id on the board of a page's item at `index`.
+const cardId = (index: number): string => `card-${index + 1}`;
+
+const UNAVAILABLE = 'This component is unavailable.';
+
+// The cards of a page as the Studio board draws them, or null for a page with a card the board has
+// no form for, such as a citation or bare rows.
+const boardCardsOf = (items: Component['items']): BoardCards | null => {
+    const cards: BoardCards = { widgets: [], titles: {}, notes: {}, views: {}, unavailable: {} };
+
+    for (const [index, item] of items.entries()) {
+        const id = cardId(index);
+        const blank: Widget = { kind: 'table', id, title: '', columns: [], rows: [] };
+
+        if (typeof item === 'string') {
+            cards.widgets.push(blank);
+            cards.unavailable[id] = UNAVAILABLE;
+            continue;
+        }
+
+        const title = titleOf(item);
+
+        cards.titles[id] = title;
+
+        if (item.kind === 'note') {
+            cards.widgets.push({ kind: 'text', id, title, body: item.text ?? '' });
+            continue;
+        }
+
+        if (!hasDrawing(item)) return null;
+        if (item.text) cards.notes[id] = item.text;
+        if (item.view) cards.views[id] = `chart-${item.view}`;
+        if (item.chart) {
+            cards.widgets.push({ ...withSources(withWarnings(item.chart, item.warnings)), id });
+        } else {
+            cards.widgets.push(blank);
+            cards.unavailable[id] = 'This card could not be loaded.';
+        }
+    }
+
+    return cards;
+};
+
+const Items = ({ items, share }: { items: Component['items']; share: Component }) =>
+    items.map((item, index) =>
+        typeof item === 'string' ? (
+            <p key={index}>{UNAVAILABLE}</p>
+        ) : (
+            <Card
+                key={`${item.id}:${index}`}
+                component={item}
+                share={share}
+                slot={index + 1}
+                rowsShown={share.layout?.[index]?.rows_shown}
+            />
+        ),
+    );
+
+// A row for each data card on the board, with its files. A card with no More Info has its warnings
+// there too, and one the board could not draw its values.
+const DataAndDownloads = ({ items, share }: { items: Component['items']; share: Component }) => {
+    const cards = items.flatMap((item, index) =>
+        typeof item === 'string' || item.kind === 'note'
+            ? []
+            : [
+                  {
+                      item,
+                      slot: index + 1,
+                      title: titleOf(item) || `Card ${index + 1}`,
+                      cautions: item.chart?.info ? [] : warningSentences(item.warnings),
+                  },
+              ],
+    );
+    const versions = cards.some(({ item }) => hasHistory(item));
 
     return (
-        <>
-            <h1>{component.title ?? 'Shared page'}</h1>
-            {component.text && <p className={styles.text}>{component.text}</p>}
-            <Warnings warnings={warnings} />
-            {items.map((item, index) =>
-                typeof item === 'string' ? (
-                    <p key={index}>This component is unavailable.</p>
-                ) : (
-                    <Card
-                        key={`${item.id}:${index}`}
-                        component={item}
-                        share={component}
-                        slot={index + 1}
-                    />
-                ),
-            )}
-        </>
+        cards.length > 0 && (
+            <section className={styles.data}>
+                <h2>Data and downloads</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Card</th>
+                            <th scope="col">Served since</th>
+                            <th scope="col">Downloads</th>
+                            {versions && <th scope="col">Versions</th>}
+                        </tr>
+                    </thead>
+                    {cards.map(({ item, slot, title, cautions }) => (
+                        <tbody key={slot}>
+                            <tr>
+                                <th scope="row">{title}</th>
+                                <td>{item.since && <Since since={item.since} />}</td>
+                                <td>
+                                    <Downloads
+                                        component={item}
+                                        share={share}
+                                        slot={slot}
+                                        of={title}
+                                    />
+                                </td>
+                                {versions && (
+                                    <td>
+                                        {hasHistory(item) && <History history={item.history} />}
+                                    </td>
+                                )}
+                            </tr>
+                            {(cautions.length > 0 || !item.chart) && (
+                                <tr>
+                                    <td colSpan={versions ? 4 : 3}>
+                                        {cautions.length > 0 && (
+                                            <ul className={styles.cautions} aria-label="Warnings">
+                                                {cautions.map((text) => (
+                                                    <li key={text}>{text}</li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                        <Undrawn component={item} />
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    ))}
+                </table>
+            </section>
+        )
     );
 };
 
-export const ComponentShare = ({ component }: { component: Component }) => (
-    <article className={classNames(styles.share, isLoneNumber(component) && styles.lone)}>
-        {component.kind === 'page' ? (
-            <Page component={component} />
-        ) : (
-            <Card component={component} share={component} />
+const Page = ({ component }: { component: Component }) => {
+    const { warnings, items } = withKeepingOnce(component);
+    const cards = component.layout && boardCardsOf(items);
+    const board = component.layout && cards && boardOf(component.layout, cards.widgets);
+    const column = <Items items={items} share={component} />;
+
+    return (
+        <Frame component={component} cols={cards && board ? board.cols : null}>
+            <h1>{component.title ?? 'Shared page'}</h1>
+            {component.text && <p className={styles.text}>{component.text}</p>}
+            <Warnings warnings={warnings} />
+            {cards && board ? (
+                <SharedBoard
+                    cards={cards}
+                    board={board}
+                    column={column}
+                    data={<DataAndDownloads items={items} share={component} />}
+                />
+            ) : (
+                column
+            )}
+        </Frame>
+    );
+};
+
+// `cols` is the width of the page's board in cells, or null for a column.
+const Frame = ({
+    component,
+    cols = null,
+    children,
+}: {
+    component: Component;
+    cols?: number | null;
+    children: ReactNode;
+}) => (
+    <article
+        className={classNames(
+            styles.share,
+            cols === null ? isLoneNumber(component) && styles.lone : styles.laidOut,
         )}
+        style={cols === null ? undefined : ({ '--cols': cols } as CSSProperties)}
+    >
+        {children}
     </article>
 );
+
+export const ComponentShare = ({ component }: { component: Component }) =>
+    component.kind === 'page' ? (
+        <Page component={component} />
+    ) : (
+        <Frame component={component}>
+            <Card component={component} share={component} />
+        </Frame>
+    );

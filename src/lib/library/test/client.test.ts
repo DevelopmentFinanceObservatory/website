@@ -45,7 +45,7 @@ test('publishRefusalText words each share refusal apart from the route detail', 
 
     const limits = publishRefusalText(
         refusal('share_page_limits', {
-            limits: [{ cause: 'size', id: 'w2', title: 'Debt service' }],
+            limits: [{ cause: 'view', id: 'w2', title: 'Debt service' }],
         }),
         DETAIL,
         CARDS,

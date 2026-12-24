@@ -6,6 +6,7 @@ import { isFrameRow } from '../search/v2/datasets.ts';
 import { warningsOf } from '../search/v2/warnings.ts';
 import type { ComponentKind, FrameRow, Warning } from '../search/v2/types.ts';
 import type { SharedWidget } from './shareChart.ts';
+import { type LayoutCard, readPageLayout } from './pageLayout.ts';
 import { COMPONENT_ID, componentPath, legacyComponentId } from './paths.ts';
 
 export type ComponentBackend = {
@@ -38,6 +39,8 @@ export type Component = {
     since: string | null;
     history: { version: string; since: string }[];
     items: (string | Component)[];
+    /** How the page's author laid out its items, one entry each, or null when it states none. */
+    layout: LayoutCard[] | null;
     /** The items served as ids whose own read says they were withdrawn, which
      *  only a Library artifact's page asks (`readSharedComponent`). */
     withdrawnItems?: string[];
@@ -162,6 +165,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
               })
             : [],
         items,
+        layout: body.kind === 'page' ? readPageLayout(body.layout, items.length) : null,
         live: body.kind === 'page' ? (body.live as boolean) : null,
         rows,
         droppedRows: served.length - rows.length,
@@ -354,6 +358,7 @@ export const createComponent = async (
         title?: string;
         text?: string;
         items?: string[];
+        layout?: LayoutCard[];
         source?: { dataset: string; version?: string };
         select?: Record<string, unknown>;
         published?: boolean;

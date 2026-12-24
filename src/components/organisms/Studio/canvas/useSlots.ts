@@ -112,6 +112,9 @@ type UseSlotsArgs = {
     // from the widths (claimSizedRows), and from the heights and row counts it
     // holds (`shapes`, `initialPads`), which each count as the reader's.
     initialMine?: ReaderMarks;
+    // The loaded cards whose saved height only holds their place until they
+    // have measured themselves.
+    fromContent?: readonly string[];
     // The width in cells the rows wrap at.
     viewCols: number;
     // Draws every card on a line of its own in reading order (oneColumn),
@@ -384,7 +387,10 @@ type SyncArgs = Required<
         'widgets' | 'views' | 'notes' | 'turns' | 'replacedIds' | 'coming' | 'anchors'
     >
 > &
-    Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine'> & {
+    Pick<
+        UseSlotsArgs,
+        'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine' | 'fromContent'
+    > & {
         // The cards the save holds a shape for, by saved id.
         shapedIds: readonly string[];
         // The width the board is drawn at.
@@ -427,15 +433,24 @@ const standingSave = (
         | 'initialOrder'
         | 'initialPads'
         | 'initialMine'
+        | 'fromContent'
         | 'replacedIds'
         | 'shapedIds'
     >,
     byId: Readonly<Record<string, Widget>>,
 ): Pick<
     SyncArgs,
-    'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine' | 'shapedIds'
+    'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine' | 'fromContent' | 'shapedIds'
 > => {
-    const { initialLayout, initialOrder, initialPads, initialMine, replacedIds, shapedIds } = args;
+    const {
+        initialLayout,
+        initialOrder,
+        initialPads,
+        initialMine,
+        fromContent,
+        replacedIds,
+        shapedIds,
+    } = args;
     const onBoard = { has: (id: string) => !!byId[id] };
     const standing = (id: string) => standingFor(id, onBoard, replacedIds) ?? id;
     const rekey = <T>(record: Record<string, T> | undefined) =>
@@ -447,6 +462,7 @@ const standingSave = (
         initialOrder: initialOrder?.map((row) => row.map((cell) => cell.map(standing))),
         initialPads: rekey(initialPads),
         initialMine: rekey(initialMine),
+        fromContent: fromContent?.map(standing),
         shapedIds: shapedIds.map(standing),
     };
 };
@@ -492,6 +508,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         initialOrder,
         initialPads,
         initialMine,
+        fromContent,
         shapedIds = [],
     }: Partial<SyncArgs> = loading ? standingSave(args, byId) : {};
     const viewOf = (widget: Widget) => viewIn(widget, views);
@@ -663,6 +680,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         if (initialLayout && named.length) {
             const pads: LoadedPads = {
                 pads: initialPads,
+                fromContent,
                 keyNumber: (id) => byId[id]?.kind === 'key_number',
             };
             const loaded = initialOrder
@@ -968,6 +986,7 @@ export const useSlots = ({
     initialOrder,
     initialPads,
     initialMine,
+    fromContent,
     viewCols,
     column = false,
     onLayoutChange,
@@ -1008,6 +1027,7 @@ export const useSlots = ({
                     initialOrder,
                     initialPads,
                     initialMine,
+                    fromContent,
                     shapedIds: Object.values(latestShapes.current).flatMap(Object.keys),
                     cols: viewCols,
                     // The cards this sync takes off the board are still
@@ -1081,6 +1101,7 @@ export const useSlots = ({
         initialOrder,
         initialPads,
         initialMine,
+        fromContent,
         replacedIds,
         coming,
         anchors,

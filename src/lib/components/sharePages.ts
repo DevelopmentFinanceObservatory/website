@@ -3,9 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { DEFAULT_THEME } from '../studio/theme.ts';
 import { asRecord } from '../asRecord.ts';
-import { TABLE_ROWS_COLLAPSED } from '../studio/tableFit.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
-import type { CardRef } from '../chat/widgets.ts';
+import type { CardRef, Widget } from '../chat/widgets.ts';
 import {
     ComponentError,
     createComponent,
@@ -24,6 +23,8 @@ import {
     TEXT_MAX_CHARS,
     TITLE_MAX_CHARS,
 } from './pageLimits.ts';
+import { pageLayoutOf } from './pageBoard.ts';
+import type { LayoutCard } from './pageLayout.ts';
 import { COMPONENT_ID, componentPagesEnabled } from './paths.ts';
 import { CARDS_REFUSED_CODE, type RefusedCard, type RefusedCause } from './refusedCards.ts';
 
@@ -55,15 +56,6 @@ export const COMPONENT_PAGE_OVERRIDES = [
     'shownRows',
     'pads',
 ] as const;
-
-/** Whether the size of a canvas's card `id` is its owner's choice. `mine` is the canvas's record of
- *  the cards they moved or resized, and the board sizes the others itself, to fill and level its
- *  lines. A `tidied` card may keep the height or rows they chose. Every size of a canvas with no record counts as its owner's. */
-export const isOwnersSize = (mine: unknown, id: string): boolean => {
-    const marks = asRecord(mine);
-
-    return !marks || marks[id] === 'sized' || marks[id] === 'tidied';
-};
 
 const CONTROLS = /[\p{Cc}\p{Cs}]/gu;
 
@@ -117,7 +109,13 @@ type Placed = {
     view?: ComponentView;
 };
 
-export type PageDraft = { title?: string; text?: string; items: (Placed | Note)[] };
+/** `layout` has an entry for each of `items`, in their order. */
+export type PageDraft = {
+    title?: string;
+    text?: string;
+    items: (Placed | Note)[];
+    layout?: LayoutCard[];
+};
 
 /** A share whose components, once read, make a page past its limits. */
 export class PageLimitsError extends SharesError {
@@ -180,14 +178,12 @@ const noteOf = (on: string, body: string, title: string): Note | CardCause[] => 
 };
 
 /** What a page holds of the data card `id`, `widget` drawing `component`, or the causes it cannot.
- *  `own` reads the card's entry in one of the canvas's override maps, and `sized` is
- *  `isOwnersSize` of it. */
+ *  `own` reads the card's entry in one of the canvas's override maps. */
 const placedOf = (
     component: string,
     id: string,
     widget: Record<string, unknown>,
     own: (key: (typeof COMPONENT_PAGE_OVERRIDES)[number]) => unknown,
-    sized: boolean,
 ): Placed | CardCause[] => {
     const title = oneLine(String(own('titles') ?? ''));
     const note = plainText(String(own('notes') ?? ''));
@@ -196,11 +192,6 @@ const placedOf = (
         ...(fits(title, TITLE_MAX_CHARS) ? [] : (['title'] as const)),
         ...(fits(note, TEXT_MAX_CHARS) ? [] : (['note'] as const)),
         ...(view === null ? (['view'] as const) : []),
-        ...(sized && (own('pitches') || own('ratios') || own('pads')) ? (['size'] as const) : []),
-        // A page's table opens at TABLE_ROWS_COLLAPSED rows.
-        ...(sized && (own('shownRows') ?? TABLE_ROWS_COLLAPSED) !== TABLE_ROWS_COLLAPSED
-            ? (['rows'] as const)
-            : []),
     ];
 
     return causes.length
@@ -216,6 +207,7 @@ const placedOf = (
 
 /**
  * The page a canvas or card share makes, its shown widgets resolved to page items in canvas order.
+ * A payload that holds the canvas's `layout` gives the page one (`pageLayoutOf`).
  * `limits` lists what the author sees that a page cannot hold. Null is a share a page cannot be
  * made of: another kind, or a payload whose cards and slots do not match.
  */
@@ -294,13 +286,7 @@ export const componentPageDraft = ({
                 return null;
             }
 
-            item = placedOf(
-                card.component_id,
-                id,
-                widget,
-                (key) => asRecord(content[key])?.[id],
-                isOwnersSize(content.mine, id),
-            );
+            item = placedOf(card.component_id, id, widget, (key) => asRecord(content[key])?.[id]);
             slot++;
         }
 
@@ -310,6 +296,19 @@ export const componentPageDraft = ({
 
     if (slot !== cards.length) return null;
     if (limits.length) return { limits };
+
+    if (asRecord(content.layout)) {
+        const laid = pageLayoutOf(
+            widgets.map(({ id, kind }: Pick<Widget, 'id' | 'kind'>) => ({ id, kind })),
+            content,
+        );
+
+        return {
+            ...pageHead(title),
+            items: laid.flatMap(({ id }) => displayed.get(id) ?? []),
+            layout: laid.map(({ card }) => card),
+        };
+    }
 
     const order = Array.isArray(content.order) ? content.order.flat(2) : [];
     const ordered = [...new Set([...order, ...displayed.keys()])].flatMap(

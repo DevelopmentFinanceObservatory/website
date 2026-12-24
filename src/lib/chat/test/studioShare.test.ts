@@ -20,7 +20,8 @@ import type { Widget } from '../widgets.ts';
 
 const { buildStudioShare, studioShareRefusal } = await import('../studioShare.ts');
 const { makeStudioShare } = await import('../makeStudioShare.ts');
-const { CardsRefusedError, PageLimitsError } = await import('../../components/sharePages.ts');
+const { CardsRefusedError, componentPageDraft, PageLimitsError } =
+    await import('../../components/sharePages.ts');
 
 const REPO = join(import.meta.dirname, '../../../..');
 const FLAGS = ['V2_COMPONENTS_ENABLED', 'V2_COMPONENT_SHARE_WRITES_ENABLED'] as const;
@@ -57,7 +58,7 @@ const saved = {
     removedIds: [],
     layout: {},
     textCards: [],
-    ratios: { c1: 2 },
+    theme: { font: 'other' },
 } as unknown as SavedConversation;
 
 // A share of v2 components reads no legacy slot.
@@ -82,7 +83,7 @@ test('a live share a page cannot hold names the card, and its snapshot stores ev
         const { code, limits } = await live.json();
 
         assert.equal(code, 'share_page_limits');
-        assert.deepEqual(limits, [{ cause: 'size', id: 'c1', title: 'Aid to Kenya' }]);
+        assert.deepEqual(limits, [{ cause: 'theme' }]);
 
         const stored = await buildStudioShare(deps, { ...request, mode: 'snapshot' });
 
@@ -90,7 +91,7 @@ test('a live share a page cannot hold names the card, and its snapshot stores ev
         assert.equal(stored.kind, 'canvas');
         assert.deepEqual(stored.cards, []);
         assert.deepEqual(stored.payload.widgets, [WIDGET]);
-        assert.deepEqual(stored.payload.ratios, { c1: 2 });
+        assert.deepEqual(stored.payload.theme, { font: 'other' });
 
         // The Library reads its cards from slots, so it takes no stored form.
         assert.ok(
@@ -151,7 +152,7 @@ test('a line picked for a chart of one point, which Studio draws as bars, is not
             saved: {
                 ...saved,
                 widgets: [widget],
-                ratios: {},
+                theme: undefined,
                 views: { c1: 'chart-line' },
             } as unknown as SavedConversation,
             kind: 'card',
@@ -167,7 +168,7 @@ test('a line picked for a chart of one point, which Studio draws as bars, is not
 test("a limit only the component's own text shows names the card live, and stores a snapshot", async () => {
     for (const name of FLAGS) process.env[name] = 'true';
 
-    const plain = { ...saved, ratios: {} };
+    const plain = { ...saved, theme: undefined };
     const refused = new PageLimitsError([{ cause: 'note_and_text', id: 'c1' }]);
     const made: { kind: string; cards: unknown[] }[] = [];
 
@@ -211,7 +212,7 @@ test('a snapshot is made of components only when its cards stand in the default 
     const cardsOf = async (board: Partial<SavedConversation>) => {
         const two = {
             ...saved,
-            ratios: {},
+            theme: undefined,
             widgets: [WIDGET, { ...WIDGET, id: 'c2' }],
             ...board,
         } as SavedConversation;
@@ -275,7 +276,7 @@ const openBoard = async () => {
     }
 };
 
-test('a share keeps a size its owner chose or names it, and ignores one the board gave', async () => {
+test('a live share keeps the size of a card, and a snapshot of a size its owner chose is stored whole', async () => {
     for (const name of FLAGS) process.env[name] = 'true';
 
     const { useSlots, renderHook } = await openBoard();
@@ -348,7 +349,12 @@ test('a share keeps a size its owner chose or names it, and ignores one the boar
     ];
 
     for (const { name, widget = WIDGET, shapes, opened, acts = [], kept = false } of cases) {
-        const sizes = { ratios: {}, pitches: {}, shownRows: {}, ...shapes };
+        const sizes: Record<'ratios' | 'pitches' | 'shownRows', { c1?: number }> = {
+            ratios: {},
+            pitches: {},
+            shownRows: {},
+            ...shapes,
+        };
         const props = {
             widgets: [widget] as unknown as Widget[],
             views: {},
@@ -377,6 +383,7 @@ test('a share keeps a size its owner chose or names it, and ignores one the boar
         const request = {
             saved: {
                 ...saved,
+                theme: undefined,
                 widgets: [widget],
                 ...sizes,
                 ...board,
@@ -391,21 +398,40 @@ test('a share keeps a size its owner chose or names it, and ignores one the boar
 
             assert.ok(!(snapshot instanceof Response), label);
 
+            assert.ok(!(live instanceof Response), label);
+
+            const page = componentPageDraft(live);
+
+            assert.ok(page && 'layout' in page, label);
+
+            const { w, h }: { w: number; h: number } = (board as SavedBoard).layout.c1;
+            const spare: number | undefined = (board as SavedBoard).pads?.c1;
+
+            assert.deepEqual(
+                page.layout,
+                [
+                    {
+                        place: 'new_line',
+                        width: w,
+                        height: h,
+                        ...(sizes.ratios.c1 && { plot_ratio: Math.min(sizes.ratios.c1, 6) }),
+                        ...(sizes.pitches.c1 && { bar_pitch: Math.min(sizes.pitches.c1, 6) }),
+                        ...(sizes.shownRows.c1 && { rows_shown: sizes.shownRows.c1 }),
+                        ...(spare !== undefined && { spare_height: spare }),
+                    },
+                ],
+                label,
+            );
+
             if (!kept) {
-                assert.ok(!(live instanceof Response), label);
-                assert.equal(live.cards.length, 1, label);
+                // A snapshot's page is a plain column.
+                const plain = componentPageDraft(snapshot);
+
+                assert.ok(!(plain && 'layout' in plain), label);
 
                 continue;
             }
 
-            assert.ok(live instanceof Response, label);
-
-            const { code, limits } = await live.json();
-
-            assert.equal(code, 'share_page_limits', label);
-            const cause = shapes && 'shownRows' in shapes ? 'rows' : 'size';
-
-            assert.deepEqual(limits, [{ cause, id: 'c1', title: 'Aid to Kenya' }], label);
             // The snapshot holds the card and its size whole.
             assert.deepEqual(snapshot.cards, [], label);
 
@@ -417,7 +443,7 @@ test('a share keeps a size its owner chose or names it, and ignores one the boar
 });
 
 test('a canvas that shows no card is not shared, and its conversation is', async () => {
-    const off = { ...saved, ratios: {}, localIds: ['c1'], removedIds: ['c1'] };
+    const off = { ...saved, theme: undefined, localIds: ['c1'], removedIds: ['c1'] };
     const note = { id: 'note', kind: 'text', body: 'A note' };
 
     for (const flag of ['true', 'false']) {
@@ -465,7 +491,7 @@ test('an order that is no list, or holds a member that is none, is ignored', asy
 
     for (const order of [{}, [1], [[null]]]) {
         const share = await buildStudioShare(deps, {
-            saved: { ...saved, ratios: {}, order } as unknown as SavedConversation,
+            saved: { ...saved, theme: undefined, order } as unknown as SavedConversation,
             kind: 'canvas',
             cardId: undefined,
             mode: 'snapshot',

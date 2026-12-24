@@ -306,8 +306,8 @@ export const isInputSource = (source: { content_version?: unknown }): boolean =>
  *  name, linked to the page of the source its document describes, then its
  *  licence as recorded. A computed version's inputs are no credit and stay
  *  out (`inputsOf`). */
-export const sourceEntries = (description: Description): PanelSource[] =>
-    description.sources.flatMap((source, index) =>
+export const sourceEntries = (description: Description): PanelSource[] => {
+    const entries = description.sources.flatMap((source, index) =>
         isInputSource(source)
             ? []
             : [
@@ -321,6 +321,16 @@ export const sourceEntries = (description: Description): PanelSource[] =>
                   },
               ],
     );
+
+    // Two series can cite one source, which would read as a repeat.
+    return entries.filter(
+        (entry, index) =>
+            entries.findIndex(
+                ({ name, page, meta }) =>
+                    name === entry.name && page === entry.page && meta === entry.meta,
+            ) === index,
+    );
+};
 
 /** What a computed card's calculation used: each input version by name, once. */
 export const inputsOf = (description: Description): string[] => [
