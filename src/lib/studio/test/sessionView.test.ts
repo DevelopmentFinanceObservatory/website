@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import type { ChatMessage, TurnWidget } from '@/components/organisms/Studio/hooks/useChat';
 import type { CardInfo, ChartWidget } from '../../chat/widgets.ts';
-import type { ActivityEntry, ActivityTool } from '../activity.ts';
+import { type ActivityEntry, type ActivityTool, recordStep, restoreActivity } from '../activity.ts';
 import type { ApprovedPlan, PlanState } from '../plan.ts';
 import {
     datasetsOf,
@@ -402,13 +402,14 @@ test('the plan line and page read an approved plan, and a live plan waits for th
 
     assert.deepEqual(view.groups[0]?.plan, { turn: 1, steps: 3, state: '', live: false });
     assert.equal(page?.title, 'Kenya plan');
-    assert.equal(page?.meta, 'Done');
+    // No activity line says how a step ended, so the page does not either.
+    assert.equal(page?.meta, '');
     assert.deepEqual(
         page?.steps.map((step) => [step.state, step.cards.map((card) => card.id)]),
         [
-            ['done', []],
-            ['done', ['a']],
-            ['done', []],
+            ['unknown', []],
+            ['unknown', ['a']],
+            ['unknown', []],
         ],
     );
     assert.deepEqual(page?.choices, [{ key: '0', label: 'Prices', value: 'Constant 2023' }]);
@@ -538,6 +539,107 @@ test('a plan page reads each step from the activity lines that name it', () => {
     assert.deepEqual(states([line('s1', 'complete')]), ['running', 'pending']);
     // A line of another plan version names no step of this plan.
     assert.deepEqual(states([line('s1', 'complete', 'pv0')]), ['pending', 'pending']);
+});
+
+test('a replied turn keeps the state of each plan step, live and after a reload', () => {
+    const plan = approved('Plan', {
+        plan_version_id: 'pv1',
+        steps: [
+            { id: 's1', label: 'Fetch' },
+            { id: 's2', label: 'Total', gives_answer: true },
+            { id: 's3', label: 'Compare' },
+        ],
+    });
+    const frame = (step: string, status: 'complete' | 'failed' | 'running') => ({
+        step_id: `wire-${step}`,
+        label: step,
+        status,
+        tool: `tool-${step}`,
+        plan_version_id: 'pv1',
+        plan_step_id: step,
+    });
+    const linked = {
+        ...chart('a', 1),
+        planStep: { plan_version_id: 'pv1', plan_step_id: 's1' },
+    };
+
+    for (const [name, frames, widgets, states, meta, cards, inReply] of [
+        [
+            'a refused step failed, and the one after it did not run',
+            [frame('s1', 'complete'), frame('s2', 'failed')],
+            [chart('a', 1)],
+            ['done', 'failed', 'skipped'],
+            'Stopped',
+            [[], [], []],
+            false,
+        ],
+        [
+            'a failed answer step gave nothing in the reply',
+            [frame('s1', 'complete'), frame('s2', 'failed')],
+            [],
+            ['done', 'failed', 'skipped'],
+            'Stopped',
+            [[], [], []],
+            false,
+        ],
+        [
+            'every step finished',
+            [frame('s1', 'complete'), frame('s2', 'complete'), frame('s3', 'complete')],
+            [],
+            ['done', 'done', 'done'],
+            'Done',
+            [[], [], []],
+            true,
+        ],
+        [
+            'a step no line names is unknown when no step stopped',
+            [frame('s1', 'complete'), frame('s2', 'complete')],
+            [],
+            ['done', 'done', 'unknown'],
+            '',
+            [[], [], []],
+            true,
+        ],
+        [
+            'a card a step drew says it finished',
+            [],
+            [linked],
+            ['done', 'unknown', 'unknown'],
+            '',
+            [['a'], [], []],
+            false,
+        ],
+    ] as const) {
+        const live = frames.reduce<ActivityEntry>(
+            (held, each, at) => recordStep(held, each, at),
+            entry(1, []),
+        );
+
+        for (const activity of [[live], restoreActivity(JSON.parse(JSON.stringify([live])))]) {
+            const page = planPageOf(
+                input({
+                    messages: [ask('Q', 1), reply('It could not be calculated.', { plan })],
+                    widgets,
+                    canvasIds: widgets.map((widget) => widget.id),
+                    activity,
+                }),
+                1,
+            );
+
+            assert.deepEqual(
+                page?.steps.map((step) => step.state),
+                states,
+                name,
+            );
+            assert.equal(page?.meta, meta, name);
+            assert.deepEqual(
+                page?.steps.map((step) => step.cards.map((card) => card.id)),
+                cards,
+                name,
+            );
+            assert.equal(page?.steps[1]?.inReply, inReply, name);
+        }
+    }
 });
 
 test('a plan page puts each card on the step that drew it, else on the answer step', () => {

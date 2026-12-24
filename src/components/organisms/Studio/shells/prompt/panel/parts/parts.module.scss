@@ -273,6 +273,10 @@
     border-color: var(--color-stone);
 }
 
+.mark[data-state="unknown"] {
+    visibility: hidden;
+}
+
 .mark[data-state="failed"] {
     border-color: var(--color-red);
 

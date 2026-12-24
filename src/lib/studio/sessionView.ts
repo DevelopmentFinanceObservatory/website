@@ -832,7 +832,8 @@ export type PlanStepRow = {
     key: string;
     number: number;
     label: string;
-    state: RowState;
+    /** `unknown` when nothing the page holds says how the step ended. */
+    state: RowState | 'unknown';
     givesAnswer: boolean;
     /** The cards the step drew. */
     cards: { id: string; title: string }[];
@@ -856,11 +857,15 @@ export type PlanPage = {
  * A question's plan as its page shows it. A card shows on the step that drew
  * it (its `planStep`) when that is a step of this plan, and on the answer
  * step otherwise: a card with no link, or one linked to another plan's step.
- * The cards and their steps come from planLinks, as on the canvas. A step's
- * state reads from the activity lines that name it, and reads as the turn
- * does when none does.
- * The answer step reads `in the reply` when no step drew a card. Each step
- * reads done once the turn has its reply.
+ * An answer step that failed or did not run takes no such card, since it drew
+ * none. The cards and their steps come from planLinks, as on the canvas.
+ * Each step's state is its own, read from the activity lines that name it,
+ * whether or not the turn has a reply: the harness sends a line for each step
+ * that finished or stopped, and none for a step the run never reached. A
+ * reply over a plan with no such lines (a conversation rebuilt from the
+ * harness, an older save) leaves its steps `unknown`.
+ * The answer step reads `in the reply` when no step drew a card, unless it
+ * failed or did not run.
  */
 export const planPageOf = (input: SessionInput, turn: number): PlanPage | null => {
     const turns = turnsOf(input);
@@ -886,19 +891,13 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
     const answerAt = found.plan.steps.findIndex((step) => step.givesAnswer);
     const answer = answerAt < 0 ? found.plan.steps.length - 1 : answerAt;
     const approvedSteps = found.approved?.steps ?? [];
-    const stepOf = (id: string): number => {
+    // The step a card's link names, -1 for a card with no link to a step here.
+    const linkedStepOf = (id: string): number => {
         const stepId = planned(id)?.stepId;
-        const at = stepId ? approvedSteps.findIndex((step) => step.id === stepId) : -1;
 
-        return at < 0 ? answer : at;
+        return stepId ? approvedSteps.findIndex((step) => step.id === stepId) : -1;
     };
-    const fallbackState: RowState = found.planLive
-        ? 'pending'
-        : replied
-          ? 'done'
-          : stopped
-            ? 'skipped'
-            : 'pending';
+    const settled = replied || stopped;
     const version = found.approved?.plan_version_id;
     const linesOf = (index: number): ActivityTool[] => {
         const stepId = approvedSteps[index]?.id;
@@ -912,21 +911,41 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
             ),
         );
     };
-    // A step reads from the lines that name it (and this plan's version);
-    // a step no line names reads as the turn does. On a stopped turn an open
-    // line reads as skipped. While the turn runs, a step whose lines have all
-    // settled reads running until a later step has a line, since the step may
-    // start another tool.
-    const stateOf = (index: number): RowState => {
-        if (found.planLive || replied) return fallbackState;
+    const drew = (index: number): boolean =>
+        input.widgets.some(
+            (widget) =>
+                widget.kind !== 'text' &&
+                widget.planStep !== undefined &&
+                widget.planStep.plan_version_id === version &&
+                widget.planStep.plan_step_id === approvedSteps[index]?.id,
+        );
+    // The state of a step no line names. Once the turn is over, a card the
+    // step drew says it finished. Otherwise it did not run when the plan
+    // stopped short: a step of it has a line that is not complete, or the turn
+    // stopped after a step had a line.
+    const unnamedState = (index: number): PlanStepRow['state'] => {
+        if (!settled) return 'pending';
+        if (drew(index)) return 'done';
+
+        const lines = approvedSteps.flatMap((_, at) => linesOf(at));
+        const short = stopped ? lines.length > 0 : lines.some((line) => line.state !== 'complete');
+
+        return short ? 'skipped' : 'unknown';
+    };
+    // A step reads from the lines that name it (and this plan's version). Once
+    // the turn is over an open line reads as skipped. While the turn runs, a
+    // step whose lines have all settled reads running until a later step has a
+    // line, since the step may start another tool.
+    const stateOf = (index: number): PlanStepRow['state'] => {
+        if (found.planLive) return 'pending';
 
         const lines = linesOf(index).map((line) =>
-            stopped && (line.state === 'running' || line.state === 'pending')
+            settled && (line.state === 'running' || line.state === 'pending')
                 ? { ...line, state: 'skipped' as const }
                 : line,
         );
 
-        if (lines.length === 0) return fallbackState;
+        if (lines.length === 0) return unnamedState(index);
         if (lines.some((line) => line.state === 'running' || line.state === 'pending')) {
             return 'running';
         }
@@ -941,11 +960,16 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
 
         return running(found, input) && !reached ? 'running' : 'done';
     };
-    let meta = 'Done';
+    const states = found.plan.steps.map((_, index) => stateOf(index));
+    const missed = (state: PlanStepRow['state'] | undefined) =>
+        state === 'failed' || state === 'skipped';
+    const answerMissed = missed(states[answer]);
+    let meta = '';
 
     if (found.planLive) meta = 'Waiting for you';
     else if (running(found, input)) meta = 'Working';
-    else if (stopped) meta = 'Stopped';
+    else if (stopped || states.some(missed)) meta = 'Stopped';
+    else if (states.every((state) => state === 'done')) meta = 'Done';
 
     return {
         turn,
@@ -956,10 +980,16 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
             key: step.key,
             number: index + 1,
             label: step.label,
-            state: stateOf(index),
+            state: states[index]!,
             givesAnswer: index === answer,
-            cards: found.planLive ? [] : cards.filter((card) => stepOf(card.id) === index),
-            inReply: index === answer && replied && cards.length === 0,
+            cards: found.planLive
+                ? []
+                : cards.filter((card) => {
+                      const linked = linkedStepOf(card.id);
+
+                      return linked < 0 ? index === answer && !answerMissed : linked === index;
+                  }),
+            inReply: index === answer && replied && cards.length === 0 && !answerMissed,
         })),
         choices: found.plan.choices.map((choice) => ({
             key: choice.key,
