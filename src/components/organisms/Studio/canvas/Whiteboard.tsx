@@ -578,6 +578,7 @@ const Whiteboard = ({
         spawnWave,
         busy: () => dragging.isDragging() || pan.isPanning(),
         quiet: (id) => claimed.has(id),
+        still: readOnly,
         // Under Prompt a new answer's first row comes to one cell under the
         // top, or moves the least when that row holds another question's card
         // (revealBlock). A card joining rows on show, its turn's placeholders among

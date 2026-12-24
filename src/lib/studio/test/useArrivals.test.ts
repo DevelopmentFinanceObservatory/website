@@ -1,7 +1,7 @@
 /**
  * `useArrivals`, driven through hookRuntime.ts: which card of a batch draws
- * the arrival wave. The hook is bundled with `react` aliased to
- * hookRuntime.ts and `@` to `src`.
+ * the arrival wave, and whether the view goes to it. The hook is bundled with
+ * `react` aliased to hookRuntime.ts and `@` to `src`.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -89,4 +89,38 @@ test('a card with no placeholder keeps its wave beside one seated in its placeho
         waves((id) => id === 'seated'),
         [[2, 1]],
     );
+});
+
+test('the view goes to a card added below it, and stays on a still sheet', () => {
+    const scrolls = (still: boolean): number[] => {
+        let slots: Slots = { top: slot('top', 0) };
+        const tops: number[] = [];
+        const scroller = {
+            scrollTop: 0,
+            clientHeight: 400,
+            scrollTo: ({ top }: { top: number }) => tops.push(top),
+        };
+        const hook = renderHook(() =>
+            useArrivals({
+                boardRef: { current: { parentElement: scroller } as unknown as HTMLDivElement },
+                slots,
+                origin: { x: 0, y: 0 },
+                CELL: 20,
+                spawnWave: () => undefined,
+                busy: () => false,
+                still,
+            }),
+        );
+
+        assert.deepEqual(tops, []);
+        slots = { ...slots, below: { ...slot('below', 0), row: 40 } };
+        hook.rerender();
+        hook.unmount();
+
+        return tops;
+    };
+
+    // The card's foot, 42 cells down, stands 40 px clear of the view's.
+    assert.deepEqual(scrolls(false), [42 * 20 + 40 - 400]);
+    assert.deepEqual(scrolls(true), []);
 });
