@@ -4,11 +4,9 @@
  * A column holding one value in every row says that value once, in a
  * caption above the table ("Recipient: Zimbabwe"), unless every column but
  * the value holds one value, when they all stay. The column of variable
- * names, which the widget marks, drops the text its names share to the
+ * names, which the widget marks, drops the parts its names share to the
  * caption too, keeping what tells the rows apart, as the chart legend does.
- * Other columns hold names of places, donors and periods, whose shared
- * words are part of the name ("South Sudan", "South Africa"), so they stay
- * whole. The unit, when the caller gives one, heads the value column or
+ * Other columns hold names of places, donors and periods, and stay whole. The unit, when the caller gives one, heads the value column or
  * leads the caption. Each numeric column's plain numbers show one count of
  * decimals. Display only: the download and the widget keep the cells as they
  * came.
@@ -19,10 +17,10 @@ import { splitLabels } from './seriesLabels.ts';
 export type TableCell = { text: string; full?: string };
 
 export type TableCaption = {
-    /** The text every name shares, with an ellipsis where the names differ. */
+    /** The parts every name shares. */
     lead?: string;
-    /** The shared tail when the lead holds the head, then one
-     *  "Column: value" per column dropped for holding one value. */
+    /** The unit when the caption says it, then one "Column: value" per column
+     *  dropped for holding one value. */
     details: string[];
 };
 
@@ -59,16 +57,16 @@ export const cellValue = (text: string): number | null => {
     return Number(match[1]) * (match[2] ? LETTER_SIZES[match[2]]! : 1);
 };
 
-type SplitNames = { names: Map<string, string>; prefix: string; suffix: string };
+type SplitNames = { names: Map<string, string>; dropped: string[] };
 
-// Each distinct name's short form, and the head and tail they share, or null
-// when they share neither.
+// Each distinct name's short form and what was taken out of them, or null
+// when nothing was.
 const splitNames = (cells: string[]): SplitNames | null => {
     const distinct = [...new Set(cells)];
-    const { names, prefix, suffix } = splitLabels(distinct);
+    const { names, dropped } = splitLabels(distinct);
 
-    return prefix || suffix
-        ? { names: new Map(distinct.map((name, at) => [name, names[at]!])), prefix, suffix }
+    return dropped.length
+        ? { names: new Map(distinct.map((name, at) => [name, names[at]!])), dropped }
         : null;
 };
 
@@ -140,19 +138,14 @@ export const tableView = (
     );
     const kept = columns.flatMap((_, index) => (constant[index] ? [] : [index]));
 
-    // The names column, when it stays and its names share a head or a tail.
+    // The names column, when it stays and its names share a part.
     const shortened =
         namesColumn !== undefined && kept.includes(namesColumn) && !numeric[namesColumn]
             ? splitNames(column(namesColumn))
             : null;
-    const lead = shortened?.prefix
-        ? `${shortened.prefix} …`
-        : shortened?.suffix
-          ? `… ${shortened.suffix}`
-          : undefined;
+    const lead = shortened?.dropped.join(' · ');
     const details = [
         ...(unit?.place === 'caption' ? [unit.text] : []),
-        ...(shortened?.prefix && shortened.suffix ? [shortened.suffix] : []),
         ...columns.flatMap((name, index) =>
             constant[index] ? [`${name}: ${rows[0]?.[index] ?? ''}`] : [],
         ),

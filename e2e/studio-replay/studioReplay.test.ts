@@ -17,6 +17,7 @@ import { type Browser, chromium } from 'playwright-core';
 
 import { makeReader, postgresAt, type Reader } from './account.ts';
 import { type Layout, openStudio, play, type Session } from './page.ts';
+import { CARD_SOURCES } from './cardSources.ts';
 import { canvasView, EIGHT_LAST, PLACEHOLDERS, todayView } from './placeholders.ts';
 import { REGRESSIONS } from './regressions.ts';
 import { endState, loadScenario, pauseWords, type Scenario, SCENARIOS } from './scenario.ts';
@@ -182,7 +183,7 @@ test('a session rename ends on Tab, Enter and Escape with focus where the reader
     }
 });
 
-for (const regression of [...REGRESSIONS, ...PLACEHOLDERS]) {
+for (const regression of [...REGRESSIONS, ...PLACEHOLDERS, ...CARD_SOURCES]) {
     test(`${regression.name} on ${regression.layout}`, { timeout: 60_000 }, async (t) => {
         if (regression.signedIn && reader instanceof Error) {
             if (process.env.STUDIO_REPLAY_NO_DB === '1') {
@@ -201,7 +202,11 @@ for (const regression of [...REGRESSIONS, ...PLACEHOLDERS]) {
             site.url,
             regression.scenario(),
             regression.layout,
-            regression.signedIn && !(reader instanceof Error) ? { cookie: reader.cookie } : {},
+            {
+                ...(regression.signedIn && !(reader instanceof Error) && { cookie: reader.cookie }),
+                reducedMotion: regression.reducedMotion,
+                viewport: regression.viewport,
+            },
         );
 
         try {

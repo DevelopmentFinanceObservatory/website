@@ -7,8 +7,7 @@ import type { FitReport } from './types';
 import { gridCell } from '@/hooks/useGridCell';
 
 // What a card's measurement came to: its report less the width, which the
-// hook adds. An unsettled fit is reported, and the card measures again on
-// the next change.
+// hook adds.
 export type Fit = Omit<FitReport, 'width'>;
 
 // The fit of a card whose height is its content's (a table, key number or

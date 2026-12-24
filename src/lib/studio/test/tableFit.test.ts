@@ -10,6 +10,7 @@ import { readMetrics } from '../../../../motion-kit/fontMetrics.ts';
 import type { CardData, CardInfo, TableWidget } from '../../chat/widgets.ts';
 import { OUTFIT_ADVANCES, OUTFIT_CHARS } from '../outfitAdvances.ts';
 import {
+    rowPx,
     rowsShown,
     showControl,
     shownFit,
@@ -19,10 +20,10 @@ import {
     tableRows,
     tableUnit,
     tableWidthCells,
-    textWidth,
     transposed,
     unitFitsHeader,
 } from '../tableFit.ts';
+import { textWidth } from '../textFit.ts';
 
 const FONTS = fileURLToPath(
     new URL('../../../../node_modules/@fontsource/outfit/files', import.meta.url),
@@ -255,7 +256,7 @@ test('the estimated width grows with the text and holds the padding when empty',
     assert.ok(tableWidthCells(tableDisplay(widget({ columns: [], rows: [] }))) >= 2);
 });
 
-test('a row label past the cap adds no width, as its ellipsis adds none on the card', () => {
+test('a row label past the cap adds no width, as it wraps on the card', () => {
     const labelled = (label: string): number => {
         const table = recipients(3);
 
@@ -267,6 +268,57 @@ test('a row label past the cap adds no width, as its ellipsis adds none on the c
 
     assert.ok(labelled(long) > labelled('Kenya'));
     assert.equal(labelled(`${long}, Department of State`), labelled(long));
+});
+
+test('a row is as tall as its wrapped labels, and a hidden repeat takes no line', () => {
+    const long = 'Outstanding external debt denominated in Swiss Franc (% of guaranteed debt)';
+    const at = { namesColumn: 1, frameWidth: 406 };
+    const height = (first: string, second: string, repeated = false) =>
+        rowPx([{ text: first }, { text: second }, { text: '1.0' }], { ...at, repeated });
+    const short = height('Kenya', 'Debt');
+
+    assert.ok(height(long, 'Debt') > short);
+    assert.ok(height('Kenya', long) > short);
+    assert.equal(height(long, 'Debt', true), short);
+
+    // On a phone the root is 1.04 times the design's in a 325 px table: the
+    // cap is 40% of the table, and lines and padding follow the root.
+    const phone = (text: string) =>
+        rowPx([{ text }, { text: '1.0' }], { frameWidth: 325, scale: 1.04 });
+
+    assert.ok(Math.abs(phone('Kenya') - (27 * 1.04 + 1)) < 1e-9);
+    assert.ok(Math.abs(phone(long) - ((14 + 3 * 13) * 1.04 + 1)) < 1e-9);
+
+    // The spawn estimate prices the same rows: one long name over ten rows
+    // shows once, so it adds less than ten long names do.
+    const table = (name: (row: number) => string) => {
+        const base = recipients(10);
+
+        base.rows.forEach((row, index) => (row[0] = name(index)));
+
+        return tableRows({ widget: base, widthCells: 22 });
+    };
+
+    assert.ok(table(() => long) < table((row) => `${long} ${row}`));
+});
+
+test('a names column in second place stops at the cap too', () => {
+    const width = (name: string) =>
+        tableWidthCells(
+            tableDisplay(
+                widget({
+                    columns: ['Donor', 'Variable', 'Value'],
+                    rows: [
+                        ['Germany', name, '1.0'],
+                        ['Japan', 'Debt', '2.0'],
+                    ],
+                    namesColumn: 1,
+                }),
+            ),
+        );
+    const long = 'Outstanding external debt denominated in Swiss Franc';
+
+    assert.equal(width(`${long} (% of guaranteed debt)`), width(long));
 });
 
 test('the estimated height runs 28 px a row, and follows the rows shown', () => {
@@ -410,6 +462,22 @@ test('a title that wraps in the card title type adds the row its second line tak
         rows('Health aid per person in the lowest income countries over the') - rows('Health aid'),
         1,
     );
+});
+
+test('a table makes room for every line of its source, under a left-out line too', () => {
+    const rows = (sourceName: string, leftOut?: string[]) =>
+        tableRows({
+            widget: { ...recipients(2), info: { ...info(null), sourceName, leftOut } },
+            widthCells: 22,
+        });
+    // Four lines beside the mark, three more than the short name's, at 14.85 px each.
+    const long = 'Multilateral development banks '.repeat(7);
+
+    for (const leftOut of [undefined, ['No figures for Italy.']]) {
+        const more = rows(long, leftOut) - rows('OECD DAC1', leftOut);
+
+        assert.ok(more === 2 || more === 3, `${more} cells`);
+    }
 });
 
 test('a table wider than its card makes room for the scrollbar', () => {

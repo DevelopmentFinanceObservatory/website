@@ -83,8 +83,8 @@
 }
 
 // The stat card: rem(20) between title and number (others keep the base
-// gap). It is the `stat-card` container whose width decides how its foot
-// wraps (CardChrome.module.scss).
+// gap). It is the `stat-card` container whose width decides whether its
+// left-out line wraps (CardChrome.module.scss).
 .cardStat {
     container: stat-card / inline-size;
     gap: rem(20);
@@ -93,6 +93,34 @@
         // Room to stay on one line on a card this wide (see SPAN_DEFAULT),
         // while still stopping clear of the pin and the kebab.
         max-width: rem(280);
+    }
+}
+
+// A canvas gives a stat card whole cells, which may fall a fifth of a cell short
+// of its content (statFit's contentRows). The foot keeps the card's padding
+// under it and the gap over it gives up the difference, so the feet of cards of
+// one height are level.
+[data-card-id] .cardStat > :last-child {
+    position: sticky;
+    bottom: 0;
+}
+
+// On a card that took an outline's place, the number is uncovered from left to
+// right where the outline's sketch of it stood.
+
+@media (prefers-reduced-motion: no-preference) {
+    [data-landed] .keyFace {
+        animation: face-in 420ms $slot-ease backwards;
+    }
+}
+
+@keyframes face-in {
+    from {
+        clip-path: inset(-10% 100% -10% 0);
+    }
+
+    to {
+        clip-path: inset(-10% 0 -10% 0);
     }
 }
 

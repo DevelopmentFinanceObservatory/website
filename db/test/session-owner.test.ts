@@ -599,6 +599,79 @@ test("a page's older save that arrives last leaves its newer one stored", async 
 });
 
 /**
+ * The name the reader typed or cleared last stands, whichever tab saves last.
+ * A tab opened before that choice still saves the older names.
+ */
+test('a save from a tab that missed a rename leaves the name the reader chose last', async (t) => {
+    const database = await createTestDatabase();
+    t.after(() => database.teardown());
+
+    await applyMigrations(database.migratorPool(), {
+        migrationsFolder: MIGRATIONS_FOLDER,
+        runtimeDbUser: database.runtimeUser,
+        migratorDbUser: database.migratorUser,
+    });
+
+    const db = drizzle(database.runtimePool());
+
+    await db.insert(user).values({ id: 'user-ana', name: 'Ana', email: 'ana@example.org' });
+
+    let turnCount = 0;
+
+    for (const [title, sessionTitle, kept] of [
+        ['A question', {}, {}],
+        ['Aid', { written: 'Aid' }, { written: 'Aid' }],
+        ['Aid', undefined, { written: 'Aid' }],
+        ['My notes', { typed: 'My notes', typedAt: 5 }, { typed: 'My notes', typedAt: 5 }],
+        // A page of a release before `sessionTitle`.
+        ['A question', undefined, { typed: 'My notes', typedAt: 5 }],
+        // A tab that never heard of the rename, then one with an older name.
+        [
+            'Health aid',
+            { written: 'Health aid' },
+            { typed: 'My notes', typedAt: 5, written: 'Health aid' },
+        ],
+        [
+            'Old name',
+            { typed: 'Old name', typedAt: 3 },
+            { typed: 'My notes', typedAt: 5, written: 'Health aid' },
+        ],
+        // The reader clears the name, and the older tabs save again.
+        [
+            'Health aid',
+            { written: 'Health aid', typedAt: 8 },
+            { written: 'Health aid', typedAt: 8 },
+        ],
+        [
+            'My notes',
+            { typed: 'My notes', typedAt: 5, written: 'Debt' },
+            { written: 'Debt', typedAt: 8 },
+        ],
+        ['Mine', { typed: 'Mine', typedAt: 9 }, { typed: 'Mine', typedAt: 9 }],
+    ] as const) {
+        turnCount += 1;
+        await saveConversation(db, 'user-ana', {
+            ...saved('conv-ana', null),
+            title,
+            sessionTitle,
+            turnCount,
+        });
+
+        const [row] = await db
+            .select({ title: conversation.title, data: conversation.data })
+            .from(conversation)
+            .where(eq(conversation.id, 'conv-ana'));
+        const data = row?.data as SavedConversation;
+        const shown =
+            ('typed' in kept && kept.typed) || ('written' in kept && kept.written) || title;
+
+        assert.deepEqual([row?.title, data.title], [shown, shown]);
+        assert.deepEqual(data.sessionTitle, kept);
+        assert.equal(data.turnCount, turnCount);
+    }
+});
+
+/**
  * A turn claim by a user id with no user row raises, so the Studio proxy
  * answers 503, and leaves the harness conversation without an owner.
  */

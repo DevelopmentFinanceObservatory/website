@@ -3,22 +3,32 @@ import {
     BarElement,
     CategoryScale,
     Chart as ChartJS,
+    type ChartOptions,
     LinearScale,
     LineController,
     LineElement,
     Plugin,
     PointElement,
     Scale,
+    type ScriptableContext,
     Tooltip,
     TooltipModel,
 } from 'chart.js';
 import type { CSSProperties } from 'react';
 
 import styles from '../cards/ChartCard.module.scss';
+import { readSketch, type SketchEdge } from '../sketch';
 
 import { formatAxis } from '@/lib/chat/widgets';
-import { GUTTER_SHARE, LABEL_LINE_HEIGHT, labelFontSize, wrapLabel } from '@/lib/studio/chartFit';
+import {
+    GUTTER_SHARE,
+    LABEL_LINE_HEIGHT,
+    LABEL_LINES,
+    labelFontSize,
+    wrapLabel,
+} from '@/lib/studio/chartFit';
 import { largestFirst, nearestPoint, separatingAxis } from '@/lib/studio/chartHover';
+import { fullHeightAxis, heldResize } from '@/lib/studio/chartLayout';
 import {
     tooltipUnit,
     tooltipValue,
@@ -107,13 +117,12 @@ const layoutReport: Plugin<'bar' | 'line', { onLayout?: (chart: ChartJS) => void
     afterLayout: (chart, _args, options) => options.onLayout?.(chart),
 };
 
-ChartJS.register(layoutReport);
+ChartJS.register(layoutReport, heldResize);
 
 // What a ranking's plot needs besides its rows, read off a finished layout
-// at `width`. `settled` is false while the plot is too short for Chart.js
-// to give the value axis its full height, which makes the band a low
-// reading. `wrapped` is whether any category name runs to two lines.
-export type RowsLayout = { width: number; band: number; settled: boolean; wrapped: boolean };
+// at `width`. The band is the same whatever height the plot has
+// (fullHeightAxis). `lines` is the most lines any category name needs.
+export type RowsLayout = { width: number; band: number; lines: number };
 
 // The bars' checkered weave — the same pattern the SCSS mixin paints on the
 // legend swatches, tiled from 3px squares of the series pair (scaled with
@@ -178,6 +187,12 @@ const focused = new WeakMap<ChartJS, number>();
 // tip on show was drawn with it.
 let shiftHeld = false;
 let tipShift = false;
+
+// The chart and category whose list the reader has scrolled, which keeps its
+// place while the tip is redrawn for them.
+let scrolledSlot: string | null = null;
+
+const slotOf = (chart: ChartJS, index: number) => `${chart.id}:${index}`;
 
 // What the card hears of the hover: the series named, or null when none.
 type SeriesFocusOptions = { onFocus?: (index: number | null) => void };
@@ -307,6 +322,70 @@ const tipRow = (
     return `<span class="${rowClass}"><span class="${styles.chartTipDot}" style="--series-dark:${dark};--series-light:${light}"></span><span class="${styles.chartTipLabel}">${escapeHtml(name)}</span><span class="${styles.chartTipValue}">${escapeHtml(tooltipValue(chart, point.parsed))}</span></span>`;
 };
 
+// The wheel over a chart scrolls its tip while Shift holds a list open that is
+// taller than the window. Shift turns a wheel's travel sideways in most
+// browsers, so either axis counts.
+const onTipWheel = (event: WheelEvent) => {
+    const canvas = event.currentTarget as HTMLCanvasElement;
+
+    if (!sharedTip || tipChart?.canvas !== canvas || !tipShift) {
+        canvas.removeEventListener('wheel', onTipWheel);
+
+        return;
+    }
+
+    // The page misses a keyup sent to another frame or window, so the event says
+    // whether Shift is still down.
+    if (!event.shiftKey) {
+        shiftHeld = false;
+
+        if (tipChart.tooltip) {
+            htmlTooltip({ chart: tipChart, tooltip: tipChart.tooltip });
+        }
+
+        return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    const point = tipChart.tooltip?.dataPoints?.[0];
+    const line = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+
+    sharedTip.scrollTop += (event.deltaY || event.deltaX) * line;
+    scrolledSlot = point ? slotOf(tipChart, point.dataIndex) : null;
+};
+
+// Fits a tip in `room` px of height. One too tall takes the window's width, and
+// one still too tall opens at the series under the pointer, or at `kept`, and
+// scrolls with the wheel.
+const fitTip = (tip: HTMLElement, chart: ChartJS, room: number, kept: number | null) => {
+    tip.classList.remove(styles.chartTipWide!);
+    tip.classList.toggle(styles.chartTipWide!, tip.scrollHeight > room);
+
+    if (tip.scrollHeight <= tip.clientHeight) {
+        chart.canvas.removeEventListener('wheel', onTipWheel);
+
+        return;
+    }
+
+    chart.canvas.addEventListener('wheel', onTipWheel, { passive: false });
+
+    if (kept !== null) {
+        tip.scrollTop = kept;
+
+        return;
+    }
+
+    const head = tip.querySelector<HTMLElement>(`.${styles.chartTipHead}`);
+    const near = tip.querySelector<HTMLElement>(`.${styles.chartTipNear}`);
+
+    // The head stays on top, so the row is centred in what is left under it.
+    tip.scrollTop = near
+        ? near.offsetTop - (tip.clientHeight + (head?.offsetHeight ?? 0) - near.offsetHeight) / 2
+        : 0;
+};
+
 const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip }) => {
     sharedTip ??= createTip();
 
@@ -318,6 +397,7 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
 
         // Another chart's tip stays where it is.
         if (tipChart === chart) {
+            scrolledSlot = null;
             tip.style.opacity = '0';
             tipChart = null;
         }
@@ -328,6 +408,12 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
     setFocus(chart, near.datasetIndex);
     tipChart = chart;
     tipShift = shiftHeld;
+
+    if (!shiftHeld || scrolledSlot !== slotOf(chart, near.dataIndex)) {
+        scrolledSlot = null;
+    }
+
+    const kept = scrolledSlot === null ? null : tip.scrollTop;
 
     // Theme variables live on the canvas root — copy them across so the
     // portaled tip picks up the same popup face and ink.
@@ -354,8 +440,9 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
     // is the nearest series', whose number the unit stands beside.
     const unit = tooltipUnit(chart, shiftHeld ? undefined : near.parsed);
     const title =
-        `<span class="${styles.chartTipTitle}">${escapeHtml(tooltip.title.join(' '))}</span>` +
-        (unit ? `<span class="${styles.chartTipUnit}">${escapeHtml(unit)}</span>` : '');
+        `<span class="${styles.chartTipHead}"><span class="${styles.chartTipTitle}">${escapeHtml(tooltip.title.join(' '))}</span>` +
+        (unit ? `<span class="${styles.chartTipUnit}">${escapeHtml(unit)}</span>` : '') +
+        '</span>';
 
     if (shiftHeld) {
         tip.innerHTML =
@@ -388,10 +475,13 @@ const htmlTooltip = ({ chart, tooltip }: { chart: ChartJS; tooltip: ChartTooltip
     const rect = chart.canvas.getBoundingClientRect();
     const pointX = rect.left + near.element.x;
     const pointY = rect.top + near.element.y;
-    const tipW = tip.offsetWidth;
-    const tipH = tip.offsetHeight;
     const gap = 12;
     const edge = 8;
+
+    fitTip(tip, chart, window.innerHeight - 2 * edge, kept);
+
+    const tipW = tip.offsetWidth;
+    const tipH = tip.offsetHeight;
     let x = pointX + gap;
     let y = pointY - gap - tipH;
 
@@ -472,6 +562,66 @@ const seriesFocus: Plugin<'bar' | 'line', SeriesFocusOptions> = {
 
 ChartJS.register(seriesFocus);
 
+// The sketch a chart can land on, by how the chart is drawn.
+type LandingKind = 'line' | 'ranking';
+
+// How long a chart's line or bars take from the sketch they land on to the data.
+const LAND_DUR = 560;
+
+const landingAnimations = (kind: LandingKind, edge: SketchEdge): ChartOptions['animations'] => {
+    const [value, index] = kind === 'line' ? (['y', 'x'] as const) : (['x', 'y'] as const);
+
+    return {
+        [value]: {
+            type: 'number',
+            duration: LAND_DUR,
+            easing: 'easeInOutCubic',
+            from: ({ chart, dataIndex }: ScriptableContext<'line' | 'bar'>) => {
+                const at = chart.scales[index]?.getPixelForValue(dataIndex);
+
+                if (typeof at !== 'number') {
+                    return undefined;
+                }
+
+                const { left, top } = chart.canvas.getBoundingClientRect();
+                const [start, across] = kind === 'line' ? [top, left] : [left, top];
+
+                return edge(across + at) - start;
+            },
+        },
+    };
+};
+
+const drawn = new WeakSet<ChartJS>();
+
+// A chart's first draw over an outline. Its points, or a ranking's bars, start
+// where the outline's sketch stands (sketch.ts) and move to the data, in place
+// of growing from the axis. The chart holds the animation for its first update
+// alone. A property's own animation overrides the duration Chart.js gives each
+// kind of update, so one left in the options would animate every resize.
+const landing: Plugin<'bar' | 'line', { kind?: LandingKind }> = {
+    id: 'landing',
+    beforeUpdate: (chart, _args, { kind }) => {
+        if (!kind || drawn.has(chart)) {
+            return;
+        }
+
+        const edge = readSketch(chart.canvas, kind);
+
+        if (edge) {
+            chart.options.animations = landingAnimations(kind, edge);
+        }
+    },
+    afterUpdate: (chart) => {
+        if (!drawn.has(chart)) {
+            drawn.add(chart);
+            delete chart.options.animations;
+        }
+    },
+};
+
+ChartJS.register(landing);
+
 // Options are built per scale factor and theme — Chart.js draws in raw px,
 // so every font/padding rides the same fluid factor as the grid, and every
 // colour is the theme's resolved hex. The chart's unit sets how the value
@@ -479,7 +629,7 @@ ChartJS.register(seriesFocus);
 // unit named in the axis title and beside each tooltip value.
 //
 // `rows` marks a ranking (see plotShape in lib/studio/chartFit). Every bar is
-// named, a long name wraps to a second line, and `onLayout` hears what the
+// named, a long name wraps to the lines it needs, and `onLayout` hears what the
 // plot needs beside its rows after each layout. `spark` draws a sparkline, the
 // bare line with no axes, grid or ticks, and the hover dot and the tooltip as
 // on any line.
@@ -496,6 +646,7 @@ export const buildChartOptions = (
         spark = false,
         onLayout,
         onFocus,
+        landsOn,
     }: {
         horizontal?: boolean;
         unit?: string;
@@ -508,6 +659,8 @@ export const buildChartOptions = (
         onLayout?: (layout: RowsLayout) => void;
         // Hears the series the hover names, null when none.
         onFocus?: (index: number | null) => void;
+        // The sketch the first draw starts from, where the chart lands on one.
+        landsOn?: LandingKind;
     } = {},
 ) => {
     // Small tick type on both axes — long names fit more text per line.
@@ -523,20 +676,23 @@ export const buildChartOptions = (
     const categoryPadding = 3 * scale;
 
     // A ranking's name set in the gutter: wrapped by what fits a share of
-    // the plot's width in the label type.
-    const gutterLabel = (chart: ChartJS, label: string): string | string[] => {
+    // the plot's width in the label type, over `lines` at most.
+    const gutterLabel = (chart: ChartJS, label: string, lines?: number): string | string[] => {
         const { ctx } = chart;
         const budget = chart.width * GUTTER_SHARE;
 
         ctx.save();
         ctx.font = `${labelFont.weight} ${labelFont.size}px ${labelFont.family}`;
 
-        const wrapped = wrapLabel(label, (text) => ctx.measureText(text).width <= budget);
+        const wrapped = wrapLabel(label, (text) => ctx.measureText(text).width <= budget, lines);
 
         ctx.restore();
 
         return wrapped;
     };
+
+    const linesOf = (chart: ChartJS, label: unknown): number =>
+        [gutterLabel(chart, String(label ?? ''))].flat().length;
 
     // The inset Chart.js leaves above a ranking's rows: half the last
     // category's label plus the category tick padding, as `_calculatePadding`
@@ -544,8 +700,7 @@ export const buildChartOptions = (
     // name and the tick options below, because the figure Chart.js holds
     // follows the last label auto-skip kept, and so the plot's height.
     const rowsInset = (chart: ChartJS): number => {
-        const last = gutterLabel(chart, String(chart.data.labels?.at(-1) ?? ''));
-        const lines = Array.isArray(last) ? last.length : 1;
+        const lines = linesOf(chart, chart.data.labels?.at(-1));
 
         return (lines * labelFont.size * LABEL_LINE_HEIGHT) / 2 + categoryPadding;
     };
@@ -562,10 +717,7 @@ export const buildChartOptions = (
         onLayout({
             width: chart.width,
             band: axis.height + rowsInset(chart),
-            settled: axis.height < axis.maxHeight,
-            wrapped: (chart.data.labels ?? []).some((label) =>
-                Array.isArray(gutterLabel(chart, String(label))),
-            ),
+            lines: Math.max(1, ...(chart.data.labels ?? []).map((label) => linesOf(chart, label))),
         });
     };
 
@@ -588,18 +740,29 @@ export const buildChartOptions = (
                 // once they don't (short year runs never rotate).
                 maxRotation: 45,
                 autoSkip,
-                // Two lines of a ranking's name fill the row's pitch, so
-                // any padding there would skip names a full pitch holds.
+                // A ranking's name can fill the row's pitch, so any padding
+                // there would skip names a full pitch holds.
                 autoSkipPadding: rows ? 0 : 6 * scale,
                 padding: categoryPadding,
                 callback(this: Scale, value: number | string): string | string[] {
                     const label = this.getLabelForValue(Number(value));
 
-                    return rows ? gutterLabel(this.chart, label) : elideLabel(label);
+                    if (!rows) {
+                        return elideLabel(label);
+                    }
+
+                    // The lines a row has room for. In a plot too short for
+                    // every line (a card at its height limit, a fixed frame)
+                    // a taller label would make auto-skip drop names.
+                    const pitch = this.height / (this.chart.data.labels?.length || 1);
+                    const room = Math.floor(pitch / (labelFont.size * LABEL_LINE_HEIGHT));
+
+                    return gutterLabel(this.chart, label, Math.max(LABEL_LINES, room));
                 },
             },
         },
         [horizontal ? 'x' : 'y']: {
+            ...(rows && fullHeightAxis),
             beginAtZero: true,
             // Chart.js's own tick mark and title padding, scaled like
             // the rest. The axis is part of a ranking card's height.
@@ -661,10 +824,11 @@ export const buildChartOptions = (
             legend: { display: false },
             hoverGuide: { color: theme.muted },
             layoutReport: { onLayout: rows ? reportLayout : undefined },
+            landing: { kind: landsOn },
             seriesFocus: { onFocus },
             // The house popup as HTML (Chart.js's external tooltip) gives full
-            // control of type and wrapping. The series name wraps to two
-            // lines and the value is bold (see .chartTip in the SCSS).
+            // control of type and wrapping. The series name wraps whole
+            // and the value is bold (see .chartTip in the SCSS).
             tooltip: {
                 enabled: false,
                 external: htmlTooltip,

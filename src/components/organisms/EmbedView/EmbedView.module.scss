@@ -24,9 +24,14 @@
 // A one-card share: the card is the whole viewport, whatever box the host
 // page gives the iframe (the card face fills its parent in both axes).
 // The host fixes the frame's height, so a table scrolls the rows the frame
-// cannot show (TableCard.module.scss).
+// cannot show (TableCard.module.scss), and a chart's legend scrolls where it
+// would leave the plot under its least height (ChartCard.module.scss).
 .single {
     --table-scroll-y: auto;
+    --legend-shrink: 1;
+    --legend-scroll-y: auto;
+    --plot-basis: 0;
+    --plot-min-height: min(#{rem(100)}, 35%);
 
     position: fixed;
     inset: 0;

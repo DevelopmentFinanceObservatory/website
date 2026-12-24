@@ -87,6 +87,23 @@ for (const [name, order, expected] of [
     });
 }
 
+for (const [name, sessionTitle, expected] of [
+    ['both names', { typed: 'My notes', written: 'Aid to Kenya', typedAt: 5 }, true],
+    ['no name', {}, true],
+    ['names that are not an object', 'My notes', false],
+    ['a list of names', [], false],
+    ['null names', null, false],
+    ['a numeric name', { typed: 7 }, false],
+    ['a textual time', { typedAt: '5' }, false],
+] as const) {
+    test(`a save with ${name} is ${expected ? 'kept' : 'refused'}`, () => {
+        assert.equal(
+            isSaveableConversation('conv-1', { ...saved('conv-1', null), sessionTitle } as never),
+            expected,
+        );
+    });
+}
+
 for (const [name, sessionId, expected] of [
     ['a saveable harness id', 'harness-1', 'harness-1'],
     ['no harness id', null, null],

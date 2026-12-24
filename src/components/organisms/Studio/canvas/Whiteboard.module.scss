@@ -258,82 +258,6 @@
     }
 }
 
-// The clock a card on the Prompt canvas fades in on, and the outline of the
-// placeholder it lands in fades out on.
-$prompt-arrive: 240ms;
-
-// A card the running turn has announced stands as a dashed outline with no
-// fill, a member of the rows at the size its card will take, so the card
-// lands in its place. It is placed by its inline `translate` as a slot is,
-// on the slot's curve, so it moves with the cards around it. Its radius is
-// the card's own. The border is the scrollbar grey, 3.6:1 against the
-// canvas. Under its neighbours (z-index 0), as a leaving card is.
-.coming {
-    position: absolute;
-    top: 0;
-    left: 0;
-    z-index: 0;
-    box-sizing: border-box;
-    pointer-events: none;
-    border: 1px dashed var(--color-scrollbar);
-    border-radius: rem(6);
-
-    // The opacity is a transition, so an outline that leaves while it fades
-    // in turns back from the opacity it has reached.
-    transition:
-        translate $slot-dur $slot-ease,
-        width 0.2s $ease-out,
-        height 0.2s $ease-out,
-        opacity 200ms $ease-out;
-
-    @starting-style {
-        opacity: 0;
-    }
-
-    // Under reduced motion an outline jumps to its place and keeps its fade.
-
-    @media (prefers-reduced-motion: reduce) {
-        transition: opacity 200ms $ease-out;
-    }
-}
-
-.comingLeaving {
-    opacity: 0;
-    transition-duration: $prompt-arrive;
-}
-
-// The card's own title takes the label's line, so a leaving placeholder's
-// label goes at once while its outline fades.
-.comingLeaving .comingLabel {
-    visibility: hidden;
-}
-
-.comingLabel {
-    position: absolute;
-    top: rem(14);
-    right: rem(16);
-    left: rem(16);
-    margin: 0;
-    font-family: var(--font-dm-mono);
-    font-size: rem-floor(11);
-    line-height: rem(16);
-    letter-spacing: -0.02em;
-    color: var(--color-stone);
-}
-
-.comingKind,
-.comingTitle {
-    display: block;
-}
-
-.comingTitle {
-    margin-top: rem(4);
-    font-family: var(--font-outfit);
-    font-size: rem-floor(13);
-    line-height: rem(18);
-    letter-spacing: 0;
-}
-
 // Heard once per batch of placeholders, out of sight.
 .comingStatus {
     position: absolute;
@@ -346,7 +270,8 @@ $prompt-arrive: 240ms;
 
 // A card on the Prompt canvas fades in place, with no rise. The fade sits on
 // the card's box, which mounts once per card, so a change of view that
-// remounts the card's content does not replay it.
+// remounts the card's content does not replay it. It moves nothing, so it runs
+// under reduced motion too.
 .boardPrompt .cardBox {
     animation: prompt-card-in $prompt-arrive $ease-out both;
 }
@@ -358,18 +283,6 @@ $prompt-arrive: 240ms;
 @keyframes prompt-card-in {
     from {
         opacity: 0;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    // A card on the Prompt canvas appears at once.
-    .boardPrompt .cardBox {
-        animation: none;
-    }
-
-    // On the Prompt canvas an outline also appears and goes at once.
-    .boardPrompt .coming {
-        transition: none;
     }
 }
 

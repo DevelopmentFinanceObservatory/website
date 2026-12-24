@@ -29,6 +29,7 @@ import {
     componentPageDraft,
     CardsRefusedError,
     componentShareWritesEnabled,
+    isOwnersSize,
     nativeCards,
     PageLimitsError,
 } from '@/lib/components/sharePages';
@@ -164,7 +165,8 @@ export const studioShareRefusal = (request: StudioShareRequest, error: SharesErr
 // Whether the cards `saved` shows stand as a component page shows them, one
 // above another at the width each kind of card starts with. The rows are the
 // save's own, or read from its rects. A card with no saved place may land
-// beside another. A changed height is a page limit (`componentPageDraft`).
+// beside another. A width counts only where the owner set it (`isOwnersSize`).
+// A changed height is a page limit (`componentPageDraft`).
 const inDefaultColumn = (saved: SavedConversation): boolean => {
     const cards = savedCanvasWidgetsOf(saved);
     const ids = cards.map(({ id }) => id);
@@ -188,7 +190,11 @@ const inDefaultColumn = (saved: SavedConversation): boolean => {
         cards.every((card) => {
             const width = layout[card.id]?.w;
 
-            return width === undefined || width === defaultWidth(card);
+            return (
+                width === undefined ||
+                !isOwnersSize(saved.mine, card.id) ||
+                width === defaultWidth(card)
+            );
         })
     );
 };
@@ -206,7 +212,7 @@ const inDefaultColumn = (saved: SavedConversation): boolean => {
  * cannot hold a part of it, a live share is refused with `share_page_limits`,
  * which names each part, and a snapshot is made with every card stored in its
  * payload, which keeps them all. So is a snapshot of cards side by side or of
- * another width than they start with, since a page shows one plain column.
+ * a width their owner gave them, since a page shows one plain column.
  * A snapshot that no page can be made of, such as one of v1 and v2 cards, is
  * stored whole as well. `stored: false` refuses all of these, for a caller
  * that needs a slot for each card. The stored form of a card is a canvas of

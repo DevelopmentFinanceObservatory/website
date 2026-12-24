@@ -19,7 +19,7 @@ import type { DocsSourcePage } from '@/lib/docs/source/source';
 
 const { openDocsCorpus } = await import('@/lib/docs/source/source');
 const { searchDocs, MAX_SECTIONS } = await import('@/lib/docs/search/search');
-const { excerptOf, matchRanges, headingPaths, resultsOfQuery, EXCERPT_LENGTH } =
+const { excerptOf, matchRanges, headingPaths, resultsOfQuery, searchQuery, EXCERPT_LENGTH } =
     await import('@/lib/docs/search/text');
 const { createDocsSearchHandler } = await import('@/lib/docs/search/handler');
 const { createFallbackCounter } = await import('@/lib/proxy/limitFallback');
@@ -447,4 +447,8 @@ test('the search box selects only the results of the query in the box', () => {
     assert.deepEqual(resultsOfQuery('  aid ', answered), ['a', 'b']);
     assert.deepEqual(resultsOfQuery('aids', answered), []);
     assert.deepEqual(resultsOfQuery('aid', undefined), []);
+});
+
+test('the query cut never leaves half an emoji', () => {
+    assert.equal(searchQuery(`${'a'.repeat(199)}😀`), 'a'.repeat(199));
 });

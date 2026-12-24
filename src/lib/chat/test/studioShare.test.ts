@@ -223,6 +223,39 @@ test('a snapshot is made of components only when its cards stand in the default 
     assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, row: 11, w: 30 } } }), 0);
 });
 
+test('a size the board gave a card itself keeps no share from being a component page', async () => {
+    for (const name of FLAGS) process.env[name] = 'true';
+
+    const rect = { col: 0, row: 0, w: 30, h: 10 };
+    const request = {
+        saved: { ...saved, layout: { c1: rect }, pads: { c1: 2 } } as SavedConversation,
+        cardId: 'c1',
+    };
+
+    for (const kind of ['canvas', 'card'] as const) {
+        for (const mode of ['live', 'snapshot'] as const) {
+            for (const [mine, made] of [
+                [{}, true],
+                [{ c1: 'moved' }, true],
+                [{ c1: 'sized' }, false],
+            ] as const) {
+                const share = await buildStudioShare(deps, {
+                    ...request,
+                    saved: { ...request.saved, mine },
+                    kind,
+                    mode,
+                });
+
+                assert.equal(
+                    !(share instanceof Response) && share.cards.length === 1,
+                    made,
+                    JSON.stringify({ kind, mode, mine }),
+                );
+            }
+        }
+    }
+});
+
 test('an order that is no list, or holds a member that is none, is ignored', async () => {
     for (const name of FLAGS) process.env[name] = 'true';
 

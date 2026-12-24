@@ -235,8 +235,13 @@ export const headingPaths = (
  *  (handler.ts), and the box sends no more than this. */
 export const MAX_QUERY = 200;
 
-/** The query the docs search box sends for its text. */
-export const searchQuery = (text: string): string => text.trim().slice(0, MAX_QUERY);
+/** The query the docs search box sends for its text. The cut never leaves half
+ *  an emoji, which Postgres jsonb refuses in the search's event. */
+export const searchQuery = (text: string): string =>
+    text
+        .trim()
+        .slice(0, MAX_QUERY)
+        .replace(/[\uD800-\uDBFF]$/, '');
 
 /** The results of `answered` when they belong to the query in the box, else none. */
 export const resultsOfQuery = <TRow>(

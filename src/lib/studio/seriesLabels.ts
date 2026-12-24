@@ -3,115 +3,155 @@
  *
  * WHO and UN indicators arrive with the whole query spelled out in every
  * series name — the same indicator sentence, the same dimension keys, the
- * same country, over and over, with one clause in the middle telling them
+ * same country, over and over, with one value in the middle telling them
  * apart. Rendered as-is, four of those fill a card and leave the plot no
  * room; truncated as-is, four of them read identically.
  *
- * So what every series shares is dropped and what distinguishes them is
- * kept. Display only: the tooltip, the table and the download keep the
- * name the data came with, and the legend carries the full text in its
- * `title`.
+ * A label is built from parts joined by " / ", each with an optional
+ * "[key=value, ...]" list. A whole part or a whole entry that every series
+ * holds at the same position is dropped. Text inside a part or an entry is never cut, so a name
+ * keeps words it shares with its neighbours ("South Sudan", "South Africa").
+ * Display only: the tooltip, the table and the download keep the name the
+ * data came with, and the legend carries the full text in its `title`.
  */
 
-// What a name may be cut at: the punctuation these labels hang their
-// clauses off, plus whitespace.
-const BOUNDARY = /[\s,;:/[\]()=·—–-]/;
-
-const trimEdges = (text: string): string =>
-    text.replace(/^[\s,;:/[\]()=·—–-]+|[\s,;:/[\]()=·—–-]+$/g, '');
-
-/** How many leading characters every name shares. */
-const commonPrefix = (labels: string[]): number => {
-    const [first = '', ...rest] = labels;
-    let length = 0;
-
-    while (length < first.length && rest.every((label) => label[length] === first[length])) {
-        length += 1;
-    }
-
-    // Back off to the last boundary, so a name is never cut mid-word.
-    while (length > 0 && !BOUNDARY.test(first[length - 1]!)) {
-        length -= 1;
-    }
-
-    return length;
+type Segment = {
+    text: string;
+    /** Which " / " part of the label the segment came from. */
+    part: number;
+    /** A "[...]" entry, as opposed to the part's own text. */
+    entry: boolean;
+    /** Its place among the part's segments. */
+    at: number;
 };
 
-/** How many trailing characters every name shares. */
-const commonSuffix = (labels: string[], prefix: number): number => {
-    const [first = '', ...rest] = labels;
-    const room = Math.min(...labels.map((label) => label.length)) - prefix;
-    let length = 0;
+// " / " joins parts only outside brackets, square or round: a value or a unit
+// may hold it ("USD / capita").
+const parts = (label: string): string[] => {
+    const found: string[] = [];
+    let depth = 0;
+    let start = 0;
 
-    while (
-        length < room &&
-        rest.every((label) => label[label.length - 1 - length] === first[first.length - 1 - length])
-    ) {
-        length += 1;
+    for (let at = 0; at < label.length; at += 1) {
+        const char = label[at]!;
+
+        if (char === '[' || char === '(') {
+            depth += 1;
+        } else if (char === ']' || char === ')') {
+            depth -= 1;
+        } else if (depth <= 0 && label.startsWith(' / ', at)) {
+            found.push(label.slice(start, at));
+            start = at + 3;
+            at += 2;
+        }
     }
 
-    while (length > 0 && !BOUNDARY.test(first[first.length - length]!)) {
-        length -= 1;
-    }
-
-    return length;
+    return [...found, label.slice(start)];
 };
 
-/** Labels split into the text they all share and what tells them apart. */
+// Entries are split before a "key=" only, since values hold commas.
+const ENTRY_BREAK = /, (?=[^,=[\]]+=)/;
+
+// A part's entries are its last "[...]" group, which may hold a bracketed
+// value. An earlier group ("GDP [constant 2015 US$]") is the part's own text.
+const ENTRIES = /^(.*?) \[((?:[^[\]]|\[[^[\]]*\])*)\]$/;
+
+const segments = (label: string): Segment[] =>
+    parts(label).flatMap((text, part) => {
+        const match = ENTRIES.exec(text);
+
+        if (!match) {
+            return [{ text, part, entry: false, at: 0 }];
+        }
+
+        return [
+            { text: match[1]!, part, entry: false, at: 0 },
+            ...match[2]!
+                .split(ENTRY_BREAK)
+                .map((text, index) => ({ text, part, entry: true, at: index + 1 })),
+        ];
+    });
+
+const same = (a: Segment, b: Segment): boolean =>
+    a.part === b.part && a.at === b.at && a.entry === b.entry && a.text === b.text;
+
+// The kept segments put back in the label's own shape: entries stay in their
+// brackets when their part's text stays, and stand alone when it goes.
+const rebuild = (kept: Segment[]): string =>
+    [...new Set(kept.map((segment) => segment.part))]
+        .map((part) => {
+            const own = kept.filter((segment) => segment.part === part);
+            const head = own.find((segment) => !segment.entry)?.text;
+            const entries = own.filter((segment) => segment.entry).map((segment) => segment.text);
+
+            if (!entries.length) {
+                return head;
+            }
+
+            return head ? `${head} [${entries.join(', ')}]` : entries.join(', ');
+        })
+        .join(' / ');
+
+/** Labels split into what they all share and what tells them apart. */
 export type SplitLabels = {
-    /** The shared head with its edges trimmed, empty when nothing was dropped there. */
-    prefix: string;
-    /** The shared tail with its edges trimmed, empty when nothing was dropped there. */
-    suffix: string;
-    /** Each label without the shared text, in input order. */
+    /** Each label without the shared parts, in input order. */
     names: string[];
+    /** Every part, entry and entry key taken out of the names, in the first
+     *  label's order, so a caller can say it elsewhere. */
+    dropped: string[];
 };
 
 /**
- * `labels` split into the text they all share and what tells them apart.
- * When nothing can be dropped without losing what tells them apart, the
- * names are the labels unchanged and nothing is shared.
+ * `labels` split into what they all share and what tells them apart. When
+ * nothing can be dropped without losing what tells them apart, the names are
+ * the labels unchanged and nothing is dropped.
  */
 export const splitLabels = (labels: string[]): SplitLabels => {
-    const unchanged = { prefix: '', suffix: '', names: labels };
+    const unchanged = { names: labels, dropped: [] };
 
     if (labels.length < 2 || labels.some((label) => !label)) {
         return unchanged;
     }
 
-    const prefix = commonPrefix(labels);
-    const suffix = commonSuffix(labels, prefix);
+    const split = labels.map(segments);
+    const shared = split[0]!.filter((segment) =>
+        split.every((other) => other.some((candidate) => same(segment, candidate))),
+    );
+    const kept = split.map((own) =>
+        own.filter((segment) => !shared.some((other) => same(segment, other))),
+    );
+    // A key every remaining name starts with says nothing about which is which.
+    const key = /^[^,=]+=/.exec(kept[0]![0]?.text ?? '')?.[0];
+    const strip =
+        key !== undefined &&
+        kept.every((own) => own[0]?.entry === true && own[0].text.startsWith(key));
+    const names = kept.map((own) => {
+        const name = rebuild(own);
 
-    if (prefix + suffix === 0) {
+        return strip ? name.slice(key.length) : name;
+    });
+
+    if (
+        (!shared.length && !strip) ||
+        names.some((name) => !name) ||
+        new Set(names).size !== new Set(labels).size
+    ) {
         return unchanged;
     }
-
-    const cut = labels.map((label) => trimEdges(label.slice(prefix, label.length - suffix)));
-
-    if (cut.some((label) => !label) || new Set(cut).size !== new Set(labels).size) {
-        return unchanged;
-    }
-
-    const first = labels[0]!;
-    const shared = {
-        prefix: trimEdges(first.slice(0, prefix)),
-        suffix: trimEdges(first.slice(first.length - suffix)),
-    };
-
-    // One more pass where it is free: when the leading clause alone already
-    // tells every series apart, the rest is the query repeating itself.
-    // (ponytail: a clause-level heuristic, not a parse of the dimension
-    // syntax — the full name is a hover away either way.)
-    const heads = cut.map((label) => trimEdges(label.split(/,\s|\s·\s/)[0] ?? ''));
 
     return {
-        ...shared,
-        names: heads.every((head) => head) && new Set(heads).size === cut.length ? heads : cut,
+        names,
+        dropped: [
+            ...new Set([
+                ...shared.map((segment) => segment.text),
+                ...(strip ? [key.slice(0, -1).trim()] : []),
+            ]),
+        ],
     };
 };
 
 /**
- * `labels` with the text they all share removed, or the labels unchanged
- * when nothing can be dropped without losing what tells them apart.
+ * `labels` with what they all share removed, or the labels unchanged when
+ * nothing can be dropped without losing what tells them apart.
  */
 export const legendLabels = (labels: string[]): string[] => splitLabels(labels).names;

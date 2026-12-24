@@ -10,5 +10,5 @@
             "option_ids": ["o1", "o2"]
         }
     },
-    "client_features": ["unit_question", "multi_select"]
+    "client_features": ["unit_question", "multi_select", "session_title"]
 }

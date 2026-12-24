@@ -1,0 +1,108 @@
+/**
+ * `useConversationSave`, driven through hookRuntime.ts: the board a saved
+ * conversation opens with, and the board its next save holds. The hook is
+ * bundled with `react` aliased to hookRuntime.ts and `@` to `src`.
+ */
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { test } from 'node:test';
+
+import { build } from 'esbuild';
+
+import type { SavedBoard } from '../../../components/organisms/Studio/canvas/useSlots.ts';
+import type { useConversationSave as UseConversationSave } from '../../../components/organisms/Studio/hooks/useConversationSave.ts';
+import type { renderHook as RenderHook } from './hookRuntime.ts';
+
+const REPO = join(import.meta.dirname, '../../../..');
+
+test('a reopened board and its next save hold every part of the board', async (t) => {
+    const out = await mkdtemp(join(tmpdir(), 'use-conversation-save-'));
+
+    t.after(() => rm(out, { recursive: true, force: true }));
+
+    const file = join(out, 'useConversationSave.mjs');
+
+    await build({
+        stdin: {
+            contents: [
+                "export { useConversationSave } from '@/components/organisms/Studio/hooks/useConversationSave';",
+                "export { renderHook } from './src/lib/studio/test/hookRuntime.ts';",
+            ].join('\n'),
+            resolveDir: REPO,
+            loader: 'ts',
+        },
+        absWorkingDir: REPO,
+        bundle: true,
+        platform: 'node',
+        format: 'esm',
+        outfile: file,
+        alias: { '@': './src', react: './src/lib/studio/test/hookRuntime.ts' },
+        logLevel: 'error',
+    });
+    Object.assign(globalThis, { window: globalThis });
+
+    const { useConversationSave, renderHook } = (await import(pathToFileURL(file).href)) as {
+        useConversationSave: typeof UseConversationSave;
+        renderHook: typeof RenderHook;
+    };
+    type Args = Parameters<typeof UseConversationSave>[0];
+
+    const board = (id: string): SavedBoard => ({
+        layout: { [id]: { col: 0, row: 0, w: 20, h: 9 } },
+        order: [[[id]]],
+        pads: { [id]: 2 },
+        mine: { [id]: 'sized' },
+    });
+    const messages = [{ role: 'user', text: 'Aid to Kenya' }];
+    const chat = {
+        messages,
+        widgets: [],
+        activity: [],
+        snapshot: () => ({ sessionId: null, turnCount: 1 }),
+        withStreamedReply: () => messages,
+    } as unknown as Args['chat'];
+    // Read-only, so no save is sent.
+    const args: Args = { chat, doc: { conversationTitle: {} } as Args['doc'], readOnly: true };
+    const hook = renderHook(() => useConversationSave(args));
+    const saved = () => {
+        const { layout, order, pads, mine } = hook.result().buildSnapshot()!;
+
+        return { layout, order, pads, mine };
+    };
+    const { layout, order, pads, mine } = board('a');
+
+    hook.result().track('conv-1', layout, order, pads, mine);
+    await hook.settle();
+
+    const { openedLayout, openedOrder, openedPads, openedMine } = hook.result();
+
+    assert.deepEqual(
+        { layout: openedLayout, order: openedOrder, pads: openedPads, mine: openedMine },
+        board('a'),
+    );
+    assert.deepEqual(saved(), board('a'));
+
+    hook.result().handleLayoutChange(board('b'));
+    assert.deepEqual(saved(), board('b'));
+
+    // A name the reader chose is sent without the wait other changes have.
+    const sent: string[] = [];
+
+    t.mock.method(globalThis, 'fetch', async (_: unknown, init?: RequestInit) => {
+        sent.push((JSON.parse(String(init?.body)) as { title: string }).title);
+
+        return new Response('{}');
+    });
+    args.readOnly = false;
+    hook.rerender();
+    await hook.settle();
+    assert.deepEqual(sent, []);
+    args.doc = { conversationTitle: { typed: 'Mine', typedAt: 1 } } as Args['doc'];
+    hook.rerender();
+    await hook.settle();
+    assert.deepEqual(sent, ['Mine']);
+    hook.unmount();
+});
