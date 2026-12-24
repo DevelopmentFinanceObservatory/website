@@ -1026,7 +1026,7 @@ test('a page draft holds the words and views of a canvas, and names each part it
             { ratios: { line: 2 }, shownRows: { bar: 4 } },
             [
                 { cause: 'size', id: 'line' },
-                { cause: 'size', id: 'bar' },
+                { cause: 'rows', id: 'bar' },
             ],
         ],
         [

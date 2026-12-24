@@ -104,5 +104,34 @@ test('a reopened board and its next save hold every part of the board', async (t
     hook.rerender();
     await hook.settle();
     assert.deepEqual(sent, ['Mine']);
+
+    // An empty canvas is not sent to be shared. One with a text card is, and so is a conversation.
+    const shared: string[] = [];
+
+    t.mock.method(globalThis, 'fetch', async (url: unknown, init?: RequestInit) => {
+        if (url === '/api/share') {
+            shared.push((JSON.parse(String(init?.body)) as { kind: string }).kind);
+        }
+
+        return Response.json({ id: 'Ab3dEf7h' });
+    });
+
+    const share = (kind: 'canvas' | 'conversation', mode: 'live' | 'snapshot') =>
+        hook.result().createShare(kind, undefined, mode, 'key');
+
+    for (const mode of ['live', 'snapshot'] as const) {
+        assert.deepEqual(await share('canvas', mode), { refusal: { code: 'canvas_empty' } });
+    }
+
+    assert.deepEqual(shared, []);
+    args.doc = {
+        conversationTitle: {},
+        addShareMark: () => {},
+        textCards: [{ id: 'note', kind: 'text', body: 'A note' }],
+    } as unknown as Args['doc'];
+    hook.rerender();
+    await share('canvas', 'snapshot');
+    await share('conversation', 'snapshot');
+    assert.deepEqual(shared, ['canvas', 'conversation']);
     hook.unmount();
 });

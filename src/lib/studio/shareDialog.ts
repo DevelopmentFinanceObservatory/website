@@ -2,7 +2,7 @@ import type { ActionKeys } from '../actionKeys.ts';
 import { asRecord } from '../asRecord.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { ShareMode, StudioShareKind } from '../chat/shareMode.ts';
-import { pruneForShare } from '../chat/sharePrune.ts';
+import { CANVAS_EMPTY_CODE, pruneForShare } from '../chat/sharePrune.ts';
 import type { Widget } from '../chat/widgets.ts';
 import {
     limitsText,
@@ -47,6 +47,7 @@ export type ShareRefusal =
     | { code: typeof PAGE_LIMITS_CODE; limits: NamedLimit[] }
     | ({ code: typeof CARDS_REFUSED_CODE } & CardsRefusal)
     | { code: 'share_limit' }
+    | { code: typeof CANVAS_EMPTY_CODE }
     | { code: 'payload_too_large' }
     | { code: 'share_refused' }
     | { code: typeof DATA_WITHDRAWN_CODE }
@@ -76,8 +77,8 @@ export type Withdrawal =
  * link to copy, in the mode it has now. `withdrawn`: no link, and why.
  * `failed`: the share was not made and a second try may make it. `limited`:
  * this network has made today's shares (dfo-apis' share allowance).
- * `refused`: the share cannot be made as it stands, because it is too large
- * or dfo-apis refuses it, so no second try is offered. `cards` names the
+ * `refused`: the share cannot be made as it stands, because it is too large,
+ * its canvas is empty or dfo-apis refuses it, so no second try is offered. `cards` names the
  * cards dfo-apis refuses, and `withdrawn` is a refusal for withdrawn data that
  * names none.
  */
@@ -86,7 +87,7 @@ export type ShareLink =
     | { status: 'withdrawn'; withdrawal: Withdrawal }
     | { status: 'failed' }
     | { status: 'limited' }
-    | { status: 'refused'; reason: 'too_large' | 'withdrawn' | 'refused' }
+    | { status: 'refused'; reason: 'too_large' | 'withdrawn' | 'empty' | 'refused' }
     | ({ status: 'refused'; reason: 'cards' } & CardsRefusal);
 
 /** The dialog's key for a link, which keeps one mode's link from showing for
@@ -180,7 +181,10 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
         return FAILED;
     }
 
-    return code === 'payload_too_large' || code === 'share_refused' || code === DATA_WITHDRAWN_CODE
+    return code === 'payload_too_large' ||
+        code === 'share_refused' ||
+        code === CANVAS_EMPTY_CODE ||
+        code === DATA_WITHDRAWN_CODE
         ? { refusal: { code } }
         : { refusal: { code: 'not_retryable' } };
 };
@@ -232,6 +236,7 @@ const withdrawalOf = (refusal: ShareRefusal, cards: SharedCard[]): Withdrawal | 
             return { reason: 'page', limits: refusal.limits };
         case CARDS_REFUSED_CODE:
         case 'share_limit':
+        case CANVAS_EMPTY_CODE:
         case 'payload_too_large':
         case 'share_refused':
         case DATA_WITHDRAWN_CODE:
@@ -316,6 +321,8 @@ const unmadeLink = (refusal: ShareRefusal): ShareLink => {
         }
         case 'payload_too_large':
             return { status: 'refused', reason: 'too_large' };
+        case CANVAS_EMPTY_CODE:
+            return { status: 'refused', reason: 'empty' };
         case DATA_WITHDRAWN_CODE:
             return { status: 'refused', reason: 'withdrawn' };
         case 'share_refused':

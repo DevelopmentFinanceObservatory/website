@@ -17,7 +17,16 @@ export const TEXT_MAX_CHARS = 1000;
 export const PAGE_LIMITS_CODE = 'share_page_limits';
 
 const CANVAS_CAUSES = ['count', 'theme'] as const;
-const CARD_CAUSES = ['title', 'note', 'note_and_text', 'text', 'own_text', 'view', 'size'] as const;
+const CARD_CAUSES = [
+    'title',
+    'note',
+    'note_and_text',
+    'text',
+    'own_text',
+    'view',
+    'size',
+    'rows',
+] as const;
 
 type CanvasCause = (typeof CANVAS_CAUSES)[number];
 export type CardCause = (typeof CARD_CAUSES)[number];
@@ -73,7 +82,9 @@ const limitText = (limit: NamedLimit): string => {
         case 'view':
             return `${named(limit.title)} is a table switched to a chart.`;
         case 'size':
-            return `${named(limit.title)} has another size or number of rows than a page gives it.`;
+            return `${named(limit.title)} has been resized.`;
+        case 'rows':
+            return `${named(limit.title)} shows a different number of rows than a page opens with. Select "Show fewer" under the table if it is there.`;
     }
 };
 

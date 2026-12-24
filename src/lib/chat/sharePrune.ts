@@ -133,6 +133,21 @@ const onlyCards = (
     };
 };
 
+// The cards the canvas of `saved` shows. A request's body is checked for a list
+// of widgets and no more, so its canvas is read as a stored payload's is.
+const canvasCardsOf = (saved: SavedConversation) =>
+    savedCanvasWidgetsOf(
+        canvasStateOf(saved, widgetsOf(saved) as unknown as SavedConversation['widgets']),
+    );
+
+/** The problem code of a canvas share with no card to show. */
+export const CANVAS_EMPTY_CODE = 'canvas_empty';
+
+/** Whether a share of `kind` over `saved` is of a canvas that shows no card. A text card counts as
+ *  one, and a card the owner took off does not. */
+export const isEmptyCanvasShare = (saved: SavedConversation, kind: ShareKind): boolean =>
+    kind === 'canvas' && canvasCardsOf(saved).length === 0;
+
 /**
  * The part of a conversation a share of `kind` exposes. A canvas share holds
  * the cards its canvas shows (`savedCanvasWidgetsOf`) and a card share its one
@@ -154,11 +169,7 @@ export const pruneForShare = (
         return { ...stored, sessionId: null, componentRefs: [] };
     }
 
-    // A request's body is checked for a list of widgets and no more, so its
-    // canvas is read as a stored payload's is.
-    const shown = savedCanvasWidgetsOf(
-        canvasStateOf(saved, widgetsOf(saved) as unknown as SavedConversation['widgets']),
-    );
+    const shown = canvasCardsOf(saved);
 
     if (kind === 'canvas') {
         return onlyCards(stored, shown);

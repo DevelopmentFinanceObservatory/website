@@ -196,13 +196,10 @@ const placedOf = (
         ...(fits(title, TITLE_MAX_CHARS) ? [] : (['title'] as const)),
         ...(fits(note, TEXT_MAX_CHARS) ? [] : (['note'] as const)),
         ...(view === null ? (['view'] as const) : []),
-        ...(sized &&
-        (own('pitches') ||
-            own('ratios') ||
-            own('pads') ||
-            // A page's table opens at TABLE_ROWS_COLLAPSED rows.
-            (own('shownRows') ?? TABLE_ROWS_COLLAPSED) !== TABLE_ROWS_COLLAPSED)
-            ? (['size'] as const)
+        ...(sized && (own('pitches') || own('ratios') || own('pads')) ? (['size'] as const) : []),
+        // A page's table opens at TABLE_ROWS_COLLAPSED rows.
+        ...(sized && (own('shownRows') ?? TABLE_ROWS_COLLAPSED) !== TABLE_ROWS_COLLAPSED
+            ? (['rows'] as const)
             : []),
     ];
 

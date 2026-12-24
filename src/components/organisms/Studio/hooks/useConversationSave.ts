@@ -10,6 +10,7 @@ import type { CardLayout, ReaderMarks, SavedConversation } from '@/lib/chat/hist
 import { pushConversation } from '@/lib/chat/historyClient';
 import { savedTitle } from '@/lib/chat/sessionTitle';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
+import { CANVAS_EMPTY_CODE, isEmptyCanvasShare } from '@/lib/chat/sharePrune';
 import { savedCards } from '@/lib/studio/comingCards';
 import { createSaveStamp, createSaveWaiters } from '@/lib/studio/saveWaiters';
 import { readShareAnswer, type ShareMint, sharedDataCards } from '@/lib/studio/shareDialog';
@@ -279,6 +280,10 @@ export const useConversationSave = ({
 
             if (!saved) {
                 return SHARE_FAILED;
+            }
+
+            if (isEmptyCanvasShare(saved, kind)) {
+                return { refusal: { code: CANVAS_EMPTY_CODE } };
             }
 
             const cards = sharedDataCards(saved, kind, cardId, widgetTitle);

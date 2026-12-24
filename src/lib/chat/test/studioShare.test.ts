@@ -403,7 +403,9 @@ test('a share keeps a size its owner chose or names it, and ignores one the boar
             const { code, limits } = await live.json();
 
             assert.equal(code, 'share_page_limits', label);
-            assert.deepEqual(limits, [{ cause: 'size', id: 'c1', title: 'Aid to Kenya' }], label);
+            const cause = shapes && 'shownRows' in shapes ? 'rows' : 'size';
+
+            assert.deepEqual(limits, [{ cause, id: 'c1', title: 'Aid to Kenya' }], label);
             // The snapshot holds the card and its size whole.
             assert.deepEqual(snapshot.cards, [], label);
 
@@ -411,6 +413,50 @@ test('a share keeps a size its owner chose or names it, and ignores one the boar
                 assert.deepEqual(snapshot.payload[key], value, label);
             }
         }
+    }
+});
+
+test('a canvas that shows no card is not shared, and its conversation is', async () => {
+    const off = { ...saved, ratios: {}, localIds: ['c1'], removedIds: ['c1'] };
+    const note = { id: 'note', kind: 'text', body: 'A note' };
+
+    for (const flag of ['true', 'false']) {
+        for (const name of FLAGS) process.env[name] = flag;
+
+        for (const mode of ['live', 'snapshot'] as const) {
+            const malformed = { ...off, widgets: [null], textCards: {} };
+
+            for (const board of [{ ...off, widgets: [] }, off, malformed]) {
+                const answer = await buildStudioShare(deps, {
+                    saved: board as unknown as SavedConversation,
+                    kind: 'canvas',
+                    mode,
+                });
+
+                assert.ok(answer instanceof Response);
+                assert.equal(answer.status, 400);
+
+                const { code, retryable } = await answer.json();
+
+                assert.deepEqual([code, retryable], ['canvas_empty', false]);
+            }
+
+            const text = await buildStudioShare(deps, {
+                saved: { ...off, textCards: [note] } as unknown as SavedConversation,
+                kind: 'canvas',
+                mode,
+            });
+
+            assert.ok(!(text instanceof Response), `a text card alone, ${mode}`);
+        }
+
+        const chat = await buildStudioShare(deps, {
+            saved: { ...off, widgets: [], messages: [{ role: 'user', text: 'Aid' }] },
+            kind: 'conversation',
+            mode: 'snapshot',
+        });
+
+        assert.ok(!(chat instanceof Response));
     }
 });
 
