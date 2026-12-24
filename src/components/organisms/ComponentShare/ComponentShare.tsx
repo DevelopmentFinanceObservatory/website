@@ -13,7 +13,7 @@ import { columnReader } from '@/lib/search/v2/view';
 import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
 import { cardDataDates, dataThroughText } from '@/lib/studio/dataThrough';
 import { cardDescription, legacySources } from '@/lib/studio/infoPanel';
-import { staleText } from '@/lib/studio/liveCards';
+import { frozenText, staleText } from '@/lib/studio/liveCards';
 import { shownUnit } from '@/lib/studio/statFace';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
@@ -250,22 +250,32 @@ const withSources = (chart: SharedWidget): SharedWidget => {
 const staleTextOf = (cards: readonly Component[]): string =>
     staleText(dataThroughText(cards.map(({ chart }) => cardDataDates(chart?.info).dataThrough)));
 
-const StaleNote = ({ cards }: { cards: readonly Component[] }) => (
+// Why a card is no longer updated, for a cause this site has words for, or null.
+const frozenLineOf = ({ chart, staleReason }: Component): string | null =>
+    frozenText(staleReason, dataThroughText([cardDataDates(chart?.info).dataThrough]));
+
+// What a stale card says of itself.
+const staleLineOf = (card: Component): string => frozenLineOf(card) ?? staleTextOf([card]);
+
+const StaleNote = ({ children }: { children: string }) => (
     <p className={styles.stale}>
         <CanvasNote stale className={styles.staleLine}>
-            {staleTextOf(cards)}
+            {children}
         </CanvasNote>
     </p>
 );
 
 // The data cards of a page when it says once, above them, that they may not be the latest: several,
-// and every one of them stale. Otherwise null, and each stale card says it itself.
+// every one of them stale and none for a cause of its own. Otherwise null, and each stale card says it
+// itself.
 const staleTogether = (items: Component['items']): Component[] | null => {
     const cards = items
         .filter((item) => typeof item !== 'string')
         .filter(({ kind }) => isDrawn(kind));
 
-    return cards.length > 1 && cards.every(({ stale }) => stale) ? cards : null;
+    return cards.length > 1 && cards.every((card) => card.stale && !frozenLineOf(card))
+        ? cards
+        : null;
 };
 
 // `rowsShown` is the rows a table opens at when the page's author set them, and `staleAbove` whether
@@ -302,7 +312,7 @@ const Card = ({
                     title={title}
                     widget={withWarnings(component.chart, component.warnings)}
                     note={component.text}
-                    staleLine={stale ? staleTextOf([component]) : null}
+                    staleLine={stale ? staleLineOf(component) : null}
                     view={component.view}
                     rowsShown={rowsShown}
                 />
@@ -318,7 +328,7 @@ const Card = ({
             )}
             {!known && !image && <p>{id}</p>}
             {!component.chart?.info && <Warnings warnings={component.warnings} />}
-            {stale && !component.chart && <StaleNote cards={[component]} />}
+            {stale && !component.chart && <StaleNote>{staleLineOf(component)}</StaleNote>}
             <Undrawn component={component} />
             {kind !== 'note' && (
                 <div className={styles.facts}>
@@ -385,7 +395,7 @@ const boardCardsOf = (items: Component['items']): BoardCards | null => {
         if (item.text) cards.notes[id] = item.text;
         if (item.view) cards.views[id] = `chart-${item.view}`;
 
-        if (item.stale) cards.staleLines[id] = staleTextOf([item]);
+        if (item.stale) cards.staleLines[id] = staleLineOf(item);
         if (item.chart) {
             cards.widgets.push({ ...withSources(withWarnings(item.chart, item.warnings)), id });
         } else {
@@ -475,7 +485,7 @@ const DataAndDownloads = ({ items, share, staleAbove }: ItemsProps) => {
                                             </ul>
                                         )}
                                         {item.stale && !staleAbove && !item.chart && (
-                                            <StaleNote cards={[item]} />
+                                            <StaleNote>{staleLineOf(item)}</StaleNote>
                                         )}
                                         <Undrawn component={item} />
                                     </td>
@@ -502,7 +512,7 @@ const Page = ({ component }: { component: Component }) => {
             <h1>{component.title ?? 'Shared page'}</h1>
             {component.text && <p className={styles.text}>{component.text}</p>}
             <Warnings warnings={warnings} />
-            {together && <StaleNote cards={together} />}
+            {together && <StaleNote>{staleTextOf(together)}</StaleNote>}
             {cards && board ? (
                 <SharedBoard
                     cards={cards}

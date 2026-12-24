@@ -304,6 +304,27 @@ export const isStaleCanvas = (live: Pick<LiveCanvas, 'states' | 'served'>): bool
 export const staleText = (through?: string | null): string =>
     through ? `Data through ${through} · may not be the latest` : 'Data may not be the latest';
 
+// Why a live card gets no later version, by the cause dfo-apis refused that version for.
+const COUNTED_TWICE = 'its calculation counts some amounts twice';
+const FROZEN_CAUSES: ReadonlyMap<string, string> = new Map([
+    ['series_counted_twice', COUNTED_TWICE],
+    ['stock_added_over_years', COUNTED_TWICE],
+    [
+        'share_part_outside',
+        'its calculation takes a share of a total that does not include the part',
+    ],
+]);
+
+/** What a card that is no longer updated says, after the period its data runs `through`. Null for
+ *  no `reason` or one this site does not know, when `staleText` says what is known. */
+export const frozenText = (reason: string | null, through?: string | null): string | null => {
+    const cause = reason === null ? undefined : FROZEN_CAUSES.get(reason);
+
+    return cause
+        ? `${through ? `Data through ${through}. ` : ''}No longer updated, because ${cause}.`
+        : null;
+};
+
 /**
  * The line a live canvas shows once. It says its data is live, or that it
  * may not be the latest when every drawn card is stale (`isStaleCanvas`), how recent

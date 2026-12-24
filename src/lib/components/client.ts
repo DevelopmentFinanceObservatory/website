@@ -39,6 +39,9 @@ export type Component = {
     /** Whether the drawing may not be the latest, of a card that follows its dataset
      *  (`drawn_on.stale`). False from a read that does not say. */
     stale: boolean;
+    /** Why a stale drawing gets no later version (`drawn_on.stale_reason`), as served. Null when it is
+     *  only behind, and from a read that does not say. */
+    staleReason: string | null;
     since: string | null;
     history: { version: string; since: string }[];
     items: (string | Component)[];
@@ -159,6 +162,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
         drawnVersion: text(drawn?.version),
         since: text(drawn?.since),
         stale: drawn?.stale === true,
+        staleReason: drawn?.stale === true ? text(drawn.stale_reason) : null,
         history: Array.isArray(body.history)
             ? body.history.flatMap((entry) => {
                   const fields = asRecord(entry);
