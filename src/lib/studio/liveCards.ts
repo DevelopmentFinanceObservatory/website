@@ -273,16 +273,45 @@ export const servedOfFill = (
 export const isLiveCanvas = (canvas: LiveCanvas | undefined): canvas is LiveCanvas =>
     canvas !== undefined && !canvas.snapshot && Object.keys(canvas.states).length > 0;
 
+/** How current the slot is that a live canvas draws `cardId` from, or null
+ *  when it draws none or the slot's read did not say. A card the page drew
+ *  has its freshness in `served`; one the browser filled, in its state. */
+export const cardFreshnessOf = (
+    { states, served }: Pick<LiveCanvas, 'states' | 'served'>,
+    cardId: string,
+): SlotFreshness | null => {
+    const state = states[cardId];
+
+    if (state?.status !== 'ready') {
+        return null;
+    }
+
+    return (state.outcome === 'page' ? served[cardId]?.freshness : state.freshness) ?? null;
+};
+
+/** What the live note and a card's More Info say of data from a `stale` slot,
+ *  which runs `through` the period given, when it is known. */
+export const staleText = (through?: string | null): string =>
+    through ? `Data through ${through} · may not be the latest` : 'Data may not be the latest';
+
 /**
- * The line a live canvas shows once. It says its data is current, how recent
+ * The line a live canvas shows once. It says its data is current, or that it
+ * may not be the latest when the slot of any drawn card is `stale`, how recent
  * it is when `through` is given (`liveDataThrough`: the period every card
  * reaches, or the earliest and latest), and that its titles and notes are as
  * old as the share. The date is the UTC day of `createdAt`, so the server's
  * render and the browser's agree.
  */
-export const liveNote = (createdAt: string | undefined, through?: string | null): string => {
-    const written = createdAt ? new Date(createdAt) : null;
-    const data = through ? `Live data through ${through}` : 'Live data';
+export const liveNote = (
+    live: Pick<LiveCanvas, 'createdAt' | 'states' | 'served'>,
+    through?: string | null,
+): string => {
+    const written = live.createdAt ? new Date(live.createdAt) : null;
+    const current = through ? `Live data through ${through}` : 'Live data';
+    const stale = Object.keys(live.states).some(
+        (cardId) => cardFreshnessOf(live, cardId) === 'stale',
+    );
+    const data = stale ? staleText(through) : current;
 
     return written && !Number.isNaN(written.getTime())
         ? `${data} · titles and notes written ${shortDateText(written)}`

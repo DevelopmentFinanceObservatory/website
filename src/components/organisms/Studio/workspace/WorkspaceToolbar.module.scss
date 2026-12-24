@@ -296,6 +296,26 @@
     animation: ws-rise 0.5s $ease-out 0.4s both;
 }
 
+// The live note, in the tools row of a share with no chat and else on a row
+// of its own, which the section moves --ws-top down for. It wraps on two
+// lines, over LiveNote's own nowrap.
+.wsToolsPhone,
+.notePhone {
+    > [data-live-note] {
+        line-height: 1.15;
+        white-space: normal;
+    }
+}
+
+.notePhone {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    height: rem(28);
+    margin: rem(5) 0;
+    animation: ws-rise 0.5s $ease-out 0.5s both;
+}
+
 // A second tools row (the section moves --ws-top down for it) so it never
 // covers a card.
 .cardTabsPhone {

@@ -360,8 +360,9 @@ export type LibraryCardCredit = { key: string; name: string; licence?: string };
 
 /** How one published card is cited. A card whose description gives a
  *  citation holds it: `text`, the source's own attribution, and `title`, the
- *  dataset's title. Any other
- *  card holds the names of the sources its panel view lists (`sources`) and
+ *  dataset's title, with `retrieved`, the day its data was read from its
+ *  sources, where the description states one and the row was published since
+ *  that day was stored. Any other card holds the names of the sources its panel view lists (`sources`) and
  *  its own `title`. Every card also holds the sources it credits (`credits`)
  *  and, when DFO computed it, `computed`, which the embed's source line reads
  *  for a card it cannot draw. A row published before `credits` was stored
@@ -370,7 +371,7 @@ export type LibraryCardCredit = { key: string; name: string; licence?: string };
  *  does: a row published before `card` was stored lacks it, and is read
  *  by position. */
 export type LibraryCardCite = (
-    { text: string; title: string } | { sources: string[]; title: string }
+    { text: string; title: string; retrieved?: string } | { sources: string[]; title: string }
 ) & { credits?: LibraryCardCredit[]; computed?: true; card?: string };
 
 /**

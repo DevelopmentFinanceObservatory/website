@@ -194,7 +194,18 @@ test('each citation gives the Short and Reference list forms, in page order, und
             [live('Card 1', wdi.text, wdi.title), live('Card 2', crs.text, crs.title)],
         ],
         [
-            'a snapshot, named with the UTC day it was published',
+            "a snapshot, named with the day its card's data was read",
+            cite([{ ...wdi, card: 'c1', retrieved: '2026-12-01' }], { mode: 'snapshot' }),
+            [
+                {
+                    label: null,
+                    short: `${wdi.text}. ${page}`,
+                    full: `${wdi.text}. "${wdi.title}" [dataset]. Retrieved 27 January 2027 from ${page} (snapshot, data as of 1 Dec 2026).`,
+                },
+            ],
+        ],
+        [
+            'a snapshot with no such day, named with the UTC day it was published',
             cite([{ ...wdi, card: 'c1' }], { mode: 'snapshot' }),
             [
                 {

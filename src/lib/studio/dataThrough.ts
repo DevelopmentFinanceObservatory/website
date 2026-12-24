@@ -5,7 +5,8 @@
  */
 
 import { cardDescription } from './infoPanel.ts';
-import type { LiveCanvas } from './liveCards.ts';
+import { cardFreshnessOf, isLiveCanvas, type LiveCanvas, staleText } from './liveCards.ts';
+import { lastPoint } from './period.ts';
 import type { CardInfo, Widget } from '../chat/widgets.ts';
 
 /** One card's data dates. Either is null when the card does not say. */
@@ -21,9 +22,6 @@ export const cardDataDates = (info: CardInfo | undefined): CardDataDates => ({
         info?.dataThrough || (info && cardDescription(info)?.freshness.latest_period) || null,
     lastRefreshed: info?.lastRefreshed || null,
 });
-
-// The period's last point: a span ("2018/2022") runs through its end.
-const lastPoint = (period: string): string => period.split('/').at(-1) ?? period;
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 
@@ -95,3 +93,22 @@ export const liveDataThrough = (widgets: readonly Widget[], live: LiveCanvas): s
                     : null;
             }),
     );
+
+/** What a card's More Info says of how current its data is, from the slot a
+ *  live canvas draws the card from. A `stale` slot gives the words of the
+ *  canvas's note. A `current` one says a card rendered live is live. Any other
+ *  card, such as one on a page that does not know its slot's freshness, gives
+ *  null. */
+export const slotLineOf = (widget: Widget, live: LiveCanvas | undefined): string | null => {
+    const freshness = isLiveCanvas(live) ? cardFreshnessOf(live, widget.id) : null;
+
+    if (live && freshness === 'stale') {
+        return staleText(liveDataThrough([widget], live));
+    }
+
+    return freshness === 'current' &&
+        widget.info &&
+        cardDescription(widget.info)?.rendering === 'live'
+        ? 'Drawn live from the latest data'
+        : null;
+};

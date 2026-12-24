@@ -245,6 +245,11 @@ test("a card is cited as its source asks, or by its own sources and title, withi
         title: 'Health ODA',
         credits,
     });
+    // The day the data was read stays with the citation that states it.
+    assert.deepEqual(
+        publishedCite('Chart', null, { text: 'OECD', title: 'CRS', retrieved: '2026-09-28' }, null),
+        { text: 'OECD', title: 'CRS', retrieved: '2026-09-28', credits: [] },
+    );
     // A citation with no text cites the card by its sources instead, and a
     // computed card that credits none is marked computed.
     assert.deepEqual(

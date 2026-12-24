@@ -10,7 +10,7 @@ import { LIBRARY_AUTHOR, type LibraryArtifact } from './artifact.ts';
 import type { Component } from '../components/client.ts';
 import { drawingUnread } from '../components/shareChart.ts';
 import { citeTitleOf, listOf } from '../share/cardFacts.ts';
-import { citeForms, type PanelCite } from '../studio/descriptionBlocks.ts';
+import { citeForms, type PanelCite, utcDay } from '../studio/descriptionBlocks.ts';
 import { widgetTitle } from '../studio/widgetTitle.ts';
 
 /** One citation in the two forms the panel shows, under `label`, the titles
@@ -100,9 +100,6 @@ export const componentCards = (
     };
 };
 
-// A moment's UTC calendar day (`2026-12-12`), the day the Library prints.
-const utcDay = (moment: string | Date): string => new Date(moment).toISOString().slice(0, 10);
-
 /**
  * The page's citations (`CardCitation`), cited from `citeAs`, the page's
  * address, and retrieved on `accessed`, a UTC day. The stored citations
@@ -126,7 +123,8 @@ const utcDay = (moment: string | Date): string => new Date(moment).toISOString()
  * sources, or of the Observatory when it lists none, with the artifact's
  * title. Sources are listed as a source line lists them (`listOf`). A
  * snapshot is cited as a snapshot share is, with `(snapshot, data as of
- * <publish date>)` after the address.
+ * <date>)` after the address: the day the card's data was read from its
+ * sources (`retrieved`), else the day the artifact was published.
  *
  * Cards whose citations read the same in both forms share one, at the place
  * of the first. With several citations, each is labelled with the titles of
@@ -175,6 +173,9 @@ export const cardCitations = (
                   return {
                       text: text || (title ? '' : observatory),
                       title,
+                      ...('text' in stored && stored.retrieved
+                          ? { retrieved: stored.retrieved }
+                          : {}),
                       label: chart?.title || `Card ${place + 1}`,
                   };
               })
