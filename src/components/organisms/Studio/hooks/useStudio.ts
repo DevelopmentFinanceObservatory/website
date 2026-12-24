@@ -885,7 +885,7 @@ export const useStudio = ({
         const answered = chat.messages.some((message) => message.role === 'bot' && message.text);
 
         if (guest && (visibleWidgets.length > 0 || working || answered)) {
-            modals.clear.setOpen(true);
+            modals.clear.show();
         } else {
             clear();
         }

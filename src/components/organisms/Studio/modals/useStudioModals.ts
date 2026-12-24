@@ -62,6 +62,11 @@ export const useStudioModals = () => {
         setShareOpen(true);
     };
 
+    const openClear = () => {
+        bump();
+        setClearOpen(true);
+    };
+
     // Everything shut (a new chat).
     const closeAll = useCallback(() => {
         setTitleOpen(false);
@@ -92,7 +97,7 @@ export const useStudioModals = () => {
         title: { open: titleOpen, setOpen: setTitleOpen, show: openTitle },
         share: { open: shareOpen, setOpen: setShareOpen, scope: shareScope, show: openShare },
         customize: { open: customizeOpen, setOpen: setCustomizeOpen },
-        clear: { open: clearOpen, setOpen: setClearOpen },
+        clear: { open: clearOpen, setOpen: setClearOpen, show: openClear },
         closeAll,
     };
 };

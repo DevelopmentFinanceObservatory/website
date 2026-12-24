@@ -34,10 +34,7 @@ const ClearModal = ({
     return (
         <Modal
             open={open}
-            onOpenChange={(next) => {
-                setUnkept(false);
-                onOpenChange(next);
-            }}
+            onOpenChange={onOpenChange}
             title="Clear this canvas?"
             placement="center"
             initialFocus="[data-keep]"

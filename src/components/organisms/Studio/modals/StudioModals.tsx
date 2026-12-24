@@ -161,6 +161,7 @@ const StudioModals = ({
                 }}
             />
             <ClearModal
+                key={`clear-${seq}`}
                 open={modals.clear.open}
                 onOpenChange={modals.clear.setOpen}
                 onClear={onClear}
