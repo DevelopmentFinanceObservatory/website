@@ -5,7 +5,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { stashGuestSession, takeGuestSession } from '../guestStash.ts';
+import {
+    putGuestSessionAside,
+    returnGuestSession,
+    stashGuestSession,
+    takeGuestSession,
+} from '../guestStash.ts';
 
 import type { SavedConversation } from '@/lib/chat/history';
 
@@ -112,4 +117,35 @@ test('a half-written or empty session is not reopened', () => {
 
     storage.setItem('studio-guest-session', JSON.stringify({ messages: [{ text: 'x' }] }));
     assert.equal(takeGuestSession(get), null);
+});
+
+test('a guest gets back only the session they put aside, once', () => {
+    const storage = new MemoryStorage();
+    const get = () => storage;
+    const pause = { turn: 1, pause: { interruptId: 'int_a' }, turnPlan: null };
+
+    // A plain reload.
+    stashGuestSession(get, saved);
+    assert.equal(returnGuestSession(get), null);
+
+    putGuestSessionAside(get, saved.id, pause);
+    stashGuestSession(get, saved);
+    // An empty Studio that unmounts leaves it there.
+    stashGuestSession(get, null);
+    assert.deepEqual(returnGuestSession(get), { saved, pause });
+
+    stashGuestSession(get, saved);
+    assert.equal(returnGuestSession(get), null);
+
+    // Another session took the stash's place.
+    putGuestSessionAside(get, saved.id, null);
+    stashGuestSession(get, { ...saved, id: 'conv_b' });
+    assert.equal(returnGuestSession(get), null);
+
+    // The account that signs in uses it up.
+    putGuestSessionAside(get, saved.id, null);
+    stashGuestSession(get, saved);
+    assert.deepEqual(takeGuestSession(get), saved);
+    stashGuestSession(get, saved);
+    assert.equal(returnGuestSession(get), null);
 });

@@ -1,0 +1,17 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+.copy {
+    @include font-size(14px, 1.4);
+
+    font-family: var(--font-outfit);
+    font-weight: 500;
+    color: var(--color-charcoal);
+}
+
+.actions {
+    @include flex(row, flex-end, center);
+
+    flex-wrap: wrap;
+    gap: rem(10);
+}

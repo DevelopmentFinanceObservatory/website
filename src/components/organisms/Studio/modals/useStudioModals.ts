@@ -30,6 +30,8 @@ export const useStudioModals = () => {
     const [shareScope, setShareScope] = useState<ShareScope>({ kind: 'whole' });
     // The Customize drawer.
     const [customizeOpen, setCustomizeOpen] = useState(false);
+    // The question before a guest's canvas is cleared.
+    const [clearOpen, setClearOpen] = useState(false);
 
     const openTextCard = (id: string | null) => {
         setEditingTextId(id);
@@ -69,6 +71,7 @@ export const useStudioModals = () => {
         setCardTitleOpen(false);
         setEditingNoteId(null);
         setNoteOpen(false);
+        setClearOpen(false);
     }, []);
 
     return {
@@ -89,6 +92,7 @@ export const useStudioModals = () => {
         title: { open: titleOpen, setOpen: setTitleOpen, show: openTitle },
         share: { open: shareOpen, setOpen: setShareOpen, scope: shareScope, show: openShare },
         customize: { open: customizeOpen, setOpen: setCustomizeOpen },
+        clear: { open: clearOpen, setOpen: setClearOpen },
         closeAll,
     };
 };

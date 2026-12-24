@@ -14,6 +14,8 @@
 
 import type { SavedConversation } from '../chat/history.ts';
 import { withoutExpiry } from '../chat/widgets.ts';
+import { asRecord } from '../asRecord.ts';
+import type { HeldPause } from './plan.ts';
 
 type StashStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -21,9 +23,28 @@ type StashStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 // `window.sessionStorage` itself throws where storage is disabled.
 
 const KEY = 'studio-guest-session';
+// Names the session a guest chose to sign in for, with the plan or question
+// it waited on. The stash alone reopens for an account, and this lets it
+// reopen for the guest who comes back without signing in.
+const ASIDE_KEY = 'studio-guest-aside';
+
+/** Lets the stash of session `id` reopen once for the same guest
+ *  (returnGuestSession). */
+export const putGuestSessionAside = (
+    storage: () => StashStorage,
+    id: string,
+    pause: HeldPause | null,
+): void => {
+    try {
+        storage().setItem(ASIDE_KEY, JSON.stringify({ id, pause }));
+    } catch {
+        // The stash still reopens for an account.
+    }
+};
 
 /** Keep `saved` for the trip through sign-in. A null snapshot (nothing
- *  asked yet) clears whatever an earlier one left. */
+ *  asked yet) clears whatever an earlier one left, unless the guest put it
+ *  aside. */
 export const stashGuestSession = (
     storage: () => StashStorage,
     saved: SavedConversation | null,
@@ -32,7 +53,7 @@ export const stashGuestSession = (
         const store = storage();
 
         if (!saved) {
-            store.removeItem(KEY);
+            if (!store.getItem(ASIDE_KEY)) store.removeItem(KEY);
 
             return;
         }
@@ -48,14 +69,15 @@ export const stashGuestSession = (
 const keptByAccount = (saved: SavedConversation): SavedConversation =>
     Array.isArray(saved.widgets) ? { ...saved, widgets: saved.widgets.map(withoutExpiry) } : saved;
 
-/** The stashed session, removed as it is read, or null when there is none
- *  worth reopening. */
-export const takeGuestSession = (storage: () => StashStorage): SavedConversation | null => {
+// The stashed session, removed as it is read with what put it aside, or null
+// when there is none worth reopening.
+const takeStash = (storage: () => StashStorage): SavedConversation | null => {
     try {
         const store = storage();
         const stored = store.getItem(KEY);
 
         store.removeItem(KEY);
+        store.removeItem(ASIDE_KEY);
 
         const saved: unknown = stored ? JSON.parse(stored) : null;
 
@@ -64,7 +86,36 @@ export const takeGuestSession = (storage: () => StashStorage): SavedConversation
             typeof (saved as SavedConversation).id === 'string' &&
             Array.isArray((saved as SavedConversation).messages) &&
             (saved as SavedConversation).messages.length > 0
-            ? keptByAccount(saved as SavedConversation)
+            ? (saved as SavedConversation)
+            : null;
+    } catch {
+        return null;
+    }
+};
+
+/** The stashed session for the account that signed in, once. */
+export const takeGuestSession = (storage: () => StashStorage): SavedConversation | null => {
+    const saved = takeStash(storage);
+
+    return saved && keptByAccount(saved);
+};
+
+/** The session a guest put aside, once, for the same guest, with what it
+ *  waited on. Null when the stash is of another session, or none was put
+ *  aside: a guest's plain reload reopens nothing. */
+export const returnGuestSession = (
+    storage: () => StashStorage,
+): { saved: SavedConversation; pause: HeldPause | null } | null => {
+    try {
+        const aside = asRecord(JSON.parse(storage().getItem(ASIDE_KEY) ?? 'null'));
+
+        if (!aside) return null;
+
+        const saved = takeStash(storage);
+
+        // This page wrote the pause (putGuestSessionAside).
+        return saved && saved.id === aside.id
+            ? { saved, pause: (aside.pause as HeldPause | null | undefined) ?? null }
             : null;
     } catch {
         return null;

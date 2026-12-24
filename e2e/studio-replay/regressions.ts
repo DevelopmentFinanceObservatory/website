@@ -7,12 +7,19 @@
  */
 import assert from 'node:assert/strict';
 
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 
 import { refused, unitRedraw, yearsRedraw } from './changes.ts';
 import type { Player } from './harness.ts';
-import { type Layout, playTurn, type Session, settle } from './page.ts';
-import { type Frame, loadScenario, type Manifest, type Scenario, type Turn } from './scenario.ts';
+import { answer, type Layout, playTurn, segmentEnd, type Session, settle } from './page.ts';
+import {
+    type Frame,
+    loadScenario,
+    type Manifest,
+    pauseWords,
+    type Scenario,
+    type Turn,
+} from './scenario.ts';
 
 export type Regression = {
     name: string;
@@ -327,6 +334,24 @@ const refusedThenApproved = (layout: Layout): Regression => ({
         clean(session, 422);
     },
 });
+
+const clearDialog = (page: Page) => page.getByRole('dialog', { name: 'Clear this canvas?' });
+const focused = (control: Locator) =>
+    control.evaluate((element) => element === document.activeElement);
+// Leaves for the login page by the question's `Sign in to keep it`.
+const leaveToSignIn = async (page: Page, start: string) => {
+    await page.getByRole('button', { name: start, exact: true }).click();
+    await clearDialog(page).getByRole('button', { name: 'Sign in to keep it' }).click();
+    await page.waitForURL(/\/login\?next=\/studio$/, { timeout: SHOW_MS });
+    // Studio has gone, and stashed its canvas.
+    await page.locator('[data-studio-canvas], [data-card-id]').first().waitFor({
+        state: 'detached',
+        timeout: SHOW_MS,
+    });
+    await settle(page);
+};
+const landed = (page: Page) =>
+    page.locator('[data-card-id]').first().waitFor({ state: 'detached', timeout: SHOW_MS });
 
 export const REGRESSIONS: Regression[] = [
     refusedThenApproved('classic'),
@@ -1010,4 +1035,177 @@ export const REGRESSIONS: Regression[] = [
             clean(session);
         },
     },
+    ...(['classic', 'prompt'] as const).flatMap((layout): Regression[] => {
+        const start = layout === 'classic' ? 'New Chat' : 'New Session';
+
+        return [
+            {
+                name: 'a guest is asked before a canvas with cards is cleared, and can cancel',
+                layout,
+                scenario: () => loadScenario('chart'),
+                run: async (session) => {
+                    const { page } = session;
+                    const dialog = clearDialog(page);
+                    const button = page.getByRole('button', { name: start, exact: true });
+                    const cards = page.locator('[data-card-id]');
+
+                    await playTurn(session, 1);
+
+                    for (const cancel of [
+                        () => page.keyboard.press('Escape'),
+                        () => page.mouse.click(5, 500),
+                    ]) {
+                        await button.click();
+                        await dialog.waitFor({ timeout: SHOW_MS });
+                        // A click outside counts once the dialog has opened.
+                        await settle(page);
+                        assert.ok(
+                            await focused(
+                                dialog.getByRole('button', { name: 'Sign in to keep it' }),
+                            ),
+                        );
+                        await cancel();
+                        await dialog.waitFor({ state: 'detached', timeout: SHOW_MS });
+                        assert.ok(await focused(button));
+                        assert.ok((await cards.count()) > 0);
+                    }
+
+                    await page.getByRole('button', { name: 'Back to Studio' }).click();
+                    await dialog.getByRole('button', { name: 'Clear', exact: true }).click();
+                    await landed(page);
+                    assert.equal(await dialog.count(), 0);
+                    clean(session);
+                },
+            },
+            {
+                name: 'signing in from the question takes the canvas along',
+                layout,
+                scenario: () => loadScenario('chart'),
+                run: async (session) => {
+                    const { page } = session;
+
+                    await playTurn(session, 1);
+                    await page.getByRole('button', { name: start, exact: true }).click();
+                    await clearDialog(page)
+                        .getByRole('button', { name: 'Sign in to keep it' })
+                        .click();
+                    await page.waitForURL(/\/login\?next=\/studio$/, { timeout: SHOW_MS });
+                    await page.waitForFunction(
+                        (id) => sessionStorage.getItem('studio-guest-session')?.includes(id),
+                        CHART,
+                        { timeout: SHOW_MS },
+                    );
+                },
+            },
+            {
+                name: 'a guest who comes back without signing in finds the canvas, once',
+                layout,
+                scenario: () => loadScenario('chart'),
+                run: async (session) => {
+                    const { page } = session;
+                    const card = page.locator(`[data-card-id="${CHART}"]`).first();
+
+                    await playTurn(session, 1);
+                    await leaveToSignIn(page, start);
+                    await page.goBack();
+                    await card.waitFor({ timeout: SHOW_MS });
+                    assert.equal(new URL(page.url()).pathname, '/studio');
+
+                    // A sign-in from the reopened Studio takes the canvas along.
+                    await leaveToSignIn(page, start);
+                    assert.ok(
+                        await page.evaluate(
+                            (id) => sessionStorage.getItem('studio-guest-session')?.includes(id),
+                            CHART,
+                        ),
+                    );
+                    await page.goBack();
+                    await card.waitFor({ timeout: SHOW_MS });
+                    await page.reload({ waitUntil: 'load' });
+                    await settle(page);
+                    assert.equal(await card.count(), 0);
+                    clean(session);
+                },
+            },
+            {
+                name: 'a guest is asked while a question or a plan waits, and can answer it on return',
+                layout,
+                scenario: () => loadScenario('plan'),
+                run: async (session) => {
+                    const { page, player } = session;
+                    const { segments } = player.scenario.turns[0]!;
+
+                    await playTurn(session, 1, { until: 0 });
+
+                    for (const [at, segment] of segments.entries()) {
+                        if (at === 0) continue;
+
+                        const pause = segments[at - 1]!.frames.at(-1)!;
+
+                        assert.equal(await page.locator('[data-card-id]').count(), 0);
+                        await leaveToSignIn(page, start);
+                        await page.goBack();
+                        await visible(page, pauseWords(segments[at - 1]!)!)
+                            .first()
+                            .waitFor({ timeout: SHOW_MS });
+                        await settle(page);
+
+                        const ended = segmentEnd(player, 1, at);
+
+                        await answer(page, segment.act!, pause);
+                        await within('the answer', ended);
+                        await settle(page);
+                    }
+
+                    await page
+                        .locator(`[data-card-id="${G7_CARD}"]`)
+                        .first()
+                        .waitFor({ timeout: SHOW_MS });
+                    clean(session);
+                },
+            },
+            {
+                name: 'a guest is asked before a running prompt is cleared',
+                layout,
+                scenario: () => loadScenario('words'),
+                run: async (session) => {
+                    const { page, player } = session;
+                    const held = new Promise((resolve) => player.once('held', resolve));
+                    const release = player.holdNext((frame) => frame.event === 'message.delta');
+                    const ended = playTurn(session, 1).catch(() => {});
+
+                    await within('the turn held', held);
+                    await settle(page);
+                    await page.getByRole('button', { name: start, exact: true }).click();
+                    await clearDialog(page).waitFor({ timeout: SHOW_MS });
+                    await page.keyboard.press('Escape');
+                    release();
+                    await ended;
+
+                    // The answer drew no card, so nothing is left to lose.
+                    await page.getByRole('button', { name: start, exact: true }).click();
+                    await page
+                        .getByRole('button', { name: start, exact: true })
+                        .waitFor({ state: 'detached', timeout: SHOW_MS });
+                    assert.equal(await clearDialog(page).count(), 0);
+                    clean(session);
+                },
+            },
+            {
+                name: 'a signed-in reader is not asked',
+                layout,
+                signedIn: true,
+                scenario: () => loadScenario('chart'),
+                run: async (session) => {
+                    const { page } = session;
+
+                    await playTurn(session, 1);
+                    await page.getByRole('button', { name: start, exact: true }).click();
+                    await landed(page);
+                    assert.equal(await clearDialog(page).count(), 0);
+                    clean(session);
+                },
+            },
+        ];
+    }),
 ];
