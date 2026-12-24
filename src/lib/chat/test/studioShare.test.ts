@@ -411,13 +411,13 @@ test('a live share keeps the size of a card, and a snapshot of a size its owner 
                 page.layout,
                 [
                     {
-                        place: 'line',
+                        place: 'new_line',
                         width: w,
                         height: h,
                         ...(sizes.ratios.c1 && { plot_ratio: Math.min(sizes.ratios.c1, 6) }),
-                        ...(sizes.pitches.c1 && { row_pitch: Math.min(sizes.pitches.c1, 6) }),
+                        ...(sizes.pitches.c1 && { bar_pitch: Math.min(sizes.pitches.c1, 6) }),
                         ...(sizes.shownRows.c1 && { rows_shown: sizes.shownRows.c1 }),
-                        ...(spare && { spare }),
+                        ...(spare !== undefined && { spare_height: spare }),
                     },
                 ],
                 label,

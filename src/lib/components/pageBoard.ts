@@ -83,7 +83,7 @@ export const pageLayoutOf = (
                 const own = (key: string): number | null => {
                     const value = asRecord(canvas[key])?.[id];
 
-                    return isNumber(value) && value > 0 ? value : null;
+                    return isNumber(value) ? value : null;
                 };
                 const ratio = own('ratios');
                 const pitch = own('pitches');
@@ -93,13 +93,13 @@ export const pageLayoutOf = (
                 return {
                     id,
                     card: {
-                        place: depth > 0 ? 'below' : column > 0 ? 'beside' : 'line',
+                        place: depth > 0 ? 'below' : column > 0 ? 'beside' : 'new_line',
                         width: whole(w, WIDTH),
                         height: whole(h, HEIGHT),
                         ...(ratio === null ? {} : { plot_ratio: clamp(ratio, ...SHAPE) }),
-                        ...(pitch === null ? {} : { row_pitch: clamp(pitch, ...SHAPE) }),
+                        ...(pitch === null ? {} : { bar_pitch: clamp(pitch, ...SHAPE) }),
                         ...(shown === null ? {} : { rows_shown: whole(shown, ROWS) }),
-                        ...(spare === null ? {} : { spare: whole(spare, SPARE) }),
+                        ...(spare === null ? {} : { spare_height: whole(spare, SPARE) }),
                     } satisfies LayoutCard,
                 };
             }),
@@ -107,7 +107,7 @@ export const pageLayoutOf = (
     );
 };
 
-/** A page's layout as the board reads a saved one, the item at `index` being `idOf(index)`. */
+/** A page's layout as the board reads a saved one. */
 export type PageBoard = {
     initialLayout: CardLayout;
     initialOrder: string[][][];
@@ -123,27 +123,33 @@ export type PageBoard = {
 
 export const boardOf = (
     layout: readonly LayoutCard[],
-    idOf: (index: number) => string,
+    cards: readonly { id: string; kind: Widget['kind'] }[],
 ): PageBoard => {
+    const idOf = (index: number) => cards[index].id;
     const order: string[][][] = [];
 
     layout.forEach(({ place }, index) => {
         const line = order.at(-1);
 
-        if (!line || place === 'line') order.push([[idOf(index)]]);
+        if (!line || place === 'new_line') order.push([[idOf(index)]]);
         else if (place === 'beside') line.push([idOf(index)]);
         else line.at(-1)!.push(idOf(index));
     });
 
-    const by = <Value>(read: (card: LayoutCard) => Value | undefined): Record<string, Value> =>
+    const by = <Value>(
+        read: (card: LayoutCard, index: number) => Value | undefined,
+    ): Record<string, Value> =>
         Object.fromEntries(
             layout.flatMap((card, index) => {
-                const value = read(card);
+                const value = read(card, index);
 
                 return value === undefined ? [] : [[idOf(index), value]];
             }),
         );
-    const sizes = by(({ width: w, height: h }) => ({ w, h }));
+    const sizes = by(({ width: w, height }, index) => ({
+        w,
+        h: height ?? SPAN_DEFAULT[cards[index].kind].h,
+    }));
     // Wide enough that no line wraps.
     const unwrapped = layout.reduce((sum, { width }) => sum + width + GAP, 0);
     const { rects, height } = rectsOf(rowsFromOrder(Object.keys(sizes), order, sizes), unwrapped);
@@ -151,11 +157,11 @@ export const boardOf = (
     return {
         initialLayout: rects,
         initialOrder: order,
-        initialPads: by(({ spare }) => spare),
-        // The author's sizes stand as they are: the board packs no line of theirs.
-        initialMine: by(() => 'sized' as const),
+        initialPads: by(({ spare_height: spare }) => spare),
+        // The author's lines stand as they are: the board packs none of them.
+        initialMine: by(() => 'moved' as const),
         ratios: by(({ plot_ratio: ratio }) => ratio),
-        pitches: by(({ row_pitch: pitch }) => pitch),
+        pitches: by(({ bar_pitch: pitch }) => pitch),
         shownRows: by(({ rows_shown: rows }) => rows),
         cols: Math.max(...Object.values(rects).map(({ col, w }) => col + w)),
         rows: height,

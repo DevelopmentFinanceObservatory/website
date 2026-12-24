@@ -8,6 +8,7 @@ import { createElement, type FunctionComponent, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { componentOf, type Component } from '../../../lib/components/client.ts';
+import { SPAN_DEFAULT } from '../../../components/organisms/Studio/canvas/layout.ts';
 import type { ChartWidget } from '../../../lib/chat/widgets.ts';
 
 let cells = 24;
@@ -494,10 +495,10 @@ test('a page with a layout is drawn on the board, each card in its place, with i
             { ...drawn('bar', [row]), title: 'Debt', select },
         ],
         layout: [
-            { place: 'line', width: 30, height: 25, plot_ratio: 1.5 },
+            { place: 'new_line', width: 30, height: 25, plot_ratio: 1.5 },
             { place: 'beside', width: 16, height: 9 },
-            { place: 'below', width: 16, height: 7 },
-            { place: 'line', width: 20, height: 12 },
+            { place: 'below', width: 16 },
+            { place: 'new_line', width: 20, height: 12 },
         ],
     });
 
@@ -528,9 +529,11 @@ test('a page with a layout is drawn on the board, each card in its place, with i
         assert.deepEqual(Object.entries(props.initialLayout as Record<string, object>), [
             ['card-1', { col: 0, row: 0, w: 30, h: 25 }],
             ['card-2', { col: 31, row: 0, w: 16, h: 9 }],
-            ['card-3', { col: 31, row: 10, w: 16, h: 7 }],
+            ['card-3', { col: 31, row: 10, w: 16, h: SPAN_DEFAULT.text.h }],
             ['card-4', { col: 0, row: 26, w: 20, h: 12 }],
         ]);
+        assert.deepEqual(new Set(Object.values(props.initialMine)), new Set(['moved']));
+        assert.deepEqual(props.initialPads, {});
         assert.deepEqual(props.ratios, { 'card-1': 1.5 });
         assert.deepEqual(
             props.widgets.map(({ id, kind }: { id: string; kind: string }) => [id, kind]),

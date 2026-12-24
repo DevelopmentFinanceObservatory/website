@@ -329,7 +329,7 @@ const About = ({ items, share }: { items: Component['items']; share: Component }
 const Page = ({ component }: { component: Component }) => {
     const { warnings, items } = withKeepingOnce(component);
     const cards = component.layout && boardCardsOf(items);
-    const board = component.layout && boardOf(component.layout, cardId);
+    const board = component.layout && cards && boardOf(component.layout, cards.widgets);
     const column = <Items items={items} share={component} />;
 
     return (

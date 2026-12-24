@@ -10,23 +10,24 @@ import { asRecord } from '../asRecord.ts';
 
 /** Where a card stands after the one before it: on a new line, to the right of it and its stack,
  *  or under it in the same stack. */
-type Place = 'line' | 'beside' | 'below';
+type Place = 'new_line' | 'beside' | 'below';
 
 export type LayoutCard = {
     place: Place;
     width: number;
-    height: number;
+    /** The height its author saw, which holds the card's place until its content is measured. */
+    height?: number;
     plot_ratio?: number;
-    row_pitch?: number;
+    bar_pitch?: number;
     rows_shown?: number;
-    spare?: number;
+    spare_height?: number;
 };
 
 export const isNumber = (value: unknown): value is number =>
     typeof value === 'number' && Number.isFinite(value);
 
 /** The layout a page is served with, or null for none and for one that does not give each of its
- *  `count` items a size. A place the site does not know starts a line. */
+ *  `count` items a width. A place the site does not know starts a line. */
 export const readPageLayout = (value: unknown, count: number): LayoutCard[] | null => {
     if (!Array.isArray(value) || value.length !== count || count === 0) return null;
 
@@ -37,21 +38,23 @@ export const readPageLayout = (value: unknown, count: number): LayoutCard[] | nu
 
             return isNumber(given) && given > 0 ? given : null;
         };
-        const [width, height] = [size('width'), size('height')];
+        const width = size('width');
 
-        if (width === null || height === null) return [];
+        if (width === null) return [];
 
         return [
             {
-                place: (['beside', 'below'] as const).find((at) => at === fields.place) ?? 'line',
+                place:
+                    (['beside', 'below'] as const).find((at) => at === fields.place) ?? 'new_line',
                 width,
-                height,
                 ...Object.fromEntries(
-                    ['plot_ratio', 'row_pitch', 'rows_shown', 'spare'].flatMap((key) => {
-                        const given = size(key);
+                    ['height', 'plot_ratio', 'bar_pitch', 'rows_shown', 'spare_height'].flatMap(
+                        (key) => {
+                            const given = size(key);
 
-                        return given === null ? [] : [[key, given]];
-                    }),
+                            return given === null ? [] : [[key, given]];
+                        },
+                    ),
                 ),
             },
         ];

@@ -888,8 +888,8 @@ test('a titled text card stays in canvas order as a native note', async () => {
             title: 'Share',
             items: [noteId, ITEM],
             layout: [
-                { place: 'line', width: 14, height: 7 },
-                { place: 'line', width: 30, height: 25 },
+                { place: 'new_line', width: 14, height: 7 },
+                { place: 'new_line', width: 30, height: 25 },
             ],
         },
     ]);
@@ -921,14 +921,14 @@ test('a page draft lays its items out as the rows of the canvas, within the boun
 
         return [draft.items.map((item) => item.on), draft.layout];
     };
-    const late = { place: 'line', width: SPAN_DEFAULT.text.w, height: SPAN_DEFAULT.text.h };
+    const late = { place: 'new_line', width: SPAN_DEFAULT.text.w, height: SPAN_DEFAULT.text.h };
     const laid = [
         ['b', 'a', 'c', 'd', 'late'],
         [
-            { place: 'line', width: 16, height: 20 },
+            { place: 'new_line', width: 16, height: 20 },
             { place: 'beside', width: 16, height: 9 },
             { place: 'below', width: 16, height: 10 },
-            { place: 'line', width: 100, height: 20_000 },
+            { place: 'new_line', width: 100, height: 20_000 },
             late,
         ],
     ];
@@ -943,24 +943,31 @@ test('a page draft lays its items out as the rows of the canvas, within the boun
         ratios: { a: 9, b: 1.25 },
         pitches: { a: 0.1 },
         shownRows: { a: 5000, b: 12 },
-        pads: { a: 2.4, b: 0 },
+        pads: { a: 2.4, b: -1 },
     });
 
     assert.deepEqual(shaped?.slice(0, 2), [
         {
-            place: 'line',
+            place: 'new_line',
             width: 16,
             height: 9,
             plot_ratio: 6,
-            row_pitch: 0.5,
+            bar_pitch: 0.5,
             rows_shown: 2000,
-            spare: 2,
+            spare_height: 2,
         },
-        { place: 'line', width: 16, height: 20, plot_ratio: 1.25, rows_shown: 12 },
+        {
+            place: 'new_line',
+            width: 16,
+            height: 20,
+            plot_ratio: 1.25,
+            rows_shown: 12,
+            spare_height: 0,
+        },
     ]);
 });
 
-test('a page is laid out only when each of its items has a size', () => {
+test('a page is laid out only when each of its items has a width', () => {
     const items = [
         { ...COMPONENT, id: ITEM, kind: 'note' },
         { ...COMPONENT, id: LAST, kind: 'note' },
@@ -971,22 +978,22 @@ test('a page is laid out only when each of its items has a size', () => {
     // A place the site does not know starts a line.
     assert.deepEqual(
         layoutOf([
-            { place: 'line', ...size, plot_ratio: 1.5 },
-            { place: 'above', ...size, rows_shown: 'all' },
+            { place: 'new_line', ...size, plot_ratio: 1.5 },
+            { place: 'above', width: 20, rows_shown: 'all', spare_height: 0 },
         ]),
         [
-            { place: 'line', ...size, plot_ratio: 1.5 },
-            { place: 'line', ...size },
+            { place: 'new_line', ...size, plot_ratio: 1.5 },
+            { place: 'new_line', width: 20 },
         ],
     );
 
     for (const layout of [
         undefined,
         null,
-        [{ place: 'line', ...size }],
+        [{ place: 'new_line', ...size }],
         [
-            { place: 'line', ...size },
-            { place: 'below', width: 20 },
+            { place: 'new_line', ...size },
+            { place: 'below', height: 9 },
         ],
     ]) {
         assert.equal(layoutOf(layout), null);
