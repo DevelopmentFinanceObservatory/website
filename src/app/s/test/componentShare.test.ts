@@ -579,6 +579,21 @@ test('a page with a layout is drawn on the board, each card in its place, with i
     }
 
     assert.ok(!html(fresh).includes(behind));
+
+    // A citation has no data, so it takes no part in the period.
+    const cite = componentOf({
+        ...common,
+        id: 'comp_00000000000000000000000006',
+        kind: 'citation',
+    });
+    const dated = { ...first, chart: { ...first.chart, info: { ...INFO, dataThrough: '2023' } } };
+
+    assert.ok(cite);
+    assert.ok(
+        html({ ...page, layout: null, items: [dated, cite] }).includes(
+            'Data through 2023 · may not be the latest',
+        ),
+    );
     assert.ok(
         rendered({
             ...common,

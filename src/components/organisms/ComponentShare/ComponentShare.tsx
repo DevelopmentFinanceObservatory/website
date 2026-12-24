@@ -319,7 +319,7 @@ const staleLineOf = (cards: readonly Component[]): string | null =>
         ? staleText(
               dataThroughText(
                   cards
-                      .filter(({ kind }) => kind !== 'note')
+                      .filter(({ kind }) => isDrawn(kind))
                       .map(({ chart }) => cardDataDates(chart?.info).dataThrough),
               ),
           )
@@ -330,8 +330,8 @@ const StaleNote = ({ cards }: { cards: readonly Component[] }) => {
 
     return (
         line && (
-            <p>
-                <CanvasNote>{line}</CanvasNote>
+            <p className={styles.stale}>
+                <CanvasNote className={styles.staleLine}>{line}</CanvasNote>
             </p>
         )
     );
