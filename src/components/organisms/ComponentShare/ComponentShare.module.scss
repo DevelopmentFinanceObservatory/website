@@ -182,6 +182,11 @@ $key-number-width: 20 * 24px;
     white-space: pre-wrap;
 }
 
+// A long period takes a second line on a narrow screen.
+.stale .staleLine {
+    white-space: normal;
+}
+
 .rows {
     overflow: auto;
 

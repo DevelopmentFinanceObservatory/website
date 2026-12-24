@@ -551,6 +551,7 @@ const CardInfoPanel = ({
     shared,
     snapshot,
     live,
+    staleLine,
     canShare = false,
     citeLink,
     onCiteLink,
@@ -568,6 +569,8 @@ const CardInfoPanel = ({
     // The live canvas the card is shown on, whose slot says how current its
     // data is.
     live?: LiveCanvas;
+    // What a shared component says of a card whose data may not be the latest.
+    staleLine?: string;
     canShare?: boolean;
     // Where the snapshot link to cite the card stands, when it was asked for.
     citeLink?: CitedSnapshot | CiteAsk;
@@ -586,7 +589,7 @@ const CardInfoPanel = ({
             snapshotUrl: snapshot ? snapshot.citeAs : snapshotUrlOf(made?.id),
             snapshotAsOf: snapshotAsOfOf(snapshot ?? made),
             canShare,
-            slotLine: widget && slotLineOf(widget, live),
+            slotLine: staleLine ?? (widget && slotLineOf(widget, live)),
         });
     const download = widget && <CardDownload widget={widget} shared={shared} />;
 
