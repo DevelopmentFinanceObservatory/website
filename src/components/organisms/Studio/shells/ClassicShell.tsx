@@ -45,7 +45,7 @@ const ClassicShell = () => {
         save,
         modals,
         landingHistory,
-        mode: { current: mode, leaving, inWorkspace, begin, sendDraft, startNew },
+        mode: { current: mode, leaving, inWorkspace, begin, sendDraft, startNew, clear, putAside },
         stage: { sectionRef, theme: derivedTheme, filtersRow, chatShown },
         drafts: {
             query,
@@ -167,6 +167,8 @@ const ClassicShell = () => {
                     createShare={save.createShare}
                     buildSnapshot={save.buildSnapshot}
                     guest={guest}
+                    onClear={clear}
+                    onSignIn={putAside}
                 />
             )}
 
@@ -178,7 +180,7 @@ const ClassicShell = () => {
                 title={inWorkspace && phone ? title : undefined}
                 titleEditable={inWorkspace && phone && !readOnly}
                 onEditTitle={modals.title.show}
-                onBack={mode === 'start' || readOnly ? undefined : startNew}
+                onBack={mode === 'start' || readOnly ? undefined : () => startNew()}
                 // A share is a plain read-only view with the logo and title
                 // only, and no way back or account.
                 back={!readOnly}
@@ -190,7 +192,7 @@ const ClassicShell = () => {
                             variant="bordered"
                             className={styles.barExtra}
                             style={{ '--i': 0 } as React.CSSProperties}
-                            onClick={startNew}
+                            onClick={() => startNew()}
                         >
                             New Chat
                         </Button>
@@ -250,7 +252,7 @@ const ClassicShell = () => {
                         title={title}
                         onEditTitle={modals.title.show}
                         phone={phone}
-                        onNewChat={startNew}
+                        onNewChat={() => startNew()}
                         onCustomize={() => modals.customize.setOpen((prev) => !prev)}
                         onShare={readOnly ? undefined : () => modals.share.show({ kind: 'whole' })}
                         tidy={!readOnly && visibleWidgets.length > 1 ? tidy : undefined}

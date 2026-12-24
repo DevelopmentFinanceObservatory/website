@@ -166,6 +166,7 @@ import {
     withQuestion,
     answeredPause,
     type ApprovedPlan,
+    type HeldPause,
     type Pause,
     type PlanState,
 } from '@/lib/studio/plan';
@@ -4199,6 +4200,36 @@ export const useChat = (
         [replyStore],
     );
 
+    // The plan or question the page waits on, to open again after hydrate()
+    // (reopenPause). A guest's page puts it away, since the harness's state,
+    // which gives an account its pause back (reattach), is refused to a guest.
+    const heldPause = useCallback((): HeldPause | null => {
+        const pause = pendingInterruptRef.current;
+
+        return pause && { turn: pauseTurnRef.current, pause, turnPlan: turnPlanRef.current };
+    }, []);
+    // Ends hydrate() for a page that reads no harness state: removals owed go
+    // again at once, and `held` waits for its answer.
+    const reopenPause = useCallback(
+        (held: HeldPause | null) => {
+            setOwedHeld(false);
+
+            if (!held) return;
+
+            const { turn, pause, turnPlan } = held;
+
+            pauseTurnRef.current = turn;
+            pendingInterruptRef.current = pause;
+            turnPlanRef.current = pause.plan ?? turnPlan;
+            setState((prev) => ({
+                ...prev,
+                plan: pause.plan ?? null,
+                clarify: pause.clarify ?? null,
+            }));
+        },
+        [setOwedHeld],
+    );
+
     const snapshot = useCallback(
         () => ({
             sessionId: sessionRef.current,
@@ -4267,6 +4298,8 @@ export const useChat = (
         reset,
         hydrate,
         reattach,
+        heldPause,
+        reopenPause,
         snapshot,
     };
 };

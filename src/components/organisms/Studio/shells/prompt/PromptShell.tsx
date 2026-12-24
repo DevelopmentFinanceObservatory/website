@@ -385,7 +385,7 @@ const PromptStage = () => {
         modals,
         landingHistory,
         examples,
-        mode: { current: mode, leaving, inWorkspace, begin, sendDraft, startNew },
+        mode: { current: mode, leaving, inWorkspace, begin, sendDraft, startNew, clear, putAside },
         stage: { sectionRef, theme },
         drafts: {
             query,
@@ -546,10 +546,8 @@ const PromptStage = () => {
         overlay && panelOpen,
     );
 
-    const newSession = (how: 'button' | 'back') => {
-        report('studio.new_session', { how });
-        startNew();
-    };
+    const newSession = (how: 'button' | 'back') =>
+        startNew(() => report('studio.new_session', { how }));
 
     const docked = mode !== 'start';
     // One callback for the life of the shell, so a re-render never detaches
@@ -726,6 +724,8 @@ const PromptStage = () => {
                     createShare={save.createShare}
                     buildSnapshot={save.buildSnapshot}
                     guest={guest}
+                    onClear={clear}
+                    onSignIn={putAside}
                 />
             )}
 

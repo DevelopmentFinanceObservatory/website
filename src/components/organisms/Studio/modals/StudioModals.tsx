@@ -1,5 +1,6 @@
 'use client';
 
+import ClearModal from './ClearModal';
 import CustomizePanel from './CustomizePanel';
 import EditTitleModal from './EditTitleModal';
 import NoteModal from './NoteModal';
@@ -30,6 +31,11 @@ type StudioModalsProps = {
     buildSnapshot: () => SavedConversation | null;
     // Signed out: the share dialog makes unowned snapshots only.
     guest?: boolean;
+    // Clears the canvas once the guest has said so.
+    onClear: () => void;
+    // Keeps the canvas for a guest who leaves to sign in. False when it could
+    // not be kept.
+    onSignIn: () => boolean;
     // A card's title as its face shows it (the Publish tab's list).
     cardTitleOf: (id: string) => string;
 };
@@ -37,7 +43,7 @@ type StudioModalsProps = {
 /**
  * Every Studio dialog, wired to the canvas document: Customize (theme),
  * Text Card (add/edit), Edit Title (a card's, the conversation's), Note,
- * Share. Each is keyed per OPENING (modals.seq) so its fields start from the
+ * Share, and the question before a guest's canvas is cleared. Each is keyed per OPENING (modals.seq) so its fields start from the
  * right prefill and the node survives its close animation.
  */
 const StudioModals = ({
@@ -50,6 +56,8 @@ const StudioModals = ({
     createShare,
     buildSnapshot,
     guest = false,
+    onClear,
+    onSignIn,
     cardTitleOf,
 }: StudioModalsProps) => {
     const admin = useAdmin(!guest);
@@ -151,6 +159,13 @@ const StudioModals = ({
                         doc.removeNote(modals.note.editingId);
                     }
                 }}
+            />
+            <ClearModal
+                key={`clear-${seq}`}
+                open={modals.clear.open}
+                onOpenChange={modals.clear.setOpen}
+                onClear={onClear}
+                onSignIn={onSignIn}
             />
             <ShareModal
                 key={`share-${seq}`}
