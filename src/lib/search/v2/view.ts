@@ -401,6 +401,13 @@ export const scopeOptions = (part: Part): ScopeAxis[] => {
     return [...axes].map(([axis, options]) => ({ axis, options }));
 };
 
+/** `axis` without the options that edit the part's dataset: each keeps the
+ *  dataset's unit, so none helps where that unit is what route 7 refused. */
+export const datasetScope = ({ axis, options }: ScopeAxis): ScopeAxis => ({
+    axis,
+    options: options.filter(({ action }) => action?.kind !== 'edit'),
+});
+
 /** The answer states unit scope alternatives (relation `scope`, axis `unit`):
  *  the part's unit token opens the currency picker only then, else it is
  *  plain words. */

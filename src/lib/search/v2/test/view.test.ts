@@ -53,6 +53,7 @@ import {
     partTotal,
     previewTable,
     previewView,
+    datasetScope,
     scopeOptions,
     sentenceBlocks,
     whyRows,
@@ -265,6 +266,14 @@ test('scope options group by axis, and only an inactive option with an edit is o
     );
     assert.equal(source?.options[0]?.available, false);
     assert.equal(source?.options[0]?.reason, 'no_data_at_place');
+
+    // Beside a refusal of the dataset's unit, the rows that edit the dataset go.
+    const other = { ...unit!.options[1]!, action: { kind: 'dataset', dataset: 'spec_b' } as const };
+
+    assert.deepEqual(datasetScope({ axis: 'unit', options: [...unit!.options, other] }).options, [
+        unit!.options[0],
+        other,
+    ]);
     assert.deepEqual(
         alsoAvailable(part).map((entry) => entry.key),
         ['edit:unit:EUR'],

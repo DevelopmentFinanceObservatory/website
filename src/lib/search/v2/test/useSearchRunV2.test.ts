@@ -1204,13 +1204,18 @@ test('a refusal that stands is read once and keeps its reason', async (t) => {
                         422,
                     ),
                 );
-                const hook = renderHook(() =>
-                    useOptionPicker({
+                const phases: string[] = [];
+                const hook = renderHook(() => {
+                    const picker = useOptionPicker({
                         options: useSearchRunV2().options,
                         dataset: AID_DATASET,
                         role: CURRENCY_ROLE,
-                    }),
-                );
+                    });
+
+                    if (phases.at(-1) !== picker.phase) phases.push(picker.phase);
+
+                    return picker;
+                });
 
                 for (let opened = 0; opened < 3; opened += 1) {
                     hook.result().load();
@@ -1224,6 +1229,8 @@ test('a refusal that stands is read once and keeps its reason', async (t) => {
                     assert.equal(failure.problem.detail, detail);
                 }
 
+                // Opened again, the menu shows the reason at once.
+                assert.deepEqual(phases, ['idle', 'loading', 'failed']);
                 assert.equal(sent.length, 1);
                 hook.unmount();
             },
