@@ -47,6 +47,8 @@ export type InputRef = {
     at_mint?: true;
 };
 
+export type CitedInput = Omit<InputRef, 'label'> & { label?: string };
+
 /** A unit by dcid (`ref`), by ISO 4217 code (`currency`), or both, with
  *  its price basis and, for constant prices, the base year and whose prices
  *  deflated it (`donor`, `recipient` or `national`) where the record says. */
@@ -95,7 +97,7 @@ export type OpenDimension = {
  *  values the card draws (`values`) only when it lists every one, as `count`
  *  entries with distinct refs. The reader leaves out a list that does not. */
 export type Drawn = {
-    dimensions?: { property: Ref; count: number; of: number; values?: DrawnValue[] }[];
+    dimensions?: { property: Ref; count: number | null; of?: number; values?: DrawnValue[] }[];
     series?: number;
     period?: Span;
 };
@@ -176,7 +178,8 @@ export type Cite = {
     data?: string;
     component_id?: string;
     revision?: number;
-    inputs?: InputRef[];
+    /** What a calculation read. A v2 input whose name is unknown has no label. */
+    inputs?: CitedInput[];
 };
 
 export type Description = {
@@ -286,15 +289,25 @@ const asVersion: Reader<Version> = (value) => {
     return id && contentVersion ? { id, content_version: contentVersion } : undefined;
 };
 
-const asInputRef: Reader<InputRef> = (value) => {
+const asCitedInput: Reader<CitedInput> = (value) => {
     const record = asRecord(value);
     const id = orNull(asText)(record?.['id']);
     const contentVersion = asText(record?.['content_version']);
-    const label = asText(record?.['label']);
 
-    return record && id !== undefined && contentVersion && label
-        ? { id, content_version: contentVersion, label, ...asAtMint(record) }
+    return record && id !== undefined && contentVersion
+        ? {
+              id,
+              content_version: contentVersion,
+              ...optional(record, 'label', asText),
+              ...asAtMint(record),
+          }
         : undefined;
+};
+
+const asInputRef: Reader<InputRef> = (value) => {
+    const input = asCitedInput(value);
+
+    return input?.label ? { ...input, label: input.label } : undefined;
 };
 
 const asSimpleUnit: Reader<SimpleUnit> = (value) => {
@@ -424,7 +437,7 @@ const asOpenDimension: Reader<OpenDimension> = (value) => {
 // entries with distinct refs. A list that disagrees with its count would
 // show part of the values as all of them, so it does not read.
 const valuesCounted =
-    (count: number): Reader<DrawnValue[]> =>
+    (count: number | null): Reader<DrawnValue[]> =>
     (value) => {
         const values = listOf(asDrawnValue)(value);
 
@@ -436,11 +449,15 @@ const valuesCounted =
 const asDrawnDimension: Reader<NonNullable<Drawn['dimensions']>[number]> = (value) => {
     const record = asRecord(value);
     const property = asRef(record?.['property']);
-    const count = asCount(record?.['count']);
-    const of = asCount(record?.['of']);
+    const count = orNull(asCount)(record?.['count']);
 
-    return record && property && count !== undefined && of !== undefined
-        ? { property, count, of, ...optional(record, 'values', valuesCounted(count)) }
+    return record && property && count !== undefined
+        ? {
+              property,
+              count,
+              ...optional(record, 'of', asCount),
+              ...optional(record, 'values', valuesCounted(count)),
+          }
         : undefined;
 };
 
@@ -584,7 +601,7 @@ const asCite: Reader<Cite> = (value) => {
               ...optional(record, 'data', asText),
               ...optional(record, 'component_id', asText),
               ...optional(record, 'revision', asCount),
-              ...optional(record, 'inputs', listOf(asInputRef)),
+              ...optional(record, 'inputs', listOf(asCitedInput)),
           }
         : undefined;
 };

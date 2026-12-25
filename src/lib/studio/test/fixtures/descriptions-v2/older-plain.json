@@ -1,0 +1,131 @@
+{
+    "describes": {
+        "kind": "card_revision",
+        "component_id": "comp_01MAQ3XX95A72XR6NY9TZKJN3Z",
+        "revision": 1
+    },
+    "title": "Net disbursements to Kenya for official development assistance, 2018 to 2022",
+    "lead": "Official development assistance (net disbursements) for United Kingdom / Kenya stood at US$55.4 million in 2022.",
+    "about": {
+        "measure": {
+            "label": "net disbursements",
+            "definition": "The amount released to recipients in a period, less any loan principal repaid or grants recovered in the same period."
+        },
+        "fixed": [
+            {
+                "property": {
+                    "ref": "financingRecipient",
+                    "label": "recipient"
+                },
+                "value": {
+                    "ref": "country/KEN",
+                    "label": "Kenya"
+                }
+            },
+            {
+                "property": {
+                    "ref": "dac2aAidType",
+                    "label": "aid type"
+                },
+                "value": {
+                    "ref": "DAC2aAidType206",
+                    "label": "official development assistance",
+                    "definition": "Official development assistance disbursed to a recipient, measured gross or net of repayments, recoveries and offsetting entries for debt relief."
+                }
+            }
+        ],
+        "drawn": {
+            "dimensions": [
+                {
+                    "property": {
+                        "ref": "financingProvider",
+                        "label": "provider"
+                    },
+                    "count": 1,
+                    "of": 76,
+                    "values": [
+                        {
+                            "ref": "country/GBR",
+                            "label": "United Kingdom"
+                        }
+                    ]
+                }
+            ],
+            "series": 1,
+            "period": {
+                "start": "2018",
+                "end": "2022",
+                "grain": "year"
+            }
+        },
+        "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+        }
+    },
+    "sources": [
+        {
+            "ref": "provenance/OECDDAC2A",
+            "label": "OECD DAC2A",
+            "publisher": "OECD",
+            "licence": "OECD Terms and Conditions",
+            "series": 1,
+            "documentation": "/v2/graph/node/detail?id=provenance%2FOECDDAC2A"
+        }
+    ],
+    "freshness": {
+        "latest_period": "2022",
+        "series_reaching_it": 1,
+        "estimated_values": null,
+        "provisional_values": null,
+        "partial_periods": []
+    },
+    "steps": [
+        {
+            "id": "s1",
+            "op": "select",
+            "input": {
+                "id": "spec_af1bf0f39a1618acf66df456bf851d51",
+                "content_version": "cv_42590b0ff52950e64a65ada6e0beed8b",
+                "label": "Net disbursements to Kenya for official development assistance"
+            },
+            "policy": "card_selection",
+            "params": {
+                "coordinates": {
+                    "financingProvider": ["country/GBR"],
+                    "financingRecipient": ["country/KEN"],
+                    "stat_var": ["Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"]
+                },
+                "window": {
+                    "end": "2022",
+                    "start": "2018"
+                }
+            },
+            "kept": {
+                "series": 1
+            },
+            "text": "Drew 1 series of net disbursements to Kenya for official development assistance, 2018 to 2022."
+        }
+    ],
+    "caveats": [
+        {
+            "kind": "official_donors_read",
+            "text": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+        }
+    ],
+    "cite": {
+        "component_id": "comp_01MAQ3XX95A72XR6NY9TZKJN3Z",
+        "revision": 1,
+        "title": "Net disbursements to Kenya for official development assistance",
+        "text": "OECD DAC2A (2026), via the Development Finance Observatory",
+        "id": "spec_af1bf0f39a1618acf66df456bf851d51",
+        "content_version": "cv_42590b0ff52950e64a65ada6e0beed8b",
+        "retrieved": "2026-12-25",
+        "data": "/v2/datasets/spec_af1bf0f39a1618acf66df456bf851d51/versions/cv_42590b0ff52950e64a65ada6e0beed8b"
+    },
+    "gaps": ["steps.source_pipeline", "freshness.estimated_values", "freshness.provisional_values"],
+    "built_from": {
+        "facts_schema": 1,
+        "vocabulary": "voc_55f178cf550995ea6857f0ac249a6dfb"
+    }
+}

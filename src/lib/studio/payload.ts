@@ -435,6 +435,12 @@ export const warnDescriptionRefused = (
     });
 };
 
+/** `payload` with the `description` its card's body states beside it, where
+ *  dfo-apis' v2 card reads and drawings put it. A body with none leaves the
+ *  payload as it is, its own `description` included. */
+export const describedPayload = (payload: UnknownRecord, description: unknown): UnknownRecord =>
+    description === undefined || description === null ? payload : { ...payload, description };
+
 /** The envelope's stored `description` as the reader takes it: read, or
  *  refused with the reason. Undefined for a payload without one, such as a
  *  card issued before descriptions existed. A refused description is logged
@@ -457,6 +463,16 @@ export const payloadDescription = (
 
     return read;
 };
+
+/** The description of a component frame, stated beside its payload or in it
+ *  (`payloadDescription`). */
+export const frameDescription = (frame: {
+    payload?: UnknownRecord | null;
+    description?: unknown;
+}): DescriptionRead | undefined =>
+    frame.payload
+        ? payloadDescription(describedPayload(frame.payload, frame.description))
+        : undefined;
 
 /** The description a read holds; undefined when it is absent or refused. */
 export const describedBy = (read: DescriptionRead | undefined): Description | undefined =>

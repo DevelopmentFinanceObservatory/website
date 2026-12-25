@@ -273,11 +273,13 @@ export const describedCredit = (
     }
 
     const sources = Array.isArray(stored['sources']) ? stored['sources'] : [];
+    const cite = asRecord(stored['cite']);
 
     return {
         computed: isComputedBy(
             asRecord(stored['describes'])?.['kind'],
-            asRecord(stored['cite'])?.['id'],
+            cite?.['id'],
+            cite?.['inputs'],
         ),
         names: sources.flatMap((value) => {
             const source = asRecord(value);

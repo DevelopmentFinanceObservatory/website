@@ -26,8 +26,8 @@ import { comparison } from './comparison.ts';
 import {
     asUnit,
     describedBy,
+    frameDescription,
     payloadChart,
-    payloadDescription,
     payloadFrameRef,
     payloadNoteText,
     payloadProvenance,
@@ -711,7 +711,7 @@ export const planStepOf = (
 
 /** One created component → one canvas widget. */
 export const widgetFromComponent = (frame: ComponentCreated): Widget | null => {
-    const description = describedBy(payloadDescription(frame.payload));
+    const description = describedBy(frameDescription(frame));
     const widget = componentWidget(frame, description);
     const planStep = planStepOf(frame.created_from);
     const cardChanges = cardChangesOf(frame.card_changes);
@@ -843,7 +843,7 @@ const revisedInfo = (
 export const revisedValues = (
     widget: Widget,
     frame: ComponentRevised,
-    read: DescriptionRead | undefined = payloadDescription(frame.payload),
+    read: DescriptionRead | undefined = frameDescription(frame),
 ): { info: CardInfo | undefined; values: CardValues } | null => {
     const values = frame.payload && payloadValues(widget.kind, frame.payload);
 
@@ -877,7 +877,7 @@ const retitle = (widget: Widget, title: string): Widget =>
 export const reviseWidget = (
     widget: Widget,
     frame: ComponentRevised,
-    read: DescriptionRead | undefined = payloadDescription(frame.payload),
+    read: DescriptionRead | undefined = frameDescription(frame),
 ): Widget => {
     const { payload } = frame;
 

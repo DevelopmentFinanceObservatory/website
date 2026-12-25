@@ -850,6 +850,9 @@ export type ComponentCreated = {
     replaces?: string | null;
     // The `warnings` of the component's body, as dfo-apis serves them.
     warnings?: Warning[] | null;
+    // The `description` of a v2 component's body, unread. An /api card's is in
+    // its payload.
+    description?: unknown;
 };
 
 export type ComponentRevised = {
@@ -869,6 +872,8 @@ export type ComponentRevised = {
     // The `warnings` of the component's body, as dfo-apis serves them. They
     // replace the card's, so an empty or absent list clears them.
     warnings?: Warning[] | null;
+    // As ComponentCreated's.
+    description?: unknown;
 };
 
 export type ElicitationOption = {

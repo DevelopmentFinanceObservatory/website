@@ -19,7 +19,7 @@ import type {
     Widget,
 } from '../chat/widgets.ts';
 import { THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
-import { isOverlap, OVERLAP_CODE, warningText } from '../search/v2/warnings.ts';
+import { isOverlap, OVERLAP_CODE, warningsOf, warningText } from '../search/v2/warnings.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
@@ -810,7 +810,8 @@ const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set([
 /** The caveats a card states on its face, one sentence each, wherever the
  *  card is shown: the owner's Studio, a snapshot, an embed, or a live share.
  *  A described card reads the sentences of the caveats in FACE_CAVEAT_KINDS,
- *  and its other caveats stay in More Info. A legacy card reads the coverage gaps its provenance warned of.
+ *  and of those that repeat one of its version's `warnings`, which have the
+ *  warning's code for a kind. Its other caveats stay in More Info. A legacy card reads the coverage gaps its provenance warned of.
  *  A card with the `warnings` of its version states each of them. A foot of
  *  one line shows the first sentence and folds the others into "+N more", so
  *  an overlap comes first, then a served partial or projected period's label
@@ -823,9 +824,12 @@ export const faceCaveatsOf = (
         | undefined,
 ): string[] => {
     const description = info && cardDescription(info);
+    const warned = new Set(warningsOf(info?.warnings).map(({ code }) => code));
     const caveats = [
         ...(description
-            ? description.caveats.filter(({ kind }) => FACE_CAVEAT_KINDS.has(kind))
+            ? description.caveats.filter(
+                  ({ kind }) => FACE_CAVEAT_KINDS.has(kind) || warned.has(kind),
+              )
             : (info?.leftOut ?? []).map((text) => ({ kind: 'coverage_gap', text }))),
         ...(info ? cardWarnings(info) : []).map((warning) => ({
             kind: warning.code,

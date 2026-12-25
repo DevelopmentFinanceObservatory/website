@@ -2,7 +2,7 @@ import { asRecord } from '../asRecord.ts';
 import type { TextWidget, Widget } from '../chat/widgets.ts';
 import type { LiveFactSummary } from '../studio/liveBackend.ts';
 import { faceCaveatsOf, widgetFromLiveCard } from '../studio/liveCards.ts';
-import { statedCodes } from '../studio/payload.ts';
+import { describedPayload, statedCodes } from '../studio/payload.ts';
 import { widgetTitle } from '../studio/widgetTitle.ts';
 import {
     type Component,
@@ -36,13 +36,14 @@ const DRAWN_TYPES: Record<DrawnKind, string> = {
 /**
  * The card a component's first-party drawing draws, as Studio draws a live card
  * (`widgetFromLiveCard`), or null for a drawing of another component, revision or kind, and for one
- * that resolves none.
+ * that resolves none. `description` is the one the component's body states beside its payload.
  */
 export const shareChartOf = (
     id: string,
     revision: number,
     kind: unknown,
     value: unknown,
+    description?: unknown,
 ): SharedWidget | null => {
     const chart = asRecord(value);
     const drawing = asRecord(chart?.resolved_payload);
@@ -64,7 +65,7 @@ export const shareChartOf = (
         {
             component_id: id,
             revision,
-            payload: drawing,
+            payload: describedPayload(drawing, description),
             fact_summary: facts as LiveFactSummary,
         },
     );
@@ -136,7 +137,7 @@ export const readComponentChart = async (
         }
 
         const drawing = asRecord(asRecord(body.payload)?.chart);
-        const chart = shareChartOf(card.id, card.revision, card.kind, drawing);
+        const chart = shareChartOf(card.id, card.revision, card.kind, drawing, body.description);
 
         if (!chart) throw new ComponentError('backend_invalid', res.status);
 

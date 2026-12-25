@@ -21,7 +21,7 @@ export const lineDrawing = (
         stored_intent: {},
         resolved_payload: {
             ...drawing,
-            // The saved card's description lives on the legacy read alone.
+            // A v2 body states its description beside its payload.
             description: undefined,
             component_id: id,
             revision,

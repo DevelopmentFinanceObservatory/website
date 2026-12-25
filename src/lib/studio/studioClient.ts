@@ -42,6 +42,7 @@ import { warningsOf } from '../search/v2/warnings.ts';
 import { SIGN_IN_REQUIRED } from './studioAccess.ts';
 import { isTextTooLong, TEXT_TOO_LONG_MESSAGE } from './interruptText.ts';
 import { type LiveCard, periodFieldsOf } from './liveBackend.ts';
+import { describedPayload } from './payload.ts';
 import { uuid } from '../uuid.ts';
 
 /**
@@ -1628,7 +1629,7 @@ export type ComponentRead = LiveCard & { catalog_version: string };
 
 // One component revision's read body, through the site's proxy of the
 // Presentation API's read route: a `comp_` component's chart, with the
-// component's `warnings` in it. Null on any failure, logged with the ids.
+// component's `warnings` and `description` in it. Null on any failure, logged with the ids.
 const readComponentBody = async (
     componentId: string,
     revision: number,
@@ -1659,7 +1660,11 @@ const readComponentBody = async (
             body.revision === revision &&
             drawing?.component_id === componentId &&
             drawing.revision === revision
-            ? { ...chart, warnings: warningsOf(body.warnings) }
+            ? {
+                  ...chart,
+                  resolved_payload: describedPayload(drawing, body.description),
+                  warnings: warningsOf(body.warnings),
+              }
             : null;
     } catch (error) {
         console.warn('component revision read failed', { componentId, revision, error });
