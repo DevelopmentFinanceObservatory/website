@@ -579,9 +579,8 @@ The API needs no change. It gives out version 1 definitions on `/api`, which the
 
 Search, downloads, Studio for guests and accounts, sign-in with a conversation in progress, and new shares work in this state. Component pages, their embeds and files, `/v/{cv}` links and conversations that the v2 assistant wrote open. Data from v2 goes on refreshing. These things stop:
 
-- A canvas made with the v2 assistant cannot get a new live link. The share dialog says "This cannot be shared as it stands." A snapshot link works.
-- The unit of a card made with the v2 assistant cannot change. Studio answers "This card's unit cannot change."
-- On new cards the list of base years is empty, and a card at current prices cannot move to constant prices from the unit menu. A reader can ask for constant prices in words. These cards keep that limit after v2 returns.
+- A canvas that holds a card made with the v2 assistant cannot get a new live link, and such a card cannot get a new link of its own, live or snapshot. The share dialog says "This cannot be shared as it stands." A snapshot link to the whole canvas works.
+- A card made with the v2 assistant has no menu to change its unit. A page open since before the assistant went back still shows the menu, and Studio answers a pick with "This card's unit cannot change."
 - Studio and the Library make no new component pages. Owners can edit and withdraw the ones they have.
 
 To return to v2, go through the steps in reverse: the v2 assistant, then the six website switches. Conversations, datasets and shares made in between stay.
