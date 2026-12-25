@@ -3,12 +3,12 @@
  * question shows (currency, prices and, for constant prices, the base year),
  * the rows each chip's list offers, and the unit a pick moves to. Every pick
  * lands on a unit the offer serves: a currency that lacks the price basis in
- * force takes one it has, and a base year outside the new currency's range
- * moves to the nearer end, as /data's unit picker does.
+ * force takes one it has, and a base year the new currency does not take
+ * becomes the nearest one it does, which its chip shows.
  */
 
 import { capitalise } from '../capitalise.ts';
-import { clamp } from '../search/unitPicker.ts';
+import { type YearSpan, yearsIn } from '../yearSpans.ts';
 import type { UnitAnswer, UnitChoice, UnitCurrency, UnitOffer, UnitPrices } from './wire.ts';
 
 export type UnitChipKey = 'currency' | 'prices' | 'year';
@@ -38,17 +38,13 @@ export const offeredCurrency = (offer: UnitOffer, code: string): UnitCurrency | 
 export const currencyLabel = (offer: UnitOffer, code: string): string =>
     capitalise(offeredCurrency(offer, code)?.name ?? code);
 
-/** The run of base years `currency`'s constant prices take, or null. */
-export const yearRange = (
-    currency: UnitCurrency | undefined,
-): { min: number; max: number } | null => {
-    const min = currency?.base_year_min;
-    const max = currency?.base_year_max;
+/** The spans of base years `currency`'s constant prices take, ascending. */
+const yearSpans = (currency: UnitCurrency | undefined): YearSpan[] =>
+    currency?.prices.includes('constant') ? (currency.base_years ?? []) : [];
 
-    return currency?.prices.includes('constant') && min != null && max != null
-        ? { min, max }
-        : null;
-};
+/** The spans of base years the unit's currency takes, ascending. */
+export const baseYearSpans = (offer: UnitOffer, unit: UnitChoice): YearSpan[] =>
+    yearSpans(offeredCurrency(offer, unit.currency));
 
 /** The chips for `unit`: currency and prices, and the base year when the
  *  prices are constant. */
@@ -99,13 +95,15 @@ export const priceRows = (offer: UnitOffer, unit: UnitChoice): UnitRow<UnitPrice
 };
 
 /** The base years the unit's currency takes, newest first. */
-export const baseYears = (offer: UnitOffer, unit: UnitChoice): number[] => {
-    const range = yearRange(offeredCurrency(offer, unit.currency));
+export const baseYears = (offer: UnitOffer, unit: UnitChoice): number[] =>
+    yearsIn(baseYearSpans(offer, unit));
 
-    return range
-        ? Array.from({ length: range.max - range.min + 1 }, (_, index) => range.max - index)
-        : [];
-};
+// The year of `years` (newest first) nearest `wanted`, the newer of two as near.
+const nearestYear = (years: number[], wanted: number): number =>
+    years.reduce(
+        (best, year) => (Math.abs(year - wanted) < Math.abs(best - wanted) ? year : best),
+        years[0] ?? wanted,
+    );
 
 /** Whether any of `texts` holds the typed `query`, ignoring case and the
  *  spaces around it. An empty query matches everything. */
@@ -116,7 +114,8 @@ export const matchesQuery = (query: string, ...texts: string[]): boolean => {
 };
 
 // The unit `currency` serves at `prices`, keeping `year` (else the offer's
-// starting base year, else the newest) inside the currency's range. A
+// starting base year, else the newest) where the currency takes it, else the
+// nearest it takes. A
 // constant basis with no year to take falls back to current prices. Null
 // when the currency serves neither, so a caller keeps the unit it has.
 const settle = (
@@ -129,8 +128,8 @@ const settle = (
         return { currency: currency.code, prices };
     }
 
-    const range = yearRange(currency);
-    const wanted = year ?? offer.start.base_year ?? range?.max;
+    const years = yearsIn(yearSpans(currency));
+    const wanted = year ?? offer.start.base_year ?? years[0];
 
     if (wanted == null) {
         return currency.prices.includes('current')
@@ -141,13 +140,13 @@ const settle = (
     return {
         currency: currency.code,
         prices,
-        base_year: range ? clamp(wanted, range) : wanted,
+        base_year: nearestYear(years, wanted),
     };
 };
 
 /** The unit after picking currency `code`: its basis kept when the new
- *  currency serves it, else the one it does, and a constant base year moved
- *  into its range. */
+ *  currency serves it, else the one it does, and a constant base year it does
+ *  not take moved to the nearest it does. */
 export const withCurrency = (offer: UnitOffer, unit: UnitChoice, code: string): UnitChoice => {
     const currency = offeredCurrency(offer, code);
 
@@ -161,8 +160,8 @@ export const withCurrency = (offer: UnitOffer, unit: UnitChoice, code: string): 
 };
 
 /** The unit after picking a price basis: a constant basis takes the base
- *  year in force, else the offer's starting one, inside the currency's
- *  range. */
+ *  year in force, else the offer's starting one, or the nearest the currency
+ *  takes. */
 export const withPrices = (offer: UnitOffer, unit: UnitChoice, prices: UnitPrices): UnitChoice => {
     const currency = offeredCurrency(offer, unit.currency);
 
@@ -177,8 +176,8 @@ export const withBaseYear = (unit: UnitChoice, year: number): UnitChoice =>
     unit.prices === 'constant' ? { ...unit, base_year: year } : unit;
 
 /** Whether the offer serves `unit`: an offered currency at a basis it
- *  serves, with a base year inside its range on constant prices and none on
- *  current prices. */
+ *  serves, with a base year it takes on constant prices and none on current
+ *  prices. */
 export const servesUnit = (offer: UnitOffer, unit: UnitChoice): boolean => {
     const currency = offeredCurrency(offer, unit.currency);
 
@@ -191,13 +190,9 @@ export const servesUnit = (offer: UnitOffer, unit: UnitChoice): boolean => {
     }
 
     const year = unit.base_year;
-    const range = yearRange(currency);
+    const years = yearsIn(yearSpans(currency));
 
-    return (
-        year != null &&
-        Number.isInteger(year) &&
-        (range === null || (year >= range.min && year <= range.max))
-    );
+    return year != null && Number.isInteger(year) && (years.length === 0 || years.includes(year));
 };
 
 /** Whether `unit` differs from `start`. The base year counts only on

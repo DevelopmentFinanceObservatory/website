@@ -235,6 +235,8 @@ test('scope options group by axis, and only an inactive option with an edit is o
                 available: true,
                 node: 'EUR',
                 edit,
+                years: [[2020, 2023]],
+                years_without_rate: [[2024, 2024]],
             },
             {
                 relation: 'scope',
@@ -256,6 +258,10 @@ test('scope options group by axis, and only an inactive option with an edit is o
             ['US dollars', true, null],
             ['Euros', false, 'edit'],
         ],
+    );
+    assert.deepEqual(
+        unit?.options.map((option) => option.rateGap),
+        [null, 'No exchange rate for 2024, so this shows 2020 to 2023'],
     );
     assert.equal(source?.options[0]?.available, false);
     assert.equal(source?.options[0]?.reason, 'no_data_at_place');

@@ -59,6 +59,7 @@ import { shownUnit } from '../../studio/statFace.ts';
 import { labelsOf, warningText } from './warnings.ts';
 import type { EditKind } from '../searchEvents.ts';
 import { isWithdrawn, WITHDRAWAL_CHECK_FAILED, WITHDRAWN_CODE } from '../withdrawn.ts';
+import { type YearSpan, yearsIn, yearSpansText } from '../../yearSpans.ts';
 
 /** What a pick does: one of useSearchRunV2's three actions. */
 export type ViewAction =
@@ -311,6 +312,23 @@ export const yearsText = (years: readonly (readonly [number, number])[] | undefi
         ? years.map(([start, end]) => (start === end ? `${start}` : `${start}–${end}`)).join(', ')
         : null;
 
+/** Why a unit option shows fewer years than the dataset: "No exchange rate for
+ *  2024, so this shows 2020 to 2023". The years a pick shows are named only
+ *  where there is an edit to pick. */
+const rateGapText = (
+    missing: readonly YearSpan[] | undefined,
+    shows: readonly YearSpan[] | null,
+): string | null => {
+    if (!missing?.length) return null;
+
+    const gap = `No exchange rate for ${yearSpansText(missing)}`;
+
+    return shows?.length ? `${gap}, so this shows ${yearSpansText(shows)}` : gap;
+};
+
+const spansOf = (years: readonly (readonly [number, number])[] | undefined): YearSpan[] =>
+    (years ?? []).map(([from, to]) => ({ from, to }));
+
 export type ScopeOption = {
     key: string;
     label: string;
@@ -324,6 +342,8 @@ export type ScopeOption = {
     reason: string | null;
     years: string | null;
     about: string | null;
+    /** on a unit option, the years with no exchange rate (rateGapText) */
+    rateGap: string | null;
     caveats: string[];
     /** what a pick does: the option's edit, else the dataset that reads
      *  from it (a source that changes the family); null for the active
@@ -356,6 +376,10 @@ const scopeOption = (alternative: AlternativeScope): ScopeOption => {
         reason: alternative.reason ?? null,
         years: yearsText(alternative.years),
         about: alternative.about ?? null,
+        rateGap: rateGapText(
+            spansOf(alternative.years_without_rate),
+            alternative.edit ? spansOf(alternative.years) : null,
+        ),
         caveats: alternative.caveats ?? [],
         action,
     };
@@ -400,7 +424,7 @@ export const alsoAvailable = (part: Part): ViewEntry[] => [
                           relation: 'scope' as const,
                           label: option.label,
                           meta: option.years,
-                          detail: option.about,
+                          detail: option.rateGap ?? option.about,
                           action: option.action,
                       },
                   ]
@@ -624,6 +648,8 @@ export type CurrencyRow = {
     /** constant prices: the base year the edit states; then the years the
      *  conversion shows */
     meta: string | null;
+    /** the years with no exchange rate at this basis (rateGapText) */
+    detail: string | null;
     /** this currency at this basis is the unit in force, route 7's `active` */
     active: boolean;
     /** the edit route 7 gives for this currency at this basis; null where it
@@ -632,6 +658,9 @@ export type CurrencyRow = {
     /** constant prices: the currency takes more than one base year, which
      *  axis=base_year lists */
     otherYears: boolean;
+    /** constant prices: the base years in words, where a year between them has
+     *  no exchange rate ("2000 to 2023, and 2025") */
+    baseYears: string | null;
 };
 
 const CURRENCY_ROLE_TITLES: Record<string, string> = {
@@ -677,7 +706,7 @@ export const currencyRows = (
 
             if (!basis) return [];
 
-            const years = basis.base_years;
+            const years = prices === 'constant' ? (basis.base_years ?? []) : [];
             const coverage = coverageText(basis.coverage);
 
             return [
@@ -694,9 +723,14 @@ export const currencyRows = (
                         ]
                             .filter(Boolean)
                             .join(' · ') || null,
+                    detail: rateGapText(
+                        basis.years_without_rate,
+                        basis.edit ? [basis.coverage] : null,
+                    ),
                     active: basis.active,
                     action: basis.edit && !basis.active ? { kind: 'edit', edit: basis.edit } : null,
-                    otherYears: prices === 'constant' && years != null && years.from < years.to,
+                    otherYears: yearsIn(years).length > 1,
+                    baseYears: years.length > 1 ? yearSpansText(years) : null,
                 },
             ];
         });

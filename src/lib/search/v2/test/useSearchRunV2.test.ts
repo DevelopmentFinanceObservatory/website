@@ -1367,7 +1367,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                 constant: {
                     coverage: { from: 1990, to: 2024 },
                     active: false,
-                    base_years: { from: 2024, to: 2024 },
+                    base_years: [{ from: 2024, to: 2024 }],
                     base_year: 2024,
                     edit: unitEdit({ currency: 'USD', prices: 'constant', base_year: 2024 }),
                 },
@@ -1383,9 +1383,16 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                     edit: unitEdit({ currency: 'GTQ', prices: 'current' }),
                 },
                 constant: {
-                    coverage: { from: 1990, to: 2024 },
+                    coverage: { from: 1990, to: 2020 },
                     active: false,
-                    base_years: { from: 2015, to: 2024 },
+                    years_without_rate: [
+                        { from: 2021, to: 2021 },
+                        { from: 2024, to: 2024 },
+                    ],
+                    base_years: [
+                        { from: 2015, to: 2022 },
+                        { from: 2024, to: 2024 },
+                    ],
                     base_year: 2024,
                     edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: 2024 }),
                 },
@@ -1404,13 +1411,15 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                 : { edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: year }) }),
         })),
     };
-    assertSchema('OptionPage', currencies);
     assertSchema('OptionPage', years);
     const sent = scriptFetch((request) => {
         if (request.url.pathname.endsWith('/options')) {
-            return json(
-                request.url.searchParams.get('axis') === BASE_YEAR_ROLE ? years : currencies,
-            );
+            return request.url.searchParams.get('axis') === BASE_YEAR_ROLE
+                ? json(years)
+                : contractExempt(
+                      json(currencies),
+                      'the pinned contract has one span of base years and no years_without_rate',
+                  );
         }
         if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
             return json({ id: 'spec_0123456789abcdef0123456789abcdef' }, 201, {
@@ -1453,10 +1462,16 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     );
     const constant = currencyRows(hook.result().currency.items, 'constant');
     assert.deepEqual(
-        constant.map((row) => [row.code, row.meta, row.otherYears]),
+        constant.map((row) => [row.code, row.meta, row.otherYears, row.baseYears, row.detail]),
         [
-            ['GTQ', '2024 prices · 1990–2024', true],
-            ['USD', '2024 prices · 1990–2024', false],
+            [
+                'GTQ',
+                '2024 prices · 1990–2020',
+                true,
+                '2015 to 2022, and 2024',
+                'No exchange rate for 2021 and 2024, so this shows 1990 to 2020',
+            ],
+            ['USD', '2024 prices · 1990–2024', false, null, null],
         ],
     );
 

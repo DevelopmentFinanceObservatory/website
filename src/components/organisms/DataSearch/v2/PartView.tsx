@@ -126,7 +126,7 @@ const ScopeRows = ({ axis, onAct }: { axis: ScopeAxis; onAct: ActV2 }) =>
                 checked={option.active}
                 muted={!option.available}
                 meta={option.years}
-                detail={option.about}
+                detail={option.rateGap ?? option.about}
             >
                 {option.label}
             </OptionRow>
@@ -354,6 +354,9 @@ const BaseYearList = ({
             >
                 <OptionRow>← {currency.label}</OptionRow>
             </DropdownMenu.Item>
+            {currency.baseYears && (
+                <p className={styles.slotNote}>Base years are {currency.baseYears}.</p>
+            )}
             {years.phase === 'loading' && <p className={styles.slotNote}>Checking base years…</p>}
             {years.failure && (
                 <p className={styles.slotNote} role="alert">
@@ -511,6 +514,7 @@ const CurrencyPicker = ({
                                     pinned={row.active}
                                     muted={!row.action && !row.active}
                                     meta={row.meta}
+                                    detail={row.detail}
                                 >
                                     {row.label}
                                 </OptionRow>

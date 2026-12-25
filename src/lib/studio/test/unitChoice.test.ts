@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
     baseYears,
+    baseYearSpans,
     currencyRows,
     matchesQuery,
     priceRows,
@@ -16,6 +17,7 @@ import {
     withPrices,
 } from '../unitChoice.ts';
 import type { UnitChoice, UnitOffer } from '../wire.ts';
+import { yearSpansText } from '../../yearSpans.ts';
 
 /** US dollars and euros at both bases over different base-year runs, Kenyan
  *  shillings at current prices only, and two currencies behind "Change to
@@ -26,24 +28,30 @@ const offer: UnitOffer = {
             code: 'USD',
             name: 'US dollars',
             prices: ['current', 'constant'],
-            base_year_min: 1970,
-            base_year_max: 2024,
+            base_years: [{ from: 1970, to: 2024 }],
         },
         {
             code: 'EUR',
             name: 'euros',
             prices: ['current', 'constant'],
-            base_year_min: 1999,
-            base_year_max: 2020,
+            base_years: [{ from: 1999, to: 2020 }],
         },
         { code: 'KES', name: 'Kenyan shillings', prices: ['current'] },
         { code: 'ZAR', name: 'South African rand', prices: ['current'] },
         {
+            code: 'SAR',
+            name: 'Saudi riyals',
+            prices: ['current', 'constant'],
+            base_years: [
+                { from: 2000, to: 2022 },
+                { from: 2025, to: 2025 },
+            ],
+        },
+        {
             code: 'GBP',
             name: 'British pounds',
             prices: ['constant'],
-            base_year_min: 2000,
-            base_year_max: 2010,
+            base_years: [{ from: 2000, to: 2010 }],
         },
     ],
     presets: ['USD', 'KES', 'USD', 'XXX'],
@@ -70,7 +78,7 @@ test('the currency list holds the offered presets, then the rest by name once op
 
     assert.deepEqual(codes(constantUsd, false), ['USD', 'KES']);
     assert.deepEqual(codes({ currency: 'ZAR', prices: 'current' }, false), ['USD', 'KES', 'ZAR']);
-    assert.deepEqual(codes(constantUsd, true), ['USD', 'KES', 'GBP', 'EUR', 'ZAR']);
+    assert.deepEqual(codes(constantUsd, true), ['USD', 'KES', 'GBP', 'EUR', 'SAR', 'ZAR']);
 });
 
 test('the prices list leaves out a basis the currency cannot serve', () => {
@@ -84,11 +92,16 @@ test('the prices list leaves out a basis the currency cannot serve', () => {
     );
 });
 
-test('base years run newest first over the currency range, none without one', () => {
+test('base years run newest first over the spans the currency takes, none without one', () => {
     const years = baseYears(offer, { currency: 'EUR', prices: 'constant', base_year: 2010 });
 
     assert.equal(years.length, 22);
     assert.deepEqual([years[0], years.at(-1)], [2020, 1999]);
+
+    const riyals: UnitChoice = { currency: 'SAR', prices: 'constant', base_year: 2025 };
+
+    assert.deepEqual(baseYears(offer, riyals).slice(0, 3), [2025, 2022, 2021]);
+    assert.equal(yearSpansText(baseYearSpans(offer, riyals)), '2000 to 2022, and 2025');
     assert.deepEqual(baseYears(offer, { currency: 'KES', prices: 'current' }), []);
 });
 
@@ -100,6 +113,12 @@ test('a currency pick keeps the basis it can and moves the base year into range'
             constantUsd,
             'EUR',
             { currency: 'EUR', prices: 'constant', base_year: 2020 },
+        ],
+        [
+            'year between two spans',
+            constantUsd,
+            'SAR',
+            { currency: 'SAR', prices: 'constant', base_year: 2022 },
         ],
         ['current kept', currentUsd, 'EUR', { currency: 'EUR', prices: 'current' }],
         [
@@ -134,6 +153,7 @@ test('the offer serves only offered currencies at their bases and years', async 
         ['currency not offered', { currency: 'JPY', prices: 'current' }, false],
         ['basis not served', { currency: 'KES', prices: 'constant', base_year: 2020 }, false],
         ['year out of range', { currency: 'EUR', prices: 'constant', base_year: 2023 }, false],
+        ['year between two spans', { currency: 'SAR', prices: 'constant', base_year: 2023 }, false],
         ['constant without a year', { currency: 'USD', prices: 'constant' }, false],
         ['current with a year', { currency: 'USD', prices: 'current', base_year: 2023 }, false],
     ];
@@ -175,8 +195,7 @@ test('a pick never lands on a unit the currency does not serve', () => {
                 code: 'USD',
                 name: 'US dollars',
                 prices: ['current', 'constant'],
-                base_year_min: 2000,
-                base_year_max: 2020,
+                base_years: [{ from: 2000, to: 2020 }],
             },
             { code: 'XOF', name: 'CFA francs', prices: ['constant'] },
         ],

@@ -496,7 +496,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             caveats: true,
             edit: true,
             dataset: true,
-        } satisfies MemberSet<AlternativeScope>,
+            // The pinned contract does not have `years_without_rate`.
+        } satisfies MemberSet<Omit<AlternativeScope, 'years_without_rate'>>,
     ],
     [
         'AlternativeEdit',
@@ -974,7 +975,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             base_year: true,
             edit: true,
             active: true,
-        } satisfies MemberSet<ConversionPrices>,
+            // The pinned contract does not have `years_without_rate`.
+        } satisfies MemberSet<Omit<ConversionPrices, 'years_without_rate'>>,
     ],
     [
         'OptionCoverage',

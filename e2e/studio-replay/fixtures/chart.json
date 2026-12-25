@@ -556,15 +556,13 @@
                                             "code": "USD",
                                             "name": "US dollars",
                                             "prices": ["current", "constant"],
-                                            "base_year_min": 1970,
-                                            "base_year_max": 2024
+                                            "base_years": [{ "from": 1970, "to": 2024 }]
                                         },
                                         {
                                             "code": "EUR",
                                             "name": "Euros",
                                             "prices": ["current", "constant"],
-                                            "base_year_min": 1970,
-                                            "base_year_max": 2024
+                                            "base_years": [{ "from": 1970, "to": 2024 }]
                                         },
                                         {
                                             "code": "KES",
