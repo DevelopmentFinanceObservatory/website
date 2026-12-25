@@ -23,6 +23,7 @@ import type {
     failureOf as FailureOf,
     useSearchRunV2 as UseSearchRunV2,
 } from '../useSearchRunV2.ts';
+import { isFinal } from '../run.ts';
 import {
     activeBaseYears,
     activePrices,
@@ -1179,6 +1180,64 @@ test('a pick posts route 5 the edit that binds the role to that option', async (
     hook.unmount();
 });
 
+test('a refusal that stands is read once and keeps its reason', async (t) => {
+    const cases: [string, { from: number; to: number }[]][] = [
+        [
+            'Kenyan shillings have no exchange rate for 2025. 1980 to 2024 work.',
+            [{ from: 1980, to: 2024 }],
+        ],
+        ['Kenyan shillings have no exchange rate for 2025, and no base year works.', []],
+    ];
+
+    for (const [detail, base_years] of cases) {
+        await t.test(
+            base_years.length ? 'base years that work' : 'no base year works',
+            async () => {
+                const sent = scriptFetch(() =>
+                    json(
+                        problemBody(422, 'rate_coverage_gap', {
+                            action: 'stop',
+                            cause: 'rate_missing',
+                            detail,
+                            params: { base_years },
+                        }),
+                        422,
+                    ),
+                );
+                const phases: string[] = [];
+                const hook = renderHook(() => {
+                    const picker = useOptionPicker({
+                        options: useSearchRunV2().options,
+                        dataset: AID_DATASET,
+                        role: CURRENCY_ROLE,
+                    });
+
+                    if (phases.at(-1) !== picker.phase) phases.push(picker.phase);
+
+                    return picker;
+                });
+
+                for (let opened = 0; opened < 3; opened += 1) {
+                    hook.result().load();
+                    await hook.settle();
+
+                    const { phase, failure, items } = hook.result();
+
+                    assert.equal(phase, 'failed');
+                    assert.deepEqual(items, []);
+                    assert.ok(failure?.kind === 'problem' && isFinal(failure));
+                    assert.equal(failure.problem.detail, detail);
+                }
+
+                // Opened again, the menu shows the reason at once.
+                assert.deepEqual(phases, ['idle', 'loading', 'failed']);
+                assert.equal(sent.length, 1);
+                hook.unmount();
+            },
+        );
+    }
+});
+
 test('a failed read shows the problem, and opening again reads again', async () => {
     const { reads, script } = scriptOptions();
     const hook = renderPickers();
@@ -1367,7 +1426,7 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                 constant: {
                     coverage: { from: 1990, to: 2024 },
                     active: false,
-                    base_years: { from: 2024, to: 2024 },
+                    base_years: [{ from: 2024, to: 2024 }],
                     base_year: 2024,
                     edit: unitEdit({ currency: 'USD', prices: 'constant', base_year: 2024 }),
                 },
@@ -1383,9 +1442,16 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                     edit: unitEdit({ currency: 'GTQ', prices: 'current' }),
                 },
                 constant: {
-                    coverage: { from: 1990, to: 2024 },
+                    coverage: { from: 1990, to: 2020 },
                     active: false,
-                    base_years: { from: 2015, to: 2024 },
+                    years_without_rate: [
+                        { from: 2021, to: 2021 },
+                        { from: 2024, to: 2024 },
+                    ],
+                    base_years: [
+                        { from: 2015, to: 2022 },
+                        { from: 2024, to: 2024 },
+                    ],
                     base_year: 2024,
                     edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: 2024 }),
                 },
@@ -1453,10 +1519,16 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     );
     const constant = currencyRows(hook.result().currency.items, 'constant');
     assert.deepEqual(
-        constant.map((row) => [row.code, row.meta, row.otherYears]),
+        constant.map((row) => [row.code, row.meta, row.otherYears, row.baseYears, row.detail]),
         [
-            ['GTQ', '2024 prices · 1990–2024', true],
-            ['USD', '2024 prices · 1990–2024', false],
+            [
+                'GTQ',
+                '2024 prices · 1990–2020',
+                true,
+                '2015 to 2022, and 2024',
+                'No exchange rate for 2021 and 2024, so this shows 1990 to 2020',
+            ],
+            ['USD', '2024 prices · 1990–2024', false, null, null],
         ],
     );
 

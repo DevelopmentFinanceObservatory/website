@@ -8,8 +8,9 @@
  *
  * - `load()` reads the first page. The picker calls it when its menu opens,
  *   so nothing is read before. It does nothing while that page is loading or
- *   once every page read is in whole, and reads again after a failure or
- *   when a page read was cut short (route 7's `partial: true`).
+ *   once every page read is in whole, nor after a refusal that stands
+ *   (run.ts's isFinal), which stays shown. It reads again after any other
+ *   failure or when a page read was cut short (route 7's `partial: true`).
  * - `more()` reads the next page and appends its items.
  * - `readAll()` reads every page left, one after another, appending each as
  *   it arrives, with `loadingMore` set until the last. Route 7 takes no
@@ -24,7 +25,7 @@
 import { useCallback, useRef, useState } from 'react';
 
 import type { OptionsRead } from './datasets.ts';
-import type { RunFailure } from './run.ts';
+import { isFinal, type RunFailure } from './run.ts';
 import type { Edit, OptionItem, OptionOther, OptionPage, SpecId } from './types.ts';
 import { failureOf } from './useSearchRunV2.ts';
 
@@ -114,6 +115,7 @@ export const useOptionPicker = ({
 
     const load = useCallback(() => {
         if (state.phase === 'loading' || (state.phase === 'ready' && !state.cut)) return;
+        if (state.phase === 'failed' && state.failure && isFinal(state.failure)) return;
 
         const read = ++reads.current;
 
@@ -132,7 +134,7 @@ export const useOptionPicker = ({
             (error: unknown) =>
                 update(read, (prev) => ({ ...prev, phase: 'failed', failure: failureOf(error) })),
         );
-    }, [state.phase, state.cut, key, options, dataset, role, currency, update]);
+    }, [state.phase, state.cut, state.failure, key, options, dataset, role, currency, update]);
 
     const more = useCallback(() => {
         const next = state.next;

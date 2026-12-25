@@ -8,6 +8,7 @@ import styles from '../DataSearch.module.scss';
 import DepartureList, { type DepartureItem } from '../DepartureList';
 import { usePlaceCatalogue } from '../SearchAnswer';
 import {
+    focusMenuItself,
     NoFilterMatch,
     OptionFilterBar,
     OptionFilterInput,
@@ -22,13 +23,19 @@ import { calloutScopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
 import type { EditKind } from '@/lib/search/searchEvents';
 import {
+    canRetry,
     canRetryPreview,
+    isFinal,
     type PartAction,
     type PreviewRows,
     type RunFailure,
 } from '@/lib/search/v2/run';
 import type { Part, SpecId, Token, TokenSegment } from '@/lib/search/v2/types';
-import { type ReadOptions, useOptionPicker } from '@/lib/search/v2/useOptionPicker';
+import {
+    type OptionPickerState,
+    type ReadOptions,
+    useOptionPicker,
+} from '@/lib/search/v2/useOptionPicker';
 import {
     alsoAvailable,
     activeBaseYears,
@@ -60,6 +67,7 @@ import {
     partTotal,
     previewTable,
     previewView,
+    datasetScope,
     type ScopeAxis,
     scopeOptions,
     sentenceBlocks,
@@ -126,7 +134,7 @@ const ScopeRows = ({ axis, onAct }: { axis: ScopeAxis; onAct: ActV2 }) =>
                 checked={option.active}
                 muted={!option.available}
                 meta={option.years}
-                detail={option.about}
+                detail={option.rateGap ?? option.about}
             >
                 {option.label}
             </OptionRow>
@@ -162,16 +170,92 @@ const pickerFailureText = (failure: RunFailure): string =>
         ? (failure.problem.detail ?? failure.problem.title ?? 'The options could not be read.')
         : 'The options could not be read.';
 
+/** Why a picker's options could not be read, with Retry where the same read
+ *  can succeed. */
+const PickerFailure = ({ failure, onRetry }: { failure: RunFailure; onRetry: () => void }) => (
+    <div className={styles.slotFailed}>
+        <p className={styles.slotNote} role="alert">
+            {pickerFailureText(failure)}
+        </p>
+        {canRetry(failure) && (
+            <Button
+                variant="bordered"
+                small
+                data-menu-field="field"
+                onClick={onRetry}
+                onKeyDown={stopMenuFieldTypeahead}
+            >
+                Retry
+            </Button>
+        )}
+    </div>
+);
+
+/** Keeps the keyboard in the menu: when a change of `shown` takes the focused
+ *  row or button away, the menu itself takes the focus, on none of its rows
+ *  (focusMenuItself). An effect, since Radix lists the removed rows until its
+ *  own have run. */
+const MenuFocus = ({ shown }: { shown: string | null }) => {
+    const anchor = useRef<HTMLSpanElement>(null);
+    const before = useRef(shown);
+
+    useEffect(() => {
+        if (before.current === shown) return;
+
+        before.current = shown;
+
+        const menu = anchor.current?.closest<HTMLElement>('[role="menu"]');
+
+        if (menu && menu.ownerDocument.activeElement === menu.ownerDocument.body) {
+            focusMenuItself(menu);
+        }
+    }, [shown]);
+
+    return <span ref={anchor} hidden />;
+};
+
+/** What a picker shows until its first page is in: why the read failed, the
+ *  answer's own options (`seed`), and `checking` while it is read. The rows
+ *  stay mounted from one phase to the other, so a focused one keeps the
+ *  focus. */
+const PickerWait = ({
+    picker,
+    seed,
+    checking,
+    onAct,
+}: {
+    picker: Pick<OptionPickerState, 'phase' | 'failure'> & { load: () => void };
+    seed: ScopeAxis | null;
+    checking: string;
+    onAct: ActV2;
+}) => {
+    const loading = picker.phase === 'loading';
+    const failed = picker.phase === 'failed';
+
+    return (
+        <>
+            {failed && picker.failure && (
+                <PickerFailure failure={picker.failure} onRetry={picker.load} />
+            )}
+            {(loading || failed) && seed && <ScopeRows axis={seed} onAct={onAct} />}
+            {loading && <p className={styles.slotNote}>{checking}</p>}
+            <MenuFocus shown={picker.phase} />
+        </>
+    );
+};
+
 /**
- * A role token's picker: the role's options for the part's dataset, read
- * from route 7 when the menu opens, with More for the next page and a
- * filter over the loaded options past pickerState's threshold. The option
- * the part reads now is checked and listed first. While the first page is
- * read, the answer's own scope options on the token's axis show in its
- * place. An entity role is a multi-select: a row posts the edit route 7 gives
- * it, `add` on an entity the role does not bind and `remove` on one it binds,
- * and Clear posts the page's `clear` edit. Any other role's pick posts its
- * `edit`. A row or Clear route 7 gives no edit shows disabled and muted.
+ * A role token's picker: the role's options for the part's dataset, read from
+ * route 7 when the menu opens, with More for the next page and a filter over
+ * the loaded options past pickerState's threshold. The option the part reads
+ * now is checked and listed first. While the first page is read, the answer's
+ * own scope options on the token's axis show in its place, and below the
+ * reason when it cannot be: after a refusal that stands, only those that name
+ * another dataset (datasetScope). An entity role is a multi-select: a row posts the
+ * edit route 7 gives it, `add` on an entity the role does not bind and
+ * `remove` on one it binds, and Clear posts the page's `clear` edit. Any other
+ * role's pick posts its `edit`. A row or Clear route 7 gives no edit shows
+ * disabled and muted.
  */
 const RolePicker = ({
     part,
@@ -216,22 +300,12 @@ const RolePicker = ({
                 if (open) picker.load();
             }}
         >
-            {picker.phase === 'loading' && (
-                <>
-                    {seed && <ScopeRows axis={seed} onAct={onAct} />}
-                    <p className={styles.slotNote}>Checking {plural} with data…</p>
-                </>
-            )}
-            {picker.phase === 'failed' && picker.failure && (
-                <div className={styles.slotFailed}>
-                    <p className={styles.slotNote} role="alert">
-                        {pickerFailureText(picker.failure)}
-                    </p>
-                    <Button variant="bordered" small onClick={picker.load}>
-                        Retry
-                    </Button>
-                </div>
-            )}
+            <PickerWait
+                picker={picker}
+                seed={seed && picker.failure && isFinal(picker.failure) ? datasetScope(seed) : seed}
+                checking={`Checking ${plural} with data…`}
+                onAct={onAct}
+            />
             {picker.phase === 'ready' && rows.length === 0 && !picker.next && (
                 <p className={styles.slotNote}>No {plural} are available for this dataset.</p>
             )}
@@ -354,12 +428,19 @@ const BaseYearList = ({
             >
                 <OptionRow>← {currency.label}</OptionRow>
             </DropdownMenu.Item>
+            {currency.baseYears && (
+                <p className={styles.slotNote}>Base years are {currency.baseYears}.</p>
+            )}
             {years.phase === 'loading' && <p className={styles.slotNote}>Checking base years…</p>}
-            {years.failure && (
+            {years.failure && years.phase === 'failed' && (
+                <PickerFailure failure={years.failure} onRetry={years.load} />
+            )}
+            {years.failure && years.phase === 'ready' && (
                 <p className={styles.slotNote} role="alert">
                     {pickerFailureText(years.failure)}
                 </p>
             )}
+            <MenuFocus shown={years.phase} />
             {rows.map((row) => (
                 <DropdownMenu.Item
                     key={row.key}
@@ -402,8 +483,8 @@ const BaseYearList = ({
  * basis; the unit in force shows checked, and one route 7 gives no edit
  * for shows muted. The picker opens on the unit in force's price basis. At
  * constant prices a currency with more than one base year opens
- * its base years (BaseYearList). While the first page is read, the
- * answer's own unit scope options show in its place.
+ * its base years (BaseYearList). While the first page is read, and below the
+ * reason when it cannot be, the answer's own unit scope options show.
  */
 const CurrencyPicker = ({
     dataset,
@@ -437,22 +518,8 @@ const CurrencyPicker = ({
                 else setYearsOf(null);
             }}
         >
-            {picker.phase === 'loading' && (
-                <>
-                    {seed && <ScopeRows axis={seed} onAct={onAct} />}
-                    <p className={styles.slotNote}>Checking currencies…</p>
-                </>
-            )}
-            {picker.phase === 'failed' && picker.failure && (
-                <div className={styles.slotFailed}>
-                    <p className={styles.slotNote} role="alert">
-                        {pickerFailureText(picker.failure)}
-                    </p>
-                    <Button variant="bordered" small onClick={picker.load}>
-                        Retry
-                    </Button>
-                </div>
-            )}
+            <PickerWait picker={picker} seed={seed} checking="Checking currencies…" onAct={onAct} />
+            <MenuFocus shown={yearsOf?.code ?? null} />
             {picker.phase === 'ready' && yearsOf && (
                 <BaseYearList
                     dataset={dataset}
@@ -511,6 +578,7 @@ const CurrencyPicker = ({
                                     pinned={row.active}
                                     muted={!row.action && !row.active}
                                     meta={row.meta}
+                                    detail={row.detail}
                                 >
                                     {row.label}
                                 </OptionRow>

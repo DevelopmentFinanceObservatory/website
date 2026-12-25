@@ -10,6 +10,7 @@
 
 import { asRecord } from '../asRecord.ts';
 import type { Warning } from '../search/v2/types.ts';
+import type { YearSpan } from '../yearSpans.ts';
 import type { PayloadUnit } from './payload.ts';
 
 // ---------------------------------------------------------------------------
@@ -320,12 +321,17 @@ export type ApplyChoice = {
 export type UnitPrices = 'current' | 'constant';
 
 /** One currency a unit offer lists. `name` is Search's noun ("US dollars"),
- *  `prices` the bases it serves (at least one). The base-year bounds are set
- *  together, and only when `constant` is among `prices`. */
+ *  `prices` the bases it serves (at least one). `base_years` are the base
+ *  years its constant prices take, ascending, at least one span, set only when
+ *  `constant` is among `prices`; a year between two spans has no exchange rate.
+ *  An offer in the older form, as stored cards and an assistant before `/v2`
+ *  have it, states only the first and last year (`base_year_min`,
+ *  `base_year_max`). */
 export type UnitCurrency = {
     code: string;
     name: string;
     prices: UnitPrices[];
+    base_years?: YearSpan[] | null;
     base_year_min?: number | null;
     base_year_max?: number | null;
 };

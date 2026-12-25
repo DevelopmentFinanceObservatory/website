@@ -496,6 +496,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             caveats: true,
             edit: true,
             dataset: true,
+            years_without_rate: true,
         } satisfies MemberSet<AlternativeScope>,
     ],
     [
@@ -974,6 +975,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             base_year: true,
             edit: true,
             active: true,
+            years_without_rate: true,
         } satisfies MemberSet<ConversionPrices>,
     ],
     [

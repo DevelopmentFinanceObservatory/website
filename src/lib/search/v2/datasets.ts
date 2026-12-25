@@ -39,6 +39,7 @@ import type {
     SpecId,
 } from './types.ts';
 import { namedWithdrawal } from '../withdrawn.ts';
+import type { YearSpan } from '../../yearSpans.ts';
 
 export const DATASETS_PATH = '/v2/datasets';
 
@@ -69,14 +70,18 @@ const isStoredDataset = (value: unknown): value is StoredDataset =>
     (value.id === undefined || typeof value.id === 'string') &&
     (value.sentence === undefined || typeof value.sentence === 'string');
 
-const isYearRun = (value: unknown): value is { from: number; to: number } =>
+const isYearSpan = (value: unknown): value is YearSpan =>
     isRecord(value) && Number.isInteger(value.from) && Number.isInteger(value.to);
+
+const isYearSpans = (value: unknown): value is YearSpan[] =>
+    Array.isArray(value) && value.length > 0 && value.every(isYearSpan);
 
 const isConversionPrices = (value: unknown): value is ConversionPrices =>
     isRecord(value) &&
-    isYearRun(value.coverage) &&
+    isYearSpan(value.coverage) &&
     typeof value.active === 'boolean' &&
-    (value.base_years === undefined || isYearRun(value.base_years)) &&
+    (value.years_without_rate === undefined || isYearSpans(value.years_without_rate)) &&
+    (value.base_years === undefined || isYearSpans(value.base_years)) &&
     (value.base_year === undefined || Number.isInteger(value.base_year)) &&
     (value.edit === undefined || isRecord(value.edit));
 

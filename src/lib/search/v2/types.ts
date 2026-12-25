@@ -21,6 +21,7 @@
 
 import type { ComponentView } from '../../components/client.ts';
 import type { LayoutCard } from '../../components/pageLayout.ts';
+import type { YearSpan } from '../../yearSpans.ts';
 
 /** A graph node id (dcid). */
 export type NodeId = string;
@@ -443,6 +444,9 @@ export type AlternativeScope = {
     /** The years a partial option covers, as closed `[first, last]` spans;
      *  absent when it covers every year the part asks for, or none. */
     years?: [number, number][];
+    /** On a unit option, the years of the dataset with no exchange rate, as
+     *  closed `[first, last]` spans. The edit then sets the window to `years`. */
+    years_without_rate?: [number, number][];
     about?: string;
     caveats?: string[];
     edit?: Edit;
@@ -816,8 +820,12 @@ export type CurrencyRole = 'provider' | 'recipient' | 'place' | OtherString;
 export type ConversionPrices = {
     /** the first and last years a request at this basis shows */
     coverage: { from: number; to: number };
-    /** constant prices only: the first and last base years a request takes */
-    base_years?: { from: number; to: number };
+    /** the years of the dataset with no exchange rate this basis reads. The
+     *  edit then also sets the window to `coverage`. */
+    years_without_rate?: YearSpan[];
+    /** constant prices only: the base years a request takes, ascending, at
+     *  least one span; a year between two spans has no exchange rate */
+    base_years?: YearSpan[];
     /** constant prices only: the base year a request naming none completes to */
     base_year?: number;
     /** the edit stating this currency at this basis (constant: at base_year)

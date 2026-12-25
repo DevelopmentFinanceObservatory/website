@@ -614,7 +614,8 @@ const sourcesOf = (input: SessionInput): SourceRow[] => {
     });
 };
 
-/** The distinct caveats and warnings of the cards on the canvas, then of each approved
+/** The distinct caveats and warnings of the cards on the canvas, with what a
+ *  card without a description leaves out, then the caveats of each approved
  *  plan, in first-seen order. A plan's caveat names that plan's cards. */
 const keepOf = (input: SessionInput, turns: Turn[], byTurn: Map<number, CardRow[]>): Keep[] => {
     const byId = new Map(input.widgets.map((widget) => [widget.id, widget]));
@@ -635,7 +636,12 @@ const keepOf = (input: SessionInput, turns: Turn[], byTurn: Map<number, CardRow[
         const info = byId.get(id)?.info;
         const description = info && cardDescription(info);
 
-        for (const caveat of description?.caveats ?? []) add(caveat.text, [id]);
+        // A card without a description states what its data leaves out itself.
+        const stated = description
+            ? description.caveats.map(({ text }) => text)
+            : (info?.leftOut ?? []);
+
+        for (const text of stated) add(text, [id]);
         for (const text of info ? warningSentences(cardWarnings(info)) : []) add(text, [id]);
     }
 

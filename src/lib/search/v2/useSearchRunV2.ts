@@ -20,7 +20,9 @@
  *   lists, once per dataset, role, currency and page within a run, only
  *   when asked, with whether the page is `complete`. A page route 7 answers
  *   `partial: true`, cut short by a read that did not finish, is read again
- *   next time, and a new run or a reset reads every page afresh. Each run's
+ *   next time, as is a page whose read failed, but for a refusal that stands
+ *   (run.ts's isFinal), which is kept as the page's answer. A new run or a
+ *   reset reads every page afresh. Each run's
  *   `options` is a new function, so a picker keyed on it (useOptionPicker)
  *   starts over with the run. A read is cancelled by a new run, a reset,
  *   leaving the page, and a read of another page of the same list.
@@ -56,6 +58,7 @@ import {
 import {
     datasetRequest,
     IDLE_RUN,
+    isFinal,
     questionRequest,
     type RunEvent,
     type RunFailure,
@@ -536,15 +539,15 @@ export const useSearchRunV2 = ({
             };
 
             // A failed or aborted read, or a partial page, is asked again
-            // next time.
+            // next time. A refusal that stands is kept.
             read.then(
                 ({ complete }) => {
                     settled();
                     if (!complete) optionPages.delete(key);
                 },
-                () => {
+                (error: unknown) => {
                     settled();
-                    optionPages.delete(key);
+                    if (!isFinal(failureOf(error))) optionPages.delete(key);
                 },
             );
 
