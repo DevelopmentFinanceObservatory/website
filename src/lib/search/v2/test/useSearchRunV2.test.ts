@@ -23,6 +23,7 @@ import type {
     failureOf as FailureOf,
     useSearchRunV2 as UseSearchRunV2,
 } from '../useSearchRunV2.ts';
+import { isFinal } from '../run.ts';
 import {
     activeBaseYears,
     activePrices,
@@ -1179,6 +1180,57 @@ test('a pick posts route 5 the edit that binds the role to that option', async (
     hook.unmount();
 });
 
+test('a refusal that stands is read once and keeps its reason', async (t) => {
+    const cases: [string, { from: number; to: number }[]][] = [
+        [
+            'Kenyan shillings have no exchange rate for 2025. 1980 to 2024 work.',
+            [{ from: 1980, to: 2024 }],
+        ],
+        ['Kenyan shillings have no exchange rate for 2025, and no base year works.', []],
+    ];
+
+    for (const [detail, base_years] of cases) {
+        await t.test(
+            base_years.length ? 'base years that work' : 'no base year works',
+            async () => {
+                const sent = scriptFetch(() =>
+                    json(
+                        problemBody(422, 'rate_coverage_gap', {
+                            action: 'stop',
+                            cause: 'rate_missing',
+                            detail,
+                            params: { base_years },
+                        }),
+                        422,
+                    ),
+                );
+                const hook = renderHook(() =>
+                    useOptionPicker({
+                        options: useSearchRunV2().options,
+                        dataset: AID_DATASET,
+                        role: CURRENCY_ROLE,
+                    }),
+                );
+
+                for (let opened = 0; opened < 3; opened += 1) {
+                    hook.result().load();
+                    await hook.settle();
+
+                    const { phase, failure, items } = hook.result();
+
+                    assert.equal(phase, 'failed');
+                    assert.deepEqual(items, []);
+                    assert.ok(failure?.kind === 'problem' && isFinal(failure));
+                    assert.equal(failure.problem.detail, detail);
+                }
+
+                assert.equal(sent.length, 1);
+                hook.unmount();
+            },
+        );
+    }
+});
+
 test('a failed read shows the problem, and opening again reads again', async () => {
     const { reads, script } = scriptOptions();
     const hook = renderPickers();
@@ -1411,15 +1463,13 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                 : { edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: year }) }),
         })),
     };
+    assertSchema('OptionPage', currencies);
     assertSchema('OptionPage', years);
     const sent = scriptFetch((request) => {
         if (request.url.pathname.endsWith('/options')) {
-            return request.url.searchParams.get('axis') === BASE_YEAR_ROLE
-                ? json(years)
-                : contractExempt(
-                      json(currencies),
-                      'the pinned contract has one span of base years and no years_without_rate',
-                  );
+            return json(
+                request.url.searchParams.get('axis') === BASE_YEAR_ROLE ? years : currencies,
+            );
         }
         if (request.method === 'POST' && request.url.pathname === '/v2/datasets') {
             return json({ id: 'spec_0123456789abcdef0123456789abcdef' }, 201, {

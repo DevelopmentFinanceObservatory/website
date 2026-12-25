@@ -77,6 +77,10 @@ export type RunFailure =
 export const canRetry = (failure: RunFailure): boolean =>
     failure.kind !== 'problem' || failure.problem.action === 'retry';
 
+/** Whether asking again cannot help: the problem's `action` is `stop`. */
+export const isFinal = (failure: RunFailure): boolean =>
+    failure.kind === 'problem' && failure.problem.action === 'stop';
+
 /** Whether the reader may ask for a preview again: always but for withdrawn
  *  data. A new ask starts at the dataset's latest version (route 8), so one
  *  refused for an expired or replaced version can succeed. */

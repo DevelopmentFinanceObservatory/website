@@ -22,6 +22,7 @@ import { calloutScopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
 import type { EditKind } from '@/lib/search/searchEvents';
 import {
+    canRetry,
     canRetryPreview,
     type PartAction,
     type PreviewRows,
@@ -162,16 +163,32 @@ const pickerFailureText = (failure: RunFailure): string =>
         ? (failure.problem.detail ?? failure.problem.title ?? 'The options could not be read.')
         : 'The options could not be read.';
 
+/** Why a picker's options could not be read, with Retry where the same read
+ *  can succeed. */
+const PickerFailure = ({ failure, onRetry }: { failure: RunFailure; onRetry: () => void }) => (
+    <div className={styles.slotFailed}>
+        <p className={styles.slotNote} role="alert">
+            {pickerFailureText(failure)}
+        </p>
+        {canRetry(failure) && (
+            <Button variant="bordered" small onClick={onRetry}>
+                Retry
+            </Button>
+        )}
+    </div>
+);
+
 /**
- * A role token's picker: the role's options for the part's dataset, read
- * from route 7 when the menu opens, with More for the next page and a
- * filter over the loaded options past pickerState's threshold. The option
- * the part reads now is checked and listed first. While the first page is
- * read, the answer's own scope options on the token's axis show in its
- * place. An entity role is a multi-select: a row posts the edit route 7 gives
- * it, `add` on an entity the role does not bind and `remove` on one it binds,
- * and Clear posts the page's `clear` edit. Any other role's pick posts its
- * `edit`. A row or Clear route 7 gives no edit shows disabled and muted.
+ * A role token's picker: the role's options for the part's dataset, read from
+ * route 7 when the menu opens, with More for the next page and a filter over
+ * the loaded options past pickerState's threshold. The option the part reads
+ * now is checked and listed first. While the first page is read, the answer's
+ * own scope options on the token's axis show in its place, and below the
+ * reason when it cannot be. An entity role is a multi-select: a row posts the
+ * edit route 7 gives it, `add` on an entity the role does not bind and
+ * `remove` on one it binds, and Clear posts the page's `clear` edit. Any other
+ * role's pick posts its `edit`. A row or Clear route 7 gives no edit shows
+ * disabled and muted.
  */
 const RolePicker = ({
     part,
@@ -223,14 +240,10 @@ const RolePicker = ({
                 </>
             )}
             {picker.phase === 'failed' && picker.failure && (
-                <div className={styles.slotFailed}>
-                    <p className={styles.slotNote} role="alert">
-                        {pickerFailureText(picker.failure)}
-                    </p>
-                    <Button variant="bordered" small onClick={picker.load}>
-                        Retry
-                    </Button>
-                </div>
+                <>
+                    <PickerFailure failure={picker.failure} onRetry={picker.load} />
+                    {seed && <ScopeRows axis={seed} onAct={onAct} />}
+                </>
             )}
             {picker.phase === 'ready' && rows.length === 0 && !picker.next && (
                 <p className={styles.slotNote}>No {plural} are available for this dataset.</p>
@@ -405,8 +418,8 @@ const BaseYearList = ({
  * basis; the unit in force shows checked, and one route 7 gives no edit
  * for shows muted. The picker opens on the unit in force's price basis. At
  * constant prices a currency with more than one base year opens
- * its base years (BaseYearList). While the first page is read, the
- * answer's own unit scope options show in its place.
+ * its base years (BaseYearList). While the first page is read, and below the
+ * reason when it cannot be, the answer's own unit scope options show.
  */
 const CurrencyPicker = ({
     dataset,
@@ -447,14 +460,10 @@ const CurrencyPicker = ({
                 </>
             )}
             {picker.phase === 'failed' && picker.failure && (
-                <div className={styles.slotFailed}>
-                    <p className={styles.slotNote} role="alert">
-                        {pickerFailureText(picker.failure)}
-                    </p>
-                    <Button variant="bordered" small onClick={picker.load}>
-                        Retry
-                    </Button>
-                </div>
+                <>
+                    <PickerFailure failure={picker.failure} onRetry={picker.load} />
+                    {seed && <ScopeRows axis={seed} onAct={onAct} />}
+                </>
             )}
             {picker.phase === 'ready' && yearsOf && (
                 <BaseYearList
