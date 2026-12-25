@@ -12,7 +12,6 @@ import {
     datasetRef,
     problemReply,
 } from '../../../lib/test/contractBodies.ts';
-import { contractExempt } from '../../../lib/test/contractReplies.ts';
 import { lineDrawing } from '../../../lib/test/lineDrawing.ts';
 
 const SHARE = 'Abcd1234';
@@ -278,11 +277,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     for (const [label, answer] of [
         ['refused', () => problemReply(404, 'not_found')],
         ['no chart', () => drawingJson(cardBody(1))],
-        [
-            'withdrawn',
-            () =>
-                contractExempt(problemReply(410, 'version_withdrawn'), 'a drawing declares no 410'),
-        ],
+        ['withdrawn', () => problemReply(410, 'version_withdrawn')],
         ['another revision', () => drawnReply(1, { revision: 2 })],
         [
             'another version',

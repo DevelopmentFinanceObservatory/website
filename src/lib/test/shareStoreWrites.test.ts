@@ -176,7 +176,9 @@ test('a retried submit makes one page, and two shares of the same cards make two
 
             if (earlier) {
                 return earlier.body === body
-                    ? componentJson(made.get(earlier.id))
+                    ? componentJson(made.get(earlier.id), {
+                          headers: { location: `/v2/components/${earlier.id}` },
+                      })
                     : problemReply(422, 'idempotency_key_reused');
             }
 

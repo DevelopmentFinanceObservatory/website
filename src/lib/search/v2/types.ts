@@ -19,6 +19,9 @@
  * No runtime code, so `node --test` imports it directly.
  */
 
+import type { ComponentView } from '../../components/client.ts';
+import type { LayoutCard } from '../../components/pageLayout.ts';
+
 /** A graph node id (dcid). */
 export type NodeId = string;
 
@@ -71,12 +74,15 @@ export type Warning = {
     code: string;
     severity: WarningSeverity;
     detail?: string;
-    /** `{ members: LabelledNode[] }` for members_left_out,
-     *  group_total_differs, unit_per_series, sums_components and
-     *  splices_components. */
+    /** The values the warning names, by its code (the contract's
+     *  `x-warning-codes`): `{ members: LabelledNode[] }` for those of an
+     *  answer's groups and series. `detail` says them in words. */
     params?: Record<string, unknown>;
     /** The dataset the warning is about, where it is about one. */
     dataset?: DatasetRef;
+    /** Of a derived version, the names of its inputs the warning comes from.
+     *  Absent where it is of the version's own build. */
+    inputs?: string[];
 };
 
 /** A follow-up request by its method and href. A POST or PATCH carries
@@ -194,8 +200,10 @@ export type DefinitionShape = DefinitionShapeMeasure | { variable: NodeId };
 /** The nodes bound to each role name. */
 export type DefinitionRoles = Record<string, NodeId[]>;
 
-/** The two roles a part can ask for member by member. */
-export type OpenRole = 'provider' | 'recipient';
+/** A role a part can ask for member by member: creditor and debtor for debt,
+ *  provider and recipient for everything else. Answers and definitions name
+ *  provider and recipient alone. */
+export type OpenRole = 'provider' | 'recipient' | 'creditor' | 'debtor';
 
 export type DefinitionWindow = {
     kind: 'all' | 'latest' | 'range';
@@ -672,7 +680,8 @@ export type Problem = {
     parameter?: string;
     /** The values the problem names, read as a refusal's `params` are.
      *  `unauthenticated` with cause `build_over_anonymous_cap` carries
-     *  `rows_estimated` and `cap`. */
+     *  `rows_estimated` and `cap` where the rows are over the cap, and
+     *  `requests_estimated` and `requests_cap` where the source requests are. */
     params?: ProblemParams;
     alternatives?: Alternative[];
     next?: NextRequest[];
@@ -683,6 +692,8 @@ export type Problem = {
 export type ProblemParams = {
     rows_estimated?: number;
     cap?: number;
+    requests_estimated?: number;
+    requests_cap?: number;
 } & Record<string, unknown>;
 
 /** The stream's `accepted` event. */
@@ -828,6 +839,9 @@ export type OptionPage = {
     /** On a page of an entity role: the edit that leaves the role unstated,
      *  ready to post to route 5. Absent where route 5 refuses it. */
     clear?: Edit;
+    /** Why the page leaves figures out: `observations_withdrawn` or
+     *  `withdrawal_check_failed`. */
+    warnings?: Warning[];
 };
 
 /** How long a version is kept: `temporary` until `expires_at`, `kept` while
@@ -843,10 +857,14 @@ export type Retained =
     | { retention: 'temporary'; expires_at: string }
     | { retention: Exclude<Retention, 'temporary'>; expires_at?: never };
 
-/** A dataset's latest version, or one item of route 9's versions list. */
+/** A dataset's latest version, or one item of route 9's versions list.
+ *  `data_built_at` is when the data were built, which says how old they are:
+ *  on a derived version the oldest of the versions under it, while `built_at`
+ *  is when the calculation ran. Absent where that is not known. */
 export type VersionRef = {
     id: VersionId;
     built_at: string;
+    data_built_at?: string;
     release?: ReleaseId;
     stale?: boolean;
     href: string;
@@ -880,12 +898,14 @@ export type FileLink = {
     ready_in?: number;
 };
 
-/** A version's files. */
+/** A version's files. `frame` is the canonical frame the version id is
+ *  computed from; the others hold the same rows with names. */
 export type Files = {
     csv?: FileDigest;
     parquet?: FileDigest;
     xlsx?: FileLink;
     bundle?: FileLink;
+    frame?: FileDigest;
 };
 
 /** A version's facts (routes 8 and 10), with the members the site reads:
@@ -895,6 +915,8 @@ export type VersionFacts = {
     id: VersionId;
     dataset: DatasetRef;
     built_at: string;
+    /** When the data were built (VersionRef). */
+    data_built_at?: string;
     release?: ReleaseId;
     rows_sha256: string;
     files: Files;
@@ -967,8 +989,11 @@ export type FrameRow = {
     time_period: string;
     value: number | null;
     unit?: string | null;
+    unit_label?: string | null;
     measurementMethod?: string | null;
+    measurementMethod_label?: string | null;
     provenance?: string | null;
+    provenance_label?: string | null;
     status?: string | null;
     [column: string]: string | number | null | undefined;
 };
@@ -1049,11 +1074,15 @@ export type Component = {
     id: ComponentId;
     kind: ComponentKind;
     revision: number;
+    /** How a line or bar is shown, its kind where absent or unknown. */
+    view?: ComponentView | OtherString;
     title?: string;
     text?: string;
     source?: ComponentSource;
     select?: Record<string, unknown>;
     items?: (ComponentId | Component)[];
+    /** On a page: one card per item, in item order. */
+    layout?: LayoutCard[];
     live?: boolean;
     drawn_on?: ComponentDrawnOn;
     history?: { version: VersionId; since: string; revision: number; withdrawn?: true }[];
@@ -1073,6 +1102,8 @@ type ComponentCreateBase = {
     text?: string;
     select?: Record<string, unknown>;
     items?: ComponentId[];
+    view?: ComponentView;
+    layout?: LayoutCard[];
     /** On a page: one entry per item, in order, saving the caller's own
      *  drawings at these revisions and versions. */
     snapshot?: { revision: number; version?: VersionId }[];
