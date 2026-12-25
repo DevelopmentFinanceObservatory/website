@@ -467,6 +467,25 @@ test('the session keeps in mind the warnings of the cards on the canvas', () => 
     ]);
 });
 
+test('the session keeps in mind what a card without a description leaves out', () => {
+    const gap = 'The 46 private donors that report to this table are left out.';
+    const warnings = [{ code: 'some_new_code', severity: 'info', detail: 'Read this with care.' }];
+    const widgets = [
+        chart('a', 1, { leftOut: [gap], warnings }),
+        chart('b', 1, { leftOut: [gap] }),
+    ];
+    const messages = [ask('Q', 1), reply('Here.')];
+    const { keep } = overviewOf(input({ messages, widgets, canvasIds: ['a', 'b'] }));
+
+    assert.deepEqual(
+        keep.map(({ text, cards }) => [text, cards.map(({ id }) => id)]),
+        [
+            [gap, ['a', 'b']],
+            ['Read this with care.', ['a']],
+        ],
+    );
+});
+
 test('a follow-up plan page takes the card that replaced an older one, on the step it named', () => {
     const one = approved('One', {
         plan_version_id: 'pv1',
