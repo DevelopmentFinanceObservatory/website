@@ -19,7 +19,7 @@ import type {
     Widget,
 } from '../chat/widgets.ts';
 import { THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
-import { OVERLAP_CODE, warningText } from '../search/v2/warnings.ts';
+import { isOverlap, OVERLAP_CODE, warningText } from '../search/v2/warnings.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
@@ -303,6 +303,30 @@ export const isStaleCanvas = (live: Pick<LiveCanvas, 'states' | 'served'>): bool
  *  which runs `through` the period given, when it is known. */
 export const staleText = (through?: string | null): string =>
     through ? `Data through ${through} · may not be the latest` : 'Data may not be the latest';
+
+// What a later version of a live card would do wrong, by the cause dfo-apis refused it for.
+const REFUSED_CAUSES: ReadonlyMap<string, string> = new Map([
+    ['series_counted_twice', 'count some amounts twice'],
+    ['stock_added_over_years', 'add up the same debt or balance year after year'],
+    ['share_part_outside', 'divide an amount by a total that does not include it'],
+]);
+
+/** What a card says when a later version of its data was refused for `reason`, after the period its
+ *  data runs `through`. With `alsoShown` the figures shown have the same fault, which a warning of
+ *  theirs states. Null for no `reason` or one this site does not know, when `staleText` says what is
+ *  known. */
+export const refusedUpdateText = (
+    reason: string | null,
+    { through, alsoShown }: { through: string | null; alsoShown: boolean },
+): string | null => {
+    const fault = reason === null ? undefined : REFUSED_CAUSES.get(reason);
+
+    if (!fault) return null;
+
+    const period = through ? `Data through ${through}. ` : '';
+
+    return `${period}These figures are from before an update that was not used, because it would ${alsoShown ? 'also ' : ''}${fault}.`;
+};
 
 /**
  * The line a live canvas shows once. It says its data is live, or that it
@@ -809,7 +833,7 @@ export const faceCaveatsOf = (
         })),
     ];
     const texts = (overlaps: boolean) =>
-        caveats.filter(({ kind }) => (kind === OVERLAP_CODE) === overlaps).map(({ text }) => text);
+        caveats.filter(({ kind }) => isOverlap(kind) === overlaps).map(({ text }) => text);
 
     return [...texts(true), ...heldLabels(info?.held, info?.dataThrough ?? null), ...texts(false)];
 };

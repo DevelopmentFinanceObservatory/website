@@ -10,6 +10,11 @@ import type { Warning } from './types.ts';
 /** The code of figures that a place or donor comes into twice, or may. */
 export const OVERLAP_CODE = 'places_or_donors_overlap';
 
+const OVERLAP_CODES: ReadonlySet<string> = new Set([OVERLAP_CODE, 'amounts_overlap']);
+
+/** Whether a warning's code says that a figure counts some amounts twice, or may. */
+export const isOverlap = (code: string): boolean => OVERLAP_CODES.has(code);
+
 /** The warnings `value` lists, whatever their codes. An entry with no code is left out, and so is a
  *  `detail` or `params` of another type than the contract's. */
 export const warningsOf = (value: unknown): Warning[] =>
@@ -127,9 +132,10 @@ const codeWords = (code: string): string => {
     return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** A warning's line, then the members it names. A warning reads its detail,
- *  whether or not the page knows its code; one with none reads the code's text
- *  (WARNING_TEXT), or the code in words. An overlap and a version that is not
+/** A warning's line. A warning reads its detail as the API wrote it, which
+ *  names the members it is about, whether or not the page knows its code; one
+ *  with none reads the code's text (WARNING_TEXT), or the code in words, then
+ *  the members its `params` name. An overlap and a version that is not
  *  kept read the page's own sentences (overlapText, keepingText). */
 export const warningText = (warning: Warning): string => {
     if (warning.code === OVERLAP_CODE) {
@@ -138,8 +144,10 @@ export const warningText = (warning: Warning): string => {
 
     if (warning.code === 'not_kept') return keepingText(warning);
 
+    if (warning.detail) return warning.detail;
+
     const members = labelsOf(warning.params?.members);
-    const text = warning.detail ?? WARNING_TEXT[warning.code] ?? codeWords(warning.code);
+    const text = WARNING_TEXT[warning.code] ?? codeWords(warning.code);
 
     return members.length > 0 ? `${text} (${members.join(', ')})` : text;
 };

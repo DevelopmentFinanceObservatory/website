@@ -34,7 +34,7 @@ export const CACHE = {
     componentRead: 'public, max-age=60, s-maxage=86400, no-transform',
 } as const;
 
-/** A problem reply with the problem media type, no-store, a Retry-After on a 429 or 503, and the
+/** A problem reply with the problem media type, no-store, a Retry-After on a 429 or 5xx, and the
  *  Bearer challenge on a 401. */
 export const problemReply = (
     status: number,
@@ -45,7 +45,7 @@ export const problemReply = (
     const sent = new Headers({
         'content-type': 'application/problem+json',
         'cache-control': CACHE.noStore,
-        ...(status === 429 || status === 503 ? { 'retry-after': '30' } : {}),
+        ...(status === 429 || status >= 500 ? { 'retry-after': '30' } : {}),
         ...(status === 401
             ? { 'www-authenticate': 'Bearer realm="dfo", error="invalid_token"' }
             : {}),

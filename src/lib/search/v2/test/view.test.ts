@@ -494,6 +494,27 @@ test('a warning whose code the page does not know shows its detail', () => {
     );
 });
 
+test('a warning with a detail shows it as the API wrote it, and names no member again', () => {
+    const members = [
+        { id: 'country/KEN', label: 'Kenya' },
+        { id: 'country/UGA', label: 'Uganda' },
+    ];
+    const detail = 'Kenya and 1 other are left out, because their level of place is not known.';
+    const textOf = (code: string, own?: string) =>
+        warningText({
+            code,
+            severity: 'warn',
+            ...(own && { detail: own }),
+            params: { members, kind: 'level_unknown', count: 2 },
+        });
+
+    for (const code of ['members_left_out', 'amounts_overlap', 'measures_mixed', 'a_later_code']) {
+        assert.equal(textOf(code, detail), detail, code);
+    }
+
+    assert.match(textOf('members_left_out'), /left out \(Kenya, Uganda\)$/);
+});
+
 test('an overlap warning names the places by their labels and shows no id', () => {
     const world = { id: 'Earth', label: 'World' };
     const kenya = { id: 'country/KEN', label: 'Kenya' };

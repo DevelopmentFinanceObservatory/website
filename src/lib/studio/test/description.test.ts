@@ -1828,3 +1828,17 @@ test('documentation links resolve both graph paths to the same source page id', 
     assert.equal(documentedSource('/v2/graph/node/detail?id=a&id=b'), null);
     assert.equal(documentedSource('/v2/graph/node/detail?id=dc%2Fa%3Fother'), null);
 });
+
+test('a card states first that its series count amounts twice, before what its data leaves out', () => {
+    const detail = 'The first includes the second, so the figure counts the same amounts twice.';
+    const warnings = [
+        { code: 'empty_result', severity: 'warn', detail: 'No value for 2022.' },
+        { code: 'amounts_overlap', severity: 'warn', detail },
+    ];
+
+    assert.deepEqual(faceCaveatsOf({ leftOut: ['No 2024 value for Ghana.'], warnings }), [
+        detail,
+        'No 2024 value for Ghana.',
+        'No value for 2022.',
+    ]);
+});

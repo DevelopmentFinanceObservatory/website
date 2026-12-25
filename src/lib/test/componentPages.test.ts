@@ -447,9 +447,7 @@ test('a card whose drawing is refused as withdrawn leaves the page, and any othe
         [503, 'service_unavailable', false],
     ] as const) {
         const { backend } = drawingBackend((url) =>
-            url.pathname.includes(ITEM)
-                ? contractExempt(problemReply(status, code), 'a drawing declares no 410')
-                : drawingReply(LAST, 1),
+            url.pathname.includes(ITEM) ? problemReply(status, code) : drawingReply(LAST, 1),
         );
         const page = componentOf({
             ...PAYLOAD,
@@ -487,8 +485,7 @@ test('a Library page is withdrawn with every data card it shows, and any other r
     const note = { ...COMPONENT, id: LAST, kind: 'note', text: 'Notes', live: undefined };
     // The page as `createComponentShare` makes it, and its items as dfo-apis serves them.
     const page = (...items: unknown[]) => componentJson({ ...PAYLOAD, items });
-    const gone = (code: string) =>
-        contractExempt(problemReply(410, code), 'a drawing declares no 410');
+    const gone = (code: string) => problemReply(410, code);
     const unread = () => assert.fail('an extra read');
 
     for (const [label, top, item, drawing, expected, itemReads, withdrawn = []] of [
@@ -854,6 +851,7 @@ test('a titled text card stays in canvas order as a native note', async () => {
                     body.kind === 'note'
                         ? savedNote
                         : { ...PAYLOAD, ...served(body), layout: undefined },
+                    { status: 201 },
                 );
             }
             if (String(input).endsWith(ITEM)) return componentJson(chart);
@@ -1320,10 +1318,6 @@ test('a share refused at its third card withdraws the two copies it made and nam
     assert.equal(cut.left, 2);
 });
 
-/** A component reply that can carry `view`, which the pinned contract does not have. */
-const viewJson = (body: unknown): Response =>
-    contractExempt(componentJson(body), 'the pinned contract has no component view');
-
 // How the component is shown, the canvas's choice for its card, its new title, and the view of the
 // copy that is made of it.
 for (const [label, own, picked, title, asked] of [
@@ -1341,6 +1335,13 @@ for (const [label, own, picked, title, asked] of [
         const chart = { ...COMPONENT, kind: 'line', id: ITEM, source: SOURCE, select, view: own };
         const question = `Which donors gave ${'the most aid '.repeat(12)}?`;
         const writes: Record<string, unknown>[] = [];
+        const viewJson = (body: unknown, init?: ResponseInit): Response => {
+            const reply = componentJson(body, init);
+
+            return own === 'map'
+                ? contractExempt(reply, 'a view the pinned contract does not have')
+                : reply;
+        };
         let item: unknown = chart;
         let page: Record<string, unknown> = {};
         const backend = {
@@ -1352,13 +1353,13 @@ for (const [label, own, picked, title, asked] of [
                     if (body.kind === 'page') {
                         page = body;
 
-                        return componentJson({ ...PAYLOAD, ...body });
+                        return componentJson({ ...PAYLOAD, ...body }, { status: 201 });
                     }
 
                     writes.push(body);
                     item = { ...COMPONENT, ...served(body), id: copyId };
 
-                    return viewJson(item);
+                    return viewJson(item, { status: 201 });
                 }
 
                 return viewJson(
@@ -1425,6 +1426,7 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
         let copy: Record<string, unknown> | undefined;
         let phase = 'draft';
         const writes: unknown[] = [];
+        const withdrawn: string[] = [];
         const fetchImpl: typeof fetch = async (input, init) => {
             const url = new URL(String(input));
             const method = init?.method ?? 'GET';
@@ -1441,10 +1443,21 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
                         id: copyId,
                         revision: 1,
                     };
-                    return componentJson(copy);
+                    return componentJson(copy, { status: 201 });
                 }
-                return componentJson({ ...PAYLOAD, ...body });
+                return componentJson({ ...PAYLOAD, ...body }, { status: 201 });
             }
+
+            if (method === 'DELETE') {
+                withdrawn.push(url.pathname.split('/').at(-1)!);
+
+                return new Response(null, {
+                    status: 204,
+                    headers: { 'cache-control': CACHE.noStore },
+                });
+            }
+
+            if (url.pathname.endsWith(copyId)) return componentJson(copy);
 
             if (url.pathname.endsWith(ITEM)) {
                 assert.equal(method, 'GET');
@@ -1500,8 +1513,10 @@ for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as co
 
         if (mode === 'same-frame edit' || mode === 'publish race') {
             await assert.rejects(result, { code: 'edit_conflict' });
+            assert.deepEqual(withdrawn.toSorted(), [ID, copyId]);
         } else {
             assert.deepEqual(await result, { id: ID });
+            assert.deepEqual(withdrawn, []);
         }
 
         assert.deepEqual(writes, [
@@ -1782,7 +1797,7 @@ test('validating a full canvas bounds concurrent reads and keeps the selected or
             if (init?.method === 'POST') {
                 assert.deepEqual(JSON.parse(String(init.body)).items, ids);
                 assert.equal(reads, ids.length);
-                return componentJson({ ...PAYLOAD, published: false, items: ids });
+                return componentJson({ ...PAYLOAD, published: false, items: ids }, { status: 201 });
             }
             if (init?.method === 'PATCH') {
                 assert.deepEqual(JSON.parse(String(init.body)), { published: true });
