@@ -567,30 +567,32 @@ The tarball carries the statuses of the codes the proxy raises itself. `src/lib/
 
 ## Going back from v2
 
-To take v2 away from readers, keep this website's v2 image and turn switches off. The image serves every page made on v2 with either assistant, and the database needs no change. The image that `main` builds is the last resort, because it cannot read component pages and cannot delete an account.
+To take v2 away from readers, keep this website's v2 image and turn switches off. The image keeps serving the pages made on v2 with either assistant, and the database needs no change. The image that `main` builds is the last resort, because it cannot read component pages and cannot delete an account.
 
 ### With the v2 image
 
-The assistant that predates v2 needs an API that gives out version 1 definitions, and the v2 assistant needs one that gives out version 2. With `DFO_V2_IDENTITY` on, `POST /api/datasets` refuses every definition the older assistant sends it (`409 spec_not_exportable`), so Studio finds data and draws no card. Change the assistant and that setting together, in this order:
+The assistant that predates v2 needs an API that gives out version 1 definitions, and the v2 assistant needs one that gives out version 2. With `DFO_V2_IDENTITY` on, `POST /api/datasets` refuses every definition the older assistant sends it (`409 spec_not_exportable`), so Studio finds data and draws no card. The setting belongs to the assistant's step: if only the website goes back and the v2 assistant stays, leave it on. To take both back, go in this order:
 
 1. On the website, turn off `V2_SEARCH_ENABLED`, `V2_STUDIO_SEED_ENABLED`, `V2_GRAPH_ENABLED`, `V2_DOWNLOAD_CITATIONS_ENABLED`, `V2_COMPONENT_SHARE_WRITES_ENABLED` and `V2_COMPONENT_SHARE_REDIRECTS_ENABLED`. Keep `V2_COMPONENTS_ENABLED`, `V2_COMPONENT_ACCOUNTS_ENABLED`, `V2_VISITOR_TOKENS_ENABLED` and `V2_VERSIONS_ENABLED` on: they serve the component pages, their files, the citation links and account deletion.
-2. On the API, its worker and its jobs, turn `DFO_V2_IDENTITY` off. Keep the v2 image and the other v2 settings, since the four website switches that stay on read `/v2`.
+2. On the API, its worker and its jobs, turn `DFO_V2_IDENTITY` off. Keep the v2 image and the other v2 settings, since the four website switches that stay on read `/v2`. Restarted instances give out version 1 definitions at once, for questions asked before too. With the setting off the API cannot rebuild a dataset with a version 2 definition, which sets the limits below.
 3. Roll the assistant back straight after, by the rollback section of its own deployment guide. New Studio cards fail between steps 2 and 3. `STUDIO_PROMPT_ENABLED` can stay on if the older assistant accepts `hold_removals`.
 
-Search, downloads, Studio for guests and accounts, sign-in with a conversation in progress, and new shares work in this state. Links made on v2 open, and so do conversations that the v2 assistant wrote. These things stop:
+Search, downloads, Studio for guests and accounts, sign-in with a conversation in progress, and new shares work in this state. Component pages, their embeds and files, `/v/{cv}` links and conversations that the v2 assistant wrote open. These things stop:
 
+- Data from v2 stops refreshing. The daily job fails for each such dataset with `spec_not_found` and changes nothing. A live chart keeps its last version and says "may not be the latest" once that version is stale, which takes 24 hours to 7 days by source, or less when a release brings new data.
+- From the moment its dataset is stale, a Get Data link or search share made on v2 shows an error in place of the data, and its download fails (`404 dataset_unknown`). The same question asked again works.
 - A canvas made with the v2 assistant cannot get a new live link. The share dialog says "This cannot be shared as it stands." A snapshot link works.
 - The unit of a card made with the v2 assistant cannot change. Studio answers "This card's unit cannot change."
 - On new cards the list of base years is empty, and a card at current prices cannot move to constant prices from the unit menu. A reader can ask for constant prices in words. These cards keep that limit after v2 returns.
 - Studio and the Library make no new component pages. Owners can edit and withdraw the ones they have.
 
-To return to v2, go through the steps in reverse: the v2 assistant and `DFO_V2_IDENTITY` together, then the six website switches. Conversations and shares made in between stay.
+To return to v2, go through the steps in reverse: the v2 assistant and `DFO_V2_IDENTITY` together, then the six website switches. Conversations, datasets and shares made in between stay. The Get Data links work again at once, and the next daily job refreshes the live charts.
 
 ### With the image from `main`
 
-Use this only if the v2 image cannot serve. Component pages, their embeds and files, and the `/v/{cv}` citation links answer `404` until the v2 image returns. Ordinary shares open.
+Use this only if the v2 image cannot serve. Component pages, their embeds and files, and the `/v/{cv}` citation links answer `404` until the v2 image returns. A Get Data link or search share made on v2 shows no data, because `/api` does not serve version 2 definitions. Other shares open.
 
-1. Keep the API on its v2 image with `DFO_V2_MOUNT_COMPONENTS` on and `DFO_V2_IDENTITY` off, and roll the assistant back as above. The components stay stored, and the API can still delete an account's components.
+1. Keep the API on its v2 image with `DFO_V2_MOUNT_COMPONENTS` on and `DFO_V2_IDENTITY` off, and roll the assistant back as above. This image builds every download through `POST /api/datasets`, so with the setting on no new search can be downloaded. The components stay stored, and the API can still delete an account's components.
 2. Freeze pushes to this repository's `main`. The next push deploys over the rollback.
 3. Take "Delete account" off the account page, or complete each deletion by hand. The `user_components_deleted` trigger refuses to delete a `user` row until the API confirms that the account's components are gone, and this image never asks the API. The attempt answers 500 after the account's share links and sessions are gone, and the account stays. Find those accounts:
 
