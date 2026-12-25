@@ -814,12 +814,11 @@ test('a card that may not be the latest says so on its face, and a page only whe
     assert.match(alone({ ...first!, chart: null }), /dotStale.*Data may not be the latest/);
 });
 
-test('a card that is no longer updated says why, and an unknown cause leaves the note as it is', () => {
+test('a card whose update was refused says why, and an unknown cause leaves the note as it is', () => {
     const note = 'Data through 2022 · may not be the latest';
-    const why =
-        'Data through 2022. No longer updated, because its calculation counts some amounts twice.';
-    const outside =
-        'Data through 2022. No longer updated, because its calculation takes a share of a total that does not include the part.';
+    const saying = (fault: string) =>
+        `Data through 2022. These figures are from before an update that was not used, because it would ${fault}.`;
+    const why = saying('count some amounts twice');
     const card = (drawnOn: object) => {
         const component = componentOf({
             ...common,
@@ -849,8 +848,14 @@ test('a card that is no longer updated says why, and an unknown cause leaves the
 
     for (const [drawnOn, said] of [
         [{ stale: true, stale_reason: 'series_counted_twice' }, why],
-        [{ stale: true, stale_reason: 'stock_added_over_years' }, why],
-        [{ stale: true, stale_reason: 'share_part_outside' }, outside],
+        [
+            { stale: true, stale_reason: 'stock_added_over_years' },
+            saying('add up the same debt or balance year after year'),
+        ],
+        [
+            { stale: true, stale_reason: 'share_part_outside' },
+            saying('divide an amount by a total that does not include it'),
+        ],
         [{ stale: true, stale_reason: 'a_later_cause' }, note],
         [{ stale: true, stale_reason: null }, note],
         [{ stale: true }, note],
@@ -861,13 +866,32 @@ test('a card that is no longer updated says why, and an unknown cause leaves the
 
         assert.match(face, />42</);
         assert.deepEqual(
-            [why, outside, note].filter((line) => face.includes(line)),
+            [
+                ...face.matchAll(/[^<>]*(?:may not be the latest|update that was not used)[^<>]*/g),
+            ].map(([line]) => line),
             said === null ? [] : [said],
         );
     }
 
+    // Where a warning of the version drawn names the same cause, the note says the update has it too.
+    const faulty = (cause: string) =>
+        draw({
+            ...frozen,
+            warnings: warningsOf([
+                {
+                    code: 'amounts_overlap',
+                    severity: 'warn',
+                    detail: 'The two include the same amounts, so the figure counts them twice.',
+                    params: { cause },
+                },
+            ]),
+        });
+
+    assert.ok(faulty('series_counted_twice').includes(saying('also count some amounts twice')));
+    assert.ok(faulty('share_part_outside').includes(why));
+
     // A card that could not be drawn says it beside its values.
-    assert.match(draw({ ...frozen, chart: null }), /No longer updated/);
+    assert.match(draw({ ...frozen, chart: null }), /an update that was not used/);
 
     // On a page where every card is stale each says its own, since the causes differ.
     const page = componentOf({
@@ -885,7 +909,7 @@ test('a card that is no longer updated says why, and an unknown cause leaves the
         items: [frozen, card({ stale: true })],
     }).split('data-page=""');
 
-    assert.ok(!above.includes('No longer updated') && !above.includes('may not be the latest'));
+    assert.ok(!above.includes('not used') && !above.includes('may not be the latest'));
     assert.ok(faces[0]?.includes(why));
     assert.ok(faces[1]?.includes(note));
 

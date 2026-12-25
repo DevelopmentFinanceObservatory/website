@@ -1135,7 +1135,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             expires_at: true,
             since: true,
             fallback: true,
-        } satisfies MemberSet<ComponentDrawnOn>,
+            // The pinned contract has neither `stale` nor `stale_reason`. Its next pin adds them.
+        } satisfies Omit<MemberSet<ComponentDrawnOn>, 'stale' | 'stale_reason'>,
     ],
     [
         'Component links',

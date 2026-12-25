@@ -13,7 +13,7 @@ import { columnReader } from '@/lib/search/v2/view';
 import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
 import { cardDataDates, dataThroughText } from '@/lib/studio/dataThrough';
 import { cardDescription, legacySources } from '@/lib/studio/infoPanel';
-import { frozenText, staleText } from '@/lib/studio/liveCards';
+import { refusedUpdateText, staleText } from '@/lib/studio/liveCards';
 import { shownUnit } from '@/lib/studio/statFace';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
@@ -250,12 +250,18 @@ const withSources = (chart: SharedWidget): SharedWidget => {
 const staleTextOf = (cards: readonly Component[]): string =>
     staleText(dataThroughText(cards.map(({ chart }) => cardDataDates(chart?.info).dataThrough)));
 
-// Why a card is no longer updated, for a cause this site has words for, or null.
-const frozenLineOf = ({ chart, staleReason }: Component): string | null =>
-    frozenText(staleReason, dataThroughText([cardDataDates(chart?.info).dataThrough]));
+// Why a later version of a card was not used, for a cause this site has words for, or null. A warning
+// of the version drawn names the same cause where its own figures have the fault.
+const refusedLineOf = ({ chart, staleReason, warnings }: Component): string | null =>
+    refusedUpdateText(staleReason, {
+        through: cardDataDates(chart?.info).dataThrough,
+        alsoShown: [...warnings, ...(chart?.info?.warnings ?? [])].some(
+            ({ params }) => params?.cause === staleReason,
+        ),
+    });
 
 // What a stale card says of itself.
-const staleLineOf = (card: Component): string => frozenLineOf(card) ?? staleTextOf([card]);
+const staleLineOf = (card: Component): string => refusedLineOf(card) ?? staleTextOf([card]);
 
 const StaleNote = ({ children }: { children: string }) => (
     <p className={styles.stale}>
@@ -273,7 +279,7 @@ const staleTogether = (items: Component['items']): Component[] | null => {
         .filter((item) => typeof item !== 'string')
         .filter(({ kind }) => isDrawn(kind));
 
-    return cards.length > 1 && cards.every((card) => card.stale && !frozenLineOf(card))
+    return cards.length > 1 && cards.every((card) => card.stale && !refusedLineOf(card))
         ? cards
         : null;
 };

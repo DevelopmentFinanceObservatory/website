@@ -1021,6 +1021,10 @@ export type ComponentDrawnOn = {
     retention?: Retention;
     expires_at?: string;
     since?: string;
+    /** Whether a live component may not draw the latest data. */
+    stale?: boolean;
+    /** Beside `stale` only, where the dataset's next version was refused: why. */
+    stale_reason?: 'series_counted_twice' | 'stock_added_over_years' | 'share_part_outside';
     fallback?: {
         wanted: VersionId;
         /** `labels_unreadable`: the labels of the wanted version's rows could

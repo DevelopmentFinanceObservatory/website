@@ -7,7 +7,7 @@
 
 import type { CardInfo, CardSource, Widget } from '../chat/widgets.ts';
 import type { Warning } from '../search/v2/types.ts';
-import { OVERLAP_CODE, warningSentences, warningsOf } from '../search/v2/warnings.ts';
+import { isOverlap, warningSentences, warningsOf } from '../search/v2/warnings.ts';
 import { CARDS_REFUSED_CODE, DATA_WITHDRAWN_CODE } from '../components/refusedCards.ts';
 import { readDescription, type Description } from './description.ts';
 import {
@@ -179,7 +179,7 @@ export const cardWarnings = (info: Pick<CardInfo, 'warnings' | 'description'>): 
 
     return warningsOf(info.warnings)
         .filter(({ code }) => !stated.has(code))
-        .toSorted((a, b) => Number(b.code === OVERLAP_CODE) - Number(a.code === OVERLAP_CODE));
+        .toSorted((a, b) => Number(isOverlap(b.code)) - Number(isOverlap(a.code)));
 };
 
 /** The id a source opens under and is known by across cards and a Library

@@ -10,6 +10,11 @@ import type { Warning } from './types.ts';
 /** The code of figures that a place or donor comes into twice, or may. */
 export const OVERLAP_CODE = 'places_or_donors_overlap';
 
+const OVERLAP_CODES: ReadonlySet<string> = new Set([OVERLAP_CODE, 'amounts_overlap']);
+
+/** Whether a warning's code says that a figure counts some amounts twice, or may. */
+export const isOverlap = (code: string): boolean => OVERLAP_CODES.has(code);
+
 /** The warnings `value` lists, whatever their codes. An entry with no code is left out, and so is a
  *  `detail` or `params` of another type than the contract's. */
 export const warningsOf = (value: unknown): Warning[] =>

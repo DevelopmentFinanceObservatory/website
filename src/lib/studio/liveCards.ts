@@ -19,7 +19,7 @@ import type {
     Widget,
 } from '../chat/widgets.ts';
 import { THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
-import { OVERLAP_CODE, warningText } from '../search/v2/warnings.ts';
+import { isOverlap, OVERLAP_CODE, warningText } from '../search/v2/warnings.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
@@ -304,25 +304,28 @@ export const isStaleCanvas = (live: Pick<LiveCanvas, 'states' | 'served'>): bool
 export const staleText = (through?: string | null): string =>
     through ? `Data through ${through} · may not be the latest` : 'Data may not be the latest';
 
-// Why a live card gets no later version, by the cause dfo-apis refused that version for.
-const COUNTED_TWICE = 'its calculation counts some amounts twice';
-const FROZEN_CAUSES: ReadonlyMap<string, string> = new Map([
-    ['series_counted_twice', COUNTED_TWICE],
-    ['stock_added_over_years', COUNTED_TWICE],
-    [
-        'share_part_outside',
-        'its calculation takes a share of a total that does not include the part',
-    ],
+// What a later version of a live card would do wrong, by the cause dfo-apis refused it for.
+const REFUSED_CAUSES: ReadonlyMap<string, string> = new Map([
+    ['series_counted_twice', 'count some amounts twice'],
+    ['stock_added_over_years', 'add up the same debt or balance year after year'],
+    ['share_part_outside', 'divide an amount by a total that does not include it'],
 ]);
 
-/** What a card that is no longer updated says, after the period its data runs `through`. Null for
- *  no `reason` or one this site does not know, when `staleText` says what is known. */
-export const frozenText = (reason: string | null, through?: string | null): string | null => {
-    const cause = reason === null ? undefined : FROZEN_CAUSES.get(reason);
+/** What a card says when a later version of its data was refused for `reason`, after the period its
+ *  data runs `through`. With `alsoShown` the figures shown have the same fault, which a warning of
+ *  theirs states. Null for no `reason` or one this site does not know, when `staleText` says what is
+ *  known. */
+export const refusedUpdateText = (
+    reason: string | null,
+    { through, alsoShown }: { through: string | null; alsoShown: boolean },
+): string | null => {
+    const fault = reason === null ? undefined : REFUSED_CAUSES.get(reason);
 
-    return cause
-        ? `${through ? `Data through ${through}. ` : ''}No longer updated, because ${cause}.`
-        : null;
+    if (!fault) return null;
+
+    const period = through ? `Data through ${through}. ` : '';
+
+    return `${period}These figures are from before an update that was not used, because it would ${alsoShown ? 'also ' : ''}${fault}.`;
 };
 
 /**
@@ -830,7 +833,7 @@ export const faceCaveatsOf = (
         })),
     ];
     const texts = (overlaps: boolean) =>
-        caveats.filter(({ kind }) => (kind === OVERLAP_CODE) === overlaps).map(({ text }) => text);
+        caveats.filter(({ kind }) => isOverlap(kind) === overlaps).map(({ text }) => text);
 
     return [...texts(true), ...heldLabels(info?.held, info?.dataThrough ?? null), ...texts(false)];
 };
