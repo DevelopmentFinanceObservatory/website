@@ -8,6 +8,7 @@ import styles from '../DataSearch.module.scss';
 import DepartureList, { type DepartureItem } from '../DepartureList';
 import { usePlaceCatalogue } from '../SearchAnswer';
 import {
+    focusMenuItself,
     NoFilterMatch,
     OptionFilterBar,
     OptionFilterInput,
@@ -191,8 +192,9 @@ const PickerFailure = ({ failure, onRetry }: { failure: RunFailure; onRetry: () 
 );
 
 /** Keeps the keyboard in the menu: when a change of `shown` takes the focused
- *  row or button away, the menu takes the focus, where the arrow keys work. An
- *  effect, since Radix lists the removed rows until its own have run. */
+ *  row or button away, the menu itself takes the focus, on none of its rows
+ *  (focusMenuItself). An effect, since Radix lists the removed rows until its
+ *  own have run. */
 const MenuFocus = ({ shown }: { shown: string | null }) => {
     const anchor = useRef<HTMLSpanElement>(null);
     const before = useRef(shown);
@@ -202,10 +204,10 @@ const MenuFocus = ({ shown }: { shown: string | null }) => {
 
         before.current = shown;
 
-        const page = anchor.current?.ownerDocument;
+        const menu = anchor.current?.closest<HTMLElement>('[role="menu"]');
 
-        if (page && page.activeElement === page.body) {
-            anchor.current?.closest<HTMLElement>('[role="menu"]')?.focus({ preventScroll: true });
+        if (menu && menu.ownerDocument.activeElement === menu.ownerDocument.body) {
+            focusMenuItself(menu);
         }
     }, [shown]);
 

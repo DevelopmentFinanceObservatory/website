@@ -64,6 +64,16 @@ export const menuEntryFocusRef = (node: HTMLElement | null): (() => void) | unde
     return () => node.removeEventListener(ENTRY_FOCUS_EVENT, onEntryFocus);
 };
 
+/** Focuses the menu itself, on none of its rows: Enter then chooses nothing, and
+ *  the next arrow key goes to the first row, or to the last for ArrowUp. */
+export const focusMenuItself = (menu: HTMLElement): void => {
+    const stay = (event: Event) => event.preventDefault();
+
+    menu.addEventListener(ENTRY_FOCUS_EVENT, stay);
+    menu.focus({ preventScroll: true });
+    menu.removeEventListener(ENTRY_FOCUS_EVENT, stay);
+};
+
 /** Stops a printable character typed into a menu field (a filter box, or
  *  Space on a field's button) from also reaching Radix's typeahead, which
  *  would yank focus to a matching row. Escape, Enter, and the arrow keys
