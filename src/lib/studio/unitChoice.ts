@@ -38,9 +38,15 @@ export const offeredCurrency = (offer: UnitOffer, code: string): UnitCurrency | 
 export const currencyLabel = (offer: UnitOffer, code: string): string =>
     capitalise(offeredCurrency(offer, code)?.name ?? code);
 
-/** The spans of base years `currency`'s constant prices take, ascending. */
-const yearSpans = (currency: UnitCurrency | undefined): YearSpan[] =>
-    currency?.prices.includes('constant') ? (currency.base_years ?? []) : [];
+/** The spans of base years `currency`'s constant prices take, ascending. An
+ *  offer that states only its first and last year reads as one span. */
+const yearSpans = (currency: UnitCurrency | undefined): YearSpan[] => {
+    if (!currency?.prices.includes('constant')) return [];
+
+    const { base_years: spans, base_year_min: from, base_year_max: to } = currency;
+
+    return spans ?? (from != null && to != null ? [{ from, to }] : []);
+};
 
 /** The spans of base years the unit's currency takes, ascending. */
 export const baseYearSpans = (offer: UnitOffer, unit: UnitChoice): YearSpan[] =>
@@ -84,11 +90,14 @@ export const currencyRows = (
     return [...presets.map(row), ...rest];
 };
 
-/** The price bases the unit's currency serves, current first. */
+/** The price bases the unit's currency serves, current first. Constant prices
+ *  with no base year to take are left out, since picking them changes nothing. */
 export const priceRows = (offer: UnitOffer, unit: UnitChoice): UnitRow<UnitPrices>[] => {
     const served = offeredCurrency(offer, unit.currency)?.prices ?? [];
 
-    return PRICES.filter((prices) => served.includes(prices)).map((prices) => ({
+    return PRICES.filter(
+        (prices) => served.includes(prices) && withPrices(offer, unit, prices).prices === prices,
+    ).map((prices) => ({
         value: prices,
         label: PRICES_ROW[prices],
     }));

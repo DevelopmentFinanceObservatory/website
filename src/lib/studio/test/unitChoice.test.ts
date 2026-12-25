@@ -92,6 +92,19 @@ test('the prices list leaves out a basis the currency cannot serve', () => {
     );
 });
 
+test('the prices list leaves out constant prices with no base year to take', () => {
+    const yearless: UnitOffer = {
+        currencies: [{ code: 'USD', name: 'US dollars', prices: ['current', 'constant'] }],
+        presets: ['USD'],
+        start: currentUsd,
+    };
+    const values = (start: UnitChoice) =>
+        priceRows({ ...yearless, start }, start).map((row) => row.value);
+
+    assert.deepEqual(values(currentUsd), ['current']);
+    assert.deepEqual(values(constantUsd), ['current', 'constant']);
+});
+
 test('base years run newest first over the spans the currency takes, none without one', () => {
     const years = baseYears(offer, { currency: 'EUR', prices: 'constant', base_year: 2010 });
 
@@ -144,6 +157,40 @@ test('constant prices take the starting base year inside the currency range', ()
     });
     assert.deepEqual(withPrices(offer, constantUsd, 'current'), currentUsd);
     assert.deepEqual(withBaseYear(constantUsd, 1990), { ...constantUsd, base_year: 1990 });
+});
+
+test('an offer stating only its first and last base year takes the years between them', () => {
+    const older: UnitOffer = {
+        currencies: [
+            {
+                code: 'USD',
+                name: 'US dollars',
+                prices: ['current', 'constant'],
+                base_year_min: 1980,
+                base_year_max: 2024,
+            },
+            {
+                code: 'GHS',
+                name: 'Ghanaian cedis',
+                prices: ['current', 'constant'],
+                base_year_min: 2007,
+                base_year_max: 2023,
+            },
+        ],
+        presets: ['USD', 'GHS'],
+        start: currentUsd,
+    };
+    const constant = withPrices(older, currentUsd, 'constant');
+
+    assert.deepEqual(constant, { currency: 'USD', prices: 'constant', base_year: 2024 });
+    assert.equal(servesUnit(older, constant), true);
+    assert.equal(baseYears(older, constant).length, 45);
+    assert.deepEqual(withCurrency(older, constant, 'GHS'), {
+        currency: 'GHS',
+        prices: 'constant',
+        base_year: 2023,
+    });
+    assert.equal(servesUnit(older, { ...constant, base_year: 1979 }), false);
 });
 
 test('the offer serves only offered currencies at their bases and years', async (t) => {
