@@ -617,6 +617,17 @@ test('Why rows list the axes a definite part leaves open, then its licence', () 
         ],
     );
     assert.equal(whyRows(part).at(-1)?.kind, 'licence');
+    // An axis the definition binds to several codes varies too, and is not open.
+    assert.ok(part.status === 'definite');
+    const open_axes = (part.open_axes ?? []).map((axis, at) =>
+        at === 0 ? { ...axis, bound: true } : axis,
+    );
+    const open = whyRows({ ...part, open_axes }).filter(({ kind }) => kind === 'open_axis');
+
+    assert.deepEqual(
+        open.map(({ code }) => code),
+        ['crsTypeOfFinance'],
+    );
 });
 
 test("a declined answer's callout offers only asks: a dataset as its base", () => {

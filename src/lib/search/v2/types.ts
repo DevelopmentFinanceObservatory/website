@@ -354,6 +354,9 @@ export type OpenAxis = {
     unstated: number;
     /** true when a build sums the variables over this axis into one series. */
     summable: boolean;
+    /** true when the definition binds the axis to several codes, or to a code
+     *  and those below it. The part's scope names them. */
+    bound?: boolean;
 };
 
 /** A role a definite part names no entity on, with how many entities its
