@@ -124,7 +124,10 @@ const apis = createServer(
             createKeys.push(key as string | undefined);
 
             return key
-                ? json({ ...COMPONENT_BASE, id: V2_CARD, kind: 'note', text: 'A note' })
+                ? json(
+                      { ...COMPONENT_BASE, id: V2_CARD, kind: 'note', text: 'A note' },
+                      { location: `/v2/components/${V2_CARD}` },
+                  )
                 : problem(400, 'request_invalid');
         }
 

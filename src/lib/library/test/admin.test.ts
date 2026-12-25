@@ -503,7 +503,14 @@ test('library admin handlers', async (t) => {
                         live: false,
                         items: [copy],
                     },
-                    { status: made ? 201 : 200, headers: { etag: '"0e"' } },
+                    {
+                        status: made ? 201 : 200,
+                        headers: {
+                            etag: '"0e"',
+                            // A create and its retry both name the page they made.
+                            ...(key && { location: `/v2/components/${pages.get(key)}` }),
+                        },
+                    },
                 );
             };
             const publish = (key: string, patch: Partial<LibraryStore> = {}) => {
