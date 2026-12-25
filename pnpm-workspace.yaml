@@ -18,6 +18,15 @@ trustPolicyExclude:
     # attestation and an earlier undici-types release had one, so the policy
     # rejects it. It is the only 6.21 release.
     - undici-types@6.21.0
+    # eslint-config-next 16 pins eslint-import-resolver-typescript ^3. Version
+    # 3.10.1 has no provenance attestation and 4.2.6, published before it, had
+    # one, so the policy rejects it. It is the latest 3.x release.
+    - eslint-import-resolver-typescript@3.10.1
+    # Babel 7 and several ESLint plugins ask for semver ^6. Version 6.3.1 has no
+    # provenance attestation and 7.5.1, published before it, had one, so the
+    # policy rejects it. 6.3.2 has one, so remove this entry when the lock moves
+    # to it.
+    - semver@6.3.1
 
 # Transitive dependencies resolve from the registry only. Git and tarball
 # URLs are refused.
