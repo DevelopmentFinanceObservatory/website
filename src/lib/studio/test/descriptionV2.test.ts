@@ -4,7 +4,8 @@
  * holds descriptions dfo-apis composed for cards on real data. A name with
  * `plain` is of a card that draws a dataset, and any other of one that draws a
  * calculation. The `older-*` ones are of versions built before descriptions
- * were stored, and `component-plain.json` is a whole component.
+ * were stored, `component-plain.json` is a whole component, and
+ * `component-drawing.json` is the drawing of a saved line card.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ import { lineDrawing } from '../../test/lineDrawing.ts';
 import { readDescription } from '../description.ts';
 import { describedPanel, type DescribedView } from '../descriptionBlocks.ts';
 import { panelViewOf } from '../infoPanel.ts';
-import { faceCaveatsOf } from '../liveCards.ts';
+import { faceCaveatsOf, liveCardValuesOf, widgetFromLiveCard } from '../liveCards.ts';
 import { readComponent } from '../studioClient.ts';
 import { reviseWidget, widgetFromComponent } from '../widgets.ts';
 import type { ComponentCreated } from '../wire.ts';
@@ -325,4 +326,68 @@ test('a whole component read and its drawing join into one card with its panel a
     assert.equal(view.title, (body['description'] as Json)['title']);
     assert.deepEqual(faceCaveatsOf(card.chart.info), view.keepInMind);
     assert.equal(view.keepInMind.length, 1);
+});
+
+test('a v2 revision without a description drops the one its card holds, and an /api card keeps its own', () => {
+    const { id, payload, warnings } = example('component-drawing') as {
+        id: string;
+        payload: { chart: ReturnType<typeof lineDrawing> };
+        warnings: Json[];
+    };
+    const { resolved_payload: drawn, fact_summary } = payload.chart;
+    const { inputs, execution_ref } = drawn.provenance;
+    const lineage = { ...drawn, provenance: { inputs, execution_ref } };
+    const infosOf = (cardId: string, revised: Json) => {
+        const facts = {
+            ...fact_summary,
+            attribution: { label: 'World Bank', source_count: 1, indicator_count: 1 },
+        } as unknown as ComponentCreated['fact_summary'];
+        const created = {
+            ...frameWith(example('sum')),
+            component_id: cardId,
+            payload: drawn,
+            fact_summary: { ...facts, window: { start: '2001', end: '2002' } },
+        };
+        const held = widgetFromComponent(created)!;
+        const card = {
+            component_id: cardId,
+            revision: 2,
+            payload: revised,
+            fact_summary: fact_summary as never,
+            warnings: warnings as never,
+        };
+
+        assert.ok(infoOn(held).description);
+
+        return [
+            infoOn(
+                reviseWidget(held, {
+                    event: 'component.revised',
+                    seq: 2,
+                    changed: ['frame_ref'],
+                    component_id: cardId,
+                    revision: 2,
+                    payload: revised,
+                    fact_summary: facts,
+                    warnings: card.warnings,
+                }),
+            ),
+            infoOn(widgetFromLiveCard(held, card)),
+            liveCardValuesOf(held, card)!.info!,
+        ];
+    };
+
+    for (const revised of [drawn, lineage]) {
+        for (const info of infosOf(id, revised)) {
+            assert.equal(info.description, undefined);
+            assert.equal(panelViewOf(info, { retrievedOn: DAY }).kind, 'legacy');
+            assert.deepEqual(info.years, { start: '2015', end: '2025' });
+            assert.equal(info.unit, null);
+            assert.deepEqual(info.warnings, warnings);
+        }
+    }
+
+    for (const info of infosOf('cmp_000000000000000000000001', lineage)) {
+        assert.ok(info.description);
+    }
 });

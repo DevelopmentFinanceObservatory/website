@@ -43,6 +43,7 @@ import {
     type PayloadUnit,
     type StructuredUnit,
 } from './payload.ts';
+import { COMPONENT_ID } from '../components/paths.ts';
 import { warningsOf } from '../search/v2/warnings.ts';
 import type { Description } from './description.ts';
 import { gapsOf, isInputSource, licenceWords } from './descriptionBlocks.ts';
@@ -812,7 +813,9 @@ const payloadValues = (
 
 // The info of a card redrawn from `frame`, whose info was `info`: the
 // payload's own when it carries provenance or a description (a refused one
-// included), else `info` with the summary's unit and period fields. Its
+// included), else `info` with the summary's unit and period fields. A v2
+// frame states all it knows of its revision, so a `comp_` card keeps nothing
+// of the last one: with no description on the frame it has none. Its
 // warnings are the frame's, so a frame that names none clears those it had.
 const revisedInfo = (
     info: CardInfo | undefined,
@@ -822,7 +825,7 @@ const revisedInfo = (
     const payload = frame.payload ?? {};
     const provenance = payloadProvenance(payload);
     const revised =
-        provenance || read
+        provenance || read || COMPONENT_ID.test(frame.component_id)
             ? infoOf(frame.fact_summary, provenance ?? LINEAGE_ONLY, describedBy(read))
             : info && {
                   ...withoutPeriod(info),
@@ -869,8 +872,8 @@ const retitle = (widget: Widget, title: string): Widget =>
  * and applies its payload here. `read` is the payload's description as its
  * frame's reader took it; a caller that has read it passes it on.
  *
- * A payload with provenance or a description rebuilds the card's info from
- * its own facts. A refused description counts, so the card's More Info
+ * A v2 frame, or a payload with provenance or a description, rebuilds the
+ * card's info from its own facts. A refused description counts, so the card's More Info
  * falls back to the legacy panel over the new data and drops the previous
  * revision's description.
  */
