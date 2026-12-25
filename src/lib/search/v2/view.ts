@@ -1079,20 +1079,23 @@ const axisWords = (axis: string): string =>
         .toLowerCase();
 
 /** One line per axis a definite part leaves open: how many values its data
- *  holds there, and how many of its series state none. */
+ *  holds there, and how many of its series state none. An axis bound to
+ *  several codes is not open. */
 const openAxisLines = (part: Part): WhyLine[] =>
     part.status === 'definite'
-        ? (part.open_axes ?? []).map((open) => ({
-              kind: 'open_axis',
-              key: `open_axis:${open.axis}`,
-              code: open.axis,
-              about: open.axis,
-              text: `Left open: ${axisWords(open.axis)}, ${open.distinct} ${
-                  open.distinct === 1 ? 'value' : 'values'
-              }${open.unstated > 0 ? `, ${open.unstated} unstated` : ''}`,
-              nodes: [],
-              action: null,
-          }))
+        ? (part.open_axes ?? [])
+              .filter(({ bound }) => !bound)
+              .map((open) => ({
+                  kind: 'open_axis',
+                  key: `open_axis:${open.axis}`,
+                  code: open.axis,
+                  about: open.axis,
+                  text: `Left open: ${axisWords(open.axis)}, ${open.distinct} ${
+                      open.distinct === 1 ? 'value' : 'values'
+                  }${open.unstated > 0 ? `, ${open.unstated} unstated` : ''}`,
+                  nodes: [],
+                  action: null,
+              }))
         : [];
 
 /** A definite part's licence, when the answer names one. */

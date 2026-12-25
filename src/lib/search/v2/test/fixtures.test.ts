@@ -741,6 +741,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             distinct: true,
             unstated: true,
             summable: true,
+            bound: true,
         } satisfies MemberSet<OpenAxis>,
     ],
     [
