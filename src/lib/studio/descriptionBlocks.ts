@@ -565,8 +565,8 @@ export const dateWords = (date: string): string => {
 export const utcDay = (moment: Date | string): string =>
     new Date(moment).toISOString().slice(0, 10);
 
-/** The day a snapshot card's data dates from: when its slot began to show it.
- *  Null when the share's history does not say, so the citation gives no date.
+/** The day a snapshot is of: when its slot began to show the card. Null when
+ *  the share's history does not say, so the citation gives no date.
  *  The day the share was made is no stand-in: a live share made a snapshot
  *  later serves newer data. */
 export const snapshotAsOfOf = (snapshot: { servedAt?: string } | undefined): string | null => {
@@ -599,10 +599,12 @@ const LIVE_NOTE = 'A live link can show new numbers later.';
  *  reference-list form, `{text}. "{title}" [dataset].` and then a date. Cited
  *  from an address, a snapshot share's (`snapshotUrl`) or a live page's
  *  (`pageUrl`), both forms name it, and the date is the day the reader opens
- *  it (`retrievedOn`), as `Retrieved {date} from {url}.`. A snapshot's address
- *  is followed by `(snapshot, data as of {date})`, the day the card's data was
- *  read from its sources (`cite.retrieved`), else the day the snapshot
- *  captured it (`snapshotAsOf`), or by `(snapshot)` when neither is known.
+ *  it (`retrievedOn`), as `Retrieved {date} from {url}.`. The address is
+ *  followed by `(data as of {date})`, the day the card's data was read from its
+ *  sources (`cite.retrieved`), left out when that is not known. A snapshot's
+ *  gives `(snapshot, data as of {date})`, else `(snapshot of {date})`, the day
+ *  it began to show the card (`snapshotAsOf`), or `(snapshot)` when neither is
+ *  known.
  *  With no address the date is the day the data was read, as
  *  `Retrieved {date}.`, left out when the description states none. Only the
  *  card's owner (`canShare`), who can make a snapshot, is offered one while
@@ -625,12 +627,17 @@ export const citeForms = (
 ): PanelCite => {
     const { cite } = description;
     const read = dataReadOn(description);
-    const asOf = read ?? (snapshotAsOf ? calendarDate(snapshotAsOf) : null);
-    const snapshot = asOf ? `snapshot, data as of ${shortDateText(asOf)}` : 'snapshot';
+    const dataDay = read && `data as of ${shortDateText(read)}`;
+    const madeOn = snapshotAsOf ? calendarDate(snapshotAsOf) : null;
+    const snapshot = dataDay
+        ? `snapshot, ${dataDay}`
+        : madeOn
+          ? `snapshot of ${shortDateText(madeOn)}`
+          : 'snapshot';
     const url = snapshotUrl || pageUrl;
-    const address = snapshotUrl ? `${snapshotUrl} (${snapshot})` : pageUrl;
-    const dated = address
-        ? ` Retrieved ${dateWords(retrievedOn)} from ${address}.`
+    const note = snapshotUrl ? snapshot : dataDay;
+    const dated = url
+        ? ` Retrieved ${dateWords(retrievedOn)} from ${url}${note ? ` (${note})` : ''}.`
         : read
           ? ` Retrieved ${DATE.format(read)}.`
           : '';
@@ -806,7 +813,7 @@ export type PanelOptions = {
     // The link of the snapshot share the card is shown on, which the full
     // citation names.
     snapshotUrl?: string | null;
-    // The day that snapshot captured its data (`2026-09-28`), when known,
+    // The day that snapshot began to show the card (`2026-09-28`), when known,
     // which a card whose description states no read date gives.
     snapshotAsOf?: string | null;
     // The address of the live page the card is cited from, which both

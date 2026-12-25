@@ -268,6 +268,11 @@ export const cardStatementOf = (info: CardInfo | undefined): CardStatement => {
 export const citeTitleOf = (widget: Widget): string | null =>
     (widget.kind !== 'text' && widget.info && cardDescription(widget.info)?.cite.title) || null;
 
+/** The day `widget`'s data was read from its sources, as its description's
+ *  citation states it, or null for a card that states none. */
+export const citeRetrievedOf = (widget: Widget): string | null =>
+    (widget.kind !== 'text' && widget.info && cardDescription(widget.info)?.cite.retrieved) || null;
+
 /** What `widget` states beside its rows (`CardText`), or null for a note or
  *  a card that holds no data. */
 export const cardTextOf = (widget: Widget): CardText | null =>

@@ -18,9 +18,9 @@ const twoSources = [
 const drawn: DrawnCards = {
     dataIds: ['c1', 'c2', 'c3', 'c4'],
     charts: [
-        { id: 'c1', title: 'Debt service', citeTitle: null },
-        { id: 'c3', title: 'Health spending', citeTitle: null },
-        { id: 'c4', title: 'Reserves', citeTitle: null },
+        { id: 'c1', title: 'Debt service', citeTitle: null, citeRetrieved: null },
+        { id: 'c3', title: 'Health spending', citeTitle: null, citeRetrieved: null },
+        { id: 'c4', title: 'Reserves', citeTitle: null, citeRetrieved: null },
     ],
     withdrawn: ['c2'],
 };
@@ -194,6 +194,29 @@ test('each citation gives the Short and Reference list forms, in page order, und
             [live('Card 1', wdi.text, wdi.title), live('Card 2', crs.text, crs.title)],
         ],
         [
+            'a live card, dated by the data it is served with now and not by the day stored at publish',
+            cite([{ ...wdi, card: 'c1', retrieved: '2026-12-01' }], {
+                cards: {
+                    ...drawn,
+                    charts: [{ ...drawn.charts[0]!, citeRetrieved: '2027-01-20' }],
+                },
+            }),
+            [
+                {
+                    label: null,
+                    short: `${wdi.text}. ${page}`,
+                    full: `${wdi.text}. "${wdi.title}" [dataset]. Retrieved 27 January 2027 from ${page} (data as of 20 Jan 2027).`,
+                },
+            ],
+        ],
+        [
+            'a live card that was not drawn, with no date for its data',
+            cite([{ ...wdi, card: 'c1', retrieved: '2026-12-01' }], {
+                cards: { dataIds: [], charts: [], withdrawn: [] },
+            }),
+            [live(null, wdi.text, wdi.title)],
+        ],
+        [
             "a snapshot, named with the day its card's data was read",
             cite([{ ...wdi, card: 'c1', retrieved: '2026-12-01' }], { mode: 'snapshot' }),
             [
@@ -211,7 +234,7 @@ test('each citation gives the Short and Reference list forms, in page order, und
                 {
                     label: null,
                     short: `${wdi.text}. ${page}`,
-                    full: `${wdi.text}. "${wdi.title}" [dataset]. Retrieved 27 January 2027 from ${page} (snapshot, data as of 12 Dec 2026).`,
+                    full: `${wdi.text}. "${wdi.title}" [dataset]. Retrieved 27 January 2027 from ${page} (snapshot of 12 Dec 2026).`,
                 },
             ],
         ],
@@ -245,7 +268,9 @@ test('a citation loses its stored title when its card is withdrawn or served und
         assert.deepEqual(line(cites, withdrawn), [untitled]);
         // The slot moved to corrected data, under dfo-apis' own title.
         assert.deepEqual(
-            line(cites, { charts: [{ id: 'c1', title: 'Aid received', citeTitle: null }] }),
+            line(cites, {
+                charts: [{ id: 'c1', title: 'Aid received', citeTitle: null, citeRetrieved: null }],
+            }),
             [`OECD DAC2A. "Aid received" [dataset]. ${from}`],
         );
         // The card's read was late or failed, and so did the share's.

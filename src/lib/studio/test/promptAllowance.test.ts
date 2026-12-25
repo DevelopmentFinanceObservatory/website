@@ -65,33 +65,47 @@ test('promptEvent: a picked example carries its source, and a typed prompt none'
     );
 });
 
-// Studio's own reader (Studio.tsx) writes the count under this key; Get Data
-// reads it to decide whether a move to Studio would reach the guest wall.
-test('guestPromptsUsed reads the count Studio stores, and 0 when there is none', () => {
+// Studio writes the count under this key; Get Data reads it to decide whether
+// a move to Studio would reach the guest wall.
+test("guestPromptsUsed reads the UTC day's count, and 0 for another day, no day or no count", () => {
+    const now = new Date('2026-01-05T23:30:00-05:00');
     const storage = (value: string | null) => ({
         getItem: (key: string) => (key === GUEST_PROMPTS_KEY ? value : null),
     });
 
-    assert.equal(guestPromptsUsed(storage('3')), 3);
-    assert.equal(guestPromptsUsed(storage(null)), 0);
-    assert.equal(guestPromptsUsed(storage('garbled')), 0);
+    for (const [value, used] of [
+        ['2026-01-06 3', 3],
+        ['2026-01-05 5', 0],
+        ['5', 0],
+        ['2026-01-06 x', 0],
+        ['garbled', 0],
+        [null, 0],
+    ] as const) {
+        assert.equal(guestPromptsUsed(storage(value), now), used, String(value));
+    }
 });
 
 // Studio counts its transcript's prompts through it, and Get Data the
 // prompt of a turn it started that Studio did not adopt.
-test('addGuestPrompts adds to the stored count, never takes it below 0, and leaves blocked storage alone', () => {
+test('addGuestPrompts adds to the count of the day, never takes it below 0, and leaves blocked storage alone', () => {
     const stored = new Map<string, string>();
     const storage = {
         getItem: (key: string) => stored.get(key) ?? null,
         setItem: (key: string, value: string) => void stored.set(key, value),
     };
 
-    addGuestPrompts(() => storage, 1);
-    assert.equal(guestPromptsUsed(storage), 1);
-    addGuestPrompts(() => storage, 2);
-    assert.equal(guestPromptsUsed(storage), 3);
-    addGuestPrompts(() => storage, -5);
-    assert.equal(guestPromptsUsed(storage), 0);
+    const monday = new Date('2026-01-05T23:59:00Z');
+    const tuesday = new Date('2026-01-06T00:01:00Z');
+
+    addGuestPrompts(() => storage, 1, monday);
+    assert.equal(guestPromptsUsed(storage, monday), 1);
+    addGuestPrompts(() => storage, 4, monday);
+    assert.equal(guestPromptsUsed(storage, monday), 5);
+    assert.equal(guestPromptsUsed(storage, tuesday), 0);
+    addGuestPrompts(() => storage, 1, tuesday);
+    assert.equal(guestPromptsUsed(storage, tuesday), 1);
+    addGuestPrompts(() => storage, -5, tuesday);
+    assert.equal(guestPromptsUsed(storage, tuesday), 0);
     assert.doesNotThrow(() =>
         addGuestPrompts(() => {
             throw new DOMException('blocked', 'SecurityError');

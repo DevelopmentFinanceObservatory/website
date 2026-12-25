@@ -154,11 +154,15 @@ const addGuestUsed = (delta: number) => {
 const subscribeNothing = () => () => {};
 const onClient = () => true;
 const onServer = () => false;
+// The count is of a UTC day, so a tab left open reads it again when the reader
+// comes back to it.
 const subscribeGuest = (listener: () => void) => {
     guestListeners.add(listener);
+    window.addEventListener('focus', listener);
 
     return () => {
         guestListeners.delete(listener);
+        window.removeEventListener('focus', listener);
     };
 };
 

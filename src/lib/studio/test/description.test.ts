@@ -804,7 +804,7 @@ test('a citation retrieves an address today, and dates the data by the day it wa
             'a snapshot of a card with no read date',
             unread,
             snapshot,
-            `${cited} Retrieved 12 October 2026 from ${link} (snapshot, data as of 5 Oct 2026).`,
+            `${cited} Retrieved 12 October 2026 from ${link} (snapshot of 5 Oct 2026).`,
         ],
         [
             'a snapshot with neither date',
@@ -815,6 +815,12 @@ test('a citation retrieves an address today, and dates the data by the day it wa
         [
             'a live address',
             read,
+            { pageUrl: link },
+            `${cited} Retrieved 12 October 2026 from ${link} (data as of 28 Sep 2026).`,
+        ],
+        [
+            'a live address of a card with no read date',
+            unread,
             { pageUrl: link },
             `${cited} Retrieved 12 October 2026 from ${link}.`,
         ],

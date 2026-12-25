@@ -118,9 +118,8 @@ const shareSearch = async (body: unknown, headers: Headers) => {
     return NextResponse.json(created);
 };
 
-// The moment a new snapshot's data dates from. A saved widget records no
-// moment its data was served, so a snapshot takes the share row's `createdAt`:
-// its slots begin to show their frames when it is made. Null when the row
+// The moment a new snapshot is of: the share row's `createdAt`, since its
+// slots begin to show their frames when it is made. Null when the row
 // cannot be read; the answer then gives no date and the share stands.
 const snapshotServedAt = async (id: string): Promise<string | null> => {
     try {
@@ -150,8 +149,9 @@ const snapshotServedAt = async (id: string): Promise<string | null> => {
 // and 400 `live_too_many_cards` gives the cap.
 // A snapshot canvas or conversation share whose frames dfo-apis can no
 // longer pin is made with every card stored (`makeStudioShare`).
-// A snapshot's answer adds `servedAt`, the moment its data dates from, which
-// the card's citation gives as "data as of" (`snapshotServedAt`).
+// A snapshot's answer adds `servedAt`, the moment it was made, which the
+// card's citation gives as "snapshot of" where the day its data was read is
+// not known (`snapshotServedAt`).
 // Every refusal is a problem document (src/lib/proxy/problem).
 export const POST = async (request: NextRequest) => {
     const body: unknown = await readShareJson(request.body);
