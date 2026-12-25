@@ -40,7 +40,7 @@ import {
     logRefusedDescriptions,
     panelViewOf as panelViewOn,
 } from '../infoPanel.ts';
-import { faceCaveatsOf, widgetFromLiveCard } from '../liveCards.ts';
+import { faceCaveatsOf, faceTextOf, widgetFromLiveCard } from '../liveCards.ts';
 import { describedBy, payloadDescription } from '../payload.ts';
 import { reviseWidget, widgetFromComponent } from '../widgets.ts';
 import type { ComponentCreated, ComponentRevised, FactSummary } from '../wire.ts';
@@ -1636,57 +1636,12 @@ test('a saved card without a description renders the legacy rows', () => {
 });
 
 test("the card face reads a described card's coverage gaps and a legacy card's left out", () => {
-    const provisional = described(vectorInput('description-card-revision.json'));
     const quotient = vectorInput('description-computed-quotient.json');
     const [coverageGap] = quotient['caveats'] as { text: string }[];
-    const stepped = { kind: 'break_in_series', text: 'Step s2 left out 2019.', step: 's2' };
-    const estimated = { kind: 'estimated', text: 'Some values are estimates.' };
-    const summed = { kind: 'reporters_summed', text: 'Reporters report each other.' };
-    const combined = {
-        kind: 'reporters_combined',
-        text: 'France and Germany report as one reporter.',
-    };
 
-    // A provisional value, or a break a step names, stays in More Info.
-    assert.deepEqual(faceCaveatsOf({ description: provisional, leftOut: ['ignored'] }), []);
     assert.deepEqual(
-        faceCaveatsOf({
-            description: described({
-                ...quotient,
-                caveats: [...(quotient['caveats'] as unknown[]), stepped],
-            }),
-        }),
+        faceTextOf({ description: described(quotient), leftOut: ['ignored'] }).cautions,
         [coverageGap!.text],
-    );
-    // An estimate stays in More Info; summed reporters show beside the figure.
-    assert.deepEqual(
-        faceCaveatsOf({
-            description: described({
-                ...quotient,
-                caveats: [...(quotient['caveats'] as unknown[]), estimated, summed],
-            }),
-        }),
-        [coverageGap!.text, summed.text],
-    );
-    // Combined reporters show beside the figure too, in the order served.
-    assert.deepEqual(
-        faceCaveatsOf({
-            description: described({
-                ...quotient,
-                caveats: [...(quotient['caveats'] as unknown[]), estimated, combined, summed],
-            }),
-        }),
-        [coverageGap!.text, combined.text, summed.text],
-    );
-    // So do amounts counted twice and figures of official donors.
-    const overlap = { kind: 'places_or_donors_overlap', text: 'World includes Kenya.' };
-    const official = { kind: 'official_donors_read', text: 'Official donors only.' };
-
-    assert.deepEqual(
-        faceCaveatsOf({
-            description: described({ ...quotient, caveats: [estimated, overlap, official] }),
-        }),
-        [overlap.text, official.text],
     );
     assert.deepEqual(faceCaveatsOf({ leftOut: ['No 2024 value for Ghana.'] }), [
         'No 2024 value for Ghana.',
@@ -1841,4 +1796,65 @@ test('a card states first that its series count amounts twice, before what its d
         'No 2024 value for Ghana.',
         'No value for 2022.',
     ]);
+});
+
+test('every warning and caveat but an info one is a caution, and one that repeats another is said once', () => {
+    const quotient = vectorInput('description-computed-quotient.json');
+    const warning = (code: string, severity: string) => ({ code, severity, detail: `${code}.` });
+    const caveat = (kind: string, severity?: string) => ({ kind, text: `${kind}.`, severity });
+    const face = (caveats: object[], warnings: ReturnType<typeof warning>[]) =>
+        faceTextOf({ description: described({ ...quotient, caveats }), warnings });
+
+    assert.deepEqual(
+        face(
+            [
+                caveat('official_donors_read', 'info'),
+                caveat('estimated', 'warn'),
+                caveat('some_repeated', 'warn'),
+                caveat('some_later_caveat', 'grave'),
+            ],
+            [
+                warning('official_donors_read', 'info'),
+                warning('some_info', 'info'),
+                warning('some_repeated', 'warn'),
+                warning('some_degraded', 'degraded'),
+                warning('some_later_severity', 'grave'),
+                warning('amounts_overlap', 'warn'),
+            ],
+        ),
+        {
+            cautions: [
+                'amounts_overlap.',
+                'estimated.',
+                'some_repeated.',
+                'some_later_caveat.',
+                'some_degraded.',
+                'some_later_severity.',
+            ],
+            notes: ['official_donors_read.', 'some_info.'],
+        },
+    );
+
+    // The severity sent decides, whatever the kind.
+    assert.deepEqual(face([caveat('reporters_summed', 'info')], []), {
+        cautions: [],
+        notes: ['reporters_summed.'],
+    });
+
+    // A caveat with none takes its warning's, and is a caution without one. The heavier of two holds.
+    for (const [own, sent, caution] of [
+        [undefined, undefined, true],
+        [undefined, 'info', false],
+        [undefined, 'warn', true],
+        ['info', 'warn', true],
+        ['warn', 'info', true],
+    ] as const) {
+        const { cautions, notes } = face(
+            [caveat('late', own)],
+            sent ? [warning('late', sent)] : [],
+        );
+
+        assert.deepEqual(caution ? cautions : notes, ['late.'], `${own} ${sent}`);
+        assert.equal(cautions.length + notes.length, 1);
+    }
 });

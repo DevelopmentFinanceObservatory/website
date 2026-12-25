@@ -5,6 +5,7 @@ import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import CardBody from '@/components/organisms/Studio/canvas/cards/CardBody';
 import type { CardExtras } from '@/components/organisms/Studio/canvas/cards/types';
 import { effectiveKind, resolveCardView } from '@/components/organisms/Studio/canvas/layout';
+import CardInfoPanel from '@/components/organisms/Studio/modals/CardInfoPanel';
 import type { ComponentView } from '@/lib/components/client';
 import type { SharedWidget } from '@/lib/components/shareChart';
 import { DEFAULT_THEME, deriveTheme, themeVars } from '@/lib/studio/theme';
@@ -33,11 +34,12 @@ const READ_ONLY: Omit<CardExtras, 'title' | 'view'> = {
     readOnly: true,
 };
 
-/** A shared component drawn as its Studio card, a chart in its `view`. */
+/** A shared component drawn as its Studio card, a chart in its `view`, with its More Info. */
 export const SharedCard = ({
     title,
     note,
     staleLine,
+    staleAbove,
     widget,
     view: picked,
     rowsShown,
@@ -45,8 +47,10 @@ export const SharedCard = ({
     title: string;
     /** The text of the card, shown in full in its foot. */
     note: string | null;
-    /** What its foot says when its data may not be the latest. */
+    /** What it says when its data may not be the latest. */
     staleLine: string | null;
+    /** Whether the page says that above, which leaves it to More Info here. */
+    staleAbove: boolean;
     widget: SharedWidget;
     view: ComponentView | null;
     /** The body rows a table opens at. The site's own default without it. */
@@ -54,6 +58,7 @@ export const SharedCard = ({
 }) => {
     const host = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(24);
+    const [infoOpen, setInfoOpen] = useState(false);
 
     useEffect(() => {
         const element = host.current;
@@ -92,10 +97,25 @@ export const SharedCard = ({
                     ...READ_ONLY,
                     title,
                     note: note ?? undefined,
-                    staleLine: staleLine ?? undefined,
+                    staleLine: (!staleAbove && staleLine) || undefined,
                     view,
+                    onInfo: widget.info ? () => setInfoOpen(true) : null,
                 }}
             />
+            {widget.info && (
+                <CardInfoPanel
+                    info={widget.info}
+                    // Its files are under the card.
+                    widget={null}
+                    open={infoOpen}
+                    staleLine={staleLine ?? undefined}
+                    autoFocus
+                    returnFocus={() =>
+                        host.current?.querySelector<HTMLElement>('button[title="More Info"]')
+                    }
+                    onOpenChange={setInfoOpen}
+                />
+            )}
         </div>
     );
 };

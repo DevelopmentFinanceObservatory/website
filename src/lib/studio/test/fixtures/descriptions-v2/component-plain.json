@@ -302,6 +302,7 @@
         "caveats": [
             {
                 "kind": "official_donors_read",
+                "severity": "info",
                 "text": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
             }
         ],

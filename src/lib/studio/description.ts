@@ -157,11 +157,13 @@ export type ServedStep = {
 
 /** A fact about the data, naming what it applies to, with the composer's
  *  sentence for it. The panel shows every caveat by its `text`, whatever
- *  its kind; the card face reads the kind to pick those it states
- *  (`faceCaveatsOf`). */
+ *  its kind. The card face states those whose `severity` is not `info` in
+ *  full (`faceTextOf`). A description stored before caveats had one states
+ *  no severity. */
 export type Caveat = {
     kind: string;
     text: string;
+    severity?: string;
     series?: Ref[];
     entities?: Ref[];
     periods?: string[];
@@ -577,6 +579,7 @@ const asCaveat: Reader<Caveat> = (value) => {
         ? {
               kind,
               text,
+              ...optional(record, 'severity', asText),
               ...optional(record, 'series', listOf(asRef)),
               ...optional(record, 'entities', listOf(asRef)),
               ...optional(record, 'periods', listOf(asText)),

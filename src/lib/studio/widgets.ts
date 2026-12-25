@@ -657,13 +657,13 @@ const infoOf = (
 };
 
 // `info` with `warnings`, those of the version it is of, in place of its own.
-// The card's face already words those its payload states as gaps (`leftOut`).
+// The face of a card with no description already words those its payload states as gaps (`leftOut`).
 const withWarnings = (
     info: CardInfo,
     payload: Record<string, unknown>,
     warnings: unknown,
 ): CardInfo => {
-    const stated = statedCodes(payload, info.leftOut ?? []);
+    const stated = statedCodes(payload, info.description ? [] : (info.leftOut ?? []));
     const others = warningsOf(warnings).filter(({ code }) => !stated.has(code));
     const next = { ...info };
 

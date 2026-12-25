@@ -391,3 +391,25 @@ test('a v2 revision without a description drops the one its card holds, and an /
         assert.ok(info.description);
     }
 });
+
+test('a caution that both the payload and the description state stays on the face', () => {
+    const text = 'No source DFO admits has this series.';
+    const caution = { code: 'withheld_by_registry', severity: 'warn', detail: text };
+    const frame = frameWith({
+        ...example('plain-gdp'),
+        caveats: [{ kind: caution.code, text }],
+    });
+    const provenance = frame.payload['provenance'] as Json;
+    const info = infoOn(
+        widgetFromComponent({
+            ...frame,
+            payload: {
+                ...frame.payload,
+                provenance: { ...provenance, warnings: [{ ...caution, kind: 'coverage_gap' }] },
+            },
+            warnings: [caution],
+        }),
+    );
+
+    assert.deepEqual(faceCaveatsOf(info), [text]);
+});
