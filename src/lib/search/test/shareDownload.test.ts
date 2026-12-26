@@ -1140,11 +1140,12 @@ test('an omitted captured digest uses only an exact first-party lookup', async (
     );
 });
 
-for (const [status, code] of [
-    [404, 'version_unknown'],
-    [410, 'version_withdrawn'],
+for (const [status, code, archived] of [
+    [404, 'version_unknown', true],
+    [410, 'version_withdrawn', false],
+    [410, 'version_expired', false],
 ] as const) {
-    test(`a ${code} route 10 refusal never tries the historical file`, async () => {
+    test(`a ${code} refusal ${archived ? 'checks the original digest' : 'stops before the archive'}`, async () => {
         let attempted = false;
         const fetchImpl = apisReplies(async () => problemReply(status, code));
         const answer = await serveVersionDownload({
@@ -1159,7 +1160,15 @@ for (const [status, code] of [
                 return { url: 'https://storage.googleapis.com/b/file' };
             },
         });
-        assert.equal(answer.kind, 'reply');
-        assert.equal(attempted, false);
+        assert.equal(attempted, archived);
+        if (archived) {
+            assert.deepEqual(answer, {
+                kind: 'redirect',
+                status: 302,
+                location: 'https://storage.googleapis.com/b/file',
+            });
+        } else {
+            assert.equal(answer.kind, 'reply');
+        }
     });
 }

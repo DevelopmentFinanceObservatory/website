@@ -947,14 +947,33 @@ export const serveVersionDownload = async ({
         console.error(`share-download: ${message}`, { spec: specId, cv: version, ...fields });
     const read = versionReader(base, signal, fetchImpl, log);
 
+    const archivedFile = async (digest: string): Promise<DownloadAnswer> => {
+        if (!exactFile) return reply(404, NO_VERSION);
+        const exact = await exactFile({ specId, contentVersion: version, digest }, signal);
+
+        return 'url' in exact
+            ? { kind: 'redirect', status: 302, location: exact.url }
+            : reply(exact.status, exact.message);
+    };
+
     const factsRes = await read(
         `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(version)}`,
     );
 
     if (factsRes?.status === 404 || factsRes?.status === 410) {
-        return isWithdrawnVersion(await factsRes.json().catch(() => null))
-            ? STORED_WITHDRAWN
-            : reply(404, NO_VERSION);
+        const problem = await factsRes.json().catch(() => null);
+        if (isWithdrawnVersion(problem)) return STORED_WITHDRAWN;
+
+        // A historical version can still own the exact bytes without a v2 mapping.
+        if (
+            factsRes.status === 404 &&
+            problem?.code === 'version_unknown' &&
+            requireDigest &&
+            artifactDigest
+        ) {
+            return archivedFile(artifactDigest);
+        }
+        return reply(404, NO_VERSION);
     }
 
     const facts = factsRes?.ok
@@ -988,16 +1007,7 @@ export const serveVersionDownload = async ({
 
     if (requireDigest && artifactDigest) {
         const captured = fileFor({ digest: artifactDigest }, facts);
-        if (captured.kind === 'absent') {
-            if (!exactFile) return reply(404, NO_VERSION);
-            const exact = await exactFile(
-                { specId, contentVersion: version, digest: artifactDigest },
-                signal,
-            );
-            return 'url' in exact
-                ? { kind: 'redirect', status: 302, location: exact.url }
-                : reply(exact.status, exact.message);
-        }
+        if (captured.kind === 'absent') return archivedFile(artifactDigest);
         if (captured.kind === 'pending') return reply(503, FILE_PENDING, captured.retryAfter);
         return serve(captured.file, captured.name);
     }
