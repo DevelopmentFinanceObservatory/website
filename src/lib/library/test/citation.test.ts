@@ -304,7 +304,12 @@ test("a component page's citations take the titles its cards are served with", (
             id: 'comp_page',
             kind: 'page',
             items,
-            problems: Object.fromEntries(withdrawn.map((id) => [id, 'version_withdrawn'])),
+            problems: Object.fromEntries(
+                withdrawn.map((id, place) => [
+                    id,
+                    { place, code: 'version_withdrawn', retryable: false },
+                ]),
+            ),
         }) as unknown as Component;
     const note = line('Notes', { kind: 'note' });
     const cites = [

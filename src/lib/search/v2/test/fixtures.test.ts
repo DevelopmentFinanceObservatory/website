@@ -36,6 +36,9 @@ import type {
     CodeName,
     Component,
     ComponentCreateRequest,
+    ComponentItemRequest,
+    ComponentShownRequest,
+    ItemProblem,
     ComponentDrawnOn,
     ComponentKind,
     ComponentLinks,
@@ -880,6 +883,16 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         } satisfies MemberSet<Problem>,
     ],
     [
+        'ItemProblem',
+        schemas.ItemProblem,
+        {
+            pointer: true,
+            code: true,
+            action: true,
+            cause: true,
+        } satisfies MemberSet<ItemProblem>,
+    ],
+    [
         'SseAccepted',
         schemas.SseAccepted,
         {
@@ -1135,6 +1148,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             revisions: true,
             published: true,
             listed: true,
+            withdrawn: true,
             created_at: true,
             warnings: true,
             payload: true,
@@ -1182,6 +1196,32 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         { dataset: true, version: true } satisfies MemberSet<ComponentSourceRequest>,
     ],
     [
+        'ComponentShownRequest',
+        schemas.ComponentShownRequest,
+        {
+            from: true,
+            revision: true,
+            saved: true,
+            title: true,
+            text: true,
+            view: true,
+        } satisfies MemberSet<ComponentShownRequest>,
+    ],
+    [
+        'ComponentItemRequest',
+        schemas.ComponentItemRequest,
+        {
+            kind: true,
+            saved: true,
+            title: true,
+            text: true,
+            source: true,
+            select: true,
+            view: true,
+            published: true,
+        } satisfies MemberSet<ComponentItemRequest>,
+    ],
+    [
         'ComponentCreateRequest',
         schemas.ComponentCreateRequest,
         {
@@ -1193,7 +1233,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             items: true,
             view: true,
             layout: true,
-            snapshot: true,
             published: true,
             listed: true,
         } satisfies MemberSet<ComponentCreateRequest>,

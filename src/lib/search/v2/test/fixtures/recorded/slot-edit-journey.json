@@ -1,8 +1,8 @@
 {
     "source": {
         "note": "Recorded from dfo-apis's tests/apis/search/v2_identity/test_slot_edit_journey.py (test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7) with DFO_V2_IDENTITY=true: each exchange is the request the test sent and the app's response, as served. Each option in an option page states its edit as an `edits` list with one `set` entry. Rerecord when the v2 contract changes the option, edit or dataset shapes.",
-        "apis_commit": "f0353e99944b0c85a0f648dcd4fcaf08b8a68378",
-        "contract_sha256": "05615ac3c6442e5419679c27bb1bb7a21ba58751a830287c13c59696d7acf67b"
+        "apis_commit": "8205cde9f28b263a9359a37752a9b4f3fe2a928b",
+        "contract_sha256": "c4ec2c72d75de7e2c3e05f583265deaf7511dc02b66462fc7698b9567fe85393"
     },
     "exchanges": {
         "baseAnswer": {
@@ -100,7 +100,7 @@
                                 "kind": "unit",
                                 "text": "Current US dollars",
                                 "node": "USD",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:",
                                 "segment": "byline"
                             },
@@ -147,7 +147,7 @@
                                 "kind": "unit",
                                 "node": "USD",
                                 "label": "Current US dollars",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:"
                             },
                             {
@@ -588,6 +588,34 @@
                         "to": 2020
                     }
                 },
+                "as_input": {
+                    "columns": [
+                        {
+                            "name": "crsPurpose",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFinance",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFlow",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "provider",
+                            "state": "single"
+                        },
+                        {
+                            "name": "recipient",
+                            "state": "single"
+                        }
+                    ],
+                    "kind": "points",
+                    "spans": false,
+                    "positions": false,
+                    "depth": 0
+                },
                 "latest_version": null,
                 "links": {
                     "versions": "/v2/datasets/spec_31a6d7761a7f66817fdfc7051aa9bf7c/versions"
@@ -690,7 +718,7 @@
                                 "kind": "unit",
                                 "text": "Current US dollars",
                                 "node": "USD",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:",
                                 "segment": "byline"
                             },
@@ -738,7 +766,7 @@
                                 "kind": "unit",
                                 "node": "USD",
                                 "label": "Current US dollars",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:"
                             },
                             {
@@ -1114,6 +1142,34 @@
                         "to": 2020
                     }
                 },
+                "as_input": {
+                    "columns": [
+                        {
+                            "name": "crsPurpose",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFinance",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFlow",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "provider",
+                            "state": "single"
+                        },
+                        {
+                            "name": "recipient",
+                            "state": "single"
+                        }
+                    ],
+                    "kind": "points",
+                    "spans": false,
+                    "positions": false,
+                    "depth": 0
+                },
                 "latest_version": null,
                 "links": {
                     "versions": "/v2/datasets/spec_7adf21a16dc646fb238e25a3c9d0c952/versions"
@@ -1216,7 +1272,7 @@
                                 "kind": "unit",
                                 "text": "Current US dollars",
                                 "node": "USD",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:",
                                 "segment": "byline"
                             },
@@ -1264,7 +1320,7 @@
                                 "kind": "unit",
                                 "node": "USD",
                                 "label": "Current US dollars",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:"
                             },
                             {
@@ -1527,6 +1583,34 @@
                         "kind": "range",
                         "to": 2020
                     }
+                },
+                "as_input": {
+                    "columns": [
+                        {
+                            "name": "crsPurpose",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFinance",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFlow",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "provider",
+                            "state": "single"
+                        },
+                        {
+                            "name": "recipient",
+                            "state": "single"
+                        }
+                    ],
+                    "kind": "points",
+                    "spans": false,
+                    "positions": false,
+                    "depth": 0
                 },
                 "latest_version": null,
                 "links": {

@@ -21,7 +21,7 @@ import {
     text,
     withdrawnItems,
 } from './client.ts';
-import { componentDrawingPath, componentPath } from './paths.ts';
+import { componentDrawingPath } from './paths.ts';
 
 /** The Studio card a shared component draws. */
 export type SharedWidget = Exclude<Widget, TextWidget>;
@@ -126,11 +126,10 @@ export const readDrawnComponent = async (
     });
 
     for (const item of faultyItems(component)) {
-        logDrawingFailure(item, new ComponentError(component.problems[item]!));
+        logDrawingFailure(item, new ComponentError(component.problems[item]!.code));
     }
 
-    // This route states no links to the image, which every published component has.
-    return { ...component, imageHref: `${componentPath(id)}?format=png` };
+    return component;
 };
 
 /**

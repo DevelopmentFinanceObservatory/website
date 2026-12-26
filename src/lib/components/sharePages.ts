@@ -9,7 +9,6 @@ import {
     ComponentError,
     createPage,
     type ComponentView,
-    itemPlace,
     type NewPage,
     type PageItem,
     readComponent,
@@ -321,8 +320,11 @@ export const componentPageDraft = ({
     return { ...pageHead(title), items: ordered };
 };
 
-/** The codes that refuse one card. Any other refuses the caller, whichever card is asked for. */
+/** Why a card is refused, by the cause or the code of its problem. */
 const CARD_CAUSES: Readonly<Record<string, RefusedCause>> = {
+    item_changed: 'changed',
+    item_unpublished: 'unpublished',
+    item_undrawn: 'unavailable',
     select_limit_exceeded: 'rows',
     binding_invalid: 'refused',
     not_found: 'unavailable',
@@ -334,7 +336,8 @@ const CARD_CAUSES: Readonly<Record<string, RefusedCause>> = {
     request_invalid: 'refused',
 };
 
-/** Why `error` refuses the card a call was for, or undefined when it does not. */
+/** Why `error` refuses the card a read was for, or undefined when its code is of another kind, which
+ *  refuses the caller whichever card is asked for. */
 const cardCause = (error: unknown): RefusedCause | undefined =>
     error instanceof ComponentError && !error.retryable ? CARD_CAUSES[error.code] : undefined;
 
@@ -354,20 +357,17 @@ const refusedFor = (cards: { cause: RefusedCause; id?: string }[]): SharesError 
         : new SharesError('edit_conflict', { status: 409 });
 };
 
-/** `error`, or when dfo-apis refuses the create of a page for one of `items`, the refusal of its
- *  card. */
-const itemRefusal = (error: unknown, items: PageDraft['items']): unknown => {
-    const pointer = error instanceof ComponentError ? error.pointer : null;
-    const place = itemPlace(pointer);
-    const cause = cardCause(error);
-
-    if (place === null || !cause) return error;
-
-    // The API refuses an item whole when its component is not at the revision sent.
-    const changed = cause === 'refused' && pointer === `/items/${place}`;
-
-    return refusedFor([{ cause: changed ? 'changed' : cause, id: items[place]?.on }]);
-};
+/** `error`, or when dfo-apis refuses the create of a page for some of `items`, the refusal of their
+ *  cards. */
+const itemRefusal = (error: unknown, items: PageDraft['items']): unknown =>
+    error instanceof ComponentError && !error.retryable && error.items.length
+        ? refusedFor(
+              error.items.map(({ place, code, cause }) => ({
+                  cause: CARD_CAUSES[cause ?? code] ?? CARD_CAUSES[code] ?? 'refused',
+                  id: items[place]?.on,
+              })),
+          )
+        : error;
 
 /** A card the page cannot hold as `limit` says, or whose component cannot be read. */
 type Unshared = { limit: PageLimit } | { refused: RefusedCause; id?: string };

@@ -94,6 +94,7 @@ const answers = new Map<string, () => Response>([
                     problems: ITEMS.map((_, at) => ({
                         pointer: `/items/${at}`,
                         code: 'version_withdrawn',
+                        action: 'stop',
                     })),
                 },
                 { headers: { 'cache-control': CACHE.noStore } },

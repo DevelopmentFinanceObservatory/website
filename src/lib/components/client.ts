@@ -5,7 +5,14 @@ import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
 import type { ShareRecord } from '../chat/apisShares.ts';
 import { warningsOf } from '../search/v2/warnings.ts';
-import type { ComponentKind, FrameRow, Warning } from '../search/v2/types.ts';
+import type {
+    ComponentItemRequest,
+    ComponentKind,
+    ComponentShownRequest,
+    FrameRow,
+    ItemProblem,
+    Warning,
+} from '../search/v2/types.ts';
 import type { SharedWidget } from './shareChart.ts';
 import { type LayoutCard, readPageLayout } from './pageLayout.ts';
 import { COMPONENT_ID, componentPath, legacyComponentId } from './paths.ts';
@@ -21,6 +28,10 @@ export type ComponentBackend = {
 const VIEWS = ['line', 'bar', 'table'] as const;
 
 export type ComponentView = (typeof VIEWS)[number];
+
+/** What dfo-apis finds wrong with one item of a page: its place in `items`, and whether asking again
+ *  can succeed. */
+export type ItemFault = Pick<ItemProblem, 'code' | 'cause'> & { place: number; retryable: boolean };
 
 export type Component = {
     id: string;
@@ -48,9 +59,9 @@ export type Component = {
     items: (string | Component)[];
     /** How the page's author laid out its items, one entry each, or null when it states none. */
     layout: LayoutCard[] | null;
-    /** The code of the problem that keeps each item an id, by that id. Only the
-     *  first-party drawing states it (`readSharedComponent`). */
-    problems: Record<string, string>;
+    /** The fault that keeps each item an id, by that id. Only the first-party
+     *  drawing states it (`readSharedComponent`). */
+    problems: Record<string, ItemFault>;
     /** Whether a page can show a change made after its own revision. Null on
      *  every other kind. */
     live: boolean | null;
@@ -127,37 +138,39 @@ export class ComponentError extends Error {
     /** Whether asking again can succeed: a call that got no answer, or a
      *  refusal a retry can outlive (refusalRetryable). */
     readonly retryable: boolean;
-    /** The member of the request's body a refusal is about, as a JSON pointer. */
-    readonly pointer: string | null;
+    /** The items at fault, where a refused write of a page names them. */
+    readonly items: ItemFault[];
 
-    constructor(code: string, status?: number, retryable = false, pointer: string | null = null) {
+    constructor(code: string, status?: number, retryable = false, items: ItemFault[] = []) {
         super(`dfo-apis components: ${code}`);
         this.name = 'ComponentError';
         this.code = code;
         this.status = status;
         this.retryable = retryable;
-        this.pointer = pointer;
+        this.items = items;
     }
 }
 
 export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-/** The place in a page's `items` that `pointer`, such as `/items/3/title`, leads to. */
-export const itemPlace = (pointer: unknown): number | null => {
-    const place = /^\/items\/(\d+)(?:\/|$)/.exec(text(pointer) ?? '')?.[1];
+/** The faults that a list of problems (`ItemProblem`) finds in the items of a page. */
+const itemFaultsOf = (value: unknown): ItemFault[] =>
+    (Array.isArray(value) ? value : []).flatMap((entry) => {
+        const { pointer, code, cause, action } = asRecord(entry) ?? {};
+        // The item itself, as /items/3, or a member of it, as /items/3/title.
+        const place = /^\/items\/(\d+)(?:\/|$)/.exec(text(pointer) ?? '')?.[1];
 
-    return place === undefined ? null : Number(place);
-};
-
-const problemsOf = (value: unknown, items: Component['items']): Component['problems'] =>
-    Object.fromEntries(
-        (Array.isArray(value) ? value : []).flatMap((entry) => {
-            const { pointer, code } = asRecord(entry) ?? {};
-            const item = items[itemPlace(pointer) ?? -1];
-
-            return typeof item === 'string' && typeof code === 'string' ? [[item, code]] : [];
-        }),
-    );
+        return place !== undefined && typeof code === 'string'
+            ? [
+                  {
+                      place: Number(place),
+                      code,
+                      ...(typeof cause === 'string' && { cause }),
+                      retryable: action === 'retry',
+                  },
+              ]
+            : [];
+    });
 
 export const componentOf = (value: unknown, expanded = true): Component | null => {
     const body = asRecord(value);
@@ -229,7 +242,13 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
             : [],
         items,
         layout: body.kind === 'page' ? readPageLayout(body.layout, items.length) : null,
-        problems: problemsOf(body.problems, items),
+        problems: Object.fromEntries(
+            itemFaultsOf(body.problems).flatMap((fault) => {
+                const item = items[fault.place];
+
+                return typeof item === 'string' ? [[item, fault]] : [];
+            }),
+        ),
         live: body.kind === 'page' ? (body.live as boolean) : null,
         rows,
         droppedRows: served.length - rows.length,
@@ -257,22 +276,13 @@ const WITHDRAWAL_CODES: ReadonlySet<string> = new Set([
 export const isWithdrawal = (error: unknown): boolean =>
     error instanceof ComponentError && error.status === 410 && WITHDRAWAL_CODES.has(error.code);
 
-// The other codes of an item that reading it again does not change.
-const SETTLED_CODES: ReadonlySet<string> = new Set([
-    ...WITHDRAWAL_CODES,
-    'not_found',
-    'version_expired',
-    'binding_invalid',
-    'select_limit_exceeded',
-]);
-
 /** The items of `page` served as ids because they or their data were withdrawn. */
 export const withdrawnItems = ({ problems }: Component): string[] =>
-    Object.keys(problems).filter((id) => WITHDRAWAL_CODES.has(problems[id]!));
+    Object.keys(problems).filter((id) => WITHDRAWAL_CODES.has(problems[id]!.code));
 
 /** The items of `page` served as ids for a fault that may pass. */
 export const faultyItems = ({ problems }: Component): string[] =>
-    Object.keys(problems).filter((id) => !SETTLED_CODES.has(problems[id]!));
+    Object.keys(problems).filter((id) => problems[id]!.retryable);
 
 /** The code of a call that got no reply the site takes. */
 const unsentCode = (error: unknown): string =>
@@ -326,7 +336,8 @@ export const refusal = async (res: Response): Promise<ComponentError> => {
         typeof code === 'string' && ERROR_CODE.test(code) ? code : 'backend_refused',
         res.status,
         refusalRetryable(body, res.status),
-        text(body?.pointer),
+        // A refusal that lists no items is of the one its own pointer leads to, if any.
+        itemFaultsOf(asRecord(body?.params)?.items ?? [body]),
     );
 };
 
@@ -436,10 +447,9 @@ export const resolveComponentAlias = async (
 /** An item of a page to create: a note, or component `from` at its `revision`, shown with the
  *  words and view given here. A `saved` item stays as it is when the page is made, and any other
  *  follows its component. */
-export type PageItem = { title?: string; saved?: true } & (
-    | { kind: 'note'; text: string }
-    | { from: string; revision: number; text?: string; view?: ComponentView }
-);
+export type PageItem =
+    | ComponentShownRequest
+    | (Pick<ComponentItemRequest, 'title' | 'saved'> & { kind: 'note'; text: string });
 
 export type NewPage = {
     title?: string;

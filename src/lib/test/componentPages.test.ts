@@ -210,7 +210,7 @@ const drawingBackend = (answer: (url: URL) => Response | Promise<Response>) => {
 /** The page of `items` as `readSharedComponent` reads it, each problem at its place. */
 const readPage = async (
     items: unknown[],
-    problems?: { pointer: string; code: string }[],
+    problems?: { pointer: string; code: string; action: string }[],
 ): Promise<Component> => {
     const { backend } = drawingBackend(() => drawingJson({ ...PAYLOAD, items, problems }));
     const page = await readSharedComponent(backend, backend, ID);
@@ -235,6 +235,7 @@ test('a page and the charts of its cards come from one first-party read', async 
         drawingJson({
             ...PAYLOAD,
             items: [drawnItem(ITEM, CV_1), note, drawnItem(LAST, CV_2, true)],
+            links: { image: `/v2/components/${ID}?format=png` },
         }),
     );
     const unused = { base: APIS, fetch: async () => assert.fail('a public read') };
@@ -247,6 +248,7 @@ test('a page and the charts of its cards come from one first-party read', async 
     );
     assert.equal(page.chart, null);
     assert.equal(itemOf(page, 1).chart, null);
+    assert.equal(page.imageHref, `/v2/components/${ID}?format=png`);
 
     for (const [place, id] of [
         [0, ITEM],
@@ -425,7 +427,11 @@ test('a page is withdrawn with every data card it shows, and a fault that may pa
     ] as const) {
         const page = await readPage(
             [...items],
-            codes.map((code, at) => ({ pointer: `/items/${at}`, code })),
+            codes.map((code, at) => ({
+                pointer: `/items/${at}`,
+                code,
+                action: code === 'service_unavailable' ? 'retry' : 'stop',
+            })),
         );
 
         assert.equal(everyCardWithdrawn(page), withdrawn, label);
@@ -985,28 +991,57 @@ test('a note too long beside the text of its card is named before anything is ma
     assert.deepEqual(creates, []);
 });
 
-test('a refused create names the card its pointer leads to, and any other refusal keeps its code', async () => {
+test('a refused create names each card at fault, and any other refusal keeps its code', async () => {
     const refusal = (create: () => Response) =>
         createComponentShare(shareBackend(noRead, create).backend, shareOf(true), 'owner', {
             action: 'one',
         });
 
     // The chart is the page's second item.
-    for (const [status, code, pointer, cause] of [
-        [400, 'request_invalid', '/items/1', 'changed'],
-        [400, 'request_invalid', '/items/1/title', 'refused'],
-        [404, 'not_found', '/items/1', 'unavailable'],
-        [404, 'version_unknown', '/items/1/source', 'unavailable'],
-        [410, 'version_withdrawn', '/items/1/source', 'unavailable'],
-        [422, 'select_limit_exceeded', '/items/1/select', 'rows'],
-        [422, 'binding_invalid', '/items/1/select', 'refused'],
+    for (const [status, code, pointer, cause, reason] of [
+        [400, 'request_invalid', '/items/1', 'item_changed', 'changed'],
+        [400, 'request_invalid', '/items/1', 'item_unpublished', 'unpublished'],
+        [400, 'request_invalid', '/items/1', 'item_undrawn', 'unavailable'],
+        [400, 'request_invalid', '/items/1', undefined, 'refused'],
+        [400, 'request_invalid', '/items/1/title', undefined, 'refused'],
+        [404, 'not_found', '/items/1', undefined, 'unavailable'],
+        [404, 'version_unknown', '/items/1', 'unknown_to_the_site', 'unavailable'],
+        [410, 'version_withdrawn', '/items/1', undefined, 'unavailable'],
+        [422, 'select_limit_exceeded', '/items/1', undefined, 'rows'],
+        [422, 'binding_invalid', '/items/1', undefined, 'refused'],
     ] as const) {
+        const problem = { pointer, code, action: 'fix', ...(cause && { cause }) };
+
         await assert.rejects(
-            refusal(() => problemReply(status, code, { pointer })),
-            { code: 'share_cards_refused', cards: [{ cause, id: 'chart' }] },
-            `${code} ${pointer}`,
+            refusal(() => problemReply(status, code, { ...problem, params: { items: [problem] } })),
+            { code: 'share_cards_refused', cards: [{ cause: reason, id: 'chart' }] },
+            `${code} ${cause} ${pointer}`,
         );
     }
+
+    const several = [
+        { pointer: '/items/0/text', code: 'request_invalid', action: 'fix' },
+        { pointer: '/items/1', code: 'request_invalid', action: 'fix', cause: 'item_changed' },
+    ];
+
+    await assert.rejects(
+        refusal(() =>
+            problemReply(400, 'request_invalid', { ...several[0], params: { items: several } }),
+        ),
+        {
+            code: 'share_cards_refused',
+            cards: [
+                { cause: 'refused', id: 'context' },
+                { cause: 'changed', id: 'chart' },
+            ],
+        },
+    );
+
+    // A body that does not match its schema has a pointer alone.
+    await assert.rejects(
+        refusal(() => problemReply(400, 'request_invalid', { pointer: '/items/1/text' })),
+        { cards: [{ cause: 'refused', id: 'chart' }] },
+    );
 
     for (const [status, code, pointer, retryable] of [
         [400, 'request_invalid', '/layout', false],

@@ -20,12 +20,20 @@ export const dataWithdrawnText = (chat: boolean): string =>
         ? 'Data behind this chat was withdrawn, so it cannot be shared. The canvas alone can be shared if none of its cards uses that data.'
         : 'Data behind this page was withdrawn, so it cannot be shared.';
 
-const CAUSES = ['unavailable', 'changed', 'copy_changed', 'rows', 'refused'] as const;
+const CAUSES = [
+    'unavailable',
+    'unpublished',
+    'changed',
+    'copy_changed',
+    'rows',
+    'refused',
+] as const;
 
 /** Why a card cannot be shared. `unavailable`: its component or its data was withdrawn or is not
- *  public. `changed`: the component has another revision than the canvas shows. `copy_changed`: so
- *  has the component of a card the canvas copied from a share, which a reload keeps as it is.
- *  `rows`: it draws more rows than a component takes. `refused`: any other refusal of the card. */
+ *  public. `unpublished`: its component is the owner's own and is not published. `changed`: the
+ *  component has another revision than the canvas shows. `copy_changed`: so has the component of a
+ *  card the canvas copied from a share, which a reload keeps as it is. `rows`: it draws more rows
+ *  than a component takes. `refused`: any other refusal of the card. */
 export type RefusedCause = (typeof CAUSES)[number];
 
 /** A refused card by its id on the canvas. */
@@ -53,6 +61,7 @@ export const readRefusedCards = (value: unknown): NamedRefusal[] =>
 
 const REASONS: Record<RefusedCause, string> = {
     unavailable: 'is not available to share.',
+    unpublished: 'is not published. Publish it first, then share again.',
     changed: 'has changed since this page loaded it. Reload the page and share again.',
     copy_changed: 'was revised after this copy of it was made, so it cannot be shared this way.',
     rows: 'has too many rows to share.',

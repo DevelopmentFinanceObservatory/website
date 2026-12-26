@@ -1,7 +1,7 @@
 {
   "approved_list_sha256": "7fc7705fa645a8aa3be703de883f6aa7a510923ec4a85b85482a74cf893c0993",
   "consumer": "website",
-  "contract_sha256": "05615ac3c6442e5419679c27bb1bb7a21ba58751a830287c13c59696d7acf67b",
+  "contract_sha256": "c4ec2c72d75de7e2c3e05f583265deaf7511dc02b66462fc7698b9567fe85393",
   "differences": {
     "broad-truncated.broadTruncated.json": [
       {

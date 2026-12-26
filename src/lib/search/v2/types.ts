@@ -699,7 +699,20 @@ export type Problem = {
     trace_id?: string;
 };
 
+/** Why one item of a page is refused in a write, or left an id in a read of
+ *  the page's drawings. `pointer` is the item, as `/items/3`, or its member at
+ *  fault, as `/items/3/title`. */
+export type ItemProblem = {
+    pointer: string;
+    code: string;
+    action: Action;
+    cause?: string;
+};
+
 export type ProblemParams = {
+    /** On a refused write of a page: the problem of each item at fault, in page
+     *  order. */
+    items?: ItemProblem[];
     rows_estimated?: number;
     cap?: number;
     requests_estimated?: number;
@@ -1105,6 +1118,8 @@ export type Component = {
     revisions: { revision: number; created_at: string; version?: VersionId }[];
     published: boolean;
     listed: boolean;
+    /** Only in the answer to a DELETE. */
+    withdrawn?: true;
     created_at: string;
     warnings?: Warning[];
     /** `ordinal` says that the values are ranks, 1 being first. */
@@ -1116,17 +1131,38 @@ export type Component = {
     links?: ComponentLinks;
 };
 
+/** An item of a page to create that shows component `from`, at its current
+ *  `revision`. A title, text or view that differs from the component's makes a
+ *  copy. A `saved` item stays as it is when the page is made. */
+export type ComponentShownRequest = {
+    from: ComponentId;
+    revision: number;
+    saved?: true;
+    title?: string;
+    text?: string;
+    view?: ComponentView;
+};
+
+/** An item of a page to create that is a new component. */
+export type ComponentItemRequest = {
+    kind: Exclude<ComponentKindKnown, 'page' | 'citation'>;
+    saved?: true;
+    title?: string;
+    text?: string;
+    source?: ComponentSourceRequest;
+    select?: Record<string, unknown>;
+    view?: ComponentView;
+    published?: boolean;
+};
+
 /** The members a component create's body shares across kinds. */
 type ComponentCreateBase = {
     title?: string;
     text?: string;
     select?: Record<string, unknown>;
-    items?: ComponentId[];
+    items?: (ComponentId | ComponentShownRequest | ComponentItemRequest)[];
     view?: ComponentView;
     layout?: LayoutCard[];
-    /** On a page: one entry per item, in order, saving the caller's own
-     *  drawings at these revisions and versions. */
-    snapshot?: { revision: number; version?: VersionId }[];
     listed?: boolean;
 };
 
