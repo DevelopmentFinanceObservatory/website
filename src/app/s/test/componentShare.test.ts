@@ -570,14 +570,14 @@ test('a page with a layout is drawn on the board, each card in its place, with i
     const [first] = page.items;
 
     assert.ok(typeof first !== 'string');
-    first.chart = {
-        ...chartOf(['2020', '2021']),
-        info: INFO,
-    };
     first.warnings = warningsOf([
         { code: 'reporters_summed', severity: 'warn', detail: 'Reporters overlap.' },
         { code: 'empty_result', severity: 'warn', detail: 'No value for 2022.' },
     ]);
+    first.chart = {
+        ...chartOf(['2020', '2021']),
+        info: { ...INFO, warnings: first.warnings },
+    };
 
     const last = page.items[3];
 
@@ -689,6 +689,57 @@ test('a page with a layout is drawn on the board, each card in its place, with i
     }
 });
 
+test('the column and the board of a page take the same widgets', () => {
+    const select = { intent: { type: 'line_chart' } };
+    const page = componentOf({
+        ...common,
+        id: 'comp_00000000000000000000000001',
+        kind: 'page',
+        live: true,
+        warnings: [{ code: 'not_kept' }],
+        // One component at two places, each with data that is not kept.
+        items: [1, 2].map(() => ({
+            ...drawn('line', [row]),
+            select,
+            warnings: [{ code: 'not_kept' }],
+        })),
+        layout: [1, 2].map(() => ({ place: 'new_line', width: 30, height: 25 })),
+    });
+
+    assert.ok(page);
+
+    for (const item of page.items) {
+        assert.ok(typeof item !== 'string');
+        item.chart = {
+            ...chartOf(['2020', '2021']),
+            info: { ...INFO, warnings: item.warnings },
+        };
+    }
+
+    // The elements a component returns, rendered no further.
+    type Element = { type: unknown; props: Record<string, unknown> };
+    type Views = {
+        cards: { widgets: ChartWidget[] };
+        column: { props: { items: Component[] } };
+    };
+    const shown = ComponentShare({ component: page }) as unknown as Element;
+    const drawnPage = (shown.type as (props: object) => Element)(shown.props);
+    const views = (drawnPage.props.children as (Element | false | null)[])
+        .map((child) => child && child.props)
+        .find((props) => props && 'cards' in props) as unknown as Views;
+    const { widgets } = views.cards;
+
+    assert.deepEqual(
+        widgets.map(({ id }) => id),
+        ['card-1', 'card-2'],
+    );
+    views.column.props.items.forEach(({ chart }, index) => {
+        assert.equal(chart, widgets[index]);
+        // The page says for both how long the data is kept.
+        assert.deepEqual(chart?.info?.warnings, []);
+    });
+});
+
 test('a card in the column states its title, its text and its cautions itself, and its notes in its More Info', (t) => {
     const card = componentOf({
         ...common,
@@ -712,7 +763,7 @@ test('a card in the column states its title, its text and its cautions itself, a
         id: card.id,
         label: 'The drawing title',
         value: '42',
-        info: INFO,
+        info: { ...INFO, warnings: card.warnings },
     };
 
     const draw = () => renderToStaticMarkup(createElement(ComponentShare, { component: card }));

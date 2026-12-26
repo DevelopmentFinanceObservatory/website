@@ -6,8 +6,15 @@ import { after } from 'next/server';
 import { ComponentShare } from '@/components/organisms/ComponentShare/ComponentShare';
 import EmbedView from '@/components/organisms/EmbedView/EmbedView';
 import { auth } from '@/lib/auth/auth';
+import { componentRecordOf } from '@/lib/components/client';
 import { COMPONENT_ID } from '@/lib/components/paths';
-import { getComponentShare, getShare, slotDepsFor, viewerOwnsShare } from '@/lib/chat/shareStore';
+import {
+    getComponentShare,
+    getShare,
+    type ShareRecord,
+    slotDepsFor,
+    viewerOwnsShare,
+} from '@/lib/chat/shareStore';
 import { embedDataView } from '@/lib/events/dataView';
 import { refererHost } from '@/lib/events/referer';
 import { shareViewEvent } from '@/lib/events/shareView';
@@ -38,6 +45,54 @@ export const generateMetadata = async ({ params }: EmbedPageProps): Promise<Meta
     };
 };
 
+// Counted here, server-side, with nothing stored on the device, so it
+// needs no consent. embed.view holds no address or id. data.view stores
+// the caller digest (a keyed digest of the client address) in the events
+// table, and the export keeps it, so the two rows of one render sit
+// together in the export. embed.view holds who viewed the share
+// (`viewer`: owner, other, signed_out or unknown) and `internal_eng`, read
+// from the domain of the session's verified email, and leaves off the user
+// id (src/lib/events/shareView). `shownSlots` are the slots of the data cards
+// the embed shows. `incoming` is read during render: inside after() headers()
+// throws.
+const recordView = (
+    incoming: Headers,
+    { id, kind, slots }: Pick<ShareRecord, 'id' | 'kind' | 'slots'>,
+    shownSlots: number[] | Promise<number[]>,
+): void => {
+    const host = refererHost(incoming.get('referer'));
+    const caller = requestCaller(incoming) ?? null;
+
+    after(async () => {
+        // The session is read here, after the response, so the render does not wait on it.
+        const { props, who } = await shareViewEvent({
+            shareId: id,
+            props: { kind, host },
+            label: 'embed.view',
+            readSession: () =>
+                auth.api.getSession({ headers: incoming, query: { disableRefresh: true } }),
+            ownsShare: viewerOwnsShare,
+        });
+
+        await track('embed.view', props, { ...who, headers: incoming });
+
+        // One data.view per embed served, of the frames dfo-apis last recorded
+        // for the share, so the count rests on the site's own render and on
+        // nothing a browser reports. The record names them because `?pin=` is
+        // the caller's to choose: a Library preview pinned to an earlier
+        // frame within the page's cache window is counted on the slot's
+        // recorded frame. It uses the same anonymous `who` and
+        // carries no share id, which beside the caller digest would tie an
+        // owner's address to their account.
+        const shown = await Promise.resolve(shownSlots).catch(() => []);
+        const dataView = embedDataView({ slots, shownSlots: shown, host, caller });
+
+        if (dataView) {
+            await track('data.view', dataView, { ...who, headers: incoming });
+        }
+    });
+};
+
 // The iframe view of a share: just the read-only sheet, or the one card,
 // edge to edge. A search share has no sheet to embed. Its data cards are
 // drawn here from their slots through the card cache, as on /s/<id>, and a
@@ -59,6 +114,14 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
 
         if (!component) notFound();
 
+        const record = componentRecordOf(component);
+
+        recordView(
+            await headers(),
+            record,
+            record.slots.map(({ slot }) => slot),
+        );
+
         return <ComponentShare component={component} />;
     }
 
@@ -68,18 +131,7 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         notFound();
     }
 
-    // Counted here, server-side, with nothing stored on the device, so it
-    // needs no consent. embed.view holds no address or id. data.view stores
-    // the caller digest (a keyed digest of the client address) in the events
-    // table, and the export keeps it, so the two rows of one render sit
-    // together in the export. embed.view holds who viewed the share
-    // (`viewer`: owner, other, signed_out or unknown) and `internal_eng`, read
-    // from the domain of the session's verified email, and leaves off the user
-    // id (src/lib/events/shareView).
-    // Headers are read during render: inside after() they throw.
     const incoming = await headers();
-    const host = refererHost(incoming.get('referer'));
-    const caller = requestCaller(incoming) ?? null;
     const query = await searchParams;
     const footHost = query?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
     const pins = embedPinsOfQuery(query?.[EMBED_PIN_PARAM]);
@@ -91,41 +143,11 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         waitUntil: after,
     });
 
-    after(async () => {
-        // The session is read here, after the response, so the render does not wait on it.
-        const { props, who } = await shareViewEvent({
-            shareId: id,
-            props: { kind: row.kind, host },
-            label: 'embed.view',
-            readSession: () =>
-                auth.api.getSession({ headers: incoming, query: { disableRefresh: true } }),
-            ownsShare: viewerOwnsShare,
-        });
-
-        await track('embed.view', props, { ...who, headers: incoming });
-
-        // One data.view per embed served, of the frames dfo-apis last recorded
-        // for the share, so the count rests on the site's own render and on
-        // nothing a browser reports. The record names them because `?pin=` is
-        // the caller's to choose: a Library preview pinned to an earlier
-        // frame within the page's cache window is counted on the slot's
-        // recorded frame. It uses the same anonymous `who` and
-        // carries no share id, which beside the caller digest would tie an
-        // owner's address to their account.
-        const shown = await sharedView.catch(() => null);
-        const dataView =
-            shown &&
-            embedDataView({
-                slots: row.slots,
-                shownSlots: Object.values(shown.slots),
-                host,
-                caller,
-            });
-
-        if (dataView) {
-            await track('data.view', dataView, { ...who, headers: incoming });
-        }
-    });
+    recordView(
+        incoming,
+        row,
+        sharedView.then(({ slots }) => Object.values(slots)),
+    );
 
     const [view, citeAs] = await Promise.all([sharedView, citableAddressOf(row.id)]);
 

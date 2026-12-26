@@ -2,7 +2,7 @@ import { creditedNames } from '../chat/widgets.ts';
 import { embedTextOf } from '../share/embedText.ts';
 import { sourceLineOf } from '../share/cardFacts.ts';
 import type { EmbedFallback } from '../studio/embedSnippet.ts';
-import { type Component, isDrawn } from './client.ts';
+import { type Component, componentRecordOf, isDrawn } from './client.ts';
 import { sharedComponentCsvHref } from './paths.ts';
 import { drawingUnread } from './shareChart.ts';
 
@@ -21,8 +21,7 @@ export const componentEmbedText = (share: Component, citeAs: string): EmbedFallb
     const credits = sources.every((names) => names.length > 0)
         ? sources.flat().map((name) => ({ name }))
         : [];
-    const live =
-        share.kind === 'page' ? share.live === true : !!share.dataset && !share.sourceVersion;
+    const { kind, mode } = componentRecordOf(share);
     const version = share.drawnVersion ?? share.sourceVersion;
     const csvHref =
         share.kind !== 'page' && version && share.rows.length && !share.droppedRows
@@ -30,8 +29,8 @@ export const componentEmbedText = (share: Component, citeAs: string): EmbedFallb
             : null;
 
     return embedTextOf([{ lead: null, sourceLine: sourceLineOf(credits), credits, csvHref }], {
-        kind: share.kind === 'page' ? 'canvas' : 'card',
-        mode: live ? 'live' : 'snapshot',
+        kind,
+        mode,
         citeAs,
         complete: !cards.some(drawingUnread),
     });

@@ -78,10 +78,13 @@ export type CardInfo = {
     // scope the frame covers less than. A live share's card and its More Info
     // show it.
     leftOut?: string[];
+    // The codes of the warnings `leftOut` words.
+    leftOutCodes?: string[];
     // The warnings of the version the card draws, as dfo-apis states them of
-    // the component, less those `leftOut` words. Absent on a card with none,
-    // and on one whose frame or read did not carry them. A saved card holds
-    // whatever JSON was saved, so readers take it through `warningSentences`.
+    // the component. Absent on a card with none, and on one whose frame or read
+    // did not carry them. A saved card holds whatever JSON was saved, and its
+    // description or `leftOut` can word one too, so readers take it through
+    // `cardWarnings`.
     warnings?: Warning[];
     // The card's stored description, which More Info renders with no request.
     // Absent on a card issued without one and on one saved before it existed,

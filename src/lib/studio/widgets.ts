@@ -34,7 +34,6 @@ import {
     payloadStat,
     payloadTable,
     payloadTitle,
-    statedCodes,
     type DescriptionRead,
     type PayloadChart,
     type PayloadProvenance,
@@ -485,6 +484,7 @@ const provenanceOf = (frame: ComponentCreated): PayloadProvenance => {
         held: readHeld(freshness?.held),
         // Only the resolved payload states its warnings by kind.
         leftOut: [],
+        leftOutCodes: [],
     };
     const platform = payloadProvenance(frame.payload);
     const chosen =
@@ -496,6 +496,7 @@ const provenanceOf = (frame: ComponentCreated): PayloadProvenance => {
         lastRefreshed: chosen.lastRefreshed ?? own.lastRefreshed,
         held: platform ? platform.held : own.held,
         leftOut: platform?.leftOut ?? [],
+        leftOutCodes: platform?.leftOutCodes ?? [],
     };
 };
 
@@ -508,6 +509,7 @@ const LINEAGE_ONLY: PayloadProvenance = {
     lastRefreshed: null,
     held: [],
     leftOut: [],
+    leftOutCodes: [],
 };
 
 // One line of a source card: "OECD CRS — OECD (CC BY 4.0)".
@@ -653,24 +655,19 @@ const infoOf = (
         citation: provenance.citation,
         sources,
         ...(provenance.leftOut.length > 0 ? { leftOut: provenance.leftOut } : {}),
+        ...(provenance.leftOutCodes.length > 0 ? { leftOutCodes: provenance.leftOutCodes } : {}),
         ...(description ? { description } : {}),
     };
 };
 
 // `info` with `warnings`, those of the version it is of, in place of its own.
-// The face of a card with no description already words those its payload states as gaps (`leftOut`).
-const withWarnings = (
-    info: CardInfo,
-    payload: Record<string, unknown>,
-    warnings: unknown,
-): CardInfo => {
-    const stated = statedCodes(payload, info.description ? [] : (info.leftOut ?? []));
-    const others = warningsOf(warnings).filter(({ code }) => !stated.has(code));
+const withWarnings = (info: CardInfo, warnings: unknown): CardInfo => {
+    const stated = warningsOf(warnings);
     const next = { ...info };
 
     delete next.warnings;
 
-    return others.length > 0 ? { ...next, warnings: others } : next;
+    return stated.length > 0 ? { ...next, warnings: stated } : next;
 };
 
 const componentWidget = (
@@ -728,7 +725,6 @@ export const widgetFromComponent = (frame: ComponentCreated): Widget | null => {
         frame: payloadFrameRef(frame.payload) ?? frame.provenance.inputs[0],
         info: withWarnings(
             infoOf(frame.fact_summary, provenanceOf(frame), description),
-            frame.payload,
             frame.warnings,
         ),
         ...(frame.unit_change && { unitChange: frame.unit_change }),
@@ -843,7 +839,7 @@ const revisedInfo = (
                   unit: infoUnit(frame.fact_summary),
               };
 
-    return revised && withWarnings(revised, payload, frame.warnings);
+    return revised && withWarnings(revised, frame.warnings);
 };
 
 /**
