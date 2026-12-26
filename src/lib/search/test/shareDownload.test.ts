@@ -1028,3 +1028,22 @@ test('a live v2 link past the waits cap answers 503 at once, and frees nothing i
     assert.equal(again.kind, 'redirect');
     assert.ok(gate.tryEnter(), 'the read released its slot');
 });
+
+test('a withdrawn share part cannot serve a surviving file in its place', () => {
+    const partial = {
+        id: 'abc',
+        mode: 'live' as const,
+        refs: [ref(1, 'spec_a1')],
+        withdrawnParts: [0],
+    };
+    const download = (part: string) =>
+        selectShareDownload({ share: partial, query: new URLSearchParams({ part }) });
+    const gone = { kind: 'refused', status: 410, message: THIS_VERSION_WITHDRAWN };
+
+    assert.deepEqual(download('0'), gone);
+    assert.deepEqual(download('1'), live(partial.refs, 'part=1'));
+    assert.deepEqual(
+        selectShareDownload({ share: { ...partial, refs: [] }, query: new URLSearchParams() }),
+        gone,
+    );
+});

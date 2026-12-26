@@ -30,6 +30,7 @@ const V1_CARD = 'cmp_00000000000000000000000001';
 const V2_CARD = 'comp_00000000000000000000000001';
 // The site caches a share's cards by id across runs of one build.
 const SHARE = randomBytes(4).toString('hex');
+const WITHDRAWN = randomBytes(4).toString('hex');
 // A legacy share whose component page shows the same drawing.
 const MOVED = randomBytes(4).toString('hex');
 const MOVED_PAGE = 'comp_00000000000000000000000002';
@@ -146,6 +147,7 @@ const apis = createServer(
                 .end();
         }
 
+        const privateShare = url.pathname.startsWith('/internal/presentation/shares/');
         switch (url.pathname) {
             case `/api/presentation/components/${V1_CARD}`:
                 return json(
@@ -163,6 +165,9 @@ const apis = createServer(
                         'content-disposition': 'attachment; filename="card.csv"',
                     })
                     .end('year,value\n2020,1\n');
+            case `/internal/presentation/shares/${WITHDRAWN}`:
+                return problem(410, 'version_withdrawn');
+            case `/internal/presentation/shares/${SHARE}`:
             case `/api/presentation/shares/${SHARE}`:
                 return json({
                     id: SHARE,
@@ -175,7 +180,7 @@ const apis = createServer(
                         widgets: [{ id: 'w1', kind: 'chart', turn: 1, chartType: 'line', slot: 0 }],
                         messages: [],
                     },
-                    slots: [{ slot: 1, card }],
+                    slots: [{ slot: 1, card, ...(privateShare && { served_since: null }) }],
                 });
             case `/api/presentation/shares/${SHARE}/slots/1`:
                 return json(
@@ -207,6 +212,8 @@ const apis = createServer(
                         url.pathname.includes(MOVED_PAGE) ? movedItem : slotItem(V2_CARD, 1, false),
                     ],
                 });
+            case `/internal/presentation/shares/${MOVED}`:
+            case `/internal/presentation/shares/${KEPT}`:
             case `/api/presentation/shares/${MOVED}`:
             case `/api/presentation/shares/${KEPT}`:
                 return json({
@@ -220,6 +227,7 @@ const apis = createServer(
                     slots: [
                         {
                             slot: 1,
+                            ...(privateShare && { served_since: null }),
                             card: {
                                 component_id: V1_CARD,
                                 revision: 1,
@@ -440,6 +448,18 @@ test('a share read outside the pages keeps its caching and gets no cookie', rout
         ] as const) {
             const answer = await ask(site.url, path);
 
+            if (path === `/embed/${SHARE}`) {
+                const api = site === on ? '/internal' : '/api';
+                assert.ok(seen.includes(`GET ${api}/presentation/shares/${SHARE}`), path);
+                assert.equal(
+                    seen.some((read) =>
+                        read.startsWith(`GET /api/presentation/shares/${SHARE}/history?`),
+                    ),
+                    site === off,
+                    path,
+                );
+            }
+
             assert.equal(answer.status, 200, path);
             assert.equal(answer.headers['set-cookie'], undefined, path);
             assert.equal(answer.headers['cache-control'], cacheControl, path);
@@ -631,5 +651,20 @@ test(
 
         assert.equal((await create(off.url, key)).status, 404);
         assert.equal(createKeys.length, 2);
+    },
+);
+
+test(
+    'a withdrawn historical share stays gone on the page, embed, metadata and download',
+    routes,
+    async () => {
+        const metadata = await ask(on.url, `/api/share/${WITHDRAWN}`);
+        assert.equal(metadata.status, 410, metadata.body);
+        assert.equal(codeOf(metadata), 'version_withdrawn');
+        for (const path of [`/s/${WITHDRAWN}`, `/embed/${WITHDRAWN}`, `/s/${WITHDRAWN}/download`]) {
+            const response = await ask(on.url, path);
+            assert.equal(response.status, 410, path);
+            assert.match(response.headers['cache-control'] ?? '', /no-store/);
+        }
     },
 );

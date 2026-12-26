@@ -59,6 +59,7 @@ export type { ShareKind, ShareRecord };
 export const sharesBackendFor = (incoming: Headers): SharesBackend => ({
     base: searchApiBase(),
     fetch: apisFetch,
+    firstPartyFetch: apisFirstPartyFetch,
     nameCaller: (outgoing) => setApisCaller(outgoing, incoming, 'website'),
 });
 
@@ -66,6 +67,12 @@ export const sharesBackendFor = (incoming: Headers): SharesBackend => ({
 export const getShare = cache(async (id: string): Promise<ShareRecord | null> =>
     readShare(sharesBackendFor(await headers()), id),
 );
+
+export const getShareForPage = (id: string): Promise<ShareRecord | null> =>
+    getShare(id).catch((error: unknown) => {
+        if (error instanceof SharesError && error.status === 410) return null;
+        throw error;
+    });
 
 const readShared = async (id: string, deadlineMs?: number) => {
     if (!componentPagesEnabled() || !COMPONENT_ID.test(id)) return null;

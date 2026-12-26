@@ -1227,6 +1227,7 @@ export async function resolveStream(
 export type SearchShareMode = 'live' | 'snapshot';
 
 export type OpenedSearchShare = {
+    withdrawnParts?: number[];
     id: string;
     mode: SearchShareMode;
     query: string;
@@ -1330,12 +1331,13 @@ export async function fetchSearchShare(
                 );
             });
 
-        return refs?.length
+        return refs && (refs.length || shared.withdrawnParts?.length)
             ? {
                   id: shared.id,
                   mode: shared.mode,
                   query: shared.query,
                   createdAt: shared.createdAt,
+                  ...(shared.withdrawnParts && { withdrawnParts: shared.withdrawnParts }),
                   refs,
               }
             : null;

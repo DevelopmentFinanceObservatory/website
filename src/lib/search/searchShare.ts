@@ -23,6 +23,7 @@ export type SearchShareRef = {
 };
 
 export type SearchShare = {
+    withdrawnParts?: number[];
     id: string;
     mode: SearchShareMode;
     query: string;

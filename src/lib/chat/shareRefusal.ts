@@ -100,9 +100,19 @@ export const sharesRefusal = (error: SharesError): Response => {
     });
 };
 
-/** What a share read answers when dfo-apis fails it: 502 with dfo-apis'
+/** A withdrawal stays gone. Other read failures answer 502 with dfo-apis'
  *  code, retryable when a retry can outlive the refusal or none came. */
 export const sharesReadFailure = (error: SharesError): Response => {
+    if (error.status === 410 && error.code === 'version_withdrawn') {
+        return problem({
+            status: 410,
+            code: error.code,
+            detail: 'The share was withdrawn.',
+            retryable: false,
+            headers: { 'Cache-Control': 'no-store' },
+        });
+    }
+
     console.error('share: dfo-apis failed a share read', {
         code: error.code,
         status: error.status,

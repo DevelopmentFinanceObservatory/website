@@ -11,7 +11,7 @@ import { componentRecordOf } from '@/lib/components/client';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     getComponentShare,
-    getShare,
+    getShareForPage,
     type ShareRecord,
     slotDepsFor,
     viewerOwnsShare,
@@ -27,7 +27,7 @@ type SharePageProps = { params: Promise<{ id: string }> };
 
 export const generateMetadata = async ({ params }: SharePageProps): Promise<Metadata> => {
     const { id } = await params;
-    const row = COMPONENT_ID.test(id) ? await getComponentShare(id) : await getShare(id);
+    const row = COMPONENT_ID.test(id) ? await getComponentShare(id) : await getShareForPage(id);
 
     // A share link is unlisted: anyone holding it can read it, nobody
     // should find it in a search.
@@ -87,7 +87,7 @@ const SharePage = async ({ params }: SharePageProps) => {
         return <ComponentShare component={component} />;
     }
 
-    const row = await getShare(id);
+    const row = await getShareForPage(id);
 
     if (!row) {
         notFound();

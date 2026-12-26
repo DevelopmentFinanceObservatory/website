@@ -83,3 +83,10 @@ test("a failed share read answers dfo-apis' code and whether to ask again", asyn
         assert.equal(body.retryable, retryable, error.code);
     }
 });
+
+test('a withdrawn share answers a non-cacheable 410', async () => {
+    const res = sharesReadFailure(new SharesError('version_withdrawn', { status: 410 }));
+    assert.equal(res.status, 410);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.equal((await res.json()).code, 'version_withdrawn');
+});

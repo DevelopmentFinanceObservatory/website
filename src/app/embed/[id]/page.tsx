@@ -10,7 +10,7 @@ import { componentRecordOf } from '@/lib/components/client';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     getComponentShare,
-    getShare,
+    getShareForPage,
     type ShareRecord,
     slotDepsFor,
     viewerOwnsShare,
@@ -36,7 +36,7 @@ type EmbedPageProps = {
 
 export const generateMetadata = async ({ params }: EmbedPageProps): Promise<Metadata> => {
     const { id } = await params;
-    const row = COMPONENT_ID.test(id) ? await getComponentShare(id) : await getShare(id);
+    const row = COMPONENT_ID.test(id) ? await getComponentShare(id) : await getShareForPage(id);
 
     // Embedded, so it rides someone else's page — never its own search hit.
     return {
@@ -135,7 +135,7 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         );
     }
 
-    const row = await getShare(id);
+    const row = await getShareForPage(id);
 
     if (!row || row.kind === 'search') {
         notFound();

@@ -124,6 +124,7 @@ export const datasetLinkHref = (datasets: readonly string[], version?: string): 
 
 /** The members of a search share (`GET /api/share/<id>`) this module reads. */
 export type OpenedShare = {
+    withdrawnParts?: number[];
     id: string;
     mode: 'live' | 'snapshot';
     query: string;

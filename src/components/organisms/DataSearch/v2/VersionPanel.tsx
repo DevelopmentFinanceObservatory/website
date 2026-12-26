@@ -150,7 +150,12 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
 type Opened =
     | { phase: 'loading' }
     | { phase: 'failed'; text: string }
-    | { phase: 'ready'; title: string | null; versions: (OpenedVersion | UnopenedVersion)[] };
+    | {
+          phase: 'ready';
+          withdrawnParts: number[];
+          title: string | null;
+          versions: (OpenedVersion | UnopenedVersion)[];
+      };
 
 const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare | null> => {
     const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
@@ -189,7 +194,12 @@ export const OpenedLinkView = ({
                   : [];
             const versions = await openVersions(targets, { signal });
 
-            return { phase: 'ready', title: share?.query ?? null, versions };
+            return {
+                phase: 'ready',
+                title: share?.query ?? null,
+                versions,
+                withdrawnParts: share?.withdrawnParts ?? [],
+            };
         } catch (error) {
             return { phase: 'failed', text: versionFailureText(error) };
         }
@@ -222,6 +232,11 @@ export const OpenedLinkView = ({
     return (
         <>
             {opened.title && <h1 className={styles.query}>{opened.title}</h1>}
+            {opened.withdrawnParts.map((index) => (
+                <p key={index} className={styles.resultsEmpty}>
+                    The data for part {index + 1} was withdrawn.
+                </p>
+            ))}
             {opened.versions.map((version) =>
                 version.facts ? (
                     <VersionFacts key={version.target.partIndex} opened={version} />

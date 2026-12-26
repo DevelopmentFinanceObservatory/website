@@ -27,7 +27,7 @@ import {
     resolveRetiredArtifact,
 } from '@/lib/search/storedFile';
 import { pinVersionOnce } from '@/lib/search/versionPin';
-import { isWithdrawal } from '@/lib/search/withdrawn';
+import { isWithdrawal, THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { endCallerOf } from '@/lib/search/versionShare';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
@@ -115,6 +115,8 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
             answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {},
         );
     } catch (error) {
+        if (isWithdrawal(error)) return reply(410, THIS_VERSION_WITHDRAWN);
+
         console.error('share-download: the download failed', {
             share: id,
             error: error instanceof Error ? error.message : String(error),

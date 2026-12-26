@@ -536,3 +536,63 @@ test(
         assert.deepEqual(errors, []);
     },
 );
+
+test(
+    'a withdrawn part is named without requesting its data or hiding the surviving snapshot',
+    replay,
+    async (t) => {
+        const version = `cv_${'a1'.repeat(16)}`;
+        const facts = `/v2/datasets/${spec}/versions/${version}`;
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ share }),
+            {
+                [`/api/share/${share}`]: (route) =>
+                    route.fulfill({
+                        json: {
+                            id: share,
+                            query,
+                            mode: 'snapshot',
+                            withdrawnParts: [0],
+                            refs: [
+                                {
+                                    partIndex: 1,
+                                    specId: spec,
+                                    variableText: 'Population',
+                                    contentVersion: version,
+                                },
+                            ],
+                        },
+                    }),
+                [facts]: (route) =>
+                    route.fulfill({
+                        json: versionFacts({
+                            dataset: spec,
+                            id: version,
+                            sentence: 'Saved population',
+                        }),
+                    }),
+            },
+            { native: true },
+        );
+        await page.getByText('Saved population', { exact: true }).waitFor();
+        assert.equal(
+            await page.getByText('The data for part 1 was withdrawn.', { exact: true }).count(),
+            1,
+        );
+        assert.deepEqual(calls, [`GET /api/share/${share}`, `GET ${facts}`]);
+        assert.deepEqual(errors, []);
+    },
+);
+
+test('a fully withdrawn historical share never resubmits the question', replay, async (t) => {
+    const { page, calls, errors } = await view(t, new URLSearchParams({ share }), {
+        [`/api/share/${share}`]: (route) =>
+            route.fulfill({
+                json: { id: share, query, mode: 'snapshot', refs: [], withdrawnParts: [0] },
+            }),
+    });
+    await page.getByText('The data in this share was withdrawn.', { exact: true }).waitFor();
+    assert.deepEqual(calls, [`GET /api/share/${share}`]);
+    assert.deepEqual(errors, []);
+});

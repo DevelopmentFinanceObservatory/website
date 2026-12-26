@@ -85,7 +85,7 @@ export type ShareDownload =
           /** The `/v2` version the part captured, equal to contentVersion. */
           version?: string;
       }
-    | { kind: 'refused'; status: 400 | 404; message: string };
+    | { kind: 'refused'; status: 400 | 404 | 410; message: string };
 
 type Query = { get(name: string): string | null; has(name: string): boolean };
 
@@ -93,7 +93,7 @@ const FORMAT_IDS: readonly string[] = DATASET_FORMATS.map((format) => format.id)
 const PLAIN_CSV: FileRendering = { format: 'csv', bundle: false };
 const PART_SHAPE = /^\d+$/;
 
-const refused = (status: 400 | 404, message: string): ShareDownload => ({
+const refused = (status: 400 | 404 | 410, message: string): ShareDownload => ({
     kind: 'refused',
     status,
     message,
@@ -182,7 +182,7 @@ export const selectShareDownload = ({
     share,
     query,
 }: {
-    share: Pick<SearchShare, 'id' | 'mode' | 'refs'>;
+    share: Pick<SearchShare, 'id' | 'mode' | 'refs' | 'withdrawnParts'>;
     query: Query;
 }): ShareDownload => {
     const part = query.get('part');
@@ -202,6 +202,13 @@ export const selectShareDownload = ({
 
     if (part !== null && !PART_SHAPE.test(part)) {
         return refused(400, `?part= takes a part number, such as ?part=0. It got "${part}".`);
+    }
+
+    if (
+        share.withdrawnParts?.length &&
+        (part === null ? !share.refs.length : share.withdrawnParts.includes(Number(part)))
+    ) {
+        return refused(410, THIS_VERSION_WITHDRAWN);
     }
 
     const ref =

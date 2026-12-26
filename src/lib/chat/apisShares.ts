@@ -1,3 +1,7 @@
+import { apisCall } from '../apis/call.ts';
+import { apisFirstPartyFetch } from '../apisAuth.ts';
+import { componentPagesEnabled } from '../components/paths.ts';
+import { versionsEnabled } from '../search/versionsSetting.ts';
 import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { namedWithdrawal } from '../search/withdrawn.ts';
@@ -23,8 +27,8 @@ import type { CardRef, FrameRef } from './widgets.ts';
  * knows their paths, bodies, and headers:
  *
  *   POST   {apis}/api/presentation/shares                         createShare
- *   GET    {apis}/api/presentation/shares/{id}                    readShare,
- *                                                                  readShareRecord
+ *   GET    {apis}/internal/presentation/shares/{id}               readShare, readShareRecord
+ *   GET    {apis}/api/presentation/shares/{id}                    rollback metadata
  *   GET    {apis}/api/presentation/shares/{id}/history            readShareHistory
  *   POST   {apis}/api/presentation/shares/{id}/snapshot           (token) ownerShareWrite
  *   DELETE {apis}/api/presentation/shares/{id}                    (token) ownerShareWrite,
@@ -55,6 +59,8 @@ import type { CardRef, FrameRef } from './widgets.ts';
 export type SharesBackend = {
     base: string;
     fetch: typeof fetch;
+    /** A fetch that proves the site identity, defaulting to apisFirstPartyFetch. */
+    firstPartyFetch?: typeof fetch;
     // Names the browser's caller on headers bound for dfo-apis
     // (`setApisCaller` in src/lib/proxy/caller.ts).
     nameCaller: (headers: Headers) => void;
@@ -125,6 +131,10 @@ export type ShareRecord = {
     slots: RecordSlot[];
     payload: unknown;
     createdAt: string;
+    /** Snapshot dates by slot, present on private metadata even when none are known. */
+    servedSince?: Partial<Record<number, string>>;
+    /** Original zero-based positions withheld from a saved Search answer. */
+    withdrawnParts?: number[];
 };
 
 /** One entry of what a share's slot showed (`GET .../shares/{id}/history`):
@@ -184,13 +194,13 @@ const MAX_TITLE = 300;
 const FIRST_HISTORY_PAGE = 100;
 const HISTORY_PAGE = 500;
 
-const sharePath = (id: string): string => {
+const sharePath = (id: string, protectedRead = false): string => {
     // The id is the viewer's URL segment, so only dfo-apis' own form reaches a path.
     if (!SHARE_ID.test(id)) {
         throw new SharesError('not_found', { status: 404 });
     }
 
-    return `/api/presentation/shares/${id}`;
+    return `/${protectedRead ? 'internal' : 'api'}/presentation/shares/${id}`;
 };
 
 const CARD_POINTER = /^\/payload\/widgets\/(\d+)$/;
@@ -275,7 +285,7 @@ const send = async (
 
     try {
         try {
-            res = await backend.fetch(`${backend.base}${path}`, {
+            res = await apisCall(backend.fetch, `${backend.base}${path}`, {
                 method: init.method ?? 'GET',
                 headers,
                 body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -353,35 +363,77 @@ const frameOf = (value: unknown): FrameRef | null => {
         : null;
 };
 
-const slotOf = (raw: unknown): RecordSlot => {
-    const value = asRecord(raw);
+const positiveInteger = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
 
-    if (!value || !Number.isSafeInteger(value['slot'])) {
+const slotOf = (raw: unknown, protectedRead: boolean): RecordSlot => {
+    const value = asRecord(raw);
+    const slot = value?.['slot'];
+
+    if (typeof slot !== 'number' || !Number.isSafeInteger(slot) || (protectedRead && slot < 1)) {
         throw new SharesError('backend_invalid');
     }
 
-    if (value['card'] === null) {
-        return { slot: value['slot'] as number, card: null };
-    }
+    if (value?.['card'] === null) return { slot, card: null };
 
-    const card = asRecord(value['card']);
+    const card = asRecord(value?.['card']);
+    const revision = card?.['revision'];
 
     if (
-        !card ||
-        typeof card['component_id'] !== 'string' ||
-        !Number.isSafeInteger(card['revision'])
+        typeof card?.['component_id'] !== 'string' ||
+        typeof revision !== 'number' ||
+        !Number.isSafeInteger(revision) ||
+        (protectedRead && revision < 1)
     ) {
         throw new SharesError('backend_invalid');
     }
 
-    return {
-        slot: value['slot'] as number,
-        card: {
-            component_id: card['component_id'],
-            revision: card['revision'] as number,
-            frame: frameOf(card['frame']),
-        },
-    };
+    const frame = frameOf(card['frame']);
+    if (protectedRead && card['frame'] !== null && !frame) {
+        throw new SharesError('backend_invalid');
+    }
+
+    return { slot, card: { component_id: card['component_id'], revision, frame } };
+};
+
+const dateTime = (value: unknown): value is string =>
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value) &&
+    Number.isFinite(Date.parse(value));
+
+const servedSinceOf = (slots: unknown[], parsed: RecordSlot[]): Partial<Record<number, string>> => {
+    const dates: Partial<Record<number, string>> = {};
+    const seen = new Set<number>();
+
+    for (const [index, raw] of slots.entries()) {
+        const { slot } = parsed[index]!;
+        const at = asRecord(raw)?.['served_since'];
+
+        if (seen.has(slot) || (at !== null && !dateTime(at))) {
+            throw new SharesError('backend_invalid');
+        }
+
+        seen.add(slot);
+        if (at !== null) dates[slot] = at;
+    }
+
+    return dates;
+};
+
+const withdrawnPartsOf = (value: unknown): number[] | undefined => {
+    if (value === undefined) return undefined;
+
+    if (
+        !Array.isArray(value) ||
+        !value.every(
+            (part) => typeof part === 'number' && Number.isSafeInteger(part) && part >= 0,
+        ) ||
+        new Set(value).size !== value.length
+    ) {
+        throw new SharesError('backend_invalid');
+    }
+
+    return value;
 };
 
 const servedOf = (raw: unknown): ServedEntry => {
@@ -462,22 +514,41 @@ export const createShare = async (
     return { id, writeToken: held };
 };
 
-/** A share, or null when no share has this id. */
-export const readShare = (backend: SharesBackend, id: string): Promise<ShareRecord | null> =>
-    readShareRecord(backend, id).catch((error: unknown) => {
-        if (error instanceof SharesError && error.status === 404) {
+/** Whether the website reads historical metadata with the refresh grant. */
+export const protectedShareReadsEnabled = (): boolean =>
+    versionsEnabled() || componentPagesEnabled();
+
+/** A share, or null when no visible share has this id. */
+export const readShare = (backend: SharesBackend, id: string): Promise<ShareRecord | null> => {
+    const protectedRead = protectedShareReadsEnabled();
+
+    return readRecord(backend, id, protectedRead).catch((error: unknown) => {
+        if (
+            error instanceof SharesError &&
+            error.status === 404 &&
+            (!protectedRead || (error.code === 'not_found' && !error.retryable))
+        ) {
             return null;
         }
 
         throw error;
     });
+};
 
-/** A share. No share under this id is a 404 SharesError with dfo-apis'
- *  code. Every page and route of the site's own reads a stored share here, as
- *  a viewer receives it (`shareForViewer`). The public shares route relays its
- *  own read and cuts it in src/lib/proxy/shareRead.ts. */
-export const readShareRecord = async (backend: SharesBackend, id: string): Promise<ShareRecord> => {
-    const body = await json(await send(backend, sharePath(id)));
+/** Read a viewer's share from the private metadata route, or the legacy mirror during rollback. */
+export const readShareRecord = (backend: SharesBackend, id: string): Promise<ShareRecord> =>
+    readRecord(backend, id, protectedShareReadsEnabled());
+
+const readRecord = async (
+    backend: SharesBackend,
+    id: string,
+    protectedRead: boolean,
+): Promise<ShareRecord> => {
+    const path = sharePath(id, protectedRead);
+    const reader = protectedRead
+        ? { ...backend, fetch: backend.firstPartyFetch ?? apisFirstPartyFetch }
+        : backend;
+    const body = await json(await send(reader, path));
     const { kind, mode, title, slots, payload, created_at: createdAt, revision } = body;
 
     if (
@@ -487,21 +558,25 @@ export const readShareRecord = async (backend: SharesBackend, id: string): Promi
         (mode !== 'live' && mode !== 'snapshot') ||
         (title !== null && typeof title !== 'string') ||
         !Array.isArray(slots) ||
-        typeof createdAt !== 'string'
+        typeof createdAt !== 'string' ||
+        (protectedRead &&
+            (!positiveInteger(revision) || !dateTime(createdAt) || !('payload' in body)))
     ) {
         throw new SharesError('backend_invalid');
     }
+
+    const recordSlots = slots.map((slot) => slotOf(slot, protectedRead));
+    const withdrawnParts = protectedRead ? withdrawnPartsOf(body['withdrawn_parts']) : undefined;
 
     return shareForViewer<ShareRecord>({
         id,
         kind: kind as ShareKind,
         mode,
         title,
-        revision:
-            Number.isSafeInteger(revision) && (revision as number) >= 1
-                ? (revision as number)
-                : null,
-        slots: slots.map(slotOf),
+        revision: positiveInteger(revision) ? revision : null,
+        slots: recordSlots,
+        ...(protectedRead && { servedSince: servedSinceOf(slots, recordSlots) }),
+        ...(withdrawnParts !== undefined && { withdrawnParts }),
         payload: payload ?? null,
         createdAt,
     });
@@ -733,19 +808,14 @@ export const ownerShareWrite = async (
         return 'not_found';
     }
 
+    if (action === 'snapshot') {
+        // A missing or hidden viewer record says nothing about the owner's write token.
+        const record = await readShare(backend, shareId);
+        if (!record) return 'not_found';
+        if (!SWITCHABLE_KINDS.includes(record.kind)) return 'unsupported_kind';
+    }
+
     try {
-        if (action === 'snapshot') {
-            const record = await readShare(backend, shareId);
-
-            if (!record) {
-                throw new SharesError('not_found', { status: 404 });
-            }
-
-            if (!SWITCHABLE_KINDS.includes(record.kind)) {
-                return 'unsupported_kind';
-            }
-        }
-
         await send(
             backend,
             action === 'delete' ? sharePath(shareId) : `${sharePath(shareId)}/snapshot`,
