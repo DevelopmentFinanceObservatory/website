@@ -83,7 +83,7 @@ const failureText = (failure: RunFailure | null): string =>
  * latest version's files and copies its permalink (PartVersionActions), the
  * answer shares its parts' datasets and versions, and a share, a version
  * link or a dataset permalink opens as its versions' facts (OpenedLinkView).
- * A v1 permalink (`s`) runs its question again.
+ * An edited permalink (`s`) restores its saved edits through the site.
  */
 const DataSearchV2 = ({
     catalogue,
@@ -120,17 +120,21 @@ const DataSearchV2 = ({
     const [shareOpen, setShareOpen] = useState(false);
     const shareKeys = useRef(actionKeys());
     const link = openLinkOf(searchParams);
+    const editedLinks = searchParams.getAll('s');
+    const editedLink =
+        link || editedLinks.length === 0 ? null : editedLinks.length === 1 ? editedLinks[0]! : '';
+    const displayQuery = query || (editedLink !== null ? 'Edited search link' : '');
     const openedLink = link && phase === 'idle' ? link : null;
     const linkKey = openedLink ? searchParams.toString() : '';
     const [draft, setDraft] = useState('');
     const sectionRef = useReveal<HTMLElement>(12, [phase, promptEpoch]);
 
-    // `?q=` runs once per value: the question this page last ran or wrote.
+    // Remember the URL input this page last ran or wrote.
     const startedRef = useRef<string | null>(null);
 
     // Writes the question's URL, marked as run so the `?q=` effect leaves it.
     const writeQuery = (text: string) => {
-        startedRef.current = text;
+        startedRef.current = `q:${text}`;
         window.history.replaceState(
             null,
             '',
@@ -157,19 +161,33 @@ const DataSearchV2 = ({
     useEffect(() => {
         submitRef.current = submit;
     });
+    const restoreLink = useEffectEvent((link: string) => search.restore(link));
     useEffect(() => {
+        if (editedLink !== null) {
+            const key = `s:${editedLink}`;
+
+            if (startedRef.current !== key) {
+                startedRef.current = key;
+                restoreLink(editedLink);
+            }
+
+            return;
+        }
+
+        if (searchParams.has('s')) return;
+
         const q = searchParams.get('q');
 
-        if (!q || startedRef.current === q) return;
+        if (!q || startedRef.current === `q:${q}`) return;
 
-        startedRef.current = q;
+        startedRef.current = `q:${q}`;
 
         const { source, href } = handoffArrival(searchParams);
 
         if (href) window.history.replaceState(null, '', href);
 
         submitRef.current(q, source);
-    }, [searchParams]);
+    }, [editedLink, searchParams]);
 
     // An unmount aborts the run, so a mount after it runs `?q=` again: Strict
     // Mode's rehearsal of the unmount, then its second mount.
@@ -341,7 +359,7 @@ const DataSearchV2 = ({
                         <div className={classNames(styles.hero, styles.heroBare)}>
                             <div className={styles.heroMain}>
                                 <p className={styles.eyebrow}>Your Query</p>
-                                <h1 className={styles.query}>{query}</h1>
+                                <h1 className={styles.query}>{displayQuery}</h1>
                                 <SearchAnswer
                                     answer={{ kind: 'catalogue', scope: { place: null } }}
                                     catalogue={catalogue}
@@ -363,7 +381,7 @@ const DataSearchV2 = ({
                         <div className={classNames(styles.hero, styles.heroBare)}>
                             <div className={styles.heroMain}>
                                 <p className={styles.eyebrow}>Your Query</p>
-                                <h1 className={styles.query}>{query}</h1>
+                                <h1 className={styles.query}>{displayQuery}</h1>
                                 <p className={styles.errorLine}>{failureText(search.failure)}</p>
                                 <div className={styles.actions}>
                                     {(!search.failure || canRetry(search.failure)) && (
@@ -389,7 +407,7 @@ const DataSearchV2 = ({
                                         ? 'Your Dataset'
                                         : 'Your Query'}
                                 </p>
-                                <h1 className={styles.query}>{query}</h1>
+                                <h1 className={styles.query}>{displayQuery}</h1>
 
                                 {move === 'auto' ? (
                                     <StudioMove

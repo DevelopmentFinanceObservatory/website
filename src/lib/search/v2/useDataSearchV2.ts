@@ -118,7 +118,9 @@ export const useDataSearchV2 = ({
     now = () => performance.now(),
 }: DataSearchV2Options) => {
     const run = useSearchRunV2({ guestOutOfPrompts });
-    const [query, setQuery] = useState('');
+    const [baseQuery, setQuery] = useState('');
+    const restored = run.request && 'permalink' in run.request;
+    const query = restored ? (run.answer?.question ?? baseQuery) : baseQuery;
     const [startingPoint, setStartingPoint] = useState(false);
     const [stayed, setStayed] = useState<StayedRoute | null>(null);
 
@@ -251,6 +253,15 @@ export const useDataSearchV2 = ({
             });
         },
         [abandonAll, run, startBase, studioRouting, studioSeed, track, page],
+    );
+
+    const restore = useCallback(
+        (permalink: string) => {
+            setStayed(null);
+            startBase('', 'permalink');
+            run.ask({ permalink });
+        },
+        [run, startBase],
     );
 
     const ask = useCallback(
@@ -460,6 +471,7 @@ export const useDataSearchV2 = ({
         stayed: stayedRoute,
         declined,
         submit,
+        restore,
         act,
         retry,
         pickReading,

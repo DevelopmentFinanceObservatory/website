@@ -185,6 +185,9 @@ test('search shares read through their component ID after rollback and keep the 
         [[4, DATASET, VERSION, `sha256:${SHA}`]],
     );
     await assert.rejects(page(context), { message: `/data?share=${ID}` });
+    const disabled = await remove(request(`/api/share/${ID}`, { method: 'DELETE' }), context);
+    assert.equal(disabled.status, 404);
+    assert.equal((await disabled.json()).code, 'not_found');
     published = false;
     assert.equal((await read(request(`/api/share/${ID}`), context)).status, 404);
     assert.deepEqual(calls, Array(3).fill(`GET ${PAGE}`));
@@ -243,7 +246,11 @@ test('native search downloads use the captured version, including the plain CSV 
     ]);
 });
 
-test('taken-down search pages refuse both reads and downloads; removal uses the owner token and ETag', async () => {
+test('taken-down search pages refuse both reads and downloads; removal uses the owner token and ETag', async (t) => {
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    t.after(() => {
+        delete process.env.V2_COMPONENTS_ENABLED;
+    });
     const calls: [string, string][] = [];
     harness.withdrawn = false;
     harness.fetch = async (input, init) => {

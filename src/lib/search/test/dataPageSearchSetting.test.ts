@@ -106,7 +106,7 @@ const container = async (params: Record<string, string> = {}) => {
     return { name: (child.type as { name: string }).name, props: child.props };
 };
 
-test('v2 search opens legacy links in its read-only viewer', async () => {
+test('v2 search opens edited links and keeps legacy shares in the viewer', async () => {
     set('V2_VERSIONS_ENABLED', 'true');
 
     const pages: Record<string, string[]> = {};
@@ -117,6 +117,7 @@ test('v2 search opens legacy links in its read-only viewer', async () => {
         { spec: 'spec_0123', v: 'cv_0123' },
         { spec: 'spec_0123', v: 'cv_0123', iv: '2' },
         { q: 'ODA to Kenya', s: 'encoded' },
+        { s: '' },
         { q: 'ODA to Kenya' },
     ];
 
@@ -136,7 +137,8 @@ test('v2 search opens legacy links in its read-only viewer', async () => {
         '{"share":"gone"}': ['DataSearchV2', 'DataSearchV2'],
         '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearchV2', 'DataSearchV2'],
         '{"spec":"spec_0123","v":"cv_0123","iv":"2"}': ['DataSearchV2', 'DataSearchV2'],
-        '{"q":"ODA to Kenya","s":"encoded"}': ['LegacySearchLink', 'LegacySearchLink'],
+        '{"q":"ODA to Kenya","s":"encoded"}': ['DataSearchV2', 'DataSearchV2'],
+        '{"s":""}': ['DataSearchV2', 'DataSearchV2'],
         '{"q":"ODA to Kenya"}': ['DataSearchV2', 'DataSearchV2'],
     });
 });

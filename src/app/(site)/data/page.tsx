@@ -51,7 +51,7 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         shareId && COMPONENT_ID.test(shareId)
             ? 'v2'
             : searchPageFor({
-                  permalink: Boolean(url.get('s')),
+                  permalink: url.has('s'),
                   shareFormat: await shareFormatOf(shareId),
                   linkFormat: linkFormatOf(url),
               });

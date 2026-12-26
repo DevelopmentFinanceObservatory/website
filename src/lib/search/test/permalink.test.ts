@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { decodePermalinkState, encodePermalinkState, encodeSearchState } from '../permalink.ts';
+import {
+    decodePermalinkState,
+    decodeRestorablePermalink,
+    encodePermalinkState,
+    encodeSearchState,
+} from '../permalink.ts';
 import type { PermalinkEdit, PermalinkState } from '../permalink.ts';
 import type { Assumption } from '../types.ts';
 
@@ -166,5 +171,31 @@ test('an assumptions echo Search would refuse is dropped and the edit still repl
         const decoded = await decodePermalinkState(await encodeSearchState(stored));
 
         assert.deepEqual(decoded, { query: stored.query, edits: [identityEdit] }, description);
+    }
+});
+
+test('decoding refuses a small compressed permalink that expands past the Search body limit', async () => {
+    const encoded = await encodeSearchState({ query: 'x'.repeat(65_536), edits: [] });
+
+    assert.match(encoded, /^d\./);
+    assert.ok(encoded.length < 1_000);
+    assert.equal(await decodePermalinkState(encoded), null);
+});
+
+test('restore retains valid edits and rejects the whole link when any edit is invalid', async () => {
+    const state = { query: 'donor spending', edits: [identityEdit, { ...parsedEdit, part: 2 }] };
+
+    assert.deepEqual(await decodeRestorablePermalink(await encodePermalinkState(state)), state);
+
+    for (const bad of [
+        { ...state, query: '' },
+        { ...state, edits: null },
+        { ...state, edits: [identityEdit, identityEdit] },
+        { ...state, edits: [identityEdit, { ...parsedEdit, part: 0.6 }] },
+        { ...state, edits: [identityEdit, { ...parsedEdit, variableText: false }] },
+        { ...state, edits: [identityEdit, { ...parsedEdit, entry: { entry_kind: 'candidates' } }] },
+        { ...state, edits: [{ ...identityEdit, entry: { ...identityEdit.entry, identity: 'x' } }] },
+    ]) {
+        assert.equal(await decodeRestorablePermalink(await encodeSearchState(bad)), null);
     }
 });

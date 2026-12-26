@@ -73,7 +73,7 @@ type Minted = { token: string; refreshAt: number; expiresAt: number };
 
 // What a call proves beyond the Cloud Run token: `service` the workload's own
 // identity, `firstParty` that and the live-refresh principal.
-type Proof = 'service' | 'firstParty';
+type Proof = 'service' | 'firstParty' | 'publish';
 
 /** A redirect that answered a first-party read, which `apisFirstPartyFetch` refuses. */
 export class ApisRedirectError extends Error {
@@ -228,20 +228,30 @@ export const createApisFetch = ({
         const headers = new Headers(
             init?.headers ?? (input instanceof Request ? input.headers : undefined),
         );
-        const firstParty = proof === 'firstParty';
+        const firstParty = proof === 'firstParty' || proof === 'publish';
         const serviceWork = proof !== undefined;
 
+        if (proof === 'publish') {
+            const { pathname, search } = new URL(url);
+            const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+
+            if (method !== 'POST' || pathname !== '/internal/search/restore' || search) {
+                throw new ApisProofError(
+                    'apis auth: publish proof requires the Search restore route',
+                );
+            }
+        }
+
         if (firstParty) {
-            const principal = env.LIVE_REFRESH_PRINCIPAL?.trim();
+            const name = proof === 'publish' ? 'DFO_PRINCIPAL' : 'LIVE_REFRESH_PRINCIPAL';
+            const principal = env[name]?.trim();
 
             if (originOf(url) !== new URL(searchApiBase(env)).origin) {
                 throw new Error('apis auth: a first-party proof goes only to the apis origin');
             }
 
             if (!principal && audience === null) {
-                throw new ApisProofError(
-                    'apis auth: no first-party proof, LIVE_REFRESH_PRINCIPAL is unset',
-                );
+                throw new ApisProofError(`apis auth: no first-party proof, ${name} is unset`);
             }
 
             headers.delete(LEGACY_PRINCIPAL_HEADER);
@@ -306,3 +316,8 @@ export const apisServiceFetch: Fetch = (input, init) =>
 export const apisFirstPartyFetch: Fetch = (input, init) =>
     // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
     fetchWithIdentity(input, init, 'firstParty');
+
+/** The website's publish proof on the internal edited search restore route. */
+export const apisPublishFetch: Fetch = (input, init) =>
+    // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
+    fetchWithIdentity(input, init, 'publish');

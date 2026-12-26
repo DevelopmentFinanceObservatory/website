@@ -67,7 +67,7 @@ import {
     routeMoveV2,
 } from './run.ts';
 import { refusalRetryable } from '../refusalRetryable.ts';
-import { AnswerStreamError, resolveStreamV2 } from './stream.ts';
+import { AnswerStreamError, type AnswerStreamRequest, resolveStreamV2 } from './stream.ts';
 import type { AnswerRequest, Edit, Problem, SpecId } from './types.ts';
 
 /** The longest a preview's version request and rows read take together. */
@@ -224,7 +224,7 @@ export const useSearchRunV2 = ({
     }, []);
 
     const startRun = useCallback(
-        (request: AnswerRequest) => {
+        (request: AnswerStreamRequest) => {
             runController.current?.abort();
 
             for (const { controller } of partOps.current.values()) {
@@ -267,7 +267,7 @@ export const useSearchRunV2 = ({
         [startRun],
     );
 
-    const ask = useCallback((request: AnswerRequest) => startRun(request), [startRun]);
+    const ask = useCallback((request: AnswerStreamRequest) => startRun(request), [startRun]);
 
     /** Abort the action in flight at `index` and start another; its sender
      *  sends nothing once a newer action or run has started. */

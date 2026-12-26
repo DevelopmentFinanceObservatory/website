@@ -14,29 +14,9 @@ export const linkFormatOf = (params: Params): 1 | 2 | null =>
     params.has('spec') ? (params.get(LINK_FORMAT_PARAM) === '2' ? 2 : 1) : null;
 
 export const searchPageFor = ({
-    permalink,
     shareFormat,
-    linkFormat = null,
 }: {
-    /** Whether the URL carries an edited search's permalink (`s`). */
     permalink: boolean;
-    /** The stored format of the share the URL opens: 1 for the v1 page's,
-     *  2 for a v2 answer's, null for no share or one that could not be read. */
     shareFormat: 1 | 2 | null;
-    /** The format of the dataset link the URL opens (linkFormatOf). */
     linkFormat?: 1 | 2 | null;
-}): SearchPage => {
-    if (shareFormat === 2 || (shareFormat === null && linkFormat === 2)) {
-        return 'v2';
-    }
-
-    if (shareFormat === null && !permalink && linkFormat === 1) {
-        return 'v2';
-    }
-
-    if (shareFormat === 1 || permalink || linkFormat === 1) {
-        return 'legacy';
-    }
-
-    return 'v2';
-};
+}): SearchPage => (shareFormat === 1 ? 'legacy' : 'v2');
