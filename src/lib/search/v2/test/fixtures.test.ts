@@ -38,6 +38,7 @@ import type {
     ComponentCreateRequest,
     ComponentItemRequest,
     ComponentShownRequest,
+    ComponentStored,
     ItemProblem,
     ComponentDrawnOn,
     ComponentKind,
@@ -303,8 +304,15 @@ test('v2 fixtures: each row was projected from the v1 fixture as it is now', asy
 });
 
 /** The member names of an object schema. */
-const membersOf = (schema: JsonObject): string[] =>
-    Object.keys((schema.properties ?? {}) as JsonObject).toSorted();
+/** The members of an object schema and of the schemas its `allOf` names. */
+const membersOf = (schema: JsonObject): string[] => {
+    const parts = ((schema.allOf ?? []) as JsonObject[]).flatMap((part) =>
+        typeof part.$ref === 'string' ? membersOf(schemas[refName(part)]) : [],
+    );
+    const own = Object.keys((schema.properties ?? {}) as JsonObject);
+
+    return [...new Set([...own, ...parts])].toSorted();
+};
 
 const schemaAt = (name: string, ...walk: (string | number)[]): JsonObject =>
     walk.reduce<JsonObject>((schema, key) => (schema as never)[key] as JsonObject, schemas[name]);
@@ -1117,6 +1125,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             stat_var_label: true,
             time_period: true,
             value: true,
+            part_value: true,
+            whole_value: true,
             unit: true,
             unit_label: true,
             measurementMethod: true,
@@ -1144,6 +1154,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             source: true,
             select: true,
             items: true,
+            problems: true,
             layout: true,
             live: true,
             drawn_on: true,
@@ -1151,7 +1162,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             revisions: true,
             published: true,
             listed: true,
-            withdrawn: true,
             created_at: true,
             warnings: true,
             payload: true,
@@ -1159,6 +1169,29 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             cite_as: true,
             links: true,
         } satisfies MemberSet<Component>,
+    ],
+    [
+        'ComponentStored',
+        schemas.ComponentStored,
+        {
+            id: true,
+            kind: true,
+            revision: true,
+            view: true,
+            title: true,
+            text: true,
+            source: true,
+            select: true,
+            items: true,
+            layout: true,
+            live: true,
+            revisions: true,
+            published: true,
+            listed: true,
+            drawn_on: true,
+            withdrawn: true,
+            created_at: true,
+        } satisfies MemberSet<ComponentStored>,
     ],
     [
         'Component drawn_on',

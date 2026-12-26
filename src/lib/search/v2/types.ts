@@ -1116,9 +1116,9 @@ export type ComponentLinks = {
     image?: string;
 };
 
-/** A component revision (routes 15 to 18). `live` is present exactly on a
- *  page. `drawn_on` and `payload` come only with a current drawing. */
-export type Component = {
+/** What a read of a component and the answer to a write both state. `live` is
+ *  present exactly on a page. */
+type ComponentBase = {
     id: ComponentId;
     kind: ComponentKind;
     revision: number;
@@ -1128,18 +1128,32 @@ export type Component = {
     text?: string;
     source?: ComponentSource;
     select?: Record<string, unknown>;
-    items?: (ComponentId | Component)[];
     /** On a page: one card per item, in item order. */
     layout?: LayoutCard[];
     live?: boolean;
-    drawn_on?: ComponentDrawnOn;
-    history?: { version: VersionId; since: string; revision: number; withdrawn?: true }[];
     revisions: { revision: number; created_at: string; version?: VersionId }[];
     published: boolean;
     listed: boolean;
+    created_at: string;
+};
+
+/** A component as a write stored it, which every write answers. */
+export type ComponentStored = ComponentBase & {
+    items?: ComponentId[];
+    /** The version it draws. */
+    drawn_on?: Pick<ComponentDrawnOn, 'version'>;
     /** Only in the answer to a DELETE. */
     withdrawn?: true;
-    created_at: string;
+};
+
+/** A component as a read gives it. `drawn_on` and `payload` come only with a
+ *  current drawing. */
+export type Component = ComponentBase & {
+    items?: (ComponentId | Component)[];
+    /** On a page read with its items: why each item that is an id is not shown. */
+    problems?: ItemProblem[];
+    drawn_on?: ComponentDrawnOn;
+    history?: { version: VersionId; since: string; revision: number; withdrawn?: true }[];
     warnings?: Warning[];
     /** `ordinal` says that the values are ranks, 1 being first. */
     payload?: { rows: FrameRow[]; ordinal?: true };
