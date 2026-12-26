@@ -77,10 +77,11 @@ export const GET = async (
         if (answer.status === 410) {
             return problem({
                 status: 410,
-                code: VERSION_WITHDRAWN,
+                code: answer.code ?? VERSION_WITHDRAWN,
                 detail: answer.text,
                 retryable: false,
                 headers: allowance.headers,
+                ...(answer.next && { extra: { action: 'fix', next: answer.next } }),
             });
         }
         if (answer.status === 404)
@@ -106,10 +107,11 @@ export const GET = async (
         if (file.status === 410) {
             return problem({
                 status: 410,
-                code: VERSION_WITHDRAWN,
+                code: file.code ?? VERSION_WITHDRAWN,
                 detail: file.message,
                 retryable: false,
                 headers: allowance.headers,
+                ...(file.next && { extra: { action: 'fix', next: file.next } }),
             });
         }
 

@@ -807,13 +807,11 @@ test('an absent captured file answers 404, and a pending captured file answers 5
 
     assert.equal(gone.kind === 'reply' && gone.status, 404);
 
-    for (const code of ['version_withdrawn', 'version_replaced']) {
-        const withdrawn = await serveVersion(
-            apisReplies((async () => problemReply(410, code)) as unknown as typeof fetch),
-        );
-
-        assert.deepEqual(withdrawn, { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN });
-    }
+    const withdrawn = await serveVersion(
+        apisReplies((async () =>
+            problemReply(410, 'version_withdrawn')) as unknown as typeof fetch),
+    );
+    assert.deepEqual(withdrawn, { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN });
 
     // Withdrawn between the facts and the file's own link.
     assert.deepEqual(
@@ -838,6 +836,22 @@ test('an absent captured file answers 404, and a pending captured file answers 5
         }),
         { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN },
     );
+});
+
+test('a replaced version names its successor without downloading the replacement', async () => {
+    const next = [{ method: 'GET', href: `/v2/datasets/${V2_SPEC}/versions/cv_${'e'.repeat(32)}` }];
+    const calls: string[] = [];
+    const fetchImpl = apisReplies(async (input: string | URL | Request) => {
+        calls.push(input instanceof Request ? input.url : String(input));
+        return problemReply(410, 'version_replaced', { next });
+    });
+    assert.partialDeepStrictEqual(await serveVersion(fetchImpl), {
+        kind: 'reply',
+        status: 410,
+        code: 'version_replaced',
+        next,
+    });
+    assert.deepEqual(calls, [`https://api${V2_VERSION}`]);
 });
 
 // dfo-apis's route 8 for a live link with the v2 search on: `spec_old`

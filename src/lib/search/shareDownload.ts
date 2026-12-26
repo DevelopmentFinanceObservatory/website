@@ -71,8 +71,11 @@ import {
     isWithdrawal,
     isWithdrawnRefusal,
     isWithdrawnVersion,
+    THIS_VERSION_REPLACED,
     THIS_VERSION_WITHDRAWN,
+    versionReplacement,
     WITHDRAWN_TEXT,
+    type VersionReplacement,
 } from './withdrawn.ts';
 
 export type ShareDownload =
@@ -498,7 +501,12 @@ const NOT_PREPARED = 'The dataset could not be prepared. Open the share to downl
 /** What the route answers: a redirect, or a plain-text reply. */
 export type DownloadAnswer =
     | { kind: 'redirect'; status: 302 | 303; location: string }
-    | { kind: 'reply'; status: number; text: string; retryAfter?: string };
+    | ({
+          kind: 'reply';
+          status: number;
+          text: string;
+          retryAfter?: string;
+      } & Partial<VersionReplacement>);
 
 const reply = (status: number, text: string, retryAfter?: string): DownloadAnswer => ({
     kind: 'reply',
@@ -851,9 +859,12 @@ const serveFileLink = async ({
     }
 
     if (dataRes?.status === 404 || dataRes?.status === 410) {
-        return isWithdrawnVersion(await dataRes.json().catch(() => null))
-            ? withdrawn
-            : reply(404, NO_VERSION);
+        const body: unknown = await dataRes.json().catch(() => null);
+        const replacement = dataRes.status === 410 && versionReplacement(body);
+        if (replacement)
+            return { kind: 'reply', status: 410, text: THIS_VERSION_REPLACED, ...replacement };
+
+        return isWithdrawnVersion(body) ? withdrawn : reply(404, NO_VERSION);
     }
 
     log('the file link failed', { status: dataRes?.status ?? 'unreachable' });
@@ -924,7 +935,13 @@ export const serveVersionDownload = async ({
     const fromArchive = (result: FileResult): DownloadAnswer =>
         'url' in result
             ? { kind: 'redirect', status: 302, location: result.url }
-            : reply(result.status, result.message);
+            : {
+                  kind: 'reply',
+                  status: result.status,
+                  text: result.message,
+                  ...(result.code && { code: result.code }),
+                  ...(result.next && { next: result.next }),
+              };
 
     const archivedFile = async (digest: string): Promise<DownloadAnswer> =>
         exactFile
@@ -936,6 +953,9 @@ export const serveVersionDownload = async ({
 
     if (factsRes?.status === 404 || factsRes?.status === 410) {
         const problem = await factsRes.json().catch(() => null);
+        const replacement = factsRes.status === 410 && versionReplacement(problem);
+        if (replacement)
+            return { kind: 'reply', status: 410, text: THIS_VERSION_REPLACED, ...replacement };
         if (isWithdrawnVersion(problem)) return STORED_WITHDRAWN;
 
         // A historical version can still own the exact bytes without a v2 mapping.

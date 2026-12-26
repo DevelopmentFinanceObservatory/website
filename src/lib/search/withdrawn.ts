@@ -48,6 +48,31 @@ export const THIS_VERSION_WITHDRAWN = 'This version of the data was withdrawn.';
 /** The one code a refusal for withdrawn data carries here (namedWithdrawal). */
 export const VERSION_WITHDRAWN = 'version_withdrawn';
 
+export const VERSION_REPLACED = 'version_replaced';
+export const THIS_VERSION_REPLACED = 'This version of the data was replaced.';
+
+type SuccessorRead = { method: 'GET'; href: string };
+export type VersionReplacement = { code: typeof VERSION_REPLACED; next?: SuccessorRead[] };
+
+const SUCCESSOR_PATH = /^\/v2\/datasets\/spec_[a-z0-9]+\/versions\/cv_[a-z0-9]+$/;
+
+/** A replaced fixed version can name an exact successor, which the reader can open separately. */
+export const versionReplacement = (body: unknown): VersionReplacement | null => {
+    const problem = asRecord(body);
+    if (problem?.code !== VERSION_REPLACED) return null;
+
+    const next = Array.isArray(problem.next)
+        ? problem.next.flatMap((entry): SuccessorRead[] => {
+              const { method, href } = asRecord(entry) ?? {};
+              return method === 'GET' && typeof href === 'string' && SUCCESSOR_PATH.test(href)
+                  ? [{ method, href }]
+                  : [];
+          })
+        : [];
+
+    return { code: VERSION_REPLACED, ...(next.length > 0 && { next }) };
+};
+
 /** Every code the API refuses withdrawn data with: `/v2`'s, then `/api`'s. */
 const WITHDRAWN_REFUSALS: ReadonlySet<unknown> = new Set([VERSION_WITHDRAWN, 'snapshot_revoked']);
 
@@ -91,7 +116,7 @@ export const isWithdrawnReply = async (response: Response): Promise<boolean> =>
  *  `version_replaced` refuses too: that version was withdrawn and has a
  *  successor. A build answers the same code for data that lost a period. */
 export const isWithdrawnVersion = (body: unknown): boolean =>
-    isWithdrawnRefusal(body) || asRecord(body)?.['code'] === 'version_replaced';
+    isWithdrawnRefusal(body) || asRecord(body)?.['code'] === VERSION_REPLACED;
 
 /** What a link to withdrawn data says, by the version it names, if any. */
 export const withdrawnLinkText = (version: string | null | undefined): string =>

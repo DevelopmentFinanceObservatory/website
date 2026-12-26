@@ -12,7 +12,14 @@ import { datasetsFetch } from '@/lib/search/datasetsFetch';
 import { artifactHref } from '@/lib/search/searchClient';
 import { storedDownload, type VersionLinkDocument } from '@/lib/search/versionLink';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
-import { isWithdrawnReply, THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
+import {
+    isWithdrawnRefusal,
+    isWithdrawnReply,
+    THIS_VERSION_REPLACED,
+    THIS_VERSION_WITHDRAWN,
+    versionReplacement,
+    type VersionReplacement,
+} from '@/lib/search/withdrawn';
 import { searchApiBase } from '@/lib/searchApi';
 
 /**
@@ -52,7 +59,8 @@ export const downloadAllowance = async (
 const LEGACY_ARTIFACT =
     /^\/api\/(?:v1\/)?datasets\/(spec_[a-z0-9]+)\/(cv_[a-z0-9]+)\/files\/((?:sha256(?::|%3[aA]))?[a-f0-9]{64})$/;
 
-export type FileResult = { url: string } | { status: 404 | 410 | 502; message: string };
+export type FileResult =
+    { url: string } | ({ status: 404 | 410 | 502; message: string } & Partial<VersionReplacement>);
 export type HistoricalVersion = { specId: string; contentVersion: string };
 
 const LOCAL_STORAGE_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost):58083$/;
@@ -112,7 +120,11 @@ const readHistoricalFile = async (
             : AbortSignal.timeout(VERSION_READ_TIMEOUT_MS),
     }).catch(() => null);
     if (response?.status === 404 || response?.status === 409 || response?.status === 410) {
-        return (await isWithdrawnReply(response))
+        const body: unknown = await response.json().catch(() => null);
+        const replacement = response.status === 410 && versionReplacement(body);
+        if (replacement) return { status: 410, message: THIS_VERSION_REPLACED, ...replacement };
+
+        return isWithdrawnRefusal(body)
             ? { status: 410, message: THIS_VERSION_WITHDRAWN }
             : { status: 404, message: 'No stored file for this version' };
     }
