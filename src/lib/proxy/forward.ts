@@ -279,8 +279,8 @@ export type ForwardOptions = {
     // call is cancelled and the stream ends.
     timeouts?: { headersMs: number; bodyIdleMs: number; streamMs?: number };
     // The request body to send in place of the client's, which the caller has
-    // already read (the Studio proxy's canonical call body).
-    body?: string;
+    // already read, or prepares after the caller is admitted.
+    body?: string | (() => Promise<string | Response>);
     // Runs after the rate limit and before the upstream call; a Response it
     // returns is the answer instead (the Studio's prompt allowance).
     admit?: () => Promise<Response | null>;
@@ -722,8 +722,11 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         setAccount(headers, await options.account?.());
     }
 
+    const sentBody = typeof options.body === 'function' ? await options.body() : options.body;
+    if (sentBody instanceof Response) return own(withTier(sentBody, access));
+
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && !isPreflight;
-    const streamed = hasBody && options.body === undefined;
+    const streamed = hasBody && sentBody === undefined;
     // Cancels the upstream call when the client leaves, or when its headers
     // take longer than `timeouts.headersMs`.
     const call = new AbortController();
@@ -760,7 +763,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
             (await apisCall(options.firstParty ? apisFirstPartyFetch : apisFetch, options.target, {
                 method: req.method,
                 headers,
-                body: hasBody ? (options.body ?? req.body) : undefined,
+                body: hasBody ? (sentBody ?? req.body) : undefined,
                 // A streamed request body needs this in Node's fetch.
                 ...(streamed ? { duplex: 'half' } : {}),
                 cache: 'no-store',

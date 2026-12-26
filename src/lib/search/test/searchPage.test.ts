@@ -11,20 +11,11 @@ import { fetchSearchShare } from '../searchClient.ts';
 import { linkFormatOf, searchPageFor } from '../searchPage.ts';
 
 for (const [name, link, page] of [
-    ['an edited v1 permalink', { permalink: true, shareFormat: null }, ['v1', 'v1', 'legacy']],
-    ['a v1 share', { permalink: false, shareFormat: 1 }, ['v1', 'v1', 'legacy']],
-    ['a v2 share', { permalink: false, shareFormat: 2 }, ['v1', 'v2', 'v2']],
-    [
-        'a v1 dataset link',
-        { permalink: false, shareFormat: null, linkFormat: 1 },
-        ['v1', 'v1', 'legacy'],
-    ],
-    [
-        'a v2 dataset link',
-        { permalink: false, shareFormat: null, linkFormat: 2 },
-        ['v1', 'v2', 'v2'],
-    ],
-    ['a plain question', { permalink: false, shareFormat: null }, ['v1', 'v1', 'v2']],
+    ['a v1 share', { shareFormat: 1 }, ['v1', 'v1', 'legacy']],
+    ['a v2 share', { shareFormat: 2 }, ['v1', 'v2', 'v2']],
+    ['a v1 dataset link', { shareFormat: null, linkFormat: 1 }, ['v1', 'v1', 'legacy']],
+    ['a v2 dataset link', { shareFormat: null, linkFormat: 2 }, ['v1', 'v2', 'v2']],
+    ['a plain question', { shareFormat: null }, ['v1', 'v1', 'v2']],
 ] as const) {
     test(`searchPageFor: ${name} opens by its format, not the switch`, () => {
         const pages = [
@@ -38,10 +29,7 @@ for (const [name, link, page] of [
 }
 
 test('a v2 snapshot uses the v1 page with search on and versions off', () => {
-    assert.equal(
-        searchPageFor({ searchV2: true, versions: false, permalink: false, shareFormat: 2 }),
-        'v1',
-    );
+    assert.equal(searchPageFor({ searchV2: true, versions: false, shareFormat: 2 }), 'v1');
 });
 
 test("the v1 page replays a v2 answer's share by the v1 answer it holds, and never its v2 parts", async (t) => {

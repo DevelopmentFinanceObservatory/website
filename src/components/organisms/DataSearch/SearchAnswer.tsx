@@ -15,14 +15,15 @@ import {
     type PlaceCatalogue,
     type SearchCatalogue,
 } from '@/lib/search/catalogue';
-import { fetchSearchCatalogue } from '@/lib/search/searchClient';
+import { fetchPlaceCatalogue } from '@/lib/search/placeCatalogue';
 import type { GraphRef } from '@/lib/search/types';
 
 /** One country's catalogue from `?place=`, and whether it is still on its
  *  way. No place reads nothing. */
-export const usePlaceCatalogue = (place: string | null) => {
+export const usePlaceCatalogue = (place: string | null, apiVersion: 1 | 2) => {
     const [loaded, setLoaded] = useState<{
         place: string;
+        apiVersion: 1 | 2;
         catalogue: PlaceCatalogue | null;
     } | null>(null);
 
@@ -33,16 +34,16 @@ export const usePlaceCatalogue = (place: string | null) => {
 
         const controller = new AbortController();
 
-        void fetchSearchCatalogue(place, controller.signal).then((catalogue) => {
+        void fetchPlaceCatalogue(place, apiVersion, controller.signal).then((catalogue) => {
             if (!controller.signal.aborted) {
-                setLoaded({ place, catalogue });
+                setLoaded({ place, apiVersion, catalogue });
             }
         });
 
         return () => controller.abort();
-    }, [place]);
+    }, [place, apiVersion]);
 
-    const current = place && loaded?.place === place ? loaded : null;
+    const current = loaded?.place === place && loaded.apiVersion === apiVersion ? loaded : null;
 
     return { placeCatalogue: current?.catalogue ?? null, pending: !!place && !current };
 };
@@ -96,16 +97,18 @@ const AnswerExamples = ({
  *  catalogue or, with a place, for one country from `?place=`. */
 const StartingPoint = ({
     catalogue,
+    apiVersion,
     place,
     onRun,
     onStartNew,
 }: {
     catalogue: SearchCatalogue | null;
+    apiVersion: 1 | 2;
     place: GraphRef | null;
     onRun: (text: string) => void;
     onStartNew: () => void;
 }) => {
-    const { placeCatalogue, pending } = usePlaceCatalogue(place?.ref ?? null);
+    const { placeCatalogue, pending } = usePlaceCatalogue(place?.ref ?? null, apiVersion);
     const examples = (place ? placeCatalogue : catalogue)?.examples ?? [];
 
     return (
@@ -165,18 +168,20 @@ export const SearchDecline = ({
 /** out_of_scope: the scope of DFO and three examples to run instead. */
 const OutOfScope = ({
     catalogue,
+    apiVersion,
     place,
     onRun,
     onStartNew,
     onShowCatalogue,
 }: {
     catalogue: SearchCatalogue | null;
+    apiVersion: 1 | 2;
     place: string | null;
     onRun: (text: string) => void;
     onStartNew: () => void;
     onShowCatalogue: () => void;
 }) => {
-    const { placeCatalogue, pending } = usePlaceCatalogue(place);
+    const { placeCatalogue, pending } = usePlaceCatalogue(place, apiVersion);
     const examples = pending ? [] : declinedExamples(catalogue, placeCatalogue);
 
     return (
@@ -240,6 +245,7 @@ const RequiresAnalysis = ({
 const SearchAnswer = ({
     answer,
     catalogue,
+    apiVersion = 1,
     onRun,
     onStartNew,
     onShowCatalogue,
@@ -248,6 +254,7 @@ const SearchAnswer = ({
 }: {
     answer: PartlessAnswer;
     catalogue: SearchCatalogue | null;
+    apiVersion?: 1 | 2;
     // Runs an example sentence as a fresh search.
     onRun: (text: string) => void;
     // Returns to the landing with an empty, focused prompt.
@@ -266,6 +273,7 @@ const SearchAnswer = ({
         return (
             <StartingPoint
                 catalogue={catalogue}
+                apiVersion={apiVersion}
                 place={place}
                 onRun={onRun}
                 onStartNew={onStartNew}
@@ -287,6 +295,7 @@ const SearchAnswer = ({
     return (
         <OutOfScope
             catalogue={catalogue}
+            apiVersion={apiVersion}
             place={place?.ref ?? null}
             onRun={onRun}
             onStartNew={onStartNew}

@@ -5,24 +5,21 @@
  * base64url'd, so a refresh (or a pasted link) replays the same edits instead
  * of falling back to the raw text.
  *
- * `?s=` carries a `PermalinkState`, not a raw `ResolveInput`: the engine's
- * `dataset_resubmit` door posts every part's current entry, not a stored
- * one, so no single wire request lets a permalink replay cold. The client
- * instead runs `query` fresh, then, right after its `response` event, builds
- * one `entries` list from those fresh parts with every stored edit applied
- * as an override at its own index, and posts that once (useSearchRun.ts's
- * `replay`). This costs two round trips by design: a cold `parsed` re-post
- * of just the edits, skipping the base run entirely, cannot work here,
- * because `restatement` is null on every entry kind this permalink can
- * store, so the phrase editor would have nothing to work from until a fresh
- * run anyway.
+ * The v2 reader restores the decoded state through the site's dedicated route.
+ * The v1 reader runs the base query and replays its edits in a second request.
  */
 
+import { asRecord } from '../asRecord.ts';
+import { readBoundedText } from '../proxy/boundedBody.ts';
 import { isAssumptions } from './searchShareRequest.ts';
 import type { DatasetIdentityEntry, DatasetParsedEntry } from './types';
 
 const PREFIX_DEFLATE = 'd.';
 const PREFIX_PLAIN = 'p.';
+
+/** The Search API bounds the decoded request at 64 KiB. */
+export const PERMALINK_LIMIT = 64 * 1024;
+export const ENCODED_PERMALINK_LIMIT = 4 * Math.ceil((PERMALINK_LIMIT + 128) / 3) + 2;
 
 const toBase64Url = (bytes: Uint8Array): string => {
     // Chunked: a spread of a large array blows the call stack.
@@ -64,28 +61,36 @@ export const encodeSearchState = async (input: unknown): Promise<string> => {
     }
 };
 
-export const decodeSearchState = async <T = unknown>(text: string): Promise<T | null> => {
-    try {
-        if (text.startsWith(PREFIX_PLAIN)) {
-            return JSON.parse(
-                new TextDecoder().decode(fromBase64Url(text.slice(PREFIX_PLAIN.length))),
-            ) as T;
-        }
+const decodeState = async <T>(text: string, bounded: boolean): Promise<T | null> => {
+    const compressed = text.startsWith(PREFIX_DEFLATE);
 
-        if (text.startsWith(PREFIX_DEFLATE) && typeof DecompressionStream !== 'undefined') {
-            const bytes = await pipe(
-                fromBase64Url(text.slice(PREFIX_DEFLATE.length)),
-                new DecompressionStream('deflate-raw'),
-            );
-
-            return JSON.parse(new TextDecoder().decode(bytes)) as T;
-        }
-    } catch {
-        // A hand-edited or truncated link falls back to the query text.
+    if (
+        (!compressed && !text.startsWith(PREFIX_PLAIN)) ||
+        (bounded && (text.length > ENCODED_PERMALINK_LIMIT || !/^[dp]\.[A-Za-z0-9_-]+$/.test(text)))
+    ) {
+        return null;
     }
 
-    return null;
+    try {
+        const input = fromBase64Url(text.slice(2));
+        if (bounded && !compressed && input.byteLength > PERMALINK_LIMIT) return null;
+
+        const stream = new Blob([input as BlobPart]).stream();
+        const decoded = compressed
+            ? stream.pipeThrough(new DecompressionStream('deflate-raw'))
+            : stream;
+        const body = bounded
+            ? await readBoundedText(decoded, PERMALINK_LIMIT, { fatal: true })
+            : await new Response(decoded).text();
+
+        return body === null ? null : (JSON.parse(body) as T);
+    } catch {
+        return null;
+    }
 };
+
+export const decodeSearchState = <T = unknown>(text: string): Promise<T | null> =>
+    decodeState<T>(text, false);
 
 // ---------------------------------------------------------------------------
 // `?s=` payload: the raw query plus every part's latest edit.
@@ -157,4 +162,52 @@ export const decodePermalinkState = async (text: string): Promise<PermalinkState
         : [];
 
     return { ...decoded, edits };
+};
+
+/** Reads the whole edited link. Any unusable edit invalidates the restore. */
+export const decodeRestorablePermalink = async (text: string): Promise<PermalinkState | null> => {
+    const state = asRecord(await decodeState(text, true));
+
+    if (
+        typeof state?.query !== 'string' ||
+        !state.query.trim() ||
+        !Array.isArray(state.edits) ||
+        state.edits.length === 0 ||
+        state.edits.length > 32
+    ) {
+        return null;
+    }
+
+    const edits: PermalinkEdit[] = [];
+    const positions = new Set<number>();
+
+    for (const raw of state.edits) {
+        const edit = asRecord(raw);
+        const entry = asRecord(edit?.entry);
+
+        if (
+            typeof edit?.part !== 'number' ||
+            !Number.isSafeInteger(edit.part) ||
+            edit.part < 0 ||
+            edit.part > 31 ||
+            positions.has(edit.part) ||
+            (typeof edit.variableText !== 'string' && edit.variableText !== null) ||
+            !entry ||
+            !isReplayableEditEntryKind(entry.entry_kind) ||
+            (entry.entry_kind === 'identity'
+                ? !asRecord(entry.identity) || typeof entry.variable_text !== 'string'
+                : !asRecord(entry.part) || typeof asRecord(entry.part)?.variable_text !== 'string')
+        ) {
+            return null;
+        }
+
+        positions.add(edit.part);
+        edits.push({
+            part: edit.part,
+            variableText: edit.variableText,
+            entry: replayableEntry(entry as PermalinkEdit['entry']),
+        });
+    }
+
+    return { query: state.query, edits };
 };

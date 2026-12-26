@@ -51,10 +51,10 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         }
     }
 
+    const searchV2 = searchV2Enabled();
     const page = searchPageFor({
-        searchV2: searchV2Enabled(),
+        searchV2,
         versions: versionsEnabled(),
-        permalink: Boolean(url.get('s')),
         shareFormat: await shareFormatOf(shareId),
         linkFormat: linkFormatOf(url),
     });
@@ -85,6 +85,7 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
             studioRouting={studioRoutingEnabled()}
             studioSeed={studioSeedEnabled()}
             versions={versionsEnabled()}
+            {...(page === 'v2' && !searchV2 && { startNewOnServer: true })}
             {...(guestVerificationRequired && { guestVerificationRequired: true })}
         />
     );

@@ -122,7 +122,7 @@ test('the data page renders DataSearch with V2_SEARCH_ENABLED off and DataSearch
     assert.deepEqual(on.props, off.props);
 });
 
-test('v2 search opens legacy links in its read-only viewer', async () => {
+test('v2 search restores edited links and opens old shares and versions in the read-only viewer', async () => {
     set('V2_VERSIONS_ENABLED', 'true');
 
     const pages: Record<string, string[]> = {};
@@ -133,6 +133,7 @@ test('v2 search opens legacy links in its read-only viewer', async () => {
         { spec: 'spec_0123', v: 'cv_0123' },
         { spec: 'spec_0123', v: 'cv_0123', iv: '2' },
         { q: 'ODA to Kenya', s: 'encoded' },
+        { s: '' },
         { q: 'ODA to Kenya' },
     ];
 
@@ -156,7 +157,8 @@ test('v2 search opens legacy links in its read-only viewer', async () => {
         '{"share":"gone"}': ['DataSearch', 'DataSearchV2'],
         '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearch', 'LegacySearchLink'],
         '{"spec":"spec_0123","v":"cv_0123","iv":"2"}': ['DataSearchV2', 'DataSearchV2'],
-        '{"q":"ODA to Kenya","s":"encoded"}': ['DataSearch', 'LegacySearchLink'],
+        '{"q":"ODA to Kenya","s":"encoded"}': ['DataSearch', 'DataSearchV2'],
+        '{"s":""}': ['DataSearch', 'DataSearchV2'],
         '{"q":"ODA to Kenya"}': ['DataSearch', 'DataSearchV2'],
     });
 });
@@ -181,4 +183,27 @@ test('only the Get Data page that prestarts a turn waits for guest verification'
 
     set('V2_SEARCH_ENABLED', 'true');
     assert.equal((await container()).props.guestVerificationRequired, undefined);
+});
+
+test('v2 links use a fresh server page on Start New only while Search is rolled back', async () => {
+    set('V2_VERSIONS_ENABLED', 'true');
+    const links: Record<string, string>[] = [
+        { share: 'v2share' },
+        { spec: 'spec_0123', v: 'cv_0123', iv: '2' },
+    ];
+
+    set('V2_SEARCH_ENABLED', 'false');
+    for (const link of links) {
+        const saved = await container(link);
+        assert.equal(saved.name, 'DataSearchV2');
+        assert.equal(saved.props.startNewOnServer, true);
+    }
+    assert.equal((await container()).name, 'DataSearch');
+
+    set('V2_SEARCH_ENABLED', 'true');
+    for (const link of links) {
+        const saved = await container(link);
+        assert.equal(saved.name, 'DataSearchV2');
+        assert.equal(saved.props.startNewOnServer, undefined);
+    }
 });

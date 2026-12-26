@@ -9,10 +9,16 @@ import { build } from 'esbuild';
 import { chromium, type Browser, type Route } from 'playwright-core';
 
 import { encodePermalinkState, type PermalinkEdit } from '../../src/lib/search/permalink.ts';
+import { placeCatalogueKenyaBody } from '../../src/lib/search/test/fixtures/catalogue-bodies.ts';
 import { artifact, definition } from '../../src/lib/search/test/fixtures/dataset-documents.ts';
 import { declinedOutOfScope } from '../../src/lib/search/test/fixtures/declined-out-of-scope.ts';
 import { definiteSingle } from '../../src/lib/search/test/fixtures/definite-single.ts';
 import { definite, resolution } from '../../src/lib/search/test/fixtures/resolution.ts';
+import {
+    answerTranscript,
+    generatedAnswer,
+    streamFixtures,
+} from '../../src/lib/search/v2/test/fixtures/streams.ts';
 import { versionFacts } from '../../src/lib/test/contractBodies.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
@@ -62,9 +68,12 @@ before(async () => {
             contents: `
                 import { createRoot } from 'react-dom/client';
                 import LegacySearchLink from '@/components/organisms/DataSearch/LegacySearchLink';
-                createRoot(document.querySelector('main')).render(
-                    <LegacySearchLink link={location.search.slice(1)} />
-                );`,
+                import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
+                const root = document.querySelector('main');
+                createRoot(root).render(root.dataset.reader === 'v2'
+                    ? <DataSearchV2 catalogue={null} guest={false} studioRouting={false} studioSeed={false} startNewOnServer={root.hasAttribute('data-search-rollback')} />
+                    : <LegacySearchLink link={location.search.slice(1)} />);
+`,
             resolveDir: ROOT,
             loader: 'tsx',
         },
@@ -90,7 +99,7 @@ before(async () => {
                     build.onLoad({ filter: /.*/, namespace: 'browser-shell' }, ({ path }) => ({
                         contents:
                             path === 'next/navigation'
-                                ? 'export const useRouter = () => ({ push: (href) => location.assign(href) });'
+                                ? 'const params = new URLSearchParams(location.search); export const useSearchParams = () => params; export const useRouter = () => ({ push: (href) => location.assign(href) });'
                                 : path === 'next/link'
                                   ? `import {createElement} from 'react'; export default function Link({prefetch, ...props}) { return createElement('a', props); }`
                                   : path === 'node:crypto'
@@ -124,7 +133,11 @@ const view = async (
     t: test.TestContext,
     params: URLSearchParams,
     handlers: Record<string, Handler>,
-    fileUrl?: string,
+    {
+        fileUrl,
+        native = false,
+        searchRollback = false,
+    }: { fileUrl?: string; native?: boolean; searchRollback?: boolean } = {},
 ) => {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
@@ -138,7 +151,9 @@ const view = async (
         if (origin === ORIGIN && pathname === '/data') {
             return route.fulfill({
                 contentType: 'text/html',
-                body: '<!doctype html><main></main>',
+                body: native
+                    ? `<!doctype html><main data-reader="v2"${searchRollback ? ' data-search-rollback' : ''}></main>`
+                    : '<!doctype html><main></main>',
             });
         }
         if (origin === ORIGIN && pathname === '/api/events') return route.fulfill({ status: 204 });
@@ -351,7 +366,7 @@ test(
                         }),
                     }),
             },
-            fileUrl,
+            { fileUrl },
         );
         await page.getByText('31,415', { exact: true }).waitFor();
         await page.getByText(/These figures are live data/).waitFor();
@@ -374,6 +389,150 @@ test(
             `POST ${RESOLVE}`,
             `POST ${dataset}/versions`,
         ]);
+        assert.deepEqual(errors, []);
+    },
+);
+
+test(
+    'native edited links show the original question and typed decline without either Search resolve route',
+    replay,
+    async (t) => {
+        const restored = streamFixtures.declined;
+        assert.ok(restored.ends.kind === 'answer');
+        const { question } = restored.ends.answer;
+        const encoded = await encodePermalinkState({
+            query: question,
+            edits: [
+                {
+                    part: 0,
+                    variableText: 'temperature',
+                    entry: { entry_kind: 'parsed', part: { variable_text: 'temperature' } },
+                },
+            ],
+        });
+        const restore = '/api/search-restore';
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ s: encoded, q: 'A different question from the URL' }),
+            {
+                [restore]: (route) => {
+                    assert.deepEqual(route.request().postDataJSON(), { permalink: encoded });
+                    return route.fulfill({
+                        contentType: 'text/event-stream',
+                        body: restored.transcript,
+                    });
+                },
+            },
+            { native: true },
+        );
+        await page.getByRole('heading', { name: question }).waitFor();
+        await page
+            .getByText(
+                'The question asks for no published statistic about a place, a population or a financial flow.',
+            )
+            .waitFor();
+        assert.deepEqual(calls, [`POST ${restore}`]);
+        assert.deepEqual(errors, []);
+    },
+);
+
+test(
+    'the native catalogue callout shows country counts without a v1 request',
+    replay,
+    async (t) => {
+        const answer = generatedAnswer('catalogue-kenya.catalogueKenya.json');
+        const catalogue = '/api/search-catalogue';
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ q: answer.question }),
+            {
+                '/v2/search/resolve': (route) =>
+                    route.fulfill({
+                        contentType: 'text/event-stream',
+                        body: answerTranscript(answer),
+                    }),
+                [catalogue]: (route) => {
+                    assert.equal(
+                        new URL(route.request().url()).searchParams.get('place'),
+                        'country/KEN',
+                    );
+                    return route.fulfill({ json: placeCatalogueKenyaBody });
+                },
+            },
+            { native: true },
+        );
+        await page
+            .getByText(
+                'DFO holds aid, debt and development data there, with 900 variables from 12 publishers.',
+            )
+            .waitFor();
+        assert.deepEqual(calls, ['POST /v2/search/resolve', `GET ${catalogue}`]);
+        assert.deepEqual(errors, []);
+    },
+);
+
+test(
+    'a refused edited link shows the problem without running the URL question',
+    replay,
+    async (t) => {
+        const restore = '/api/search-restore';
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ s: 'broken', q: 'A question that must not run' }),
+            {
+                [restore]: (route) =>
+                    route.fulfill({
+                        status: 400,
+                        contentType: 'application/problem+json',
+                        body: JSON.stringify({
+                            type: 'https://developmentfinance.org/problems/request_invalid',
+                            status: 400,
+                            code: 'request_invalid',
+                            action: 'fix',
+                            detail: 'The edited search link is invalid.',
+                        }),
+                    }),
+            },
+            { native: true },
+        );
+        await page.getByText('The edited search link is invalid.', { exact: true }).waitFor();
+        assert.deepEqual(calls, [`POST ${restore}`]);
+        assert.deepEqual(errors, []);
+    },
+);
+
+test(
+    'Start New from a saved v2 dataset asks the server for bare /data during Search rollback',
+    replay,
+    async (t) => {
+        const version = `cv_${'a1'.repeat(16)}`;
+        const facts = `/v2/datasets/${spec}/versions/${version}`;
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ spec, v: version, iv: '2' }),
+            {
+                [facts]: (route) =>
+                    route.fulfill({
+                        json: versionFacts({
+                            dataset: spec,
+                            id: version,
+                            sentence: 'Saved population',
+                        }),
+                    }),
+            },
+            { native: true, searchRollback: true },
+        );
+        await page.getByText('Saved population', { exact: true }).waitFor();
+
+        const [opened] = await Promise.all([
+            page.waitForResponse(
+                (response) =>
+                    response.request().isNavigationRequest() && response.url() === `${ORIGIN}/data`,
+            ),
+            page.getByRole('button', { name: 'Start New' }).click(),
+        ]);
+        assert.equal(opened.status(), 200);
+        assert.deepEqual(calls, [`GET ${facts}`]);
         assert.deepEqual(errors, []);
     },
 );

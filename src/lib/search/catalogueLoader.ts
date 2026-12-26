@@ -14,9 +14,11 @@
 
 import { unstable_cache } from 'next/cache.js';
 
-import { apisFetch } from '../apisAuth.ts';
+import { apisCall } from '../apis/call.ts';
+import { apisFetch, apisFirstPartyFetch } from '../apisAuth.ts';
 import { searchApiBase } from '../searchApi.ts';
 
+import { searchV2Enabled } from './searchV2Setting.ts';
 import { parseCatalogue, type SearchCatalogue } from './catalogue.ts';
 
 const REVALIDATE_SECONDS = 300;
@@ -27,9 +29,10 @@ const READ_TIMEOUT_MS = 3000;
 const FAILURE_TTL_MS = 60_000;
 
 const CATALOGUE_PATH = '/api/search/catalogue';
+const PRIVATE_CATALOGUE_PATH = '/internal/search/catalogue';
+type CataloguePath = typeof CATALOGUE_PATH | typeof PRIVATE_CATALOGUE_PATH;
 
-// When the last failed read happened, or null after a success.
-let failedAt: number | null = null;
+const failedAt = new Map<CataloguePath, number>();
 
 /**
  * The endpoint's body, cached for REVALIDATE_SECONDS under its path. Only a
@@ -39,8 +42,9 @@ let failedAt: number | null = null;
  * refresh. The fetch itself is `no-store`.
  */
 const cachedCatalogueRead = unstable_cache(
-    async (path: string): Promise<unknown> => {
-        const res = await apisFetch(`${searchApiBase()}${path}`, {
+    async (path: CataloguePath): Promise<unknown> => {
+        const fetcher = path === PRIVATE_CATALOGUE_PATH ? apisFirstPartyFetch : apisFetch;
+        const res = await apisCall(fetcher, `${searchApiBase()}${path}`, {
             cache: 'no-store',
             signal: AbortSignal.timeout(READ_TIMEOUT_MS),
         });
@@ -55,9 +59,9 @@ const cachedCatalogueRead = unstable_cache(
     { revalidate: REVALIDATE_SECONDS },
 );
 
-const readCatalogue = async (): Promise<SearchCatalogue | null> => {
+const readCatalogue = async (path: CataloguePath): Promise<SearchCatalogue | null> => {
     try {
-        const catalogue = parseCatalogue(await cachedCatalogueRead(CATALOGUE_PATH));
+        const catalogue = parseCatalogue(await cachedCatalogueRead(path));
 
         if (!catalogue) {
             console.warn('search catalogue: the API answered with a body that is not a catalogue');
@@ -73,13 +77,17 @@ const readCatalogue = async (): Promise<SearchCatalogue | null> => {
 
 /** The whole catalogue, or null when the API does not serve one. */
 export const loadSearchCatalogue = async (): Promise<SearchCatalogue | null> => {
-    if (failedAt !== null && Date.now() - failedAt < FAILURE_TTL_MS) {
+    const path = searchV2Enabled() ? PRIVATE_CATALOGUE_PATH : CATALOGUE_PATH;
+    const failure = failedAt.get(path);
+
+    if (failure !== undefined && Date.now() - failure < FAILURE_TTL_MS) {
         return null;
     }
 
-    const catalogue = await readCatalogue();
+    const catalogue = await readCatalogue(path);
 
-    failedAt = catalogue ? null : Date.now();
+    if (catalogue) failedAt.delete(path);
+    else failedAt.set(path, Date.now());
 
     return catalogue;
 };

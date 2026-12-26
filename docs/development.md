@@ -622,13 +622,15 @@ The route table in `src/lib/proxy/route-tombstones.json` comes from the API
 client contract. Each retired route returns `410 route_removed` with a
 `next` request for the replacement. Dataset and version reads return new
 response shapes. The indicator table also requires the v2 download checks.
-Graph Explorer uses the legacy schema, usage, terms, search, node, and check routes. The Graph mirror stays outside the deletion manifest until the Explorer moves to v2. The Graph retirement setting keeps those calls live and serves replacement links for retired Graph operations.
+With `V2_GRAPH_ENABLED`, Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge. The bridge uses the refresh grant in `LIVE_REFRESH_PRINCIPAL`. The legacy Graph mirror stays outside the deletion manifest for rollback and existing public clients. The Graph retirement setting keeps exempt schema calls live and serves replacement links for retired operations.
 
 The legacy search surface has three entry points:
 
-- `src/components/organisms/DataSearch/v1/` contains the editable v1 page and its editors. `V2_SEARCH_ENABLED` opens old shares, dataset links, and edited permalinks in `LegacySearchLink`.
+- `src/components/organisms/DataSearch/v1/` contains the editable v1 page and its editors. `V2_SEARCH_ENABLED` opens old shares and dataset links in `LegacySearchLink`. Edited permalinks use the site's `/api/search-restore` route when v2 is on and the v1 editor when it is off.
 - `src/app/api/legacy-search/` serves the website's old links and rollback search. Its path and method allowlist is separate from the public `src/app/api/v1/` mirrors and their unversioned aliases. The legacy viewer still needs the old Search resolve and dataset read formats.
 - `src/lib/search/v1/` writes search shares to the legacy share store. `storedSearchShare.ts` reads that store while any of its share links are in use.
+
+V2 Search reads catalogue counts and examples through the private Search API. The site uses the refresh grant in `LIVE_REFRESH_PRINCIPAL` for catalogue and edited-link restore calls. The browser sends neither proof. The reply checker uses the full pinned `runtime-openapi.strict.json` document. The generated search fixtures retain the API contract copies recorded in their provenance manifest.
 
 The `/api/v1` catch-all stays outside the deletion list so retired addresses keep their problem responses and replacement links. `pnpm test:v1-removal` checks the ordinary routes in a disposable copy, deletes the listed folders, switches the two compositions, and checks TypeScript and the retired route handlers.
 

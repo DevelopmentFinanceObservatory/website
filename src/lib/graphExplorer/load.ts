@@ -12,13 +12,13 @@
 import { asRecord } from '../asRecord.ts';
 import { readNodeView, WireShapeError, type SchemaNodeView } from './wire.ts';
 
-/** The documents the Explorer loads, each a path on the site's Graph API proxy. */
-export const SCHEMA_URL = '/api/graph/schema';
-export const USAGE_URL = '/api/graph/schema/usage';
-export const BASE_USAGE_URL = '/api/graph/schema/usage/base';
-export const UN_USAGE_URL = '/api/graph/schema/usage/un_system';
-export const TERMS_URL = '/api/graph/schema/terms';
-export const UN_TERMS_URL = '/api/graph/schema/terms/un_system';
+/** The documents the Explorer loads through the site's Graph Explorer route. */
+export const SCHEMA_URL = '/api/graph-explorer/schema';
+export const USAGE_URL = `${SCHEMA_URL}/usage`;
+export const BASE_USAGE_URL = `${USAGE_URL}/base`;
+export const UN_USAGE_URL = `${USAGE_URL}/un_system`;
+export const TERMS_URL = `${SCHEMA_URL}/terms`;
+export const UN_TERMS_URL = `${TERMS_URL}/un_system`;
 
 /** How long one request keeps asking while the Graph API is building or the proxy refuses. */
 export const RETRY_WAIT_MS = 60_000;
@@ -213,8 +213,13 @@ export const readProblem = async (response: Response): Promise<Problem> => {
         return {
             text: nonEmpty(body?.detail) ?? nonEmpty(body?.title),
             pointer: nonEmpty(body?.pointer),
-            cause: nonEmpty(asRecord(body?.cause)?.code),
-            retryable: typeof body?.retryable === 'boolean' ? body.retryable : null,
+            cause: nonEmpty(body?.cause) ?? nonEmpty(asRecord(body?.cause)?.code),
+            retryable:
+                typeof body?.retryable === 'boolean'
+                    ? body.retryable
+                    : body?.action === 'stop'
+                      ? false
+                      : null,
         };
     } catch {
         return NO_PROBLEM;
@@ -499,7 +504,7 @@ export async function loadServed<TDocument>(
 export const nodeViewUrl = (dcid: string): string | null => {
     const segments = dcid.split('/');
     if (segments.some((segment) => segment === '.' || segment === '..')) return null;
-    return `/api/graph/schema/node/${segments.map(encodeURIComponent).join('/')}`;
+    return `${SCHEMA_URL}/node/${segments.map(encodeURIComponent).join('/')}`;
 };
 
 /** The node view of `dcid` as a load names it in a failure. */

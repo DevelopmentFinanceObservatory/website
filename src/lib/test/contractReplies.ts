@@ -2,7 +2,7 @@
  * The reply check: every reply a test serves for a `/v2`, `/v` or `/internal`
  * path the contract declares, or any path under `/v2` and
  * `/internal/presentation`, is checked against the pinned strict contract
- * (src/lib/search/v2/test/fixtures/contract-openapi.strict.json) by operation
+ * (src/lib/search/v2/test/fixtures/runtime-openapi.strict.json) by operation
  * and status.
  *
  * `check` finds the operation by path template (the template with the most
@@ -58,9 +58,9 @@ export type Violation = {
     detail: string;
 };
 
-const STRICT = new URL('../search/v2/test/fixtures/contract-openapi.strict.json', import.meta.url);
+const STRICT = new URL('../search/v2/test/fixtures/runtime-openapi.strict.json', import.meta.url);
 // A path under one of these that matches no template is itself a violation.
-const SCOPES = ['/v2', '/internal/presentation'];
+const SCOPES = ['/v2', '/internal/presentation', '/internal/graph', '/internal/search'];
 const METHODS = new Set(['get', 'put', 'post', 'delete', 'patch', 'head', 'options']);
 const MAX_BODY_ERRORS = 5;
 

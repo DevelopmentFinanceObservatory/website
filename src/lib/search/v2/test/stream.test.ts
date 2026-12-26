@@ -489,3 +489,19 @@ for (const [name, status, contentType] of [
         );
     });
 }
+
+test('an edited link posts its encoded state to the site restore route and reads the normal answer', async (t) => {
+    const permalink = 'd.test';
+    const sent: { url: string; input: unknown }[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+        assert.equal(init?.method, 'POST');
+        assert.equal(new Headers(init?.headers).get('accept'), 'text/event-stream');
+        sent.push({ url, input: JSON.parse(String(init?.body)) });
+
+        return Response.json(generatedAnswer('definite-single.definiteSingle.json'));
+    });
+
+    const outcome = await resolveStreamV2({ permalink });
+    assert.equal(outcome.kind, 'answer');
+    assert.deepEqual(sent, [{ url: '/api/search-restore', input: { permalink } }]);
+});
