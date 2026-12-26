@@ -332,6 +332,10 @@ test(
             .waitFor();
         await open(`/data?${new URLSearchParams({ spec: dataset, v: version })}`);
         await page.getByText(storedTitle, { exact: true }).first().waitFor();
+        assert.equal(
+            await page.getByRole('link', { name: 'Download CSV' }).getAttribute('href'),
+            dataPath,
+        );
         for (const archived of [false, true]) {
             archivedOnly = archived;
             const since = calls.length;
@@ -346,12 +350,17 @@ test(
             assert.ok(!calls.slice(since).includes(`GET ${dataPath}`));
         }
         const sinceStandalone = calls.length;
-        const standalone = await siteGet(`/api/version-download/${dataset}/${version}`, {
-            maxRedirects: 0,
-        });
-        assert.equal(standalone.status(), 302);
-        assert.equal(standalone.headers().location, signedUrl);
+        await open(`/data?${new URLSearchParams({ spec: dataset, v: version })}`);
+        const savedVersion = page.getByRole('link', { name: 'Download saved file' });
+        assert.equal(
+            await savedVersion.getAttribute('href'),
+            `/api/version-download/${dataset}/${version}`,
+        );
+        assert.deepEqual(calls.slice(sinceStandalone), [`GET ${factsPath}`]);
+        const [download] = await Promise.all([page.waitForEvent('download'), savedVersion.click()]);
+        assert.equal(await readFile(await download.path(), 'utf8'), csv);
         assert.deepEqual(calls.slice(sinceStandalone), [
+            `GET ${factsPath}`,
             `GET ${factsPath}`,
             `GET ${archiveDownloadPath}`,
         ]);

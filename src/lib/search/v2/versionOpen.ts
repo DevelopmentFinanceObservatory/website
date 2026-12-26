@@ -30,7 +30,7 @@ import { shownUnit } from '../../studio/statFace.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
-import { SPEC_SHAPE, VERSION_SHAPE } from '../versionLink.ts';
+import { SPEC_SHAPE, VERSION_SHAPE, versionDownloadHref } from '../versionLink.ts';
 import { namedWithdrawal, VERSION_WITHDRAWN } from '../withdrawn.ts';
 import {
     fileReady,
@@ -65,6 +65,8 @@ export type VersionTarget = {
     question: string | null;
     liveFallback?: boolean;
     savedFileHref?: string;
+    /** A standalone spec/cv link can offer a saved file if its v2 version is unknown. */
+    standalone?: true;
 };
 
 /** What a search page URL asks the v2 page to open, or null for none. */
@@ -104,6 +106,11 @@ export const openLinkOf = (params: Params): OpenLink | null => {
                 dataset,
                 version,
                 question: null,
+                ...(version &&
+                    SPEC_SHAPE.test(dataset) &&
+                    VERSION_SHAPE.test(version) && {
+                        standalone: true as const,
+                    }),
             })),
         };
     }
@@ -309,6 +316,8 @@ const readProblem = async (response: Response): Promise<Problem | null> => {
     return body && typeof body.code === 'string' ? namedWithdrawal(body) : null;
 };
 
+class UnmappedStandaloneVersion extends DatasetsRequestError {}
+
 /**
  * Opens `target`: the facts of its version (route 10), or of its dataset's
  * latest version (route 8, following a build's job). An old version the id
@@ -364,6 +373,18 @@ export const openVersion = async (
     }
 
     const problem = await readProblem(response);
+    if (
+        target.standalone &&
+        response.status === 404 &&
+        problem?.code === 'version_unknown' &&
+        !response.redirected
+    ) {
+        throw new UnmappedStandaloneVersion(
+            problem.detail ?? problem.title ?? 'The version read answered 404.',
+            response.status,
+            problem,
+        );
+    }
     const moved = response.status === 404 && !target.savedFileHref ? nextDataset(problem) : null;
 
     if (moved) {
@@ -411,7 +432,10 @@ const openTarget = async (
             if (!successor) return { target, facts: null, failure: target.version ? null : UNREAD };
 
             try {
-                const opened = await openVersion({ ...target, ...successor }, options);
+                const opened = await openVersion(
+                    { ...target, ...successor, standalone: undefined },
+                    options,
+                );
 
                 return { ...opened, target, instead: 'successor' };
             } catch (failed) {
@@ -423,13 +447,18 @@ const openTarget = async (
             }
         }
 
+        const savedFileHref =
+            error instanceof UnmappedStandaloneVersion
+                ? versionDownloadHref({ specId: target.dataset, contentVersion: target.version })
+                : code === 'version_unknown' &&
+                    error instanceof DatasetsRequestError &&
+                    error.status === 404
+                  ? target.savedFileHref
+                  : undefined;
         return {
             target,
             facts: null,
-            ...(code === 'version_unknown' &&
-                error instanceof DatasetsRequestError &&
-                error.status === 404 &&
-                target.savedFileHref && { savedFileHref: target.savedFileHref }),
+            ...(savedFileHref && { savedFileHref }),
             failure:
                 code === VERSION_WITHDRAWN
                     ? null
