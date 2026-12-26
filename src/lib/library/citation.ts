@@ -9,7 +9,7 @@
 import { LIBRARY_AUTHOR, type LibraryArtifact } from './artifact.ts';
 import type { Component } from '../components/client.ts';
 import { drawingUnread } from '../components/shareChart.ts';
-import { citeTitleOf, listOf } from '../share/cardFacts.ts';
+import { citeRetrievedOf, citeTitleOf, listOf } from '../share/cardFacts.ts';
 import { citeForms, type PanelCite, utcDay } from '../studio/descriptionBlocks.ts';
 import { widgetTitle } from '../studio/widgetTitle.ts';
 
@@ -19,13 +19,18 @@ export type CardCitation = Pick<PanelCite, 'short' | 'full'> & { label: string |
 
 /** What dfo-apis answered for the cards the page shows: the share's data card
  *  ids in page order (`dataIds`, empty when the share was not read), each
- *  drawn card's id, title and the title its data is cited by (`citeTitleOf`),
- *  as served for this view, and the ids of the cards refused as withdrawn, or
- *  not known to stand, which are cited without a title. A card in neither list
+ *  drawn card's id, title, the title its data is cited by (`citeTitleOf`) and
+ *  the day its data was read (`citeRetrievedOf`), as served for this view, and
+ *  the ids of the cards refused as withdrawn, or not known to stand, which are cited without a title. A card in neither list
  *  got no verdict. */
 export type DrawnCards = {
     dataIds: readonly string[];
-    charts: readonly { id: string; title: string; citeTitle: string | null }[];
+    charts: readonly {
+        id: string;
+        title: string;
+        citeTitle: string | null;
+        citeRetrieved: string | null;
+    }[];
     withdrawn: readonly string[];
 };
 
@@ -66,7 +71,11 @@ export const componentCards = (
                 drawn:
                     title === null && drawingUnread(item)
                         ? null
-                        : { title: title ?? '', citeTitle: item.chart && citeTitleOf(item.chart) },
+                        : {
+                              title: title ?? '',
+                              citeTitle: item.chart && citeTitleOf(item.chart),
+                              citeRetrieved: item.chart && citeRetrievedOf(item.chart),
+                          },
             },
         ];
     });
@@ -123,8 +132,10 @@ export const componentCards = (
  * sources, or of the Observatory when it lists none, with the artifact's
  * title. Sources are listed as a source line lists them (`listOf`). A
  * snapshot is cited as a snapshot share is, with `(snapshot, data as of
- * <date>)` after the address: the day the card's data was read from its
- * sources (`retrieved`), else the day the artifact was published.
+ * <date>)` after the address, the day the card's data was read from its
+ * sources (`retrieved`), else `(snapshot of <date>)`, the day the artifact was
+ * published. A live card's data can be newer than at publish, so it gives
+ * `(data as of <date>)` only from the card as served now (`citeRetrieved`).
  *
  * Cards whose citations read the same in both forms share one, at the place
  * of the first. With several citations, each is labelled with the titles of
@@ -169,13 +180,13 @@ export const cardCitations = (
                           ? chart?.citeTitle || stored.title
                           : (chart?.title.trim() ?? own);
                   const text = 'text' in stored ? stored.text : (named(stored.sources) ?? '');
+                  const atPublish = 'text' in stored ? stored.retrieved : undefined;
+                  const retrieved = snapshot ? atPublish : chart?.citeRetrieved;
 
                   return {
                       text: text || (title ? '' : observatory),
                       title,
-                      ...('text' in stored && stored.retrieved
-                          ? { retrieved: stored.retrieved }
-                          : {}),
+                      ...(retrieved ? { retrieved } : {}),
                       label: chart?.title || `Card ${place + 1}`,
                   };
               })

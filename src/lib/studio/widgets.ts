@@ -26,8 +26,8 @@ import { comparison } from './comparison.ts';
 import {
     asUnit,
     describedBy,
+    frameDescription,
     payloadChart,
-    payloadDescription,
     payloadFrameRef,
     payloadNoteText,
     payloadProvenance,
@@ -43,6 +43,7 @@ import {
     type PayloadUnit,
     type StructuredUnit,
 } from './payload.ts';
+import { COMPONENT_ID } from '../components/paths.ts';
 import { warningsOf } from '../search/v2/warnings.ts';
 import type { Description } from './description.ts';
 import { gapsOf, isInputSource, licenceWords } from './descriptionBlocks.ts';
@@ -429,6 +430,7 @@ const chartWidget = (frame: ComponentCreated): ChartWidget | null => {
             title: titleOf(frame.payload, facts),
             unit: payloadUnitText(asUnit(facts.unit)),
             ...drawn,
+            ...(chart?.ordinal && { ordinal: true }),
             ref: refOf(frame),
             data: chart ? chartData(chart) : sketchData(facts),
             source: facts.attribution.label,
@@ -656,13 +658,13 @@ const infoOf = (
 };
 
 // `info` with `warnings`, those of the version it is of, in place of its own.
-// The card's face already words those its payload states as gaps (`leftOut`).
+// The face of a card with no description already words those its payload states as gaps (`leftOut`).
 const withWarnings = (
     info: CardInfo,
     payload: Record<string, unknown>,
     warnings: unknown,
 ): CardInfo => {
-    const stated = statedCodes(payload, info.leftOut ?? []);
+    const stated = statedCodes(payload, info.description ? [] : (info.leftOut ?? []));
     const others = warningsOf(warnings).filter(({ code }) => !stated.has(code));
     const next = { ...info };
 
@@ -711,7 +713,7 @@ export const planStepOf = (
 
 /** One created component → one canvas widget. */
 export const widgetFromComponent = (frame: ComponentCreated): Widget | null => {
-    const description = describedBy(payloadDescription(frame.payload));
+    const description = describedBy(frameDescription(frame));
     const widget = componentWidget(frame, description);
     const planStep = planStepOf(frame.created_from);
     const cardChanges = cardChangesOf(frame.card_changes);
@@ -752,9 +754,18 @@ const redraw = (widget: Widget, payload: Record<string, unknown>): Widget | unde
             }
 
             const { periods, ...drawn } = payloadPlot(chart);
+            const held = { ...widget };
+
+            // The payload alone says whether its values are ranks.
+            delete held.ordinal;
 
             return comparison(
-                { ...widget, ...drawn, data: chartData(chart) },
+                {
+                    ...held,
+                    ...drawn,
+                    ...(chart.ordinal && { ordinal: true }),
+                    data: chartData(chart),
+                },
                 periods,
                 drawn.series,
                 chart.entityPeriod,
@@ -812,7 +823,9 @@ const payloadValues = (
 
 // The info of a card redrawn from `frame`, whose info was `info`: the
 // payload's own when it carries provenance or a description (a refused one
-// included), else `info` with the summary's unit and period fields. Its
+// included), else `info` with the summary's unit and period fields. A v2
+// frame states all it knows of its revision, so a `comp_` card keeps nothing
+// of the last one: with no description on the frame it has none. Its
 // warnings are the frame's, so a frame that names none clears those it had.
 const revisedInfo = (
     info: CardInfo | undefined,
@@ -822,7 +835,7 @@ const revisedInfo = (
     const payload = frame.payload ?? {};
     const provenance = payloadProvenance(payload);
     const revised =
-        provenance || read
+        provenance || read || COMPONENT_ID.test(frame.component_id)
             ? infoOf(frame.fact_summary, provenance ?? LINEAGE_ONLY, describedBy(read))
             : info && {
                   ...withoutPeriod(info),
@@ -843,7 +856,7 @@ const revisedInfo = (
 export const revisedValues = (
     widget: Widget,
     frame: ComponentRevised,
-    read: DescriptionRead | undefined = payloadDescription(frame.payload),
+    read: DescriptionRead | undefined = frameDescription(frame),
 ): { info: CardInfo | undefined; values: CardValues } | null => {
     const values = frame.payload && payloadValues(widget.kind, frame.payload);
 
@@ -869,15 +882,15 @@ const retitle = (widget: Widget, title: string): Widget =>
  * and applies its payload here. `read` is the payload's description as its
  * frame's reader took it; a caller that has read it passes it on.
  *
- * A payload with provenance or a description rebuilds the card's info from
- * its own facts. A refused description counts, so the card's More Info
+ * A v2 frame, or a payload with provenance or a description, rebuilds the
+ * card's info from its own facts. A refused description counts, so the card's More Info
  * falls back to the legacy panel over the new data and drops the previous
  * revision's description.
  */
 export const reviseWidget = (
     widget: Widget,
     frame: ComponentRevised,
-    read: DescriptionRead | undefined = payloadDescription(frame.payload),
+    read: DescriptionRead | undefined = frameDescription(frame),
 ): Widget => {
     const { payload } = frame;
 

@@ -159,8 +159,9 @@ export type PayloadPoint = { period: string; value: number | null; status?: stri
 export type PayloadSeries = { label: string; unit?: PayloadUnit; points: PayloadPoint[] };
 
 /** A line or bar chart's resolved series. `entityPeriod` is set on an
- *  entity-mode bar chart: one bar per series, every bar at that period. */
-export type PayloadChart = { series: PayloadSeries[]; entityPeriod?: string };
+ *  entity-mode bar chart: one bar per series, every bar at that period.
+ *  `ordinal` is the payload's own word that the values are ranks. */
+export type PayloadChart = { series: PayloadSeries[]; entityPeriod?: string; ordinal?: true };
 
 export type PayloadTableRow = {
     dimensions: Record<string, string>;
@@ -240,7 +241,11 @@ export const payloadChart = (
     const axis = asRecord(component['category_axis']);
     const entityPeriod = axis?.['mode'] === 'entity' ? nonBlank(axis['period']) : undefined;
 
-    return entityPeriod ? { series, entityPeriod } : { series };
+    return {
+        series,
+        ...(entityPeriod ? { entityPeriod } : {}),
+        ...(payload?.['ordinal'] === true ? { ordinal: true } : {}),
+    };
 };
 
 /** The resolved columns and rows of a `table` envelope component.
@@ -435,6 +440,32 @@ export const warnDescriptionRefused = (
     });
 };
 
+// `description` with the unit its card's `rows` name, where it states none.
+// A gap at `about.unit` says that the rows are in several units.
+const withRowsUnit = (description: unknown, rows: unknown): unknown => {
+    const stated = asRecord(description);
+    const about = asRecord(stated?.['about']);
+    const gaps = stated?.['gaps'];
+    const label = Array.isArray(rows) ? nonBlank(asRecord(rows[0])?.['unit_label']) : undefined;
+
+    return about?.['unit'] === null && label && Array.isArray(gaps) && !gaps.includes('about.unit')
+        ? { ...stated, about: { ...about, unit: { label } } }
+        : description;
+};
+
+/** `payload` with the `description` its card's body states beside it, where
+ *  dfo-apis' v2 card reads and drawings put it. A body with none leaves the
+ *  payload as it is, its own `description` included. A description with no
+ *  unit takes the `unit_label` of the body's `rows`. */
+export const describedPayload = (
+    payload: UnknownRecord,
+    description: unknown,
+    rows?: unknown,
+): UnknownRecord =>
+    description === undefined || description === null
+        ? payload
+        : { ...payload, description: withRowsUnit(description, rows) };
+
 /** The envelope's stored `description` as the reader takes it: read, or
  *  refused with the reason. Undefined for a payload without one, such as a
  *  card issued before descriptions existed. A refused description is logged
@@ -457,6 +488,16 @@ export const payloadDescription = (
 
     return read;
 };
+
+/** The description of a component frame, stated beside its payload or in it
+ *  (`payloadDescription`). */
+export const frameDescription = (frame: {
+    payload?: UnknownRecord | null;
+    description?: unknown;
+}): DescriptionRead | undefined =>
+    frame.payload
+        ? payloadDescription(describedPayload(frame.payload, frame.description))
+        : undefined;
 
 /** The description a read holds; undefined when it is absent or refused. */
 export const describedBy = (read: DescriptionRead | undefined): Description | undefined =>

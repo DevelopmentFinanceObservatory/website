@@ -240,3 +240,53 @@ for (const kind of ['line', 'ranking'] as const) {
         assert.deepEqual(lasts(), draw().lasts());
     });
 }
+
+// A line through `values`, one a year, on the value axis `ordinal` picks.
+const line = (values: number[], options: { ordinal?: boolean; spark?: boolean }) =>
+    new chartjs.Chart(context(240), {
+        type: 'line',
+        platform: class extends chartjs.BasicPlatform {
+            override updateConfig() {}
+        },
+        data: {
+            labels: values.map((_, index) => String(2000 + index)),
+            datasets: [{ data: values }],
+        },
+        options: buildChartOptions(1, false, deriveTheme(DEFAULT_THEME), {
+            unit: 'USD',
+            ...options,
+        }) as ChartJS.ChartOptions<'line'>,
+    });
+
+test('a line of ranks has whole ticks from 1 at its top, and a line of amounts rises from 0', () => {
+    for (const ranks of [
+        [7, 3, 1],
+        [1, 1],
+        [48, 12, 5],
+        [2, 3],
+    ]) {
+        const { y } = line(ranks, { ordinal: true }).scales;
+        const ticks = y!.ticks.map(({ value }) => value);
+
+        assert.equal(ticks[0] === 1 || ticks.at(-1) === 1, true, String(ticks));
+        assert.ok(ticks.every(Number.isInteger), String(ticks));
+        assert.equal(y!.min, 1);
+        assert.equal(y!.getPixelForValue(1), y!.top);
+        assert.ok(y!.getPixelForValue(1) < y!.getPixelForValue(2));
+    }
+
+    const { y } = line([7, 3, 1], {}).scales;
+
+    assert.equal(y!.min, 0);
+    assert.equal(y!.getPixelForValue(0), y!.bottom);
+});
+
+test('a sparkline of ranks has the first rank at its top', () => {
+    const above = (ordinal: boolean): boolean => {
+        const { y } = line([7, 3, 1], { ordinal, spark: true }).scales;
+
+        return y!.getPixelForValue(1) < y!.getPixelForValue(7);
+    };
+
+    assert.deepEqual([above(true), above(false)], [true, false]);
+});

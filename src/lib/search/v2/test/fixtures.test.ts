@@ -693,6 +693,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             held_back: true,
             held_back_runs: true,
             gaps_known: true,
+            years_with_data: true,
         } satisfies MemberSet<Coverage>,
     ],
     [
@@ -1139,6 +1140,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             created_at: true,
             warnings: true,
             payload: true,
+            description: true,
             cite_as: true,
             links: true,
         } satisfies MemberSet<Component>,
@@ -1169,7 +1171,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
     [
         'Component payload',
         schemaAt('Component', 'properties', 'payload'),
-        { rows: true } satisfies MemberSet<NonNullable<Component['payload']>>,
+        { rows: true, ordinal: true } satisfies MemberSet<NonNullable<Component['payload']>>,
     ],
     [
         'ComponentSource',

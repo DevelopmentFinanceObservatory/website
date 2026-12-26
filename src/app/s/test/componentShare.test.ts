@@ -18,6 +18,8 @@ let cells = 24;
 let mounted = false;
 // The card whose More Info is open, which the board's own state holds in a browser.
 let opened: string | null = null;
+// Whether the More Info of a card in the column is open, which the card's own state holds.
+let columnInfo = false;
 let ComponentShare: FunctionComponent<{ component: Component }>;
 
 test.before(async () => {
@@ -89,7 +91,9 @@ test.before(async () => {
         useState: (initial: unknown) => {
             const state = useState(initial === 24 ? cells : initial);
 
-            return initial === null ? [opened, (id: string | null) => (opened = id)] : state;
+            if (initial === null) return [opened, (id: string | null) => (opened = id)];
+
+            return initial === false && columnInfo ? [true, state[1]] : state;
         },
         useSyncExternalStore: (_: unknown, client: () => boolean, server: () => boolean) =>
             mounted ? client() : server(),
@@ -240,7 +244,7 @@ test('a line keeps its axes and source on a narrow screen', (t) => {
     assert.match(html, /<figure>line</);
 });
 
-test('a card Studio draws has one heading, its sources by name, and all it leaves out', () => {
+test('a card Studio draws has one heading, its first source and every gap on its face, and all in its More Info', (t) => {
     const component = componentOf({ ...drawn('key_number', [row]), title: 'Aid to Kenya' });
     const source = (name: string) => ({
         id: name,
@@ -252,41 +256,58 @@ test('a card Studio draws has one heading, its sources by name, and all it leave
 
     assert.ok(component);
 
-    const html = renderToStaticMarkup(
-        createElement(ComponentShare, {
-            component: {
-                ...component,
-                chart: {
-                    kind: 'key_number',
-                    id: component.id,
-                    label: 'Aid to Kenya',
-                    value: '42',
-                    source: 'WDI, CRS, WDI',
-                    info: {
-                        label: 'WDI, CRS',
-                        sourceId: 'WDI',
-                        sourceName: 'WDI',
-                        sourceCount: 2,
-                        indicatorCount: 1,
-                        years: null,
-                        unit: null,
-                        licence: null,
-                        dataThrough: null,
-                        lastRefreshed: null,
-                        citation: null,
-                        sources: [source('WDI'), source('CRS'), { ...source('WDI'), id: 'WDI2' }],
-                        leftOut: ['No data for 2019', 'No data for 2021', 'No data for 2019'],
+    const draw = () =>
+        renderToStaticMarkup(
+            createElement(ComponentShare, {
+                component: {
+                    ...component,
+                    chart: {
+                        kind: 'key_number',
+                        id: component.id,
+                        label: 'Aid to Kenya',
+                        value: '42',
+                        source: 'WDI, CRS, WDI',
+                        info: {
+                            label: 'WDI, CRS',
+                            sourceId: 'WDI',
+                            sourceName: 'WDI',
+                            sourceCount: 2,
+                            indicatorCount: 1,
+                            years: null,
+                            unit: null,
+                            licence: null,
+                            dataThrough: null,
+                            lastRefreshed: null,
+                            citation: null,
+                            sources: [
+                                source('WDI'),
+                                source('CRS'),
+                                { ...source('WDI'), id: 'WDI2' },
+                            ],
+                            leftOut: ['No data for 2019', 'No data for 2021'],
+                        },
                     },
                 },
-            },
-        }),
-    );
+            }),
+        );
+
+    const html = draw();
 
     assert.equal(html.match(/<h2[^>]*>Aid to Kenya<\/h2>/g)?.length, 1);
-    assert.match(html, /Sources:<\/span> WDI, CRS</);
-    assert.equal(html.match(/No data for 2019/g)?.length, 1);
-    assert.ok(html.includes('No data for 2021'));
-    assert.doesNotMatch(html, /more</);
+    assert.match(html, /<button[^>]*title="More Info">.*WDI<\/span> \+1 more</);
+    assert.equal(html.match(/No data for 20(?:19|21)/g)?.length, 2);
+    assert.doesNotMatch(html, /CRS|<dialog>/);
+
+    columnInfo = true;
+    t.after(() => {
+        columnInfo = false;
+    });
+
+    const [, panel] = /<dialog>(.*)<\/dialog>/.exec(draw()) ?? [];
+
+    for (const text of ['WDI', 'CRS', 'No data for 2019', 'No data for 2021']) {
+        assert.equal(panel?.split(`>${text}<`).length, 2, text);
+    }
 });
 
 test('a card whose rows were not all read says so, and shows no table and no CSV link', () => {
@@ -668,7 +689,7 @@ test('a page with a layout is drawn on the board, each card in its place, with i
     }
 });
 
-test('a card in the column states its title, its warnings and its text itself, each once', () => {
+test('a card in the column states its title, its text and its cautions itself, and its notes in its More Info', (t) => {
     const card = componentOf({
         ...common,
         id: 'comp_00000000000000000000000007',
@@ -679,6 +700,8 @@ test('a card in the column states its title, its warnings and its text itself, e
         payload: { rows: [row] },
         warnings: [
             { code: 'reporters_summed', severity: 'warn', detail: 'Reporters overlap.' },
+            { code: 'some_note', severity: 'info', detail: 'Kept for a month.' },
+            { code: 'other_note', severity: 'info', detail: 'Labels are short.' },
             { code: 'empty_result', severity: 'warn', detail: 'No value for 2022.' },
         ],
     });
@@ -692,22 +715,48 @@ test('a card in the column states its title, its warnings and its text itself, e
         info: INFO,
     };
 
-    const html = renderToStaticMarkup(createElement(ComponentShare, { component: card }));
+    const draw = () => renderToStaticMarkup(createElement(ComponentShare, { component: card }));
+    const html = draw();
     const [, face, beside] =
         /<div[^>]*data-page=""[^>]*>(.*)<\/div>(.*?Data \(CSV\).*)/.exec(html) ?? [];
 
     for (const text of [
         'My own title',
+        // Every caution, then the first note and how many more.
+        'Kenya has no value for 2023.',
         'Reporters overlap.',
         'No value for 2022.',
+        'Kept for a month.',
+        '<span>+1 more',
         'Read this figure with care.',
     ]) {
         assert.equal(face?.split(text).length, 2, text);
     }
 
-    assert.doesNotMatch(html, /The drawing title/);
+    assert.ok(face!.indexOf('No value for 2022.') < face!.indexOf('Kept for a month.'));
+    assert.doesNotMatch(html, /The drawing title|Labels are short/);
     assert.doesNotMatch(beside ?? '', /Reporters overlap|Read this figure/);
     assert.ok(!html.split('data-page')[0]!.includes('Read this figure'));
+
+    columnInfo = true;
+    t.after(() => {
+        columnInfo = false;
+    });
+
+    const [, panel] = /<dialog>(.*)<\/dialog>/.exec(draw()) ?? [];
+
+    // Each warning and each source once, as on the board.
+    for (const text of [
+        'Kenya has no value for 2023.',
+        'Reporters overlap.',
+        'No value for 2022.',
+        'Kept for a month.',
+        'Labels are short.',
+        'World Development Indicators',
+        'Creditor Reporting System',
+    ]) {
+        assert.equal(panel?.split(text).length, 2, text);
+    }
 });
 
 test('a card that may not be the latest says so on its face, and a page only where all its cards may not', () => {
@@ -804,6 +853,25 @@ test('a card that may not be the latest says so on its face, and a page only whe
         mounted = false;
         Reflect.deleteProperty(globalThis, 'window');
         Reflect.deleteProperty(globalThis, 'openCardInfo');
+    }
+
+    // Where the page says it above for every card, each card's More Info still says it of its own.
+    columnInfo = true;
+    try {
+        const panels = [
+            ...renderToStaticMarkup(
+                createElement(ComponentShare, {
+                    component: { ...page, items: [first!, second!], layout: null },
+                }),
+            ).matchAll(/<dialog>(.*?)<\/dialog>/g),
+        ];
+
+        assert.deepEqual(
+            panels.map(([, panel]) => /Data through (\d+) · may not/.exec(panel!)?.[1]),
+            ['2022', '2023'],
+        );
+    } finally {
+        columnInfo = false;
     }
 
     // A card shared alone says it on its face too, and one that was not drawn beside its values.
@@ -933,7 +1001,7 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
     }
 });
 
-test('a sparkline says in words that its data may not be the latest', async () => {
+test('a sparkline states its cautions and that its data may not be the latest', async () => {
     const { outputFiles } = await build({
         entryPoints: [
             fileURLToPath(
@@ -962,7 +1030,7 @@ test('a sparkline says in words that its data may not be the latest', async () =
     const staleLine = 'Data through 2023 · may not be the latest';
     const html = renderToStaticMarkup(
         createElement(built.exports.default, {
-            widget: chartOf(['2020', '2021']),
+            widget: { ...chartOf(['2020', '2021']), info: INFO },
             line: true,
             spark: true,
             scale: 1,
@@ -975,5 +1043,7 @@ test('a sparkline says in words that its data may not be the latest', async () =
         }),
     );
 
-    assert.ok(html.replaceAll(/<[^>]*>/g, ' ').includes(staleLine));
+    for (const text of [staleLine, 'Kenya has no value for 2023.']) {
+        assert.ok(html.replaceAll(/<[^>]*>/g, ' ').includes(text), text);
+    }
 });

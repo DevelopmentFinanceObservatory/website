@@ -114,7 +114,7 @@ test('guestPromptsSeen reads a guest count, leaves storage alone for an account,
         getItem: (key: string) => {
             reads.push(key);
 
-            return '3';
+            return `${new Date().toISOString().slice(0, 10)} 3`;
         },
     });
     const blocked = () => {

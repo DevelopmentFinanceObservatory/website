@@ -8,8 +8,8 @@ import Button from '@/components/atoms/Button/Button';
 import { GUEST_PROMPTS } from '@/lib/studio/promptAllowance';
 
 /**
- * What a guest sees in place of the prompt once the free prompts are spent:
- * the count and the way in. Replaces the landing prompt and the chat's
+ * What a guest sees in place of the prompt once the day's free prompts are
+ * spent: the allowance and the way in. Replaces the landing prompt and the chat's
  * follow-up input alike.
  */
 const GuestWall = () => {
@@ -18,8 +18,8 @@ const GuestWall = () => {
     return (
         <div className={styles.wall} role="status">
             <p className={styles.copy}>
-                You&apos;ve used your {GUEST_PROMPTS} guest prompts. Sign in to keep exploring
-                Studio. It&apos;s free.
+                Guests get {GUEST_PROMPTS} prompts a day on each network, and you&apos;ve used
+                today&apos;s. Sign in to keep exploring Studio. It&apos;s free.
             </p>
             <Button
                 variant="dark"

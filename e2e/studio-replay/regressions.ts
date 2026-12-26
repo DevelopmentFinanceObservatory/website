@@ -1189,7 +1189,9 @@ export const REGRESSIONS: Regression[] = [
                 run: async (session) => {
                     const { page, player } = session;
                     const used = () =>
-                        page.evaluate(() => localStorage.getItem('dfo-guest-prompts'));
+                        page.evaluate(
+                            () => localStorage.getItem('dfo-guest-prompts')?.split(' ')[1],
+                        );
                     const [asked, answered] = player.scenario.turns[2]!.segments;
 
                     await playTurn(session, 1);

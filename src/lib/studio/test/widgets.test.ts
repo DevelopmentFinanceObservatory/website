@@ -819,6 +819,16 @@ test('a revision redraws from its payload', () => {
     assert.deepEqual(revised.ref, { component_id: 'cmp_test', revision: 2 });
 });
 
+test('a chart of ranks is marked as one, and a revision whose payload does not say so clears it', () => {
+    const ranks = { ...entityBarChart, ordinal: true };
+    const drawn = asChart(widgetFromComponent(frame('bar_chart', ranks)));
+    const amounts = reviseWidget(drawn, revisedFrame(2, entityBarChart));
+
+    assert.equal(drawn.ordinal, true);
+    assert.equal('ordinal' in asChart(amounts), false);
+    assert.equal(asChart(reviseWidget(amounts, revisedFrame(3, ranks))).ordinal, true);
+});
+
 test('a revised chart takes its unit from the revised frame', () => {
     const drawn = asChart(
         widgetFromComponent({

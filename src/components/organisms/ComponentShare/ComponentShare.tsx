@@ -211,7 +211,7 @@ const Undrawn = ({ component }: { component: Component }) => {
 };
 
 // `chart` with the warnings of its card that it does not state yet, so that it shows them on its
-// face as a Studio card does: all of them, or on the board the first and how many more.
+// face as a Studio card does (`faceTextOf`).
 const withWarnings = (chart: SharedWidget, warnings: Component['warnings']): SharedWidget => {
     const stated = chart.info?.warnings ?? [];
     const more = warnings.filter(({ code }) => !stated.some((own) => own.code === code));
@@ -293,7 +293,6 @@ const Card = ({
     rowsShown,
     staleAbove = false,
 }: CardProps & { rowsShown?: number; staleAbove?: boolean }) => {
-    const stale = component.stale && !staleAbove;
     const { id, kind, imageHref } = component;
     const title = titleOf(component);
     const known = KNOWN_KINDS.has(kind);
@@ -316,9 +315,10 @@ const Card = ({
             {component.chart && (
                 <SharedCard
                     title={title}
-                    widget={withWarnings(component.chart, component.warnings)}
+                    widget={withSources(withWarnings(component.chart, component.warnings))}
                     note={component.text}
-                    staleLine={stale ? staleLineOf(component) : null}
+                    staleLine={component.stale ? staleLineOf(component) : null}
+                    staleAbove={staleAbove}
                     view={component.view}
                     rowsShown={rowsShown}
                 />
@@ -334,7 +334,9 @@ const Card = ({
             )}
             {!known && !image && <p>{id}</p>}
             {!component.chart?.info && <Warnings warnings={component.warnings} />}
-            {stale && !component.chart && <StaleNote>{staleLineOf(component)}</StaleNote>}
+            {component.stale && !staleAbove && !component.chart && (
+                <StaleNote>{staleLineOf(component)}</StaleNote>
+            )}
             <Undrawn component={component} />
             {kind !== 'note' && (
                 <div className={styles.facts}>

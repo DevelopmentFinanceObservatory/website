@@ -72,7 +72,7 @@ button.leftOut {
     }
 }
 
-// One line. The sentence clips with an ellipsis and the count stays whole,
+// The line of notes. The sentence clips with an ellipsis and the count stays whole,
 // except on a narrow stat card, where the sentence wraps ($stat-narrow-below).
 .leftOutLabel {
     min-width: 0;
@@ -86,7 +86,7 @@ button.leftOut {
     white-space: nowrap;
 }
 
-.leftOutAll {
+.cautions {
     @include flex(column, flex-start, stretch);
 
     gap: rem(4);
@@ -189,7 +189,7 @@ button.leftOut {
 // frame.
 $stat-narrow-below: rem(316);
 
-// There the left-out line wraps in place of its ellipsis, and the card's fit
+// There the line of notes wraps in place of its ellipsis, and the card's fit
 // measures it as it wraps, so the card grows by the lines it takes.
 
 @container stat-card (width < #{$stat-narrow-below}) {

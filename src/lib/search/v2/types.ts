@@ -308,6 +308,9 @@ export type Coverage = {
     /** The runs of years `held_back` states, one per run, in its order. */
     held_back_runs?: HeldBackRun[];
     gaps_known?: boolean;
+    /** The calendar years the part's series hold data in, whatever window the
+     *  part reads. `gap_years` is absent where the gaps are not known. */
+    years_with_data?: { from: number; to: number; gap_years?: number[] };
 };
 
 /** A run of years the data holds back: `partial` for years the source has
@@ -1102,7 +1105,11 @@ export type Component = {
     listed: boolean;
     created_at: string;
     warnings?: Warning[];
-    payload?: { rows: FrameRow[] };
+    /** `ordinal` says that the values are ranks, 1 being first. */
+    payload?: { rows: FrameRow[]; ordinal?: true };
+    /** What the component shows and how its figures were made, read by
+     *  `readDescription` (src/lib/studio/description.ts). */
+    description?: Record<string, unknown>;
     cite_as?: string;
     links?: ComponentLinks;
 };

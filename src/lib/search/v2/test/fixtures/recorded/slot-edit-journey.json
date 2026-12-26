@@ -1,8 +1,8 @@
 {
     "source": {
         "note": "Recorded from dfo-apis's tests/apis/search/v2_identity/test_slot_edit_journey.py (test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7) with DFO_V2_IDENTITY=true: each exchange is the request the test sent and the app's response, as served. Rerecord when the v2 contract changes the option, edit or dataset shapes.",
-        "apis_commit": "86744cc2e0bad8c0f242317ffe9b3348b985e003",
-        "contract_sha256": "9941f06fad5092bfd961fcd5e7f27bb2998a04a5b7346332446a63a1ed1d28de"
+        "apis_commit": "0e49df43f9f244036f798a790c0166e7879784f2",
+        "contract_sha256": "f33f0e444ce28d6908ed8daa5f42957e05c9be25084419557483309661ff13fe"
     },
     "exchanges": {
         "baseAnswer": {
@@ -289,7 +289,12 @@
                             "series": 2,
                             "rows": 12,
                             "rows_exact": true,
-                            "gaps_known": true
+                            "gaps_known": true,
+                            "years_with_data": {
+                                "from": 2005,
+                                "to": 2024,
+                                "gap_years": []
+                            }
                         },
                         "members": {
                             "count": 2,
@@ -833,7 +838,12 @@
                             "series": 1,
                             "rows": 6,
                             "rows_exact": true,
-                            "gaps_known": true
+                            "gaps_known": true,
+                            "years_with_data": {
+                                "from": 2005,
+                                "to": 2024,
+                                "gap_years": []
+                            }
                         },
                         "members": {
                             "count": 1,
@@ -1270,7 +1280,12 @@
                             "series": 1,
                             "rows": 6,
                             "rows_exact": true,
-                            "gaps_known": true
+                            "gaps_known": true,
+                            "years_with_data": {
+                                "from": 2005,
+                                "to": 2024,
+                                "gap_years": []
+                            }
                         },
                         "members": {
                             "count": 1,

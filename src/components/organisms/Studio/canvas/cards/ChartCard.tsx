@@ -24,13 +24,13 @@ import {
 import cardStyles from './Card.module.scss';
 import styles from './ChartCard.module.scss';
 import CardActions from './CardActions';
-import CardChrome, { StaleLine } from './CardChrome';
+import CardChrome, { Cautions, StaleLine } from './CardChrome';
 import CardHead from './CardHead';
 import type { CardExtras, FitReport } from './types';
 import { cardEdges, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
 
 import Icon from '@/components/atoms/Icon/Icon';
-import type { ChartWidget } from '@/lib/chat/widgets';
+import type { CardInfo, ChartWidget } from '@/lib/chat/widgets';
 import { chartAlt } from '@/lib/studio/chartAlt';
 import {
     CARD_BORDERS,
@@ -45,6 +45,7 @@ import {
     SPARK_SHAPE,
 } from '@/lib/studio/chartFit';
 import { tooltipUnit, tooltipValue } from '@/lib/studio/chartValue';
+import { faceTextOf } from '@/lib/studio/liveCards';
 import { legendLabels } from '@/lib/studio/seriesLabels';
 import type { ThemeDerived } from '@/lib/studio/theme';
 
@@ -106,14 +107,14 @@ const FORM_FADE: KeyframeAnimationOptions = {
 
 // A sparkline's head, which is CardHead's row with the foot's More Info mark
 // after the title, since a sparkline has no foot. Like the foot, it shows
-// the mark only for a card that has info to open, and it says under the title
-// when the card's data may not be the latest.
-const SparkHead = ({ hasInfo, ...extras }: CardExtras & { hasInfo: boolean }) => (
+// the mark only for a card that has info to open, and it states under the title
+// the card's cautions and when its data may not be the latest.
+const SparkHead = ({ info, ...extras }: CardExtras & { info?: CardInfo }) => (
     <header className={cardStyles.cardHead} data-drag-handle="">
         <div className={styles.sparkLines}>
             <div className={styles.sparkTitle}>
                 <p className={cardStyles.cardTitle}>{extras.title}</p>
-                {hasInfo && extras.onInfo && (
+                {info && extras.onInfo && (
                     <button
                         type="button"
                         className={styles.sparkInfo}
@@ -125,6 +126,7 @@ const SparkHead = ({ hasInfo, ...extras }: CardExtras & { hasInfo: boolean }) =>
                     </button>
                 )}
             </div>
+            <Cautions cautions={faceTextOf(info).cautions} />
             {extras.staleLine && <StaleLine>{extras.staleLine}</StaleLine>}
         </div>
         <CardActions {...extras} />
@@ -356,6 +358,7 @@ const ChartCard = ({
                 fontsReady,
                 legend: showLegend,
                 spark,
+                ordinal: line && widget.ordinal,
                 onLayout,
                 onFocus: setFocusedSeries,
                 landsOn: line ? 'line' : widget.horizontal ? 'ranking' : undefined,
@@ -454,7 +457,7 @@ const ChartCard = ({
 
     return (
         <article ref={cardRef} className={classNames(cardStyles.card, spark && styles.spark)}>
-            {spark ? <SparkHead {...extras} hasInfo={!!widget.info} /> : <CardHead {...extras} />}
+            {spark ? <SparkHead {...extras} info={widget.info} /> : <CardHead {...extras} />}
 
             {showLegend && (
                 <ul className={styles.legend}>

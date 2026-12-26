@@ -8,7 +8,7 @@ import { sourceDateText } from '../../sources/updateDates.ts';
 import type { Warning } from './types.ts';
 
 /** The code of figures that a place or donor comes into twice, or may. */
-export const OVERLAP_CODE = 'places_or_donors_overlap';
+const OVERLAP_CODE = 'places_or_donors_overlap';
 
 const OVERLAP_CODES: ReadonlySet<string> = new Set([OVERLAP_CODE, 'amounts_overlap']);
 

@@ -37,6 +37,7 @@ import { type CardRef, type FrameRef, sameFrame, type Widget } from '../chat/wid
 import {
     type CardFacts,
     cardFactsOf,
+    citeRetrievedOf,
     citeTitleOf,
     type ChartTable,
     hasRows,
@@ -639,6 +640,7 @@ export const libraryPageData = async (
                                       titles.get(id) ??
                                       widgetTitle(load.widget),
                                   citeTitle: citeTitleOf(load.widget),
+                                  citeRetrieved: citeRetrievedOf(load.widget),
                               },
                           ]
                         : [];

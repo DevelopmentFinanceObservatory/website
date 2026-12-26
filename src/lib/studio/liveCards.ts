@@ -19,7 +19,7 @@ import type {
     Widget,
 } from '../chat/widgets.ts';
 import { THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
-import { isOverlap, OVERLAP_CODE, warningText } from '../search/v2/warnings.ts';
+import { isOverlap, warningsOf, warningText } from '../search/v2/warnings.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
@@ -797,45 +797,76 @@ export const liveCardValuesOf = (
     }
 };
 
-/** The caveat kinds a described card shows on its face: a figure a reader
- *  may misread needs its caveat beside it. */
-const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set([
-    'coverage_gap',
-    'reporters_summed',
-    'reporters_combined',
-    OVERLAP_CODE,
-    'official_donors_read',
-]);
+/** What a card says on its face, one sentence each and each once. */
+export type FaceText = {
+    /** What may make the figure wrong, incomplete or counted twice, shown in full. */
+    cautions: string[];
+    /** The rest, on one line that shows the first and counts the others. */
+    notes: string[];
+};
 
-/** The caveats a card states on its face, one sentence each, wherever the
- *  card is shown: the owner's Studio, a snapshot, an embed, or a live share.
- *  A described card reads the sentences of the caveats in FACE_CAVEAT_KINDS,
- *  and its other caveats stay in More Info. A legacy card reads the coverage gaps its provenance warned of.
- *  A card with the `warnings` of its version states each of them. A foot of
- *  one line shows the first sentence and folds the others into "+N more", so
- *  an overlap comes first, then a served partial or projected period's label
- *  (`heldLabels`). */
-export const faceCaveatsOf = (
+/** What a card says on its face, wherever it is shown: the owner's Studio, a
+ *  snapshot, an embed, or a live share. A warning of its version and a caveat
+ *  of its description are cautions unless their severity is `info`. A caveat
+ *  that repeats a warning (`cardWarnings`) is said once, a caution where either
+ *  is, and one that neither gives a severity is a caution. So are a legacy
+ *  card's coverage gaps and the label of a served partial or projected period
+ *  (`heldLabels`). An overlap comes first. */
+export const faceTextOf = (
     info:
         | (Pick<CardInfo, 'leftOut' | 'warnings' | 'description'> &
               Partial<Pick<CardInfo, 'held' | 'dataThrough'>>)
         | null
         | undefined,
-): string[] => {
+): FaceText => {
     const description = info && cardDescription(info);
-    const caveats = [
+    const warnings = warningsOf(info?.warnings);
+    const isNote = (severities: (string | undefined)[]): boolean => {
+        const stated = severities.filter((severity) => severity !== undefined);
+
+        return stated.length > 0 && stated.every((severity) => severity === 'info');
+    };
+    const said = [
         ...(description
-            ? description.caveats.filter(({ kind }) => FACE_CAVEAT_KINDS.has(kind))
-            : (info?.leftOut ?? []).map((text) => ({ kind: 'coverage_gap', text }))),
+            ? description.caveats.map(({ kind, text, severity }) => ({
+                  kind,
+                  text,
+                  note: isNote([
+                      severity,
+                      ...warnings
+                          .filter(({ code }) => code === kind)
+                          .map((warning) => warning.severity),
+                  ]),
+              }))
+            : (info?.leftOut ?? []).map((text) => ({ kind: 'coverage_gap', text, note: false }))),
         ...(info ? cardWarnings(info) : []).map((warning) => ({
             kind: warning.code,
             text: warningText(warning),
+            note: isNote([warning.severity]),
         })),
     ];
     const texts = (overlaps: boolean) =>
-        caveats.filter(({ kind }) => isOverlap(kind) === overlaps).map(({ text }) => text);
+        said
+            .filter(({ kind, note }) => !note && isOverlap(kind) === overlaps)
+            .map(({ text }) => text);
+    const cautions = new Set([
+        ...texts(true),
+        ...heldLabels(info?.held, info?.dataThrough ?? null),
+        ...texts(false),
+    ]);
+    const notes = new Set(said.filter(({ note }) => note).map(({ text }) => text));
 
-    return [...texts(true), ...heldLabels(info?.held, info?.dataThrough ?? null), ...texts(false)];
+    return {
+        cautions: [...cautions],
+        notes: [...notes].filter((text) => !cautions.has(text)),
+    };
+};
+
+/** Every sentence of `faceTextOf`, the cautions first. */
+export const faceCaveatsOf = (info: Parameters<typeof faceTextOf>[0]): string[] => {
+    const { cautions, notes } = faceTextOf(info);
+
+    return [...cautions, ...notes];
 };
 
 /** A data card of a live canvas: every card but the user's text cards and

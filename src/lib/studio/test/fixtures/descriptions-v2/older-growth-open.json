@@ -1,0 +1,98 @@
+{
+    "describes": {
+        "kind": "card_revision",
+        "component_id": "comp_01MAQ3XZDHSSAMP5TD4H9Z09AM",
+        "revision": 1
+    },
+    "title": "Change in official development assistance (net disbursements), 2018/2022",
+    "lead": null,
+    "about": {
+        "drawn": {
+            "dimensions": [],
+            "series": 1,
+            "period": {
+                "start": "2018/2022",
+                "end": "2018/2022",
+                "grain": "year"
+            }
+        },
+        "unit": {
+            "ref": "RelativeChange",
+            "label": "Relative change"
+        }
+    },
+    "sources": [
+        {
+            "ref": "provenance/OECDDAC2A",
+            "label": "OECD DAC2A",
+            "publisher": "OECD",
+            "licence": "OECD Terms and Conditions",
+            "series": 1,
+            "documentation": "/v2/graph/node/detail?id=provenance%2FOECDDAC2A"
+        }
+    ],
+    "freshness": {
+        "latest_period": "2018/2022",
+        "series_reaching_it": 1,
+        "estimated_values": null,
+        "provisional_values": null,
+        "partial_periods": null
+    },
+    "steps": [
+        {
+            "id": "s1",
+            "op": "select",
+            "input": {
+                "id": "spec_c3254bb060a8f130dd58b95dc77b08d1",
+                "content_version": "cv_efb36f1132f63ae092fc7ca2993ad38c",
+                "label": "Change in official development assistance (net disbursements)"
+            },
+            "policy": "card_selection",
+            "params": {
+                "coordinates": {
+                    "stat_var": ["Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"]
+                },
+                "window": {
+                    "end": "2018/2022",
+                    "start": "2018/2022"
+                }
+            },
+            "kept": {
+                "series": 1
+            },
+            "text": "Drew 1 series of change in official development assistance (net disbursements), 2018/2022 to 2018/2022."
+        }
+    ],
+    "caveats": [],
+    "cite": {
+        "component_id": "comp_01MAQ3XZDHSSAMP5TD4H9Z09AM",
+        "revision": 1,
+        "title": "Change in official development assistance (net disbursements)",
+        "text": "OECD DAC2A (2026), processed by the Development Finance Observatory",
+        "id": "spec_c3254bb060a8f130dd58b95dc77b08d1",
+        "content_version": "cv_efb36f1132f63ae092fc7ca2993ad38c",
+        "retrieved": "2026-12-25",
+        "data": "/v2/datasets/spec_c3254bb060a8f130dd58b95dc77b08d1/versions/cv_efb36f1132f63ae092fc7ca2993ad38c",
+        "inputs": [
+            {
+                "id": "spec_af1bf0f39a1618acf66df456bf851d51",
+                "content_version": "cv_42590b0ff52950e64a65ada6e0beed8b",
+                "label": "Net disbursements to Kenya for official development assistance"
+            }
+        ]
+    },
+    "gaps": [
+        "title",
+        "steps.source_pipeline",
+        "steps.version",
+        "lead",
+        "freshness.estimated_values",
+        "freshness.provisional_values",
+        "caveats",
+        "freshness.partial_periods"
+    ],
+    "built_from": {
+        "facts_schema": 1,
+        "vocabulary": "voc_55f178cf550995ea6857f0ac249a6dfb"
+    }
+}

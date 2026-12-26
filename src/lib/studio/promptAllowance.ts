@@ -11,27 +11,37 @@ import type { PromptSource } from './wire.ts';
 export const GUEST_PROMPTS = 5;
 
 // The localStorage key under which Studio counts a guest's prompts in this
-// browser. The proxy holds the real allowance; this count decides when the
-// guest wall goes up and whether Get Data moves a guest to Studio.
+// browser, as the UTC day and the day's count (`2026-10-12 3`). The proxy holds
+// the real allowance; this count decides when the guest wall goes up and
+// whether Get Data moves a guest to Studio.
 export const GUEST_PROMPTS_KEY = 'dfo-guest-prompts';
 
-/** The guest prompt count `storage` holds under GUEST_PROMPTS_KEY, 0 when
- *  it holds none. */
-export const guestPromptsUsed = (storage: Pick<Storage, 'getItem'>): number =>
-    Number(storage.getItem(GUEST_PROMPTS_KEY)) || 0;
+const dayOf = (now: Date): string => now.toISOString().slice(0, 10);
 
-/** Add `delta` prompts, which may be negative, to the guest count the
- *  storage `storage` returns holds under GUEST_PROMPTS_KEY, never taking it
- *  below 0. A browser that blocks storage keeps no count, since the proxy
- *  still meters the guest's allowance. */
+/** The guest prompt count `storage` holds under GUEST_PROMPTS_KEY for the UTC
+ *  day of `now`, 0 when it holds none. A count of another day, or one stored
+ *  without a day, reads 0. */
+export const guestPromptsUsed = (storage: Pick<Storage, 'getItem'>, now = new Date()): number => {
+    const [day, count] = (storage.getItem(GUEST_PROMPTS_KEY) ?? '').split(' ');
+
+    return day === dayOf(now) ? Number(count) || 0 : 0;
+};
+
+/** Add `delta` prompts, which may be negative, to the guest count of the UTC
+ *  day of `now` that the storage `storage` returns holds under
+ *  GUEST_PROMPTS_KEY, never taking it below 0. A browser that blocks storage
+ *  keeps no count, since the proxy still meters the guest's allowance. */
 export const addGuestPrompts = (
     storage: () => Pick<Storage, 'getItem' | 'setItem'>,
     delta: number,
+    now = new Date(),
 ): void => {
     try {
         const store = storage();
 
-        store.setItem(GUEST_PROMPTS_KEY, String(Math.max(0, guestPromptsUsed(store) + delta)));
+        const used = Math.max(0, guestPromptsUsed(store, now) + delta);
+
+        store.setItem(GUEST_PROMPTS_KEY, `${dayOf(now)} ${used}`);
     } catch {
         // Blocked storage: nothing to count in.
     }
