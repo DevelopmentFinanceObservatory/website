@@ -51,6 +51,7 @@ import {
     sharedVersionParts,
     versionShareBody,
 } from '@/lib/search/v2/versionOpen';
+import { savedEditNotices, savedEditPart } from '@/lib/search/v2/warnings';
 import { isWithdrawn } from '@/lib/search/withdrawn';
 import { guestOutOfPrompts } from '@/lib/studio/promptAllowance';
 import { writeSeeds } from '@/lib/studio/seedStore';
@@ -283,6 +284,12 @@ const DataSearchV2 = ({
     const studioCard = studioOffered && !allWithdrawn;
     const onStudio = studioOffered || !studioSeed ? undefined : search.studioClick;
     const severalParts = search.parts.length > 1;
+    const savedAnswerNotices = [...savedEditNotices(search.answer?.warnings)].filter(
+        ([index]) =>
+            !search.parts.some(({ part }) =>
+                part.warnings?.some((warning) => savedEditPart(warning) === index),
+            ),
+    );
 
     // Share: the definite parts on screen and the versions their previews
     // were drawn from (src/lib/search/versionShare).
@@ -412,6 +419,13 @@ const DataSearchV2 = ({
                                         : 'Your Query'}
                                 </p>
                                 <h1 className={styles.query}>{displayQuery}</h1>
+
+                                {move !== 'auto' &&
+                                    savedAnswerNotices.map(([index, text]) => (
+                                        <p key={index} className={styles.stepsLine} role="status">
+                                            {text}
+                                        </p>
+                                    ))}
 
                                 {move === 'auto' ? (
                                     <StudioMove
