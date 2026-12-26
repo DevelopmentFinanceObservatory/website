@@ -57,6 +57,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     let withdrawn = false;
     let onPageRead = () => {};
     let payload: object | null = null;
+    let layout: object[] | null = null;
     const calls: string[] = [];
     const cardBody = (at: number) => {
         const [itemKind, intent] = cards[at]!;
@@ -170,6 +171,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     title: 'Pinned data',
                     live: pageLive ?? mode === 'live',
                     items: cards.map((_, at) => cardBody(at)),
+                    ...(layout && { layout }),
                 });
             }
 
@@ -264,7 +266,25 @@ test('issued share and embed URLs redirect only to readable equivalent component
     ];
     assert.deepEqual(await moves(), { moved: false, drawings: [] });
 
-    cards = Array.from({ length: 5 }, () => ['line', true]);
+    // Several cards move only with an arrangement that the page holds.
+    const saved = { col: 0, row: 0, w: 22, h: 14 };
+    const held = { place: 'new_line', width: 22, height: 14 };
+    const column = Array.from({ length: 5 }, (_, slot) => ({ id: `${slot}`, kind: 'chart', slot }));
+
+    cards = column.map(() => ['line', true]);
+    for (const unarranged of [null, { widgets: column, layout: {}, order: [] }]) {
+        payload = unarranged;
+        for (const surface of ['s', 'embed']) {
+            assert.equal((await call(`/${surface}/${SHARE}`)).status, 200);
+        }
+    }
+    payload = {
+        widgets: column,
+        layout: Object.fromEntries(
+            column.map(({ id, slot }) => [id, { ...saved, row: slot * saved.h }]),
+        ),
+    };
+    layout = column.map(() => held);
     assert.equal((await moves()).moved, true);
     assert.equal(new Set((await moves()).drawings).size, 5);
 
@@ -309,6 +329,8 @@ test('issued share and embed URLs redirect only to readable equivalent component
     assert.equal(frameChecks(), 3);
     sameFrame = null;
     cards = [['line', true]];
+    payload = null;
+    layout = null;
 
     mode = 'live';
     assert.equal((await call(`/embed/${SHARE}`)).status, 308);
@@ -330,6 +352,27 @@ test('issued share and embed URLs redirect only to readable equivalent component
     empty = false;
     payload = { textCards: [{ id: 'note', kind: 'text', body: 'Keep this text' }] };
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
+
+    // A share moves only to a page that looks as it was saved, on the page and in an embed.
+    const widgets = [{ id: 'a', kind: 'chart', slot: 0 }];
+
+    for (const [label, body, page, status] of [
+        ['the site theme', { widgets, theme: { preset: 'default', overrides: {} } }, null, 308],
+        ['its own theme', { widgets, theme: { preset: 'dark', overrides: {} } }, null, 200],
+        ['one card with no arrangement', { widgets, layout: {}, order: [] }, null, 308],
+        ['an arrangement the page lacks', { widgets, layout: { a: saved } }, null, 200],
+        ['rows the page lacks', { widgets, order: [[['a']]] }, null, 200],
+        ['a plot shape the page lacks', { widgets, ratios: { a: 2 } }, [held], 200],
+        ['an arrangement the page holds', { widgets, layout: { a: saved } }, [held], 308],
+        ['another arrangement', { widgets, layout: { a: { ...saved, w: 30 } } }, [held], 200],
+    ] as const) {
+        payload = body;
+        layout = page && [...page];
+        for (const surface of ['s', 'embed']) {
+            assert.equal((await call(`/${surface}/${SHARE}`)).status, status, label);
+        }
+    }
+    layout = null;
     payload = null;
     for (kind of ['search', 'conversation']) {
         assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');

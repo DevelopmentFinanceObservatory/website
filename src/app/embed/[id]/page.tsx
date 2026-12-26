@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { after } from 'next/server';
 
-import { ComponentShare } from '@/components/organisms/ComponentShare/ComponentShare';
+import { ComponentEmbed } from '@/components/organisms/ComponentShare/ComponentEmbed';
 import EmbedView from '@/components/organisms/EmbedView/EmbedView';
 import { auth } from '@/lib/auth/auth';
 import { componentRecordOf } from '@/lib/components/client';
@@ -106,9 +106,13 @@ const recordView = (
 // a whole pin is ignored. Beside `?foot=host`, the page framing the embed
 // shows that frame's values, so a pin the slot no longer serves shows its
 // card as moved on, with a reload (`hold`). Without it, the embed stands
-// alone and a lost pin draws the card live (`follow`).
+// alone and a lost pin draws the card live (`follow`). A component is drawn in the same view, and
+// takes no pin.
 const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     const { id } = await params;
+    const query = await searchParams;
+    const footHost = query?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
+
     if (COMPONENT_ID.test(id)) {
         const component = await getComponentShare(id);
 
@@ -122,7 +126,13 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
             record.slots.map(({ slot }) => slot),
         );
 
-        return <ComponentShare component={component} />;
+        return (
+            <ComponentEmbed
+                component={component}
+                citeAs={await citableAddressOf(id)}
+                footHost={footHost}
+            />
+        );
     }
 
     const row = await getShare(id);
@@ -132,8 +142,6 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
     }
 
     const incoming = await headers();
-    const query = await searchParams;
-    const footHost = query?.[EMBED_FOOT_PARAM] === EMBED_FOOT_HOST;
     const pins = embedPinsOfQuery(query?.[EMBED_PIN_PARAM]);
     // A live card read that misses the page runs on after the response to
     // fill the cache the next view reads.

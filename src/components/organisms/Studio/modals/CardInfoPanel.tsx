@@ -552,6 +552,7 @@ const CardInfoPanel = ({
     snapshot,
     live,
     staleLine,
+    files,
     canShare = false,
     citeLink,
     onCiteLink,
@@ -571,6 +572,8 @@ const CardInfoPanel = ({
     live?: LiveCanvas;
     // What a shared component says of a card whose data may not be the latest.
     staleLine?: string;
+    // The files of a shared component's card, in place of Download Data.
+    files?: ReactNode;
     canShare?: boolean;
     // Where the snapshot link to cite the card stands, when it was asked for.
     citeLink?: CitedSnapshot | CiteAsk;
@@ -591,7 +594,14 @@ const CardInfoPanel = ({
             canShare,
             slotLine: staleLine ?? (widget && slotLineOf(widget, live)),
         });
-    const download = widget && <CardDownload widget={widget} shared={shared} />;
+    const download = files ? (
+        <div className={styles.block} data-block="files">
+            <p className={styles.fieldLabel}>Data and downloads</p>
+            {files}
+        </div>
+    ) : (
+        widget && <CardDownload widget={widget} shared={shared} />
+    );
 
     return (
         <Modal
