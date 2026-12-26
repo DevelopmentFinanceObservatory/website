@@ -6,7 +6,7 @@ export const legacySearchHref = (path: string, upstream = ''): string =>
         : `${SITE_PATH}${path.slice('/api'.length)}`;
 
 const READ =
-    /^datasets\/(?:operations\/op_[a-f0-9]+|spec_[a-z0-9]+\/(?:options|cv_[a-z0-9]+(?:\/(?:observations|files\/sha256:[a-f0-9]+))?))$/;
+    /^datasets\/(?:operations\/op_[a-f0-9]+|spec_[a-z0-9]+\/(?:options|cv_[a-z0-9]+(?:\/(?:observations|files\/(?:sha256:[a-f0-9]+|[a-f0-9]{64})))?))$/;
 const WRITE = /^(?:search\/resolve|graph\/nodes)$/;
 const ROLLBACK_WRITE = /^(?:search\/options|datasets(?:\/spec_[a-z0-9]+\/(?:options|members))?)$/;
 

@@ -375,10 +375,24 @@ test('site search and stored observations stay available after public route reti
         { params: Promise.resolve({ path: ['datasets', dataset, version, 'observations'] }) },
     );
 
+    for (const digest of ['c5'.repeat(32), 'sha256:' + 'c5'.repeat(32)]) {
+        const file = await legacySearch.GET(
+            req(
+                `/api/legacy-search/datasets/${dataset}/${version}/files/${digest}`,
+                'GET',
+                headers,
+            ),
+            { params: Promise.resolve({ path: ['datasets', dataset, version, 'files', digest] }) },
+        );
+        assert.equal(file.status, 200);
+    }
+
     assert.equal(observations.status, 410);
     assert.equal((await observations.json()).code, 'snapshot_revoked');
     assert.deepEqual(calls, [
         'POST /api/search/options',
         `GET /api/datasets/${dataset}/${version}/observations`,
+        `GET /api/datasets/${dataset}/${version}/files/${'c5'.repeat(32)}`,
+        `GET /api/datasets/${dataset}/${version}/files/sha256:${'c5'.repeat(32)}`,
     ]);
 });

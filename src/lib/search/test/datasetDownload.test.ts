@@ -21,6 +21,7 @@ const REPO = join(import.meta.dirname, '../../../..');
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const CV = 'cv_0123456789abcdef0123456789abcdef';
 const V1_FILE = `/api/datasets/${SPEC}/${CV}/files/${'c5'.repeat(32)}`;
+const SITE_FILE = `/api/legacy-search/datasets/${SPEC}/${CV}/files/${'c5'.repeat(32)}`;
 const V2_FILE = `/v2/datasets/${SPEC}/versions/${CV}/data?format=csv`;
 
 let out: string;
@@ -70,7 +71,7 @@ const unreachable = () =>
     Response.json({ detail: 'The Datasets API is unreachable.' }, { status: 502 });
 
 for (const [name, versions, version, opened, refused] of [
-    ['/api', false, null, [V1_FILE], null],
+    ['/api', false, null, [SITE_FILE], null],
     [
         'a refused /api',
         false,
@@ -132,7 +133,7 @@ for (const [name, versions, version, opened, refused] of [
 
                 requests.push(`${init?.method ?? 'GET'} ${path}`);
 
-                if (path === '/api/datasets') {
+                if (path === '/api/legacy-search/datasets') {
                     if (!versions && version) return version();
 
                     return Response.json({
