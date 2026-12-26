@@ -1,7 +1,6 @@
 /**
  * Download Data for a Studio card. A card's own rows come from the
- * Presentation API's export route, `GET /api/presentation/components/{id}/
- * revisions/{revision}/data?format=&bundle=`, through the site's proxy: every
+ * site's Studio export route. It returns every
  * frame row behind a value the card shows, as CSV, Excel or Parquet, zipped
  * with its README, `CITATION.cff` and `datapackage.json` unless `bundle` is
  * false.
@@ -17,7 +16,6 @@
  * slots, exports its own revision.
  */
 
-import { COMPONENT_ID } from '../components/paths.ts';
 import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import type { DatasetFormat } from '../search/searchClient.ts';
@@ -147,11 +145,7 @@ const dataQuery = (
 
 /** The site's proxy URL for one revision's rows. */
 export const cardDataUrl = (ref: CardRef, options: CardDataOptions): string =>
-    `${
-        COMPONENT_ID.test(ref.component_id)
-            ? `/api/studio/components/${ref.component_id}/revisions/${ref.revision}/data`
-            : componentDataPath(ref.component_id, ref.revision)
-    }?${dataQuery(options)}`;
+    `/api/studio/components/${encodeURIComponent(ref.component_id)}/revisions/${encodeURIComponent(String(ref.revision))}/data?${dataQuery(options)}`;
 
 /** The share route for the rows a shared card's slot serves, on the card
  *  and frame of `pin` when the address names one. With `name`, the route

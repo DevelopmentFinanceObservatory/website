@@ -47,6 +47,21 @@ const FIRST_SHARD = /^(?:1\/\d+)?$/.test(process.env.STUDIO_REPLAY_SHARD ?? '');
 
 const card = { component_id: V1_CARD, revision: 3, frame: DATASET_FRAME };
 
+// The first-party drawing omits the public card's composition, storage,
+// and selection metadata.
+const savedDrawing = () => {
+    const drawing = componentRead(V1_CARD, 3, DATASET_FRAME);
+    delete drawing.composition_id;
+    delete drawing.composition_revision;
+    delete drawing.retention;
+    delete drawing.stored_intent.select;
+    delete drawing.resolved_payload.schema_version;
+    delete drawing.resolved_payload.catalog_version;
+    const { inputs, sources, freshness, warnings } = drawing.resolved_payload.provenance;
+    drawing.resolved_payload.provenance = { inputs, sources, freshness, warnings };
+    return drawing;
+};
+
 const SLOT_SPEC = `spec_${'a'.repeat(32)}`;
 const SLOT_CV = `cv_${'a'.repeat(32)}`;
 /** A page slot showing `value`, live or saved by a freeze. */
@@ -149,6 +164,8 @@ const apis = createServer(
 
         const privateShare = url.pathname.startsWith('/internal/presentation/shares/');
         switch (url.pathname) {
+            case `/internal/presentation/components/${V1_CARD}/legacy`:
+                return json(savedDrawing());
             case `/api/presentation/components/${V1_CARD}`:
                 return json(
                     { component_id: V1_CARD, revision: 3 },
@@ -158,9 +175,13 @@ const apis = createServer(
             case `/v2/components/${V2_CARD}`:
                 return json({ ...COMPONENT_BASE, id: V2_CARD, kind: 'line', revision: 3 });
             case `/api/presentation/components/${V1_CARD}/revisions/3/data`:
+            case `/internal/presentation/components/${V1_CARD}/legacy/data`:
+            case `/internal/presentation/shares/${SHARE}/slots/1/data`:
             case `/api/presentation/shares/${SHARE}/slots/1/data`:
                 return res
                     .writeHead(200, {
+                        'cache-control': privateShare ? 'no-cache' : CACHE.noStore,
+                        etag: '"rows"',
                         'content-type': 'text/csv',
                         'content-disposition': 'attachment; filename="card.csv"',
                     })
@@ -182,6 +203,7 @@ const apis = createServer(
                     },
                     slots: [{ slot: 1, card, ...(privateShare && { served_since: null }) }],
                 });
+            case `/internal/presentation/shares/${SHARE}/slots/1`:
             case `/api/presentation/shares/${SHARE}/slots/1`:
                 return json(
                     {
@@ -190,7 +212,10 @@ const apis = createServer(
                         freshness: 'current',
                         retention: null,
                     },
-                    { 'cache-control': 'public, max-age=300', etag: '"slot"' },
+                    {
+                        'cache-control': privateShare ? 'no-cache' : 'public, max-age=300',
+                        etag: '"slot"',
+                    },
                 );
             case `/v2/components/${MOVED}`:
             case `/v2/components/${KEPT}`:
@@ -397,16 +422,23 @@ test(
         assert.deepEqual(proofs, [REFRESH_PRINCIPAL]);
         assert.equal(read.headers['cache-control'], 'private, no-store');
 
-        // A saved v1 card tries its exact drawing on the first-party legacy
-        // route, then the v1 read.
         const legacy = await ask(on.url, `/api/studio/components/${V1_CARD}?revision=3`);
 
         assert.equal(legacy.status, 200);
+        assert.equal(JSON.parse(legacy.body).revision, 3);
         assert.deepEqual(seen, [
             `GET /internal/presentation/components/${V1_CARD}/legacy?revision=3`,
-            `GET /api/presentation/components/${V1_CARD}?revision=3`,
         ]);
-        assert.deepEqual(proofs, [REFRESH_PRINCIPAL, REFRESH_PRINCIPAL]);
+        const original = await ask(
+            on.url,
+            `/api/studio/components/${V1_CARD}/revisions/3/data?format=csv&bundle=false`,
+        );
+        assert.equal(original.status, 200);
+        assert.equal(original.body, 'year,value\n2020,1\n');
+        assert.deepEqual(seen, [
+            `GET /internal/presentation/components/${V1_CARD}/legacy/data?revision=3&format=csv&bundle=false`,
+        ]);
+        assert.deepEqual(proofs, [REFRESH_PRINCIPAL, REFRESH_PRINCIPAL, REFRESH_PRINCIPAL]);
 
         const rows = await ask(
             on.url,
@@ -460,9 +492,17 @@ test('a share read outside the pages keeps its caching and gets no cookie', rout
                 );
             }
 
+            if (site === on)
+                assert.deepEqual(
+                    seen.filter((read) => read.includes(' /api/')),
+                    [],
+                    path,
+                );
             assert.equal(answer.status, 200, path);
             assert.equal(answer.headers['set-cookie'], undefined, path);
-            assert.equal(answer.headers['cache-control'], cacheControl, path);
+            const expected =
+                site === on && path.endsWith('refresh?slot=1') ? 'no-cache' : cacheControl;
+            assert.equal(answer.headers['cache-control'], expected, path);
         }
 
         // A page on the same server is issued one, so the absence above

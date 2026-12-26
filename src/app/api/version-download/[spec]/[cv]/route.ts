@@ -13,6 +13,9 @@ import {
 } from '@/lib/search/storedFile';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
 import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
+import { serveVersionDownload } from '@/lib/search/shareDownload';
+import { searchV2Enabled } from '@/lib/search/searchV2Setting';
+import { searchApiBase } from '@/lib/searchApi';
 
 const withHeaders = (response: Response, headers: Record<string, string>): Response => {
     for (const [name, value] of Object.entries(headers)) {
@@ -50,6 +53,48 @@ export const GET = async (
             undefined,
             allowance.headers,
         );
+    }
+
+    if (searchV2Enabled()) {
+        const answer = await serveVersionDownload({
+            base: searchApiBase(),
+            specId: spec,
+            version: cv,
+            signal: req.signal,
+        });
+        if (answer.kind === 'redirect') {
+            return new Response(null, {
+                status: answer.status,
+                headers: {
+                    ...allowance.headers,
+                    Location: answer.location,
+                    'Cache-Control': 'no-store',
+                },
+            });
+        }
+        if (answer.status === 410) {
+            return problem({
+                status: 410,
+                code: VERSION_WITHDRAWN,
+                detail: answer.text,
+                retryable: false,
+                headers: allowance.headers,
+            });
+        }
+        if (answer.status === 404)
+            return withHeaders(missingProblem(answer.text), allowance.headers);
+        if (answer.status === 503)
+            return problem({
+                status: 503,
+                code: 'service_unavailable',
+                detail: answer.text,
+                retryable: true,
+                headers: {
+                    ...allowance.headers,
+                    ...(answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {}),
+                },
+            });
+        return unreachableProblem(answer.text, allowance.headers);
     }
 
     const stored = await readVersionFile({ specId: spec, contentVersion: cv });

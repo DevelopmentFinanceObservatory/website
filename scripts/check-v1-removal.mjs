@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
     cpSync,
+    linkSync,
     lstatSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
+    readlinkSync,
     realpathSync,
     rmSync,
     symlinkSync,
@@ -15,6 +18,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
+const args = process.argv.slice(2);
+assert.ok(args.length === 0 || (args.length === 1 && args[0] === '--browser'));
+const browser = args.includes('--browser');
 const gitFiles = (...args) =>
     execFileSync('git', ['ls-files', '-z', ...args], { cwd: root })
         .toString()
@@ -62,13 +68,27 @@ const probe = (phase) =>
         stdio: 'inherit',
     });
 
+// The stripped Next build resolves dependencies from inside its own root. Hardlink the
+// installed files and recreate their relative symlinks so neither build touches the other.
+const linkDependencies = (source, target) => {
+    mkdirSync(target);
+    for (const entry of readdirSync(source, { withFileTypes: true })) {
+        const from = join(source, entry.name);
+        const to = join(target, entry.name);
+        if (entry.isDirectory()) linkDependencies(from, to);
+        else if (entry.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
+        else linkSync(from, to);
+    }
+};
+
 try {
     for (const name of paths) {
         const target = join(copy, name);
         mkdirSync(dirname(target), { recursive: true });
         cpSync(join(root, name), target, { verbatimSymlinks: true });
     }
-    symlinkSync(join(root, 'node_modules'), join(copy, 'node_modules'), 'dir');
+    if (browser) linkDependencies(join(root, 'node_modules'), join(copy, 'node_modules'));
+    else symlinkSync(join(root, 'node_modules'), join(copy, 'node_modules'), 'dir');
     probe('baseline');
 
     for (const folder of folders) {
@@ -96,6 +116,31 @@ try {
         },
     );
     probe('retired');
+
+    if (browser) {
+        execFileSync(process.execPath, ['node_modules/next/dist/bin/next', 'build'], {
+            cwd: copy,
+            env: {
+                PATH: process.env.PATH,
+                NEXT_TELEMETRY_DISABLED: '1',
+                SEARCH_API_BASE: 'http://127.0.0.1:9',
+                BETTER_AUTH_SECRET: 'build-only-placeholder-signs-nothing',
+                BETTER_AUTH_URL: 'http://localhost:3000',
+            },
+            stdio: 'inherit',
+            timeout: 240_000,
+        });
+        execFileSync(
+            process.execPath,
+            [
+                '--test',
+                '--import',
+                './src/lib/test/replyCheck.ts',
+                'scripts/v1-removal-browser.test.ts',
+            ],
+            { cwd: copy, stdio: 'inherit', timeout: 120_000 },
+        );
+    }
 } finally {
     rmSync(copy, { recursive: true });
 }

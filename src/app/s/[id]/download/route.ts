@@ -23,6 +23,7 @@ import {
 import { citeDownloadedVersion, pinDownload } from '@/lib/search/snapshot';
 import {
     downloadAllowance,
+    readExactHistoricalFile,
     readVersionFile,
     resolveRetiredArtifact,
 } from '@/lib/search/storedFile';
@@ -31,6 +32,7 @@ import { isWithdrawal, THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { endCallerOf } from '@/lib/search/versionShare';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
+import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { searchApiBase } from '@/lib/searchApi';
 import { mintDownloadCitationToken } from '@/lib/tokens/sign';
 import { visitorToken } from '@/lib/tokens/visitor';
@@ -229,13 +231,14 @@ const serve = async ({
         return { kind: 'reply', status: 404, text: 'No dataset is shared at this link.' };
     }
 
-    const target = selectShareDownload({ share, query });
+    const nativeV2 = searchV2Enabled();
+    const target = selectShareDownload({ share, query, nativeV2 });
 
     if (target.kind === 'refused') {
         return { kind: 'reply', status: target.status, text: target.message };
     }
 
-    const reader = shareDownloadReader({ share, target, versions: versionsEnabled() });
+    const reader = shareDownloadReader({ share, target, versions: versionsEnabled(), nativeV2 });
 
     if (reader.kind === 'refused') {
         return { kind: 'reply', status: reader.status, text: reader.message };
@@ -252,12 +255,14 @@ const serve = async ({
         });
     }
 
-    if (reader.kind === 'version') {
+    if (reader.kind === 'version' || reader.kind === 'legacy-version') {
         return serveVersionDownload({
             base: searchApiBase(),
             specId: reader.specId,
             version: reader.version,
-            artifactDigest: reader.artifactDigest,
+            artifactDigest: reader.kind === 'version' ? reader.artifactDigest : undefined,
+            requireDigest: true,
+            exactFile: readExactHistoricalFile,
             signal,
             cite,
         });

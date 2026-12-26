@@ -169,6 +169,7 @@ const fetchGraphRead = async (path: string): Promise<unknown> => {
     const route = path.startsWith('/') ? path : `/api/graph/${path}`;
     const res = await apisCall(apisFetch, `${searchApiBase()}${route}`, {
         cache: 'no-store',
+        ...(route.startsWith('/v2/') && { redirect: 'error' }),
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });
 

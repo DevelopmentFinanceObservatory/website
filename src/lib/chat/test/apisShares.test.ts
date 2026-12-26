@@ -11,6 +11,8 @@ import {
     createShare,
     readShare,
     readShareRecord,
+    readShareHistory,
+    takeDown,
     readSlotCard,
     readSlotFile,
     SharesError,
@@ -82,7 +84,7 @@ const RECORD = {
 const CREATED = (call: Call) =>
     Response.json(
         { id: 'Ab3dEf7h', write_token: (call.body as { write_token: string }).write_token },
-        { status: 201 },
+        { status: 201, headers: { 'cache-control': 'no-store' } },
     );
 
 const CREATE_BODY: CreateShareBody = {
@@ -618,5 +620,58 @@ test("a slot file's call deadline covers its whole body unless the read streams 
 
         assert.equal(calls.at(-1)?.signal?.aborted, !stream, String(stream));
         assert.equal(failed instanceof SharesError && failed.code, !stream && 'backend_timeout');
+    }
+});
+
+test('first-party share operations preserve the caller and send owner proof only on deletion', async (t) => {
+    withPrivateReads(t);
+    const { backend, calls } = backendOf((call) => {
+        if (call.method === 'POST') return CREATED(call);
+        if (call.method === 'DELETE') return new Response(null, { status: 204 });
+        if (call.url.includes('/history'))
+            return Response.json(
+                { id: RECORD.id, served: [], next: null },
+                { headers: { 'cache-control': 'no-store' } },
+            );
+        if (call.url.includes('/data'))
+            return new Response('year,value', {
+                headers: {
+                    'content-type': 'text/csv',
+                    'cache-control': 'no-cache',
+                    etag: '"rows"',
+                },
+            });
+        return Response.json(
+            { frame: null, freshness: 'current', retention: null },
+            { headers: { 'cache-control': 'no-cache', etag: '"card"' } },
+        );
+    });
+    const site = {
+        ...backend,
+        firstPartyFetch: backend.fetch,
+        fetch: async (): Promise<Response> => assert.fail('Unexpected v1 share request'),
+    };
+    const made = await createShare(site, CREATE_BODY);
+    assert.deepEqual(await readShareHistory(site, made.id), { served: [], next: null });
+    await readSlotCard(site, made.id, 1);
+    const csv = await readSlotFile(site, made.id, 1, { format: 'csv', bundle: 'false' });
+    assert.equal(await csv.text(), 'year,value');
+    await takeDown(site, made.id, made.writeToken);
+    assert.deepEqual(
+        calls.map(({ method, url }) => [method, url]),
+        [
+            ['POST', APIS + '/internal/presentation/shares'],
+            ['GET', PRIVATE_PATH + '/history?limit=100'],
+            ['GET', PRIVATE_PATH + '/slots/1'],
+            ['GET', PRIVATE_PATH + '/slots/1/data?format=csv&bundle=false'],
+            ['DELETE', PRIVATE_PATH],
+        ],
+    );
+    for (const { method, headers } of calls) {
+        assert.equal(headers.get('x-dfo-caller'), 'ip:test');
+        assert.equal(
+            headers.get('x-dfo-write-token'),
+            method === 'DELETE' ? made.writeToken : null,
+        );
     }
 });

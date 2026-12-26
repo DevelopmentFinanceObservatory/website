@@ -4,13 +4,14 @@ import type { NextRequest } from 'next/server';
 
 import { limitHeaders, type LimitScope } from '@/lib/proxy/access';
 import { apisCall } from '@/lib/apis/call';
-import { setApisCaller } from '@/lib/proxy/caller';
+import { apisFirstPartyFetch } from '@/lib/apisAuth';
 import { STORAGE_ORIGIN } from '@/lib/proxy/datasetReads';
 import { legacyDatasetsRetired } from '@/lib/proxy/retiredRoutes';
 import { countAnonymous } from '@/lib/proxy/forward';
 import { datasetsFetch } from '@/lib/search/datasetsFetch';
 import { artifactHref } from '@/lib/search/searchClient';
 import { storedDownload, type VersionLinkDocument } from '@/lib/search/versionLink';
+import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { isWithdrawnReply, THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { searchApiBase } from '@/lib/searchApi';
 
@@ -49,42 +50,70 @@ export const downloadAllowance = async (
 };
 
 const LEGACY_ARTIFACT =
-    /^\/api\/datasets\/spec_[a-z0-9]+\/cv_[a-z0-9]+\/files\/(?:sha256(?::|%3[aA])[a-f0-9]+|[a-f0-9]{64})$/;
+    /^\/api\/(?:v1\/)?datasets\/(spec_[a-z0-9]+)\/(cv_[a-z0-9]+)\/files\/((?:sha256(?::|%3[aA]))?[a-f0-9]{64})$/;
 
 type FileResult = { url: string } | { status: 404 | 410 | 502; message: string };
 
-/** A stored link still follows the exact artifact after the public v1 file route retires. */
-export const resolveRetiredArtifact = async (
-    url: string,
-    request: Pick<Request, 'headers' | 'signal'>,
+/** Read only the exact recorded artifact, without following a first-party redirect. */
+export const readExactHistoricalFile = async (
+    { specId, contentVersion, digest }: { specId: string; contentVersion: string; digest: string },
+    signal?: AbortSignal,
 ): Promise<FileResult> => {
-    if (!legacyDatasetsRetired() || !LEGACY_ARTIFACT.test(url)) return { url };
-
-    const headers = new Headers();
-    setApisCaller(headers, request.headers, 'website');
-
-    const response = await apisCall(datasetsFetch, `${searchApiBase()}${url}`, {
-        headers,
+    if (
+        !/^(?:spec|ops)_[a-z0-9]+$/.test(specId) ||
+        !/^o?cv_[a-z0-9]+$/.test(contentVersion) ||
+        !/^(?:sha256:)?[a-f0-9]{64}$/.test(digest)
+    ) {
+        return { status: 404, message: 'No stored file for this version' };
+    }
+    const path = `/internal/presentation/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}/files/${encodeURIComponent(digest)}`;
+    const response = await apisCall(apisFirstPartyFetch, `${searchApiBase()}${path}`, {
         cache: 'no-store',
-        redirect: 'manual',
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(VERSION_READ_TIMEOUT_MS)]),
+        signal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(VERSION_READ_TIMEOUT_MS)])
+            : AbortSignal.timeout(VERSION_READ_TIMEOUT_MS),
     }).catch(() => null);
-
-    if (response?.status === 404 || response?.status === 410) {
+    if (response?.status === 404 || response?.status === 409 || response?.status === 410) {
         return (await isWithdrawnReply(response))
             ? { status: 410, message: THIS_VERSION_WITHDRAWN }
             : { status: 404, message: 'No stored file for this version' };
     }
+    if (response && !response.ok) await response.body?.cancel();
+    const body: unknown = response?.ok ? await response.json().catch(() => null) : null;
+    const url = body && typeof body === 'object' && 'url' in body ? body.url : null;
+    if (
+        typeof url !== 'string' ||
+        [...url].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) ||
+        !URL.canParse(url)
+    )
+        return { status: 502, message: 'The file could not be read' };
+    const parsed = new URL(url);
+    if (parsed.origin !== STORAGE_ORIGIN || parsed.username || parsed.password || parsed.hash) {
+        return { status: 502, message: 'The file could not be read' };
+    }
+    return { url };
+};
 
-    const location = response?.headers.get('location');
-    await response?.body?.cancel();
-
-    return response?.status === 302 &&
-        location &&
-        URL.canParse(location) &&
-        new URL(location).origin === STORAGE_ORIGIN
-        ? { url: location }
-        : { status: 502, message: 'The file could not be read' };
+/** Resolve a retired public artifact link through the private exact-file reader. */
+export const resolveRetiredArtifact = async (
+    url: string,
+    request: Pick<Request, 'headers' | 'signal'>,
+): Promise<FileResult> => {
+    if (!legacyDatasetsRetired() && !searchV2Enabled()) return { url };
+    const parsed = URL.canParse(url, 'https://local.invalid')
+        ? new URL(url, 'https://local.invalid')
+        : null;
+    if (!parsed) return { status: 404, message: 'No stored file for this version' };
+    const match = LEGACY_ARTIFACT.exec(parsed.pathname);
+    if (!match || parsed.search || parsed.hash) {
+        return /^\/api\/(?:v1\/)?datasets\/[^/]+\/[^/]+\/files\//.test(parsed.pathname)
+            ? { status: 404, message: 'No stored file for this version' }
+            : { url };
+    }
+    return readExactHistoricalFile(
+        { specId: match[1]!, contentVersion: match[2]!, digest: decodeURIComponent(match[3]!) },
+        request.signal,
+    );
 };
 
 /**

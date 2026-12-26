@@ -100,7 +100,7 @@ test('restoreCardRevisions: a saved fork addresses only cards issued in its own 
 test('cardDataUrl: names the revision in the path and the file in the query', () => {
     assert.equal(
         cardDataUrl(REF, { format: 'xlsx', bundle: false }),
-        '/api/presentation/components/cmp_9f8e/revisions/3/data?format=xlsx&bundle=false',
+        '/api/studio/components/cmp_9f8e/revisions/3/data?format=xlsx&bundle=false',
     );
 });
 
@@ -131,10 +131,7 @@ test('fetchCardData: names the file as Content-Disposition does', async (t) => {
     const { blob, fileName } = await fetchCardData(REF, { format: 'csv', bundle: true });
     const [url] = fetchMock.mock.calls[0]!.arguments as [string];
 
-    assert.equal(
-        url,
-        '/api/presentation/components/cmp_9f8e/revisions/3/data?format=csv&bundle=true',
-    );
+    assert.equal(url, '/api/studio/components/cmp_9f8e/revisions/3/data?format=csv&bundle=true');
     assert.equal(fileName, 'cmp_9f8e.r3.zip');
     assert.equal(blob.type, 'application/zip');
     assert.equal(blob.size, 4);
@@ -279,8 +276,8 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
 
     assert.deepEqual(asked, [
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false',
-        '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
-        '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
+        '/api/studio/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
+        '/api/studio/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false&component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2',
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false&name=aid-flows-2',
     ]);

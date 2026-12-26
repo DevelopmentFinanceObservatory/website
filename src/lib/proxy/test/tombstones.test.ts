@@ -12,10 +12,12 @@ const { legacyApi } = await import('../sunset.ts');
 const { proxyCodeEntry } = await import('../proxyCodes.ts');
 const catchAll = await import('../../../app/api/v1/[[...path]]/route.ts');
 const legacySearch = await import('../../../app/api/legacy-search/[...path]/route.ts');
-const { datasetDocuments: apiDatasets, graph: apiGraph } = await import('../legacyPublicRoutes.ts');
+const {
+    datasetDocuments: apiDatasets,
+    graph: apiGraph,
+    originalCardRows: apiCardRows,
+} = await import('../legacyPublicRoutes.ts');
 const presentationFallback = await import('../../../app/api/presentation/[...path]/route.ts');
-const apiCardRows =
-    await import('../../../app/api/presentation/components/[id]/revisions/[revision]/data/route.ts');
 
 const dataset = `spec_${'1'.repeat(32)}`;
 const version = `cv_${'2'.repeat(32)}`;
@@ -307,7 +309,7 @@ test('retired public Graph listings keep preflight and return indicator recovery
     assert.match(reply?.headers.get('access-control-expose-headers') ?? '', /Location/);
 });
 
-test('site search and stored observations stay available after public route retirement', async (t) => {
+test('site search and stored observations stay available during rollback after public route retirement', async (t) => {
     t.mock.method(accessDeps, 'visitorLimits', () => false);
     t.mock.method(accessDeps, 'admit', async (plan: AdmissionPlan) => ({
         refusedBy: null,
@@ -363,12 +365,6 @@ test('site search and stored observations stay available after public route reti
         404,
     );
 
-    process.env.V2_SEARCH_ENABLED = 'true';
-    assert.equal(
-        (await legacySearch.POST(req(options, 'POST', headers), optionsContext)).status,
-        404,
-    );
-
     const observations = await legacySearch.GET(
         req(`/api/legacy-search/datasets/${dataset}/${version}/observations`, 'GET', headers),
         { params: Promise.resolve({ path: ['datasets', dataset, version, 'observations'] }) },
@@ -394,6 +390,24 @@ test('site search and stored observations stay available after public route reti
 
     assert.equal(observations.status, 410);
     assert.equal((await observations.json()).code, 'snapshot_revoked');
+
+    process.env.V2_SEARCH_ENABLED = 'true';
+    for (const [url, segments, method] of [
+        [options, ['search', 'options'], 'POST'],
+        ['/api/legacy-search/search/resolve', ['search', 'resolve'], 'POST'],
+        ['/api/legacy-search/search/catalogue?place=country%2FKEN', ['search', 'catalogue'], 'GET'],
+        [
+            `/api/legacy-search/datasets/${dataset}/${version}/observations`,
+            ['datasets', dataset, version, 'observations'],
+            'GET',
+        ],
+    ] as const) {
+        const answer = await legacySearch[method](req(url, method, headers), {
+            params: Promise.resolve({ path: [...segments] }),
+        });
+        assert.equal(answer.status, 404);
+        assert.equal((await answer.json()).code, 'not_found');
+    }
     assert.deepEqual(calls, [
         'POST /api/search/options',
         `GET /api/datasets/${dataset}/${version}/observations`,

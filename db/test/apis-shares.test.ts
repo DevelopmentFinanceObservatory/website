@@ -253,7 +253,10 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                           },
                           { headers: { 'cache-control': 'no-store' } },
                       )
-                    : new Response(null, { status: 204 }),
+                    : Response.json(
+                          { id: write.shareId, revision: 2 },
+                          { headers: { 'cache-control': 'no-store' } },
+                      ),
             );
             assert.equal(
                 await ownerShareWrite(
@@ -266,11 +269,31 @@ test('owner writes to shares held in dfo-apis', async (t) => {
             assert.deepEqual(calls, [
                 { url: metadataPath, method: 'GET', token: null },
                 {
-                    url: '/api/presentation/shares/Ab3dEf7h/snapshot',
+                    url: metadataPath + '/snapshot',
                     method: 'POST',
                     token: 'shw_made',
                 },
             ]);
+
+            const removal = { shareId: 'Ab3dEf7z', userId: 'owner' };
+            await putShareToken(db, { ...removal, writeToken: 'shw_made' });
+            for (const [extra, expected] of [
+                [{}, 'forbidden'],
+                [{ cause: 'write_token_invalid' }, 'not_found'],
+            ] as const) {
+                const service = backendOf(() => problemReply(403, 'forbidden', extra)).backend;
+                const attempt = ownerShareWrite(
+                    { db, backend: { ...service, firstPartyFetch: service.fetch }, expire },
+                    { ...removal, action: 'delete' },
+                );
+                if (expected === 'forbidden') {
+                    await assert.rejects(attempt, { code: expected });
+                    assert.equal(await readShareToken(db, removal), 'shw_made');
+                } else {
+                    assert.equal(await attempt, expected);
+                    assert.equal(await readShareToken(db, removal), null);
+                }
+            }
         },
     );
 

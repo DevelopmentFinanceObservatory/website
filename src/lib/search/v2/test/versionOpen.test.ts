@@ -485,3 +485,30 @@ test("postVersionShare names dfo-apis' refusal code and cause from every share r
     );
     assert.deepEqual(await postVersionShare(body, answering(200, { id: 'abc' })), { id: 'abc' });
 });
+
+test('an unversioned old snapshot is visibly identified as live', () => {
+    const [target] = shareTargets({
+        id: 'old',
+        mode: 'snapshot',
+        query: 'aid',
+        refs: [{ partIndex: 0, variableText: 'aid', specId: SPEC, contentVersion: null }],
+    });
+    assert.equal(target?.version, null);
+    assert.equal(target?.liveFallback, true);
+});
+
+test('a malformed stored snapshot version is not treated as an unversioned live snapshot', async () => {
+    const [target] = shareTargets({
+        id: 'old',
+        mode: 'snapshot',
+        query: 'aid',
+        refs: [{ partIndex: 0, variableText: 'aid', specId: SPEC, contentVersion: 'invalid' }],
+    });
+    assert.ok(target);
+    assert.equal(target.version, 'invalid');
+    assert.equal(target.liveFallback, undefined);
+    const { calls, fetchImpl } = api(() => json(404, problemBody(404, 'not_found')));
+    const [result] = await openVersions([target], { base: '', fetchImpl });
+    assert.equal(result?.facts, null);
+    assert.deepEqual(calls, [`GET /v2/datasets/${SPEC}/versions/invalid`]);
+});

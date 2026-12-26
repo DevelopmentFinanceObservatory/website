@@ -204,6 +204,15 @@ jobs:
             - name: Install headless Chromium
               run: pnpm exec playwright-core install --with-deps --only-shell chromium
 
+            - name: Browse the website after removing v1
+              if: matrix.shard == 1
+              env:
+                  PGHOST: localhost
+                  PGPORT: 5432
+                  PGUSER: postgres
+                  PGPASSWORD: postgres
+              run: pnpm test:v1-removal --browser
+
             - name: Studio replay
               env:
                   PGHOST: localhost

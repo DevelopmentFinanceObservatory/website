@@ -163,6 +163,13 @@ const view = async (
             });
         }
         if (origin === ORIGIN && pathname === '/api/events') return route.fulfill({ status: 204 });
+        if (
+            native &&
+            /^\/api\/(?:v1\/|legacy-search\/|datasets(?:\/|$)|search(?:\/|$))/.test(pathname)
+        ) {
+            errors.push(`Unexpected v1 request ${route.request().url()}`);
+            return route.abort();
+        }
         if (origin === ORIGIN && pathname in handlers) {
             calls.push(`${route.request().method()} ${pathname}`);
             return handlers[pathname]!(route);
@@ -672,3 +679,161 @@ test(
         assert.deepEqual(errors, []);
     },
 );
+
+test(
+    'native old spec link displays its stored version and downloads its CSV without v1',
+    replay,
+    async (t) => {
+        const version = `cv_${'a1'.repeat(16)}`;
+        const facts = `/v2/datasets/${spec}/versions/${version}`;
+        const csv = 'year,population\n2021,31415\n';
+        const requests: string[] = [];
+        const storage = createServer((request, response) => {
+            requests.push(`${request.method} ${request.url}`);
+            response
+                .writeHead(200, {
+                    'Content-Type': 'text/csv',
+                    'Content-Disposition': 'attachment; filename="population.csv"',
+                })
+                .end(csv);
+        });
+        const listening = once(storage, 'listening');
+        storage.listen(0, '127.0.0.1');
+        await listening;
+        t.after(() => storage.close());
+        const address = storage.address();
+        assert.ok(address && typeof address === 'object');
+        const fileUrl = `http://127.0.0.1:${address.port}/population.csv`;
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ spec, v: version }),
+            {
+                [facts]: (route) =>
+                    route.fulfill({
+                        json: versionFacts({
+                            dataset: spec,
+                            id: version,
+                            sentence: 'Saved population',
+                            files: { csv: { href: fileUrl, state: 'stored' } },
+                        }),
+                    }),
+            },
+            { native: true, fileUrl },
+        );
+        await page.getByText('Saved population', { exact: true }).waitFor();
+        const [download] = await Promise.all([
+            page.waitForEvent('download'),
+            page.getByRole('link', { name: 'Download CSV' }).click(),
+        ]);
+        assert.equal(await readFile(await download.path(), 'utf8'), csv);
+        assert.deepEqual(calls, [`GET ${facts}`]);
+        assert.deepEqual(requests, ['GET /population.csv']);
+        assert.deepEqual(errors, []);
+    },
+);
+
+test('native old snapshot shows live data when its version is absent', replay, async (t) => {
+    const dataset = `/v2/datasets/${spec}`;
+    const version = `cv_${'a1'.repeat(16)}`;
+    const { page, calls, errors } = await view(
+        t,
+        new URLSearchParams({ share }),
+        {
+            [`/api/share/${share}`]: snapshotShare(null),
+            [`${dataset}/versions`]: (route) =>
+                route.fulfill({
+                    json: versionFacts({
+                        dataset: spec,
+                        id: version,
+                        sentence: 'Current population',
+                    }),
+                }),
+        },
+        { native: true },
+    );
+    await page.getByText('Current population', { exact: true }).waitFor();
+    await page
+        .getByText('This older snapshot did not store a version. These figures are live data.', {
+            exact: true,
+        })
+        .waitFor();
+    assert.deepEqual(calls, [`GET /api/share/${share}`, `POST ${dataset}/versions`]);
+    assert.deepEqual(errors, []);
+});
+
+test(
+    'native old share names withdrawn parts without requesting v1 or withdrawn data',
+    replay,
+    async (t) => {
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ share }),
+            {
+                [`/api/share/${share}`]: (route) =>
+                    route.fulfill({
+                        json: { id: share, query, mode: 'snapshot', refs: [], withdrawnParts: [0] },
+                    }),
+            },
+            { native: true },
+        );
+        await page.getByText('The data for part 1 was withdrawn.', { exact: true }).waitFor();
+        assert.deepEqual(calls, [`GET /api/share/${share}`]);
+        assert.deepEqual(errors, []);
+    },
+);
+
+test('native old edited link displays its restored answer without v1', replay, async (t) => {
+    const restored = streamFixtures.keepAlive;
+    assert.equal(restored.ends.kind, 'answer');
+    if (restored.ends.kind !== 'answer') throw new Error('answer missing');
+    const encoded = await encodePermalinkState({
+        query: restored.ends.answer.question,
+        edits: [
+            {
+                part: 0,
+                variableText: 'population',
+                entry: {
+                    entry_kind: 'parsed',
+                    part: { variable_text: 'population', entities: [{ text: 'Kenya' }] },
+                },
+            },
+        ],
+    });
+    const { page, calls, errors } = await view(
+        t,
+        new URLSearchParams({ s: encoded }),
+        {
+            '/api/search-restore': (route) => {
+                assert.deepEqual(route.request().postDataJSON(), { permalink: encoded });
+                return route.fulfill({
+                    contentType: 'text/event-stream',
+                    body: restored.transcript,
+                });
+            },
+        },
+        { native: true },
+    );
+    await page.getByText('Kenya', { exact: true }).first().waitFor();
+    assert.deepEqual(calls, ['POST /api/search-restore']);
+    assert.deepEqual(errors, []);
+});
+
+test('native old snapshot share reads its stored version without v1', replay, async (t) => {
+    const version = `cv_${'a1'.repeat(16)}`;
+    const facts = `/v2/datasets/${spec}/versions/${version}`;
+    const { page, calls, errors } = await view(
+        t,
+        new URLSearchParams({ share }),
+        {
+            [`/api/share/${share}`]: snapshotShare(version),
+            [facts]: (route) =>
+                route.fulfill({
+                    json: versionFacts({ dataset: spec, id: version, sentence: 'Saved snapshot' }),
+                }),
+        },
+        { native: true },
+    );
+    await page.getByText('Saved snapshot', { exact: true }).waitFor();
+    assert.deepEqual(calls, [`GET /api/share/${share}`, `GET ${facts}`]);
+    assert.deepEqual(errors, []);
+});

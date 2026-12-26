@@ -9,8 +9,8 @@
  *   `/data?spec=<id>[&spec=<id>...]` the latest version of each dataset
  *   (route 8). This is also the permalink of an edited answer.
  *
- * An edited search's permalink from the v1 page (`/data?s=<state>`) holds
- * v1 entries and opens on the v1 page (searchPageFor).
+ * An edited search's permalink from the v1 page (`/data?s=<state>`) is
+ * restored through the first-party Search restore route.
  *
  * A share or link stored on the v1 path names identity version 1 ids. The
  * API's id map answers them: route 6 and route 8 answer 308 to the dataset's
@@ -60,6 +60,7 @@ export type VersionTarget = {
     dataset: string;
     version: string | null;
     question: string | null;
+    liveFallback?: boolean;
 };
 
 /** What a search page URL asks the v2 page to open, or null for none. */
@@ -147,8 +148,9 @@ export const shareTargets = (share: OpenedShare): VersionTarget[] =>
         return {
             partIndex: ref.partIndex,
             dataset: ref.specId,
-            version: share.mode === 'snapshot' && stored && VERSION_ID.test(stored) ? stored : null,
+            version: share.mode === 'snapshot' ? (stored ?? null) : null,
             question: ref.variableText,
+            ...(share.mode === 'snapshot' && stored == null ? { liveFallback: true } : {}),
         };
     });
 

@@ -181,9 +181,11 @@ export const parsePreparingQuery = (
 export const selectShareDownload = ({
     share,
     query,
+    nativeV2 = false,
 }: {
     share: Pick<SearchShare, 'id' | 'mode' | 'refs' | 'withdrawnParts'>;
     query: Query;
+    nativeV2?: boolean;
 }): ShareDownload => {
     const part = query.get('part');
 
@@ -228,6 +230,14 @@ export const selectShareDownload = ({
             );
         }
 
+        if (nativeV2 && ref.contentVersion === null) {
+            return {
+                kind: 'live',
+                specId: ref.specId,
+                rendering: PLAIN_CSV,
+                path: `/v2/datasets/${ref.specId}/versions`,
+            };
+        }
         if (!ref.contentVersion || !VERSION_SHAPE.test(ref.contentVersion)) {
             return refused(404, 'This share stored no version of the dataset.');
         }
@@ -280,13 +290,14 @@ export type ShareDownloadReader =
     | { kind: 'live' }
     | { kind: 'snapshot' }
     | { kind: 'version'; specId: string; version: string; artifactDigest: string }
+    | { kind: 'legacy-version'; specId: string; version: string }
     | { kind: 'latest'; specId: string; rendering: FileRendering }
     | { kind: 'refused'; status: number; message: string };
 
 /**
- * The reader a share download takes, chosen by the format the share was
- * stored in, whatever the switches say now, since a stored share outlives
- * them. A v1 share (`identityVersion` absent) reads as it did before v2
+ * The reader a share download takes. With native v2 Search enabled, older
+ * shares also use version reads; otherwise their stored format selects the
+ * reader. A v1 share (`identityVersion` absent) reads as it did before v2
  * search: a live part through the definition door (serveLiveDownload), a
  * snapshot part's version, by its digest first, through the v1 version door,
  * or on the `/v2` version path when it was captured there and `versions`
@@ -299,11 +310,25 @@ export const shareDownloadReader = ({
     share,
     target,
     versions,
+    nativeV2 = false,
 }: {
     share: Pick<SearchShare, 'identityVersion'>;
     target: Exclude<ShareDownload, { kind: 'refused' }>;
     versions: boolean;
+    nativeV2?: boolean;
 }): ShareDownloadReader => {
+    if (nativeV2 && share.identityVersion !== 2) {
+        return target.kind === 'live'
+            ? { kind: 'latest', specId: target.specId, rendering: target.rendering }
+            : target.artifactDigest
+              ? {
+                    kind: 'version',
+                    specId: target.specId,
+                    version: target.contentVersion,
+                    artifactDigest: target.artifactDigest,
+                }
+              : { kind: 'legacy-version', specId: target.specId, version: target.contentVersion };
+    }
     if (share.identityVersion === 2) {
         if (target.kind === 'live') {
             return { kind: 'latest', specId: target.specId, rendering: target.rendering };
@@ -895,8 +920,8 @@ const citeBundleBeforeRedirect = async (
  * frame makes no bundle, and a bundle listed with no wait can have failed for
  * good, which its link says (failedForGood). Either serves the file whose
  * `sha256:<sha256>` is the part's stored `artifactDigest` (the CSV its capture
- * kept, see captureVersion), or its CSV when a rewrite gave that another
- * digest (logDigestFallback). A v1 capture's
+ * kept, see captureVersion). When `requireDigest` is set, no other file may
+ * stand in for that digest. A v1 capture's
  * `content_version` reads the same way: the id map answers 308 to its kept
  * version, which `fetch` follows. A file not written yet (a facts entry
  * marked pending, or route 11's 503 `file_pending`) answers 503 with route
@@ -909,6 +934,8 @@ export const serveVersionDownload = async ({
     specId,
     version,
     artifactDigest,
+    requireDigest = false,
+    exactFile,
     signal,
     cite,
     fetchImpl = datasetsFetch,
@@ -917,6 +944,11 @@ export const serveVersionDownload = async ({
     specId: string;
     version: string;
     artifactDigest?: string;
+    requireDigest?: boolean;
+    exactFile?: (
+        target: { specId: string; contentVersion: string; digest: string },
+        signal?: AbortSignal,
+    ) => Promise<{ url: string } | { status: 404 | 410 | 502; message: string }>;
     signal?: AbortSignal;
     cite?: CiteBundle;
     fetchImpl?: typeof fetch;
@@ -963,6 +995,22 @@ export const serveVersionDownload = async ({
             version,
             STORED_WITHDRAWN,
         );
+
+    if (requireDigest && artifactDigest) {
+        const captured = fileFor({ digest: artifactDigest }, facts);
+        if (captured.kind === 'absent') {
+            if (!exactFile) return reply(404, NO_VERSION);
+            const exact = await exactFile(
+                { specId, contentVersion: version, digest: artifactDigest },
+                signal,
+            );
+            return 'url' in exact
+                ? { kind: 'redirect', status: 302, location: exact.url }
+                : reply(exact.status, exact.message);
+        }
+        if (captured.kind === 'pending') return reply(503, FILE_PENDING, captured.retryAfter);
+        return serve(captured.file, captured.name);
+    }
 
     // The facts name no wait for a bundle that no job is writing, so its own
     // link says whether one will be written.

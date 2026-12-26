@@ -23,18 +23,10 @@ import {
 import type { CardRef, FrameRef } from './widgets.ts';
 
 /**
- * The website's calls to dfo-apis' share routes, and the only module that
- * knows their paths, bodies, and headers:
- *
- *   POST   {apis}/api/presentation/shares                         createShare
- *   GET    {apis}/internal/presentation/shares/{id}               readShare, readShareRecord
- *   GET    {apis}/api/presentation/shares/{id}                    rollback metadata
- *   GET    {apis}/api/presentation/shares/{id}/history            readShareHistory
- *   POST   {apis}/api/presentation/shares/{id}/snapshot           (token) ownerShareWrite
- *   DELETE {apis}/api/presentation/shares/{id}                    (token) ownerShareWrite,
- *                                                                  createOwnedShare
- *   GET    {apis}/api/presentation/shares/{id}/slots/{n}          readSlotCard
- *   GET    {apis}/api/presentation/shares/{id}/slots/{n}/data     readSlotFile
+ * Share operations use one store. The website authenticates each call to
+ * /internal/presentation/shares when versions or components are enabled.
+ * During rollback it uses /api/presentation/shares. Both routes require
+ * the owner's write token for snapshots and deletion.
  *
  * dfo-apis mints every share id. The website mints each create's `shw_`
  * write token (`mintWriteToken`), so a create that failed on the way can be
@@ -194,13 +186,13 @@ const MAX_TITLE = 300;
 const FIRST_HISTORY_PAGE = 100;
 const HISTORY_PAGE = 500;
 
-const sharePath = (id: string, protectedRead = false): string => {
+const sharePath = (id: string): string => {
     // The id is the viewer's URL segment, so only dfo-apis' own form reaches a path.
     if (!SHARE_ID.test(id)) {
         throw new SharesError('not_found', { status: 404 });
     }
 
-    return `/${protectedRead ? 'internal' : 'api'}/presentation/shares/${id}`;
+    return `/${id}`;
 };
 
 const CARD_POINTER = /^\/payload\/widgets\/(\d+)$/;
@@ -228,17 +220,43 @@ const issueCards = (
     return cardIds.length ? { cardIds, beyondCards: ids.includes(null) } : {};
 };
 
-const refusalOf = async (res: Response, sent?: unknown): Promise<SharesError> => {
+// The private route distinguishes a missing service grant from a rejected
+// share token. Only the latter allows the account to forget its token.
+const shareRefusal = (status: number, code: unknown, cause: unknown): unknown => {
+    if (status === 403 && code === 'forbidden' && cause === 'write_token_invalid') return cause;
+    if (
+        status === 404 &&
+        code === 'not_found' &&
+        (cause === 'frame_not_served' || cause === 'frame_unavailable')
+    )
+        return cause;
+    if (status === 410 && code === 'version_expired' && cause === 'frame_expired') return cause;
+    if (
+        status === 400 &&
+        code === 'request_invalid' &&
+        (cause === 'share_not_convertible' || cause === 'version_required')
+    )
+        return cause;
+    return code;
+};
+
+const refusalOf = async (
+    res: Response,
+    sent: unknown,
+    privateRoute: boolean,
+): Promise<SharesError> => {
     const body = namedWithdrawal(asRecord(await res.json().catch(() => null)));
-    const code = body?.['code'];
+    const raw = body?.['code'];
+    const code = privateRoute ? shareRefusal(res.status, raw, body?.['cause']) : raw;
     const wait = Number(res.headers.get('retry-after'));
-    const cause = asRecord(body?.['cause'])?.['code'];
+    const params = asRecord(body?.['params']);
+    const cause = privateRoute ? params?.['frame_reason'] : asRecord(body?.['cause'])?.['code'];
 
     return new SharesError(typeof code === 'string' && CODE.test(code) ? code : 'backend_refused', {
         status: res.status,
         retryable: refusalRetryable(body, res.status),
         ...(typeof cause === 'string' && CODE.test(cause) ? { causeCode: cause } : {}),
-        ...issueCards(body?.['issues'], sent),
+        ...issueCards(privateRoute ? params?.['share_issues'] : body?.['issues'], sent),
         ...(Number.isFinite(wait) && wait > 0 ? { retryAfterS: wait } : {}),
     });
 };
@@ -256,6 +274,11 @@ const send = async (
         streamed?: boolean;
     } = {},
 ): Promise<Response> => {
+    const privateRoute = protectedShareReadsEnabled();
+    const transport = privateRoute
+        ? (backend.firstPartyFetch ?? apisFirstPartyFetch)
+        : backend.fetch;
+    const root = privateRoute ? '/internal/presentation/shares' : '/api/presentation/shares';
     const headers = new Headers({ accept: 'application/json' });
 
     if (init.ifNoneMatch) {
@@ -285,7 +308,7 @@ const send = async (
 
     try {
         try {
-            res = await apisCall(backend.fetch, `${backend.base}${path}`, {
+            res = await apisCall(transport, `${backend.base}${root}${path}`, {
                 method: init.method ?? 'GET',
                 headers,
                 body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -304,7 +327,7 @@ const send = async (
 
         // A 304 answers a request that sent `If-None-Match`.
         if (!res.ok && !(init.ifNoneMatch && res.status === 304)) {
-            throw await refusalOf(res, init.body);
+            throw await refusalOf(res, init.body, privateRoute);
         }
     } finally {
         if (timer) {
@@ -496,7 +519,7 @@ export const createShare = async (
             write_token: writeToken,
         },
     };
-    const create = async () => json(await send(backend, '/api/presentation/shares', request));
+    const create = async () => json(await send(backend, '', request));
     const body = await create().catch((error: unknown) => {
         if (isRetryableCreate(error)) {
             return create();
@@ -514,7 +537,7 @@ export const createShare = async (
     return { id, writeToken: held };
 };
 
-/** Whether the website reads historical metadata with the refresh grant. */
+/** Whether the website uses authenticated operations on the share store. */
 export const protectedShareReadsEnabled = (): boolean =>
     versionsEnabled() || componentPagesEnabled();
 
@@ -544,11 +567,7 @@ const readRecord = async (
     id: string,
     protectedRead: boolean,
 ): Promise<ShareRecord> => {
-    const path = sharePath(id, protectedRead);
-    const reader = protectedRead
-        ? { ...backend, fetch: backend.firstPartyFetch ?? apisFirstPartyFetch }
-        : backend;
-    const body = await json(await send(reader, path));
+    const body = await json(await send(backend, sharePath(id)));
     const { kind, mode, title, slots, payload, created_at: createdAt, revision } = body;
 
     if (
@@ -771,8 +790,10 @@ export const createOwnedShare = async (
 };
 
 // The refusals that say the share is gone or its token grants nothing.
-const isLostShare = ({ code }: SharesError): boolean =>
-    code === 'not_found' || code.startsWith('write_token_');
+const isLostShare = ({ code, status }: SharesError): boolean =>
+    (status === 404 && code === 'not_found') ||
+    (status === 403 && code === 'write_token_invalid') ||
+    (status === 401 && code === 'write_token_required');
 
 // The kinds a switch to snapshot applies to. A conversation share is always
 // a snapshot, and a search share has no slots for dfo-apis to pin.

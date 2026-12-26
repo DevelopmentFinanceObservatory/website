@@ -1047,3 +1047,122 @@ test('a withdrawn share part cannot serve a surviving file in its place', () => 
         gone,
     );
 });
+
+test('native v2 reads legacy snapshots by their stored version and live shares as latest', () => {
+    assert.deepEqual(
+        shareDownloadReader({ share: {}, target: SNAPSHOT, versions: true, nativeV2: true }),
+        V2_READ,
+    );
+    assert.deepEqual(
+        shareDownloadReader({ share: {}, target: LIVE, versions: true, nativeV2: true }),
+        { kind: 'latest', specId: LIVE.specId, rendering: LIVE.rendering },
+    );
+});
+
+test('native v2 serves an unversioned old snapshot as live CSV, while rollback refuses it', () => {
+    const share = { id: 'old', mode: 'snapshot' as const, refs: [ref(0, 'spec_a1')] };
+    const query = new URLSearchParams();
+    const native = selectShareDownload({ share, query, nativeV2: true });
+    assert.equal(native.kind, 'live');
+    if (native.kind !== 'live') throw new Error('expected live');
+    assert.deepEqual(native.rendering, { format: 'csv', bundle: false });
+    assert.equal(selectShareDownload({ share, query }).kind, 'refused');
+});
+
+test('an explicitly requested captured digest never falls back to another file', async () => {
+    const api = versionPath({
+        files: {
+            bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
+            csv: V2_CSV,
+        },
+    });
+    const answer = await serveVersionDownload({
+        base: 'https://api',
+        specId: V2_SPEC,
+        version: V2_CV,
+        artifactDigest: `sha256:${'ff'.repeat(32)}`,
+        requireDigest: true,
+        fetchImpl: api.fetchImpl,
+    });
+    assert.equal(answer.kind, 'reply');
+    if (answer.kind === 'reply') assert.equal(answer.status, 404);
+    assert.deepEqual(
+        api.calls.map(({ url }) => url),
+        [`https://api${V2_VERSION}`],
+    );
+});
+
+test('an explicitly requested captured digest selects those bytes over the bundle', async () => {
+    const api = versionPath({
+        files: {
+            bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
+            csv: V2_CSV,
+        },
+    });
+    const answer = await serveVersionDownload({
+        base: 'https://api',
+        specId: V2_SPEC,
+        version: V2_CV,
+        artifactDigest: CSV_DIGEST,
+        requireDigest: true,
+        fetchImpl: api.fetchImpl,
+    });
+    assert.deepEqual(answer, { kind: 'redirect', status: 302, location: STORAGE });
+    assert.deepEqual(
+        api.calls.map(({ url }) => url),
+        [`https://api${V2_VERSION}`, `https://api${V2_VERSION}/data?format=csv`],
+    );
+});
+
+test('an omitted captured digest uses only an exact first-party lookup', async () => {
+    const api = versionPath({
+        files: { bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' } },
+    });
+    const exact: unknown[] = [];
+    const answer = await serveVersionDownload({
+        base: 'https://api',
+        specId: V2_SPEC,
+        version: V2_CV,
+        artifactDigest: CSV_DIGEST,
+        requireDigest: true,
+        fetchImpl: api.fetchImpl,
+        exactFile: async (target) => {
+            exact.push(target);
+            return { url: 'https://storage.googleapis.com/bucket/captured' };
+        },
+    });
+    assert.deepEqual(answer, {
+        kind: 'redirect',
+        status: 302,
+        location: 'https://storage.googleapis.com/bucket/captured',
+    });
+    assert.deepEqual(exact, [{ specId: V2_SPEC, contentVersion: V2_CV, digest: CSV_DIGEST }]);
+    assert.deepEqual(
+        api.calls.map(({ url }) => url),
+        [`https://api${V2_VERSION}`],
+    );
+});
+
+for (const [status, code] of [
+    [404, 'version_unknown'],
+    [410, 'version_withdrawn'],
+] as const) {
+    test(`a ${code} route 10 refusal never tries the historical file`, async () => {
+        let attempted = false;
+        const fetchImpl = apisReplies(async () => problemReply(status, code));
+        const answer = await serveVersionDownload({
+            base: 'https://api',
+            specId: V2_SPEC,
+            version: V2_CV,
+            artifactDigest: CSV_DIGEST,
+            requireDigest: true,
+            fetchImpl,
+            exactFile: async () => {
+                attempted = true;
+                return { url: 'https://storage.googleapis.com/b/file' };
+            },
+        });
+        assert.equal(answer.kind, 'reply');
+        assert.equal(attempted, false);
+    });
+}

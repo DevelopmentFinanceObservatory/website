@@ -90,6 +90,11 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
         <div className={styles.results}>
             {opened.target.question && <p className={styles.eyebrow}>{opened.target.question}</p>}
             {facts.sentence && <p className={styles.resultsTitle}>{facts.sentence}</p>}
+            {opened.target.liveFallback && (
+                <p className={styles.stepsLine}>
+                    This older snapshot did not store a version. These figures are live data.
+                </p>
+            )}
             {opened.instead && (
                 <p className={styles.stepsLine}>
                     {opened.instead === 'latest'
