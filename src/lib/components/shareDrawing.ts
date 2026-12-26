@@ -11,7 +11,7 @@ const drawnIn = (page: Component, slot: number): Component | null => {
 
     if (typeof item !== 'string') return item ?? null;
 
-    const problem = page.problems[item];
+    const problem = page.problems[slot - 1];
 
     if (problem?.retryable) throw new ComponentError(problem.code, undefined, true);
 

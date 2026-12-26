@@ -356,7 +356,7 @@ const checkComponentPage = async (
                 };
 
                 if (typeof item === 'string') {
-                    const { code, retryable } = problems[item] ?? {
+                    const { code, retryable } = problems[index] ?? {
                         code: 'backend_invalid',
                         retryable: false,
                     };

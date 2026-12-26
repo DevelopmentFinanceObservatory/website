@@ -29,9 +29,13 @@ const VIEWS = ['line', 'bar', 'table'] as const;
 
 export type ComponentView = (typeof VIEWS)[number];
 
-/** What dfo-apis finds wrong with one item of a page: its place in `items`, and whether asking again
- *  can succeed. */
-export type ItemFault = Pick<ItemProblem, 'code' | 'cause'> & { place: number; retryable: boolean };
+/** What dfo-apis finds wrong with one item of a page: its place in `items`, the `member` of it at
+ *  fault, such as `title`, if one is, and whether asking again can succeed. */
+export type ItemFault = Pick<ItemProblem, 'code' | 'cause'> & {
+    place: number;
+    member?: string;
+    retryable: boolean;
+};
 
 /** What a read of a component and the answer to a write both state. */
 type ComponentBase = {
@@ -70,9 +74,9 @@ export type Component = ComponentBase & {
     staleReason: string | null;
     history: { version: string; since: string }[];
     items: (string | Component)[];
-    /** The fault that keeps each item an id, by that id. Empty from a read that
-     *  does not expand the items. */
-    problems: Record<string, ItemFault>;
+    /** The fault that keeps each item an id, by its place in `items`. Empty from
+     *  a read that does not expand the items. */
+    problems: Record<number, ItemFault>;
     rows: FrameRow[];
     /** How many of the drawing's rows are not frame rows (isFrameRow), and so
      *  are left out of `rows`. */
@@ -166,12 +170,13 @@ const itemFaultsOf = (value: unknown): ItemFault[] =>
     (Array.isArray(value) ? value : []).flatMap((entry) => {
         const { pointer, code, cause, action } = asRecord(entry) ?? {};
         // The item itself, as /items/3, or a member of it, as /items/3/title.
-        const place = /^\/items\/(\d+)(?:\/|$)/.exec(text(pointer) ?? '')?.[1];
+        const [, place, member] = /^\/items\/(\d+)(?:\/(.+))?$/.exec(text(pointer) ?? '') ?? [];
 
         return place !== undefined && typeof code === 'string'
             ? [
                   {
                       place: Number(place),
+                      ...(member !== undefined && { member }),
                       code,
                       ...(typeof cause === 'string' && { cause }),
                       retryable: action === 'retry',
@@ -279,11 +284,9 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
             : [],
         items,
         problems: Object.fromEntries(
-            itemFaultsOf(body.problems).flatMap((fault) => {
-                const item = items[fault.place];
-
-                return typeof item === 'string' ? [[item, fault]] : [];
-            }),
+            itemFaultsOf(body.problems).flatMap((fault) =>
+                typeof items[fault.place] === 'string' ? [[fault.place, fault]] : [],
+            ),
         ),
         rows,
         droppedRows: served.length - rows.length,
@@ -311,13 +314,13 @@ const WITHDRAWAL_CODES: ReadonlySet<string> = new Set([
 export const isWithdrawal = (error: unknown): boolean =>
     error instanceof ComponentError && error.status === 410 && WITHDRAWAL_CODES.has(error.code);
 
-/** The items of `page` served as ids because they or their data were withdrawn. */
-export const withdrawnItems = ({ problems }: Component): string[] =>
-    Object.keys(problems).filter((id) => WITHDRAWAL_CODES.has(problems[id]!.code));
+/** Whether the item at `place` of `page` is served as an id because it or its data was withdrawn. */
+export const isWithdrawnItem = ({ problems }: Component, place: number): boolean =>
+    WITHDRAWAL_CODES.has(problems[place]?.code ?? '');
 
-/** The items of `page` served as ids for a fault that may pass. */
-export const faultyItems = ({ problems }: Component): string[] =>
-    Object.keys(problems).filter((id) => problems[id]!.retryable);
+/** The faults that may pass of the items of `page` served as ids. */
+export const passingFaults = ({ problems }: Component): ItemFault[] =>
+    Object.values(problems).filter(({ retryable }) => retryable);
 
 /** The code of a call that got no reply the site takes. */
 const unsentCode = (error: unknown): string =>

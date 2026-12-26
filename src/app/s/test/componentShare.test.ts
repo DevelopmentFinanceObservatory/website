@@ -125,6 +125,36 @@ const rendered = (body: object): string => {
     return renderToStaticMarkup(createElement(ComponentShare, { component }));
 };
 
+test('an item served as an id says what a reader may do about it, each time the page shows it', () => {
+    const [item, other] = ['comp_00000000000000000000000002', 'comp_00000000000000000000000003'];
+    const items = [item, item, other, other, other];
+    const page = componentOf({
+        ...common,
+        id: 'comp_00000000000000000000000001',
+        kind: 'page',
+        live: true,
+        items,
+        problems: [
+            { pointer: '/items/0', code: 'service_unavailable', action: 'retry' },
+            { pointer: '/items/1', code: 'select_limit_exceeded', action: 'fix' },
+            { pointer: '/items/2', code: 'version_withdrawn', action: 'stop' },
+            { pointer: '/items/3', code: 'not_found', action: 'stop' },
+        ],
+    });
+
+    assert.ok(page);
+
+    const html = renderToStaticMarkup(createElement(ComponentShare, { component: page }));
+    const said = [...html.matchAll(/<p>([^<]+)<\/p>/g)].map(([, text]) => text);
+
+    assert.equal(said.length, items.length);
+    assert.match(said[0] ?? '', /try again/i);
+    assert.match(said[1] ?? '', /too large/);
+    // A reader does not learn which of these an item is.
+    assert.equal(new Set(said.slice(2)).size, 1);
+    assert.equal(new Set(said).size, 3);
+});
+
 test('an unavailable saved component occupies its page slot without exposing its ID', () => {
     const unavailableId = 'comp_00000000000000000000000002';
     const html = rendered({
@@ -818,7 +848,10 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
 
     assert.ok(bare && cite);
 
-    const plain = embed(pageOf([bare, cite, chartOf([]).id])).board;
+    const plain = embed({
+        ...pageOf([bare, cite, chartOf([]).id]),
+        problems: { 2: { place: 2, code: 'select_limit_exceeded', retryable: false } },
+    }).board;
 
     assert.deepEqual(
         plain.widgets.map(({ kind }: { kind: string }) => kind),
@@ -826,6 +859,7 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
     );
     assert.equal(plain.widgets[0].rows[0].includes('42'), true);
     assert.deepEqual(Object.keys(plain.unavailable), ['card-3']);
+    assert.match(plain.unavailable['card-3'], /too large/);
 
     // The foot says why where it is so of every card, and each card says it itself where it is not.
     const why = /^These figures|before an update that was not used.*count some amounts twice/;

@@ -305,10 +305,11 @@ test("a component page's citations take the titles its cards are served with", (
             kind: 'page',
             items,
             problems: Object.fromEntries(
-                withdrawn.map((id, place) => [
-                    id,
-                    { place, code: 'version_withdrawn', retryable: false },
-                ]),
+                withdrawn.map((id) => {
+                    const place = items.indexOf(id);
+
+                    return [place, { place, code: 'version_withdrawn', retryable: false }];
+                }),
             ),
         }) as unknown as Component;
     const note = line('Notes', { kind: 'note' });

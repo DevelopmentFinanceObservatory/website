@@ -3,7 +3,7 @@ import Image from 'next/image';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { CanvasNote } from '@/components/organisms/Studio/canvas/LiveNote';
-import { type Component, hasDrawing, isDrawn } from '@/lib/components/client';
+import { type Component, hasDrawing, isDrawn, type ItemFault } from '@/lib/components/client';
 import { boardOf } from '@/lib/components/pageBoard';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 import type { SharedWidget } from '@/lib/components/shareChart';
@@ -381,11 +381,21 @@ export const withWidgets = (component: Component): Component => ({
 
 const UNAVAILABLE = 'This component is unavailable.';
 
+/** What stands in for an item served as an id, by its `problem`. A withdrawn, private or unknown item
+ *  has one sentence, since a reader may not learn which it is. */
+const unavailableText = (problem: ItemFault | undefined): string => {
+    if (problem?.retryable) return 'This card could not be loaded. Try again in a minute.';
+
+    return problem?.code === 'select_limit_exceeded'
+        ? 'This card is too large to show here.'
+        : UNAVAILABLE;
+};
+
 /** The cards of a page as the Studio board draws them. A card the board has no form for, such as a
  *  citation or bare rows, is drawn as the widget `plain` makes of it, or as unavailable when it makes
  *  none. Null for a page with one, without `plain`. */
 export const boardCardsOf = (
-    items: Component['items'],
+    { items, problems }: Pick<Component, 'items' | 'problems'>,
     plain?: (item: Component, id: string) => Widget | null,
 ): BoardCards | null => {
     const cards: BoardCards = {
@@ -403,7 +413,7 @@ export const boardCardsOf = (
 
         if (typeof item === 'string') {
             cards.widgets.push(blank);
-            cards.unavailable[id] = UNAVAILABLE;
+            cards.unavailable[id] = unavailableText(problems[index]);
             continue;
         }
 
@@ -446,7 +456,7 @@ type ItemsProps = { items: Component['items']; share: Component; staleAbove: boo
 const Items = ({ items, share, staleAbove }: ItemsProps) =>
     items.map((item, index) =>
         typeof item === 'string' ? (
-            <p key={index}>{UNAVAILABLE}</p>
+            <p key={index}>{unavailableText(share.problems[index])}</p>
         ) : (
             <Card
                 key={`${item.id}:${index}`}
@@ -535,7 +545,7 @@ const DataAndDownloads = ({ items, share, staleAbove }: ItemsProps) => {
 
 const Page = ({ component }: { component: Component }) => {
     const { warnings, items } = withKeepingOnce(component);
-    const cards = component.layout && boardCardsOf(items);
+    const cards = component.layout && boardCardsOf({ items, problems: component.problems });
     const board = component.layout && cards && boardOf(component.layout, cards.widgets);
     const together = staleTogether(items);
     const staleAbove = together !== null;

@@ -717,6 +717,9 @@ export type ProblemParams = {
     /** On a refused write of a page: the problem of each item at fault, in page
      *  order. */
     items?: ItemProblem[];
+    /** On `allowance_exhausted`: the daily allowance that is spent, by its name
+     *  in the limits of GET /v2, such as `component_writes`. */
+    allowance?: string;
     rows_estimated?: number;
     cap?: number;
     requests_estimated?: number;
@@ -1148,14 +1151,16 @@ export type Component = {
 };
 
 /** An item of a page to create that shows component `from`, at its current
- *  `revision`. A title, text or view that differs from the component's makes a
- *  copy. A `saved` item stays as it is when the page is made. */
+ *  `revision`. A title, text or view that differs from the component's, or a
+ *  note, makes a copy. `note` stands after the component's own text, and an item
+ *  has it or a text. A `saved` item stays as it is when the page is made. */
 export type ComponentShownRequest = {
     from: ComponentId;
     revision: number;
     saved?: true;
     title?: string;
     text?: string;
+    note?: string;
     view?: ComponentView;
 };
 

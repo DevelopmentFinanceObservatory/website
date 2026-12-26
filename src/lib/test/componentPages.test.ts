@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate } from 'node:timers/promises';
 
 import { createApisFetch } from '../apisAuth.ts';
 import {
@@ -13,6 +12,8 @@ import {
 } from '../components/client.ts';
 import { componentEmbedText } from '../components/embedText.ts';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components/paths.ts';
+import { limitsText } from '../components/pageLimits.ts';
+import { readRefusedCards, refusedCardsText } from '../components/refusedCards.ts';
 import { readSharedBundle } from '../components/shareDrawing.ts';
 import { everyCardWithdrawn, readSharedComponent } from '../components/shareChart.ts';
 import { componentShareCsv } from '../components/shareCsv.ts';
@@ -574,25 +575,20 @@ test('a native page carries its data items and notes, with conversations kept on
     assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
 });
 
-/** A backend that answers a component read by `read` and a create by `create`, with the bodies and
- *  keys of the creates. */
-const shareBackend = (
-    read: (id: string) => Response | Promise<Response>,
-    create: () => Response = () => componentJson(PAYLOAD, { status: 201 }),
-) => {
+/** A backend that answers a create by `create` and takes no read, with the bodies and keys of the
+ *  creates. */
+const shareBackend = (create: () => Response = () => componentJson(PAYLOAD, { status: 201 })) => {
     const creates: { key: string | null; body: Record<string, unknown> }[] = [];
 
     return {
         creates,
         backend: {
             base: APIS,
-            fetch: async (input: string | URL | Request, init?: RequestInit) => {
+            fetch: async (_: string | URL | Request, init?: RequestInit) => {
                 const headers = new Headers(init?.headers);
 
                 assert.equal(headers.get('authorization'), 'Bearer owner');
-                if (init?.method !== 'POST') {
-                    return read(new URL(String(input)).pathname.split('/').at(-1)!);
-                }
+                assert.equal(init?.method, 'POST');
 
                 creates.push({
                     key: headers.get('idempotency-key'),
@@ -604,8 +600,6 @@ const shareBackend = (
         },
     };
 };
-
-const noRead = () => assert.fail('a card was read');
 
 /** A share of a line chart ITEM and a text card, with `extra` in its payload. */
 const shareOf = (latest: boolean, extra: object = {}) => ({
@@ -621,17 +615,15 @@ const shareOf = (latest: boolean, extra: object = {}) => ({
     },
 });
 
-test('a share is one create of its cards in canvas order, and reads a card only to add a note to its text', async () => {
+test('a share is one create of its cards in canvas order, each with the note of its owner', async () => {
     const note = { kind: 'note', title: 'Context', text: 'Notes' };
     const shown = { from: ITEM, revision: 3, view: 'line' };
-    const card = () => componentJson({ ...lineItem(ITEM, CV_2, true), text: 'Own text' });
 
-    for (const [label, share, read, items] of [
-        ['live', shareOf(true), noRead, [note, shown]],
+    for (const [label, share, items] of [
+        ['live', shareOf(true), [note, shown]],
         [
             'fixed',
             shareOf(false),
-            noRead,
             [
                 { ...note, saved: true },
                 { ...shown, saved: true },
@@ -644,11 +636,10 @@ test('a share is one create of its cards in canvas order, and reads a card only 
                 notes: { chart: 'My note' },
                 views: { chart: 'chart-table' },
             }),
-            card,
-            [note, { ...shown, title: 'My title', view: 'table', text: 'Own text\n\nMy note' }],
+            [note, { ...shown, title: 'My title', view: 'table', note: 'My note' }],
         ],
     ] as const) {
-        const { backend, creates } = shareBackend(read);
+        const { backend, creates } = shareBackend();
 
         assert.deepEqual(
             await createComponentShare(backend, share, 'owner', { action: 'one' }),
@@ -662,7 +653,7 @@ test('a share is one create of its cards in canvas order, and reads a card only 
         );
     }
 
-    const { backend, creates } = shareBackend(noRead);
+    const { backend, creates } = shareBackend();
     const layout = {
         context: { col: 0, row: 0, w: 14, h: 7 },
         chart: { col: 0, row: 8, w: 30, h: 25 },
@@ -860,21 +851,6 @@ test('native shares reject omitted cards and what a page cannot hold before a wr
             { code, status, retryable },
         );
     }
-    // A read that refuses a card names it, or finds none.
-    for (const [status, code, cause] of [
-        [422, 'binding_invalid', 'refused'],
-        [410, 'component_withdrawn', 'unavailable'],
-    ] as const) {
-        await assert.rejects(
-            createComponentShare(
-                { base: APIS, fetch: async () => problemReply(status, code) },
-                { ...base, payload: { widgets, notes: { chart: 'Note' } } },
-                'token',
-                { action: 'one' },
-            ),
-            { code: 'share_cards_refused', retryable: false, cards: [{ cause, id: 'chart' }] },
-        );
-    }
     // The API refuses an empty title, so the page is sent without one.
     assert.deepEqual(componentPageDraft({ ...base, title: '' }), {
         items: [{ from: ITEM, revision: 1, on: 'chart', view: 'line' }],
@@ -972,28 +948,44 @@ test('a page draft holds the words and views of a canvas, and names each part it
     }
 });
 
-test('a note too long beside the text of its card is named before anything is made', async () => {
-    const { backend, creates } = shareBackend(() =>
-        componentJson({ ...lineItem(ITEM, CV_1, true), text: 'x'.repeat(600) }),
-    );
-
-    await assert.rejects(
+test('a note too long beside the text of its card is a page limit, and is told beside other refusals', async () => {
+    const note = { pointer: '/items/1/note', code: 'request_invalid', action: 'fix' };
+    const undrawn = { ...note, pointer: '/items/1', cause: 'item_undrawn' };
+    const refused = (items: object[]) =>
         createComponentShare(
-            backend,
-            shareOf(true, { notes: { chart: 'y'.repeat(500) } }),
+            shareBackend(() => problemReply(400, 'request_invalid', { ...note, params: { items } }))
+                .backend,
+            shareOf(true, { notes: { chart: 'My note' } }),
             'owner',
-            {
-                action: 'one',
-            },
-        ),
-        { limits: [{ cause: 'note_and_text', id: 'chart' }] },
-    );
-    assert.deepEqual(creates, []);
+            { action: 'one' },
+        );
+
+    await assert.rejects(refused([note]), {
+        code: 'share_page_limits',
+        limits: [{ cause: 'note_and_text', id: 'chart' }],
+    });
+    // One card can have both.
+    await assert.rejects(refused([undrawn, note]), {
+        code: 'share_cards_refused',
+        cards: [
+            { cause: 'unavailable', id: 'chart' },
+            { cause: 'note_and_text', id: 'chart' },
+        ],
+    });
+
+    const cards = readRefusedCards([
+        { cause: 'note_and_text', title: 'Aid' },
+        { cause: 'changed', title: 'Debt' },
+    ]);
+    const said = refusedCardsText({ cards }, false);
+
+    assert.ok(said.startsWith(limitsText([{ cause: 'note_and_text', title: 'Aid' }])));
+    assert.match(said, /"Debt"/);
 });
 
 test('a refused create names each card at fault, and any other refusal keeps its code', async () => {
     const refusal = (create: () => Response) =>
-        createComponentShare(shareBackend(noRead, create).backend, shareOf(true), 'owner', {
+        createComponentShare(shareBackend(create).backend, shareOf(true), 'owner', {
             action: 'one',
         });
 
@@ -1326,45 +1318,4 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
     const terminal = await read();
     assert.equal(terminal.status, 410);
     assert.equal((await terminal.json()).code, 'component_withdrawn');
-});
-
-test('a share reads the cards with a note three at a time, keeps their order and names every one refused', async () => {
-    const ids = Array.from({ length: 24 }, (_, at) => `comp_${String(at + 10).padStart(26, '0')}`);
-    const share = {
-        ...shareOf(false),
-        cards: ids.map((component_id) => ({ component_id, revision: 1 })),
-        payload: {
-            widgets: ids.map((_, slot) => ({ id: `c${slot}`, kind: 'table', slot })),
-            notes: Object.fromEntries(ids.map((_, slot) => [`c${slot}`, 'Note'])),
-        },
-    };
-    let inFlight = 0;
-    let peak = 0;
-    let gone: string[] = [];
-    const { backend, creates } = shareBackend(async (id) => {
-        peak = Math.max(peak, ++inFlight);
-        await setImmediate();
-        inFlight--;
-
-        return gone.includes(id)
-            ? problemReply(410, 'component_withdrawn')
-            : componentJson(lineItem(id, CV_1, true));
-    });
-    const submit = () => createComponentShare(backend, share, 'owner', { action: 'one' });
-
-    await submit();
-    assert.equal(peak, 3);
-    assert.deepEqual(
-        creates[0]?.body.items,
-        ids.map((from) => ({ from, revision: 1, text: 'Note', saved: true })),
-    );
-
-    gone = [ids[0]!, ids[23]!];
-    await assert.rejects(submit(), {
-        cards: [
-            { cause: 'unavailable', id: 'c0' },
-            { cause: 'unavailable', id: 'c23' },
-        ],
-    });
-    assert.equal(creates.length, 1);
 });

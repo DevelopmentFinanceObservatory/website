@@ -205,9 +205,9 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
             }
 
             const { items, problems } = found.component;
-            const unread = items.find((item) => typeof item === 'string');
+            const unread = items.findIndex((item) => typeof item === 'string');
 
-            if (unread !== undefined) {
+            if (unread !== -1) {
                 return {
                     outcome: 'unreadable',
                     detail: { code: problems[unread]?.code ?? 'backend_invalid' },

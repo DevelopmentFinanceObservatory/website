@@ -7,11 +7,11 @@ import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
 import type { CardRef, Widget } from '../chat/widgets.ts';
 import {
     ComponentError,
-    createPage,
     type ComponentView,
+    createPage,
+    type ItemFault,
     type NewPage,
     type PageItem,
-    readComponent,
     type ComponentBackend,
 } from './client.ts';
 import {
@@ -27,7 +27,6 @@ import type { LayoutCard } from './pageLayout.ts';
 import { COMPONENT_ID, componentPagesEnabled } from './paths.ts';
 import { CARDS_REFUSED_CODE, type RefusedCard, type RefusedCause } from './refusedCards.ts';
 
-const SHARE_READ_CONCURRENCY = 3;
 const SHARE_TIMEOUT_MS = 10_000;
 
 export const componentShareWritesEnabled = (): boolean =>
@@ -118,7 +117,7 @@ export type PageDraft = {
     layout?: LayoutCard[];
 };
 
-/** A share whose components, once read, make a page past its limits. */
+/** A share whose notes are over a page's limits beside the text of their cards. */
 export class PageLimitsError extends SharesError {
     readonly limits: PageLimit[];
 
@@ -134,8 +133,8 @@ export class CardsRefusedError extends SharesError {
 
     constructor(cards: RefusedCard[]) {
         super(CARDS_REFUSED_CODE, { status: 422, retryable: false });
-        // Two cards can draw one component.
-        this.cards = [...new Map(cards.map((card) => [card.id, card])).values()];
+        // One card can have several faults of one cause.
+        this.cards = [...new Map(cards.map((card) => [`${card.cause} ${card.id}`, card])).values()];
     }
 }
 
@@ -336,11 +335,6 @@ const REFUSED_CAUSES: Readonly<Record<string, RefusedCause>> = {
     request_invalid: 'refused',
 };
 
-/** Why `error` refuses the card a read was for, or undefined when its code is of another kind, which
- *  refuses the caller whichever card is asked for. */
-const cardCause = (error: unknown): RefusedCause | undefined =>
-    error instanceof ComponentError && !error.retryable ? REFUSED_CAUSES[error.code] : undefined;
-
 /** `error`, or for a reply the site cannot read, such as one cut off by the deadline, an error a
  *  retry can outlive. */
 const resumable = (error: unknown): unknown =>
@@ -348,102 +342,49 @@ const resumable = (error: unknown): unknown =>
         ? new ComponentError(error.code, error.status, true)
         : error;
 
-/** The refusal of a share for `cards`, by their causes and their ids on the canvas. */
-const refusedFor = (cards: { cause: RefusedCause; id?: string }[]): SharesError => {
-    const named = cards.flatMap(({ cause, id }) => (id === undefined ? [] : [{ cause, id }]));
-
-    return named.length
-        ? new CardsRefusedError(named)
-        : new SharesError('edit_conflict', { status: 409 });
-};
+/** Why the card of `fault` is refused. A note is refused for its length beside its card's own text,
+ *  which the canvas does not hold. */
+const causeOf = ({ code, cause, member }: ItemFault): RefusedCause =>
+    code === 'request_invalid' && member === 'note'
+        ? 'note_and_text'
+        : (REFUSED_CAUSES[cause ?? code] ?? REFUSED_CAUSES[code] ?? 'refused');
 
 /** `error`, or when dfo-apis refuses the create of a page for some of `items`, the refusal of their
- *  cards, each by its own problem. An item whose own fault may pass is left out, since nothing about
- *  its card needs a change. */
+ *  cards, each by its own problem. Notes too long alone are a limit of the page, which a stored
+ *  snapshot does not have. An item whose own fault may pass is left out, since nothing about its card
+ *  needs a change. */
 const itemRefusal = (error: unknown, items: PageDraft['items']): unknown => {
     if (!(error instanceof ComponentError) || error.retryable) return error;
 
     const faults = error.items.filter(({ retryable }) => !retryable);
 
-    return faults.length
-        ? refusedFor(
-              faults.map(({ place, code, cause }) => ({
-                  cause: REFUSED_CAUSES[cause ?? code] ?? REFUSED_CAUSES[code] ?? 'refused',
-                  id: items[place]?.on,
-              })),
-          )
-        : error;
-};
+    if (!faults.length) return error;
 
-/** A card the page cannot hold as `limit` says, or whose component cannot be read. */
-type Unshared = { limit: PageLimit } | { refused: RefusedCause; id?: string };
+    const cards = faults.flatMap((fault) => {
+        const id = items[fault.place]?.on;
+
+        return id === undefined ? [] : [{ cause: causeOf(fault), id }];
+    });
+
+    if (!cards.length) return new SharesError('edit_conflict', { status: 409 });
+
+    const notes = cards.flatMap(({ cause, id }) =>
+        cause === 'note_and_text' ? [{ cause, id }] : [],
+    );
+
+    return notes.length === cards.length
+        ? new PageLimitsError(notes)
+        : new CardsRefusedError(cards);
+};
 
 /** The item a page is created with for `entry`, saved as it is unless the share follows the `latest`
- *  data. Only a card with its owner's note is read, since the note follows the card's own text, which
- *  the canvas does not hold. */
-const pageItemOf = async (
-    backend: ComponentBackend,
-    entry: Placed | Note,
-    token: string,
-    latest: boolean,
-): Promise<PageItem | Unshared> => {
-    const { on: id, ...rest } = entry;
-    const saved = latest ? {} : { saved: true as const };
+ *  data. */
+const pageItemOf = (entry: Placed | Note, latest: boolean): PageItem => {
+    const item: PageItem & { on?: string } = { ...entry, ...(latest ? {} : { saved: true }) };
 
-    if ('kind' in rest) return { ...rest, ...saved };
+    delete item.on;
 
-    const { note, ...shown } = rest;
-
-    if (!note) return { ...shown, ...saved };
-
-    let read: Awaited<ReturnType<typeof readComponent>>;
-
-    try {
-        read = await readComponent(backend, shown.from, { token });
-    } catch (error) {
-        const refused = cardCause(error);
-
-        if (refused) return { refused, id };
-
-        throw error;
-    }
-
-    if (!read) return { refused: 'unavailable', id };
-
-    const text = [read.component.text, note].filter(Boolean).join('\n\n');
-
-    return id === undefined || fits(text, TEXT_MAX_CHARS)
-        ? { ...shown, text, ...saved }
-        : { limit: { cause: 'note_and_text', id } };
-};
-
-/** The items a page of `draft` is created with, read SHARE_READ_CONCURRENCY at a time. Throws one
- *  refusal for all the cards that cannot be read, or that a page cannot hold. */
-const pageItems = async (
-    backend: ComponentBackend,
-    draft: PageDraft,
-    token: string,
-    latest: boolean,
-): Promise<PageItem[]> => {
-    const items: (PageItem | Unshared)[] = [];
-
-    for (let start = 0; start < draft.items.length; start += SHARE_READ_CONCURRENCY) {
-        const group = draft.items.slice(start, start + SHARE_READ_CONCURRENCY);
-
-        items.push(
-            ...(await Promise.all(group.map((entry) => pageItemOf(backend, entry, token, latest)))),
-        );
-    }
-
-    const refused = items.flatMap((item) =>
-        'refused' in item ? [{ cause: item.refused, id: item.id }] : [],
-    );
-    const limits = items.flatMap((item) => ('limit' in item ? [item.limit] : []));
-
-    if (refused.length) throw refusedFor(refused);
-    if (limits.length) throw new PageLimitsError(limits);
-
-    return items.flatMap((item) => ('refused' in item || 'limit' in item ? [] : [item]));
+    return item;
 };
 
 /**
@@ -474,7 +415,7 @@ export const createComponentShare = async (
     try {
         const page: NewPage = {
             ...draft,
-            items: await pageItems(bounded, draft, token, body.latest),
+            items: draft.items.map((item) => pageItemOf(item, body.latest)),
             ...(listed && { listed }),
         };
         // The API binds a key to one body, so a card's text changed between tries gives another key.

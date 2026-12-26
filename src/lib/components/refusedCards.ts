@@ -1,4 +1,5 @@
 import { asRecord } from '../asRecord.ts';
+import { limitsText } from './pageLimits.ts';
 
 /**
  * The cards of a share that dfo-apis refuses, and why, as the site's refusal carries them.
@@ -26,6 +27,7 @@ const CAUSES = [
     'changed',
     'copy_changed',
     'rows',
+    'note_and_text',
     'refused',
 ] as const;
 
@@ -33,7 +35,9 @@ const CAUSES = [
  *  public. `unpublished`: its component is the owner's own and is not published. `changed`: the
  *  component has another revision than the canvas shows. `copy_changed`: so has the component of a
  *  card the canvas copied from a share, which a reload keeps as it is. `rows`: it draws more rows
- *  than a component takes. `refused`: any other refusal of the card. */
+ *  than a component takes. `note_and_text`: its owner's note and its own text are over a component's
+ *  text together, a page limit (`PageLimit`) that is told here beside other refusals. `refused`: any
+ *  other refusal of the card. */
 export type RefusedCause = (typeof CAUSES)[number];
 
 /** A refused card by its id on the canvas. */
@@ -59,7 +63,7 @@ export const readRefusedCards = (value: unknown): NamedRefusal[] =>
             : [];
     });
 
-const REASONS: Record<RefusedCause, string> = {
+const REASONS: Record<Exclude<RefusedCause, 'note_and_text'>, string> = {
     unavailable: 'is not available to share.',
     unpublished: 'is not published. Publish it first, then share again.',
     changed: 'has changed since this page loaded it. Reload the page and share again.',
@@ -81,7 +85,11 @@ export type CardsRefusal = { cards: NamedRefusal[]; dataWithdrawn?: true };
 export const refusedCardsText = ({ cards, dataWithdrawn }: CardsRefusal, chat: boolean): string => {
     const named = cards.map(
         ({ cause, title, offCanvas }) =>
-            `"${title}" ${REASONS[cause]}${offCanvas ? ` ${OFF_CANVAS}` : ''}`,
+            `${
+                cause === 'note_and_text'
+                    ? limitsText([{ cause, title }])
+                    : `"${title}" ${REASONS[cause]}`
+            }${offCanvas ? ` ${OFF_CANVAS}` : ''}`,
     );
     const rest = chat
         ? 'The chat itself draws on withdrawn data, so leaving cards out is not enough. Share the canvas alone, without the cards named here.'

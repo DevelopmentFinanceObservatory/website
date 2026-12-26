@@ -1207,6 +1207,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             saved: true,
             title: true,
             text: true,
+            note: true,
             view: true,
         } satisfies MemberSet<ComponentShownRequest>,
     ],

@@ -10,16 +10,16 @@ import {
     ComponentError,
     componentOf,
     type DrawnKind,
-    faultyItems,
     hasDrawing,
     isDrawn,
     isWithdrawal,
+    isWithdrawnItem,
     logDrawingFailure,
+    passingFaults,
     readBody,
     readComponent,
     send,
     text,
-    withdrawnItems,
 } from './client.ts';
 import { componentDrawingPath } from './paths.ts';
 
@@ -125,8 +125,8 @@ export const readDrawnComponent = async (
         return read && withCharts(read, value);
     });
 
-    for (const item of faultyItems(component)) {
-        logDrawingFailure(item, new ComponentError(component.problems[item]!.code));
+    for (const { place, code } of passingFaults(component)) {
+        logDrawingFailure(component.items[place] as string, new ComponentError(code));
     }
 
     return component;
@@ -159,13 +159,8 @@ export const readSharedComponent = async (
 };
 
 /** Whether `component` is a page and every data card it shows was withdrawn. Notes do not count. */
-export const everyCardWithdrawn = (component: Component): boolean => {
-    const withdrawn = withdrawnItems(component);
-
-    return (
-        withdrawn.length > 0 &&
-        component.items.every((item) =>
-            typeof item === 'string' ? withdrawn.includes(item) : item.kind === 'note',
-        )
+export const everyCardWithdrawn = (component: Component): boolean =>
+    component.items.some((item) => typeof item === 'string') &&
+    component.items.every((item, place) =>
+        typeof item === 'string' ? isWithdrawnItem(component, place) : item.kind === 'note',
     );
-};
