@@ -44,6 +44,7 @@ import type {
     NodeName,
     OptionCoverage,
     OptionCurrency,
+    OptionEdit,
     OptionItem,
     OptionOther,
     Part,
@@ -55,6 +56,8 @@ import type {
     TokenSegment,
     Warning,
 } from './types.ts';
+import type { DescriptionUnit } from '../../studio/description.ts';
+import { unitWords } from '../../studio/descriptionBlocks.ts';
 import { shownUnit } from '../../studio/statFace.ts';
 import { labelsOf, warningText } from './warnings.ts';
 import type { EditKind } from '../searchEvents.ts';
@@ -532,16 +535,25 @@ export const partLabels = (part: Part, token?: Token): Map<NodeId, string> =>
         ),
     ]);
 
+/** The option's edit whose `key` member is `value`. */
+const optionEdit = <K extends 'change' | 'prices'>(
+    edits: readonly OptionEdit[],
+    key: K,
+    value: OptionEdit[K],
+): Edit | undefined => edits.find((offered) => offered[key] === value)?.edit;
+
 /** The edit a row posts, as route 7 gives it. An entity row toggles its
  *  entity: route 7 offers `add` on an entity the role does not bind and
  *  `remove` on one it binds, and, where it offers neither (a role at its
- *  member cap), the replacement on `edit`. Any other row picks its option
- *  with `edit`, null on the option the part reads now. */
+ *  member cap), `set`. Any other row picks its option with `set`, null on the
+ *  option the part reads now. */
 const optionAction = (item: OptionItem | OptionOther, isCurrent: boolean): ViewAction | null => {
     if (!isKnownOption(item) || item.kind === 'currency') return null;
 
-    const picked = isCurrent ? undefined : item.edit;
-    const edit = item.kind === 'entity' ? (item.add ?? item.remove ?? picked) : picked;
+    const edit =
+        optionEdit(item.edits, 'change', 'add') ??
+        optionEdit(item.edits, 'change', 'remove') ??
+        (isCurrent ? undefined : optionEdit(item.edits, 'change', 'set'));
 
     return edit ? { kind: 'edit', edit } : null;
 };
@@ -713,6 +725,7 @@ export const currencyRows = (
 
             if (!basis) return [];
 
+            const edit = optionEdit(item.edits, 'prices', prices);
             const years = prices === 'constant' ? (basis.base_years ?? []) : [];
             const coverage = coverageText(basis.coverage);
 
@@ -730,12 +743,9 @@ export const currencyRows = (
                         ]
                             .filter(Boolean)
                             .join(' · ') || null,
-                    detail: rateGapText(
-                        basis.years_without_rate,
-                        basis.edit ? [basis.coverage] : null,
-                    ),
+                    detail: rateGapText(basis.years_without_rate, edit ? [basis.coverage] : null),
                     active: basis.active,
-                    action: basis.edit && !basis.active ? { kind: 'edit', edit: basis.edit } : null,
+                    action: edit && !basis.active ? { kind: 'edit', edit } : null,
                     otherYears: yearsIn(years).length > 1,
                     baseYears: years.length > 1 ? yearSpansText(years) : null,
                 },
@@ -1323,6 +1333,8 @@ export type PreviewColumn = { key: string; label: string };
 export type PreviewPage = {
     items: readonly Record<string, unknown>[];
     next_page_token?: string;
+    /** The unit of a share's `part_value` and `whole_value` (VersionFacts). */
+    amounts_unit?: DescriptionUnit | null;
     /** How many rows and series the whole result holds (Coverage), and how many
      *  members on each dimension, by its column's id (`stat_var`, a role), where
      *  they are known. */
@@ -1438,9 +1450,17 @@ const labelledAway = (label: string): string[] => {
     ];
 };
 
+/** The two amounts that a row of a share was divided from, by the heading each
+ *  shows under, before its unit. */
+const AMOUNTS: ReadonlyMap<string, string> = new Map([
+    ['part_value', 'Part'],
+    ['whole_value', 'Whole'],
+]);
+
 /** The columns of a row (FrameRow) that say something of its value. Every
  *  other one but the period is a dimension, which tells series apart. */
 const VALUE_FACTS: ReadonlySet<string> = new Set([
+    ...AMOUNTS.keys(),
     'unit',
     'measurementMethod',
     'provenance',
@@ -1449,7 +1469,8 @@ const VALUE_FACTS: ReadonlySet<string> = new Set([
 
 /** A version's first page as a table, the rows route 11 read
  *  (PREVIEW_ROWS, rowsHref) or its facts preview, in the rows' own order,
- *  with the period first and the value last. A column shows when some row has text for it
+ *  with the period first and the value last, then a share's two amounts, under
+ *  headings that state their unit, and empty where null. A column shows when some row has text for it
  *  and, on a page of two or more rows, its text differs between rows: a fact
  *  every row shares is the part's sentence, unit or source, which the page
  *  states above the table. A page short of the result's rows cannot say what
@@ -1457,7 +1478,7 @@ const VALUE_FACTS: ReadonlySet<string> = new Set([
  *  result is one series or holds one member on it. A role shows by its `<role>_label`, under the
  *  role's heading, in place of its id, code and party columns, and a
  *  variable by its `stat_var_label` in place of its id. A row whose label is
- *  null shows the id. The period and value columns always show. */
+ *  null shows the id. The period, value and amount columns always show. */
 export const previewTable = (page: PreviewPage): PreviewTable => {
     const more = page.next_page_token !== undefined || (page.total?.rows ?? 0) > page.items.length;
     const unsettled = more && page.total?.series !== 1;
@@ -1472,20 +1493,36 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
             .filter((key) => key.endsWith(LABEL_SUFFIX) && key.length > LABEL_SUFFIX.length)
             .flatMap(labelledAway),
     );
-    const always = (key: string) => PERIODS.includes(key) || key === 'value';
+    const always = (key: string) => PERIODS.includes(key) || key === 'value' || AMOUNTS.has(key);
     const name = (key: string) =>
         key.endsWith(LABEL_SUFFIX) ? key.slice(0, -LABEL_SUFFIX.length) : key;
     const varies = (key: string) =>
         page.items.length < 2 ||
         (unsettled && !VALUE_FACTS.has(key) && !single.has(name(key))) ||
         new Set(page.items.map((row) => columnIdentity(row, key))).size > 1;
+    const amountHeading = (key: string) => {
+        const heading = AMOUNTS.get(key);
+
+        return heading && page.amounts_unit
+            ? `${heading} (${unitWords(page.amounts_unit)})`
+            : heading;
+    };
     const keys = present.filter((key) => !replaced.has(key) && (always(key) || varies(key)));
-    const rank = (key: string) => (PERIODS.includes(key) ? 0 : key === 'value' ? 2 : 1);
+    const rank = (key: string) =>
+        PERIODS.includes(key) ? 0 : AMOUNTS.has(key) ? 3 : key === 'value' ? 2 : 1;
     const columns = keys
         .toSorted((a, b) => rank(a) - rank(b))
-        .map((key) => ({ key, label: columnLabel(name(key)) }));
+        .map((key) => ({ key, label: amountHeading(key) ?? columnLabel(name(key)) }));
 
     const readers = columns.map(({ key }) => {
+        if (AMOUNTS.has(key)) {
+            return (row: Record<string, unknown>) => {
+                const amount = row[key];
+
+                return typeof amount === 'number' ? valueFormat.format(amount) : '';
+            };
+        }
+
         const read = columnReader(page.items, key);
 
         return key === 'unit'

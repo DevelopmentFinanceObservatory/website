@@ -1,8 +1,8 @@
 {
     "source": {
-        "note": "Recorded from dfo-apis's tests/apis/search/v2_identity/test_slot_edit_journey.py (test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7) with DFO_V2_IDENTITY=true: each exchange is the request the test sent and the app's response, as served. Rerecord when the v2 contract changes the option, edit or dataset shapes.",
-        "apis_commit": "0e49df43f9f244036f798a790c0166e7879784f2",
-        "contract_sha256": "f33f0e444ce28d6908ed8daa5f42957e05c9be25084419557483309661ff13fe"
+        "note": "Recorded from dfo-apis's tests/apis/search/v2_identity/test_slot_edit_journey.py (test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7) with DFO_V2_IDENTITY=true: each exchange is the request the test sent and the app's response, as served. Each option in an option page states its edit as an `edits` list with one `set` entry. Rerecord when the v2 contract changes the option, edit or dataset shapes.",
+        "apis_commit": "f51106c0a05379b7e22d4a804915f857290136d7",
+        "contract_sha256": "347d4626da8c7bf02e06b682fba3ca561eaa0a6232d7bb1ea4cdce1168316b7e"
     },
     "exchanges": {
         "baseAnswer": {
@@ -100,7 +100,7 @@
                                 "kind": "unit",
                                 "text": "Current US dollars",
                                 "node": "USD",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:",
                                 "segment": "byline"
                             },
@@ -147,7 +147,7 @@
                                 "kind": "unit",
                                 "node": "USD",
                                 "label": "Current US dollars",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:"
                             },
                             {
@@ -485,14 +485,20 @@
                         "label": "social infrastructure and services",
                         "rows": 12,
                         "rows_exact": true,
-                        "edit": {
-                            "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
-                            "set": {
-                                "slots": {
-                                    "crsPurpose": "CRSPurposeCode100"
+                        "edits": [
+                            {
+                                "label": "social infrastructure and services",
+                                "change": "set",
+                                "edit": {
+                                    "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                                    "set": {
+                                        "slots": {
+                                            "crsPurpose": "CRSPurposeCode100"
+                                        }
+                                    }
                                 }
                             }
-                        }
+                        ]
                     },
                     {
                         "kind": "slot",
@@ -501,14 +507,20 @@
                         "rows": 6,
                         "rows_exact": true,
                         "parent": "CRSPurposeCode100",
-                        "edit": {
-                            "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
-                            "set": {
-                                "slots": {
-                                    "crsPurpose": "CRSPurposeCode120"
+                        "edits": [
+                            {
+                                "label": "health",
+                                "change": "set",
+                                "edit": {
+                                    "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                                    "set": {
+                                        "slots": {
+                                            "crsPurpose": "CRSPurposeCode120"
+                                        }
+                                    }
                                 }
                             }
-                        }
+                        ]
                     },
                     {
                         "kind": "slot",
@@ -517,14 +529,20 @@
                         "rows": 6,
                         "rows_exact": true,
                         "parent": "CRSPurposeCode100",
-                        "edit": {
-                            "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
-                            "set": {
-                                "slots": {
-                                    "crsPurpose": "CRSPurposeCode130"
+                        "edits": [
+                            {
+                                "label": "population policy, programme, and reproductive health",
+                                "change": "set",
+                                "edit": {
+                                    "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
+                                    "set": {
+                                        "slots": {
+                                            "crsPurpose": "CRSPurposeCode130"
+                                        }
+                                    }
                                 }
                             }
-                        }
+                        ]
                     }
                 ],
                 "partial": true
@@ -569,6 +587,35 @@
                         "kind": "range",
                         "to": 2020
                     }
+                },
+                "as_input": {
+                    "columns": [
+                        {
+                            "name": "crsPurpose",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFinance",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFlow",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "provider",
+                            "state": "single"
+                        },
+                        {
+                            "name": "recipient",
+                            "state": "single"
+                        }
+                    ],
+                    "kind": "points",
+                    "spans": false,
+                    "one_period": false,
+                    "values": "figures",
+                    "depth": 0
                 },
                 "latest_version": null,
                 "links": {
@@ -672,7 +719,7 @@
                                 "kind": "unit",
                                 "text": "Current US dollars",
                                 "node": "USD",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:",
                                 "segment": "byline"
                             },
@@ -720,7 +767,7 @@
                                 "kind": "unit",
                                 "node": "USD",
                                 "label": "Current US dollars",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:"
                             },
                             {
@@ -1016,14 +1063,20 @@
                         "rows": 6,
                         "rows_exact": true,
                         "parent": "CRSPurposeCode120",
-                        "edit": {
-                            "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
-                            "set": {
-                                "slots": {
-                                    "crsPurpose": "CRSPurposeCode121"
+                        "edits": [
+                            {
+                                "label": "general health",
+                                "change": "set",
+                                "edit": {
+                                    "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                                    "set": {
+                                        "slots": {
+                                            "crsPurpose": "CRSPurposeCode121"
+                                        }
+                                    }
                                 }
                             }
-                        }
+                        ]
                     },
                     {
                         "kind": "slot",
@@ -1031,14 +1084,20 @@
                         "label": "social infrastructure and services",
                         "rows": 12,
                         "rows_exact": true,
-                        "edit": {
-                            "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
-                            "set": {
-                                "slots": {
-                                    "crsPurpose": "CRSPurposeCode100"
+                        "edits": [
+                            {
+                                "label": "social infrastructure and services",
+                                "change": "set",
+                                "edit": {
+                                    "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                                    "set": {
+                                        "slots": {
+                                            "crsPurpose": "CRSPurposeCode100"
+                                        }
+                                    }
                                 }
                             }
-                        }
+                        ]
                     }
                 ],
                 "partial": true
@@ -1083,6 +1142,35 @@
                         "kind": "range",
                         "to": 2020
                     }
+                },
+                "as_input": {
+                    "columns": [
+                        {
+                            "name": "crsPurpose",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFinance",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFlow",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "provider",
+                            "state": "single"
+                        },
+                        {
+                            "name": "recipient",
+                            "state": "single"
+                        }
+                    ],
+                    "kind": "points",
+                    "spans": false,
+                    "one_period": false,
+                    "values": "figures",
+                    "depth": 0
                 },
                 "latest_version": null,
                 "links": {
@@ -1186,7 +1274,7 @@
                                 "kind": "unit",
                                 "text": "Current US dollars",
                                 "node": "USD",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:",
                                 "segment": "byline"
                             },
@@ -1234,7 +1322,7 @@
                                 "kind": "unit",
                                 "node": "USD",
                                 "label": "Current US dollars",
-                                "origin": "asked",
+                                "origin": "assumed",
                                 "about": "unit:"
                             },
                             {
@@ -1435,14 +1523,20 @@
                             "from": 2015,
                             "to": 2020
                         },
-                        "edit": {
-                            "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
-                            "set": {
-                                "roles": {
-                                    "provider": ["country/USA"]
+                        "edits": [
+                            {
+                                "label": "United States",
+                                "change": "set",
+                                "edit": {
+                                    "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
+                                    "set": {
+                                        "roles": {
+                                            "provider": ["country/USA"]
+                                        }
+                                    }
                                 }
                             }
-                        }
+                        ]
                     }
                 ],
                 "partial": false,
@@ -1491,6 +1585,35 @@
                         "kind": "range",
                         "to": 2020
                     }
+                },
+                "as_input": {
+                    "columns": [
+                        {
+                            "name": "crsPurpose",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFinance",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "crsTypeOfFlow",
+                            "state": "summed"
+                        },
+                        {
+                            "name": "provider",
+                            "state": "single"
+                        },
+                        {
+                            "name": "recipient",
+                            "state": "single"
+                        }
+                    ],
+                    "kind": "points",
+                    "spans": false,
+                    "one_period": false,
+                    "values": "figures",
+                    "depth": 0
                 },
                 "latest_version": null,
                 "links": {

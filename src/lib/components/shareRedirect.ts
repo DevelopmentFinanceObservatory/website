@@ -7,16 +7,10 @@ import { SHARE_ID, readShare, type ShareRecord, type SharesBackend } from '../ch
 import type { FrameRef } from '../chat/widgets.ts';
 import { failedOperation } from '../proxy/failedOperation.ts';
 import { DEFAULT_THEME } from '../studio/theme.ts';
-import {
-    type Component,
-    ComponentError,
-    hasDrawing,
-    readComponent,
-    resolveComponentAlias,
-} from './client.ts';
+import { type Component, ComponentError, resolveComponentAlias } from './client.ts';
 import { everyInThrees } from './everyInThrees.ts';
 import { pageLayoutOf } from './pageBoard.ts';
-import { everyCardDraws } from './shareChart.ts';
+import { readDrawnComponent } from './shareChart.ts';
 
 const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
 // What a v1 share says of its cards that their components do not hold, so a
@@ -90,8 +84,8 @@ const equivalent = (
     component.items.length === slots.length &&
     looksAlike(share, component) &&
     component.items.every((item, index) => {
-        // A card with no intent has no drawing, so its page would show bare rows.
-        if (typeof item === 'string' || item.rows.length === 0 || !hasDrawing(item)) {
+        // A card with no chart would show bare rows.
+        if (typeof item === 'string' || item.rows.length === 0 || !item.chart) {
             return false;
         }
 
@@ -141,38 +135,38 @@ const pageReplacesShare = async (
     id: string,
     target: string,
 ): Promise<boolean> => {
-    const page = await readComponent(backend, target, { expand: true, throwWithdrawn: true });
-
-    if (!page) return false;
-
     const share = await readShare(backend, id);
 
     if (!share || (share.kind !== 'canvas' && share.kind !== 'card')) return false;
 
     const slots = legacySlots(share);
 
-    if (!slots || !equivalent(share, slots, page.component)) return false;
+    if (!slots) return false;
 
-    const cards = page.component.items.filter((item) => typeof item !== 'string');
-    const sameFrames = await everyInThrees(cards, backend.signal, (card, index, signal) =>
+    const page = await readDrawnComponent({ ...backend, fetch: drawingFetch }, target);
+
+    if (!page || !equivalent(share, slots, page)) return false;
+
+    const cards = page.items.filter((item) => typeof item !== 'string');
+
+    return everyInThrees(cards, backend.signal, (card, index, signal) =>
         equivalentFrame({ ...backend, signal }, slots[index]?.card?.frame, card),
     );
-
-    return sameFrames && everyCardDraws({ ...backend, fetch: drawingFetch }, cards);
 };
 
 const DECISION_MS = 3_000;
 const REMEMBERED_MS = 60_000;
-// Whether each link moves, by the link and the component it names. A decision takes up to two reads
-// for each card, and the drawings among them count against the one allowance every visitor shares.
+// Whether each link moves, by the link and the component it names. A decision takes up to one read
+// for each card beside those of the share and its page, and they count against the one allowance
+// every visitor shares.
 const decisions = boundedCache<boolean>(500, () => Date.now());
 
 /**
  * The component page an old share link moves to, or null when it stays. It moves only when the page
- * shows all the share does, each card's drawing included. The drawings are read last, with
- * `drawingFetch`, which must carry the site's proof (`apisFirstPartyFetch`). A decision not made in
- * DECISION_MS keeps the link. A decision, that one included, holds for REMEMBERED_MS. The link's
- * component is asked for on every visit, so a withdrawn one throws its 410 at once.
+ * shows all the share does, each card's drawing included. The page is read with `drawingFetch`,
+ * which must carry the site's proof (`apisFirstPartyFetch`). A decision not made in DECISION_MS
+ * keeps the link. A decision, that one included, holds for REMEMBERED_MS. The link's component is
+ * asked for on every visit, so a withdrawn one throws its 410 at once.
  */
 export const legacyShareRedirect = async (
     backend: SharesBackend,

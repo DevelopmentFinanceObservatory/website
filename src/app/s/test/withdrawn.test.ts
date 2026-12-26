@@ -10,8 +10,12 @@ const APIS = 'http://127.0.0.1:29996';
 const SHARE = 'Abcd1234';
 const ROOT = 'https://developmentfinance.org';
 const ALIAS = `/v2/components/${SHARE}`;
-const PAGE = '/v2/components/comp_00000000000000000000000001';
+const SHARE_READ = `/api/presentation/shares/${SHARE}`;
+const PAGE_ID = 'comp_00000000000000000000000001';
+const PAGE = `/v2/components/${PAGE_ID}`;
+const DRAWING = `/internal/presentation/components/${PAGE_ID}/drawing`;
 process.env.SEARCH_API_BASE = APIS;
+process.env.LIVE_REFRESH_PRINCIPAL = 'withdrawn-test-refresh';
 
 registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -116,8 +120,8 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
             const path = new URL(input).pathname;
             calls.push(path);
             if (path === ALIAS) return alias();
-            if (path === PAGE) return target();
-            assert.equal(path, `/api/presentation/shares/${SHARE}`);
+            if (path === DRAWING) return target();
+            assert.equal(path, SHARE_READ);
             return Response.json({
                 id: SHARE,
                 title: 'Cached legacy share',
@@ -146,10 +150,10 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
     assert.deepEqual(calls.splice(0), [ALIAS]);
     alias = () => new Response(null, { status: 308, headers: { Location: PAGE } });
     assert.equal((await proxy(request(`/s/${SHARE}`))).status, 410);
-    assert.deepEqual(calls.splice(0), [ALIAS, PAGE]);
+    assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ, DRAWING]);
     target = () => gone('version_expired');
     assert.equal(next(await proxy(request(`/s/${SHARE}`))), true);
-    assert.deepEqual(calls.splice(0), [ALIAS, PAGE]);
+    assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ, DRAWING]);
     alias = () => problemReply(404, 'not_found');
     assert.equal(next(await proxy(request(`/s/${SHARE}?held=1`))), true);
     assert.deepEqual(calls.splice(0), [ALIAS]);

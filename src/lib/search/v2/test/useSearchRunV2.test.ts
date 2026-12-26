@@ -810,7 +810,7 @@ test('an edit route 5 refuses fails that part with the problem', async () => {
 
 test('options reads route 7 once per dataset, role and page, and only when asked', async () => {
     const page: OptionPage = {
-        items: [{ kind: 'entity', id: 'country/KEN', label: 'Kenya' }],
+        items: [{ kind: 'entity', id: 'country/KEN', label: 'Kenya', edits: [] }],
         partial: false,
         next_page_token: 'p2',
     };
@@ -906,7 +906,7 @@ test('options and its picker keep a page only while it is whole, and only for th
             cut
                 ? { items: [], partial: true }
                 : {
-                      items: [{ kind: 'entity', id: 'country/KEN', label: 'Kenya' }],
+                      items: [{ kind: 'entity', id: 'country/KEN', label: 'Kenya', edits: [] }],
                       partial: false,
                   },
         ),
@@ -955,16 +955,22 @@ const aidPart = aid.parts[0]!;
 const AID_DATASET = aidPart.status === 'definite' ? aidPart.dataset.id : '';
 const recipientToken = (aidPart.tokens ?? []).find((token) => pickerRole(token) === 'recipient');
 
-// Route 7 gives an unbound entity option its `add` edit; the picker posts it as given.
+// Route 7 gives an unbound entity option an `add` edit; the picker posts it as given.
 const KENYA = {
     kind: 'entity' as const,
     id: 'country/KEN',
     label: 'Kenya',
     coverage: { from: 1990, to: 2023 },
     rows: 34,
-    add: { base: AID_DATASET, set: { roles: { recipient: ['country/KEN'] } } },
+    edits: [
+        {
+            label: 'Add Kenya',
+            change: 'add' as const,
+            edit: { base: AID_DATASET, set: { roles: { recipient: ['country/KEN'] } } },
+        },
+    ],
 };
-const UGANDA = { kind: 'entity' as const, id: 'country/UGA', label: 'Uganda' };
+const UGANDA = { kind: 'entity' as const, id: 'country/UGA', label: 'Uganda', edits: [] };
 
 /** Route 7 for every options read: page 1 then page 2 for `recipient`, one
  *  page for any other role; `fail` answers the next read 503. */
@@ -987,7 +993,12 @@ const scriptOptions = (extra: (request: Sent) => Response | null = () => null) =
                     : request.url.searchParams.get('axis') === 'recipient'
                       ? {
                             items: [
-                                { kind: 'entity', id: 'country/GTM', label: 'Guatemala' },
+                                {
+                                    kind: 'entity',
+                                    id: 'country/GTM',
+                                    label: 'Guatemala',
+                                    edits: [],
+                                },
                                 KENYA,
                             ],
                             partial: false,
@@ -1088,12 +1099,12 @@ test('a picker reads each role and page once, and More appends the next page', a
 test('readAll reads every page left, so a filter finds an option past the first', async () => {
     const pages: Record<string, OptionPage> = {
         '': {
-            items: [{ kind: 'entity', id: 'country/GTM', label: 'Guatemala' }, KENYA],
+            items: [{ kind: 'entity', id: 'country/GTM', label: 'Guatemala', edits: [] }, KENYA],
             partial: false,
             next_page_token: 'p2',
         },
         p2: {
-            items: [{ kind: 'entity', id: 'country/TZA', label: 'Tanzania' }],
+            items: [{ kind: 'entity', id: 'country/TZA', label: 'Tanzania', edits: [] }],
             partial: false,
             next_page_token: 'p3',
         },
@@ -1382,7 +1393,7 @@ test("a slot code's parent outside route 7's page is named by the part's own nam
         ]),
         [
             ['general health', 'Within health', recordedExchanges.generalHealthStored!.body],
-            ['social infrastructure and services', null, social.edit],
+            ['social infrastructure and services', null, social.edits[0]?.edit],
         ],
     );
 });
@@ -1428,8 +1439,15 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                     active: false,
                     base_years: [{ from: 2024, to: 2024 }],
                     base_year: 2024,
-                    edit: unitEdit({ currency: 'USD', prices: 'constant', base_year: 2024 }),
                 },
+                edits: [
+                    {
+                        label: 'Constant 2024 US dollars',
+                        change: 'set',
+                        prices: 'constant',
+                        edit: unitEdit({ currency: 'USD', prices: 'constant', base_year: 2024 }),
+                    },
+                ],
             },
             {
                 kind: 'currency',
@@ -1439,7 +1457,6 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                 current: {
                     coverage: { from: 1990, to: 2024 },
                     active: false,
-                    edit: unitEdit({ currency: 'GTQ', prices: 'current' }),
                 },
                 constant: {
                     coverage: { from: 1990, to: 2020 },
@@ -1453,8 +1470,21 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
                         { from: 2024, to: 2024 },
                     ],
                     base_year: 2024,
-                    edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: 2024 }),
                 },
+                edits: [
+                    {
+                        label: 'Current Guatemalan quetzales',
+                        change: 'set',
+                        prices: 'current',
+                        edit: unitEdit({ currency: 'GTQ', prices: 'current' }),
+                    },
+                    {
+                        label: 'Constant 2024 Guatemalan quetzales',
+                        change: 'set',
+                        prices: 'constant',
+                        edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: 2024 }),
+                    },
+                ],
             },
         ],
     };
@@ -1465,9 +1495,21 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
             id: String(year),
             label: String(year),
             active: year === 2016,
-            ...(year === 2016
-                ? {}
-                : { edit: unitEdit({ currency: 'GTQ', prices: 'constant', base_year: year }) }),
+            edits:
+                year === 2016
+                    ? []
+                    : [
+                          {
+                              label: String(year),
+                              change: 'set' as const,
+                              prices: 'constant' as const,
+                              edit: unitEdit({
+                                  currency: 'GTQ',
+                                  prices: 'constant',
+                                  base_year: year,
+                              }),
+                          },
+                      ],
         })),
     };
     assertSchema('OptionPage', currencies);

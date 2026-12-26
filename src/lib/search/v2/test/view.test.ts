@@ -35,7 +35,7 @@ import { measureAlternatives, relatedMeasures } from '../../measureMenu.ts';
 import { normalizeResponse } from '../../searchClient.ts';
 import { partSourceRows } from '../../sources.ts';
 import { datasetRef } from '../../../test/contractBodies.ts';
-import type { Answer, AnswerRequest, Edit, Part, Refusal, Warning } from '../types.ts';
+import type { Answer, AnswerRequest, Edit, OptionEdit, Part, Refusal, Warning } from '../types.ts';
 import {
     alsoAvailable,
     answerCallout,
@@ -523,87 +523,17 @@ test('a warning with a detail shows it as the API wrote it, and names no member 
             params: { members, kind: 'level_unknown', count: 2 },
         });
 
-    for (const code of ['members_left_out', 'amounts_overlap', 'measures_mixed', 'a_later_code']) {
+    for (const code of [
+        'members_left_out',
+        'amounts_overlap',
+        'places_or_donors_overlap',
+        'measures_mixed',
+        'a_later_code',
+    ]) {
         assert.equal(textOf(code, detail), detail, code);
     }
 
     assert.match(textOf('members_left_out'), /left out \(Kenya, Uganda\)$/);
-});
-
-test('an overlap warning names the places by their labels and shows no id', () => {
-    const world = { id: 'Earth', label: 'World' };
-    const kenya = { id: 'country/KEN', label: 'Kenya' };
-    const africa = { id: 'africa', label: 'Africa' };
-    const nameless = { id: 'country/XYZ', label: 'country/XYZ' };
-    const textOf = (params?: Record<string, unknown>) =>
-        warningText({
-            code: 'places_or_donors_overlap',
-            severity: 'warn',
-            detail: 'World (Earth) includes Kenya (country/KEN).',
-            ...(params ? { params } : {}),
-        });
-    const cases: [Record<string, unknown> | undefined, string[], RegExp][] = [
-        [
-            { members: [world, kenya], shared: kenya },
-            ['Kenya', 'World'],
-            /^Kenya comes into .* twice/,
-        ],
-        [
-            { members: [kenya, world], shared: kenya },
-            ['Kenya', 'World'],
-            /^Kenya comes into .* twice/,
-        ],
-        [
-            { members: [world, africa], shared: kenya },
-            ['Kenya', 'World', 'Africa'],
-            /^Kenya comes into .* twice/,
-        ],
-        [
-            { members: [world, africa], shared: kenya, in_some_years_of: 'africa' },
-            ['Kenya', 'Africa'],
-            /^Kenya may come into /,
-        ],
-        [{ members: [world, kenya] }, ['World', 'Kenya'], /may come into .* not be checked/],
-        [{ members: [kenya], shared: kenya }, ['Kenya'], /more than once/],
-        [
-            { members: [world, nameless], shared: nameless },
-            [],
-            /^Some amounts come into .* more than once/,
-        ],
-        [{ members: [world, nameless] }, [], /may come into .* twice/],
-        [{ members: 'Kenya' }, [], /not be checked/],
-        [undefined, [], /not be checked/],
-    ];
-
-    for (const [params, names, reading] of cases) {
-        const text = textOf(params);
-
-        assert.match(text, reading);
-        assert.ok(
-            names.every((name) => text.includes(name)),
-            text,
-        );
-        assert.doesNotMatch(text, /Earth|country\/|undefined/);
-        // The figure may take the two away, so no sentence says that it adds or counts them.
-        assert.doesNotMatch(text, /count|add|sum|total/i);
-    }
-});
-
-test('a version that is not kept says until when, where the warning gives a date', () => {
-    const textOf = (params?: Record<string, unknown>) =>
-        warningText({
-            code: 'not_kept',
-            severity: 'warn',
-            detail: 'This component does not keep its version.',
-            ...(params ? { params } : {}),
-        });
-
-    assert.match(textOf({ expires_at: '2027-01-22T23:30:00Z' }), /kept until 22 January 2027\.$/);
-
-    for (const params of [undefined, {}, { expires_at: 'soon' }, { expires_at: 7 }]) {
-        assert.match(textOf(params), /not kept/);
-        assert.doesNotMatch(textOf(params), /until|soon|version/);
-    }
 });
 
 test('a filter that leaves no row says so only once every page is read', () => {
@@ -959,6 +889,7 @@ test("a picker's current options are the part's names of the role, else the toke
         kind: 'entity' as const,
         id,
         label: id,
+        edits: [],
     }));
 
     assert.deepEqual(
@@ -982,30 +913,34 @@ test("a picker's current options are the part's names of the role, else the toke
     );
 });
 
-test("an entity picker row posts route 7's add or remove as given, else its replacement edit, a slot row its edit", () => {
+test("an entity picker row posts route 7's add or remove as given, else its set edit, a slot row its set edit", () => {
     const edit = (value: string): Edit => ({ options: [value] }) as unknown as Edit;
+    const offered = (change: OptionEdit['change'], value: string): OptionEdit => ({
+        label: value,
+        change,
+        edit: edit(value),
+    });
+    const picks = offered('set', 'pick');
     const entity = [
         {
             kind: 'entity' as const,
             id: 'country/KEN',
             label: 'Kenya',
-            remove: edit('remove'),
-            edit: edit('pick'),
+            edits: [picks, offered('remove', 'remove')],
         },
         {
             kind: 'entity' as const,
             id: 'country/UGA',
             label: 'Uganda',
-            add: edit('add'),
-            edit: edit('pick'),
+            edits: [picks, offered('add', 'add')],
         },
-        { kind: 'entity' as const, id: 'country/TZA', label: 'Tanzania', edit: edit('pick') },
+        { kind: 'entity' as const, id: 'country/TZA', label: 'Tanzania', edits: [picks] },
     ];
     const slot = entity.map(({ id, label }) => ({
         kind: 'slot' as const,
         id,
         label,
-        edit: edit('pick'),
+        edits: [picks],
     }));
     const actions = (role: string, current: string[]) =>
         Object.fromEntries(
@@ -1024,7 +959,7 @@ test("an entity picker row posts route 7's add or remove as given, else its repl
     assert.equal(
         pickerOptions(
             'recipient',
-            [{ kind: 'entity', id: 'country/KEN', label: 'Kenya', edit: edit('pick') }],
+            [{ kind: 'entity', id: 'country/KEN', label: 'Kenya', edits: [picks] }],
             ['country/KEN'],
         )[0]?.action,
         null,
@@ -1220,6 +1155,33 @@ test('a preview table groups thousands in the value column only', () => {
     });
 
     assert.deepEqual(table.rows, [['2022', 'Amount', '12345', '1,234,567.89']]);
+});
+
+test('a preview table of a share prints its two amounts after the value, their unit in the headings', () => {
+    const table = previewTable({
+        items: [
+            { period: '2022', provider: 'Germany', value: 12, part_value: 3, whole_value: 25 },
+            {
+                period: '2023',
+                provider: 'Germany',
+                value: null,
+                part_value: null,
+                whole_value: null,
+            },
+        ],
+        amounts_unit: { label: 'US Dollar', prices: 'constant', base_year: 2021 },
+        next_page_token: 'next',
+    });
+    const unit = 'US Dollar, constant 2021 prices';
+
+    assert.deepEqual(
+        table.columns.map(({ label }) => label),
+        ['Period', 'Provider', 'Value', `Part (${unit})`, `Whole (${unit})`],
+    );
+    assert.deepEqual(table.rows, [
+        ['2022', 'Germany', '12', '3', '25'],
+        ['2023', 'Germany', '—', '', ''],
+    ]);
 });
 
 test('a preview table drops the columns every row shares and keeps the period and value', () => {

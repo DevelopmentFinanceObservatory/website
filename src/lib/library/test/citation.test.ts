@@ -291,9 +291,27 @@ test('a citation loses its stored title when its card is withdrawn or served und
 
 test("a component page's citations take the titles its cards are served with", () => {
     const line = (title: string | null, more: Partial<Component> = {}) =>
-        ({ id: 'comp_x', kind: 'line', title, chart: null, ...more }) as unknown as Component;
-    const pageOf = (items: Component['items'], withdrawnItems: string[] = []) =>
-        ({ id: 'comp_page', kind: 'page', items, withdrawnItems }) as unknown as Component;
+        ({
+            id: 'comp_x',
+            kind: 'line',
+            title,
+            chart: null,
+            problems: {},
+            ...more,
+        }) as unknown as Component;
+    const pageOf = (items: Component['items'], withdrawn: string[] = []) =>
+        ({
+            id: 'comp_page',
+            kind: 'page',
+            items,
+            problems: Object.fromEntries(
+                withdrawn.map((id) => {
+                    const place = items.indexOf(id);
+
+                    return [place, { place, code: 'version_withdrawn', retryable: false }];
+                }),
+            ),
+        }) as unknown as Component;
     const note = line('Notes', { kind: 'note' });
     const cites = [
         { sources: ['OECD'], title: TYPED, card: 'w1' },

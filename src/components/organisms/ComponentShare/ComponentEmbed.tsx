@@ -49,7 +49,7 @@ export const componentEmbedOf = (
     const items = page
         ? shown.items
         : [{ ...shown, chart: shown.chart && { ...shown.chart, id: cardId(0) } }];
-    const cards = boardCardsOf(items, plainWidget)!;
+    const cards = boardCardsOf({ items, problems: shown.problems }, plainWidget)!;
     const board = boardOf(
         shown.layout ??
             cards.widgets.map(({ kind }) => ({

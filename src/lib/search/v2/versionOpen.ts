@@ -23,6 +23,7 @@
  */
 
 import { apisCall, globalFetch } from '../../apis/call.ts';
+import type { DescriptionUnit } from '../../studio/description.ts';
 import { shownUnit } from '../../studio/statFace.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
@@ -175,6 +176,7 @@ export type OpenedFacts = {
     coverage?: Coverage;
     dimensions?: { name: string; count?: number }[];
     preview?: Record<string, unknown>[];
+    amounts_unit?: DescriptionUnit | null;
     files?: Record<string, FactsFile>;
     citation?: { source?: string; url?: string; licence?: string }[];
     next?: NextRequest[];

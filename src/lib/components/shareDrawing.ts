@@ -1,8 +1,22 @@
-import { readComponent, type Component, type ComponentBackend } from './client.ts';
+import { readComponent, type Component, type ComponentBackend, ComponentError } from './client.ts';
 import { COMPONENT_ID } from './paths.ts';
 
 const positive = (value: string | null): number | undefined =>
     value && /^[1-9][0-9]{0,9}$/.test(value) ? Number(value) : undefined;
+
+/** The item `page` draws in `slot`, or null for a slot that shows none. Throws the fault of an item
+ *  that may be drawn on another try. */
+const drawnIn = (page: Component, slot: number): Component | null => {
+    const item = page.items[slot - 1];
+
+    if (typeof item !== 'string') return item ?? null;
+
+    const problem = page.problems[slot - 1];
+
+    if (problem?.retryable) throw new ComponentError(problem.code, undefined, true);
+
+    return null;
+};
 
 /**
  * The drawing a slot-only link names: the one slot `slot` of the published
@@ -25,9 +39,9 @@ export const readSlotDrawing = async (
     const page = read?.component;
     if (!page?.published || page.kind !== 'page') return null;
 
-    const card = page.items[slot - 1];
+    const card = drawnIn(page, slot);
 
-    return card && typeof card !== 'string' && card.published && card.kind !== 'note' ? card : null;
+    return card && card.published && card.kind !== 'note' ? card : null;
 };
 
 export const readSharedDrawing = async (
@@ -61,11 +75,10 @@ export const readSharedDrawing = async (
     if (!page?.published || page.revision !== revision) return null;
     if ((page.kind === 'page') !== (slot !== undefined)) return null;
 
-    const card = slot === undefined ? page : page.items[slot - 1];
+    const card = slot === undefined ? page : drawnIn(page, slot);
 
     if (
         !card ||
-        typeof card === 'string' ||
         !card.published ||
         card.id !== item ||
         card.revision !== itemRevision ||

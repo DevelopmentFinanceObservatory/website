@@ -125,6 +125,36 @@ const rendered = (body: object): string => {
     return renderToStaticMarkup(createElement(ComponentShare, { component }));
 };
 
+test('an item served as an id says what a reader may do about it, each time the page shows it', () => {
+    const [item, other] = ['comp_00000000000000000000000002', 'comp_00000000000000000000000003'];
+    const items = [item, item, other, other, other];
+    const page = componentOf({
+        ...common,
+        id: 'comp_00000000000000000000000001',
+        kind: 'page',
+        live: true,
+        items,
+        problems: [
+            { pointer: '/items/0', code: 'service_unavailable', action: 'retry' },
+            { pointer: '/items/1', code: 'select_limit_exceeded', action: 'fix' },
+            { pointer: '/items/2', code: 'version_withdrawn', action: 'stop' },
+            { pointer: '/items/3', code: 'not_found', action: 'stop' },
+        ],
+    });
+
+    assert.ok(page);
+
+    const html = renderToStaticMarkup(createElement(ComponentShare, { component: page }));
+    const said = [...html.matchAll(/<p>([^<]+)<\/p>/g)].map(([, text]) => text);
+
+    assert.equal(said.length, items.length);
+    assert.match(said[0] ?? '', /try again/i);
+    assert.match(said[1] ?? '', /too large/);
+    // A reader does not learn which of these an item is.
+    assert.equal(new Set(said.slice(2)).size, 1);
+    assert.equal(new Set(said).size, 3);
+});
+
 test('an unavailable saved component occupies its page slot without exposing its ID', () => {
     const unavailableId = 'comp_00000000000000000000000002';
     const html = rendered({
@@ -391,7 +421,7 @@ test('a chart lists the warnings of its version, each sentence once, and one wit
     const overlap = {
         code: 'places_or_donors_overlap',
         severity: 'warn',
-        detail: 'World (Earth) includes Kenya (country/KEN).',
+        detail: 'Kenya comes into this figure twice, because World includes it.',
         params: {
             members: [
                 { id: 'Earth', label: 'World' },
@@ -404,7 +434,7 @@ test('a chart lists the warnings of its version, each sentence once, and one wit
     const notKept = {
         code: 'not_kept',
         severity: 'warn',
-        detail: 'This component does not keep its version.',
+        detail: 'The data shown here is kept until 22 January 2027.',
         params: { version: 'cv_a1', expires_at: '2027-01-22T00:00:00Z' },
     };
     const unknown = { code: 'some_new_code', severity: 'odd', detail: 'Read this with care.' };
@@ -449,23 +479,17 @@ test('a chart lists the warnings of its version, each sentence once, and one wit
 });
 
 test('a page says how long its data is kept once, and each day where its charts differ', () => {
-    const undated = { code: 'not_kept', severity: 'warn' };
-    const until = (day: string) => ({ ...undated, params: { expires_at: `${day}T00:00:00Z` } });
-    const overlap = {
-        code: 'places_or_donors_overlap',
-        severity: 'warn',
-        params: {
-            members: [
-                { id: 'Earth', label: 'World' },
-                { id: 'country/KEN', label: 'Kenya' },
-            ],
-            shared: { id: 'country/KEN', label: 'Kenya' },
-        },
-    };
+    const twice = 'Kenya comes into this figure twice, because World includes it.';
+    const overlap = { code: 'places_or_donors_overlap', severity: 'warn', detail: twice };
     const none = 'The data shown here is not kept permanently.';
     const january = 'The data shown here is kept until 22 January 2027.';
     const february = 'The data shown here is kept until 3 February 2027.';
-    const twice = 'Kenya comes into this figure twice: World already includes it.';
+    const undated = { code: 'not_kept', severity: 'warn', detail: none };
+    const until = (day: string) => ({
+        ...undated,
+        detail: day === '2027-01-22' ? january : february,
+        params: { expires_at: `${day}T00:00:00Z` },
+    });
 
     // The page's list, then each card's.
     for (const [page, cards, shown] of [
@@ -824,7 +848,10 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
 
     assert.ok(bare && cite);
 
-    const plain = embed(pageOf([bare, cite, chartOf([]).id])).board;
+    const plain = embed({
+        ...pageOf([bare, cite, chartOf([]).id]),
+        problems: { 2: { place: 2, code: 'select_limit_exceeded', retryable: false } },
+    }).board;
 
     assert.deepEqual(
         plain.widgets.map(({ kind }: { kind: string }) => kind),
@@ -832,6 +859,7 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
     );
     assert.equal(plain.widgets[0].rows[0].includes('42'), true);
     assert.deepEqual(Object.keys(plain.unavailable), ['card-3']);
+    assert.match(plain.unavailable['card-3'], /too large/);
 
     // The foot says why where it is so of every card, and each card says it itself where it is not.
     const why = /^These figures|before an update that was not used.*count some amounts twice/;
@@ -1091,6 +1119,14 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
         [
             { stale: true, stale_reason: 'share_part_outside' },
             saying('divide an amount by a total that does not include it'),
+        ],
+        [
+            { stale: true, stale_reason: 'unlike_units' },
+            saying('put amounts in different units into one figure'),
+        ],
+        [
+            { stale: true, stale_reason: 'ratio_added_over_years' },
+            saying('add up a percentage or another ratio year after year'),
         ],
         [{ stale: true, stale_reason: 'a_later_cause' }, note],
         [{ stale: true, stale_reason: null }, note],

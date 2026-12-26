@@ -36,6 +36,10 @@ import type {
     CodeName,
     Component,
     ComponentCreateRequest,
+    ComponentItemRequest,
+    ComponentShownRequest,
+    ComponentStored,
+    ItemProblem,
     ComponentDrawnOn,
     ComponentKind,
     ComponentLinks,
@@ -300,8 +304,15 @@ test('v2 fixtures: each row was projected from the v1 fixture as it is now', asy
 });
 
 /** The member names of an object schema. */
-const membersOf = (schema: JsonObject): string[] =>
-    Object.keys((schema.properties ?? {}) as JsonObject).toSorted();
+/** The members of an object schema and of the schemas its `allOf` names. */
+const membersOf = (schema: JsonObject): string[] => {
+    const parts = ((schema.allOf ?? []) as JsonObject[]).flatMap((part) =>
+        typeof part.$ref === 'string' ? membersOf(schemas[refName(part)]) : [],
+    );
+    const own = Object.keys((schema.properties ?? {}) as JsonObject);
+
+    return [...new Set([...own, ...parts])].toSorted();
+};
 
 const schemaAt = (name: string, ...walk: (string | number)[]): JsonObject =>
     walk.reduce<JsonObject>((schema, key) => (schema as never)[key] as JsonObject, schemas[name]);
@@ -880,6 +891,19 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         } satisfies MemberSet<Problem>,
     ],
     [
+        'ItemProblem',
+        schemas.ItemProblem,
+        {
+            pointer: true,
+            code: true,
+            action: true,
+            cause: true,
+            detail: true,
+            params: true,
+            next: true,
+        } satisfies MemberSet<ItemProblem>,
+    ],
+    [
         'SseAccepted',
         schemas.SseAccepted,
         {
@@ -913,9 +937,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             coverage: true,
             rows: true,
             rows_exact: true,
-            edit: true,
-            add: true,
-            remove: true,
+            edits: true,
         } satisfies MemberSet<OptionEntity>,
     ],
     [
@@ -928,7 +950,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             coverage: true,
             rows: true,
             rows_exact: true,
-            edit: true,
+            edits: true,
         } satisfies MemberSet<OptionFacet>,
     ],
     [
@@ -941,7 +963,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             rows: true,
             rows_exact: true,
             parent: true,
-            edit: true,
+            edits: true,
         } satisfies MemberSet<OptionSlot>,
     ],
     [
@@ -954,6 +976,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             roles: true,
             current: true,
             constant: true,
+            edits: true,
         } satisfies MemberSet<OptionCurrency>,
     ],
     [
@@ -963,7 +986,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             kind: true,
             id: true,
             label: true,
-            edit: true,
+            edits: true,
             active: true,
         } satisfies MemberSet<OptionBaseYear>,
     ],
@@ -974,7 +997,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             coverage: true,
             base_years: true,
             base_year: true,
-            edit: true,
             active: true,
             years_without_rate: true,
         } satisfies MemberSet<ConversionPrices>,
@@ -1103,6 +1125,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             stat_var_label: true,
             time_period: true,
             value: true,
+            part_value: true,
+            whole_value: true,
             unit: true,
             unit_label: true,
             measurementMethod: true,
@@ -1130,6 +1154,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             source: true,
             select: true,
             items: true,
+            problems: true,
             layout: true,
             live: true,
             drawn_on: true,
@@ -1144,6 +1169,29 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             cite_as: true,
             links: true,
         } satisfies MemberSet<Component>,
+    ],
+    [
+        'ComponentStored',
+        schemas.ComponentStored,
+        {
+            id: true,
+            kind: true,
+            revision: true,
+            view: true,
+            title: true,
+            text: true,
+            source: true,
+            select: true,
+            items: true,
+            layout: true,
+            live: true,
+            revisions: true,
+            published: true,
+            listed: true,
+            drawn_on: true,
+            withdrawn: true,
+            created_at: true,
+        } satisfies MemberSet<ComponentStored>,
     ],
     [
         'Component drawn_on',
@@ -1184,6 +1232,33 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         { dataset: true, version: true } satisfies MemberSet<ComponentSourceRequest>,
     ],
     [
+        'ComponentShownRequest',
+        schemas.ComponentShownRequest,
+        {
+            from: true,
+            revision: true,
+            saved: true,
+            title: true,
+            text: true,
+            note: true,
+            view: true,
+        } satisfies MemberSet<ComponentShownRequest>,
+    ],
+    [
+        'ComponentItemRequest',
+        schemas.ComponentItemRequest,
+        {
+            kind: true,
+            saved: true,
+            title: true,
+            text: true,
+            source: true,
+            select: true,
+            view: true,
+            published: true,
+        } satisfies MemberSet<ComponentItemRequest>,
+    ],
+    [
         'ComponentCreateRequest',
         schemas.ComponentCreateRequest,
         {
@@ -1195,7 +1270,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             items: true,
             view: true,
             layout: true,
-            snapshot: true,
             published: true,
             listed: true,
         } satisfies MemberSet<ComponentCreateRequest>,
@@ -1482,7 +1556,7 @@ test('v2 types: every enumeration typed open is open in the contract', () => {
         ['Retention', schemas.Retention],
         ['FileState', schemas.FileState],
         ['NodeKind', schemas.NodeKind],
-        ['Component kind', schemaAt('Component', 'properties', 'kind')],
+        ['Component kind', schemaAt('ComponentBase', 'properties', 'kind')],
     ];
 
     for (const [name, schema] of open) {

@@ -21,6 +21,7 @@
 
 import type { ComponentView } from '../../components/client.ts';
 import type { LayoutCard } from '../../components/pageLayout.ts';
+import type { DescriptionUnit } from '../../studio/description.ts';
 import type { YearSpan } from '../../yearSpans.ts';
 
 /** A graph node id (dcid). */
@@ -699,7 +700,26 @@ export type Problem = {
     trace_id?: string;
 };
 
+/** Why one item of a page is refused in a write, or left an id in a read of
+ *  the page with its items. `pointer` is the item, as `/items/3`, or its member at
+ *  fault, as `/items/3/title`. */
+export type ItemProblem = {
+    pointer: string;
+    code: string;
+    action: Action;
+    cause?: string;
+    detail?: string;
+    params?: ProblemParams;
+    next?: NextRequest[];
+};
+
 export type ProblemParams = {
+    /** On a refused write of a page: the problem of each item at fault, in page
+     *  order. */
+    items?: ItemProblem[];
+    /** On `allowance_exhausted`: the daily allowance that is spent, by its name
+     *  in the limits of GET /v2, such as `component_writes`. */
+    allowance?: string;
     rows_estimated?: number;
     cap?: number;
     requests_estimated?: number;
@@ -732,6 +752,18 @@ export type AnswerEventName = AnswerEvent['event'];
 /** The years an entity or facet option covers. */
 export type OptionCoverage = { from: number; to: number };
 
+/** A change an option offers, ready to post to route 5. */
+export type OptionEdit = {
+    /** the words of the choice, such as Add Kenya or Constant 2022 euros */
+    label: string;
+    /** `set` gives the dataset this option alone; `add` and `remove` change
+     *  the members of an entity role by this entity */
+    change: 'set' | 'add' | 'remove';
+    /** the price basis the edit states, on a currency or base_year option */
+    prices?: 'current' | 'constant';
+    edit: Edit;
+};
+
 /** A provider, recipient or place option. */
 export type OptionEntity = {
     kind: 'entity';
@@ -740,17 +772,9 @@ export type OptionEntity = {
     coverage?: OptionCoverage;
     rows?: number;
     rows_exact?: boolean;
-    /** the edit that picks this option, ready to post to route 5; absent
-     *  where route 5 refuses it */
-    edit?: Edit;
-    /** On an entity the role does not bind: the edit that binds the role to
-     *  its members and this entity, ready to post to route 5. Absent where
-     *  route 5 refuses it. */
-    add?: Edit;
-    /** On an entity the role binds: the edit that binds the role to its
-     *  members less this entity, ready to post to route 5. Absent where route
-     *  5 refuses it, as for a role left with no member. */
-    remove?: Edit;
+    /** An entity the role does not bind offers `add` and one it binds
+     *  `remove`, each beside `set`. An edit route 5 refuses is left out. */
+    edits: OptionEdit[];
 };
 
 /** A source, unit or method option. */
@@ -761,7 +785,7 @@ export type OptionFacet = {
     coverage?: OptionCoverage;
     rows?: number;
     rows_exact?: boolean;
-    edit?: Edit;
+    edits: OptionEdit[];
 };
 
 /** A constraint slot's code. */
@@ -772,7 +796,7 @@ export type OptionSlot = {
     rows?: number;
     rows_exact?: boolean;
     parent?: NodeId;
-    edit?: Edit;
+    edits: OptionEdit[];
 };
 
 /** A currency the unit conversion converts to: `id` is the ISO 4217 code and
@@ -789,6 +813,8 @@ export type OptionCurrency = {
     /** its conversion at constant prices, absent when no year or no base
      *  year converts */
     constant?: ConversionPrices;
+    /** at most one edit at each price basis, none for the unit in force */
+    edits: OptionEdit[];
 };
 
 /** A base year the unit conversion converts at. Its edit states constant
@@ -797,7 +823,7 @@ export type OptionBaseYear = {
     kind: 'base_year';
     id: string;
     label: string;
-    edit?: Edit;
+    edits: OptionEdit[];
     /** whether it is the base year of the unit in force, which carries no
      *  edit */
     active: boolean;
@@ -824,17 +850,13 @@ export type ConversionPrices = {
     /** the first and last years a request at this basis shows */
     coverage: { from: number; to: number };
     /** the years of the dataset with no exchange rate this basis reads. The
-     *  edit then also sets the window to `coverage`. */
+     *  option's edit at this basis then also sets the window to `coverage`. */
     years_without_rate?: YearSpan[];
     /** constant prices only: the base years a request takes, ascending, at
      *  least one span; a year between two spans has no exchange rate */
     base_years?: YearSpan[];
     /** constant prices only: the base year a request naming none completes to */
     base_year?: number;
-    /** the edit stating this currency at this basis (constant: at base_year)
-     *  as the dataset's unit; absent when route 5 refuses it, the unit in
-     *  force included */
-    edit?: Edit;
     /** whether this currency at this basis is the unit in force; at most one
      *  basis of one currency item is. At constant prices axis=base_year marks
      *  the stated base year, which can differ from base_year. */
@@ -847,7 +869,7 @@ export type OptionPage = {
     /** True when a read behind the listing was cut, on every page of that
      *  listing, or when the edit check of an item on this page went
      *  unanswered. The page answers `no-store`, a reread can list other
-     *  items, and an item without an `edit` has none to offer. */
+     *  items, and an item with empty `edits` has none to offer. */
     partial: boolean;
     next_page_token?: string;
     /** On a page of an entity role: the edit that leaves the role unstated,
@@ -935,6 +957,9 @@ export type VersionFacts = {
     rows_sha256: string;
     files: Files;
     cite_as: string;
+    /** The unit of `part_value` and `whole_value`, present on a version whose
+     *  rows are a share's; null where the data declares none. */
+    amounts_unit?: DescriptionUnit | null;
     requested?: VersionId;
     rows_changed?: boolean;
     changed?: string[];
@@ -1002,6 +1027,10 @@ export type FrameRow = {
     stat_var_label?: string | null;
     time_period: string;
     value: number | null;
+    /** The amount a share divides and the one it divides by, in the version's
+     *  `amounts_unit`; facts of the value, and no dimension of the row. */
+    part_value?: number | null;
+    whole_value?: number | null;
     unit?: string | null;
     unit_label?: string | null;
     measurementMethod?: string | null;
@@ -1063,7 +1092,12 @@ export type ComponentDrawnOn = {
     /** Whether a live component may not draw the latest data. */
     stale?: boolean;
     /** Beside `stale` only, where the dataset's next version was refused: why. */
-    stale_reason?: 'series_counted_twice' | 'stock_added_over_years' | 'share_part_outside';
+    stale_reason?:
+        | 'series_counted_twice'
+        | 'stock_added_over_years'
+        | 'share_part_outside'
+        | 'unlike_units'
+        | 'ratio_added_over_years';
     fallback?: {
         wanted: VersionId;
         /** `labels_unreadable`: the labels of the wanted version's rows could
@@ -1082,9 +1116,9 @@ export type ComponentLinks = {
     image?: string;
 };
 
-/** A component revision (routes 15 to 18). `live` is present exactly on a
- *  page. `drawn_on` and `payload` come only with a current drawing. */
-export type Component = {
+/** What a read of a component and the answer to a write both state. `live` is
+ *  present exactly on a page. */
+type ComponentBase = {
     id: ComponentId;
     kind: ComponentKind;
     revision: number;
@@ -1094,16 +1128,31 @@ export type Component = {
     text?: string;
     source?: ComponentSource;
     select?: Record<string, unknown>;
-    items?: (ComponentId | Component)[];
     /** On a page: one card per item, in item order. */
     layout?: LayoutCard[];
     live?: boolean;
-    drawn_on?: ComponentDrawnOn;
-    history?: { version: VersionId; since: string; revision: number; withdrawn?: true }[];
     revisions: { revision: number; created_at: string; version?: VersionId }[];
     published: boolean;
     listed: boolean;
     created_at: string;
+};
+
+/** A component as a write stored it, which every write answers. */
+export type ComponentStored = ComponentBase & {
+    items?: ComponentId[];
+    drawn_on?: ComponentDrawnOn;
+    /** Only in the answer to a DELETE. */
+    withdrawn?: true;
+};
+
+/** A component as a read gives it. `drawn_on` and `payload` come only with a
+ *  current drawing. */
+export type Component = ComponentBase & {
+    items?: (ComponentId | Component)[];
+    /** On a page read with its items: why each item that is an id is not shown. */
+    problems?: ItemProblem[];
+    drawn_on?: ComponentDrawnOn;
+    history?: { version: VersionId; since: string; revision: number; withdrawn?: true }[];
     warnings?: Warning[];
     /** `ordinal` says that the values are ranks, 1 being first. */
     payload?: { rows: FrameRow[]; ordinal?: true };
@@ -1114,17 +1163,40 @@ export type Component = {
     links?: ComponentLinks;
 };
 
+/** An item of a page to create that shows component `from`, at its current
+ *  `revision`. A title, text or view that differs from the component's, or a
+ *  note, makes a copy. `note` stands after the component's own text, and an item
+ *  has it or a text. A `saved` item stays as it is when the page is made. */
+export type ComponentShownRequest = {
+    from: ComponentId;
+    revision: number;
+    saved?: true;
+    title?: string;
+    text?: string;
+    note?: string;
+    view?: ComponentView;
+};
+
+/** An item of a page to create that is a new component. */
+export type ComponentItemRequest = {
+    kind: Exclude<ComponentKindKnown, 'page' | 'citation'>;
+    saved?: true;
+    title?: string;
+    text?: string;
+    source?: ComponentSourceRequest;
+    select?: Record<string, unknown>;
+    view?: ComponentView;
+    published?: boolean;
+};
+
 /** The members a component create's body shares across kinds. */
 type ComponentCreateBase = {
     title?: string;
     text?: string;
     select?: Record<string, unknown>;
-    items?: ComponentId[];
+    items?: (ComponentId | ComponentShownRequest | ComponentItemRequest)[];
     view?: ComponentView;
     layout?: LayoutCard[];
-    /** On a page: one entry per item, in order, saving the caller's own
-     *  drawings at these revisions and versions. */
-    snapshot?: { revision: number; version?: VersionId }[];
     listed?: boolean;
 };
 

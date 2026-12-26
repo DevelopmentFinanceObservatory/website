@@ -77,7 +77,6 @@ export const versionFacts = ({
 }): Record<string, unknown> => ({
     id,
     dataset: datasetRef(dataset),
-    facts_format: 1,
     cite_as: `https://developmentfinance.org/v/${id}`,
     built_at: '2026-12-18T00:00:00Z',
     rows_sha256: 'ab'.repeat(32),
@@ -154,8 +153,8 @@ const ROUTE_CACHE: [method: string, path: RegExp, value: string][] = [
     ['GET', /^\/v2\/datasets\/[^/]+\/options$/, CACHE.short],
     ['GET', /^\/v2\/graph\//, CACHE.short],
     ['GET', /^\/v2\/components\//, CACHE.componentRead],
-    ['POST', /^\/v2\/components$/, CACHE.componentWrite],
-    ['PATCH', /^\/v2\/components\//, CACHE.componentWrite],
+    ['POST', /^\/v2\/components(?:\/[^/]+\/fix)?$/, CACHE.componentWrite],
+    ['DELETE', /^\/v2\/components\//, CACHE.componentWrite],
 ];
 
 /**

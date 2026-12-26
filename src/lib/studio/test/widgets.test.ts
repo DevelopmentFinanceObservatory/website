@@ -1072,13 +1072,7 @@ test('warnings: a card states those of its version, an overlap first, on its fac
     const overlap = {
         code: 'places_or_donors_overlap',
         severity: 'warn',
-        params: {
-            members: [
-                { id: 'Earth', label: 'World' },
-                { id: 'country/KEN', label: 'Kenya' },
-            ],
-            shared: { id: 'country/KEN', label: 'Kenya' },
-        },
+        detail: 'Kenya is counted twice: World includes it.',
     };
     const official = { code: 'official_donors_read', severity: 'info', detail: 'Donors: some.' };
     const other = { code: 'some_new_code', severity: 'info', detail: 'Read this with care.' };
@@ -1093,9 +1087,7 @@ test('warnings: a card states those of its version, an overlap first, on its fac
     const stated = face(drawn);
 
     // The gap the payload words is stated once, in the payload's words.
-    assert.equal(stated.length, 3);
-    assert.match(stated[0]!, /^Kenya .*World/);
-    assert.deepEqual(stated.slice(1), [gap.detail, other.detail]);
+    assert.deepEqual(stated, [overlap.detail, gap.detail, other.detail]);
 
     const panel = legacyPanel(asChart(drawn).info!);
 

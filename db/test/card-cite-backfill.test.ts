@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
 import type { SharesBackend } from '../../src/lib/chat/apisShares.ts';
-import { CACHE } from '../../src/lib/test/contractBodies.ts';
+import { CACHE, COMPONENT_BASE, componentJson } from '../../src/lib/test/contractBodies.ts';
 import { contractExempt, drainViolations } from '../../src/lib/test/contractReplies.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import {
@@ -324,4 +324,35 @@ test('with components on /v2, the run reads the /v2 service document as its cont
     const { outcomes } = await run(runtime, backendOf(shares, document(service)).backend, true);
 
     assert.deepEqual(outcomes, { ok: 'written' });
+});
+
+test("a component page with an item it cannot show is unreadable by that item's problem", async () => {
+    const page = 'comp_00000000000000000000000001';
+    const lines: Record<string, unknown>[] = [];
+    const code = await backfillCardCites({
+        db: { update: () => assert.fail('nothing is written') },
+        rows: [{ id: 'native', slug: 'native', shareId: page, cardCites: [cite('Debt')] }],
+        backend: {
+            base: 'https://apis.example',
+            nameCaller: () => {},
+            fetch: async (input) =>
+                new URL(String(input)).pathname === CONTROL_PATH
+                    ? HEALTHY()
+                    : componentJson({
+                          ...COMPONENT_BASE,
+                          id: page,
+                          kind: 'page',
+                          live: true,
+                          items: ['comp_00000000000000000000000002'],
+                          problems: [
+                              { pointer: '/items/0', code: 'version_withdrawn', action: 'stop' },
+                          ],
+                      }),
+        },
+        write: true,
+        log: (line) => lines.push(JSON.parse(line)),
+    });
+
+    assert.equal(code, 1);
+    assert.deepEqual([lines[0]?.outcome, lines[0]?.code], ['unreadable', 'version_withdrawn']);
 });
