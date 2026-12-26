@@ -1140,8 +1140,7 @@ type ComponentBase = {
 /** A component as a write stored it, which every write answers. */
 export type ComponentStored = ComponentBase & {
     items?: ComponentId[];
-    /** The version it draws. */
-    drawn_on?: Pick<ComponentDrawnOn, 'version'>;
+    drawn_on?: ComponentDrawnOn;
     /** Only in the answer to a DELETE. */
     withdrawn?: true;
 };
