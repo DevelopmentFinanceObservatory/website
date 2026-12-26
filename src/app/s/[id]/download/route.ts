@@ -232,7 +232,7 @@ const serve = async ({
     }
 
     const nativeV2 = searchV2Enabled();
-    const target = selectShareDownload({ share, query, nativeV2 });
+    const target = selectShareDownload({ share, query });
 
     if (target.kind === 'refused') {
         return { kind: 'reply', status: target.status, text: target.message };

@@ -181,11 +181,9 @@ export const parsePreparingQuery = (
 export const selectShareDownload = ({
     share,
     query,
-    nativeV2 = false,
 }: {
     share: Pick<SearchShare, 'id' | 'mode' | 'refs' | 'withdrawnParts'>;
     query: Query;
-    nativeV2?: boolean;
 }): ShareDownload => {
     const part = query.get('part');
 
@@ -230,14 +228,6 @@ export const selectShareDownload = ({
             );
         }
 
-        if (nativeV2 && ref.contentVersion === null) {
-            return {
-                kind: 'live',
-                specId: ref.specId,
-                rendering: PLAIN_CSV,
-                path: `/v2/datasets/${ref.specId}/versions`,
-            };
-        }
         if (!ref.contentVersion || !VERSION_SHAPE.test(ref.contentVersion)) {
             return refused(404, 'This share stored no version of the dataset.');
         }

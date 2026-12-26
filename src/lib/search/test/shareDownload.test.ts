@@ -1059,14 +1059,11 @@ test('native v2 reads legacy snapshots by their stored version and live shares a
     );
 });
 
-test('native v2 serves an unversioned old snapshot as live CSV, while rollback refuses it', () => {
+test('a snapshot without a recorded version never downloads current rows', () => {
     const share = { id: 'old', mode: 'snapshot' as const, refs: [ref(0, 'spec_a1')] };
-    const query = new URLSearchParams();
-    const native = selectShareDownload({ share, query, nativeV2: true });
-    assert.equal(native.kind, 'live');
-    if (native.kind !== 'live') throw new Error('expected live');
-    assert.deepEqual(native.rendering, { format: 'csv', bundle: false });
-    assert.equal(selectShareDownload({ share, query }).kind, 'refused');
+    const target = selectShareDownload({ share, query: new URLSearchParams() });
+    assert.equal(target.kind, 'refused');
+    if (target.kind === 'refused') assert.equal(target.status, 404);
 });
 
 test('an explicitly requested captured digest never falls back to another file', async () => {
