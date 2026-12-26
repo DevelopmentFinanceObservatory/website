@@ -732,6 +732,18 @@ export type AnswerEventName = AnswerEvent['event'];
 /** The years an entity or facet option covers. */
 export type OptionCoverage = { from: number; to: number };
 
+/** A change an option offers, ready to post to route 5. */
+export type OptionEdit = {
+    /** the words of the choice, such as Add Kenya or Constant 2022 euros */
+    label: string;
+    /** `set` gives the dataset this option alone; `add` and `remove` change
+     *  the members of an entity role by this entity */
+    change: 'set' | 'add' | 'remove';
+    /** the price basis the edit states, on a currency or base_year option */
+    prices?: 'current' | 'constant';
+    edit: Edit;
+};
+
 /** A provider, recipient or place option. */
 export type OptionEntity = {
     kind: 'entity';
@@ -740,17 +752,9 @@ export type OptionEntity = {
     coverage?: OptionCoverage;
     rows?: number;
     rows_exact?: boolean;
-    /** the edit that picks this option, ready to post to route 5; absent
-     *  where route 5 refuses it */
-    edit?: Edit;
-    /** On an entity the role does not bind: the edit that binds the role to
-     *  its members and this entity, ready to post to route 5. Absent where
-     *  route 5 refuses it. */
-    add?: Edit;
-    /** On an entity the role binds: the edit that binds the role to its
-     *  members less this entity, ready to post to route 5. Absent where route
-     *  5 refuses it, as for a role left with no member. */
-    remove?: Edit;
+    /** An entity the role does not bind offers `add` and one it binds
+     *  `remove`, each beside `set`. An edit route 5 refuses is left out. */
+    edits: OptionEdit[];
 };
 
 /** A source, unit or method option. */
@@ -761,7 +765,7 @@ export type OptionFacet = {
     coverage?: OptionCoverage;
     rows?: number;
     rows_exact?: boolean;
-    edit?: Edit;
+    edits: OptionEdit[];
 };
 
 /** A constraint slot's code. */
@@ -772,7 +776,7 @@ export type OptionSlot = {
     rows?: number;
     rows_exact?: boolean;
     parent?: NodeId;
-    edit?: Edit;
+    edits: OptionEdit[];
 };
 
 /** A currency the unit conversion converts to: `id` is the ISO 4217 code and
@@ -789,6 +793,8 @@ export type OptionCurrency = {
     /** its conversion at constant prices, absent when no year or no base
      *  year converts */
     constant?: ConversionPrices;
+    /** at most one edit at each price basis, none for the unit in force */
+    edits: OptionEdit[];
 };
 
 /** A base year the unit conversion converts at. Its edit states constant
@@ -797,7 +803,7 @@ export type OptionBaseYear = {
     kind: 'base_year';
     id: string;
     label: string;
-    edit?: Edit;
+    edits: OptionEdit[];
     /** whether it is the base year of the unit in force, which carries no
      *  edit */
     active: boolean;
@@ -824,17 +830,13 @@ export type ConversionPrices = {
     /** the first and last years a request at this basis shows */
     coverage: { from: number; to: number };
     /** the years of the dataset with no exchange rate this basis reads. The
-     *  edit then also sets the window to `coverage`. */
+     *  option's edit at this basis then also sets the window to `coverage`. */
     years_without_rate?: YearSpan[];
     /** constant prices only: the base years a request takes, ascending, at
      *  least one span; a year between two spans has no exchange rate */
     base_years?: YearSpan[];
     /** constant prices only: the base year a request naming none completes to */
     base_year?: number;
-    /** the edit stating this currency at this basis (constant: at base_year)
-     *  as the dataset's unit; absent when route 5 refuses it, the unit in
-     *  force included */
-    edit?: Edit;
     /** whether this currency at this basis is the unit in force; at most one
      *  basis of one currency item is. At constant prices axis=base_year marks
      *  the stated base year, which can differ from base_year. */
@@ -847,7 +849,7 @@ export type OptionPage = {
     /** True when a read behind the listing was cut, on every page of that
      *  listing, or when the edit check of an item on this page went
      *  unanswered. The page answers `no-store`, a reread can list other
-     *  items, and an item without an `edit` has none to offer. */
+     *  items, and an item with empty `edits` has none to offer. */
     partial: boolean;
     next_page_token?: string;
     /** On a page of an entity role: the edit that leaves the role unstated,

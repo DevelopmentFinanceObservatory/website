@@ -913,9 +913,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             coverage: true,
             rows: true,
             rows_exact: true,
-            edit: true,
-            add: true,
-            remove: true,
+            edits: true,
         } satisfies MemberSet<OptionEntity>,
     ],
     [
@@ -928,7 +926,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             coverage: true,
             rows: true,
             rows_exact: true,
-            edit: true,
+            edits: true,
         } satisfies MemberSet<OptionFacet>,
     ],
     [
@@ -941,7 +939,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             rows: true,
             rows_exact: true,
             parent: true,
-            edit: true,
+            edits: true,
         } satisfies MemberSet<OptionSlot>,
     ],
     [
@@ -954,6 +952,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             roles: true,
             current: true,
             constant: true,
+            edits: true,
         } satisfies MemberSet<OptionCurrency>,
     ],
     [
@@ -963,7 +962,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             kind: true,
             id: true,
             label: true,
-            edit: true,
+            edits: true,
             active: true,
         } satisfies MemberSet<OptionBaseYear>,
     ],
@@ -974,7 +973,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             coverage: true,
             base_years: true,
             base_year: true,
-            edit: true,
             active: true,
             years_without_rate: true,
         } satisfies MemberSet<ConversionPrices>,

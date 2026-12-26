@@ -35,7 +35,7 @@ import { measureAlternatives, relatedMeasures } from '../../measureMenu.ts';
 import { normalizeResponse } from '../../searchClient.ts';
 import { partSourceRows } from '../../sources.ts';
 import { datasetRef } from '../../../test/contractBodies.ts';
-import type { Answer, AnswerRequest, Edit, Part, Refusal, Warning } from '../types.ts';
+import type { Answer, AnswerRequest, Edit, OptionEdit, Part, Refusal, Warning } from '../types.ts';
 import {
     alsoAvailable,
     answerCallout,
@@ -959,6 +959,7 @@ test("a picker's current options are the part's names of the role, else the toke
         kind: 'entity' as const,
         id,
         label: id,
+        edits: [],
     }));
 
     assert.deepEqual(
@@ -982,30 +983,34 @@ test("a picker's current options are the part's names of the role, else the toke
     );
 });
 
-test("an entity picker row posts route 7's add or remove as given, else its replacement edit, a slot row its edit", () => {
+test("an entity picker row posts route 7's add or remove as given, else its set edit, a slot row its set edit", () => {
     const edit = (value: string): Edit => ({ options: [value] }) as unknown as Edit;
+    const offered = (change: OptionEdit['change'], value: string): OptionEdit => ({
+        label: value,
+        change,
+        edit: edit(value),
+    });
+    const picks = offered('set', 'pick');
     const entity = [
         {
             kind: 'entity' as const,
             id: 'country/KEN',
             label: 'Kenya',
-            remove: edit('remove'),
-            edit: edit('pick'),
+            edits: [picks, offered('remove', 'remove')],
         },
         {
             kind: 'entity' as const,
             id: 'country/UGA',
             label: 'Uganda',
-            add: edit('add'),
-            edit: edit('pick'),
+            edits: [picks, offered('add', 'add')],
         },
-        { kind: 'entity' as const, id: 'country/TZA', label: 'Tanzania', edit: edit('pick') },
+        { kind: 'entity' as const, id: 'country/TZA', label: 'Tanzania', edits: [picks] },
     ];
     const slot = entity.map(({ id, label }) => ({
         kind: 'slot' as const,
         id,
         label,
-        edit: edit('pick'),
+        edits: [picks],
     }));
     const actions = (role: string, current: string[]) =>
         Object.fromEntries(
@@ -1024,7 +1029,7 @@ test("an entity picker row posts route 7's add or remove as given, else its repl
     assert.equal(
         pickerOptions(
             'recipient',
-            [{ kind: 'entity', id: 'country/KEN', label: 'Kenya', edit: edit('pick') }],
+            [{ kind: 'entity', id: 'country/KEN', label: 'Kenya', edits: [picks] }],
             ['country/KEN'],
         )[0]?.action,
         null,

@@ -254,7 +254,7 @@ const PickerWait = ({
  * another dataset (datasetScope). An entity role is a multi-select: a row posts the
  * edit route 7 gives it, `add` on an entity the role does not bind and
  * `remove` on one it binds, and Clear posts the page's `clear` edit. Any other
- * role's pick posts its `edit`. A row or Clear route 7 gives no edit shows
+ * role's pick posts its `set` edit. A row or Clear route 7 gives no edit shows
  * disabled and muted.
  */
 const RolePicker = ({
