@@ -146,6 +146,7 @@ const apis = createServer(
                 .end();
         }
 
+        const privateShare = url.pathname.startsWith('/internal/presentation/shares/');
         switch (url.pathname) {
             case `/api/presentation/components/${V1_CARD}`:
                 return json(
@@ -176,7 +177,7 @@ const apis = createServer(
                         widgets: [{ id: 'w1', kind: 'chart', turn: 1, chartType: 'line', slot: 0 }],
                         messages: [],
                     },
-                    slots: [{ slot: 1, card }],
+                    slots: [{ slot: 1, card, ...(privateShare && { served_since: null }) }],
                 });
             case `/api/presentation/shares/${SHARE}/slots/1`:
                 return json(
@@ -223,6 +224,7 @@ const apis = createServer(
                     slots: [
                         {
                             slot: 1,
+                            ...(privateShare && { served_since: null }),
                             card: {
                                 component_id: V1_CARD,
                                 revision: 1,
@@ -446,6 +448,13 @@ test('a share read outside the pages keeps its caching and gets no cookie', rout
             if (path === `/embed/${SHARE}`) {
                 const api = site === on ? '/internal' : '/api';
                 assert.ok(seen.includes(`GET ${api}/presentation/shares/${SHARE}`), path);
+                assert.equal(
+                    seen.some((read) =>
+                        read.startsWith(`GET /api/presentation/shares/${SHARE}/history?`),
+                    ),
+                    site === off,
+                    path,
+                );
             }
 
             assert.equal(answer.status, 200, path);

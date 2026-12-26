@@ -149,6 +149,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     payload,
                     slots: cards.map((_, at) => ({
                         slot: at + 1,
+                        served_since: null,
                         card: empty
                             ? null
                             : {

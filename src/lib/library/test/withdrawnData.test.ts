@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 
-import { CACHE, COMPONENT_BASE, componentJson } from '../../test/contractBodies.ts';
+import { CACHE, COMPONENT_BASE, componentJson, problemReply } from '../../test/contractBodies.ts';
 import type { LibraryArtifact } from '../artifact.ts';
 
 const stubs = new Map([
@@ -49,29 +49,37 @@ const SHARE = 'Ab3dEf7h';
 const PAGE = 'comp_00000000000000000000000001';
 const ITEMS = ['comp_00000000000000000000000002', 'comp_00000000000000000000000003'];
 const sharePath = `/api/presentation/shares/${SHARE}`;
-const card = { component_id: 'cmp_test', revision: 1 };
+const WITHHELD = 'Hidden01';
+const withheldPath = `/internal/presentation/shares/${WITHHELD}`;
+const metadataPath = `/internal/presentation/shares/${SHARE}`;
+const drawingPath = `/internal/presentation/components/${PAGE}/drawing`;
+const card = { component_id: 'cmp_test', revision: 1, frame: null };
 
 // A share, and a component page, of two cards dfo-apis withdrew.
 const answers = new Map<string, () => Response>([
     [
-        sharePath,
+        metadataPath,
         () =>
-            Response.json({
-                id: SHARE,
-                kind: 'canvas',
-                mode: 'live',
-                title: null,
-                slots: [1, 2].map((slot) => ({ slot, card })),
-                payload: {
-                    widgets: [1, 2].map((n) => ({
-                        id: `c${n}`,
-                        kind: 'chart',
-                        turn: 1,
-                        slot: n - 1,
-                    })),
+            Response.json(
+                {
+                    id: SHARE,
+                    kind: 'canvas',
+                    mode: 'live',
+                    revision: 1,
+                    title: null,
+                    slots: [1, 2].map((slot) => ({ slot, card, served_since: null })),
+                    payload: {
+                        widgets: [1, 2].map((n) => ({
+                            id: `c${n}`,
+                            kind: 'chart',
+                            turn: 1,
+                            slot: n - 1,
+                        })),
+                    },
+                    created_at: '2026-12-01T00:00:00Z',
                 },
-                created_at: '2026-12-01T00:00:00Z',
-            }),
+                { headers: { 'cache-control': CACHE.noStore } },
+            ),
     ],
     ...[1, 2].map((slot): [string, () => Response] => [
         `${sharePath}/slots/${slot}`,
@@ -82,7 +90,7 @@ const answers = new Map<string, () => Response>([
             ),
     ]),
     [
-        `/internal/presentation/components/${PAGE}/drawing`,
+        drawingPath,
         () =>
             componentJson(
                 {
@@ -100,11 +108,13 @@ const answers = new Map<string, () => Response>([
                 { headers: { 'cache-control': CACHE.noStore } },
             ),
     ],
+    [withheldPath, () => problemReply(410, 'version_withdrawn')],
 ]);
 
 for (const [shareId, requests] of [
-    [SHARE, [...answers.keys()].slice(0, 3)],
-    [PAGE, [...answers.keys()].slice(3)],
+    [SHARE, [metadataPath, `${sharePath}/slots/1`, `${sharePath}/slots/2`]],
+    [PAGE, [drawingPath]],
+    [WITHHELD, [withheldPath]],
 ] as const) {
     test(`the page and the metadata of ${shareId}, all withdrawn, give none of its text on one request for each read`, async (t) => {
         const asked: string[] = [];

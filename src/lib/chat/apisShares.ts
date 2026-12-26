@@ -60,6 +60,8 @@ import type { CardRef, FrameRef } from './widgets.ts';
 export type SharesBackend = {
     base: string;
     fetch: typeof fetch;
+    /** A fetch that proves the site identity, defaulting to apisFirstPartyFetch. */
+    firstPartyFetch?: typeof fetch;
     // Names the browser's caller on headers bound for dfo-apis
     // (`setApisCaller` in src/lib/proxy/caller.ts).
     nameCaller: (headers: Headers) => void;
@@ -130,6 +132,8 @@ export type ShareRecord = {
     slots: RecordSlot[];
     payload: unknown;
     createdAt: string;
+    /** Snapshot dates by slot, present on private metadata even when none are known. */
+    servedSince?: Partial<Record<number, string>>;
 };
 
 /** One entry of what a share's slot showed (`GET .../shares/{id}/history`):
@@ -382,6 +386,24 @@ const slotOf = (raw: unknown): RecordSlot => {
     };
 };
 
+const servedSinceOf = (slots: unknown[]): Partial<Record<number, string>> =>
+    Object.fromEntries(
+        slots.flatMap((raw) => {
+            const slot = asRecord(raw);
+            const at = slot?.['served_since'];
+            const slotNumber = slot?.['slot'];
+
+            if (
+                typeof slotNumber !== 'number' ||
+                (at !== null && (typeof at !== 'string' || Number.isNaN(Date.parse(at))))
+            ) {
+                throw new SharesError('backend_invalid');
+            }
+
+            return at === null ? [] : [[slotNumber, at]];
+        }),
+    );
+
 const servedOf = (raw: unknown): ServedEntry => {
     const value = asRecord(raw);
     const slot = value?.['slot'];
@@ -481,7 +503,9 @@ export const readShare = (backend: SharesBackend, id: string): Promise<ShareReco
 export const readShareRecord = async (backend: SharesBackend, id: string): Promise<ShareRecord> => {
     const legacy = sharePath(id);
     const protectedRead = protectedShareReadsEnabled();
-    const reader = protectedRead ? { ...backend, fetch: apisFirstPartyFetch } : backend;
+    const reader = protectedRead
+        ? { ...backend, fetch: backend.firstPartyFetch ?? apisFirstPartyFetch }
+        : backend;
     const path = protectedRead ? `/internal/presentation/shares/${id}` : legacy;
     const body = await json(await send(reader, path));
     const { kind, mode, title, slots, payload, created_at: createdAt, revision } = body;
@@ -508,6 +532,7 @@ export const readShareRecord = async (backend: SharesBackend, id: string): Promi
                 ? (revision as number)
                 : null,
         slots: slots.map(slotOf),
+        ...(protectedRead && { servedSince: servedSinceOf(slots) }),
         payload: payload ?? null,
         createdAt,
     });
