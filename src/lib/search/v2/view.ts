@@ -44,6 +44,7 @@ import type {
     NodeName,
     OptionCoverage,
     OptionCurrency,
+    OptionEdit,
     OptionItem,
     OptionOther,
     Part,
@@ -532,16 +533,25 @@ export const partLabels = (part: Part, token?: Token): Map<NodeId, string> =>
         ),
     ]);
 
+/** The option's edit whose `key` member is `value`. */
+const optionEdit = <K extends 'change' | 'prices'>(
+    edits: readonly OptionEdit[],
+    key: K,
+    value: OptionEdit[K],
+): Edit | undefined => edits.find((offered) => offered[key] === value)?.edit;
+
 /** The edit a row posts, as route 7 gives it. An entity row toggles its
  *  entity: route 7 offers `add` on an entity the role does not bind and
  *  `remove` on one it binds, and, where it offers neither (a role at its
- *  member cap), the replacement on `edit`. Any other row picks its option
- *  with `edit`, null on the option the part reads now. */
+ *  member cap), `set`. Any other row picks its option with `set`, null on the
+ *  option the part reads now. */
 const optionAction = (item: OptionItem | OptionOther, isCurrent: boolean): ViewAction | null => {
     if (!isKnownOption(item) || item.kind === 'currency') return null;
 
-    const picked = isCurrent ? undefined : item.edit;
-    const edit = item.kind === 'entity' ? (item.add ?? item.remove ?? picked) : picked;
+    const edit =
+        optionEdit(item.edits, 'change', 'add') ??
+        optionEdit(item.edits, 'change', 'remove') ??
+        (isCurrent ? undefined : optionEdit(item.edits, 'change', 'set'));
 
     return edit ? { kind: 'edit', edit } : null;
 };
@@ -713,6 +723,7 @@ export const currencyRows = (
 
             if (!basis) return [];
 
+            const edit = optionEdit(item.edits, 'prices', prices);
             const years = prices === 'constant' ? (basis.base_years ?? []) : [];
             const coverage = coverageText(basis.coverage);
 
@@ -730,12 +741,9 @@ export const currencyRows = (
                         ]
                             .filter(Boolean)
                             .join(' · ') || null,
-                    detail: rateGapText(
-                        basis.years_without_rate,
-                        basis.edit ? [basis.coverage] : null,
-                    ),
+                    detail: rateGapText(basis.years_without_rate, edit ? [basis.coverage] : null),
                     active: basis.active,
-                    action: basis.edit && !basis.active ? { kind: 'edit', edit: basis.edit } : null,
+                    action: edit && !basis.active ? { kind: 'edit', edit } : null,
                     otherYears: yearsIn(years).length > 1,
                     baseYears: years.length > 1 ? yearSpansText(years) : null,
                 },
