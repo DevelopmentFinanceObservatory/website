@@ -9,7 +9,7 @@ import { visitorTokensEnabled } from '@/lib/tokens/sign';
 import { visitorToken } from '@/lib/tokens/visitor';
 
 import { countedBucket } from './caller';
-import { forward, type ForwardOptions } from './forward';
+import { countAnonymous, forward, type ForwardOptions } from './forward';
 import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
 import { v2DotSegmentProblem, v2NotFoundProblem, v2ProblemOf } from './problem';
 import type { Surface } from './rateLimit';
@@ -132,7 +132,10 @@ export const gatewayDeps = {
     sessionUser: readSessionUser,
 };
 
-type GatewayOptions = Pick<ForwardOptions, 'surface' | 'requireVisitor' | 'identityEncoding'>;
+type GatewayOptions = Pick<
+    ForwardOptions,
+    'surface' | 'requireVisitor' | 'identityEncoding' | 'firstParty' | 'body' | 'admit'
+>;
 
 /** Forwards `req` to `path` on dfo-apis as every gateway call goes. */
 const forwardGateway = (
@@ -154,6 +157,19 @@ const forwardGateway = (
             ? () => gatewayDeps.sessionUser(req.headers)
             : undefined,
         ownAnswer: v2ProblemOf,
+    });
+
+/** Sends a validated edited-link request to the one private Search restore operation. */
+export const forwardSearchRestore = (
+    req: NextRequest,
+    prepare: () => Promise<string | Response>,
+): Promise<Response> =>
+    forwardGateway(req, '/internal/search/restore', {
+        surface: 'api',
+        firstParty: 'publish',
+        // Bound work on invalid compressed links before the Search API has a request to count.
+        admit: async () => (await countAnonymous(req, 'api', { daily: false })).refusal ?? null,
+        body: prepare,
     });
 
 /** Forwards `req`, whose path below `/v2` is `segments`, to dfo-apis's `/v2`. */

@@ -23,6 +23,7 @@ export const TITLES = {
     409: 'Conflict',
     410: 'Gone',
     413: 'Content Too Large',
+    415: 'Unsupported Media Type',
     422: 'Unprocessable Content',
     429: 'Too Many Requests',
     500: 'Internal Server Error',
@@ -331,6 +332,7 @@ const V2_CODES: Record<string, { code: string; action: V2Action }> = {
     not_found: { code: 'not_found', action: 'stop' },
     rate_limited: { code: 'rate_limited', action: 'retry' },
     request_invalid: { code: 'request_invalid', action: 'fix' },
+    unsupported_media_type: { code: 'unsupported_media_type', action: 'fix' },
     transient_unavailable: { code: 'upstream_error', action: 'retry' },
     unauthorized: { code: 'unauthenticated', action: 'fix' },
 };

@@ -178,7 +178,7 @@ export const writeOwnShare = async (
     const backend = sharesBackendFor(incoming);
     const expire = (id: string) => revalidateTag(shareCacheTag(id), { expire: 0 });
 
-    if (COMPONENT_ID.test(write.shareId)) {
+    if (componentPagesEnabled() && COMPONENT_ID.test(write.shareId)) {
         const token = visitorToken(incoming, write.userId);
 
         if (!token) return 'not_found';

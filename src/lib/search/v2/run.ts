@@ -35,6 +35,7 @@ import { VERSION_WITHDRAWN } from '../withdrawn.ts';
 import {
     type AnswerStreamFailure,
     type AnswerStreamOutcome,
+    type AnswerStreamRequest,
     type AnswerStreamState,
     applyAnswerEvent,
     EMPTY_STREAM_STATE,
@@ -113,7 +114,7 @@ export type PreviewRows =
 export type RunState = {
     phase: RunPhase;
     /** The route 4 body of this run. */
-    request: AnswerRequest | null;
+    request: AnswerStreamRequest | null;
     stream: AnswerStreamState;
     answer: Answer | null;
     failure: RunFailure | null;
@@ -141,7 +142,7 @@ export const IDLE_RUN: RunState = {
 };
 
 export type RunEvent =
-    | { type: 'start'; request: AnswerRequest }
+    | { type: 'start'; request: AnswerStreamRequest }
     | { type: 'event'; event: AnswerEvent }
     | { type: 'outcome'; outcome: AnswerStreamOutcome }
     | { type: 'failed'; failure: RunFailure }

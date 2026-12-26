@@ -42,7 +42,7 @@ export const searchPageFor = ({
         return 'v2';
     }
 
-    if (shareFormat === 1 || permalink || linkFormat === 1) {
+    if (shareFormat === 1 || (!permalink && linkFormat === 1)) {
         return searchV2 ? 'legacy' : 'v1';
     }
 
