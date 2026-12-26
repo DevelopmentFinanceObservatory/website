@@ -24,6 +24,7 @@ const SHA = 'f'.repeat(64);
 const BASE = 'https://apis.test';
 const PAGE = `/v2/components/${ID}`;
 const FACTS = `/v2/datasets/${DATASET}/versions/${VERSION}`;
+const CALLER_PRINCIPAL = 'snapshot-caller';
 
 type Route = (request: Request & { nextUrl?: URL }, ctx: Context) => Promise<Response>;
 type Context = { params: Promise<{ id: string }> };
@@ -125,7 +126,21 @@ before(async () => {
             },
         ],
     });
-    ({ read, remove, patch, download, csv, page } = await import(pathToFileURL(outfile).href));
+    const callerEnv = {
+        CALLER_HMAC_KEY: 'snapshot-caller-key',
+        DFO_CALLER_PRINCIPAL: CALLER_PRINCIPAL,
+        TRUSTED_PROXY_HOPS: '0',
+    };
+    const previous = Object.keys(callerEnv).map((name) => [name, process.env[name]] as const);
+    Object.assign(process.env, callerEnv);
+    try {
+        ({ read, remove, patch, download, csv, page } = await import(pathToFileURL(outfile).href));
+    } finally {
+        for (const [name, value] of previous) {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+        }
+    }
 });
 
 after(async () => rm(out, { recursive: true, force: true }));
@@ -312,7 +327,7 @@ const OLD_FACTS = `/v2/datasets/${OLD_DATASET}/versions/${OLD_VERSION}`;
 const OLD_METADATA = `/internal/presentation/shares/${OLD_SHARE}`;
 const OLD_PUBLIC = `/api/presentation/shares/${OLD_SHARE}`;
 const oldContext = { params: Promise.resolve({ id: OLD_SHARE }) };
-const oldMetadata = () => ({
+const oldMetadata = (dataset = OLD_DATASET, version = OLD_VERSION) => ({
     id: OLD_SHARE,
     title: 'Archived debt',
     kind: 'search',
@@ -324,9 +339,9 @@ const oldMetadata = () => ({
         query: 'External debt',
         parts: [1, 4].map((part_index) => ({
             part_index,
-            spec_id: OLD_DATASET,
+            spec_id: dataset,
             variable_text: `Question ${part_index}`,
-            content_version: OLD_VERSION,
+            content_version: version,
             artifact_digest: `sha256:${SHA}`,
         })),
     },
@@ -465,4 +480,148 @@ test('historical search snapshots follow one exact mapping per pair and download
     assert.equal(original.status, 200);
     assert.equal((await original.json()).refs[0].specId, OLD_DATASET);
     assert.deepEqual(calls.splice(0), [OLD_PUBLIC]);
+});
+
+test('historical calculation snapshots use one private reference for the viewer and CSV alias', async (t) => {
+    const env = {
+        V2_SEARCH_ENABLED: 'true',
+        V2_VERSIONS_ENABLED: 'true',
+        SEARCH_API_BASE: BASE,
+        LIVE_REFRESH_PRINCIPAL: 'snapshot-refresh',
+    };
+    for (const [name, value] of Object.entries(env)) {
+        const previous = process.env[name];
+        process.env[name] = value;
+        t.after(() => {
+            if (previous === undefined) delete process.env[name];
+            else process.env[name] = previous;
+        });
+    }
+
+    const dataset = `ops_${'a'.repeat(32)}`;
+    const version = `ocv_${'b'.repeat(32)}`;
+    const reference = `/internal/presentation/datasets/${dataset}/versions/${version}/reference`;
+    const calls: string[] = [];
+    let mode = 'saved';
+    let deadline: AbortSignal | undefined;
+    const fake = apisReplies(async (input, init) => {
+        const { origin, pathname, search } = new URL(String(input));
+        assert.equal(origin, BASE);
+        assert.equal(init?.redirect, 'manual');
+        calls.push(pathname + search);
+        if (pathname === OLD_METADATA) {
+            return Response.json(oldMetadata(dataset, mode === 'mixed' ? OLD_VERSION : version));
+        }
+        if (pathname === FACTS) {
+            assert.equal(init?.signal, deadline);
+            if (mode === 'withdrawn') return problemReply(410, 'version_withdrawn');
+            if (mode === 'canonical_redirect') {
+                return new Response(null, {
+                    status: 308,
+                    headers: { Location: OLD_FACTS, 'Cache-Control': CACHE.short },
+                });
+            }
+            return Response.json(
+                versionFacts({
+                    id: mode === 'wrong_version' ? OLD_VERSION : VERSION,
+                    dataset: DATASET,
+                    files: {
+                        csv: {
+                            href: `${FACTS}/data?format=csv`,
+                            sha256: SHA,
+                            bytes: 42,
+                            state: 'stored',
+                        },
+                    },
+                }),
+            );
+        }
+        if (pathname === `${FACTS}/data`) {
+            assert.equal(init?.signal, deadline);
+            return new Response(null, {
+                status: 302,
+                headers: { Location: 'https://storage.test/calc.csv' },
+            });
+        }
+        assert.fail(`unexpected ${pathname}`);
+    });
+    harness.fetch = (input, init) => apisCall(fake, input, init);
+    const privateReply = apisReplies(async (input, init) => {
+        const { origin, pathname, search } = new URL(String(input));
+        assert.equal(origin, BASE);
+        assert.equal(pathname + search, reference);
+        assert.equal(init?.redirect, 'manual');
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get('x-dfo-principal'), env.LIVE_REFRESH_PRINCIPAL);
+        assert.equal(headers.get('x-dfo-caller-principal'), CALLER_PRINCIPAL);
+        assert.match(headers.get('x-dfo-caller') ?? '', /^ip:[0-9a-f]{32}$/);
+        assert.equal(headers.get('x-dfo-surface'), 'website');
+        assert.equal(headers.get('authorization'), null);
+        assert.equal(headers.get('cookie'), null);
+        assert.ok(init?.signal);
+        deadline = init.signal;
+        calls.push(reference);
+        if (mode === 'missing') return problemReply(404, 'version_unknown');
+        if (mode === 'private_redirect') {
+            return contractExempt(
+                new Response(null, {
+                    status: 308,
+                    headers: { Location: FACTS },
+                }),
+                'a private saved reference never redirects',
+            );
+        }
+        return Response.json({ dataset: DATASET, version: VERSION });
+    });
+    const fetchReference: typeof fetch = (input, init) => apisCall(privateReply, input, init);
+    t.mock.method(globalThis, 'fetch', fetchReference);
+
+    const headers = {
+        Authorization: 'Bearer browser',
+        Cookie: 'browser=1',
+        'x-dfo-principal': 'forged',
+        'x-dfo-caller': 'ip:forged',
+        'x-forwarded-for': '203.0.113.8',
+    };
+    const open = () => read(request(`/api/share/${OLD_SHARE}`, { headers }), oldContext);
+    const file = (path = `/s/${OLD_SHARE}/download?part=4`) =>
+        download(request(path, { headers }), oldContext);
+    const result = await open();
+    assert.equal(result.status, 200);
+    const parts = (await result.json()).refs;
+    assert.deepEqual(
+        parts.map(({ specId, version }: Record<string, unknown>) => [specId, version]),
+        [
+            [DATASET, VERSION],
+            [DATASET, VERSION],
+        ],
+    );
+    assert.deepEqual(calls.splice(0), [OLD_METADATA, reference, FACTS]);
+
+    const alias = await csv(request(`/s/${OLD_SHARE}/data.csv?part=4`), oldContext);
+    assert.equal(alias.status, 307);
+    const target = alias.headers.get('location');
+    assert.ok(target);
+    const downloaded = await file(target);
+    assert.equal(downloaded.status, 302);
+    assert.equal(downloaded.headers.get('location'), 'https://storage.test/calc.csv');
+    assert.deepEqual(calls.splice(0), [OLD_METADATA, reference, FACTS, `${FACTS}/data?format=csv`]);
+
+    for (const [failure, status, expected] of [
+        ['missing', 404, [reference]],
+        ['mixed', 404, []],
+        ['withdrawn', 410, [reference, FACTS]],
+        ['canonical_redirect', 404, [reference, FACTS]],
+        ['wrong_version', 404, [reference, FACTS]],
+        ['private_redirect', 502, [reference]],
+    ] as const) {
+        mode = failure;
+        assert.equal((await file()).status, status, failure);
+        assert.deepEqual(calls.splice(0), [OLD_METADATA, ...expected], failure);
+    }
+
+    mode = 'saved';
+    delete process.env.LIVE_REFRESH_PRINCIPAL;
+    assert.equal((await file()).status, 502);
+    assert.deepEqual(calls.splice(0), [OLD_METADATA]);
 });

@@ -6,6 +6,7 @@ import { SHARE_ID, SharesError } from '@/lib/chat/apisShares';
 import { searchApiBase } from '@/lib/searchApi';
 import { datasetsFetch } from './datasetsFetch.ts';
 import { readPinnedVersion } from './pinnedVersionRead.ts';
+import { savedCalculationReader } from './savedCalculationRead.ts';
 import { searchV2Enabled } from './searchV2Setting.ts';
 import { SEARCH_SHARE_MAX_PARTS } from './searchShareRequest.ts';
 import { searchShareOf } from './searchSharePayload.ts';
@@ -83,10 +84,11 @@ const resolveSearchShareSnapshot = async (
             signal: deadline,
             cache: 'no-store',
         });
+    const reference = savedCalculationReader(base, request.headers);
     const resolve = async (dataset: string, version: string) => {
-        const resolved = await readPinnedVersion({ dataset, version }, base, read).catch(
-            () => null,
-        );
+        const resolved = await readPinnedVersion({ dataset, version }, base, read, (pair) =>
+            reference(pair, deadline),
+        ).catch(() => null);
         if (resolved?.kind === 'refusal') await resolved.response.body?.cancel();
 
         return resolved?.kind === 'facts' ? resolved.pair : null;
