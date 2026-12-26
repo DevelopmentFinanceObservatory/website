@@ -250,9 +250,9 @@ const refusalOf = async (
     const raw = body?.['code'];
     const code = privateRoute ? shareRefusal(res.status, raw, body?.['cause']) : raw;
     if (ownerWrite && res.status === 404 && (code === 'not_found' || code === 'share_not_found')) {
-        // Only v1 reports a missing share without a cause.
-        const gone =
-            code === 'not_found' && (!privateRoute || body?.['cause'] === 'share_not_found');
+        // A missing route can return the same 404 during rollback. The original
+        // owner's repeat DELETE already succeeds with 204 on either service.
+        const gone = privateRoute && code === 'not_found' && body?.['cause'] === 'share_not_found';
         return new SharesError(gone ? 'share_not_found' : 'backend_refused', { status: 404 });
     }
     const wait = Number(res.headers.get('retry-after'));

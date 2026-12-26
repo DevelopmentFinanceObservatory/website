@@ -375,11 +375,10 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         assert.equal(await readShareToken(db, write), null);
     });
 
-    await t.test('a token dfo-apis refuses, or a share it no longer has, is dropped', async () => {
+    await t.test('a token dfo-apis refuses is dropped', async () => {
         for (const [status, code] of [
             [403, 'write_token_invalid'],
             [401, 'write_token_required'],
-            [404, 'not_found'],
         ] as const) {
             await putShareToken(db, {
                 shareId: 'Ab3dEf7h',
@@ -398,6 +397,21 @@ test('owner writes to shares held in dfo-apis', async (t) => {
             );
             assert.equal(await readShareToken(db, write), null, code);
         }
+    });
+
+    await t.test('a missing rollback route never proves that the share is gone', async () => {
+        const write = { shareId: 'Ab3dEf7h', userId: 'owner' };
+        await putShareToken(db, { ...write, writeToken: 'shw_old' });
+        const { backend, calls } = backendOf(
+            holding('canvas', () => problemReply(404, 'not_found')),
+        );
+        for (const action of ['delete', 'snapshot'] as const) {
+            await assert.rejects(ownerShareWrite({ db, backend, expire }, { ...write, action }), {
+                status: 404,
+            });
+            assert.equal(await readShareToken(db, write), 'shw_old');
+        }
+        assert.equal(calls[0]?.url, '/api/presentation/shares/Ab3dEf7h');
     });
 
     await t.test('another refusal throws and keeps the token', async () => {
@@ -441,11 +455,20 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                         )
                 ).rows.map(({ share_id: id }) => id);
 
-            // The first share is gone already, the second's token is lost,
+            const missing = backendOf(() => problemReply(404, 'not_found'));
+            await assert.rejects(
+                takeDownUserShares({ db, backend: missing.backend, deleteComponents }, 'owner'),
+                { status: 404 },
+            );
+            assert.deepEqual(await tokens(), ['Aaaaaaa1', 'Aaaaaaa2', 'Aaaaaaa3', 'Bbbbbbb1']);
+            assert.equal(await deletingAt('owner'), null);
+
+            // A repeat DELETE by the original owner succeeds with 204.
+            // The second share's token is lost,
             // which leaves nothing to try again, and dfo-apis fails the third.
             const failing = backendOf(({ url }) =>
                 url.endsWith('Aaaaaaa1')
-                    ? Response.json({ code: 'not_found' }, { status: 404 })
+                    ? new Response(null, { status: 204 })
                     : url.endsWith('Aaaaaaa2')
                       ? Response.json({ code: 'write_token_invalid' }, { status: 403 })
                       : url.endsWith('Aaaaaaa3')
