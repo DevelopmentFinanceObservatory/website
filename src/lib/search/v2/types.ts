@@ -21,6 +21,7 @@
 
 import type { ComponentView } from '../../components/client.ts';
 import type { LayoutCard } from '../../components/pageLayout.ts';
+import type { DescriptionUnit } from '../../studio/description.ts';
 import type { YearSpan } from '../../yearSpans.ts';
 
 /** A graph node id (dcid). */
@@ -950,6 +951,9 @@ export type VersionFacts = {
     rows_sha256: string;
     files: Files;
     cite_as: string;
+    /** The unit of `part_value` and `whole_value`, present on a version whose
+     *  rows are a share's; null where the data declares none. */
+    amounts_unit?: DescriptionUnit | null;
     requested?: VersionId;
     rows_changed?: boolean;
     changed?: string[];
@@ -1017,6 +1021,10 @@ export type FrameRow = {
     stat_var_label?: string | null;
     time_period: string;
     value: number | null;
+    /** The amount a share divides and the one it divides by, in the version's
+     *  `amounts_unit`; facts of the value, and no dimension of the row. */
+    part_value?: number | null;
+    whole_value?: number | null;
     unit?: string | null;
     unit_label?: string | null;
     measurementMethod?: string | null;

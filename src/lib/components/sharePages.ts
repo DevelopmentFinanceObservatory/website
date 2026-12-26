@@ -321,7 +321,7 @@ export const componentPageDraft = ({
 };
 
 /** Why a card is refused, by the cause or the code of its problem. */
-const CARD_CAUSES: Readonly<Record<string, RefusedCause>> = {
+const REFUSED_CAUSES: Readonly<Record<string, RefusedCause>> = {
     item_changed: 'changed',
     item_unpublished: 'unpublished',
     item_undrawn: 'unavailable',
@@ -339,7 +339,7 @@ const CARD_CAUSES: Readonly<Record<string, RefusedCause>> = {
 /** Why `error` refuses the card a read was for, or undefined when its code is of another kind, which
  *  refuses the caller whichever card is asked for. */
 const cardCause = (error: unknown): RefusedCause | undefined =>
-    error instanceof ComponentError && !error.retryable ? CARD_CAUSES[error.code] : undefined;
+    error instanceof ComponentError && !error.retryable ? REFUSED_CAUSES[error.code] : undefined;
 
 /** `error`, or for a reply the site cannot read, such as one cut off by the deadline, an error a
  *  retry can outlive. */
@@ -363,7 +363,7 @@ const itemRefusal = (error: unknown, items: PageDraft['items']): unknown =>
     error instanceof ComponentError && !error.retryable && error.items.length
         ? refusedFor(
               error.items.map(({ place, code, cause }) => ({
-                  cause: CARD_CAUSES[cause ?? code] ?? CARD_CAUSES[code] ?? 'refused',
+                  cause: REFUSED_CAUSES[cause ?? code] ?? REFUSED_CAUSES[code] ?? 'refused',
                   id: items[place]?.on,
               })),
           )

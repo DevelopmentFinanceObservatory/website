@@ -1210,6 +1210,33 @@ test('a preview table groups thousands in the value column only', () => {
     assert.deepEqual(table.rows, [['2022', 'Amount', '12345', '1,234,567.89']]);
 });
 
+test('a preview table of a share prints its two amounts after the value, their unit in the headings', () => {
+    const table = previewTable({
+        items: [
+            { period: '2022', provider: 'Germany', value: 12, part_value: 3, whole_value: 25 },
+            {
+                period: '2023',
+                provider: 'Germany',
+                value: null,
+                part_value: null,
+                whole_value: null,
+            },
+        ],
+        amounts_unit: { label: 'US Dollar', prices: 'constant', base_year: 2021 },
+        next_page_token: 'next',
+    });
+    const unit = 'US Dollar, constant 2021 prices';
+
+    assert.deepEqual(
+        table.columns.map(({ label }) => label),
+        ['Period', 'Provider', 'Value', `Part (${unit})`, `Whole (${unit})`],
+    );
+    assert.deepEqual(table.rows, [
+        ['2022', 'Germany', '12', '3', '25'],
+        ['2023', 'Germany', '—', '', ''],
+    ]);
+});
+
 test('a preview table drops the columns every row shares and keeps the period and value', () => {
     const row = (time_period: string, value: number) => ({
         stat_var: 'Amount_Net_Disbursement',
