@@ -76,6 +76,7 @@ import {
     type ViewEntry,
     whyRows,
 } from '@/lib/search/v2/view';
+import { savedEditNotices } from '@/lib/search/v2/warnings';
 import { isWithdrawn, WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
 /** Runs a view entry's action on the part, as the kind of edit it is. */
@@ -1226,6 +1227,11 @@ export const PartView = ({
         <article data-part={part.index} data-status={part.status}>
             {loose && <p className={styles.closestLead}>Closest match</p>}
             <PartSentence part={part} prefix={prefix} options={options} onAct={onAct} />
+            {Array.from(savedEditNotices(part.warnings), ([index, text]) => (
+                <p key={index} className={styles.stepsLine} role="status">
+                    {text}
+                </p>
+            ))}
             {note && (
                 <p className={styles.stepsLine} role="status">
                     {note}

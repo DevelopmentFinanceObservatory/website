@@ -59,7 +59,7 @@ import type {
 import type { DescriptionUnit } from '../../studio/description.ts';
 import { unitWords } from '../../studio/descriptionBlocks.ts';
 import { shownUnit } from '../../studio/statFace.ts';
-import { labelsOf, warningText } from './warnings.ts';
+import { labelsOf, savedEditPart, warningText } from './warnings.ts';
 import type { EditKind } from '../searchEvents.ts';
 import { isWithdrawn, WITHDRAWAL_CHECK_FAILED, WITHDRAWN_CODE } from '../withdrawn.ts';
 import { type YearSpan, yearsIn, yearSpansText } from '../../yearSpans.ts';
@@ -1211,6 +1211,7 @@ const whyLines = (part: Part): WhyLine[] => [
     })),
     ...partWarnings(part).flatMap((warning, index, warnings): WhyLine[] =>
         warning.code === 'loose_match' ||
+        savedEditPart(warning) !== null ||
         (warning.code === WITHDRAWN_CODE && marksWithdrawal(part)) ||
         (warning.code === WITHDRAWAL_CHECK_FAILED &&
             warnings.findIndex(({ code }) => code === warning.code) < index)

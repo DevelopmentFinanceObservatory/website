@@ -890,6 +890,71 @@ test('native old edited link displays its restored answer without v1', replay, a
     assert.deepEqual(errors, []);
 });
 
+test('a restored link shows each stale edit beside its part or question', replay, async (t) => {
+    const restored = streamFixtures.keepAlive;
+    assert.ok(restored.ends.kind === 'answer');
+    const answer = restored.ends.answer;
+    const present = 'The saved population edit no longer matches this part.';
+    const missing = 'The saved aid edit no longer has a matching part.';
+    const warning = (partIndex: number, detail: string) => ({
+        code: 'saved_edit_stale',
+        severity: 'warn' as const,
+        params: { part_index: partIndex },
+        detail,
+    });
+    const [part, ...parts] = answer.parts;
+    assert.ok(part);
+    const encoded = await encodePermalinkState({
+        query: answer.question,
+        edits: [
+            {
+                part: part.index,
+                variableText: 'population',
+                entry: { entry_kind: 'parsed', part: { variable_text: 'population' } },
+            },
+            {
+                part: 5,
+                variableText: 'aid',
+                entry: { entry_kind: 'parsed', part: { variable_text: 'aid' } },
+            },
+        ],
+    });
+    const { page, calls, errors } = await view(
+        t,
+        new URLSearchParams({ s: encoded }),
+        {
+            '/api/search-restore': (route) =>
+                route.fulfill({
+                    contentType: 'text/event-stream',
+                    body: answerTranscript({
+                        ...answer,
+                        parts: [
+                            {
+                                ...part,
+                                warnings: [...(part.warnings ?? []), warning(part.index, present)],
+                            },
+                            ...parts,
+                        ],
+                        warnings: [...(answer.warnings ?? []), warning(5, missing)],
+                    }),
+                }),
+        },
+        { native: true },
+    );
+
+    await page.getByText('Kenya', { exact: true }).first().waitFor();
+    await page
+        .locator(`article[data-part="${part.index}"]`)
+        .getByRole('status')
+        .filter({ hasText: present })
+        .waitFor();
+    await page.getByRole('status').filter({ hasText: missing }).waitFor();
+    assert.equal(await page.getByText(present, { exact: true }).count(), 1);
+    assert.equal(await page.getByText(missing, { exact: true }).count(), 1);
+    assert.deepEqual(calls, ['POST /api/search-restore']);
+    assert.deepEqual(errors, []);
+});
+
 test('native old snapshot share reads its stored version without v1', replay, async (t) => {
     const version = `cv_${'a1'.repeat(16)}`;
     const facts = `/v2/datasets/${spec}/versions/${version}`;

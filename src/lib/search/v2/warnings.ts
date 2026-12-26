@@ -52,6 +52,7 @@ const WARNING_TEXT: Record<string, string> = {
     unit_per_series: 'Each series is in its own unit',
     sums_components: 'The series adds its components together',
     splices_components: 'The series joins its components end to end',
+    saved_edit_stale: 'A saved edit no longer matches this answer',
 };
 
 /** The first day on which data that the `not_kept` warnings of `warnings` are
@@ -86,6 +87,29 @@ export const warningText = (warning: Warning): string => {
     const text = WARNING_TEXT[warning.code] ?? codeWords(warning.code);
 
     return members.length > 0 ? `${text} (${members.join(', ')})` : text;
+};
+
+/** The original position of an edit the restored answer could not apply. */
+export const savedEditPart = (warning: Warning): number | null => {
+    const index = warning.params?.part_index;
+
+    return warning.code === 'saved_edit_stale' &&
+        typeof index === 'number' &&
+        Number.isSafeInteger(index) &&
+        index >= 0
+        ? index
+        : null;
+};
+
+export const savedEditNotices = (warnings: readonly Warning[] = []): Map<number, string> => {
+    const notices = new Map<number, string>();
+
+    for (const warning of warnings) {
+        const index = savedEditPart(warning);
+        if (index !== null && !notices.has(index)) notices.set(index, warningText(warning));
+    }
+
+    return notices;
 };
 
 /** The sentence of each warning `value` lists, once each. */
