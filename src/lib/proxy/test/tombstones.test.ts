@@ -1,15 +1,35 @@
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import test from 'node:test';
+import { registerHooks } from 'node:module';
 
 import type { AdmissionPlan } from '../limitCounter.ts';
 
+Reflect.set(globalThis, 'AsyncLocalStorage', AsyncLocalStorage);
 const { NextRequest } = await import('next/server.js');
 const { accessDeps } = await import('../forward.ts');
 const { retiredRoute } = await import('../retiredRoutes.ts');
 const { legacyApi } = await import('../sunset.ts');
 const { proxyCodeEntry } = await import('../proxyCodes.ts');
+const tombstone = await import('../../../app/api/tombstones/[[...path]]/route.ts');
+const configHook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+        return specifier === '@sentry/nextjs/config'
+            ? {
+                  url: 'data:text/javascript,export const withSentryConfig = (config) => config',
+                  shortCircuit: true,
+              }
+            : nextResolve(specifier, context);
+    },
+});
+Object.defineProperty(globalThis, '__dirname', { value: process.cwd(), configurable: true });
+const { default: nextConfig } = await import('../../../../next.config.ts');
+Reflect.deleteProperty(globalThis, '__dirname');
+configHook.deregister();
+const { unstable_getResponseFromNextConfig, getRewrittenUrl } =
+    await import('next/dist/experimental/testing/server/index.js');
 const legacySearch = await import('../../../app/api/legacy-search/[...path]/route.ts');
 const presentationFallback = await import('../../../app/api/presentation/[...path]/route.ts');
 const apiCardRows =
@@ -21,10 +41,10 @@ const req = (path: string, method = 'GET', headers?: HeadersInit) =>
     new NextRequest(`https://developmentfinance.org${path}`, { method, headers });
 
 const retirement = (request: ReturnType<typeof req>): Response => {
-    const response = retiredRoute(request);
+    const handler = tombstone[request.method as keyof typeof tombstone];
 
-    assert.ok(response);
-    return response;
+    assert.ok(handler);
+    return handler(request);
 };
 
 test.afterEach(() => {
@@ -390,4 +410,99 @@ test('site search and stored observations stay available after public route reti
         `GET /api/datasets/${dataset}/${version}/files/${'c5'.repeat(32)}`,
         `GET /api/datasets/${dataset}/${version}/files/sha256:${'c5'.repeat(32)}`,
     ]);
+});
+
+test('Next rewrites public family paths to the real tombstone handler', async () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets","search","graph"]';
+    for (const prefix of ['/api', '/api/v1']) {
+        for (const path of [
+            `${prefix}/datasets/${dataset}/${version}?format=csv`,
+            `${prefix}/search/options`,
+            `${prefix}/graph/variables/table`,
+        ]) {
+            const configured = await unstable_getResponseFromNextConfig({
+                url: `https://developmentfinance.org${path}`,
+                nextConfig,
+            });
+            const rewritten = getRewrittenUrl(configured);
+            assert.ok(rewritten);
+            const original = req(path, path.endsWith('/options') ? 'POST' : 'GET');
+            const target = new NextRequest(rewritten, {
+                method: original.method,
+                headers: original.headers,
+            });
+            const response = retirement(target);
+            assert.equal(response.status, 410);
+            assert.equal((await response.json()).code, 'route_removed');
+        }
+        const source = `${prefix}/datasets/${dataset}/${version}`;
+        const configured = await unstable_getResponseFromNextConfig({
+            url: `https://developmentfinance.org${source}`,
+            nextConfig,
+        });
+        const rewritten = getRewrittenUrl(configured);
+        assert.ok(rewritten);
+        const response = retirement(new NextRequest(rewritten));
+        assert.equal(response.status, 308);
+        assert.equal(
+            response.headers.get('location'),
+            `/v2/datasets/${dataset}/versions/${version}`,
+        );
+    }
+    const unrelated = await unstable_getResponseFromNextConfig({
+        url: 'https://developmentfinance.org/api/search-restore',
+        nextConfig,
+    });
+    assert.equal(getRewrittenUrl(unrelated), null);
+});
+
+test('disabled, unknown and malformed tombstone requests never call v1', async (t) => {
+    t.mock.method(globalThis, 'fetch', () => {
+        throw new Error('unexpected upstream call');
+    });
+    for (const path of [
+        '/api/tombstones/v1/datasets/bad/id',
+        '/api/tombstones/v1/search/options',
+        '/api/tombstones/not-a-family',
+    ]) {
+        const response = retirement(req(path));
+        assert.equal(response.status, 404);
+    }
+});
+
+test('rewritten keyed dataset preflight and recovery retain CORS', async () => {
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
+    const origin = 'https://preview.developmentfinance.org';
+    for (const prefix of ['/api', '/api/v1']) {
+        const path = `${prefix}/datasets/${dataset}/${version}?format=csv`;
+        const configured = await unstable_getResponseFromNextConfig({
+            url: `https://developmentfinance.org${path}`,
+            nextConfig,
+        });
+        const rewritten = getRewrittenUrl(configured);
+        assert.ok(rewritten);
+        const preflight = tombstone.OPTIONS(
+            new NextRequest(rewritten, {
+                method: 'OPTIONS',
+                headers: {
+                    origin,
+                    'access-control-request-method': 'GET',
+                    'access-control-request-headers': 'authorization',
+                },
+            }),
+        );
+        assert.equal(preflight.status, 204);
+        assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+        assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /authorization/i);
+        const response = tombstone.GET(
+            new NextRequest(rewritten, {
+                headers: { origin, authorization: 'Bearer dfo_browser_control' },
+            }),
+        );
+        assert.equal(response.status, 410);
+        assert.equal(response.headers.get('access-control-allow-origin'), origin);
+        assert.deepEqual((await response.json()).next, [
+            { method: 'GET', href: `/v2/datasets/${dataset}/versions/${version}` },
+        ]);
+    }
 });

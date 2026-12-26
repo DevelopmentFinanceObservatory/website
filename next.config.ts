@@ -80,7 +80,19 @@ const nextConfig: NextConfig = {
     // the live corpus version.
     async rewrites() {
         return {
-            beforeFiles: [{ source: '/docs/:path*.zip', destination: '/docs-files/:path*.zip' }],
+            beforeFiles: [
+                { source: '/docs/:path*.zip', destination: '/docs-files/:path*.zip' },
+                ...['search', 'datasets', 'graph'].flatMap((family) => [
+                    {
+                        source: `/api/v1/${family}/:path*`,
+                        destination: `/api/tombstones/v1/${family}/:path*`,
+                    },
+                    {
+                        source: `/api/${family}/:path*`,
+                        destination: `/api/tombstones/${family}/:path*`,
+                    },
+                ]),
+            ],
             afterFiles: [
                 { source: '/docs.md', destination: '/docs-md' },
                 { source: '/docs/:section/llms-full.txt', destination: '/docs-llms-full/:section' },
