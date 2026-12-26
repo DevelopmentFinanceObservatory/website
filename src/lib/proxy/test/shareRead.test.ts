@@ -99,7 +99,7 @@ process.env.TRUSTED_PROXY_HOPS = '0';
 const { accessDeps } = await import('../forward.ts');
 const { countVerdict } = await import('../limitCounter.ts');
 const { NextRequest } = await import('next/server.js');
-const { shares: route } = await import('../legacyPublicRoutes.ts');
+const route = await import('../../../app/api/v1/presentation/shares/[[...path]]/route.ts');
 
 accessDeps.admit = async () => ({
     refusedBy: null,

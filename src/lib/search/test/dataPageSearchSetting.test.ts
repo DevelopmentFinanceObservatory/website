@@ -1,5 +1,5 @@
-/** The /data page's choice of search or read-only link viewer, with
- *  data reads and the rendered containers stubbed. */
+/** The /data page's choice of v1 editor or v2 Search, with data reads
+ *  and the rendered containers stubbed. */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,8 +17,6 @@ const STUBS: Record<string, string> = {
     'next/navigation': 'export function notFound() { throw new Error("notFound"); }',
     '@/lib/search/legacySearchComposition':
         'export const legacySearch = { loadEditor: async () => function DataSearch() { return null; } };',
-    '@/components/organisms/DataSearch/LegacySearchLink':
-        'export default function LegacySearchLink() { return null; }',
     '@/components/organisms/DataSearch/DataSearchV2':
         'export default function DataSearchV2() { return null; }',
     '@/components/organisms/DataSearch/GraphInfo':
@@ -160,13 +158,16 @@ test('with version reads enabled, v2 search restores edited links and opens old 
     });
 });
 
-test('rolling back version reads also rolls back search and old links to the v1 editor', async () => {
+test('rolling back version reads sends search and saved links to the v1 editor', async () => {
     set('V2_VERSIONS_ENABLED', 'false');
     set('V2_SEARCH_ENABLED', 'true');
 
     const links: Record<string, string>[] = [
         { share: 'v1share' },
+        { share: 'v2share' },
         { spec: 'spec_0123', v: 'cv_0123' },
+        { spec: 'spec_0123', v: 'cv_0123', iv: '2' },
+        { q: 'ODA to Kenya' },
     ];
     for (const params of links) {
         assert.equal((await container(params)).name, 'DataSearch');

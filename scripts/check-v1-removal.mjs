@@ -19,8 +19,9 @@ import { dirname, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
-assert.ok(args.length === 0 || (args.length === 1 && args[0] === '--browser'));
-const browser = args.includes('--browser');
+const [mode = '--check'] = args;
+assert.ok(args.length <= 1 && ['--check', '--browser', '--tests', '--write'].includes(mode));
+const browser = mode === '--browser';
 const gitFiles = (...args) =>
     execFileSync('git', ['ls-files', '-z', ...args], { cwd: root })
         .toString()
@@ -31,28 +32,57 @@ const removed = new Set(gitFiles('--deleted'));
 const paths = [...new Set([...tracked, ...gitFiles('--others', '--exclude-standard')])].filter(
     (name) => !removed.has(name),
 );
-const folders = readFileSync(join(root, 'v1-folders.txt'), 'utf8')
+const entries = readFileSync(join(root, 'v1-folders.txt'), 'utf8')
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'));
+assert.ok(entries.length, 'v1-folders.txt must name at least one path');
+assert.equal(new Set(entries).size, entries.length, 'v1-folders.txt contains duplicates');
+const compositions = new Map([
+    [
+        'src/lib/search/legacySearchComposition.ts',
+        "export { legacySearch } from './retiredSearchComposition.ts';\n",
+    ],
+    ['src/lib/proxy/legacyPublicRoutes.ts', "export * from './retiredPublicRoutes.ts';\n"],
+]);
+const retired = [...compositions].every(
+    ([name, text]) => readFileSync(join(root, name), 'utf8') === text,
+);
 
-assert.ok(folders.length, 'v1-folders.txt must name at least one folder');
-assert.equal(new Set(folders).size, folders.length, 'v1-folders.txt contains duplicates');
-for (const folder of folders) {
-    assert.match(folder, /^src(?:\/[A-Za-z0-9_-]+)+$/, `Invalid v1 folder: ${folder}`);
-    assert.ok(
-        !folders.some((entry) => folder.startsWith(`${entry}/`)),
-        `Nested v1 folder: ${folder}`,
+for (const entry of entries) {
+    assert.match(
+        entry,
+        /^(?:src|e2e)(?:\/[A-Za-z0-9_-]+)+(?:\.test)?(?:\.tsx?)?$/,
+        `Invalid v1 path: ${entry}`,
     );
-    const path = join(root, folder);
+    assert.ok(!entries.some((other) => entry.startsWith(`${other}/`)), `Nested v1 path: ${entry}`);
+    const included = paths.some((name) => name === entry || name.startsWith(`${entry}/`));
+    assert.equal(included, !retired, `Unexpected v1 path state: ${entry}`);
+    if (retired) continue;
+    const path = join(root, entry);
+    const stat = lstatSync(path);
     assert.ok(
-        lstatSync(path).isDirectory() && realpathSync(path) === path,
-        `Invalid v1 directory: ${folder}`,
+        (stat.isDirectory() || stat.isFile()) && realpathSync(path) === path,
+        `Invalid v1 path: ${entry}`,
     );
-    assert.ok(
-        tracked.some((name) => name.startsWith(`${folder}/`)),
-        `No tracked files in ${folder}`,
+}
+
+const strip = (directory) => {
+    for (const entry of entries) rmSync(join(directory, entry), { recursive: true });
+    for (const [name, text] of compositions) writeFileSync(join(directory, name), text);
+};
+
+if (mode === '--write') {
+    assert.ok(!retired, 'This tree has already removed v1');
+    assert.equal(
+        execFileSync('git', ['status', '--porcelain'], { cwd: root }).length,
+        0,
+        'Use a clean checkout',
     );
+    const ignored = gitFiles('--others', '--ignored', '--exclude-standard', '--', ...entries);
+    assert.deepEqual(ignored, [], 'Listed paths contain ignored files');
+    strip(root);
+    process.exit(0);
 }
 
 const copy = mkdtempSync(join(tmpdir(), 'dfo-v1-removal-'));
@@ -89,33 +119,30 @@ try {
     }
     if (browser) linkDependencies(join(root, 'node_modules'), join(copy, 'node_modules'));
     else symlinkSync(join(root, 'node_modules'), join(copy, 'node_modules'), 'dir');
-    probe('baseline');
-
-    for (const folder of folders) {
-        rmSync(join(copy, folder), { recursive: true });
-        console.log(`Removed ${folder}`);
+    if (!retired) {
+        probe('baseline');
+        strip(copy);
     }
-
-    // Substitute the two source compositions in the disposable copy. The
-    // v2 page, legacy link viewer and retired HTTP handlers are production code.
-    writeFileSync(
-        join(copy, 'src/lib/search/legacySearchComposition.ts'),
-        "export { legacySearch } from './retiredSearchComposition.ts';\n",
-    );
-    writeFileSync(
-        join(copy, 'src/lib/proxy/legacyPublicRoutes.ts'),
-        "export * from './retiredPublicRoutes.ts';\n",
-    );
-
-    execFileSync(
-        process.execPath,
-        ['node_modules/typescript/bin/tsc', '--noEmit', '--incremental', 'false'],
-        {
-            cwd: copy,
-            stdio: 'inherit',
-        },
-    );
-    probe('retired');
+    if (mode === '--tests') {
+        execFileSync('pnpm', ['test'], { cwd: copy, stdio: 'inherit' });
+    } else {
+        execFileSync(
+            process.execPath,
+            ['node_modules/typescript/bin/tsc', '--noEmit', '--incremental', 'false'],
+            {
+                cwd: copy,
+                stdio: 'inherit',
+            },
+        );
+        probe('retired');
+        if (mode === '--check') {
+            execFileSync(process.execPath, ['scripts/v1-removal-imports.mjs'], {
+                cwd: copy,
+                stdio: 'inherit',
+                env: { ...process.env, SEARCH_API_BASE: 'https://apis.test' },
+            });
+        }
+    }
 
     if (browser) {
         execFileSync(process.execPath, ['node_modules/next/dist/bin/next', 'build'], {
@@ -137,6 +164,7 @@ try {
                 '--import',
                 './src/lib/test/replyCheck.ts',
                 'scripts/v1-removal-browser.test.ts',
+                'e2e/studio-replay/legacySearch.test.ts',
             ],
             { cwd: copy, stdio: 'inherit', timeout: 120_000 },
         );

@@ -1,52 +1,15 @@
 /**
- * `surfaces.ts`: SEARCH_API_SURFACES names exactly the /api/v1/<surface>
- * route directories that mirror SEARCH_API_BASE, so /openapi.json
- * (openapi.ts) publishes what the site proxies and nothing else.
+ * The proxy's path guards and the route handlers that use them.
  */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { forwardablePath, isForwardablePath, SEARCH_API_SURFACES } from '../surfaces.ts';
-
-const V1 = fileURLToPath(new URL('../../../app/api/v1', import.meta.url));
-
-// Studio's own card reads. Each chooses between two dfo-apis paths for the
-// page, so they are no mirror of one and stay out of /openapi.json.
-const STUDIO_READS = new Set(['studio/components', 'studio/components/revisions/data']);
-
-// Every route handler under /api/v1 that forwards to SEARCH_API_BASE, with
-// its surface: its directory below /api/v1 less the dynamic segments.
-const apisRoutes = readdirSync(V1, { recursive: true, encoding: 'utf8' })
-    .filter((file) => file.endsWith('route.ts'))
-    .map((file) => ({
-        surface: dirname(file)
-            .split(sep)
-            .filter((segment) => segment !== '.' && !segment.startsWith('['))
-            .join('/'),
-        source: readFileSync(join(V1, file), 'utf8'),
-    }))
-    .filter(
-        ({ surface, source }) => source.includes('searchApiBase()') && !STUDIO_READS.has(surface),
-    );
-
-test('SEARCH_API_SURFACES: lists every /api/v1 surface that forwards to SEARCH_API_BASE', () => {
-    const surfaces = new Set(apisRoutes.map(({ surface }) => surface));
-
-    assert.deepEqual([...surfaces].sort(), [...SEARCH_API_SURFACES].sort());
-});
-
-test("SEARCH_API_SURFACES: each surface's routes forward to its own dfo-apis path", () => {
-    assert.ok(apisRoutes.length >= SEARCH_API_SURFACES.length);
-
-    for (const { surface, source } of apisRoutes) {
-        assert.ok(source.includes(`\${searchApiBase()}/api/${surface}`), surface);
-    }
-});
+import { forwardablePath, isForwardablePath } from '../surfaces.ts';
 
 test('isForwardablePath: a decoded segment that would climb out of its surface is refused', () => {
     for (const path of [['..'], ['.'], ['Ab3dEf7h', '..', '..', 'skills'], ['a/b'], ['a\\b']]) {
@@ -98,7 +61,17 @@ const forwardingRoutes = readdirSync(API, { recursive: true, encoding: 'utf8' })
 test('every forwarding route with a dynamic segment refuses or encodes it before forwarding', () => {
     const dynamic = forwardingRoutes.filter(({ file }) => file.includes('['));
 
-    assert.ok(dynamic.length >= SEARCH_API_SURFACES.length + 2);
+    for (const required of [
+        join('graph-explorer', '[...path]', 'route.ts'),
+        join('legacy-search', '[...path]', 'route.ts'),
+        SAVED_DRAWING,
+        join('v1', 'studio', 'components', '[id]', 'revisions', '[revision]', 'data', 'route.ts'),
+    ]) {
+        assert.ok(
+            dynamic.some(({ file }) => file === required),
+            required,
+        );
+    }
 
     for (const { file, source } of dynamic) {
         assert.match(
@@ -153,12 +126,4 @@ test('the saved drawing route rejects unsafe ids and revisions before either ups
         assert.deepEqual([reply.status, (await reply.json()).code], [400, 'request_invalid']);
     }
     assert.equal(fetch.mock.callCount(), 0);
-});
-
-test('the Datasets API routes below /api/v1/datasets/ count on the datasets allowance, the mint door on api', () => {
-    const read = (file: string) => readFileSync(join(V1, file), 'utf8');
-
-    assert.match(read('datasets/[...path]/route.ts'), /surface: 'datasets'/);
-    assert.match(read('datasets/route.ts'), /surface: 'api'/);
-    assert.doesNotMatch(read('datasets/route.ts'), /surface: 'datasets'/);
 });

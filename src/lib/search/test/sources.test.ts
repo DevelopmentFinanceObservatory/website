@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import { buildDatasetEntries } from '../datasetEntries.ts';
 import { datasetOptionDetail } from '../datasetOptions.ts';
-import { refineItems, refineKey } from '../refineMenu.ts';
 import { restorePlaceholderParts } from '../searchClient.ts';
 import {
     applyPartSources,
@@ -30,51 +29,8 @@ import { fixtures } from './fixtures/index.ts';
 import { noDataResponse } from './fixtures/no-data.ts';
 import { ownEntry, withOwnEntry } from './fixtures/partEntry.ts';
 import { resolution } from './fixtures/resolution.ts';
-import { servedAnswer, type ServedAnswer } from './fixtures/served-answer.ts';
+import { kenya, request } from './fixtures/kenya-sources.ts';
 import { servedAid } from './fixtures/served-options.ts';
-
-const request = {
-    kind: 'dataset_resubmit' as const,
-    entries: [],
-    raw_query: 'ODA to Kenya in 2024',
-};
-
-/** The rows the API served for "ODA to Kenya" (2024), requests shortened. */
-const kenya: PartSource[] = [
-    {
-        key: 'provenance/OECDCreditorReportingSystem',
-        label: 'OECD Creditor Reporting System (CRS)',
-        kind: 'equivalent',
-        current: false,
-        status: 'greyed',
-        reason: 'no_data',
-        measure_differs: false,
-    },
-    {
-        key: 'provenance/OECDDAC2A',
-        label: 'OECD DAC2a',
-        kind: 'equivalent',
-        current: true,
-        status: 'offered',
-        measure_label: 'net disbursements (bilateral flows)',
-        measure_differs: false,
-        years: { first: 2024, last: 2024 },
-        series: 2,
-    },
-    {
-        key: 'dataset/InternationalAidTransparencyInitiative',
-        label: 'IATI',
-        kind: 'equivalent',
-        current: false,
-        status: 'offered',
-        measure_label: 'disbursements',
-        measure_differs: true,
-        years: { first: 2022, last: 2024 },
-        series: 1,
-        caveats: ['overlapping_reporters', 'unnamed_code'],
-        request,
-    },
-];
 
 const legacy = (over: Partial<DatasetOption> = {}): DatasetOption => ({
     dataset: { ref: 'dataset/IATI', label: 'IATI' },
@@ -333,40 +289,6 @@ test('a restored placeholder part takes the fresh response source menu and drops
 
     assert.equal(emptied.sources, undefined);
     assert.deepEqual(partSourceRows(emptied), []);
-});
-
-test('Refine lists source rows only while no source token shows', () => {
-    const answer = servedAnswer(servedAid);
-    const items = (plan: ServedAnswer['plan'], sourceRows: ReturnType<typeof partSourceRows>) =>
-        refineItems({
-            ...answer,
-            plan,
-            parts: answer.parts.map((part) => ({ ...part, sourceRows })),
-            entityOptionsBySpec: {},
-        }).filter((item) => item.kind === 'dataset');
-    // A source token that states no binding: the part binds no source slot, and the token's
-    // menu lists the rows.
-    const slotless = answer.plan.map((token) =>
-        token.kind === 'slot' && token.axis === 'source'
-            ? { ...token, binding_ref: null, states: [] }
-            : token,
-    );
-    const tokenless = answer.plan.filter(
-        (token) => !(token.kind === 'slot' && token.axis === 'source'),
-    );
-    const rows = partSourceRows({ sources: kenya });
-
-    // The source token's own menu lists them.
-    assert.deepEqual(items(answer.plan, rows), []);
-    assert.deepEqual(items(slotless, rows), []);
-    assert.deepEqual(items(tokenless, []), []);
-    // A list holding only the answer's own row offers nothing.
-    assert.deepEqual(items(tokenless, [rows[1]]), []);
-
-    const [item] = items(tokenless, rows);
-
-    assert.equal(item.key, refineKey(0, 'dataset:'));
-    assert.equal(item.kind === 'dataset' && item.rows[2].key, kenya[2].key);
 });
 
 /** The two-part fixture as a settled run holds it. */

@@ -1,7 +1,6 @@
-/** Old links use the v2 viewer when Search and version reads are enabled.
- * The v1 editor reads them during rollback, and the legacy viewer covers
- * Search enabled without version reads. */
-export type SearchPage = 'v1' | 'v2' | 'legacy';
+/** The v1 editor serves rollback. With version reads enabled, the v2 viewer opens
+ * v2 links even during Search rollback, and v2 Search also opens older links. */
+export type SearchPage = 'v1' | 'v2';
 
 /** The query parameter a dataset link (`?spec=`) the v2 page writes carries,
  *  `2`, naming the format it was written in. A dataset link without it was
@@ -30,14 +29,7 @@ export const searchPageFor = ({
     shareFormat: 1 | 2 | null;
     /** The format of the dataset link the URL opens (linkFormatOf). */
     linkFormat?: 1 | 2 | null;
-}): SearchPage => {
-    if (shareFormat === 2 || (shareFormat === null && linkFormat === 2)) {
-        return versions ? 'v2' : 'v1';
-    }
-
-    if (shareFormat === 1 || linkFormat === 1) {
-        return searchV2 ? (versions ? 'v2' : 'legacy') : 'v1';
-    }
-
-    return searchV2 ? 'v2' : 'v1';
-};
+}): SearchPage =>
+    versions && (searchV2 || shareFormat === 2 || (shareFormat === null && linkFormat === 2))
+        ? 'v2'
+        : 'v1';

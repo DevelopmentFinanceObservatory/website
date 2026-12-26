@@ -16,8 +16,8 @@ import { gzipSync } from 'node:zlib';
 import type { NextRequest } from 'next/server';
 
 const { accessDeps, forward } = await import('../forward.ts');
+const { CONDITIONAL_CORS_HEADERS, PUBLIC_GRAPH_PATHS } = await import('../headers.ts');
 const { NextRequest: NextRequestClass } = await import('next/server.js');
-const { graph: Graph } = await import('../legacyPublicRoutes.ts');
 
 // Over 1 KiB of JSON, so an encoder that skips small bodies would still act on it.
 const JSON_BODY = Buffer.from(
@@ -325,7 +325,7 @@ test(
     },
 );
 
-// The Graph route itself, on the 'api' allowance. The counts are fakes:
+// Public Graph forwarding uses the 'api' allowance. The counts are fakes:
 // `apiRefused` makes every 'api' count refuse the call, and `counted` names
 // the surface of each count taken.
 process.env.SEARCH_API_BASE = base;
@@ -352,19 +352,23 @@ accessDeps.hitAddress = async (surface) => {
     return { allowed: true, limit: 600, remaining: 599, reset: 30 };
 };
 
+const graphForward = (path: string, req: NextRequest) =>
+    forward(req, {
+        surface: 'api',
+        target: `${base}/api/graph${path}${req.nextUrl.search}`,
+        pass: CONDITIONAL_CORS_HEADERS,
+        publicRead: (req.method === 'GET' || req.method === 'HEAD') && PUBLIC_GRAPH_PATHS.has(path),
+        unreachable: 'The Graph API is unreachable.',
+    });
+
 const graphCall = (
     path: string,
     { method = 'GET', headers = {} }: { method?: string; headers?: Record<string, string> } = {},
-): Promise<Response> => {
-    const handler = { GET: Graph.GET, POST: Graph.POST, OPTIONS: Graph.OPTIONS }[method]!;
-
-    return handler(
+): Promise<Response> =>
+    graphForward(
+        path,
         new NextRequestClass(`http://site.test/api/v1/graph${path}`, { method, headers }),
-        {
-            params: Promise.resolve({ path: path.split('/').slice(1) }),
-        },
     );
-};
 
 const graphRefused = async (path: string, method = 'GET'): Promise<Response> => {
     apiRefused = true;
@@ -480,7 +484,7 @@ test('forward: a Graph CORS preflight sent with a body reaches upstream with no 
         body: 'smuggled',
     });
 
-    const res = await Graph.OPTIONS(req, { params: Promise.resolve({ path: ['variables'] }) });
+    const res = await graphForward('/variables', req);
 
     assert.equal(res.status, 200);
     assert.equal(receivedBody, '');
