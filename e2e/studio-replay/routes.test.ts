@@ -163,6 +163,7 @@ const apis = createServer(
                         'content-disposition': 'attachment; filename="card.csv"',
                     })
                     .end('year,value\n2020,1\n');
+            case `/internal/presentation/shares/${SHARE}`:
             case `/api/presentation/shares/${SHARE}`:
                 return json({
                     id: SHARE,
@@ -207,6 +208,8 @@ const apis = createServer(
                         url.pathname.includes(MOVED_PAGE) ? movedItem : slotItem(V2_CARD, 1, false),
                     ],
                 });
+            case `/internal/presentation/shares/${MOVED}`:
+            case `/internal/presentation/shares/${KEPT}`:
             case `/api/presentation/shares/${MOVED}`:
             case `/api/presentation/shares/${KEPT}`:
                 return json({
@@ -439,6 +442,11 @@ test('a share read outside the pages keeps its caching and gets no cookie', rout
             [`/api/share/${SHARE}/cards/w1/refresh?slot=1`, 'public, max-age=300'],
         ] as const) {
             const answer = await ask(site.url, path);
+
+            if (path === `/embed/${SHARE}`) {
+                const api = site === on ? '/internal' : '/api';
+                assert.ok(seen.includes(`GET ${api}/presentation/shares/${SHARE}`), path);
+            }
 
             assert.equal(answer.status, 200, path);
             assert.equal(answer.headers['set-cookie'], undefined, path);

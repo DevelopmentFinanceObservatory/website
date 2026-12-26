@@ -1,0 +1,187 @@
+{
+    "paths": {
+        "/internal/presentation/shares/{id}": {
+            "get": {
+                "operationId": "getStoredShare",
+                "tags": ["internal"],
+                "summary": "Read a saved share by its original address",
+                "description": "Returns the current visible revision for the website. Checks withdrawals before each read. A missing or hidden share answers 404. No owner credentials or storage URLs are returned.",
+                "x-internal": true,
+                "x-cache-class": "no-store",
+                "x-caller": "first-party principal proof with the refresh grant",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9]{8}$"
+                        }
+                    }
+                ],
+                "x-problem-codes": [
+                    "request_invalid",
+                    "unauthenticated",
+                    "invalid_api_key",
+                    "forbidden",
+                    "not_found",
+                    "version_withdrawn",
+                    "rate_limited",
+                    "allowance_exhausted",
+                    "capacity_exhausted",
+                    "internal_error",
+                    "service_unavailable"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The saved share after checking withdrawals.",
+                        "headers": {
+                            "Cache-Control": {
+                                "$ref": "#/components/headers/CacheNoStore"
+                            },
+                            "x-dfo-commit": {
+                                "$ref": "#/components/headers/DfoCommit"
+                            },
+                            "x-dfo-trace-id": {
+                                "$ref": "#/components/headers/DfoTraceId"
+                            },
+                            "Server-Timing": {
+                                "$ref": "#/components/headers/ServerTiming"
+                            },
+                            "X-RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimitLimit"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimitRemaining"
+                            },
+                            "X-RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimitReset"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/StoredShare"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/Problem"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/ProblemUnauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Problem"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/Problem"
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/Problem"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/Problem"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/ProblemRetry"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ProblemRetry"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ProblemRetry"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/Problem"
+                    }
+                }
+            }
+        }
+    },
+    "schemas": {
+        "StoredShare": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "kind",
+                "mode",
+                "title",
+                "revision",
+                "created_at",
+                "slots",
+                "payload"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9]{8}$"
+                },
+                "kind": {
+                    "enum": ["card", "canvas", "search", "conversation"]
+                },
+                "mode": {
+                    "enum": ["live", "snapshot"]
+                },
+                "title": {
+                    "type": ["string", "null"]
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "payload": {
+                    "description": "The public content of this kind of share."
+                },
+                "slots": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["slot", "card"],
+                        "additionalProperties": false,
+                        "properties": {
+                            "slot": {
+                                "type": "integer",
+                                "minimum": 1
+                            },
+                            "card": {
+                                "type": ["object", "null"],
+                                "required": ["component_id", "revision", "frame"],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "component_id": {
+                                        "type": "string"
+                                    },
+                                    "revision": {
+                                        "type": "integer",
+                                        "minimum": 1
+                                    },
+                                    "frame": {
+                                        "type": ["object", "null"],
+                                        "required": ["spec_id", "content_version"],
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "spec_id": {
+                                                "type": "string"
+                                            },
+                                            "content_version": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

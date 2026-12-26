@@ -22,6 +22,7 @@ const OLD_CARD = 'cmp_0000000000000000000000000';
 // The old frame of each card, short of its last character.
 const OLD_FRAME = 'cv_0000000000000000000000000000007';
 const APIS = 'http://127.0.0.1:29996';
+const SHARE_READ = `/internal/presentation/shares/${SHARE}`;
 const DRAWING = `/internal/presentation/components/${PAGE}/drawing`;
 
 process.env.SEARCH_API_BASE = APIS;
@@ -133,7 +134,11 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     : problemReply(404, 'not_found');
             }
 
-            if (pathname === `/api/presentation/shares/${SHARE}`) {
+            if (pathname === SHARE_READ) {
+                assert.equal(
+                    new Headers(init?.headers).get('x-dfo-principal'),
+                    'redirect-test-refresh',
+                );
                 return Response.json({
                     id: SHARE,
                     title: 'Pinned data',
@@ -211,7 +216,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     process.env.V2_COMPONENTS_ENABLED = 'true';
     delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
-    assert.deepEqual(calls, [`/v2/components/${SHARE}`]);
+    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ]);
 
     process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
     for (const [surface, method] of [
@@ -234,7 +239,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
         '1',
     );
     assert.equal((await call(`/s/${SHARE}`, 'POST')).headers.get('x-middleware-next'), '1');
-    assert.deepEqual(calls, [`/v2/components/${SHARE}`]);
+    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ]);
 
     // A link moves only when every card of its page draws.
     const moves = async () => {
@@ -366,7 +371,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
                 headers.get('location'),
                 intent ? `https://developmentfinance.org/${surface}/${PAGE}` : null,
             );
-            assert.deepEqual(calls, [`/v2/components/${SHARE}`]);
+            assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ]);
         }
         withdrawn = true;
         assert.equal((await visit(`/s/${SHARE}`)).status, 410);
@@ -404,7 +409,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     onPageRead = () => {};
     calls.length = 0;
     assert.equal((await visit(`/s/${SHARE}`)).status, 200);
-    assert.deepEqual(calls, [`/v2/components/${SHARE}`]);
+    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ]);
     assert.equal((await call(`/s/${SHARE}`)).status, 308);
 
     mapped = false;

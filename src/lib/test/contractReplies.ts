@@ -111,20 +111,22 @@ const contract = (): Contract => {
     const document = JSON.parse(readFileSync(STRICT, 'utf8')) as Contract['document'] & {
         'x-common-problem-codes'?: { codes?: string[] };
     };
-    // Search reads ship independently of the client package's pinned contract.
-    const reads = JSON.parse(readFileSync(new URL('search-reads.strict.json', STRICT), 'utf8')) as {
-        paths: Record<string, Json>;
-        schemas: Record<string, Json>;
-    };
+    // These site reads ship independently of the client package's pinned contract.
     const schemas = document.components.schemas as Record<string, Json>;
-    for (const [held, added] of [
-        [document.paths, reads.paths],
-        [schemas, reads.schemas],
-    ] as const) {
-        if (Object.keys(added).some((key) => Object.hasOwn(held, key))) {
-            throw new Error('The pinned contract already contains the separate Search reads');
+    for (const fixture of ['search-reads.strict.json', 'stored-share.strict.json']) {
+        const reads = JSON.parse(readFileSync(new URL(fixture, STRICT), 'utf8')) as {
+            paths: Record<string, Json>;
+            schemas: Record<string, Json>;
+        };
+        for (const [held, added] of [
+            [document.paths, reads.paths],
+            [schemas, reads.schemas],
+        ] as const) {
+            if (Object.keys(added).some((key) => Object.hasOwn(held, key))) {
+                throw new Error(`The pinned contract already contains ${fixture}`);
+            }
+            Object.assign(held, added);
         }
-        Object.assign(held, added);
     }
     const ajv = new Ajv({ strict: false, allErrors: true });
 

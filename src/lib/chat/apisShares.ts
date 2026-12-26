@@ -1,6 +1,9 @@
+import { apisFirstPartyFetch } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import type { SearchAnswer } from '../search/searchAnswer.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
+import { componentPagesEnabled } from '../components/paths.ts';
+import { versionsEnabled } from '../search/versionsSetting.ts';
 import { namedWithdrawal } from '../search/withdrawn.ts';
 import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
 import type { ShareMode } from './shareMode.ts';
@@ -24,7 +27,8 @@ import type { CardRef, FrameRef } from './widgets.ts';
  * knows their paths, bodies, and headers:
  *
  *   POST   {apis}/api/presentation/shares                         createShare
- *   GET    {apis}/api/presentation/shares/{id}                    readShare,
+ *   GET    {apis}/internal/presentation/shares/{id}               readShare,
+ *   GET    {apis}/api/presentation/shares/{id}                    rollback
  *                                                                  readShareRecord
  *   GET    {apis}/api/presentation/shares/{id}/history            readShareHistory
  *   POST   {apis}/api/presentation/shares/{id}/snapshot           (token) ownerShareWrite
@@ -456,6 +460,10 @@ export const createShare = async (
     return { id, writeToken: held };
 };
 
+/** Whether the website reads historical metadata with the refresh grant. */
+export const protectedShareReadsEnabled = (): boolean =>
+    versionsEnabled() || componentPagesEnabled();
+
 /** A share, or null when no share has this id. */
 export const readShare = (backend: SharesBackend, id: string): Promise<ShareRecord | null> =>
     readShareRecord(backend, id).catch((error: unknown) => {
@@ -471,7 +479,11 @@ export const readShare = (backend: SharesBackend, id: string): Promise<ShareReco
  *  a viewer receives it (`shareForViewer`). The public shares route relays its
  *  own read and cuts it in src/lib/proxy/shareRead.ts. */
 export const readShareRecord = async (backend: SharesBackend, id: string): Promise<ShareRecord> => {
-    const body = await json(await send(backend, sharePath(id)));
+    const legacy = sharePath(id);
+    const protectedRead = protectedShareReadsEnabled();
+    const reader = protectedRead ? { ...backend, fetch: apisFirstPartyFetch } : backend;
+    const path = protectedRead ? `/internal/presentation/shares/${id}` : legacy;
+    const body = await json(await send(reader, path));
     const { kind, mode, title, slots, payload, created_at: createdAt, revision } = body;
 
     if (

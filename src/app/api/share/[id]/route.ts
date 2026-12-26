@@ -22,12 +22,12 @@ const noSuchShare = (): Response => missingProblem('There is no such share.');
 // Public, like the link itself; Studio shares render server-side on
 // /s/<id> and never come through here.
 // A failed read of dfo-apis answers a problem document with its code.
-export const GET = async (_request: Request, { params }: Context) => {
+export const GET = async (request: Request, { params }: Context) => {
     const { id } = await params;
     let found: Awaited<ReturnType<typeof getSearchShare>> = null;
 
     try {
-        found = await getSearchShare(id);
+        found = await getSearchShare(id, request);
     } catch (error) {
         if (isWithdrawal(error)) {
             return problem({
@@ -45,7 +45,19 @@ export const GET = async (_request: Request, { params }: Context) => {
                 new SharesError(error.code, { status: error.status, retryable: error.retryable }),
             );
         }
-        if (error instanceof SharesError) return sharesReadFailure(error);
+        if (error instanceof SharesError) {
+            if (error.status === 410 && error.code === 'version_withdrawn') {
+                return problem({
+                    status: 410,
+                    code: error.code,
+                    detail: 'The share was withdrawn.',
+                    retryable: false,
+                    headers: { 'Cache-Control': 'no-store' },
+                });
+            }
+
+            return sharesReadFailure(error);
+        }
 
         throw error;
     }

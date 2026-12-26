@@ -84,7 +84,10 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
 const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
     const { facts } = opened;
     const series = seriesRows(facts);
-    const downloads = versionDownloads(facts);
+    const downloads = versionDownloads(
+        facts,
+        opened.target.canonical ? { dataset: opened.dataset, version: facts.id } : undefined,
+    );
 
     return (
         <div className={styles.results}>
@@ -155,7 +158,15 @@ type Opened =
 const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare | null> => {
     const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
 
-    return res.ok ? ((await res.json()) as OpenedShare) : null;
+    if (res.status === 404) return null;
+    if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+        throw new Error(
+            typeof body?.detail === 'string' ? body.detail : 'The share could not be read.',
+        );
+    }
+
+    return (await res.json()) as OpenedShare;
 };
 
 /**

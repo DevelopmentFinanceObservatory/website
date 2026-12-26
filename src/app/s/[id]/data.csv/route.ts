@@ -1,5 +1,7 @@
 import type { NextRequest } from 'next/server';
 
+import { SHARE_ID } from '@/lib/chat/apisShares';
+import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { sharesBackendFor, slotDepsFor } from '@/lib/chat/shareStore';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import { componentShareCsv } from '@/lib/components/shareCsv';
@@ -24,21 +26,23 @@ export const dynamic = 'force-dynamic';
 export const GET = async (request: NextRequest, { params }: Context) => {
     const { id } = await params;
 
-    if (COMPONENT_ID.test(id)) {
-        const query = request.nextUrl.searchParams;
+    const query = request.nextUrl.searchParams;
+    const component = COMPONENT_ID.test(id);
+    const historical = searchV2Enabled() && SHARE_ID.test(id);
 
-        if ([...query.keys()].every((key) => key === 'part')) {
-            const download = new URLSearchParams(query);
-            download.set('file', 'csv');
-            return new Response(null, {
-                status: 307,
-                headers: {
-                    Location: `/s/${id}/download?${download}`,
-                    'Cache-Control': 'no-store',
-                },
-            });
-        }
+    if ((component || historical) && [...query.keys()].every((key) => key === 'part')) {
+        const download = new URLSearchParams(query);
+        download.set('file', 'csv');
+        return new Response(null, {
+            status: 307,
+            headers: {
+                Location: `/s/${id}/download?${download}`,
+                'Cache-Control': 'no-store',
+            },
+        });
+    }
 
+    if (component) {
         return componentShareCsv(
             { ...sharesBackendFor(request.headers), signal: request.signal },
             id,

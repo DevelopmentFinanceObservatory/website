@@ -10,7 +10,7 @@ const APIS = 'http://127.0.0.1:29996';
 const SHARE = 'Abcd1234';
 const ROOT = 'https://developmentfinance.org';
 const ALIAS = `/v2/components/${SHARE}`;
-const SHARE_READ = `/api/presentation/shares/${SHARE}`;
+const SHARE_READ = `/internal/presentation/shares/${SHARE}`;
 const PAGE_ID = 'comp_00000000000000000000000001';
 const PAGE = `/v2/components/${PAGE_ID}`;
 const DRAWING = `/internal/presentation/components/${PAGE_ID}/drawing`;
@@ -129,6 +129,7 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
                 mode: 'snapshot',
                 revision: 1,
                 created_at: '2026-12-17T00:00:00Z',
+                payload: null,
                 slots: [
                     {
                         slot: 1,
@@ -156,7 +157,7 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
     assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ, DRAWING]);
     alias = () => problemReply(404, 'not_found');
     assert.equal(next(await proxy(request(`/s/${SHARE}?held=1`))), true);
-    assert.deepEqual(calls.splice(0), [ALIAS]);
+    assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ]);
     logged.mock.resetCalls();
     alias = () => {
         throw new Error('Backend is unavailable');
@@ -239,4 +240,40 @@ test("a withdrawn component's page answers 410 in the embed's words, and any oth
     ahead.headers.set('Sec-Purpose', 'prefetch;prerender');
     assert.equal(next(await proxy(ahead)), true);
     assert.deepEqual(calls, []);
+});
+
+test('historical share metadata withdrawal blocks pages with only the versions switch enabled', async (t) => {
+    delete process.env.V2_COMPONENTS_ENABLED;
+    process.env.V2_VERSIONS_ENABLED = 'true';
+    t.after(() => {
+        delete process.env.V2_VERSIONS_ENABLED;
+    });
+    const calls: string[] = [];
+    t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (input, init) => {
+            const { origin, pathname } = new URL(String(input));
+            assert.equal(origin, APIS);
+            assert.equal(pathname, SHARE_READ);
+            assert.equal(init?.cache, 'no-store');
+            assert.equal(init?.redirect, 'manual');
+            const outbound = new Headers(init?.headers);
+            assert.equal(outbound.get('x-dfo-principal'), 'withdrawn-test-refresh');
+            assert.equal(outbound.get('if-none-match'), null);
+            calls.push(pathname);
+            return gone('version_withdrawn');
+        }),
+    );
+    for (const [pathname, method] of [
+        [`/s/${SHARE}`, 'GET'],
+        [`/embed/${SHARE}`, 'HEAD'],
+    ]) {
+        const response = await proxy(request(pathname, method));
+        assert.equal(response.status, 410);
+        assert.equal(response.headers.get('cache-control'), 'private, no-store');
+        assert.equal(response.headers.get('x-robots-tag'), 'noindex');
+        if (method === 'HEAD') assert.equal(await response.text(), '');
+    }
+    assert.deepEqual(calls, [SHARE_READ, SHARE_READ]);
 });

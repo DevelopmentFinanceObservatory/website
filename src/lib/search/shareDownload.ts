@@ -48,6 +48,12 @@ import {
     operationPath,
     pollOperation,
 } from './operationPoll.ts';
+import {
+    DATASET_ID,
+    pinnedVersionPath,
+    readPinnedVersion,
+    VERSION_ID,
+} from './pinnedVersionRead.ts';
 import { artifactHref, DATASET_FORMATS } from './searchClient.ts';
 import type { SearchShare, SearchShareRef } from './searchShare';
 import { MINT_DEFAULT_RENDERING, renderingArtifact, type FileRendering } from './snapshot.ts';
@@ -182,7 +188,7 @@ export const selectShareDownload = ({
     share,
     query,
 }: {
-    share: Pick<SearchShare, 'id' | 'mode' | 'refs'>;
+    share: Pick<SearchShare, 'id' | 'mode' | 'refs' | 'historical'>;
     query: Query;
 }): ShareDownload => {
     const part = query.get('part');
@@ -209,7 +215,7 @@ export const selectShareDownload = ({
             ? share.refs[0]
             : share.refs.find((candidate) => candidate.partIndex === Number(part));
 
-    if (!ref || !SPEC_SHAPE.test(ref.specId)) {
+    if (!ref || !(share.historical ? DATASET_ID : SPEC_SHAPE).test(ref.specId)) {
         return refused(404, part === null ? 'This share holds no dataset.' : `No part ${part}.`);
     }
 
@@ -221,7 +227,11 @@ export const selectShareDownload = ({
             );
         }
 
-        if (!ref.contentVersion || !VERSION_SHAPE.test(ref.contentVersion)) {
+        if (
+            !ref.contentVersion ||
+            !(share.historical ? VERSION_ID : VERSION_SHAPE).test(ref.contentVersion) ||
+            (share.historical && ref.version && ref.version !== ref.contentVersion)
+        ) {
             return refused(404, 'This share stored no version of the dataset.');
         }
 
@@ -272,7 +282,7 @@ export const versionSnapshot = (
 export type ShareDownloadReader =
     | { kind: 'live' }
     | { kind: 'snapshot' }
-    | { kind: 'version'; specId: string; version: string; artifactDigest: string }
+    | { kind: 'version'; specId: string; version: string; artifactDigest?: string; exact?: true }
     | { kind: 'latest'; specId: string; rendering: FileRendering }
     | { kind: 'refused'; status: number; message: string };
 
@@ -293,13 +303,23 @@ export const shareDownloadReader = ({
     target,
     versions,
 }: {
-    share: Pick<SearchShare, 'identityVersion'>;
+    share: Pick<SearchShare, 'identityVersion' | 'historical'>;
     target: Exclude<ShareDownload, { kind: 'refused' }>;
     versions: boolean;
 }): ShareDownloadReader => {
     if (share.identityVersion === 2) {
         if (target.kind === 'live') {
             return { kind: 'latest', specId: target.specId, rendering: target.rendering };
+        }
+
+        if (share.historical) {
+            return {
+                kind: 'version',
+                specId: target.specId,
+                version: target.version ?? target.contentVersion,
+                artifactDigest: target.artifactDigest ?? undefined,
+                exact: true,
+            };
         }
 
         return target.version && target.artifactDigest
@@ -903,6 +923,7 @@ export const serveVersionDownload = async ({
     version,
     artifactDigest,
     csvOnly = false,
+    exact = false,
     signal,
     cite,
     fetchImpl = datasetsFetch,
@@ -912,6 +933,7 @@ export const serveVersionDownload = async ({
     version: string;
     artifactDigest?: string;
     csvOnly?: boolean;
+    exact?: boolean;
     signal?: AbortSignal;
     cite?: CiteBundle;
     fetchImpl?: typeof fetch;
@@ -920,21 +942,35 @@ export const serveVersionDownload = async ({
         console.error(`share-download: ${message}`, { spec: specId, cv: version, ...fields });
     const read = versionReader(base, signal, fetchImpl, log);
 
-    const factsRes = await read(
-        `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(version)}`,
-    );
-
+    const pair = { dataset: specId, version };
+    const pinned = exact
+        ? await readPinnedVersion(
+              pair,
+              base,
+              versionReader(base, withTimeout(signal, VERSION_READ_TIMEOUT_MS), fetchImpl, log),
+          )
+        : null;
+    const factsRes =
+        pinned?.kind === 'refusal'
+            ? pinned.response
+            : exact
+              ? null
+              : await read(pinnedVersionPath(pair));
     if (factsRes?.status === 404 || factsRes?.status === 410) {
         return isWithdrawnVersion(await factsRes.json().catch(() => null))
             ? STORED_WITHDRAWN
             : reply(404, NO_VERSION);
     }
+    const canonical = pinned?.kind === 'facts' ? pinned.pair : pair;
+    const facts = (
+        pinned?.kind === 'facts'
+            ? pinned.body
+            : factsRes?.ok
+              ? await factsRes.json().catch(() => null)
+              : null
+    ) as { files?: Record<string, VersionFile> } | null;
 
-    const facts = factsRes?.ok
-        ? ((await factsRes.json().catch(() => null)) as {
-              files?: Record<string, VersionFile>;
-          } | null)
-        : null;
+    if (pinned?.kind === 'invalid') return reply(404, 'The saved version could not be verified.');
 
     if (!facts) {
         log('the version facts read failed', { status: factsRes?.status ?? 'unreachable' });
@@ -948,14 +984,39 @@ export const serveVersionDownload = async ({
             ({ sha256 }) => !!sha256 && `sha256:${sha256}` === artifactDigest,
         );
     const bundle = fileFor({ format: 'csv', bundle: true }, facts);
-    const serve = async (file: VersionFile, name: string, readFile: VersionRead = read) =>
+    const fileRead: VersionRead = async (path, init) => {
+        if (!exact) return read(path, init);
+
+        const prefix = `${pinnedVersionPath(canonical)}/data?format=`;
+        if (!path.startsWith(prefix) || !/^[a-z]+$/.test(path.slice(prefix.length))) return null;
+
+        const answer = await read(path, { ...init, redirect: 'manual' });
+        if (answer && answer.status >= 300 && answer.status < 400) {
+            const location = answer.headers.get('location');
+            const storage = location === null ? null : URL.parse(location);
+            if (
+                answer.redirected ||
+                answer.status !== 302 ||
+                storage?.protocol !== 'https:' ||
+                storage.origin === new URL(base).origin ||
+                storage.username ||
+                storage.password
+            ) {
+                await answer.body?.cancel();
+                return null;
+            }
+        }
+
+        return answer;
+    };
+    const serve = async (file: VersionFile, name: string, readFile: VersionRead = fileRead) =>
         citeBundleBeforeRedirect(
             await serveFileLink({ file, read: readFile, withdrawn: STORED_WITHDRAWN, log }),
             cite,
             name,
             facts,
-            specId,
-            version,
+            canonical.dataset,
+            canonical.version,
             STORED_WITHDRAWN,
         );
 
@@ -979,7 +1040,7 @@ export const serveVersionDownload = async ({
         bundle.kind === 'pending' && listed?.href && listed.ready_in === undefined ? listed : null;
 
     if (unscheduled) {
-        const answer = await read(unscheduled.href, { redirect: 'manual' });
+        const answer = await fileRead(unscheduled.href, { redirect: 'manual' });
 
         if (!(await failedForGood(answer))) {
             return serve(unscheduled, bundle.name, async () => answer);
@@ -989,7 +1050,9 @@ export const serveVersionDownload = async ({
     }
 
     const found =
-        unscheduled || (bundle.kind === 'absent' && artifactDigest) ? fileFor(csv, facts) : bundle;
+        unscheduled || (bundle.kind === 'absent' && (artifactDigest || exact))
+            ? fileFor(csv, facts)
+            : bundle;
 
     if (found.kind === 'absent') {
         log(

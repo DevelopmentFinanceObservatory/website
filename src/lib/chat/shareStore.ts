@@ -66,6 +66,12 @@ export const getShare = cache(async (id: string): Promise<ShareRecord | null> =>
     readShare(sharesBackendFor(await headers()), id),
 );
 
+export const getShareForPage = (id: string) =>
+    getShare(id).catch((error: unknown) => {
+        if (error instanceof SharesError && error.status === 410) return null;
+        throw error;
+    });
+
 /** The public component record, shared by a route's metadata and its view. */
 export const getPublicShareComponent = cache(async (id: string) => {
     const read = await readComponent(sharesBackendFor(await headers()), id, {

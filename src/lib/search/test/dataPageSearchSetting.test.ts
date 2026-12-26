@@ -1,5 +1,4 @@
-/** The /data page's choice of search or read-only link viewer, with
- *  data reads and the rendered containers stubbed. */
+/** The data page always opens the v2 viewer, including for historical links. */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,8 +13,6 @@ const REPO = join(import.meta.dirname, '../../../..');
 const STUBS: Record<string, string> = {
     'server-only': '',
     'next/headers': 'export const headers = async () => new Headers();',
-    '@/components/organisms/DataSearch/LegacySearchLink':
-        'export default function LegacySearchLink() { return null; }',
     '@/components/organisms/DataSearch/DataSearchV2':
         'export default function DataSearchV2() { return null; }',
     '@/components/organisms/DataSearch/GraphInfo':
@@ -24,10 +21,6 @@ const STUBS: Record<string, string> = {
     '@/lib/crawl': 'export const dataPageMetadata = () => ({});',
     '@/lib/search/catalogueLoader': 'export const loadSearchCatalogue = async () => null;',
     '@/lib/search/studioRoute': 'export const visitorIsGuest = async () => true;',
-    // A share's stored format: `v1share` was made on the v1 page, `v2share`
-    // on the v2 page, and any other id reads as no share.
-    '@/lib/search/storedSearchShare':
-        "export const getSearchShare = async (id) => id === 'v2share' ? { identityVersion: 2 } : id === 'v1share' ? {} : null;",
 };
 
 type Element = { type: unknown; props: { children?: Element } & Record<string, unknown> };
@@ -106,12 +99,12 @@ const container = async (params: Record<string, string> = {}) => {
     return { name: (child.type as { name: string }).name, props: child.props };
 };
 
-test('v2 search opens edited links and keeps legacy shares in the viewer', async () => {
+test('v2 search opens edited, version, and historical share links in the v2 viewer', async () => {
     set('V2_VERSIONS_ENABLED', 'true');
 
     const pages: Record<string, string[]> = {};
     const links: Record<string, string>[] = [
-        { share: 'v1share' },
+        { share: 'oldShare' },
         { share: 'v2share' },
         { share: 'gone' },
         { spec: 'spec_0123', v: 'cv_0123' },
@@ -132,7 +125,7 @@ test('v2 search opens edited links and keeps legacy shares in the viewer', async
     }
 
     assert.deepEqual(pages, {
-        '{"share":"v1share"}': ['LegacySearchLink', 'LegacySearchLink'],
+        '{"share":"oldShare"}': ['DataSearchV2', 'DataSearchV2'],
         '{"share":"v2share"}': ['DataSearchV2', 'DataSearchV2'],
         '{"share":"gone"}': ['DataSearchV2', 'DataSearchV2'],
         '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearchV2', 'DataSearchV2'],

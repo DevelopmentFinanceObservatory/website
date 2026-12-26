@@ -9,9 +9,6 @@
  *   `/data?spec=<id>[&spec=<id>...]` the latest version of each dataset
  *   (route 8). This is also the permalink of an edited answer.
  *
- * An edited search's permalink from the v1 page (`/data?s=<state>`) holds
- * v1 entries and opens on the v1 page (searchPageFor).
- *
  * A share or link stored on the v1 path names identity version 1 ids. The
  * API's id map answers them: route 6 and route 8 answer 308 to the dataset's
  * identity version 2 id, route 10 answers 308 to a pinned version's kept
@@ -25,8 +22,8 @@
 import { apisCall, globalFetch } from '../../apis/call.ts';
 import type { DescriptionUnit } from '../../studio/description.ts';
 import { shownUnit } from '../../studio/statFace.ts';
+import { DATASET_ID, pinnedVersionPath, VERSION_ID } from '../pinnedVersionRead.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
-import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
 import { namedWithdrawal, VERSION_WITHDRAWN } from '../withdrawn.ts';
 import {
@@ -44,12 +41,7 @@ import { DatasetsRequestError } from './datasets.ts';
 import type { PreviewRows, ShownPart } from './run.ts';
 import type { Coverage, DatasetRef, FileDigest, NextRequest, Problem } from './types.ts';
 
-/** A dataset id the version routes take: an identity version 2 `spec_`, or
- *  an old `spec_` or `ops_` id the id map answers. */
-export const DATASET_ID = /^(spec|ops)_[a-z0-9]+$/;
-
-/** A version id: a `cv_`, or an old `ocv_` the id map answers. */
-export const VERSION_ID = /^o?cv_[a-z0-9]+$/;
+export { DATASET_ID, VERSION_ID };
 
 /** The most datasets one link opens: the most parts an answer has. */
 export const MAX_LINK_DATASETS = 6;
@@ -62,6 +54,8 @@ export type VersionTarget = {
     question: string | null;
     /** A snapshot must never open the latest or a replacement implicitly. */
     exact?: boolean;
+    /** A pair resolved by the site's protected metadata reader. */
+    canonical?: boolean;
 };
 
 /** What a search page URL asks the v2 page to open, or null for none. */
@@ -111,8 +105,7 @@ export const openLinkOf = (params: Params): OpenLink | null => {
 
 /** The permalink of the datasets an answer shows, each at its latest
  *  version, or of one version when `version` is given, marked as a v2
- *  link (LINK_FORMAT_PARAM), so it opens on the v2 page whatever
- *  V2_SEARCH_ENABLED says (searchPageFor). */
+ *  link with the v2 format marker. */
 export const datasetLinkHref = (datasets: readonly string[], version?: string): string => {
     const query = new URLSearchParams(datasets.map((dataset) => ['spec', dataset]));
 
@@ -120,7 +113,7 @@ export const datasetLinkHref = (datasets: readonly string[], version?: string): 
         query.set('v', version);
     }
 
-    query.set(LINK_FORMAT_PARAM, '2');
+    query.set('iv', '2');
 
     return `/data?${query}`;
 };
@@ -130,6 +123,7 @@ export type OpenedShare = {
     id: string;
     mode: 'live' | 'snapshot';
     query: string;
+    canonicalSnapshot?: true;
     refs: {
         partIndex: number;
         variableText: string | null;
@@ -152,6 +146,7 @@ export const shareTargets = (share: OpenedShare): VersionTarget[] =>
             version: share.mode === 'snapshot' && stored && VERSION_ID.test(stored) ? stored : null,
             question: ref.variableText,
             ...(share.mode === 'snapshot' && { exact: true }),
+            ...(share.canonicalSnapshot && { canonical: true }),
         };
     });
 
@@ -245,7 +240,7 @@ export const nextDataset = (problem: Pick<Problem, 'next'> | null): string | nul
 
 /** Route 10's address of `version` of `dataset`. */
 export const versionHref = (dataset: string, version: string): string =>
-    `/v2/datasets/${encodeURIComponent(dataset)}/versions/${encodeURIComponent(version)}`;
+    pinnedVersionPath({ dataset, version });
 
 const readProblem = async (response: Response): Promise<Problem | null> => {
     const body = (await response.json().catch(() => null)) as Problem | null;
@@ -299,6 +294,7 @@ export const openVersion = async (
         `${base}${versionHref(target.dataset, target.version)}`,
         {
             signal,
+            ...(target.canonical && { redirect: 'error' as const }),
         },
     );
 
@@ -314,6 +310,7 @@ export const openVersion = async (
                   : location.origin;
             const expected = finalUrl?.pathname ?? versionHref(target.dataset, target.version);
             if (
+                (target.canonical && finalUrl !== null) ||
                 (finalUrl && configuredOrigin && finalUrl.origin !== configuredOrigin) ||
                 versionHref(facts.dataset.id, facts.id) !== expected
             ) {
@@ -448,11 +445,20 @@ export type VersionDownloadLink = {
  * Every CSV and Excel file holds every enrichment column, so a link names a
  * format and nothing else.
  */
-export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDownloadLink[] =>
+export const versionDownloads = (
+    facts: Pick<OpenedFacts, 'files'>,
+    exact?: { dataset: string; version: string },
+): VersionDownloadLink[] =>
     DOWNLOAD_FORMATS.flatMap(({ format, label }) => {
         const file = facts.files?.[format];
 
         const href = file?.href ? openableFile(file.href) : null;
+
+        if (
+            exact &&
+            file?.href !== `${versionHref(exact.dataset, exact.version)}/data?format=${format}`
+        )
+            return [];
 
         return file && href ? [{ format, label, href, pending: !fileReady(file) }] : [];
     });

@@ -29,6 +29,7 @@ const decide: Decide = (share, target, versions) => {
 
     switch (reader.kind) {
         case 'version':
+            assert.ok(reader.artifactDigest);
             return {
                 reader: 'version',
                 specId: reader.specId,
