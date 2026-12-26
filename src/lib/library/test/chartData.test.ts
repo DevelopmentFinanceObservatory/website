@@ -3,6 +3,7 @@ import test, { beforeEach } from 'node:test';
 
 // Before chartData.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
+import { problemReply } from '../../test/contractBodies.ts';
 import { etagReply } from '../../test/etagReply.ts';
 import {
     ownerShareWrite,
@@ -863,7 +864,7 @@ const switchingShare = () => {
                 return Response.json({ id: artifact.shareId, mode: 'snapshot' });
             }
 
-            if (init?.method === 'DELETE' && !state.gone) {
+            if (init?.method === 'DELETE') {
                 state.gone = true;
 
                 return new Response(null, { status: 204 });
@@ -908,7 +909,7 @@ for (const [label, action, takenDown, answer, after] of [
         [[['2024', '2024', '2024'], pinned(MOVED_FRAME), false]],
     ],
     ['delete', 'delete', false, 'done', []],
-    ['delete of a share dfo-apis already took down', 'delete', true, 'not_found', []],
+    ['repeat delete by the owner', 'delete', true, 'done', []],
 ] as const) {
     test(`an owner's ${label} through the site shows on the Library's next view`, async () => {
         const { state, shares, shown } = switchingShare();
@@ -931,6 +932,34 @@ for (const [label, action, takenDown, answer, after] of [
         assert.deepEqual(await shown(), after);
     });
 }
+
+test('a confirmed missing share expires the Library entry after owner deletion', async (t) => {
+    const { state, shares, shown } = switchingShare();
+    assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
+    state.gone = true;
+    const previous = process.env.V2_VERSIONS_ENABLED;
+    process.env.V2_VERSIONS_ENABLED = 'true';
+    t.after(() => {
+        if (previous === undefined) delete process.env.V2_VERSIONS_ENABLED;
+        else process.env.V2_VERSIONS_ENABLED = previous;
+    });
+
+    const backend = {
+        ...shares,
+        firstPartyFetch: async () => problemReply(404, 'not_found', { cause: 'share_not_found' }),
+    };
+    const result = await ownerShareWrite(
+        {
+            db: tokenDb,
+            backend,
+            expire: (id) => nextCache.revalidateTag(shareCacheTag(id)),
+        },
+        { shareId: artifact.shareId, userId: 'u1', action: 'delete' },
+    );
+    assert.equal(result, 'not_found');
+    delete process.env.V2_VERSIONS_ENABLED;
+    assert.deepEqual(await shown(), []);
+});
 
 test('a share made a snapshot directly through dfo-apis draws on its pinned frame once its record entry expires, never a live entry', async () => {
     const { state, shown } = switchingShare();
