@@ -1,0 +1,10 @@
+# Public v1 upstream mirrors and the editable v1 search page.
+# The API catch-all stays so retired links return their notices and replacement locations.
+# The Graph mirror serves exempt schema routes until Graph Explorer moves to v2.
+src/app/api/v1/datasets
+src/app/api/v1/presentation
+src/app/api/v1/search
+src/components/organisms/DataSearch/v1
+
+# The v1 editor writes unversioned shares.
+src/lib/search/v1

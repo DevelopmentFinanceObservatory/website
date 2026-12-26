@@ -3,9 +3,14 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import styles from './DataSearch.module.scss';
-import { useDefinitionMembers, useNodeDescriptions, useSideNote, useSourceDocs } from './GraphInfo';
-import { stopMenuFieldTypeahead } from './SlotMenu';
+import styles from '../DataSearch.module.scss';
+import {
+    useDefinitionMembers,
+    useNodeDescriptions,
+    useSideNote,
+    useSourceDocs,
+} from '../GraphInfo';
+import { stopMenuFieldTypeahead } from '../SlotMenu';
 
 import Icon from '@/components/atoms/Icon/Icon';
 import SourceLink from '@/components/atoms/SourceLink/SourceLink';

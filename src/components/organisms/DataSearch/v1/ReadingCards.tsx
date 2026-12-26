@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 
-import styles from './DataSearch.module.scss';
+import styles from '../DataSearch.module.scss';
 import { TokenAbout } from './TokenAbout';
 
 import Button from '@/components/atoms/Button/Button';

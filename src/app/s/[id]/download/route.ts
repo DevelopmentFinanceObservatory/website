@@ -5,7 +5,7 @@ import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { readComponent } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
 import { readSharedBundle } from '@/lib/components/shareDrawing';
-import { getSearchShare } from '@/lib/search/searchShare';
+import { getSearchShare } from '@/lib/search/storedSearchShare';
 import {
     acceptsHtml,
     createWaitGate,
@@ -21,7 +21,11 @@ import {
     shareDownloadReader,
 } from '@/lib/search/shareDownload';
 import { citeDownloadedVersion, pinDownload } from '@/lib/search/snapshot';
-import { downloadAllowance, readVersionFile } from '@/lib/search/storedFile';
+import {
+    downloadAllowance,
+    readVersionFile,
+    resolveRetiredArtifact,
+} from '@/lib/search/storedFile';
 import { pinVersionOnce } from '@/lib/search/versionPin';
 import { isWithdrawal } from '@/lib/search/withdrawn';
 import { endCallerOf } from '@/lib/search/versionShare';
@@ -97,13 +101,19 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
             signal: req.signal,
         });
 
-        return answer.kind === 'redirect'
-            ? redirect(answer.status, answer.location)
-            : reply(
-                  answer.status,
-                  answer.text,
-                  answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {},
-              );
+        if (answer.kind === 'redirect') {
+            const file = await resolveRetiredArtifact(answer.location, req);
+
+            return 'url' in file
+                ? redirect(answer.status, file.url)
+                : reply(file.status, file.message);
+        }
+
+        return reply(
+            answer.status,
+            answer.text,
+            answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {},
+        );
     } catch (error) {
         console.error('share-download: the download failed', {
             share: id,

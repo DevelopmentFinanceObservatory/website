@@ -12,7 +12,7 @@ const LEGACY_ID = 'Live0006';
 
 const stubs = new Map([
     ['@/lib/auth/session', 'export const getUser = async () => ({ id: "owner" });'],
-    ['@/lib/search/searchShare', 'export const getSearchShare = async () => null;'],
+    ['@/lib/search/storedSearchShare', 'export const getSearchShare = async () => null;'],
     [
         '@/lib/chat/shareStore',
         `import { SharesError } from ${JSON.stringify(APIS_SHARES)};

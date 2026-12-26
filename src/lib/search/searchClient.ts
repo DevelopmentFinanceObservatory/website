@@ -5,10 +5,8 @@
  * Resolve: POST + `Accept: text/event-stream` parsed off a ReadableStream
  * (EventSource can't POST).
  *
- * Base URL: same-origin '/api/search/*' everywhere — nginx routes it to :8083 in
- * the container, and next.config.mjs rewrites it to the local engine in dev,
- * so no CORS setup is needed. Override NEXT_PUBLIC_SEARCH_API_BASE only to hit a
- * remote engine origin directly.
+ * The browser uses the site's legacy search routes. NEXT_PUBLIC_SEARCH_API_BASE
+ * sends development requests to an engine origin directly.
  *
  * The SSE event types below are hand-written, since the OpenAPI document does
  * not describe the stream. The response, slot key and Datasets door types come
@@ -39,12 +37,13 @@ import type {
 } from '@developmentfinance/client/wire';
 
 import { asRecord } from '../asRecord.ts';
+import { parsePlaceCatalogue, type PlaceCatalogue } from './catalogue.ts';
 import { shareRefused, type ShareRefused } from './shareMessage.ts';
 import type { SearchShareRef } from './searchShare.ts';
+import { legacySearchHref } from './legacySearchPath.ts';
 import { datasetsFetch } from './datasetsFetch.ts';
 import { pollOperation } from './operationPoll.ts';
 import type { OperationProgress } from './operationPoll';
-import { parsePlaceCatalogue, type PlaceCatalogue } from './catalogue.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
 import { studioRoute } from './studioRoute.ts';
 import {
@@ -842,7 +841,7 @@ export async function entityOptions(
     req: EntityOptionsRequest,
     signal?: AbortSignal,
 ): Promise<{ options: EntityOption[]; truncated: boolean }> {
-    const res = await fetch(`${SEARCH_BASE}/api/search/options`, {
+    const res = await fetch(legacySearchHref('/api/search/options', SEARCH_BASE), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -920,7 +919,7 @@ export async function mintDataset(
      *  synchronous 200). */
     onProgress?: (progress: OperationProgress) => void,
 ): Promise<{ artifacts: DatasetArtifact[]; manifest: Manifest | null }> {
-    const res = await datasetsFetch(`${SEARCH_BASE}/api/datasets`, {
+    const res = await datasetsFetch(legacySearchHref('/api/datasets', SEARCH_BASE), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -943,7 +942,15 @@ export async function mintDataset(
         throw apiError(body, res.status);
     }
     if (res.status === 202) {
-        const manifest = await pollOperation(body.operation, { onProgress, signal });
+        const manifest = await pollOperation(body.operation, {
+            fetchImpl: (path, pollSignal) =>
+                datasetsFetch(legacySearchHref(path, SEARCH_BASE), {
+                    cache: 'no-store',
+                    signal: pollSignal,
+                }),
+            onProgress,
+            signal,
+        });
 
         return { artifacts: manifest?.artifacts ?? [], manifest };
     }
@@ -963,7 +970,10 @@ export async function fetchSearchCatalogue(
 ): Promise<PlaceCatalogue | null> {
     try {
         const res = await fetch(
-            `${SEARCH_BASE}/api/search/catalogue?${new URLSearchParams({ place })}`,
+            legacySearchHref(
+                `/api/search/catalogue?${new URLSearchParams({ place })}`,
+                SEARCH_BASE,
+            ),
             { signal },
         );
 
@@ -1010,7 +1020,10 @@ export async function fetchDatasetOptions(
     req: { spec_id: string; definition?: any },
     signal?: AbortSignal,
 ): Promise<DatasetOptionsDocument | 'withdrawn' | null> {
-    const url = `${SEARCH_BASE}/api/datasets/${encodeURIComponent(req.spec_id)}/options`;
+    const url = legacySearchHref(
+        `/api/datasets/${encodeURIComponent(req.spec_id)}/options`,
+        SEARCH_BASE,
+    );
 
     try {
         const res = req.definition
@@ -1056,7 +1069,7 @@ export async function fetchDefinitionMembers(
     signal?: AbortSignal,
 ): Promise<DefinitionMembers> {
     const res = await datasetsFetch(
-        `${SEARCH_BASE}/api/datasets/${encodeURIComponent(req.spec_id)}/members`,
+        legacySearchHref(`/api/datasets/${encodeURIComponent(req.spec_id)}/members`, SEARCH_BASE),
         {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1142,7 +1155,7 @@ export async function resolveStream(
     signal?: AbortSignal,
     stallTimeoutMs: number = DEFAULT_STALL_TIMEOUT_MS,
 ): Promise<void> {
-    const res = await fetch(`${SEARCH_BASE}/api/search/resolve`, {
+    const res = await fetch(legacySearchHref('/api/search/resolve', SEARCH_BASE), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(req),
@@ -1371,9 +1384,8 @@ export async function fetchVersionLink(
     signal?: AbortSignal,
 ): Promise<VersionLinkResult> {
     const spec = encodeURIComponent(link.specId);
-    const url = link.contentVersion
-        ? `${SEARCH_BASE}/api/datasets/${spec}/${encodeURIComponent(link.contentVersion)}`
-        : `${SEARCH_BASE}/api/datasets/${spec}/options`;
+    const member = link.contentVersion ? encodeURIComponent(link.contentVersion) : 'options';
+    const url = legacySearchHref(`/api/datasets/${spec}/${member}`, SEARCH_BASE);
 
     try {
         const res = await datasetsFetch(url, { signal });
@@ -1540,10 +1552,14 @@ export const KEEP_FAILED_NOTE =
 export async function fetchSnapshotObservations(
     specId: string,
     contentVersion: string,
+    signal?: AbortSignal,
 ): Promise<SpecObservations | 'withdrawn' | null> {
     try {
         const res = await datasetsFetch(
-            `/api/datasets/${encodeURIComponent(specId)}/${encodeURIComponent(contentVersion)}/observations`,
+            legacySearchHref(
+                `/api/datasets/${encodeURIComponent(specId)}/${encodeURIComponent(contentVersion)}/observations`,
+            ),
+            { signal },
         );
 
         if (res.ok) return (await res.json()) as SpecObservations;

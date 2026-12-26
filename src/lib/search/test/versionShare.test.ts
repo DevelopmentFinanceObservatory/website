@@ -403,7 +403,7 @@ test("an edited v2 snapshot reopens the captured version's rows with the version
     const { sent, fetchImpl } = countingFetch(({ url }) =>
         url.startsWith('/api/share/')
             ? Response.json(searchShareOf(edited))
-            : url === `/api/datasets/${OTHER_SPEC}/${CV}/observations`
+            : url === `/api/legacy-search/datasets/${OTHER_SPEC}/${CV}/observations`
               ? Response.json(rows)
               : new Response(null, { status: 404 }),
     );

@@ -1,5 +1,5 @@
 /**
- * createSearchVersionShare (searchShare.ts) as the share route calls it: the
+ * createSearchVersionShare (createVersionShare.ts) as the share route calls it: the
  * real composition of createVersionShare, versionShareDeps and
  * createOwnedShare, bundled with the database, the shares backend and the
  * API base stubbed. The stubbed backend names no caller, so the caller on
@@ -67,7 +67,7 @@ before(async () => {
     const file = join(out, 'searchShare.mjs');
 
     await build({
-        entryPoints: [join(REPO, 'src/lib/search/searchShare.ts')],
+        entryPoints: [join(REPO, 'src/lib/search/createVersionShare.ts')],
         absWorkingDir: REPO,
         bundle: true,
         platform: 'node',

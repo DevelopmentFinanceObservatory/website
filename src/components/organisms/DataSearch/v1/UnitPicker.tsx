@@ -4,8 +4,8 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import classNames from 'classnames';
 import { useState } from 'react';
 
-import styles from './DataSearch.module.scss';
-import { OptionRow, stopMenuFieldTypeahead } from './SlotMenu';
+import styles from '../DataSearch.module.scss';
+import { OptionRow, stopMenuFieldTypeahead } from '../SlotMenu';
 
 import Button from '@/components/atoms/Button/Button';
 import Icon from '@/components/atoms/Icon/Icon';

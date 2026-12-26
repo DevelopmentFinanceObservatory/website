@@ -78,6 +78,9 @@ jobs:
             - name: Typecheck
               run: pnpm typecheck
 
+            - name: Verify the v1 removal manifest
+              run: pnpm test:v1-removal
+
     test:
         if: github.event.pull_request.draft != true
         runs-on: ubuntu-latest

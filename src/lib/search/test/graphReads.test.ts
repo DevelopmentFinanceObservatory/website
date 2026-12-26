@@ -150,7 +150,7 @@ test('node reads asked for in the same tick share one request', async () => {
     // not_held is cached as null, like a 404.
     assert.deepEqual(nodes, [held('a'), null, held('c'), held('a')]);
     assert.equal(await readNode('b'), null);
-    assert.deepEqual(calls, [{ url: '/api/graph/nodes', dcids: ['a', 'b', 'c'] }]);
+    assert.deepEqual(calls, [{ url: '/api/legacy-search/graph/nodes', dcids: ['a', 'b', 'c'] }]);
 });
 
 test('an entry that is neither a node nor not_held reads as null and leaves the cache', async () => {

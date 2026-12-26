@@ -603,7 +603,7 @@ export type PlaceOptionsPlan = {
  * before one is set), and the current time — decide which scopes to serve
  * from prefetch, which to dispatch live immediately, whether to reveal the
  * settled state, and how long to keep waiting. Mirrors PlaceEditor's effect
- * (src/components/organisms/DataSearch/editors.tsx) exactly, including its
+ * (src/components/organisms/DataSearch/v1/editors.tsx) exactly, including its
  * role-based prefetch eligibility guard (PlaceOptionsEvent's own role is
  * always observationAbout, so a directional anchor's `prefetched` is never
  * usable — see PlaceEditor's own `prefetched` prop doc there); the effect

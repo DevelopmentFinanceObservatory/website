@@ -192,7 +192,7 @@ test('fetchDatasetOptions posts the definition to the options door, and reads it
     const [url, init] = fetchMock.mock.calls[0].arguments as [string, RequestInit];
 
     assert.deepEqual(options, { output_options: outputOptions, coverage });
-    assert.match(url, /\/api\/datasets\/spec_1\/options$/);
+    assert.match(url, /\/api\/legacy-search\/datasets\/spec_1\/options$/);
     assert.equal(init.method, 'POST');
     assert.deepEqual(JSON.parse(String(init.body)), { schema_version: 1, definition });
 });
@@ -228,7 +228,7 @@ test('fetchDefinitionMembers posts the definition to the members door and reads 
     const answer = await fetchDefinitionMembers({ spec_id: 'spec_1', definition });
     const [url, init] = fetchMock.mock.calls[0].arguments as [string, RequestInit];
 
-    assert.match(url, /\/api\/datasets\/spec_1\/members$/);
+    assert.match(url, /\/api\/legacy-search\/datasets\/spec_1\/members$/);
     assert.equal(init.method, 'POST');
     assert.deepEqual(JSON.parse(String(init.body)), { schema_version: 1, definition });
     assert.deepEqual(answer.members, members);
@@ -264,7 +264,7 @@ test('fetchDatasetOptions without a definition reads the registered spec through
 
     assert.ok(options && options !== 'withdrawn');
     assert.deepEqual(options.output_options, outputOptions);
-    assert.match(url, /\/api\/datasets\/spec_1\/options$/);
+    assert.match(url, /\/api\/legacy-search\/datasets\/spec_1\/options$/);
     assert.equal(init.method, undefined);
     assert.equal(init.body, undefined);
 });
@@ -1099,7 +1099,10 @@ test('fetchVersionLink reads a version from its manifest and the latest data fro
     const version = await fetchVersionLink({ specId: 'spec_a1', contentVersion: 'cv_b2' });
     const latest = await fetchVersionLink({ specId: 'spec_a1', contentVersion: null });
 
-    assert.deepEqual(urls, ['/api/datasets/spec_a1/cv_b2', '/api/datasets/spec_a1/options']);
+    assert.deepEqual(urls, [
+        '/api/legacy-search/datasets/spec_a1/cv_b2',
+        '/api/legacy-search/datasets/spec_a1/options',
+    ]);
     assert.equal(version.kind === 'opened' && version.shared.mode, 'snapshot');
     assert.equal(latest.kind === 'opened' && latest.shared.mode, 'live');
 });

@@ -3,13 +3,16 @@ import '../../test/serverModules.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { AdmissionPlan } from '../limitCounter.ts';
+
 const { NextRequest } = await import('next/server.js');
+const { accessDeps } = await import('../forward.ts');
 const { retiredRoute } = await import('../retiredRoutes.ts');
 const { legacyApi } = await import('../sunset.ts');
 const { proxyCodeEntry } = await import('../proxyCodes.ts');
 const catchAll = await import('../../../app/api/v1/[[...path]]/route.ts');
-const apiDatasets = await import('../../../app/api/v1/datasets/[...path]/route.ts');
-const apiGraph = await import('../../../app/api/v1/graph/[...path]/route.ts');
+const legacySearch = await import('../../../app/api/legacy-search/[...path]/route.ts');
+const { datasetDocuments: apiDatasets, graph: apiGraph } = await import('../legacyPublicRoutes.ts');
 const presentationFallback = await import('../../../app/api/presentation/[...path]/route.ts');
 const apiCardRows =
     await import('../../../app/api/presentation/components/[id]/revisions/[revision]/data/route.ts');
@@ -302,4 +305,100 @@ test('retired public Graph listings keep preflight and return indicator recovery
         { method: 'GET', href: '/v2/graph/node?kind=indicator&format=parquet' },
     ]);
     assert.match(reply?.headers.get('access-control-expose-headers') ?? '', /Location/);
+});
+
+test('site search and stored observations stay available after public route retirement', async (t) => {
+    t.mock.method(accessDeps, 'visitorLimits', () => false);
+    t.mock.method(accessDeps, 'admit', async (plan: AdmissionPlan) => ({
+        refusedBy: null,
+        verdicts: {
+            minute: { allowed: true, limit: plan.minute.limit, remaining: 1, reset: 30 },
+        },
+    }));
+    process.env.V1_ROUTE_RETIREMENTS = '["search","datasets"]';
+    const names = ['SEARCH_API_BASE', 'V2_SEARCH_ENABLED', 'V2_VERSIONS_ENABLED'];
+    const settings = new Map(names.map((name) => [name, process.env[name]]));
+
+    process.env.SEARCH_API_BASE = 'https://apis.test';
+    delete process.env.V2_SEARCH_ENABLED;
+    process.env.V2_VERSIONS_ENABLED = 'true';
+    t.after(() => {
+        for (const [name, value] of settings) {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+        }
+    });
+
+    const headers = { 'sec-fetch-site': 'same-origin' };
+    const calls: string[] = [];
+
+    t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+        const path = new URL(url).pathname;
+        calls.push(`${init?.method ?? 'GET'} ${path}`);
+
+        return path.endsWith('/observations')
+            ? Response.json({ code: 'snapshot_revoked' }, { status: 410 })
+            : Response.json({ items: [] });
+    });
+
+    assert.equal(retiredRoute(req('/api/search/options', 'POST', headers))?.status, 410);
+    assert.equal(
+        retiredRoute(req(`/api/v1/datasets/${dataset}/${version}/observations`, 'GET', headers))
+            ?.status,
+        410,
+    );
+    const options = '/api/legacy-search/search/options';
+    const optionsContext = { params: Promise.resolve({ path: ['search', 'options'] }) };
+    const available = await legacySearch.POST(req(options, 'POST', headers), optionsContext);
+
+    assert.equal(available.status, 200);
+    assert.deepEqual(await available.json(), { items: [] });
+    assert.equal((await legacySearch.POST(req(options, 'POST'), optionsContext)).status, 404);
+    assert.equal(
+        (
+            await legacySearch.POST(req('/api/legacy-search/datasets/register', 'POST', headers), {
+                params: Promise.resolve({ path: ['datasets', 'register'] }),
+            })
+        ).status,
+        404,
+    );
+
+    process.env.V2_SEARCH_ENABLED = 'true';
+    assert.equal(
+        (await legacySearch.POST(req(options, 'POST', headers), optionsContext)).status,
+        404,
+    );
+
+    const observations = await legacySearch.GET(
+        req(`/api/legacy-search/datasets/${dataset}/${version}/observations`, 'GET', headers),
+        { params: Promise.resolve({ path: ['datasets', dataset, version, 'observations'] }) },
+    );
+
+    for (const digest of ['c5'.repeat(32), 'sha256:' + 'c5'.repeat(32)]) {
+        const file = await legacySearch.GET(
+            req(
+                `/api/legacy-search/datasets/${dataset}/${version}/files/${digest}`,
+                'GET',
+                headers,
+            ),
+            { params: Promise.resolve({ path: ['datasets', dataset, version, 'files', digest] }) },
+        );
+        assert.equal(file.status, 200);
+    }
+
+    const catalogue = await legacySearch.GET(
+        req('/api/legacy-search/search/catalogue?place=country%2FKEN', 'GET', headers),
+        { params: Promise.resolve({ path: ['search', 'catalogue'] }) },
+    );
+    assert.equal(catalogue.status, 200);
+
+    assert.equal(observations.status, 410);
+    assert.equal((await observations.json()).code, 'snapshot_revoked');
+    assert.deepEqual(calls, [
+        'POST /api/search/options',
+        `GET /api/datasets/${dataset}/${version}/observations`,
+        `GET /api/datasets/${dataset}/${version}/files/${'c5'.repeat(32)}`,
+        `GET /api/datasets/${dataset}/${version}/files/sha256:${'c5'.repeat(32)}`,
+        'GET /api/search/catalogue',
+    ]);
 });

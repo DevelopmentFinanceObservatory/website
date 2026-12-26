@@ -2,7 +2,7 @@
 
 import classNames from 'classnames';
 
-import styles from './DataSearch.module.scss';
+import styles from '../DataSearch.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
 import { noDataSourceRows, type SourceRow } from '@/lib/search/sources';

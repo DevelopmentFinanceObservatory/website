@@ -15,6 +15,7 @@ import {
     versionDownloaded,
 } from '@/lib/search/downloadOptions';
 import { downloadFile } from '@/lib/download';
+import { legacySearchHref } from '@/lib/search/legacySearchPath';
 import type { OperationProgress } from '@/lib/search/operationPoll';
 import {
     artifactHref,
@@ -420,7 +421,7 @@ export const useDatasetDownload = ({
                 }
             }
 
-            downloadFile(artifactHref(artifact.url));
+            downloadFile(legacySearchHref(artifactHref(artifact.url)));
             downloaded?.({ specId, format, bundle });
         } catch (caught) {
             if (controller.signal.aborted) {

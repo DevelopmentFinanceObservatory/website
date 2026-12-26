@@ -15,14 +15,14 @@ import {
     useSyncExternalStore,
 } from 'react';
 
-import styles from './DataSearch.module.scss';
+import styles from '../DataSearch.module.scss';
 import ReadingCards from './ReadingCards';
-import SearchAnswer from './SearchAnswer';
+import SearchAnswer from '../SearchAnswer';
 import SearchHint from './SearchHint';
 import SearchCards from './SearchCards';
-import SearchPanel from './SearchPanel';
-import SearchShareModal from './SearchShareModal';
-import type { CreateSearchShare } from './SearchShare';
+import SearchPanel from '../SearchPanel';
+import SearchShareModal from '../SearchShareModal';
+import type { CreateSearchShare } from '../SearchShare';
 import {
     answerPlan,
     answerRefineItems,
@@ -32,13 +32,13 @@ import {
     sentenceHeadingText,
     type RefineOpen,
 } from './SearchSentence';
-import SearchTable from './SearchTable';
-import StudioMove from './StudioMove';
-import StudioOffer from './StudioOffer';
-import type { DatasetDownloaded } from './useDatasetDownload';
-import { type RunRoute, useSearchRun } from './useSearchRun';
-import VersionSnapshot from './VersionSnapshot';
-import type { ChangeAction } from './WhyPanel';
+import SearchTable from '../SearchTable';
+import StudioMove from '../StudioMove';
+import StudioOffer from '../StudioOffer';
+import type { DatasetDownloaded } from '../useDatasetDownload';
+import { type RunRoute, useSearchRun } from '../useSearchRun';
+import VersionSnapshot from '../VersionSnapshot';
+import type { ChangeAction } from '../WhyPanel';
 
 import Button from '@/components/atoms/Button/Button';
 import DataPrompt from '@/components/molecules/DataPrompt/DataPrompt';

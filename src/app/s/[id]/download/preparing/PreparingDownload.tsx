@@ -5,7 +5,10 @@ import { useEffect, useState } from 'react';
 
 import styles from './PreparingDownload.module.scss';
 
+import { apisCall } from '@/lib/apis/call';
 import { downloadFile } from '@/lib/download';
+import { datasetsFetch } from '@/lib/search/datasetsFetch';
+import { legacySearchHref } from '@/lib/search/legacySearchPath';
 import { operationPath, pollOperation, type OperationProgress } from '@/lib/search/operationPoll';
 import { artifactHref, PIN_FAILED_NOTE, pinDownloadedVersion } from '@/lib/search/searchClient';
 import { renderedFile } from '@/lib/search/shareDownload';
@@ -56,6 +59,11 @@ const PreparingDownload = ({
                     },
                     {
                         signal: controller.signal,
+                        fetchImpl: (path, signal) =>
+                            apisCall(datasetsFetch, legacySearchHref(path), {
+                                cache: 'no-store',
+                                signal,
+                            }),
                         onProgress: (progress) => setStage({ kind: 'preparing', progress }),
                     },
                 );
@@ -85,7 +93,7 @@ const PreparingDownload = ({
                     }
                 }
 
-                const href = artifactHref(file.url);
+                const href = legacySearchHref(artifactHref(file.url));
 
                 setStage({ kind: 'started', url: href, pinFailed });
                 downloadFile(href);

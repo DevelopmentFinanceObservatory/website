@@ -3,6 +3,10 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 
 import { limitHeaders, type LimitScope } from '@/lib/proxy/access';
+import { apisCall } from '@/lib/apis/call';
+import { setApisCaller } from '@/lib/proxy/caller';
+import { STORAGE_ORIGIN } from '@/lib/proxy/datasetReads';
+import { legacyDatasetsRetired } from '@/lib/proxy/retiredRoutes';
 import { countAnonymous } from '@/lib/proxy/forward';
 import { datasetsFetch } from '@/lib/search/datasetsFetch';
 import { artifactHref } from '@/lib/search/searchClient';
@@ -44,6 +48,45 @@ export const downloadAllowance = async (
         : { headers };
 };
 
+const LEGACY_ARTIFACT =
+    /^\/api\/datasets\/spec_[a-z0-9]+\/cv_[a-z0-9]+\/files\/(?:sha256(?::|%3[aA])[a-f0-9]+|[a-f0-9]{64})$/;
+
+type FileResult = { url: string } | { status: 404 | 410 | 502; message: string };
+
+/** A stored link still follows the exact artifact after the public v1 file route retires. */
+export const resolveRetiredArtifact = async (
+    url: string,
+    request: Pick<Request, 'headers' | 'signal'>,
+): Promise<FileResult> => {
+    if (!legacyDatasetsRetired() || !LEGACY_ARTIFACT.test(url)) return { url };
+
+    const headers = new Headers();
+    setApisCaller(headers, request.headers, 'website');
+
+    const response = await apisCall(datasetsFetch, `${searchApiBase()}${url}`, {
+        headers,
+        cache: 'no-store',
+        redirect: 'manual',
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(VERSION_READ_TIMEOUT_MS)]),
+    }).catch(() => null);
+
+    if (response?.status === 404 || response?.status === 410) {
+        return (await isWithdrawnReply(response))
+            ? { status: 410, message: THIS_VERSION_WITHDRAWN }
+            : { status: 404, message: 'No stored file for this version' };
+    }
+
+    const location = response?.headers.get('location');
+    await response?.body?.cancel();
+
+    return response?.status === 302 &&
+        location &&
+        URL.canParse(location) &&
+        new URL(location).origin === STORAGE_ORIGIN
+        ? { url: location }
+        : { status: 502, message: 'The file could not be read' };
+};
+
 /**
  * A stored version's file, read from the version door
  * (`GET /api/datasets/{spec}/{cv}`) and chosen by `pick`, which defaults to
@@ -61,7 +104,7 @@ export const readVersionFile = async ({
     specId: string;
     contentVersion: string;
     pick?: (manifest: VersionLinkDocument) => { url: string } | null;
-}): Promise<{ url: string } | { status: 404 | 410 | 502; message: string }> => {
+}): Promise<FileResult> => {
     const res = await datasetsFetch(`${searchApiBase()}/api/datasets/${specId}/${contentVersion}`, {
         cache: 'no-store',
         signal: AbortSignal.timeout(VERSION_READ_TIMEOUT_MS),

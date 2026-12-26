@@ -55,7 +55,7 @@ export function earlySentenceTokens(
     return tokens;
 }
 
-const segmentText = (
+export const segmentText = (
     plan: readonly SentenceToken[] | null | undefined,
     segment: SentenceSegment,
 ): string =>

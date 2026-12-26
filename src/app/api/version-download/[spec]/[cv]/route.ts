@@ -6,7 +6,11 @@ import {
     requestInvalidProblem,
     unreachableProblem,
 } from '@/lib/proxy/problem';
-import { downloadAllowance, readVersionFile } from '@/lib/search/storedFile';
+import {
+    downloadAllowance,
+    readVersionFile,
+    resolveRetiredArtifact,
+} from '@/lib/search/storedFile';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
 import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 
@@ -48,7 +52,8 @@ export const GET = async (
         );
     }
 
-    const file = await readVersionFile({ specId: spec, contentVersion: cv });
+    const stored = await readVersionFile({ specId: spec, contentVersion: cv });
+    const file = 'url' in stored ? await resolveRetiredArtifact(stored.url, req) : stored;
 
     if ('status' in file) {
         if (file.status === 410) {

@@ -11,7 +11,7 @@ import {
     requestInvalidProblem,
     unauthorizedProblem,
 } from '@/lib/proxy/problem';
-import { getSearchShare } from '@/lib/search/searchShare';
+import { getSearchShare } from '@/lib/search/storedSearchShare';
 
 type Context = { params: Promise<{ id: string }> };
 

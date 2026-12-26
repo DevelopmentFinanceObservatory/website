@@ -622,7 +622,15 @@ The route table in `src/lib/proxy/route-tombstones.json` comes from the API
 client contract. Each retired route returns `410 route_removed` with a
 `next` request for the replacement. Dataset and version reads return new
 response shapes. The indicator table also requires the v2 download checks.
-Graph Explorer still uses the schema node route.
+Graph Explorer uses the legacy schema, usage, terms, search, node, and check routes. The Graph mirror stays outside the deletion manifest until the Explorer moves to v2. The Graph retirement setting keeps those calls live and serves replacement links for retired Graph operations.
+
+The legacy search surface has three entry points:
+
+- `src/components/organisms/DataSearch/v1/` contains the editable v1 page and its editors. `V2_SEARCH_ENABLED` opens old shares, dataset links, and edited permalinks in `LegacySearchLink`.
+- `src/app/api/legacy-search/` serves the website's old links and rollback search. Its path and method allowlist is separate from the public `src/app/api/v1/` mirrors and their unversioned aliases. The legacy viewer still needs the old Search resolve and dataset read formats.
+- `src/lib/search/v1/` writes search shares to the legacy share store. `storedSearchShare.ts` reads that store while any of its share links are in use.
+
+The `/api/v1` catch-all stays outside the deletion list so retired addresses keep their problem responses and replacement links. `pnpm test:v1-removal` checks the ordinary routes in a disposable copy, deletes the listed folders, switches the two compositions, and checks TypeScript and the retired route handlers.
 
 An archived link with the old website Cloud Run origin can meet ingress
 restrictions at that host. For a link whose original website origin is
