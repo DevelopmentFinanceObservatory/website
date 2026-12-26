@@ -239,6 +239,19 @@ export const OpenedLinkView = ({
                         >
                             {version.failure ?? withdrawnLinkText(version.target.version)}
                         </p>
+                        {version.alternative && (
+                            <Button
+                                variant="outline"
+                                small
+                                href={datasetLinkHref(
+                                    [version.alternative.dataset],
+                                    version.alternative.version ?? undefined,
+                                )}
+                                prefetch={false}
+                            >
+                                {version.alternative.version ? 'View replacement' : 'View latest'}
+                            </Button>
+                        )}
                     </div>
                 ),
             )}

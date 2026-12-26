@@ -2,6 +2,7 @@ import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
 import { accountCaller, countedBucket, setApisCaller } from '../proxy/caller.ts';
+import type { SearchAnswer } from './searchAnswer.ts';
 import type { SearchShareMode } from './searchShareRequest.ts';
 import { SEARCH_SHARE_MAX_PARTS } from './searchShareRequest.ts';
 import type { VersionFacts } from './v2/types.ts';
@@ -115,24 +116,28 @@ export type VersionShareDeps = {
     makeShare: (body: CreateShareBody) => Promise<{ id: string }>;
 };
 
-/** The shares door's create of a v2 answer: its parts in `part_index`
- *  order, each naming its version when it has one. */
-export const versionShareBody = ({ mode, query, parts }: VersionShareRequest): CreateShareBody => ({
+/** The answer's parts in part order, naming versions when requested. */
+export const searchAnswer = (
+    { query, parts }: VersionShareRequest,
+    includeVersions: boolean,
+): SearchAnswer => ({
+    query,
+    parts: parts
+        .toSorted((a, b) => a.partIndex - b.partIndex)
+        .map((part) => ({
+            part_index: part.partIndex,
+            dataset: part.dataset,
+            question: part.question,
+            ...(includeVersions && part.version ? { version: part.version } : {}),
+        })),
+});
+
+export const versionShareBody = (request: VersionShareRequest): CreateShareBody => ({
     kind: 'search',
-    latest: mode === 'live',
-    title: query,
+    latest: request.mode === 'live',
+    title: request.query,
     cards: [],
-    answer: {
-        query,
-        parts: parts
-            .toSorted((a, b) => a.partIndex - b.partIndex)
-            .map((part) => ({
-                part_index: part.partIndex,
-                dataset: part.dataset,
-                question: part.question,
-                ...(part.version ? { version: part.version } : {}),
-            })),
-    },
+    answer: searchAnswer(request, true),
 });
 
 /** Whether `error` refuses `request` for a version it did not send. */
@@ -150,12 +155,12 @@ const needsVersion = ({ mode, parts }: VersionShareRequest, error: unknown): boo
  *  version (route 8), read once per dataset. A part sends no version only when
  *  its chart never loaded, so the user saw no version and the latest is the
  *  one to keep. A mapped id takes the dataset the version's facts name. */
-const withVersions = async (
+export const withVersions = async (
     parts: VersionSharePart[],
-    deps: VersionShareDeps,
+    requestVersion: VersionShareDeps['requestVersion'],
 ): Promise<VersionSharePart[]> => {
     const missing = [...new Set(parts.filter((part) => !part.version).map((part) => part.dataset))];
-    const facts = await Promise.all(missing.map((dataset) => deps.requestVersion(dataset)));
+    const facts = await Promise.all(missing.map((dataset) => requestVersion(dataset)));
     const byDataset = new Map(missing.map((dataset, index) => [dataset, facts[index]!]));
 
     return parts.map((part) => {
@@ -183,7 +188,7 @@ export const createVersionShare = async (
         }
     }
 
-    const parts = await withVersions(request.parts, deps);
+    const parts = await withVersions(request.parts, deps.requestVersion);
 
     return deps.makeShare(versionShareBody({ ...request, parts }));
 };
@@ -206,23 +211,20 @@ export const endCallerOf =
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** The deps of createVersionShare: route 8 on `base` through `fetchImpl`,
- *  naming the caller with `nameCaller`, and the create through
- *  `makeShare`. */
-export const versionShareDeps = ({
-    base,
-    fetchImpl,
-    nameCaller,
-    deadlineMs,
-    makeShare,
-}: {
-    base: string;
-    fetchImpl: Fetch;
-    nameCaller: (headers: Headers) => void;
-    deadlineMs: number;
-    makeShare: VersionShareDeps['makeShare'];
-}): VersionShareDeps => ({
-    requestVersion: (dataset) =>
+/** Route 8 and its job poll through `fetchImpl`, as the named end caller. */
+export const versionShareCapture =
+    ({
+        base,
+        fetchImpl,
+        nameCaller,
+        deadlineMs,
+    }: {
+        base: string;
+        fetchImpl: Fetch;
+        nameCaller: (headers: Headers) => void;
+        deadlineMs: number;
+    }): VersionShareDeps['requestVersion'] =>
+    (dataset) =>
         requestVersionFacts(dataset, {
             base,
             deadlineMs,
@@ -233,6 +235,11 @@ export const versionShareDeps = ({
 
                 return apisCall(fetchImpl, url, { ...init, headers });
             },
-        }),
+        });
+
+export const versionShareDeps = ({
     makeShare,
-});
+    ...capture
+}: Parameters<typeof versionShareCapture>[0] & {
+    makeShare: VersionShareDeps['makeShare'];
+}): VersionShareDeps => ({ requestVersion: versionShareCapture(capture), makeShare });

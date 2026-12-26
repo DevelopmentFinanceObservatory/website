@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import { revalidateTag } from 'next/cache';
 import { headers } from 'next/headers';
 import { cache } from 'react';
@@ -21,11 +19,12 @@ import { ownsShare, shareTokensFenced } from './shareTokens';
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { deleteAccountComponents } from '@/lib/auth/componentAccounts';
 import { db } from '@/lib/db';
-import { ComponentError, mutatePage } from '@/lib/components/client';
+import { ComponentError, mutatePage, readComponent } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
 import { everyCardWithdrawn, readSharedComponent } from '@/lib/components/shareChart';
 import {
     asSharesError,
+    componentShareAction,
     componentShareWritesEnabled,
     createComponentShare,
     nativeCards,
@@ -66,6 +65,16 @@ export const sharesBackendFor = (incoming: Headers): SharesBackend => ({
 export const getShare = cache(async (id: string): Promise<ShareRecord | null> =>
     readShare(sharesBackendFor(await headers()), id),
 );
+
+/** The public component record, shared by a route's metadata and its view. */
+export const getPublicShareComponent = cache(async (id: string) => {
+    const read = await readComponent(sharesBackendFor(await headers()), id, {
+        throwWithdrawn: true,
+    });
+    const component = read?.component;
+
+    return component?.published ? component : null;
+});
 
 const readShared = async (id: string, deadlineMs?: number) => {
     if (!componentPagesEnabled() || !COMPONENT_ID.test(id)) return null;
@@ -127,6 +136,16 @@ export const makeShare = async (
         return createOwnedShare({ db, backend }, userId, body);
     }
 
+    const token = await componentShareToken(incoming, userId);
+
+    return createComponentShare(backend, body, token, { action: componentShareAction(incoming) });
+};
+
+/** A visitor credential for a component share after checking the account's deletion fence. */
+export const componentShareToken = async (
+    incoming: Headers,
+    userId: string | null,
+): Promise<string> => {
     if (userId && (await shareTokensFenced(db, userId))) {
         throw new SharesError('account_deleting', { status: 409 });
     }
@@ -135,9 +154,7 @@ export const makeShare = async (
 
     if (!token) throw new SharesError('unauthorized', { status: 401 });
 
-    return createComponentShare(backend, body, token, {
-        action: incoming.get('idempotency-key') ?? randomUUID(),
-    });
+    return token;
 };
 
 /** Keep a share no take-down removed in `share_cleanup`, for an operator,
@@ -161,7 +178,7 @@ export const writeOwnShare = async (
     const backend = sharesBackendFor(incoming);
     const expire = (id: string) => revalidateTag(shareCacheTag(id), { expire: 0 });
 
-    if (componentPagesEnabled() && COMPONENT_ID.test(write.shareId)) {
+    if (COMPONENT_ID.test(write.shareId)) {
         const token = visitorToken(incoming, write.userId);
 
         if (!token) return 'not_found';

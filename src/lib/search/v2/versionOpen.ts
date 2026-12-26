@@ -16,7 +16,7 @@
  * API's id map answers them: route 6 and route 8 answer 308 to the dataset's
  * identity version 2 id, route 10 answers 308 to a pinned version's kept
  * `cv_`, and any other old version 404 with `next` naming the new dataset,
- * which opens at its latest version. `fetch` follows each 308, and the facts
+ * which is unavailable as that saved version. `fetch` follows a pinned 308, and the facts
  * name the dataset and version they belong to.
  *
  * No DOM or Node dependency, so `node --test` imports it directly.
@@ -60,6 +60,8 @@ export type VersionTarget = {
     dataset: string;
     version: string | null;
     question: string | null;
+    /** A snapshot must never open the latest or a replacement implicitly. */
+    exact?: boolean;
 };
 
 /** What a search page URL asks the v2 page to open, or null for none. */
@@ -99,6 +101,7 @@ export const openLinkOf = (params: Params): OpenLink | null => {
                 dataset,
                 version,
                 question: null,
+                ...(version !== null && { exact: true }),
             })),
         };
     }
@@ -148,6 +151,7 @@ export const shareTargets = (share: OpenedShare): VersionTarget[] =>
             dataset: ref.specId,
             version: share.mode === 'snapshot' && stored && VERSION_ID.test(stored) ? stored : null,
             question: ref.variableText,
+            ...(share.mode === 'snapshot' && { exact: true }),
         };
     });
 
@@ -200,7 +204,7 @@ export type OpenVersionOptions = {
     fetchImpl?: Fetch;
 } & Pick<RequestVersionOptions, 'sleep' | 'now' | 'deadlineMs'>;
 
-const DATASET_HREF = /^\/v2\/datasets\/([^/?#]+)(?:[/?#]|$)/;
+const DATASET_HREF = /^\/v2\/datasets\/([^/?#]+)$/;
 
 const VERSION_HREF = /^\/v2\/datasets\/([^/?#]+)\/versions\/([^/?#]+)$/;
 
@@ -211,8 +215,14 @@ const nextVersion = (
     for (const request of problem?.next ?? []) {
         const [, dataset, version] = VERSION_HREF.exec(request.href) ?? [];
 
-        if (dataset && version) {
-            return { dataset: decodeURIComponent(dataset), version: decodeURIComponent(version) };
+        if (
+            request.method === 'GET' &&
+            dataset &&
+            version &&
+            DATASET_ID.test(dataset) &&
+            VERSION_ID.test(version)
+        ) {
+            return { dataset, version };
         }
     }
 
@@ -225,8 +235,8 @@ export const nextDataset = (problem: Pick<Problem, 'next'> | null): string | nul
     for (const request of problem?.next ?? []) {
         const match = DATASET_HREF.exec(request.href);
 
-        if (match?.[1]) {
-            return decodeURIComponent(match[1]);
+        if (request.method === 'GET' && match?.[1] && DATASET_ID.test(match[1])) {
+            return match[1];
         }
     }
 
@@ -245,9 +255,8 @@ const readProblem = async (response: Response): Promise<Problem | null> => {
 
 /**
  * Opens `target`: the facts of its version (route 10), or of its dataset's
- * latest version (route 8, following a build's job). An old version the id
- * map keeps no copy of opens at the latest version of the dataset its 404
- * names. A refusal rejects with a DatasetsRequestError carrying the problem.
+ * latest version (route 8, following a build's job). A snapshot never substitutes
+ * another version. A refusal rejects with a DatasetsRequestError carrying the problem.
  */
 export const openVersion = async (
     target: VersionTarget,
@@ -280,6 +289,8 @@ export const openVersion = async (
     };
 
     if (!target.version) {
+        if (target.exact)
+            throw new DatasetsRequestError('The saved version is unavailable.', 404, null);
         return latest(target.dataset, null);
     }
 
@@ -293,14 +304,33 @@ export const openVersion = async (
 
     if (response.ok) {
         const facts = (await response.json()) as OpenedFacts;
-
+        if (target.exact) {
+            // A direct 200 must name the requested pair; only a pinned 308 may change it.
+            const finalUrl = response.redirected ? new URL(response.url) : null;
+            const configuredOrigin = base.startsWith('http')
+                ? new URL(base).origin
+                : typeof location === 'undefined'
+                  ? null
+                  : location.origin;
+            const expected = finalUrl?.pathname ?? versionHref(target.dataset, target.version);
+            if (
+                (finalUrl && configuredOrigin && finalUrl.origin !== configuredOrigin) ||
+                versionHref(facts.dataset.id, facts.id) !== expected
+            ) {
+                throw new DatasetsRequestError(
+                    'The saved version could not be verified.',
+                    502,
+                    null,
+                );
+            }
+        }
         return { target, dataset: facts.dataset.id, facts, instead: null };
     }
 
     const problem = await readProblem(response);
     const moved = response.status === 404 ? nextDataset(problem) : null;
 
-    if (moved) {
+    if (moved && !target.exact) {
         return latest(moved, 'latest');
     }
 
@@ -313,7 +343,12 @@ export const openVersion = async (
 
 /** A dataset of a link that did not open: `failure` says why, null for
  *  withdrawn data. */
-export type UnopenedVersion = { target: VersionTarget; facts: null; failure: string | null };
+export type UnopenedVersion = {
+    target: VersionTarget;
+    facts: null;
+    failure: string | null;
+    alternative?: { dataset: string; version: string | null };
+};
 
 const UNREAD = 'The data could not be read.';
 
@@ -330,6 +365,22 @@ const openTarget = async (
         options.signal?.throwIfAborted();
 
         const code = problemCode(error);
+
+        if (target.exact) {
+            const problem = error instanceof DatasetsRequestError ? error.problem : null;
+            const successor = code === 'version_replaced' ? nextVersion(problem) : null;
+            const moved =
+                error instanceof DatasetsRequestError && error.status === 404
+                    ? nextDataset(problem)
+                    : null;
+            const alternative = successor ?? (moved ? { dataset: moved, version: null } : null);
+            return {
+                target,
+                facts: null,
+                failure: code === VERSION_WITHDRAWN ? null : 'The saved version is unavailable.',
+                ...(alternative && { alternative }),
+            };
+        }
 
         if (code === 'version_replaced') {
             const successor = nextVersion((error as DatasetsRequestError).problem);
@@ -518,15 +569,20 @@ export const versionShareBody = (
 export const postVersionShare = async (
     body: ReturnType<typeof versionShareBody>,
     fetchImpl: Fetch = globalFetch,
+    idempotencyKey?: string,
 ): Promise<{ id: string } | ShareRefused> => {
     try {
         const res = await apisCall(fetchImpl, '/api/share', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey }),
+            },
             body: JSON.stringify(body),
         });
         const answer = (await res.json().catch(() => null)) as {
             id?: unknown;
+            code?: unknown;
             upstream_code?: unknown;
             cause?: unknown;
         } | null;
@@ -535,7 +591,12 @@ export const postVersionShare = async (
             return { id: answer.id };
         }
 
-        const code = typeof answer?.upstream_code === 'string' ? answer.upstream_code : null;
+        const code =
+            answer?.code === 'idempotency_key_reused'
+                ? answer.code
+                : typeof answer?.upstream_code === 'string'
+                  ? answer.upstream_code
+                  : null;
         const cause = typeof answer?.cause === 'string' ? answer.cause : null;
 
         return shareRefused(answer, code && cause ? `${code}:${cause}` : code);

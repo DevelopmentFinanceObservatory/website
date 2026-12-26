@@ -134,7 +134,7 @@ test('v2 search opens legacy links in its read-only viewer', async () => {
         '{"share":"v1share"}': ['LegacySearchLink', 'LegacySearchLink'],
         '{"share":"v2share"}': ['DataSearchV2', 'DataSearchV2'],
         '{"share":"gone"}': ['DataSearchV2', 'DataSearchV2'],
-        '{"spec":"spec_0123","v":"cv_0123"}': ['LegacySearchLink', 'LegacySearchLink'],
+        '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearchV2', 'DataSearchV2'],
         '{"spec":"spec_0123","v":"cv_0123","iv":"2"}': ['DataSearchV2', 'DataSearchV2'],
         '{"q":"ODA to Kenya","s":"encoded"}': ['LegacySearchLink', 'LegacySearchLink'],
         '{"q":"ODA to Kenya"}': ['DataSearchV2', 'DataSearchV2'],
@@ -161,4 +161,19 @@ test('the v2 page never waits for guest verification', async () => {
 
     set('V2_SEARCH_ENABLED', 'true');
     assert.equal((await container()).props.guestVerificationRequired, undefined);
+});
+
+test('a native search share opens in v2 with both search switches off', async () => {
+    set('V2_SEARCH_ENABLED', undefined);
+    set('V2_VERSIONS_ENABLED', undefined);
+    const page = await DataPage({
+        searchParams: Promise.resolve({ share: 'comp_00000000000000000000000001' }),
+    });
+    const children = page.props.children;
+    const search =
+        typeof children?.type === 'function' && children.type.name === 'GraphInfoProvider'
+            ? children.props.children
+            : children;
+
+    assert.equal(typeof search?.type === 'function' && search.type.name, 'DataSearchV2');
 });

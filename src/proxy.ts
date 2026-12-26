@@ -129,7 +129,8 @@ const SHARE_READ = /^\/(?:embed\/|api\/|s\/[^/]+\/data\.csv$)/;
  * (SHARE_READ) passes through as it came.
  */
 export const proxy = async (request: NextRequest) => {
-    if (componentPagesEnabled()) {
+    const componentPages = componentPagesEnabled();
+    if (componentPages || /^\/s\/comp_[^/]+\/?$/.test(request.nextUrl.pathname)) {
         const backend: SharesBackend = {
             base: searchApiBase(),
             fetch: apisFetch,
@@ -140,13 +141,15 @@ export const proxy = async (request: NextRequest) => {
 
         if (gone) return gone;
 
-        const legacy = await legacyShareReadPolicy(
-            backend,
-            request,
-            request.nextUrl,
-            process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true',
-            apisFirstPartyFetch,
-        );
+        const legacy =
+            componentPages &&
+            (await legacyShareReadPolicy(
+                backend,
+                request,
+                request.nextUrl,
+                process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true',
+                apisFirstPartyFetch,
+            ));
 
         if (legacy) return legacy;
     }

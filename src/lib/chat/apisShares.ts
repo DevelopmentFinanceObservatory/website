@@ -1,4 +1,5 @@
 import { asRecord } from '../asRecord.ts';
+import type { SearchAnswer } from '../search/searchAnswer.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { namedWithdrawal } from '../search/withdrawn.ts';
 import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
@@ -149,13 +150,6 @@ export type SlotCard = {
     cacheControl: string | null;
 };
 
-/** A v2 answer a search share names in place of its payload: dfo-apis
- *  reads each part's dataset and version and writes the payload itself. */
-export type ShareAnswer = {
-    query: string;
-    parts: { part_index: number; dataset: string; question: string | null; version?: string }[];
-};
-
 export type CreateShareBody = {
     kind: ShareKind;
     latest: boolean;
@@ -163,7 +157,7 @@ export type CreateShareBody = {
     cards: CardRef[];
     // A search share of a v2 answer names `answer` and no payload.
     payload?: unknown;
-    answer?: ShareAnswer;
+    answer?: SearchAnswer;
 };
 
 export const SHARE_ID = /^[A-Za-z0-9]{8}$/;

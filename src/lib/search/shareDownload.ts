@@ -902,6 +902,7 @@ export const serveVersionDownload = async ({
     specId,
     version,
     artifactDigest,
+    csvOnly = false,
     signal,
     cite,
     fetchImpl = datasetsFetch,
@@ -910,6 +911,7 @@ export const serveVersionDownload = async ({
     specId: string;
     version: string;
     artifactDigest?: string;
+    csvOnly?: boolean;
     signal?: AbortSignal;
     cite?: CiteBundle;
     fetchImpl?: typeof fetch;
@@ -957,6 +959,19 @@ export const serveVersionDownload = async ({
             STORED_WITHDRAWN,
         );
 
+    const csv = artifactDigest && !unlisted ? { digest: artifactDigest } : PLAIN_CSV;
+    if (csvOnly) {
+        const file = fileFor(PLAIN_CSV, facts);
+
+        if (file.kind === 'pending') return reply(503, FILE_PENDING, file.retryAfter);
+        if (file.kind === 'absent') return reply(502, NOT_PREPARED);
+        if (artifactDigest && artifactDigest !== keepDigest(facts)) {
+            logDigestFallback(specId, version, artifactDigest);
+        }
+
+        return serve(file.file, file.name);
+    }
+
     // The facts name no wait for a bundle that no job is writing, so its own
     // link says whether one will be written.
     const listed = facts.files?.bundle;
@@ -973,7 +988,6 @@ export const serveVersionDownload = async ({
         log('the bundle failed for good, so the version CSV is served', {});
     }
 
-    const csv = artifactDigest && !unlisted ? { digest: artifactDigest } : PLAIN_CSV;
     const found =
         unscheduled || (bundle.kind === 'absent' && artifactDigest) ? fileFor(csv, facts) : bundle;
 

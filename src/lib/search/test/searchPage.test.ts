@@ -9,7 +9,7 @@ for (const [name, link, page] of [
     ['an edited v1 permalink', { permalink: true, shareFormat: null }, 'legacy'],
     ['a v1 share', { permalink: false, shareFormat: 1 }, 'legacy'],
     ['a v2 share', { permalink: false, shareFormat: 2 }, 'v2'],
-    ['a v1 dataset link', { permalink: false, shareFormat: null, linkFormat: 1 }, 'legacy'],
+    ['a v1 dataset link', { permalink: false, shareFormat: null, linkFormat: 1 }, 'v2'],
     ['a v2 dataset link', { permalink: false, shareFormat: null, linkFormat: 2 }, 'v2'],
     ['a plain question', { permalink: false, shareFormat: null }, 'v2'],
 ] as const) {
