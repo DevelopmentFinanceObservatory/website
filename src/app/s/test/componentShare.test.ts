@@ -21,17 +21,20 @@ let opened: string | null = null;
 // Whether the More Info of a card in the column is open, which the card's own state holds.
 let columnInfo = false;
 let ComponentShare: FunctionComponent<{ component: Component }>;
+let ComponentEmbed: FunctionComponent<{
+    component: Component;
+    citeAs: string;
+    footHost: boolean;
+}>;
 
 test.before(async () => {
     const { outputFiles } = await build({
-        entryPoints: [
-            fileURLToPath(
-                new URL(
-                    '../../../components/organisms/ComponentShare/ComponentShare.tsx',
-                    import.meta.url,
-                ),
+        stdin: {
+            contents: "export * from './ComponentShare'; export * from './ComponentEmbed';",
+            resolveDir: fileURLToPath(
+                new URL('../../../components/organisms/ComponentShare', import.meta.url),
             ),
-        ],
+        },
         bundle: true,
         write: false,
         platform: 'node',
@@ -98,14 +101,19 @@ test.before(async () => {
         useSyncExternalStore: (_: unknown, client: () => boolean, server: () => boolean) =>
             mounted ? client() : server(),
     };
-    const built = { exports: {} as { ComponentShare: typeof ComponentShare } };
+    const built = {
+        exports: {} as {
+            ComponentShare: typeof ComponentShare;
+            ComponentEmbed: typeof ComponentEmbed;
+        },
+    };
 
     new Function('require', 'module', 'exports', outputFiles[0].text)(
         (id: string) => (id === 'react' ? react : nodeRequire(id)),
         built,
         built.exports,
     );
-    ({ ComponentShare } = built.exports);
+    ({ ComponentShare, ComponentEmbed } = built.exports);
 });
 
 const common = { revision: 1, published: true, created_at: '2026-12-17T00:00:00Z' };
@@ -570,14 +578,14 @@ test('a page with a layout is drawn on the board, each card in its place, with i
     const [first] = page.items;
 
     assert.ok(typeof first !== 'string');
-    first.chart = {
-        ...chartOf(['2020', '2021']),
-        info: INFO,
-    };
     first.warnings = warningsOf([
         { code: 'reporters_summed', severity: 'warn', detail: 'Reporters overlap.' },
         { code: 'empty_result', severity: 'warn', detail: 'No value for 2022.' },
     ]);
+    first.chart = {
+        ...chartOf(['2020', '2021']),
+        info: { ...INFO, warnings: first.warnings },
+    };
 
     const last = page.items[3];
 
@@ -614,7 +622,7 @@ test('a page with a layout is drawn on the board, each card in its place, with i
         assert.deepEqual(new Set(Object.values(props.initialMine)), new Set(['moved']));
         assert.deepEqual(props.initialPads, {});
         // No card has spare cells, so each takes the height of its content.
-        assert.deepEqual(props.page.fromContent, ['card-1', 'card-2', 'card-3', 'card-4']);
+        assert.deepEqual(props.fromContent, ['card-1', 'card-2', 'card-3', 'card-4']);
         assert.deepEqual(props.ratios, { 'card-1': 1.5 });
         assert.deepEqual(
             props.widgets.map(({ id, kind }: { id: string; kind: string }) => [id, kind]),
@@ -626,10 +634,10 @@ test('a page with a layout is drawn on the board, each card in its place, with i
             ],
         );
         // The card that may not be the latest says so itself, and no line above does.
-        assert.deepEqual(props.page.staleLines, { 'card-1': behind });
+        assert.deepEqual(props.staleLines, { 'card-1': behind });
         assert.ok(!html(page).split('<pre>')[0]?.includes(behind));
         // The withdrawn card and the one whose drawing was not read say so in their boxes.
-        assert.deepEqual(Object.keys(props.page.unavailable), ['card-2', 'card-4']);
+        assert.deepEqual(Object.keys(props.unavailable), ['card-2', 'card-4']);
         assert.ok(!html(page).includes(withdrawn));
         // A drawn card carries its warnings to the board, which folds them to one line.
         assert.deepEqual(
@@ -689,6 +697,166 @@ test('a page with a layout is drawn on the board, each card in its place, with i
     }
 });
 
+test('the column and the board of a page take the same widgets', () => {
+    const select = { intent: { type: 'line_chart' } };
+    const page = componentOf({
+        ...common,
+        id: 'comp_00000000000000000000000001',
+        kind: 'page',
+        live: true,
+        warnings: [{ code: 'not_kept' }],
+        // One component at two places, each with data that is not kept.
+        items: [1, 2].map(() => ({
+            ...drawn('line', [row]),
+            select,
+            warnings: [{ code: 'not_kept' }],
+        })),
+        layout: [1, 2].map(() => ({ place: 'new_line', width: 30, height: 25 })),
+    });
+
+    assert.ok(page);
+
+    for (const item of page.items) {
+        assert.ok(typeof item !== 'string');
+        item.chart = {
+            ...chartOf(['2020', '2021']),
+            info: { ...INFO, warnings: item.warnings },
+        };
+    }
+
+    // The elements a component returns, rendered no further.
+    type Element = { type: unknown; props: Record<string, unknown> };
+    type Views = {
+        cards: { widgets: ChartWidget[] };
+        column: { props: { items: Component[] } };
+    };
+    const shown = ComponentShare({ component: page }) as unknown as Element;
+    const drawnPage = (shown.type as (props: object) => Element)(shown.props);
+    const views = (drawnPage.props.children as (Element | false | null)[])
+        .map((child) => child && child.props)
+        .find((props) => props && 'cards' in props) as unknown as Views;
+    const { widgets } = views.cards;
+
+    assert.deepEqual(
+        widgets.map(({ id }) => id),
+        ['card-1', 'card-2'],
+    );
+    views.column.props.items.forEach(({ chart }, index) => {
+        assert.equal(chart, widgets[index]);
+        // The page says for both how long the data is kept.
+        assert.deepEqual(chart?.info?.warnings, []);
+    });
+});
+
+test('an embed draws one card alone, a page as laid out and any other page as a column', () => {
+    const select = { intent: { type: 'line_chart' } };
+    const version = { version: 'cv_a1', since: common.created_at };
+    const card = (drawnOn: object = {}, place = 0): Component => {
+        const component = componentOf({
+            ...drawn('line', [row]),
+            title: `Card ${place + 1}`,
+            source: { dataset: { id: 'spec_a1' } },
+            select,
+            drawn_on: { ...version, ...drawnOn },
+        });
+
+        assert.ok(component);
+
+        return { ...component, chart: { ...chartOf(['2020', '2021']), info: INFO } };
+    };
+    const refused = { stale: true, stale_reason: 'series_counted_twice' };
+    const pageOf = (items: Component['items'], places?: string[]): Component => {
+        const page = componentOf({
+            ...common,
+            id: 'comp_00000000000000000000000001',
+            kind: 'page',
+            live: true,
+            title: 'The page',
+            items: [],
+        });
+
+        assert.ok(page);
+
+        const layout = places?.map((place) => ({ place, width: 30 })) as Component['layout'];
+
+        return { ...page, items, layout: layout ?? null };
+    };
+    const embed = (component: Component) => {
+        const html = renderToStaticMarkup(
+            createElement(ComponentEmbed, {
+                component,
+                citeAs: `https://example.org/s/${component.id}`,
+                footHost: false,
+            }),
+        );
+        const board = /<pre>(.*)<\/pre>/.exec(html)?.[1].replaceAll('&quot;', '"');
+
+        return {
+            html,
+            board: board ? JSON.parse(board) : null,
+            foot: /data-live-note="">.*?<\/span>([^<]*)/.exec(html)?.[1],
+        };
+    };
+    const written = 'titles and notes written 17 Dec 2026';
+
+    for (const component of [card(), pageOf([card()])]) {
+        const { html, board, foot } = embed(component);
+
+        assert.equal(board, null);
+        assert.match(html, /line<\/figure>/);
+        assert.equal(foot, `Live data · ${written}`);
+        // The title, the date and the files of its page are not beside it.
+        assert.doesNotMatch(html, /<h1>|The page|Served since|data\.csv/);
+    }
+
+    const two = [card(), card({}, 1)];
+
+    assert.deepEqual(embed(pageOf(two)).board.initialOrder, [[['card-1']], [['card-2']]]);
+    assert.deepEqual(embed(pageOf(two, ['new_line', 'beside'])).board.initialOrder, [
+        [['card-1'], ['card-2']],
+    ]);
+    // One laid out card is a board too, at the size its author gave it.
+    assert.equal(embed(pageOf([card()], ['new_line'])).board.initialLayout['card-1'].w, 30);
+
+    // Bare rows are a table, a citation its words, and an item with nothing its box.
+    const bare = componentOf(drawn('table', [row]));
+    const cite = componentOf({ ...common, id: chartOf([]).id, kind: 'citation', text: 'Cite it' });
+
+    assert.ok(bare && cite);
+
+    const plain = embed(pageOf([bare, cite, chartOf([]).id])).board;
+
+    assert.deepEqual(
+        plain.widgets.map(({ kind }: { kind: string }) => kind),
+        ['table', 'text', 'table'],
+    );
+    assert.equal(plain.widgets[0].rows[0].includes('42'), true);
+    assert.deepEqual(Object.keys(plain.unavailable), ['card-3']);
+
+    // The foot says why where it is so of every card, and each card says it itself where it is not.
+    const why = /^These figures|before an update that was not used.*count some amounts twice/;
+
+    assert.match(embed(card(refused)).foot ?? '', why);
+
+    const mixed = embed(pageOf([card(refused), card({}, 1)]));
+
+    assert.equal(mixed.foot, `Live data · ${written}`);
+    assert.deepEqual(Object.keys(mixed.board.staleLines), ['card-1']);
+    assert.match(mixed.board.staleLines['card-1'], why);
+
+    // Its More Info has the files, by the address of the component.
+    opened = 'card-1';
+    try {
+        const panel = embed(card()).html.split('<dialog>')[1] ?? '';
+
+        assert.match(panel, /Served since/);
+        assert.match(panel, new RegExp(`/s/${card().id}/data\\.csv`));
+    } finally {
+        opened = null;
+        Reflect.deleteProperty(globalThis, 'openCardInfo');
+    }
+});
+
 test('a card in the column states its title, its text and its cautions itself, and its notes in its More Info', (t) => {
     const card = componentOf({
         ...common,
@@ -712,7 +880,7 @@ test('a card in the column states its title, its text and its cautions itself, a
         id: card.id,
         label: 'The drawing title',
         value: '42',
-        info: INFO,
+        info: { ...INFO, warnings: card.warnings },
     };
 
     const draw = () => renderToStaticMarkup(createElement(ComponentShare, { component: card }));
@@ -821,7 +989,7 @@ test('a card that may not be the latest says so on its face, and a page only whe
 
         return [
             line(above.split('<pre>')[0]),
-            board ? JSON.parse(board).page.staleLines : faces.map(line),
+            board ? (JSON.parse(board).staleLines ?? {}) : faces.map(line),
         ];
     };
     const current = { ...second!, stale: false };
@@ -993,7 +1161,7 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
         });
         const board = /<pre>(.*)<\/pre>/.exec(html)?.[1].replaceAll('&quot;', '"') ?? '';
 
-        assert.deepEqual(JSON.parse(board).page.staleLines, { 'card-1': why });
+        assert.deepEqual(JSON.parse(board).staleLines, { 'card-1': why });
     } finally {
         mounted = false;
         Reflect.deleteProperty(globalThis, 'window');

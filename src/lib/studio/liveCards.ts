@@ -814,7 +814,7 @@ export type FaceText = {
  *  (`heldLabels`). An overlap comes first. */
 export const faceTextOf = (
     info:
-        | (Pick<CardInfo, 'leftOut' | 'warnings' | 'description'> &
+        | (Pick<CardInfo, 'leftOut' | 'leftOutCodes' | 'warnings' | 'description'> &
               Partial<Pick<CardInfo, 'held' | 'dataThrough'>>)
         | null
         | undefined,

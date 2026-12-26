@@ -63,7 +63,7 @@ The Prompt layout's own controls send eight more events, each with `variant` and
 - `owner`: a signed-in viewer who made the share, from the viewer's `share_token` row.
 - `other`: a signed-in viewer who did not make it. A guest's share has no maker account, so every signed-in view of it is `other`.
 - `signed_out`: the session read answered with no session.
-- `unknown`: the session read or the owner read failed or took over 500 ms, so the viewer may be the owner.
+- `unknown`: the session read or the owner read failed or took over 500 ms, so the viewer may be the owner. A signed-in view of a component share (`/s/comp_…`, `/embed/comp_…`) is `unknown` too, since only dfo-apis knows who owns a component.
 
 Opens by people other than the maker are the `other` and `signed_out` rows.
 

@@ -107,11 +107,13 @@ export const getLibraryComponent = async (
 };
 
 /** Whether `userId` made the share, for the `viewer` prop of its view
- *  events. A failed read rejects, so shareViewEvent records `unknown`. */
-export const viewerOwnsShare = (
+ *  events. Null for a component, whose owner only dfo-apis knows. A failed
+ *  read rejects, so shareViewEvent records `unknown` for both. */
+export const viewerOwnsShare = async (
     shareId: string,
     userId: string | null | undefined,
-): Promise<boolean> => ownsShare(db, { shareId, userId });
+): Promise<boolean | null> =>
+    COMPONENT_ID.test(shareId) ? null : ownsShare(db, { shareId, userId });
 
 /** Make a share for `userId` (null for a guest), keeping a signed-in
  *  maker's write token. The request's `Idempotency-Key` names the submit a

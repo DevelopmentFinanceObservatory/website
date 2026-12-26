@@ -104,12 +104,13 @@ const infoFrom = async (reply: Response): Promise<CardInfo> => {
             selection: { intent: {} },
             drawnVersion: VERSION,
             since: null,
+            warnings: [],
         },
     );
 
-    assert.ok(read && read !== 'withdrawn' && read.chart.info);
+    assert.ok(read && read !== 'withdrawn' && read.info);
 
-    return read.chart.info;
+    return read.info;
 };
 
 const pageInfo = (description: unknown, rows?: Json[]): Promise<CardInfo> =>

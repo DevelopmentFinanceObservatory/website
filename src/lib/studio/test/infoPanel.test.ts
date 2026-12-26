@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
     cardDescription,
     cardPeriodRow,
+    cardWarnings,
     citeLinkOnce,
     heldLabels,
     legacyPanel,
@@ -70,6 +71,22 @@ test('a described card lists the warnings of its version, less those its caveats
     assert.deepEqual(both, [caveat.text, 'Read this with care.']);
     assert.equal(listed([]).length, 2);
     assert.notEqual(listed([])[0], caveat.text);
+
+    // A caveat worded as one of two warnings that share its code repeats that one alone.
+    const others = [
+        { code: 'members_left_out', severity: 'warn', detail: 'Kenya is left out of the share.' },
+        { code: 'members_left_out', severity: 'warn', detail: 'Chad is left out of the growth.' },
+    ];
+    const about = (text: string) => ({
+        description: {
+            ...structuredClone(revision.input),
+            caveats: [{ kind: 'members_left_out', text }],
+        },
+        warnings: others,
+    });
+
+    assert.deepEqual(cardWarnings(about(others[0]!.detail)), [others[1]]);
+    assert.deepEqual(cardWarnings(about('Some members are left out.')), []);
 });
 
 const held = (patch: Partial<HeldPeriod>): HeldPeriod => ({

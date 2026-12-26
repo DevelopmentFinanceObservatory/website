@@ -3,6 +3,7 @@ import { ApisProofError, ApisRedirectError } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
+import type { ShareRecord } from '../chat/apisShares.ts';
 import { warningsOf } from '../search/v2/warnings.ts';
 import type { ComponentKind, FrameRow, Warning } from '../search/v2/types.ts';
 import type { SharedWidget } from './shareChart.ts';
@@ -57,8 +58,7 @@ export type Component = {
     /** How many of the drawing's rows are not frame rows (isFrameRow), and so
      *  are left out of `rows`. */
     droppedRows: number;
-    /** The warnings of the version drawn, in the order served. `withCharts` leaves out those its
-     *  card states on its face. */
+    /** The warnings of the version drawn, in the order served. */
     warnings: Warning[];
     /** The card a data component draws, which only the first-party routes
      *  serve (`withCharts`). Null from every other read. */
@@ -81,6 +81,41 @@ export const isDrawn = (kind: unknown): kind is DrawnKind =>
  *  without it is rows alone. */
 export const hasDrawing = ({ kind, selection }: Pick<Component, 'kind' | 'selection'>): boolean =>
     isDrawn(kind) && asRecord(selection?.intent) !== undefined;
+
+/** What a share's record says of its kind, mode and slots, read from component `share`, whose data
+ *  cards are its slots, numbered by their place on the page. */
+export const componentRecordOf = (
+    share: Component,
+): Pick<ShareRecord, 'id' | 'mode' | 'slots'> & { kind: 'canvas' | 'card' } => {
+    const page = share.kind === 'page';
+    const live = page ? share.live === true : !!share.dataset && !share.sourceVersion;
+
+    return {
+        id: share.id,
+        kind: page ? 'canvas' : 'card',
+        mode: live ? 'live' : 'snapshot',
+        slots: (page ? share.items : [share]).flatMap((card, index) =>
+            typeof card !== 'string' && isDrawn(card.kind)
+                ? [
+                      {
+                          slot: index + 1,
+                          card: {
+                              component_id: card.id,
+                              revision: card.revision,
+                              frame:
+                                  card.dataset && card.drawnVersion
+                                      ? {
+                                            spec_id: card.dataset,
+                                            content_version: card.drawnVersion,
+                                        }
+                                      : null,
+                          },
+                      },
+                  ]
+                : [],
+        ),
+    };
+};
 
 const VERSION_DATA = /^\/v2\/datasets\/spec_[a-z0-9]+\/versions\/cv_[a-z0-9]+\/data\?format=csv$/;
 const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;

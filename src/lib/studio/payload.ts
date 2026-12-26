@@ -356,6 +356,8 @@ export type PayloadProvenance = {
     // Periods the data holds that are partial or projected.
     held: HeldPeriod[];
     leftOut: string[];
+    // The codes of the warnings `leftOut` words, of those that name one.
+    leftOutCodes: string[];
 };
 
 const asSource = (value: unknown): Source | undefined => {
@@ -390,6 +392,11 @@ export const payloadProvenance = (
 
     const freshness = asRecord(provenance['freshness']);
     const warnings = provenance['warnings'];
+    const gaps = (Array.isArray(warnings) ? warnings : [])
+        .map(asRecord)
+        .filter((warning) => warning?.['kind'] === 'coverage_gap' && nonBlank(warning['detail']));
+    const texts = (key: 'detail' | 'code') =>
+        gaps.map((gap) => nonBlank(gap?.[key])).filter((text) => text !== undefined);
 
     return {
         citation: nonBlank(provenance['citation']) ?? null,
@@ -397,30 +404,9 @@ export const payloadProvenance = (
         dataThrough: nonBlank(freshness?.['data_through']) ?? null,
         lastRefreshed: nonBlank(freshness?.['last_refreshed']) ?? null,
         held: readHeld(freshness?.['held']),
-        leftOut: (Array.isArray(warnings) ? warnings : [])
-            .map(asRecord)
-            .filter((warning) => warning?.['kind'] === 'coverage_gap')
-            .map((warning) => nonBlank(warning?.['detail']))
-            .filter((detail) => detail !== undefined),
+        leftOut: texts('detail'),
+        leftOutCodes: texts('code'),
     };
-};
-
-/** The codes of the warnings in the provenance of `payload` whose text is one of `sentences`. */
-export const statedCodes = (
-    payload: UnknownRecord | null | undefined,
-    sentences: readonly string[],
-): ReadonlySet<string> => {
-    const warnings = asRecord(payload?.['provenance'])?.['warnings'];
-
-    return new Set(
-        (Array.isArray(warnings) ? warnings : []).flatMap((entry) => {
-            const warning = asRecord(entry);
-            const code = nonBlank(warning?.['code']);
-            const detail = nonBlank(warning?.['detail']);
-
-            return code && detail && sentences.includes(detail) ? [code] : [];
-        }),
-    );
 };
 
 /** A description read from an untyped value, or why it is refused. */

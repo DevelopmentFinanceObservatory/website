@@ -7,7 +7,7 @@ import { type Component, hasDrawing, isDrawn } from '@/lib/components/client';
 import { boardOf } from '@/lib/components/pageBoard';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
 import type { SharedWidget } from '@/lib/components/shareChart';
-import { creditedNames, sourceLine, type Widget } from '@/lib/chat/widgets';
+import { creditedNames, sourceLine, type Widget, withoutExpiry } from '@/lib/chat/widgets';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
 import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
@@ -44,21 +44,27 @@ const cell = (value: unknown) =>
 
 // The variable shows once: by its name, with its id beside a name two variables share, and by its
 // id in a row that has no name.
-const Rows = ({ rows }: { rows: Component['rows'] }) => {
+export const rowTable = (rows: Component['rows']): { columns: string[]; cells: string[][] } => {
     const named = rows.some((row) => typeof row.stat_var_label === 'string');
     const columns = [...new Set(rows.flatMap(Object.keys))].filter(
         (column) => column !== (named ? 'stat_var' : 'stat_var_label'),
     );
     const variable = columnReader(rows, 'stat_var_label');
     const text = (row: Component['rows'][number], column: string) => {
-        if (column === 'stat_var_label') return cell(variable(row));
+        if (column === 'stat_var_label') return variable(row) ?? '';
 
         const value = row[column];
 
         return column === 'unit' && typeof value === 'string'
-            ? shownUnit(value, typeof row.value === 'number' ? row.value : undefined)
+            ? (shownUnit(value, typeof row.value === 'number' ? row.value : undefined) ?? '')
             : cell(value);
     };
+
+    return { columns, cells: rows.map((row) => columns.map((column) => text(row, column))) };
+};
+
+const Rows = ({ rows }: { rows: Component['rows'] }) => {
+    const { columns, cells } = rowTable(rows);
 
     return (
         <div className={styles.rows}>
@@ -73,10 +79,10 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
                     </tr>
                 </thead>
                 <tbody>
-                    {rows.map((row, index) => (
+                    {cells.map((row, index) => (
                         <tr key={index}>
-                            {columns.map((column) => (
-                                <td key={column}>{text(row, column)}</td>
+                            {row.map((value, at) => (
+                                <td key={columns[at]}>{value}</td>
                             ))}
                         </tr>
                     ))}
@@ -95,8 +101,6 @@ const Warnings = ({ warnings }: Pick<Component, 'warnings'>) =>
         </ul>
     );
 
-type ItemWarnings = Pick<Component, 'warnings'>;
-
 const isKeeping = ({ code }: Component['warnings'][number]): boolean => code === 'not_kept';
 
 // A page and its cards with how long the data is kept said once. The page's own warning can give no
@@ -104,10 +108,11 @@ const isKeeping = ({ code }: Component['warnings'][number]): boolean => code ===
 // cards all say the same, the page says it for them, and otherwise each keeps its own sentence.
 const withKeepingOnce = (page: Component): Component => {
     const cards = page.items.filter((item) => typeof item !== 'string');
-    const keeping = ({ warnings }: ItemWarnings) => warnings.filter(isKeeping);
-    const others = <T extends ItemWarnings>(of: T): T => ({
+    const keeping = ({ warnings }: Component) => warnings.filter(isKeeping);
+    const others = (of: Component): Component => ({
         ...of,
         warnings: of.warnings.filter((warning) => !isKeeping(warning)),
+        chart: of.chart && withoutExpiry(of.chart),
     });
     const own = keeping(page);
     const stating = cards.filter((card) => keeping(card).length > 0);
@@ -136,7 +141,7 @@ const withKeepingOnce = (page: Component): Component => {
 type CardProps = { component: Component; share: Component; slot?: number };
 
 // The title the card itself draws, its own or its drawing's.
-const titleOf = ({ title, chart }: Component): string =>
+export const titleOf = ({ title, chart }: Component): string =>
     title || (chart && widgetTitle(chart)) || '';
 
 const Since = ({ since }: { since: string }) => <time dateTime={since}>{since.slice(0, 10)}</time>;
@@ -189,6 +194,23 @@ const History = ({ history }: Pick<Component, 'history'>) => (
     </details>
 );
 
+/** The date, files and versions of a card, in a line. */
+export const CardFiles = (props: CardProps & { of: string }) => {
+    const { component } = props;
+
+    return (
+        <div className={styles.facts}>
+            {component.since && (
+                <p>
+                    Served since <Since since={component.since} />
+                </p>
+            )}
+            <Downloads {...props} />
+            {hasHistory(component) && <History history={component.history} />}
+        </div>
+    );
+};
+
 // What stands in for the drawing of a card whose drawing was not read: why, and its rows.
 const Undrawn = ({ component }: { component: Component }) => {
     if (component.chart) return null;
@@ -208,17 +230,6 @@ const Undrawn = ({ component }: { component: Component }) => {
             {component.rows.length > 0 && <Rows rows={component.rows} />}
         </>
     );
-};
-
-// `chart` with the warnings of its card that it does not state yet, so that it shows them on its
-// face as a Studio card does (`faceTextOf`).
-const withWarnings = (chart: SharedWidget, warnings: Component['warnings']): SharedWidget => {
-    const stated = chart.info?.warnings ?? [];
-    const more = warnings.filter(({ code }) => !stated.some((own) => own.code === code));
-
-    return chart.info && more.length > 0
-        ? { ...chart, info: { ...chart.info, warnings: [...stated, ...more] } }
-        : chart;
 };
 
 // `chart` with the sources its More Info lists: each name it credits, once. A described card lists
@@ -252,12 +263,10 @@ const staleTextOf = (cards: readonly Component[]): string =>
 
 // Why a later version of a card was not used, for a cause this site has words for, or null. A warning
 // of the version drawn names the same cause where its own figures have the fault.
-const refusedLineOf = ({ chart, staleReason, warnings }: Component): string | null =>
+export const refusedLineOf = ({ chart, staleReason, warnings }: Component): string | null =>
     refusedUpdateText(staleReason, {
         through: cardDataDates(chart?.info).dataThrough,
-        alsoShown: [...warnings, ...(chart?.info?.warnings ?? [])].some(
-            ({ params }) => params?.cause === staleReason,
-        ),
+        alsoShown: warnings.some(({ params }) => params?.cause === staleReason),
     });
 
 // What a stale card says of itself.
@@ -315,7 +324,7 @@ const Card = ({
             {component.chart && (
                 <SharedCard
                     title={title}
-                    widget={withSources(withWarnings(component.chart, component.warnings))}
+                    widget={component.chart}
                     note={component.text}
                     staleLine={component.stale ? staleLineOf(component) : null}
                     staleAbove={staleAbove}
@@ -339,15 +348,7 @@ const Card = ({
             )}
             <Undrawn component={component} />
             {kind !== 'note' && (
-                <div className={styles.facts}>
-                    {component.since && (
-                        <p>
-                            Served since <Since since={component.since} />
-                        </p>
-                    )}
-                    <Downloads component={component} share={share} slot={slot} of={title} />
-                    {hasHistory(component) && <History history={component.history} />}
-                </div>
+                <CardFiles component={component} share={share} slot={slot} of={title} />
             )}
         </section>
     );
@@ -364,13 +365,29 @@ const isLoneNumber = ({ kind, items }: Component): boolean => {
 };
 
 // The id on the board of a page's item at `index`.
-const cardId = (index: number): string => `card-${index + 1}`;
+export const cardId = (index: number): string => `card-${index + 1}`;
+
+// `component` with the widget each of its cards draws, which the column and the board both take, so
+// the browser is sent one of each. An item's widget has the item's id on the board.
+export const withWidgets = (component: Component): Component => ({
+    ...component,
+    chart: component.chart && withSources(component.chart),
+    items: component.items.map((item, index) =>
+        typeof item === 'string' || !item.chart
+            ? item
+            : { ...item, chart: { ...withSources(item.chart), id: cardId(index) } },
+    ),
+});
 
 const UNAVAILABLE = 'This component is unavailable.';
 
-// The cards of a page as the Studio board draws them, or null for a page with a card the board has
-// no form for, such as a citation or bare rows.
-const boardCardsOf = (items: Component['items']): BoardCards | null => {
+/** The cards of a page as the Studio board draws them. A card the board has no form for, such as a
+ *  citation or bare rows, is drawn as the widget `plain` makes of it, or as unavailable when it makes
+ *  none. Null for a page with one, without `plain`. */
+export const boardCardsOf = (
+    items: Component['items'],
+    plain?: (item: Component, id: string) => Widget | null,
+): BoardCards | null => {
     const cards: BoardCards = {
         widgets: [],
         titles: {},
@@ -399,13 +416,22 @@ const boardCardsOf = (items: Component['items']): BoardCards | null => {
             continue;
         }
 
-        if (!hasDrawing(item)) return null;
+        if (!hasDrawing(item)) {
+            if (!plain) return null;
+
+            const widget = plain(item, id);
+
+            cards.widgets.push(widget ?? blank);
+            if (!widget) cards.unavailable[id] = UNAVAILABLE;
+            continue;
+        }
+
         if (item.text) cards.notes[id] = item.text;
         if (item.view) cards.views[id] = `chart-${item.view}`;
 
         if (item.stale) cards.staleLines[id] = staleLineOf(item);
         if (item.chart) {
-            cards.widgets.push({ ...withSources(withWarnings(item.chart, item.warnings)), id });
+            cards.widgets.push(item.chart);
         } else {
             cards.widgets.push(blank);
             cards.unavailable[id] = 'This card could not be loaded.';
@@ -559,11 +585,14 @@ const Frame = ({
     </article>
 );
 
-export const ComponentShare = ({ component }: { component: Component }) =>
-    component.kind === 'page' ? (
-        <Page component={component} />
+export const ComponentShare = ({ component }: { component: Component }) => {
+    const shown = withWidgets(component);
+
+    return shown.kind === 'page' ? (
+        <Page component={shown} />
     ) : (
-        <Frame component={component}>
-            <Card component={component} share={component} />
+        <Frame component={shown}>
+            <Card component={shown} share={shown} />
         </Frame>
     );
+};

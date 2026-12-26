@@ -6,6 +6,7 @@ import { createApisFetch } from '../apisAuth.ts';
 import {
     type Component,
     componentOf,
+    componentRecordOf,
     mutatePage,
     readComponent,
     resolveComponentAlias,
@@ -17,6 +18,7 @@ import { readComponentChart, readSharedComponent, withCharts } from '../componen
 import { componentShareCsv } from '../components/shareCsv.ts';
 import { SharesError } from '../chat/apisShares.ts';
 import { SPAN_DEFAULT } from '../../components/organisms/Studio/canvas/layout.ts';
+import { faceCaveatsOf } from '../studio/liveCards.ts';
 import { tableUnit } from '../studio/tableFit.ts';
 import {
     CardsRefusedError,
@@ -125,6 +127,47 @@ test('a component page reads ordered items, version history, and only its checke
     assert.equal(item.chart, null);
     assert.equal(item.imageHref, null);
     assert.equal(item.rowsHref, `/v2/components/${ITEM}?format=csv`);
+});
+
+test('the record of a component names the kind, the mode and the frame of each data card it shows', () => {
+    const card = (id: string, version: string | null, kind = 'line') => ({
+        ...COMPONENT,
+        id,
+        kind,
+        source: SOURCE,
+        ...(version && { drawn_on: { version } }),
+    });
+    const recordOf = (body: object) => {
+        const component = componentOf(body);
+
+        assert.ok(component);
+
+        const { kind, mode, slots } = componentRecordOf(component);
+
+        return [kind, mode, slots.map(({ slot, card }) => [slot, card?.frame])];
+    };
+    const frame = { spec_id: SOURCE.dataset.id, content_version: CV_1 };
+    const items = [
+        ITEM,
+        card(LAST, CV_1),
+        { ...COMPONENT, id: ITEM, kind: 'note', text: 'Notes' },
+        card(ITEM, null, 'table'),
+    ];
+
+    assert.deepEqual(recordOf({ ...PAYLOAD, items, live: false }), [
+        'canvas',
+        'snapshot',
+        [
+            [2, frame],
+            [4, null],
+        ],
+    ]);
+    assert.deepEqual(recordOf(card(ITEM, CV_1)), ['card', 'live', [[1, frame]]]);
+    assert.deepEqual(recordOf({ ...card(ITEM, CV_1), source: { ...SOURCE, version: CV_1 } }), [
+        'card',
+        'snapshot',
+        [[1, frame]],
+    ]);
 });
 
 const CV_1 = 'cv_00000000000000000000000000000001';
@@ -308,7 +351,7 @@ test('a chart, a table and a key number draw as Studio cards, with their unit an
     assert.equal(errors.mock.callCount(), 0);
 });
 
-test('a warning the card states on its face leaves the list beside it, and the others stay', async (t) => {
+test('a drawn card states each warning of its version once, a gap in the words of its drawing', async (t) => {
     t.mock.method(console, 'error', () => {});
 
     const warning = (code: string) => ({ code, severity: 'warn', detail: `The ${code} text.` });
@@ -329,28 +372,25 @@ test('a warning the card states on its face leaves the list beside it, and the o
         { code: 'empty_result', kind: 'coverage_gap', detail: ' ' },
     ];
 
-    const codesBeside = async (answer: () => Response) => {
+    const read = async (answer: () => Response) => {
         const page = componentOf({ ...PAYLOAD, items: [card] });
 
         assert.ok(page);
 
-        return itemOf(await withCharts(drawingBackend(answer).backend, page)).warnings.map(
-            ({ code }) => code,
-        );
+        return itemOf(await withCharts(drawingBackend(answer).backend, page));
     };
-
-    assert.deepEqual(
-        await codesBeside(() =>
-            componentJson(body, { headers: { 'cache-control': CACHE.noStore } }),
-        ),
-        ['reporters_summed', 'empty_result'],
+    const { chart, warnings } = await read(() =>
+        componentJson(body, { headers: { 'cache-control': CACHE.noStore } }),
     );
-    // With no card drawn, the list is the only place that states them.
-    assert.deepEqual(await codesBeside(() => problemReply(404, 'not_found')), [
-        'official_donors_read',
-        'reporters_summed',
-        'empty_result',
+
+    assert.deepEqual(faceCaveatsOf(chart?.info), [
+        'Official donors only: Kenya.',
+        'The reporters_summed text.',
+        'The empty_result text.',
     ]);
+    // With no card drawn, the component's own list is the only place that states them.
+    assert.deepEqual((await read(() => problemReply(404, 'not_found'))).warnings, warnings);
+    assert.equal(warnings.length, 3);
 });
 
 test('a card whose rows were chosen without an intent keeps them, and reads and logs nothing', async (t) => {

@@ -1,8 +1,8 @@
 import { asRecord } from '../asRecord.ts';
 import type { TextWidget, Widget } from '../chat/widgets.ts';
 import type { LiveFactSummary } from '../studio/liveBackend.ts';
-import { faceCaveatsOf, widgetFromLiveCard } from '../studio/liveCards.ts';
-import { describedPayload, statedCodes } from '../studio/payload.ts';
+import { widgetFromLiveCard } from '../studio/liveCards.ts';
+import { describedPayload } from '../studio/payload.ts';
 import { widgetTitle } from '../studio/widgetTitle.ts';
 import {
     type Component,
@@ -37,13 +37,14 @@ const DRAWN_TYPES: Record<DrawnKind, string> = {
  * The card a component's first-party drawing draws, as Studio draws a live card
  * (`widgetFromLiveCard`), or null for a drawing of another component, revision or kind, and for one
  * that resolves none. `description` is the one the component's body states beside its payload,
- * and `rows` are the payload's.
+ * and `rows` are the payload's. The card states `warnings`, those of its version.
  */
 export const shareChartOf = (
     id: string,
     revision: number,
     kind: unknown,
     value: unknown,
+    warnings: Component['warnings'],
     description?: unknown,
     rows?: unknown,
 ): SharedWidget | null => {
@@ -69,6 +70,7 @@ export const shareChartOf = (
             revision,
             payload: describedPayload(drawing, description, rows),
             fact_summary: facts as LiveFactSummary,
+            warnings,
         },
     );
 
@@ -81,12 +83,9 @@ export const shareChartOf = (
     return drawn.kind === 'key_number' ? { ...drawn, label: title } : { ...drawn, title };
 };
 
-/** A component's card, and the codes of the warnings it states on its face (`statedCodes`). */
-type DrawnChart = { chart: SharedWidget; onFace: ReadonlySet<string> };
-
 type DrawnCard = Pick<
     Component,
-    'id' | 'revision' | 'kind' | 'selection' | 'drawnVersion' | 'since'
+    'id' | 'revision' | 'kind' | 'selection' | 'drawnVersion' | 'since' | 'warnings'
 >;
 
 /** Whether `card`'s drawing was not read although dfo-apis makes one for it. */
@@ -116,7 +115,7 @@ export const readComponentChart = async (
     backend: ComponentBackend,
     card: DrawnCard,
     token?: string,
-): Promise<DrawnChart | 'withdrawn' | null> => {
+): Promise<SharedWidget | 'withdrawn' | null> => {
     if (!hasDrawing(card) || !COMPONENT_ID.test(card.id)) return null;
 
     // A slot saved with the page has no `since`. Any other drawn card has one.
@@ -145,16 +144,14 @@ export const readComponentChart = async (
             card.revision,
             card.kind,
             drawing,
+            card.warnings,
             body.description,
             payload?.rows,
         );
 
         if (!chart) throw new ComponentError('backend_invalid', res.status);
 
-        return {
-            chart,
-            onFace: statedCodes(asRecord(drawing?.resolved_payload), faceCaveatsOf(chart.info)),
-        };
+        return chart;
     } catch (error) {
         if (!calledOff(backend.signal)) logDrawingFailure(card.id, error);
 
@@ -175,8 +172,7 @@ export const everyCardDraws = (
     });
 
 /** `component` and its expanded items with the card each data component draws
- *  (`readComponentChart`), and without the warnings that card states on its
- *  face, read three at a time. A drawing not read within
+ *  (`readComponentChart`), read three at a time. A drawing not read within
  *  READ_TIMEOUT_MS of the first is null, as a failed read is, and one line logs
  *  how many were never asked for. A withdrawn item becomes its id, as an item
  *  dfo-apis does not serve is, so nothing read of it earlier is shown. Null
@@ -189,7 +185,7 @@ export const withCharts = async (
     const cards = [component, ...component.items].filter(
         (card): card is Component => typeof card !== 'string' && hasDrawing(card),
     );
-    const charts = new Map<Component, DrawnChart | 'withdrawn' | null>();
+    const charts = new Map<Component, SharedWidget | 'withdrawn' | null>();
     const deadline = AbortSignal.timeout(READ_TIMEOUT_MS);
 
     await everyInThrees(
@@ -210,16 +206,9 @@ export const withCharts = async (
     }
 
     const drawn = (card: Component): Component | null => {
-        const read = charts.get(card) ?? null;
+        const chart = charts.get(card) ?? null;
 
-        if (read === 'withdrawn') return null;
-        if (read === null) return { ...card, chart: null };
-
-        return {
-            ...card,
-            chart: read.chart,
-            warnings: card.warnings.filter(({ code }) => !read.onFace.has(code)),
-        };
+        return chart === 'withdrawn' ? null : { ...card, chart };
     };
     const shown = drawn(component);
 

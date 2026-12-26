@@ -171,14 +171,27 @@ export const cardDescription = (info: Pick<CardInfo, 'description'>): Descriptio
     return readByObject.get(description);
 };
 
-/** The warnings of a card's version (`info.warnings`), less those its
- *  description states as a caveat of the same kind. An overlap comes first,
- *  since a list of more than a few notes folds the last ones. */
-export const cardWarnings = (info: Pick<CardInfo, 'warnings' | 'description'>): Warning[] => {
-    const stated = new Set(cardDescription(info)?.caveats.map(({ kind }) => kind));
+/** The warnings of a card's version (`info.warnings`), less those the card
+ *  words itself: as a caveat of its description, or without one as a gap
+ *  (`leftOut`). A warning is known there by its code. Where several share a
+ *  code and the card words some as they were sent, the others stay, since they
+ *  are about something else. An overlap comes first, since a list of more than
+ *  a few notes folds the last ones. */
+export const cardWarnings = (
+    info: Pick<CardInfo, 'warnings' | 'description' | 'leftOut' | 'leftOutCodes'>,
+): Warning[] => {
+    const caveats = cardDescription(info)?.caveats;
+    const codes = new Set(caveats?.map(({ kind }) => kind) ?? info.leftOutCodes);
+    const texts = new Set(caveats?.map(({ text }) => text) ?? info.leftOut);
+    const warnings = warningsOf(info.warnings);
+    const isWorded = ({ detail }: Warning) => detail !== undefined && texts.has(detail);
+    const wordedAsSent = new Set(warnings.filter(isWorded).map(({ code }) => code));
 
-    return warningsOf(info.warnings)
-        .filter(({ code }) => !stated.has(code))
+    return warnings
+        .filter(
+            (warning) =>
+                !codes.has(warning.code) || (wordedAsSent.has(warning.code) && !isWorded(warning)),
+        )
         .toSorted((a, b) => Number(isOverlap(b.code)) - Number(isOverlap(a.code)));
 };
 

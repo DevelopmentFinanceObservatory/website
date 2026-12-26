@@ -16,7 +16,8 @@ type Session = { user: SessionUser };
  *   included, since a guest share has no maker account.
  * - `signed_out`: the session read answered with no session.
  * - `unknown`: the session read or the owner read failed or took over
- *   LOOKUP_TIMEOUT_MS, so the viewer may be the owner.
+ *   LOOKUP_TIMEOUT_MS, or the owner is not known here, as a component's is
+ *   not, so the viewer may be the owner.
  */
 export const SHARE_VIEWERS = ['owner', 'other', 'signed_out', 'unknown'] as const;
 
@@ -42,7 +43,7 @@ export const shareViewEvent = async ({
     props: Record<string, unknown>;
     label: string;
     readSession: () => Promise<Session | null>;
-    ownsShare: (shareId: string, userId: string) => Promise<boolean>;
+    ownsShare: (shareId: string, userId: string) => Promise<boolean | null>;
 }): Promise<{ props: Record<string, unknown>; who: ReturnType<typeof anonymousWho> }> => {
     // undefined marks a failed read, apart from null for no session.
     const session = await boundedLookup<Session | null | undefined>(
@@ -69,7 +70,7 @@ const viewerOf = async ({
 }: {
     shareId: string;
     session: Session | null | undefined;
-    ownsShare: (shareId: string, userId: string) => Promise<boolean>;
+    ownsShare: (shareId: string, userId: string) => Promise<boolean | null>;
     label: string;
 }): Promise<ShareViewer> => {
     if (session === undefined) {
@@ -81,7 +82,7 @@ const viewerOf = async ({
     }
 
     const userId = session.user.id;
-    // null marks a failed read.
+    // null marks a failed read, or an owner that is not known here.
     const owns = await boundedLookup<boolean | null>(
         () => ownsShare(shareId, userId),
         null,

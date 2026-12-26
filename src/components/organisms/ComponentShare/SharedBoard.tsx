@@ -106,11 +106,10 @@ export const SharedBoard = ({
                                 onCardInfo={openInfo}
                                 focusedId={infoId}
                                 readOnly
-                                page={{
-                                    unavailable: cards.unavailable,
-                                    staleLines: staleAbove ? {} : cards.staleLines,
-                                    fromContent: board.fromContent,
-                                }}
+                                page
+                                unavailable={cards.unavailable}
+                                staleLines={staleAbove ? undefined : cards.staleLines}
+                                fromContent={board.fromContent}
                             />
                         )}
                     </div>

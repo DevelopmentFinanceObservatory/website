@@ -1,9 +1,12 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { boundedCache } from '../boundedCache.ts';
 import { SHARE_ID, readShare, type ShareRecord, type SharesBackend } from '../chat/apisShares.ts';
 import type { FrameRef } from '../chat/widgets.ts';
 import { failedOperation } from '../proxy/failedOperation.ts';
+import { DEFAULT_THEME } from '../studio/theme.ts';
 import {
     type Component,
     ComponentError,
@@ -12,6 +15,7 @@ import {
     resolveComponentAlias,
 } from './client.ts';
 import { everyInThrees } from './everyInThrees.ts';
+import { pageLayoutOf } from './pageBoard.ts';
 import { everyCardDraws } from './shareChart.ts';
 
 const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
@@ -19,6 +23,9 @@ const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
 // share with any of it stays on its v1 page. `views` is the share's own choice
 // for a card, and mapping the card does not carry it over.
 const PAGE_ONLY_CONTENT = ['notes', 'titles', 'textCards', 'views', 'pitches', 'shownRows'];
+
+// How a share's cards are arranged, which a component holds as its layout or not at all.
+const ARRANGEMENT = ['layout', 'order', 'pads', 'ratios'];
 
 const hasEntries = (value: unknown): boolean =>
     Array.isArray(value) ? value.length > 0 : Object.keys(asRecord(value) ?? {}).length > 0;
@@ -51,6 +58,25 @@ const legacySlots = (share: ShareRecord): ShareRecord['slots'] | null => {
     return share.slots;
 };
 
+// Whether `component` looks as the share was saved: in the site's own theme, and with each card
+// where and as large as it was. An old page places several cards itself when the share saved no
+// arrangement, and a component's page draws them as a column.
+const looksAlike = (share: ShareRecord, component: Component): boolean => {
+    const payload = asRecord(share.payload) ?? {};
+
+    if (payload.theme !== undefined && !isDeepStrictEqual(payload.theme, DEFAULT_THEME)) {
+        return false;
+    }
+
+    if (!ARRANGEMENT.some((field) => hasEntries(payload[field]))) return share.slots.length === 1;
+    if (!component.layout || !Array.isArray(payload.widgets)) return false;
+
+    return isDeepStrictEqual(
+        pageLayoutOf(payload.widgets, payload),
+        payload.widgets.map(({ id }, index) => ({ id, card: component.layout?.[index] })),
+    );
+};
+
 const equivalent = (
     share: ShareRecord,
     slots: ShareRecord['slots'],
@@ -62,6 +88,7 @@ const equivalent = (
     component.title === share.title &&
     component.text === null &&
     component.items.length === slots.length &&
+    looksAlike(share, component) &&
     component.items.every((item, index) => {
         // A card with no intent has no drawing, so its page would show bare rows.
         if (typeof item === 'string' || item.rows.length === 0 || !hasDrawing(item)) {

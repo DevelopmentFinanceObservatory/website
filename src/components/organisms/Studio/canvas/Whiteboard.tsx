@@ -228,15 +228,15 @@ export type WhiteboardProps = {
     // The Prompt layout's canvas. Absent in the classic layout.
     prompt?: PromptCanvas;
     // A read-only sheet laid out whole in a page that does the scrolling: it
-    // neither pans nor draws a grid or waves, and its text can be selected. The cards
-    // `unavailable` names keep their boxes, each with its sentence.
-    page?: {
-        unavailable: Readonly<Record<string, string>>;
-        // What each card says whose data may not be the latest.
-        staleLines: Readonly<Record<string, string>>;
-        // The cards that stand at the height of their content (useSlots).
-        fromContent: readonly string[];
-    };
+    // neither pans nor draws a grid or waves, and its text can be selected.
+    page?: boolean;
+    // The cards with nothing to draw, which keep their boxes, each with its sentence.
+    unavailable?: Readonly<Record<string, string>>;
+    // What a card says of data that may not be the latest, where the live canvas's
+    // own words (`faceStaleLine`) are not enough.
+    staleLines?: Readonly<Record<string, string>>;
+    // The cards that stand at the height of their content (useSlots).
+    fromContent?: readonly string[];
 };
 
 /**
@@ -290,7 +290,10 @@ const Whiteboard = ({
     centerSingle = false,
     live,
     prompt,
-    page,
+    page = false,
+    unavailable,
+    staleLines,
+    fromContent,
 }: WhiteboardProps) => {
     // Fluid cell: GRID_CELL scaled by the live root font-size. All cell↔px
     // math uses it; `f` scales the raw-px interaction constants (scroll
@@ -364,7 +367,7 @@ const Whiteboard = ({
         initialOrder,
         initialPads,
         initialMine,
-        fromContent: page?.fromContent,
+        fromContent,
         viewCols,
         column,
         onLayoutChange,
@@ -1136,7 +1139,7 @@ const Whiteboard = ({
                 dockAware && styles.boardPrompt,
                 page && styles.boardPage,
             )}
-            data-page={page && ''}
+            data-page={page ? '' : undefined}
             // As wide as the view, and as tall as the rows with a cell of air
             // below; under Prompt, with the prompt's foot below that.
             // min-height covers the empty state.
@@ -1396,7 +1399,7 @@ const Whiteboard = ({
                               },
                     readOnly,
                     live: cardLiveOf(live, widget.id),
-                    staleLine: page ? page.staleLines[widget.id] : faceStaleLine(widget, live),
+                    staleLine: staleLines?.[widget.id] ?? faceStaleLine(widget, live),
                     onViewPlan:
                         onViewPlan && !readOnly && viewPlanIds?.has(widget.id)
                             ? () => onViewPlan(widget.id)
@@ -1431,7 +1434,7 @@ const Whiteboard = ({
                         // when filtered out).
                         data-card-id={widget.id}
                         // Over the dim it is outside the board, and keeps its page form.
-                        data-page={page && ''}
+                        data-page={page ? '' : undefined}
                         data-dragging={isDragged ? '' : undefined}
                         data-dimmed={dimmed ? '' : undefined}
                         style={
@@ -1546,11 +1549,8 @@ const Whiteboard = ({
                                         </svg>
                                     </span>
                                 )}
-                            {page?.unavailable[widget.id] ? (
-                                <UnavailableCard
-                                    title={title}
-                                    message={page.unavailable[widget.id]}
-                                />
+                            {unavailable?.[widget.id] ? (
+                                <UnavailableCard title={title} message={unavailable[widget.id]} />
                             ) : (
                                 <CardBody
                                     widget={widget}
