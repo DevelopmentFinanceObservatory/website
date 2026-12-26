@@ -49,7 +49,7 @@ export const downloadAllowance = async (
 };
 
 const LEGACY_ARTIFACT =
-    /^\/api\/datasets\/spec_[a-z0-9]+\/cv_[a-z0-9]+\/files\/sha256(?::|%3[aA])[a-f0-9]+$/;
+    /^\/api\/datasets\/spec_[a-z0-9]+\/cv_[a-z0-9]+\/files\/(?:sha256(?::|%3[aA])[a-f0-9]+|[a-f0-9]{64})$/;
 
 type FileResult = { url: string } | { status: 404 | 410 | 502; message: string };
 
