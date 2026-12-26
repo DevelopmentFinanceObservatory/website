@@ -26,7 +26,6 @@ import {
     servedHealth,
     servedHealthEvents,
 } from './fixtures/served-options.ts';
-import { tokenStates } from '../departures.ts';
 import type { MeasureAxisValue, RelatedMeasure, SpecAlternativeMeasure } from '../types.ts';
 
 // A price-basis sibling of the North Korea measure: the same definition,
@@ -228,11 +227,12 @@ const measureGroups = (body: unknown, events?: unknown) => {
     const { plan, parts, optionsBySpec } = servedAnswer(body, events);
     const token = plan.find((candidate) => candidate.axis === 'what' && candidate.text !== '');
 
-    assert.ok(token);
+    assert.ok(token?.states);
 
-    return measureSlotGroups(parts[0].spec, tokenStates(token), optionsBySpec).map(
-        ({ slot, entry }) => [slot.key.label, entry.options.length],
-    );
+    return measureSlotGroups(parts[0].spec, token.states, optionsBySpec).map(({ slot, entry }) => [
+        slot.key.label,
+        entry.options.length,
+    ]);
 };
 
 test('measureSlotGroups lists each stated slot with a choice: flow for CRS aid, flow type for IDS debt, none for WDI health', () => {
@@ -268,9 +268,11 @@ test('measureSlotGroups keeps a stated slot bound to a set whose options are tha
 test('measureMenuRefs names each group slot and, with a measure switch, the unslotted axes the token states', () => {
     const refsOf = (answer: ReturnType<typeof servedAnswer>, switchesMeasure: boolean) => {
         const { plan, parts, optionsBySpec } = answer;
-        const token = plan.find((candidate) => candidate.axis === 'what')!;
+        const token = plan.find((candidate) => candidate.axis === 'what');
         const { spec } = parts[0];
-        const states = tokenStates(token);
+        const states = token?.states;
+
+        assert.ok(states);
 
         return measureMenuRefs(
             spec,

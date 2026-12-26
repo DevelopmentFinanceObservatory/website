@@ -72,9 +72,6 @@ export type {
     Warning,
 } from '@developmentfinance/client/wire';
 
-/** The envelope's contract version. */
-export type SchemaVersion = Present<wire.Resolution['schema_version']>;
-
 /** The three outcomes a part with data to show can carry. */
 export type ResolveStatus = Exclude<wire.KnownPart['status'], 'unsupported'>;
 

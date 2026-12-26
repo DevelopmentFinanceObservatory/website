@@ -3,7 +3,6 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 
 import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
-import LegacySearchLink from '@/components/organisms/DataSearch/LegacySearchLink';
 import { GraphInfoProvider } from '@/components/organisms/DataSearch/GraphInfo';
 import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
@@ -59,17 +58,6 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         shareFormat: await shareFormatOf(shareId),
         linkFormat: linkFormatOf(url),
     });
-
-    if (page === 'legacy') {
-        const link = url.toString();
-        const viewer = <LegacySearchLink key={link} link={link} />;
-
-        return (
-            <main>
-                {graphV2Enabled() ? <GraphInfoProvider v2>{viewer}</GraphInfoProvider> : viewer}
-            </main>
-        );
-    }
 
     const [catalogue, guest] = await Promise.all([
         loadSearchCatalogue(),

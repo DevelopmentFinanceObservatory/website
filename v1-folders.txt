@@ -9,3 +9,37 @@ src/components/organisms/DataSearch/v1
 
 # The v1 editor writes unversioned shares.
 src/lib/search/v1
+
+# The v1 editor and share proxy are their only remaining callers.
+src/components/organisms/DataSearch/SearchPanel.tsx
+src/components/organisms/DataSearch/SearchTable.tsx
+src/components/organisms/DataSearch/VersionSnapshot.tsx
+src/components/organisms/DataSearch/WhyPanel.tsx
+src/lib/proxy/shareRead.ts
+src/lib/search/departures.ts
+src/lib/search/menuReveal.ts
+src/lib/search/menuState.ts
+src/lib/search/operations.ts
+src/lib/search/readings.ts
+src/lib/search/refine.ts
+src/lib/search/refineMenu.ts
+src/lib/search/registerDefinitions.ts
+src/lib/search/resultNotes.ts
+src/lib/search/sentencePlan.ts
+
+# Cases that exercise the removed implementations directly.
+e2e/studio-replay/legacySearchRollback.test.ts
+src/lib/proxy/test/shareRead.test.ts
+src/lib/proxy/test/surfacesV1.test.ts
+src/lib/search/test/departures.test.ts
+src/lib/search/test/menuReveal.test.ts
+src/lib/search/test/menuState.test.ts
+src/lib/search/test/methodRefineV1.test.ts
+src/lib/search/test/operations.test.ts
+src/lib/search/test/readings.test.ts
+src/lib/search/test/refineMenu.test.ts
+src/lib/search/test/registerDefinitions.test.ts
+src/lib/search/test/resultNotes.test.ts
+src/lib/search/test/sentencePlan.test.ts
+src/lib/search/test/sourcesRefineV1.test.ts
+src/lib/search/test/studioHandoffSentenceV1.test.ts

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { keyRef } from '../searchClient.ts';
-import { tokenPart } from '../sentencePlan.ts';
 import { definite, noData, readable, resolution } from './fixtures/resolution.ts';
 import { fixtures } from './fixtures/index.ts';
 import { noDataResponse, wireSpec } from './fixtures/no-data.ts';
@@ -1830,28 +1829,6 @@ test('operationProgressText formats rows written against the estimate', () => {
     assert.equal(
         operationProgressText({ rows_written: 1_234, estimate_rows: 2_500_000 }),
         '1,234 of 2,500,000 rows written',
-    );
-});
-
-test("a single-part entity_ambiguous plan routes its wording token to that wording's candidates", () => {
-    const response = resolution(fixtures['world-bank-ambiguous']);
-    const plan = response.sentence_plan ?? [];
-    const slots = plan.filter((token) => token.kind === 'slot');
-
-    assert.equal(slots.length, 1);
-    const [wording] = slots;
-    const partIndex = tokenPart(wording, response.parts.length);
-
-    assert.equal(partIndex, 0);
-    assert.equal(wording.role, 'origin');
-    assert.deepEqual(
-        ambiguousWordingGroup(wording, noData(response.parts[0]).no_data)?.options.map(
-            (option) => option.label,
-        ),
-        [
-            'International Bank for Reconstruction and Development',
-            'International Development Association',
-        ],
     );
 });
 

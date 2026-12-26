@@ -1,8 +1,7 @@
 /**
  * The search page a `/data` URL renders (searchPage.ts), and the v1 page's
- * read of a share (fetchSearchShare): a stored link opens on the page for
- * its stored format whatever V2_SEARCH_ENABLED says, and the v1 page replays
- * a v2 answer's share only by the v1 answer it holds.
+ * read of a share (fetchSearchShare). The selection depends on the flags and
+ * link format. The v1 editor replays a v2 share only from its v1 references.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -11,16 +10,17 @@ import { fetchSearchShare } from '../searchClient.ts';
 import { linkFormatOf, searchPageFor } from '../searchPage.ts';
 
 for (const [name, link, page] of [
-    ['a v1 share', { shareFormat: 1 }, ['v1', 'v1', 'v2']],
-    ['a v2 share', { shareFormat: 2 }, ['v1', 'v2', 'v2']],
-    ['a v1 dataset link', { shareFormat: null, linkFormat: 1 }, ['v1', 'v1', 'v2']],
-    ['a v2 dataset link', { shareFormat: null, linkFormat: 2 }, ['v1', 'v2', 'v2']],
-    ['a plain question', { shareFormat: null }, ['v1', 'v1', 'v2']],
+    ['a v1 share', { shareFormat: 1 }, ['v1', 'v1', 'v1', 'v2']],
+    ['a v2 share', { shareFormat: 2 }, ['v1', 'v2', 'v1', 'v2']],
+    ['a v1 dataset link', { shareFormat: null, linkFormat: 1 }, ['v1', 'v1', 'v1', 'v2']],
+    ['a v2 dataset link', { shareFormat: null, linkFormat: 2 }, ['v1', 'v2', 'v1', 'v2']],
+    ['a plain question', { shareFormat: null }, ['v1', 'v1', 'v1', 'v2']],
 ] as const) {
-    test(`searchPageFor: ${name} opens by its format, not the switch`, () => {
+    test(`searchPageFor chooses the reader for ${name} under each flag combination`, () => {
         const pages = [
             { searchV2: false, versions: false },
             { searchV2: false, versions: true },
+            { searchV2: true, versions: false },
             { searchV2: true, versions: true },
         ].map((switches) => searchPageFor({ ...switches, ...link }));
 

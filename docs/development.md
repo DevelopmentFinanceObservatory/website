@@ -626,7 +626,7 @@ With `V2_GRAPH_ENABLED`, Graph Explorer reads its schema, usage, terms, search, 
 
 The legacy search surface has three entry points:
 
-- `src/components/organisms/DataSearch/v1/` contains the editable v1 page and its editors. With `V2_SEARCH_ENABLED` and `V2_VERSIONS_ENABLED`, the v2 viewer opens old shares and dataset links. Search without version reads uses `LegacySearchLink`. Edited permalinks use the site's `/api/search-restore` route when v2 is on and the v1 editor when it is off.
+- `src/components/organisms/DataSearch/v1/` contains the editable v1 page and its editors. With `V2_SEARCH_ENABLED` and `V2_VERSIONS_ENABLED`, the v2 viewer opens old shares and dataset links. Turning off version reads also rolls Search back to the v1 editor. Edited permalinks use the site's `/api/search-restore` route when v2 is on and the v1 editor when it is off.
 - `src/app/api/legacy-search/` serves rollback search. Its path and method allowlist is separate from the public `src/app/api/v1/` mirrors and their unversioned aliases. The site refuses this route once Search and version reads are both enabled.
 - `src/lib/search/v1/` writes search shares to the legacy share store. `storedSearchShare.ts` reads that store while any of its share links are in use.
 
@@ -634,7 +634,9 @@ V2 Search reads catalogue counts and examples through the private Search API. Th
 
 With version or component reads enabled, the website uses the refresh grant for share creation, reads, history, downloads, snapshots, and deletion. The owner token is a separate credential. A service refusal leaves it intact. Both modes use the same stored records, so existing links and retries survive a rollback. Deploy the API operations before the website. Exact files require the original version and digest. A missing or withdrawn file cannot be replaced with a fresh build.
 
-The `/api/v1` catch-all stays outside the deletion list so retired addresses keep their problem responses and replacement links. `pnpm test:v1-removal` checks the ordinary routes in a disposable copy, deletes the listed folders, switches the two compositions, and checks TypeScript and the retired route handlers.
+The `/api/v1` catch-all stays outside the deletion list so retired addresses keep their problem responses and replacement links. `pnpm test:v1-removal` checks the current routes in a disposable copy, removes the files and folders in `v1-folders.txt`, and switches the two compositions. It checks TypeScript, imports the source modules, and tests the retired handlers. Use `pnpm test:v1-removal --tests` with the test database for the shared suite and `pnpm test:v1-removal --browser` with Chromium for the built site.
+
+To prepare a deletion PR, run `pnpm test:v1-removal --write` on a clean branch in a separate checkout. It applies the same edits to that checkout. Inspect the diff and run all three checks again. Partial removal fails the manifest check.
 
 An archived link with the old website Cloud Run origin can meet ingress
 restrictions at that host. For a link whose original website origin is
