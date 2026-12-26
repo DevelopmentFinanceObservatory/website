@@ -5,7 +5,14 @@ import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
 import type { ShareRecord } from '../chat/apisShares.ts';
 import { warningsOf } from '../search/v2/warnings.ts';
-import type { ComponentKind, FrameRow, Warning } from '../search/v2/types.ts';
+import type {
+    ComponentItemRequest,
+    ComponentKind,
+    ComponentShownRequest,
+    FrameRow,
+    ItemProblem,
+    Warning,
+} from '../search/v2/types.ts';
 import type { SharedWidget } from './shareChart.ts';
 import { type LayoutCard, readPageLayout } from './pageLayout.ts';
 import { COMPONENT_ID, componentPath, legacyComponentId } from './paths.ts';
@@ -22,7 +29,16 @@ const VIEWS = ['line', 'bar', 'table'] as const;
 
 export type ComponentView = (typeof VIEWS)[number];
 
-export type Component = {
+/** What dfo-apis finds wrong with one item of a page: its place in `items`, the `member` of it at
+ *  fault, such as `title`, if one is, and whether asking again can succeed. */
+export type ItemFault = Pick<ItemProblem, 'code' | 'cause'> & {
+    place: number;
+    member?: string;
+    retryable: boolean;
+};
+
+/** What a read of a component and the answer to a write both state. */
+type ComponentBase = {
     id: string;
     kind: ComponentKind;
     /** How a line or bar component is shown, or null when it is shown as its
@@ -37,23 +53,30 @@ export type Component = {
     sourceVersion: string | null;
     selection: Record<string, unknown> | null;
     drawnVersion: string | null;
+    since: string | null;
+    /** How the page's author laid out its items, one entry each, or null when it states none. */
+    layout: LayoutCard[] | null;
+    /** Whether a page can show a change made after its own revision. Null on
+     *  every other kind. */
+    live: boolean | null;
+};
+
+/** A component as a write stored it, which every write answers. */
+export type ComponentStored = ComponentBase & { items: string[] };
+
+/** A component as a read gives it. */
+export type Component = ComponentBase & {
     /** Whether the drawing may not be the latest, of a card that follows its dataset
      *  (`drawn_on.stale`). False from a read that does not say. */
     stale: boolean;
     /** Why a stale drawing gets no later version (`drawn_on.stale_reason`), as served. Null when it is
      *  only behind, and from a read that does not say. */
     staleReason: string | null;
-    since: string | null;
     history: { version: string; since: string }[];
     items: (string | Component)[];
-    /** How the page's author laid out its items, one entry each, or null when it states none. */
-    layout: LayoutCard[] | null;
-    /** The items served as ids whose own read says they were withdrawn, which
-     *  only a Library artifact's page asks (`readSharedComponent`). */
-    withdrawnItems?: string[];
-    /** Whether a page can show a change made after its own revision. Null on
-     *  every other kind. */
-    live: boolean | null;
+    /** The fault that keeps each item an id, by its place in `items`. Empty from
+     *  a read that does not expand the items. */
+    problems: Record<number, ItemFault>;
     rows: FrameRow[];
     /** How many of the drawing's rows are not frame rows (isFrameRow), and so
      *  are left out of `rows`. */
@@ -61,7 +84,7 @@ export type Component = {
     /** The warnings of the version drawn, in the order served. */
     warnings: Warning[];
     /** The card a data component draws, which only the first-party routes
-     *  serve (`withCharts`). Null from every other read. */
+     *  serve (`readSharedComponent`). Null from every other read. */
     chart: SharedWidget | null;
     /** The link a citation's version is cited by. */
     citeAs: string | null;
@@ -127,23 +150,43 @@ export class ComponentError extends Error {
     /** Whether asking again can succeed: a call that got no answer, or a
      *  refusal a retry can outlive (refusalRetryable). */
     readonly retryable: boolean;
+    /** The items at fault, where a refused write of a page names them. */
+    readonly items: ItemFault[];
 
-    constructor(code: string, status?: number, retryable = false) {
+    constructor(code: string, status?: number, retryable = false, items: ItemFault[] = []) {
         super(`dfo-apis components: ${code}`);
         this.name = 'ComponentError';
         this.code = code;
         this.status = status;
         this.retryable = retryable;
+        this.items = items;
     }
 }
 
 export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-export const componentOf = (value: unknown, expanded = true): Component | null => {
-    const body = asRecord(value);
+/** The faults that a list of problems (`ItemProblem`) finds in the items of a page. */
+const itemFaultsOf = (value: unknown): ItemFault[] =>
+    (Array.isArray(value) ? value : []).flatMap((entry) => {
+        const { pointer, code, cause, action } = asRecord(entry) ?? {};
+        // The item itself, as /items/3, or a member of it, as /items/3/title.
+        const [, place, member] = /^\/items\/(\d+)(?:\/(.+))?$/.exec(text(pointer) ?? '') ?? [];
 
+        return place !== undefined && typeof code === 'string'
+            ? [
+                  {
+                      place: Number(place),
+                      ...(member !== undefined && { member }),
+                      code,
+                      ...(typeof cause === 'string' && { cause }),
+                      retryable: action === 'retry',
+                  },
+              ]
+            : [];
+    });
+
+const baseOf = (body: Record<string, unknown>): ComponentBase | null => {
     if (
-        !body ||
         typeof body.id !== 'string' ||
         !COMPONENT_ID.test(body.id) ||
         typeof body.kind !== 'string' ||
@@ -160,9 +203,53 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
 
     const source = asRecord(body.source);
     const drawn = asRecord(body.drawn_on);
+    const items = Array.isArray(body.items) ? body.items.length : 0;
+
+    return {
+        id: body.id,
+        kind: body.kind,
+        view: VIEWS.find((view) => view === body.view) ?? null,
+        revision: body.revision,
+        createdAt: body.created_at,
+        published: body.published,
+        title: text(body.title),
+        text: text(body.text),
+        dataset: text(asRecord(source?.dataset)?.id),
+        sourceVersion: text(source?.version),
+        selection: asRecord(body.select) ?? null,
+        drawnVersion: text(drawn?.version),
+        since: text(drawn?.since),
+        layout: body.kind === 'page' ? readPageLayout(body.layout, items) : null,
+        live: body.kind === 'page' ? (body.live as boolean) : null,
+    };
+};
+
+/** The component the body of an answer to a write gives, or null. */
+const componentStoredOf = (value: unknown): ComponentStored | null => {
+    const body = asRecord(value);
+    const base = body && baseOf(body);
+
+    if (!base) return null;
+
+    const served: unknown[] = Array.isArray(body.items) ? body.items : [];
+    const items = served.filter(
+        (item): item is string => typeof item === 'string' && COMPONENT_ID.test(item),
+    );
+
+    return items.length === served.length ? { ...base, items } : null;
+};
+
+/** The component the body of a read gives, or null. */
+export const componentOf = (value: unknown, expanded = true): Component | null => {
+    const body = asRecord(value);
+    const base = body && baseOf(body);
+
+    if (!base) return null;
+
+    const drawn = asRecord(body.drawn_on);
     const payload = asRecord(body.payload);
     const links = asRecord(body.links);
-    const path = componentPath(body.id);
+    const path = componentPath(base.id);
     const items: Component['items'] = [];
     const served: unknown[] = Array.isArray(payload?.rows) ? payload.rows : [];
     const rows = served.filter(isFrameRow);
@@ -183,19 +270,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
     }
 
     return {
-        id: body.id,
-        kind: body.kind,
-        view: VIEWS.find((view) => view === body.view) ?? null,
-        revision: body.revision,
-        createdAt: body.created_at,
-        published: body.published,
-        title: text(body.title),
-        text: text(body.text),
-        dataset: text(asRecord(source?.dataset)?.id),
-        sourceVersion: text(source?.version),
-        selection: asRecord(body.select) ?? null,
-        drawnVersion: text(drawn?.version),
-        since: text(drawn?.since),
+        ...base,
         stale: drawn?.stale === true,
         staleReason: drawn?.stale === true ? text(drawn.stale_reason) : null,
         history: Array.isArray(body.history)
@@ -208,8 +283,11 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
               })
             : [],
         items,
-        layout: body.kind === 'page' ? readPageLayout(body.layout, items.length) : null,
-        live: body.kind === 'page' ? (body.live as boolean) : null,
+        problems: Object.fromEntries(
+            itemFaultsOf(body.problems).flatMap((fault) =>
+                typeof items[fault.place] === 'string' ? [[fault.place, fault]] : [],
+            ),
+        ),
         rows,
         droppedRows: served.length - rows.length,
         warnings: warningsOf(body.warnings),
@@ -236,6 +314,14 @@ const WITHDRAWAL_CODES: ReadonlySet<string> = new Set([
 export const isWithdrawal = (error: unknown): boolean =>
     error instanceof ComponentError && error.status === 410 && WITHDRAWAL_CODES.has(error.code);
 
+/** Whether the item at `place` of `page` is served as an id because it or its data was withdrawn. */
+export const isWithdrawnItem = ({ problems }: Component, place: number): boolean =>
+    WITHDRAWAL_CODES.has(problems[place]?.code ?? '');
+
+/** The faults that may pass of the items of `page` served as ids. */
+export const passingFaults = ({ problems }: Component): ItemFault[] =>
+    Object.values(problems).filter(({ retryable }) => retryable);
+
 /** The code of a call that got no reply the site takes. */
 const unsentCode = (error: unknown): string =>
     error instanceof ApisRedirectError || error instanceof ApisProofError
@@ -250,8 +336,8 @@ export const logDrawingFailure = (component: string, error: unknown): void => {
     console.error('component drawing failed', { component, status, code });
 };
 
-// The longest a call to dfo-apis takes, and the longest a page's charts take together.
-export const READ_TIMEOUT_MS = 30_000;
+// The longest a call to dfo-apis takes.
+const READ_TIMEOUT_MS = 30_000;
 
 export const send = async (
     backend: ComponentBackend,
@@ -288,17 +374,32 @@ export const refusal = async (res: Response): Promise<ComponentError> => {
         typeof code === 'string' && ERROR_CODE.test(code) ? code : 'backend_refused',
         res.status,
         refusalRetryable(body, res.status),
+        // A refusal that lists no items is of the one its own pointer leads to, if any.
+        itemFaultsOf(asRecord(body?.params)?.items ?? [body]),
     );
 };
 
-const readBody = async (res: Response, id?: string): Promise<Component> => {
+/** What a reply's body gives, as `read` reads it. Throws a refusal, and a body `read` cannot take. */
+const replyBody = async <T>(res: Response, read: (body: unknown) => T | null): Promise<T> => {
     if (!res.ok) throw await refusal(res);
 
-    const component = componentOf(await res.json().catch(() => null));
+    const body = read(await res.json().catch(() => null));
 
-    if (!component || (id && component.id !== id)) {
-        throw new ComponentError('backend_invalid');
-    }
+    if (body === null) throw new ComponentError('backend_invalid');
+
+    return body;
+};
+
+/** The component the reply to a read gives, as `read` reads it. Throws a refusal, and a body that is
+ *  no component or not `id`'s. */
+export const readBody = async (
+    res: Response,
+    id: string,
+    read: (body: unknown) => Component | null = componentOf,
+): Promise<Component> => {
+    const component = await replyBody(res, read);
+
+    if (component.id !== id) throw new ComponentError('backend_invalid');
 
     const dropped = [component, ...component.items].reduce(
         (sum, card) => sum + (typeof card === 'string' ? 0 : card.droppedRows),
@@ -388,104 +489,74 @@ export const resolveComponentAlias = async (
     return { id: match[1], ...(match[2] ? { revision: Number(match[2]) } : {}) };
 };
 
-/** Creates a component. Under one `idempotencyKey` (16 to 128 characters of
- *  `[A-Za-z0-9_-]`) the API makes one component: the same body again answers
- *  it, and another body is refused `idempotency_key_reused`. `onMade` gets the
- *  id of a component this call made, which the API answers 201, and is not
- *  called for one an earlier call made. */
-export const createComponent = async (
+/** An item of a page to create: a note, or component `from` at its `revision`, shown with the
+ *  words and view given here. A `saved` item stays as it is when the page is made, and any other
+ *  follows its component. */
+export type PageItem =
+    | ComponentShownRequest
+    | (Pick<ComponentItemRequest, 'title' | 'saved'> & { kind: 'note'; text: string });
+
+export type NewPage = {
+    title?: string;
+    text?: string;
+    items: PageItem[];
+    layout?: LayoutCard[];
+    /** Only the Library's token may list a page. */
+    listed?: true;
+};
+
+/** Creates a published page with its items, all or none. Under one `idempotencyKey` (16 to 128
+ *  characters of `[A-Za-z0-9_-]`) the API makes one page: the same body again answers it, and
+ *  another body is refused `idempotency_key_reused`. */
+export const createPage = async (
     backend: ComponentBackend,
-    draft: {
-        kind: Component['kind'];
-        view?: ComponentView;
-        title?: string;
-        text?: string;
-        items?: string[];
-        layout?: LayoutCard[];
-        source?: { dataset: string; version?: string };
-        select?: Record<string, unknown>;
-        published?: boolean;
-    },
+    page: NewPage,
     token: string,
     idempotencyKey: string,
-    onMade?: (id: string) => void,
-): Promise<Component> => {
-    const res = await send(
-        backend,
-        '/v2/components',
-        {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey },
-            body: JSON.stringify({ published: true, ...draft }),
-        },
-        token,
-    );
-    const component = await readBody(res);
-
-    if (res.status === 201) onMade?.(component.id);
-
-    return component;
-};
-
-/** Withdraws the caller's own component `id`. */
-export const withdrawComponent = async (
-    backend: ComponentBackend,
-    id: string,
-    token: string,
-): Promise<void> => {
-    const current = await readComponent(backend, id, { token });
-
-    if (current === null) return;
-    if (!current.etag) throw new ComponentError('backend_invalid');
-
-    const res = await send(
-        backend,
-        componentPath(id),
-        { method: 'DELETE', headers: { 'if-match': current.etag } },
-        token,
+): Promise<ComponentStored> =>
+    replyBody(
+        await send(
+            backend,
+            '/v2/components',
+            {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey },
+                body: JSON.stringify({ kind: 'page', ...page }),
+            },
+            token,
+        ),
+        componentStoredOf,
     );
 
-    if (!res.ok && res.status !== 404) throw await refusal(res);
-
-    await res.body?.cancel();
-};
-
+/** Fixes the caller's own page `id` to the data it shows, or withdraws it. False when there is no
+ *  such page. */
 export const mutatePage = async (
     backend: ComponentBackend,
     id: string,
     token: string,
-    action: 'snapshot' | 'delete' | 'publish',
-    { revision, listed = false }: { revision?: number; listed?: boolean } = {},
+    action: 'snapshot' | 'delete',
 ): Promise<boolean> => {
     const current = await readComponent(backend, id, { token });
 
     if (current === null) return false;
-    if (revision !== undefined && current.component.revision !== revision) {
-        throw new ComponentError('edit_conflict', 409);
-    }
-
     if (current.component.kind !== 'page') throw new ComponentError('unsupported_kind');
     if (!current.etag || !STRONG_ETAG.test(current.etag)) {
         throw new ComponentError('backend_invalid');
     }
 
-    const patch =
-        action === 'snapshot'
-            ? { fix: true, require_snapshot: true }
-            : { published: true, ...(listed ? { listed } : {}) };
-    const res = await send(
-        backend,
-        componentPath(id),
-        {
-            method: action === 'delete' ? 'DELETE' : 'PATCH',
-            headers: {
-                'if-match': current.etag,
-                ...(action === 'delete' ? {} : { 'content-type': 'application/merge-patch+json' }),
-            },
-            ...(action === 'delete' ? {} : { body: JSON.stringify(patch) }),
-        },
-        token,
-    );
+    const match = { 'if-match': current.etag };
+    const res = await (action === 'delete'
+        ? send(backend, componentPath(id), { method: 'DELETE', headers: match }, token)
+        : send(
+              backend,
+              `${componentPath(id)}/fix`,
+              {
+                  method: 'POST',
+                  headers: { ...match, 'content-type': 'application/json' },
+                  body: JSON.stringify({ require_snapshot: true }),
+              },
+              token,
+          ));
 
     if (!res.ok && res.status !== 404) throw await refusal(res);
 

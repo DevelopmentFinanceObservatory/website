@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 
-import { COMPONENT_BASE, componentJson, problemReply } from '../../test/contractBodies.ts';
+import { CACHE, COMPONENT_BASE, componentJson } from '../../test/contractBodies.ts';
 import type { LibraryArtifact } from '../artifact.ts';
 
 const stubs = new Map([
@@ -40,6 +40,7 @@ registerHooks({
 
 process.env.SEARCH_API_BASE = 'http://apis.test';
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
+process.env.LIVE_REFRESH_PRINCIPAL = 'test-principal';
 process.env.V2_COMPONENTS_ENABLED = 'true';
 
 const { artifactData, artifactMetadata } = await import('../withdrawnData.ts');
@@ -81,14 +82,24 @@ const answers = new Map<string, () => Response>([
             ),
     ]),
     [
-        `/v2/components/${PAGE}`,
+        `/internal/presentation/components/${PAGE}/drawing`,
         () =>
-            componentJson({ ...COMPONENT_BASE, id: PAGE, kind: 'page', items: ITEMS, live: true }),
+            componentJson(
+                {
+                    ...COMPONENT_BASE,
+                    id: PAGE,
+                    kind: 'page',
+                    items: ITEMS,
+                    live: true,
+                    problems: ITEMS.map((_, at) => ({
+                        pointer: `/items/${at}`,
+                        code: 'version_withdrawn',
+                        action: 'stop',
+                    })),
+                },
+                { headers: { 'cache-control': CACHE.noStore } },
+            ),
     ],
-    ...ITEMS.map((id): [string, () => Response] => [
-        `/v2/components/${id}`,
-        () => problemReply(410, 'version_withdrawn'),
-    ]),
 ]);
 
 for (const [shareId, requests] of [

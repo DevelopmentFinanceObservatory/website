@@ -1025,6 +1025,7 @@ test('a native Library page validates the expanded component rows and reports an
     let live = true;
     let note = false;
     let empty = false;
+    let problem = { code: 'version_withdrawn', action: 'stop' };
     const backend: SharesBackend = {
         base: APIS,
         nameCaller: () => {},
@@ -1063,6 +1064,7 @@ test('a native Library page validates the expanded component rows and reports an
                                     }
                               : item,
                       ],
+                ...(!available && !empty && { problems: [{ pointer: '/items/0', ...problem }] }),
             });
         }),
     };
@@ -1106,11 +1108,23 @@ test('a native Library page validates the expanded component rows and reports an
                 widget: null,
                 status: 200,
                 class: 'empty_slot',
-                code: 'item_unavailable',
+                code: 'version_withdrawn',
                 retryable: false,
             },
         ]);
     }
+
+    // An item whose fault may pass is read again.
+    live = true;
+    problem = { code: 'service_unavailable', action: 'retry' };
+    assert.deepEqual(
+        (await checkArtifact(backend, artifact)).failures.map((failure) => [
+            failure.class,
+            failure.code,
+            failure.retryable,
+        ]),
+        [['transient', 'service_unavailable', true]],
+    );
 
     // An empty page reads false whatever its mode.
     empty = true;

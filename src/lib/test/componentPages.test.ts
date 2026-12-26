@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate } from 'node:timers/promises';
 
 import { createApisFetch } from '../apisAuth.ts';
 import {
@@ -13,18 +12,15 @@ import {
 } from '../components/client.ts';
 import { componentEmbedText } from '../components/embedText.ts';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '../components/paths.ts';
+import { limitsText } from '../components/pageLimits.ts';
+import { readRefusedCards, refusedCardsText } from '../components/refusedCards.ts';
 import { readSharedBundle } from '../components/shareDrawing.ts';
-import { readComponentChart, readSharedComponent, withCharts } from '../components/shareChart.ts';
+import { everyCardWithdrawn, readSharedComponent } from '../components/shareChart.ts';
 import { componentShareCsv } from '../components/shareCsv.ts';
-import { SharesError } from '../chat/apisShares.ts';
 import { SPAN_DEFAULT } from '../../components/organisms/Studio/canvas/layout.ts';
 import { faceCaveatsOf } from '../studio/liveCards.ts';
 import { tableUnit } from '../studio/tableFit.ts';
-import {
-    CardsRefusedError,
-    componentPageDraft,
-    createComponentShare,
-} from '../components/sharePages.ts';
+import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
 import {
     CACHE,
     COMPONENT_BASE,
@@ -33,13 +29,13 @@ import {
     problemReply,
 } from './contractBodies.ts';
 import { contractExempt } from './contractReplies.ts';
-import { fakeClock } from './fakeClock.ts';
 import { lineDrawing } from './lineDrawing.ts';
 
 const APIS = 'https://apis.example.org';
 const ID = 'comp_00000000000000000000000001';
 const ITEM = 'comp_00000000000000000000000002';
 const LAST = 'comp_00000000000000000000000003';
+const NOTE = 'comp_00000000000000000000000004';
 const LEGACY = 'Abcd1234';
 const SOURCE = { dataset: datasetRef('spec_00000000000000000000000000000061') };
 /** One frame row of `stat_var` `sv`, and the CSV a slot of such rows serves. */
@@ -51,11 +47,6 @@ const row = (value: number | null, time_period = '2020') => ({
 });
 const rowsCsv = (value: number) =>
     `stat_var,stat_var_label,time_period,value\r\nsv,Aid,2020,${value}\r\n`;
-/** A create's answer: the request's dataset id becomes the served reference. */
-const served = (body: { source?: { dataset: string; version?: string } }) =>
-    body.source
-        ? { ...body, source: { ...body.source, dataset: datasetRef(body.source.dataset) } }
-        : body;
 /** The members every component shares; only a page carries `live`. */
 const COMPONENT = { ...COMPONENT_BASE, id: ID };
 const PAYLOAD = { ...COMPONENT, kind: 'page', items: [ITEM], live: true };
@@ -173,39 +164,27 @@ test('the record of a component names the kind, the mode and the frame of each d
 const CV_1 = 'cv_00000000000000000000000000000001';
 const CV_2 = 'cv_00000000000000000000000000000002';
 
-/** The first-party drawing of the line chart `id` at `revision`, drawn on `version`, whose one
- *  value is 212.4 in 2020. `drawnRevision` is the revision the drawing inside it names. */
-const drawingReply = (
-    id: string,
-    revision: number,
-    { drawnRevision = revision, version = CV_1 }: { drawnRevision?: number; version?: string } = {},
-): Response => {
-    return componentJson(
-        {
-            ...COMPONENT,
-            id,
-            revision,
-            kind: 'line',
-            drawn_on: { version },
-            payload: {
-                rows: [row(212.4)],
-                chart: lineDrawing(id, { revision: drawnRevision, version }),
-            },
-        },
-        { headers: { 'cache-control': CACHE.noStore } },
-    );
-};
-
 /** A page's line card on `version`: live, refreshed onto it, or fixed to it. */
 const lineItem = (id: string, version: string, live: boolean) => ({
     ...COMPONENT,
     id,
     kind: 'line',
-    select: { intent: { type: 'line_chart' } },
+    select: { intent: {} },
     source: { ...SOURCE, ...(live ? {} : { version }) },
     drawn_on: { version, ...(live ? { since: COMPONENT.created_at } : {}) },
     payload: { rows: [row(212.4)] },
 });
+
+/** A line card with its drawing, whose one value is 212.4 in 2020. */
+const drawnItem = (id: string, version = CV_1, live = false) => ({
+    ...lineItem(id, version, live),
+    payload: { rows: [row(212.4)], chart: lineDrawing(id, { revision: 1, version }) },
+});
+
+const drawingJson = (body: unknown): Response =>
+    componentJson(body, { headers: { 'cache-control': CACHE.noStore } });
+
+const DRAWING = `/internal/presentation/components/${ID}/drawing?expand=items`;
 
 /** A backend answering each drawing read by `answer`, with the paths read. */
 const drawingBackend = (answer: (url: URL) => Response | Promise<Response>) => {
@@ -229,43 +208,57 @@ const drawingBackend = (answer: (url: URL) => Response | Promise<Response>) => {
     };
 };
 
-const itemOf = (page: Component | null): Component => {
-    const item = page?.items[0];
+/** The page of `items` as `readSharedComponent` reads it, each problem at its place. */
+const readPage = async (
+    items: unknown[],
+    problems?: { pointer: string; code: string; action: string }[],
+): Promise<Component> => {
+    const { backend } = drawingBackend(() => drawingJson({ ...PAYLOAD, items, problems }));
+    const page = await readSharedComponent(backend, backend, ID);
+
+    assert.ok(page && page !== 'withdrawn');
+
+    return page;
+};
+
+const itemOf = (page: Component, place = 0): Component => {
+    const item = page.items[place];
 
     assert.ok(item && typeof item !== 'string');
 
     return item;
 };
 
-test('a native chart comes from the first-party drawing, of a fixed card’s revision or a live card’s latest version', async (t) => {
+test('a page and the charts of its cards come from one first-party read', async (t) => {
     const errors = t.mock.method(console, 'error', () => {});
-    const drawing = `/internal/presentation/components/${ITEM}/drawing`;
-    // The live card was made on CV_1 and has refreshed to CV_2. dfo-apis draws a named revision on
-    // the version it was made on.
-    const { backend, calls } = drawingBackend((url) =>
-        drawingReply(ITEM, 1, { version: url.searchParams.has('revision') ? CV_1 : CV_2 }),
+    const note = { ...COMPONENT, id: NOTE, kind: 'note', text: 'Notes' };
+    const { backend, calls } = drawingBackend(() =>
+        drawingJson({
+            ...PAYLOAD,
+            items: [drawnItem(ITEM, CV_1), note, drawnItem(LAST, CV_2, true)],
+            links: { image: `/v2/components/${ID}?format=png` },
+        }),
     );
+    const unused = { base: APIS, fetch: async () => assert.fail('a public read') };
+    const page = await readSharedComponent(unused, backend, ID);
 
-    for (const [live, version, path] of [
-        [false, CV_1, `${drawing}?revision=1`],
-        [true, CV_2, drawing],
+    assert.ok(page && page !== 'withdrawn');
+    assert.deepEqual(
+        calls.map(({ path }) => path),
+        [DRAWING],
+    );
+    assert.equal(page.chart, null);
+    assert.equal(itemOf(page, 1).chart, null);
+    assert.equal(page.imageHref, `/v2/components/${ID}?format=png`);
+
+    for (const [place, id] of [
+        [0, ITEM],
+        [2, LAST],
     ] as const) {
-        const page = componentOf({ ...PAYLOAD, items: [lineItem(ITEM, version, live)] });
+        const { chart } = itemOf(page, place);
 
-        assert.ok(page);
-        // The public read carries no drawing, so it shows none.
-        assert.equal(itemOf(page).chart, null);
-
-        const drawn = await withCharts(backend, page, 'owner');
-
-        assert.ok(drawn);
-
-        const { chart } = itemOf(drawn);
-
-        assert.deepEqual(calls.splice(0), [{ path, authorization: 'Bearer owner' }]);
-        assert.equal(drawn.chart, null);
         assert.ok(chart?.kind === 'chart');
-        assert.equal(chart.chartType, 'line');
+        assert.equal(chart.id, id);
         assert.equal(chart.series[0]?.values[0], 212.4);
         assert.equal(chart.source, 'World Development Indicators');
     }
@@ -304,45 +297,36 @@ const RESOLVED = {
     },
 } as const;
 
-/** `drawingReply`'s drawing of ITEM, with the component of a table or key number in it. */
-const cardDrawing = async (kind: 'line' | keyof typeof RESOLVED) => {
-    const body = await drawingReply(ITEM, 1).json();
+/** The drawn card ITEM, with the component of a table or key number in its drawing. */
+const drawnAs = (kind: 'line' | keyof typeof RESOLVED) => {
+    const card = drawnItem(ITEM);
+    const chart = card.payload.chart as unknown as {
+        resolved_payload: Record<string, unknown> & { provenance: { warnings: object[] } };
+        fact_summary: Record<string, unknown>;
+    };
 
-    body.kind = kind;
-    if (kind !== 'line') body.payload.chart.resolved_payload.component = RESOLVED[kind];
-    body.payload.chart.fact_summary.unit = 'Person';
+    if (kind !== 'line') chart.resolved_payload.component = RESOLVED[kind];
+    chart.fact_summary.unit = 'Person';
 
-    return body;
+    return { ...card, kind, payload: { ...card.payload, chart } };
 };
+
+const isComplete = (page: Component): boolean =>
+    componentEmbedText(page, 'https://site.test/s/x').complete;
 
 test('a chart, a table and a key number draw as Studio cards, with their unit and source', async (t) => {
     const errors = t.mock.method(console, 'error', () => {});
 
     for (const kind of ['line', 'table', 'key_number'] as const) {
-        const { backend } = drawingBackend(async () =>
-            componentJson(await cardDrawing(kind), {
-                headers: { 'cache-control': CACHE.noStore },
-            }),
-        );
-        const page = componentOf({
-            ...PAYLOAD,
-            items: [{ ...lineItem(ITEM, CV_1, false), kind }],
-        });
-
-        assert.ok(page);
-
-        const drawn = await withCharts(backend, page);
-
-        assert.ok(drawn);
-
-        const { chart } = itemOf(drawn);
+        const page = await readPage([drawnAs(kind)]);
+        const { chart } = itemOf(page);
 
         assert.equal(chart?.kind, kind === 'line' ? 'chart' : kind);
         assert.equal(chart.source, 'World Development Indicators');
         // The unit that heads a table's values.
         assert.equal(tableUnit(chart), 'Person');
 
-        const text = componentEmbedText(drawn, 'https://site.test/s/x');
+        const text = componentEmbedText(page, 'https://site.test/s/x');
 
         assert.equal(text.complete, true);
         assert.ok(text.lines.some((line) => line.includes('World Development Indicators')));
@@ -354,15 +338,15 @@ test('a chart, a table and a key number draw as Studio cards, with their unit an
 test('a drawn card states each warning of its version once, a gap in the words of its drawing', async (t) => {
     t.mock.method(console, 'error', () => {});
 
-    const warning = (code: string) => ({ code, severity: 'warn', detail: `The ${code} text.` });
-    const card = {
-        ...lineItem(ITEM, CV_1, false),
-        warnings: ['official_donors_read', 'reporters_summed', 'empty_result'].map(warning),
-    };
-    const body = await cardDrawing('line');
+    const warnings = ['official_donors_read', 'reporters_summed', 'empty_result'].map((code) => ({
+        code,
+        severity: 'warn',
+        detail: `The ${code} text.`,
+    }));
+    const card = { ...drawnAs('line'), warnings };
 
     // The drawing words a gap with the names of its places. One with no text shows nowhere on it.
-    body.payload.chart.resolved_payload.provenance.warnings = [
+    card.payload.chart.resolved_payload.provenance.warnings = [
         {
             code: 'official_donors_read',
             kind: 'coverage_gap',
@@ -372,412 +356,142 @@ test('a drawn card states each warning of its version once, a gap in the words o
         { code: 'empty_result', kind: 'coverage_gap', detail: ' ' },
     ];
 
-    const read = async (answer: () => Response) => {
-        const page = componentOf({ ...PAYLOAD, items: [card] });
-
-        assert.ok(page);
-
-        return itemOf(await withCharts(drawingBackend(answer).backend, page));
-    };
-    const { chart, warnings } = await read(() =>
-        componentJson(body, { headers: { 'cache-control': CACHE.noStore } }),
-    );
-
-    assert.deepEqual(faceCaveatsOf(chart?.info), [
+    assert.deepEqual(faceCaveatsOf(itemOf(await readPage([card])).chart?.info), [
         'Official donors only: Kenya.',
         'The reporters_summed text.',
         'The empty_result text.',
     ]);
     // With no card drawn, the component's own list is the only place that states them.
-    assert.deepEqual((await read(() => problemReply(404, 'not_found'))).warnings, warnings);
-    assert.equal(warnings.length, 3);
+    assert.deepEqual(
+        itemOf(await readPage([{ ...lineItem(ITEM, CV_1, false), warnings }])).warnings,
+        warnings,
+    );
 });
 
-test('a card whose rows were chosen without an intent keeps them, and reads and logs nothing', async (t) => {
+test('a card whose rows were chosen without an intent keeps them, and logs nothing', async (t) => {
     const errors = t.mock.method(console, 'error', () => {});
 
     for (const kind of ['line', 'table', 'key_number']) {
-        for (const select of [{ latest: 1 }, undefined]) {
-            const { backend, calls } = drawingBackend(() => problemReply(404, 'not_found'));
-            const item = { ...lineItem(ITEM, CV_1, false), kind, select };
-            const page = componentOf({ ...PAYLOAD, items: [item] });
+        for (const select of [{ limit: 1 }, undefined]) {
+            const page = await readPage([{ ...lineItem(ITEM, CV_1, false), kind, select }]);
 
-            assert.ok(page);
-
-            const drawn = await withCharts(backend, page);
-
-            assert.ok(drawn);
-
-            assert.equal(calls.length, 0);
-            assert.equal(itemOf(drawn).chart, null);
-            assert.equal(itemOf(drawn).rows.length, 1);
+            assert.equal(itemOf(page).chart, null);
+            assert.equal(itemOf(page).rows.length, 1);
             // Nothing is left to read, so the dialog does not ask again.
-            assert.equal(componentEmbedText(drawn, 'https://site.test/s/x').complete, true);
+            assert.equal(isComplete(page), true);
         }
     }
 
     assert.equal(errors.mock.callCount(), 0);
 });
 
-test('a drawing read that fails, or draws another card, revision or version, shows no chart and logs once', async (t) => {
+test('a card with no drawing, or that of another card or revision, keeps its rows and logs once', async (t) => {
     const errors = t.mock.method(console, 'error', () => {});
-    const card = itemOf(componentOf({ ...PAYLOAD, items: [lineItem(ITEM, CV_2, true)] }));
-    const firstParty = (env: Record<string, string>, reply: () => Response) => {
-        const send = createApisFetch({
-            env: { SEARCH_API_BASE: APIS, ...env },
-            fetchImpl: async () => reply(),
-        });
+    const card = lineItem(ITEM, CV_1, false);
 
-        return ((input: string | URL, init?: RequestInit) =>
-            send(input, init, 'firstParty')) as typeof fetch;
-    };
-    const answering = (reply: () => Response) => async () => reply();
-    const redirect = () =>
-        new Response(null, {
-            status: 308,
-            headers: { location: '/x', 'cache-control': CACHE.noStore },
-        });
+    for (const chart of [
+        undefined,
+        lineDrawing(LAST, { revision: 1, version: CV_1 }),
+        lineDrawing(ITEM, { revision: 2, version: CV_1 }),
+    ]) {
+        const page = await readPage([
+            { ...card, payload: { ...card.payload, ...(chart && { chart }) } },
+            drawnItem(LAST),
+        ]);
 
-    for (const [fetchImpl, status, code] of [
-        [answering(() => drawingReply(LAST, 1, { version: CV_2 })), 200, 'backend_invalid'],
-        [
-            answering(() => drawingReply(ITEM, 2, { version: CV_2, drawnRevision: 1 })),
-            200,
-            'backend_invalid',
-        ],
-        [
-            answering(() => drawingReply(ITEM, 1, { version: CV_2, drawnRevision: 2 })),
-            200,
-            'backend_invalid',
-        ],
-        [answering(() => drawingReply(ITEM, 1, { version: CV_1 })), 200, 'drawn_version_changed'],
-        [answering(() => problemReply(401, 'unauthenticated')), 401, 'unauthenticated'],
-        [
-            async () => {
-                throw new TypeError('fetch failed');
-            },
-            undefined,
-            'backend_unreachable',
-        ],
-        [
-            firstParty({ LIVE_REFRESH_PRINCIPAL: 'refresh-secret' }, redirect),
-            undefined,
-            'redirect_refused',
-        ],
-        [firstParty({}, redirect), undefined, 'proof_unset'],
-    ] as const) {
-        assert.equal(await readComponentChart({ base: APIS, fetch: fetchImpl }, card), null, code);
+        assert.equal(itemOf(page).chart, null);
+        assert.equal(itemOf(page).rows.length, 1);
+        assert.ok(itemOf(page, 1).chart);
+        assert.equal(isComplete(page), false);
         assert.deepEqual(
             errors.mock.calls.map((call) => call.arguments[1]),
-            [{ component: ITEM, status, code }],
+            [{ component: ITEM, status: undefined, code: 'backend_invalid' }],
         );
         errors.mock.resetCalls();
     }
 });
 
-test('a card whose drawing is refused as withdrawn leaves the page, and any other refused card keeps its rows', async (t) => {
-    t.mock.method(console, 'error', () => {});
+test('a page is withdrawn with every data card it shows, and a fault that may pass is logged', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+    const note = { ...COMPONENT, id: NOTE, kind: 'note', text: 'Notes' };
 
-    for (const [status, code, withdrawn] of [
-        [410, 'version_withdrawn', true],
-        [410, 'version_replaced', true],
-        [410, 'component_withdrawn', true],
-        // The file is past its keeping, and its values stand.
-        [410, 'version_expired', false],
-        [503, 'service_unavailable', false],
+    for (const [label, items, codes, withdrawn, faults] of [
+        ['withdrawn', [ITEM], ['component_withdrawn'], true, 0],
+        ['its data withdrawn', [ITEM, note], ['version_withdrawn'], true, 0],
+        ['its data replaced', [ITEM], ['version_replaced'], true, 0],
+        ['a card stands', [ITEM, drawnItem(LAST)], ['version_withdrawn'], false, 0],
+        ['past its keeping', [ITEM, LAST], ['version_withdrawn', 'version_expired'], false, 0],
+        ['missing', [ITEM], ['not_found'], false, 0],
+        ['too large', [ITEM], ['select_limit_exceeded'], false, 0],
+        ['a fault', [ITEM, LAST], ['version_withdrawn', 'service_unavailable'], false, 1],
+        ['only notes', [note], [], false, 0],
     ] as const) {
+        const page = await readPage(
+            [...items],
+            codes.map((code, at) => ({
+                pointer: `/items/${at}`,
+                code,
+                action: code === 'service_unavailable' ? 'retry' : 'stop',
+            })),
+        );
+
+        assert.equal(everyCardWithdrawn(page), withdrawn, label);
+        assert.equal(errors.mock.callCount(), faults, label);
+        // The dialog asks again only for what may be there next time.
+        assert.equal(isComplete(page), faults === 0, label);
+        errors.mock.resetCalls();
+    }
+});
+
+test('a refused component is withdrawn, missing or a failure, and one too large keeps its rows', async () => {
+    const read = (reply: () => Response) => {
         const { backend } = drawingBackend((url) =>
-            url.pathname.includes(ITEM) ? problemReply(status, code) : drawingReply(LAST, 1),
+            url.pathname.endsWith('/drawing') ? reply() : componentJson(lineItem(ID, CV_1, false)),
         );
-        const page = componentOf({
-            ...PAYLOAD,
-            items: [lineItem(ITEM, CV_1, false), lineItem(LAST, CV_1, false)],
-        });
-        const single = componentOf(lineItem(ITEM, CV_1, false));
 
-        assert.ok(page && single);
-
-        const drawn = await withCharts(backend, page);
-        const [first, second] = drawn?.items ?? [];
-
-        if (withdrawn) {
-            // As dfo-apis names an item it does not serve.
-            assert.equal(first, ITEM, code);
-        } else {
-            assert.ok(typeof first === 'object' && first.rows.length === 1, code);
-        }
-
-        assert.ok(drawn && typeof second === 'object' && second.chart);
-
-        const text = componentEmbedText(drawn, 'https://site.test/s/x');
-
-        // The line names the publisher of every card shown, or none.
-        assert.equal(text.lines.length, withdrawn ? 1 : 0, code);
-        assert.equal(text.complete, withdrawn, code);
-        assert.equal((await withCharts(backend, single)) === null, withdrawn, code);
-    }
-});
-
-test('a Library page is withdrawn with every data card it shows, and any other refusal keeps the page', async (t) => {
-    t.mock.method(console, 'error', () => {});
-
-    const card = { ...lineItem(ITEM, CV_1, false), select: { intent: {} } };
-    const note = { ...COMPONENT, id: LAST, kind: 'note', text: 'Notes', live: undefined };
-    // The page as `createComponentShare` makes it, and its items as dfo-apis serves them.
-    const page = (...items: unknown[]) => componentJson({ ...PAYLOAD, items });
-    const gone = (code: string) => problemReply(410, code);
-    const unread = () => assert.fail('an extra read');
-
-    for (const [label, top, item, drawing, expected, itemReads, withdrawn = []] of [
-        [
-            'item withdrawn',
-            () => page(ITEM),
-            () => problemReply(410, 'component_withdrawn'),
-            unread,
-            'withdrawn',
-            1,
-        ],
-        [
-            'version withdrawn',
-            () => page(ITEM),
-            () => problemReply(410, 'version_withdrawn'),
-            unread,
-            'withdrawn',
-            1,
-        ],
-        [
-            'version replaced',
-            () => page(ITEM),
-            () => problemReply(410, 'version_replaced'),
-            unread,
-            'withdrawn',
-            1,
-        ],
-        ['expired', () => page(ITEM), () => problemReply(410, 'version_expired'), unread, ID, 1],
-        ['missing', () => page(ITEM), () => problemReply(404, 'not_found'), unread, ID, 1],
-        ['failed', () => page(ITEM), () => problemReply(503, 'service_unavailable'), unread, ID, 1],
-        ['served', () => page(ITEM), () => componentJson(card), unread, ID, 1],
-        [
-            'drawing withdrawn',
-            () => page(card),
-            unread,
-            () => gone('version_withdrawn'),
-            'withdrawn',
-            0,
-        ],
-        ['drawing expired', () => page(card), unread, () => gone('version_expired'), ID, 0],
-        [
-            'every card withdrawn',
-            () => page(ITEM, ITEM, note),
-            () => gone('version_withdrawn'),
-            unread,
-            'withdrawn',
-            2,
-        ],
-        [
-            'a card stands',
-            () => page(ITEM, { ...card, id: LAST }),
-            () => gone('version_withdrawn'),
-            () => drawingReply(LAST, 1),
-            ID,
-            1,
-            [ITEM],
-        ],
-        ['only notes', () => page(note), unread, unread, ID, 0],
-        [
-            'page withdrawn',
-            () => problemReply(410, 'component_withdrawn'),
-            unread,
-            unread,
-            'withdrawn',
-            0,
-        ],
-        ['page expired', () => problemReply(410, 'version_expired'), unread, unread, null, 0],
-        ['page missing', () => problemReply(404, 'not_found'), unread, unread, null, 0],
-    ] as const) {
-        const { backend, calls } = drawingBackend((url) =>
-            url.pathname.endsWith('/drawing')
-                ? drawing()
-                : url.pathname.endsWith(ID)
-                  ? top()
-                  : item(),
-        );
-        const read = await readSharedComponent(backend, backend, ID, { byCards: true });
-
-        assert.equal(read && typeof read === 'object' ? read.id : read, expected, label);
-        assert.deepEqual((read as Component | null)?.withdrawnItems ?? [], withdrawn, label);
-        assert.equal(
-            calls.filter(({ path }) => path.startsWith(`/v2/components/${ITEM}`)).length,
-            itemReads,
-            label,
-        );
-    }
-
-    const { backend } = drawingBackend(() => problemReply(503, 'service_unavailable'));
-
-    await assert.rejects(readSharedComponent(backend, backend, ID, { byCards: true }), {
-        status: 503,
-    });
-});
-
-test('an item with no answer hides no other withdrawal of a Library page, and its reads end with the caller', async (t) => {
-    t.mock.method(console, 'error', () => {});
-
-    const ids = Array.from({ length: 5 }, (_, n) => `comp_0000000000000000000000001${n}`);
-    const read = (item: (id: string) => Response | Promise<Response>, signal?: AbortSignal) => {
-        const { backend, calls } = drawingBackend((url) =>
-            url.pathname.endsWith(ID)
-                ? componentJson({ ...PAYLOAD, items: ids })
-                : item(url.pathname.split('/').at(-1)!),
-        );
-        const bounded = { ...backend, ...(signal && { signal }) };
-
-        return readSharedComponent(bounded, bounded, ID, { byCards: true }).then((shown) => ({
-            withdrawnItems: (shown as Component).withdrawnItems,
-            reads: calls.length - 1,
-        }));
+        return readSharedComponent(backend, backend, ID);
     };
 
-    assert.deepEqual(
-        await read((id) =>
-            id === ids[0]
-                ? problemReply(503, 'service_unavailable')
-                : problemReply(410, 'version_withdrawn'),
-        ),
-        { withdrawnItems: ids.slice(1), reads: 5 },
+    for (const code of ['component_withdrawn', 'version_withdrawn', 'version_replaced']) {
+        assert.equal(await read(() => problemReply(410, code)), 'withdrawn', code);
+    }
+
+    assert.equal(await read(() => problemReply(410, 'version_expired')), null);
+    assert.equal(await read(() => problemReply(404, 'not_found')), null);
+    await assert.rejects(
+        read(() => problemReply(503, 'service_unavailable')),
+        { status: 503 },
     );
 
-    // One item has no answer, and then the caller's time ends in the second group.
-    const deadline = new AbortController();
+    const large = await read(() => problemReply(422, 'select_limit_exceeded'));
 
-    assert.deepEqual(
-        await read((id) => {
-            if (id === ids[0]) return problemReply(503, 'service_unavailable');
-            if (id === ids[3]) deadline.abort(new DOMException('late', 'TimeoutError'));
+    assert.ok(large && large !== 'withdrawn');
+    assert.deepEqual([large.chart, large.rows.length], [null, 1]);
 
-            return id === ids[3] || id === ids[4]
-                ? Promise.reject(new Error('late'))
-                : problemReply(410, 'version_withdrawn');
-        }, deadline.signal),
-        { withdrawnItems: ids.slice(1, 3), reads: 5 },
-    );
-});
-
-test('the check of a page of 24 withdrawn items has ten seconds, and leaves the page when they run out', async (t) => {
-    t.mock.method(console, 'error', () => {});
-
-    const ids = Array.from({ length: 24 }, (_, n) => `comp_000000000000000000000000${n + 10}`);
-    const clock = fakeClock(t);
-
-    for (const [itemMs, withdrawn, elapsed] of [
-        [200, 'withdrawn', 1_600],
-        // Two groups of three end in time.
-        [4_000, ids.slice(0, 6), 10_000],
+    // The first-party fetch refuses a redirect and a call it has no proof for.
+    for (const [env, code] of [
+        [{ LIVE_REFRESH_PRINCIPAL: 'refresh-secret' }, 'redirect_refused'],
+        [{}, 'proof_unset'],
     ] as const) {
+        const send = createApisFetch({
+            env: { SEARCH_API_BASE: APIS, ...env },
+            fetchImpl: async () =>
+                new Response(null, {
+                    status: 308,
+                    headers: { location: '/x', 'cache-control': CACHE.noStore },
+                }),
+        });
         const backend = {
             base: APIS,
-            fetch: async (target: string | URL | Request, init?: RequestInit) =>
-                new URL(String(target)).pathname.endsWith(ID)
-                    ? componentJson({ ...PAYLOAD, items: ids })
-                    : clock.after(
-                          itemMs,
-                          () => problemReply(410, 'version_withdrawn'),
-                          init?.signal,
-                      ),
+            fetch: ((input: string | URL, init?: RequestInit) =>
+                send(input, init, 'firstParty')) as typeof fetch,
         };
-        const read = await clock.run(readSharedComponent(backend, backend, ID, { byCards: true }));
-        const { value } = read;
 
-        assert.deepEqual(
-            [value === 'withdrawn' ? value : value?.withdrawnItems, read.elapsed],
-            [withdrawn, elapsed],
-        );
+        await assert.rejects(readSharedComponent(backend, backend, ID), { code });
     }
 });
 
-test('a page reads its charts three at a time, each into its own place', async () => {
-    const ids = Array.from({ length: 7 }, (_, index) => `comp_0000000000000000000000001${index}`);
-    let open = 0;
-    let most = 0;
-    const { backend, calls } = drawingBackend(async (url) => {
-        most = Math.max(most, ++open);
-        await setImmediate();
-        open--;
-
-        return drawingReply(url.pathname.split('/')[4]!, 1);
-    });
-    const page = componentOf({
-        ...PAYLOAD,
-        items: [
-            ...ids.map((id) => lineItem(id, CV_1, false)),
-            { ...COMPONENT, id: ITEM, kind: 'note', text: 'Notes' },
-        ],
-    });
-
-    assert.ok(page);
-
-    const drawn = await withCharts(backend, page);
-
-    assert.ok(drawn);
-    assert.equal(most, 3);
-    assert.equal(calls.length, ids.length);
-    assert.deepEqual(
-        drawn.items.map((item) => typeof item !== 'string' && item.chart !== null),
-        [...ids.map(() => true), false],
-    );
-});
-
-test(
-    'a page whose drawings hang shows no charts at one deadline, and reads no more of them',
-    { timeout: 10_000 },
-    async (t) => {
-        const errors = t.mock.method(console, 'error', () => {});
-
-        // A thousandth of each limit, on a timer that keeps the process alive.
-        t.mock.method(AbortSignal, 'timeout', (ms: number) => {
-            const controller = new AbortController();
-
-            setTimeout(
-                () => controller.abort(new DOMException('Timed out', 'TimeoutError')),
-                ms / 1000,
-            );
-
-            return controller.signal;
-        });
-
-        let reads = 0;
-        const hangs = ((_url, init) => {
-            reads++;
-
-            return new Promise((_resolve, reject) => {
-                const { signal } = init!;
-
-                if (signal!.aborted) reject(signal!.reason);
-                else signal!.addEventListener('abort', () => reject(signal!.reason));
-            });
-        }) as typeof fetch;
-        const page = componentOf({
-            ...PAYLOAD,
-            items: Array.from({ length: 7 }, (_, index) =>
-                lineItem(`comp_0000000000000000000000001${index}`, CV_1, false),
-            ),
-        });
-
-        assert.ok(page);
-
-        const drawn = await withCharts({ base: APIS, fetch: hangs }, page);
-
-        assert.ok(drawn);
-
-        assert.equal(reads, 3);
-        // One line for each read cut, and one for the four never sent.
-        assert.equal(errors.mock.callCount(), 4);
-        assert.deepEqual(errors.mock.calls[3]?.arguments[1], { component: ID, skipped: 4 });
-        assert.ok(drawn.items.every((item) => typeof item !== 'string' && item.chart === null));
-    },
-);
-
-test('make-fixed reads one strong validator before sending one merge patch', async () => {
+test('make-fixed reads one strong validator before sending one fix', async () => {
     const requests: { url: string; method: string; headers: Headers; body: RequestInit['body'] }[] =
         [];
     const fetchImpl: typeof fetch = async (input, init) => {
@@ -789,7 +503,12 @@ test('make-fixed reads one strong validator before sending one merge patch', asy
         });
         assert.equal(init?.redirect, 'manual');
 
-        return componentJson(PAYLOAD, { headers: { etag: '"7374726f6e67"' } });
+        return componentJson(PAYLOAD, {
+            headers: {
+                etag: '"7374726f6e67"',
+                ...(init?.method === 'POST' && { 'cache-control': CACHE.componentWrite }),
+            },
+        });
     };
 
     assert.equal(
@@ -800,33 +519,14 @@ test('make-fixed reads one strong validator before sending one merge patch', asy
         requests.map(({ url, method }) => [url, method]),
         [
             [`${APIS}/v2/components/${ID}`, 'GET'],
-            [`${APIS}/v2/components/${ID}`, 'PATCH'],
+            [`${APIS}/v2/components/${ID}/fix`, 'POST'],
         ],
     );
     assert.equal(requests[0]?.headers.get('accept-encoding'), 'identity');
     assert.equal(requests[1]?.headers.get('authorization'), 'Bearer owner-token');
     assert.equal(requests[1]?.headers.get('if-match'), '"7374726f6e67"');
-    assert.equal(requests[1]?.headers.get('content-type'), 'application/merge-patch+json');
-    assert.equal(requests[1]?.body, '{"fix":true,"require_snapshot":true}');
-});
-
-test('a refused snapshot never retries as a partial page fix', async () => {
-    const writes: unknown[] = [];
-    const fetchImpl: typeof fetch = async (_input, init) => {
-        if (init?.method !== 'PATCH') {
-            return componentJson(PAYLOAD, { headers: { etag: '"7374726f6e67"' } });
-        }
-
-        writes.push(JSON.parse(String(init.body)));
-
-        return problemReply(400, 'request_invalid');
-    };
-
-    await assert.rejects(
-        mutatePage({ base: APIS, fetch: fetchImpl }, ID, 'owner-token', 'snapshot'),
-        { code: 'request_invalid' },
-    );
-    assert.deepEqual(writes, [{ fix: true, require_snapshot: true }]);
+    assert.equal(requests[1]?.headers.get('content-type'), 'application/json');
+    assert.equal(requests[1]?.body, '{"require_snapshot":true}');
 });
 
 test('a component alias accepts only its same-origin canonical 308', async () => {
@@ -869,68 +569,110 @@ test('a native page carries its data items and notes, with conversations kept on
         title: 'A page',
         items: [
             { kind: 'note', on: 'notes', text: 'Notes' },
-            { component: ITEM, on: 'chart', view: 'line' },
+            { from: ITEM, revision: 1, on: 'chart', view: 'line' },
         ],
     });
     assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
 });
 
-test('a titled text card stays in canvas order as a native note', async () => {
-    const noteId = 'comp_00000000000000000000000003';
-    const note = { kind: 'note', title: 'Context', text: 'Notes' };
-    const chart = { ...COMPONENT, kind: 'line', id: ITEM, source: SOURCE };
-    const savedNote = { ...COMPONENT, ...note, id: noteId };
-    const writes: unknown[] = [];
-    const backend = {
-        base: APIS,
-        fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-            if (init?.method === 'POST') {
-                const body = JSON.parse(String(init.body));
-                writes.push(body);
-                return componentJson(
-                    body.kind === 'note'
-                        ? savedNote
-                        : { ...PAYLOAD, ...served(body), layout: undefined },
-                    { status: 201 },
-                );
-            }
-            if (String(input).endsWith(ITEM)) return componentJson(chart);
-            return componentJson({ ...PAYLOAD, title: 'Share', items: [savedNote, chart] });
-        },
-    };
-    await createComponentShare(
-        backend,
-        {
-            kind: 'canvas',
-            title: 'Share',
-            latest: true,
-            cards: [{ component_id: ITEM, revision: 1 }],
-            payload: {
-                widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
-                textCards: [{ id: 'context', kind: 'text', title: 'Context', body: 'Notes' }],
-                order: [['context'], ['chart']],
-                layout: {
-                    context: { col: 0, row: 0, w: 14, h: 7 },
-                    chart: { col: 0, row: 8, w: 30, h: 25 },
-                },
+/** A backend that answers a create by `create` and takes no read, with the bodies and keys of the
+ *  creates. */
+const shareBackend = (create: () => Response = () => componentJson(PAYLOAD, { status: 201 })) => {
+    const creates: { key: string | null; body: Record<string, unknown> }[] = [];
+
+    return {
+        creates,
+        backend: {
+            base: APIS,
+            fetch: async (_: string | URL | Request, init?: RequestInit) => {
+                const headers = new Headers(init?.headers);
+
+                assert.equal(headers.get('authorization'), 'Bearer owner');
+                assert.equal(init?.method, 'POST');
+
+                creates.push({
+                    key: headers.get('idempotency-key'),
+                    body: JSON.parse(String(init.body)),
+                });
+
+                return create();
             },
         },
-        'token',
-        { action: 'share-one' },
-    );
-    assert.deepEqual(writes, [
-        { ...note, published: true },
-        {
-            kind: 'page',
-            published: false,
-            title: 'Share',
-            items: [noteId, ITEM],
-            layout: [
-                { place: 'new_line', width: 14, height: 7 },
-                { place: 'new_line', width: 30, height: 25 },
+    };
+};
+
+/** A share of a line chart ITEM and a text card, with `extra` in its payload. */
+const shareOf = (latest: boolean, extra: object = {}) => ({
+    kind: 'canvas' as const,
+    title: 'Share',
+    latest,
+    cards: [{ component_id: ITEM, revision: 3 }],
+    payload: {
+        widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
+        textCards: [{ id: 'context', kind: 'text', title: 'Context', body: 'Notes' }],
+        order: [['context'], ['chart']],
+        ...extra,
+    },
+});
+
+test('a share is one create of its cards in canvas order, each with the note of its owner', async () => {
+    const note = { kind: 'note', title: 'Context', text: 'Notes' };
+    const shown = { from: ITEM, revision: 3, view: 'line' };
+
+    for (const [label, share, items] of [
+        ['live', shareOf(true), [note, shown]],
+        [
+            'fixed',
+            shareOf(false),
+            [
+                { ...note, saved: true },
+                { ...shown, saved: true },
             ],
-        },
-    ]);
+        ],
+        [
+            'live, with new words and another view',
+            shareOf(true, {
+                titles: { chart: 'My title' },
+                notes: { chart: 'My note' },
+                views: { chart: 'chart-table' },
+            }),
+            [note, { ...shown, title: 'My title', view: 'table', note: 'My note' }],
+        ],
+    ] as const) {
+        const { backend, creates } = shareBackend();
+
+        assert.deepEqual(
+            await createComponentShare(backend, share, 'owner', { action: 'one' }),
+            { id: ID },
+            label,
+        );
+        assert.deepEqual(
+            creates.map(({ body }) => body),
+            [{ kind: 'page', title: 'Share', items }],
+            label,
+        );
+    }
+
+    const { backend, creates } = shareBackend();
+    const layout = {
+        context: { col: 0, row: 0, w: 14, h: 7 },
+        chart: { col: 0, row: 8, w: 30, h: 25 },
+    };
+
+    await createComponentShare(backend, shareOf(true, { layout }), 'owner', {
+        action: 'one',
+        listed: true,
+    });
+    assert.deepEqual(creates[0]?.body, {
+        kind: 'page',
+        title: 'Share',
+        items: [note, shown],
+        layout: [
+            { place: 'new_line', width: 14, height: 7 },
+            { place: 'new_line', width: 30, height: 25 },
+        ],
+        listed: true,
+    });
 });
 
 test('a page draft lays its items out as the rows of the canvas, within the bounds of the API', () => {
@@ -1109,28 +851,13 @@ test('native shares reject omitted cards and what a page cannot hold before a wr
             { code, status, retryable },
         );
     }
-    // A refusal of a card names it, whether its read says so or finds none.
-    for (const [status, code, cause] of [
-        [422, 'binding_invalid', 'refused'],
-        [410, 'component_withdrawn', 'unavailable'],
-    ] as const) {
-        await assert.rejects(
-            createComponentShare(
-                { base: APIS, fetch: async () => problemReply(status, code) },
-                base,
-                'token',
-                { action: 'one' },
-            ),
-            { code: 'share_cards_refused', retryable: false, cards: [{ cause, id: 'chart' }] },
-        );
-    }
     // The API refuses an empty title, so the page is sent without one.
     assert.deepEqual(componentPageDraft({ ...base, title: '' }), {
-        items: [{ component: ITEM, on: 'chart', view: 'line' }],
+        items: [{ from: ITEM, revision: 1, on: 'chart', view: 'line' }],
     });
     assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
         title: 'é'.repeat(120),
-        items: [{ component: ITEM, on: 'chart', view: 'line' }],
+        items: [{ from: ITEM, revision: 1, on: 'chart', view: 'line' }],
     });
 });
 
@@ -1168,8 +895,8 @@ test('a page draft holds the words and views of a canvas, and names each part it
         {
             title: 'Aid',
             items: [
-                { component: ITEM, on: 'line', title: 'My title', view: 'table' },
-                { component: LAST, on: 'bar', note: 'Read\nthis', view: 'bar' },
+                { from: ITEM, revision: 1, on: 'line', title: 'My title', view: 'table' },
+                { from: LAST, revision: 1, on: 'bar', note: 'Read\nthis', view: 'bar' },
                 note,
             ],
         },
@@ -1221,362 +948,128 @@ test('a page draft holds the words and views of a canvas, and names each part it
     }
 });
 
-for (const [label, own, notes, cause] of [
-    [
-        'a note too long beside the text',
-        { text: 'x'.repeat(600) },
-        'y'.repeat(500),
-        'note_and_text',
-    ],
-    ['a text past the limit', { text: 'x'.repeat(1001) }, '', 'own_text'],
-    ['a title past the limit', { title: 'x'.repeat(121) }, 'Read this', 'title'],
-] as const) {
-    test(`a card mapped from v1 with ${label} is named before anything is made`, async () => {
-        const backend = {
-            base: APIS,
-            fetch: async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-                assert.notEqual(init?.method, 'POST');
-
-                return componentJson({
-                    ...COMPONENT,
-                    kind: 'line',
-                    id: ITEM,
-                    source: { ...SOURCE, version: CV_1 },
-                    ...own,
-                });
-            },
-        };
-
-        await assert.rejects(
-            createComponentShare(
-                backend,
-                {
-                    kind: 'canvas',
-                    title: 'Aid',
-                    latest: true,
-                    cards: [{ component_id: ITEM, revision: 1 }],
-                    payload: {
-                        widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
-                        notes: { chart: notes },
-                    },
-                },
-                'token',
-                { action: 'share-one' },
-            ),
-            { limits: [{ cause, id: 'chart' }] },
-        );
-    });
-}
-
-test('a share refused at its third card withdraws the two copies it made and names the card', async (t) => {
-    t.mock.method(console, 'error', () => {});
-
-    const ids = [6, 7, 8].map((at) => `comp_${String(at).padStart(26, '0')}`);
-    const share = async (refuse: () => Response) => {
-        const live = new Set<string>();
-        const backend = {
-            base: APIS,
-            fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-                const id = new URL(String(input)).pathname.split('/').at(-1)!;
-
-                if (init?.method === 'POST') {
-                    if (live.size === 2) return refuse();
-
-                    const copy = `comp_${String(live.size + 20).padStart(26, '0')}`;
-
-                    live.add(copy);
-
-                    return componentJson(
-                        { ...COMPONENT, ...served(JSON.parse(String(init.body))), id: copy },
-                        { status: 201 },
-                    );
-                }
-                if (init?.method === 'DELETE') {
-                    assert.equal(new Headers(init.headers).get('if-match'), '"6f6e65"');
-                    live.delete(id);
-
-                    return new Response(null, {
-                        status: 204,
-                        headers: { 'cache-control': CACHE.noStore },
-                    });
-                }
-
-                return componentJson(
-                    { ...COMPONENT, kind: 'line', id, source: SOURCE },
-                    { headers: { etag: '"6f6e65"' } },
-                );
-            },
-        };
-        const error = await createComponentShare(
-            backend,
-            {
-                kind: 'canvas',
-                title: 'Aid',
-                latest: true,
-                cards: ids.map((component_id) => ({ component_id, revision: 1 })),
-                payload: {
-                    widgets: ids.map((_, slot) => ({
-                        id: `c${slot}`,
-                        kind: 'chart',
-                        chartType: 'line',
-                        slot,
-                    })),
-                    notes: { c0: 'One', c1: 'Two', c2: 'Three' },
-                },
-            },
+test('a note too long beside the text of its card is a page limit, and is told beside other refusals', async () => {
+    const note = { pointer: '/items/1/note', code: 'request_invalid', action: 'fix' };
+    const undrawn = { ...note, pointer: '/items/1', cause: 'item_undrawn' };
+    const refused = (items: object[]) =>
+        createComponentShare(
+            shareBackend(() => problemReply(400, 'request_invalid', { ...note, params: { items } }))
+                .backend,
+            shareOf(true, { notes: { chart: 'My note' } }),
             'owner',
-            { action: 'share-one' },
-        ).catch((caught: unknown) => caught);
+            { action: 'one' },
+        );
 
-        return { error, left: live.size };
-    };
+    await assert.rejects(refused([note]), {
+        code: 'share_page_limits',
+        limits: [{ cause: 'note_and_text', id: 'chart' }],
+    });
+    // One card can have both.
+    await assert.rejects(refused([undrawn, note]), {
+        code: 'share_cards_refused',
+        cards: [
+            { cause: 'unavailable', id: 'chart' },
+            { cause: 'note_and_text', id: 'chart' },
+        ],
+    });
 
-    const refused = await share(() => problemReply(422, 'select_limit_exceeded'));
+    const cards = readRefusedCards([
+        { cause: 'note_and_text', title: 'Aid' },
+        { cause: 'changed', title: 'Debt' },
+    ]);
+    const said = refusedCardsText({ cards }, false);
 
-    assert.ok(refused.error instanceof CardsRefusedError);
-    assert.deepEqual(refused.error.cards, [{ cause: 'rows', id: 'c2' }]);
-    assert.equal(refused.left, 0);
-
-    // A retry finishes this one with the copies it finds.
-    const busy = await share(() => problemReply(503, 'service_unavailable'));
-
-    assert.ok(busy.error instanceof SharesError);
-    assert.deepEqual([busy.error.code, busy.error.retryable], ['service_unavailable', true]);
-    assert.equal(busy.left, 2);
-
-    // So does one whose third create was made and answered with a body that was cut off.
-    const cut = await share(() =>
-        Object.assign(componentJson({ ...COMPONENT, id: ID, kind: 'line' }, { status: 201 }), {
-            json: async () => {
-                throw new DOMException('The call timed out.', 'TimeoutError');
-            },
-        }),
-    );
-
-    assert.ok(cut.error instanceof SharesError);
-    assert.deepEqual([cut.error.code, cut.error.retryable], ['backend_invalid', true]);
-    assert.equal(cut.left, 2);
+    assert.ok(said.startsWith(limitsText([{ cause: 'note_and_text', title: 'Aid' }])));
+    assert.match(said, /"Debt"/);
 });
 
-// How the component is shown, the canvas's choice for its card, its new title, and the view of the
-// copy that is made of it.
-for (const [label, own, picked, title, asked] of [
-    ['a retitled line chart shown as a table', undefined, 'chart-table', 'My title', 'table'],
-    ['a line chart shown as bars', undefined, 'chart-bar', undefined, 'bar'],
-    ['a component of a table view shown as its line', 'table', undefined, undefined, undefined],
-    ['a component of a table view shown as it is', 'table', 'chart-table', undefined, null],
-    ['a component of a view the site does not know', 'map', undefined, undefined, null],
-] as const) {
-    test(`${label} is shared ${asked === null ? 'as it is' : 'as a copy of its kind and whole selection'}`, async () => {
-        const copyId = 'comp_00000000000000000000000004';
-        const select = {
-            intent: { select: { country: 'KEN' }, scale: 'log', range: { min: 0, max: 9 } },
-        };
-        const chart = { ...COMPONENT, kind: 'line', id: ITEM, source: SOURCE, select, view: own };
-        const question = `Which donors gave ${'the most aid '.repeat(12)}?`;
-        const writes: Record<string, unknown>[] = [];
-        const viewJson = (body: unknown, init?: ResponseInit): Response => {
-            const reply = componentJson(body, init);
+test('a refused create names each card at fault, and any other refusal keeps its code', async () => {
+    const refusal = (create: () => Response) =>
+        createComponentShare(shareBackend(create).backend, shareOf(true), 'owner', {
+            action: 'one',
+        });
 
-            return own === 'map'
-                ? contractExempt(reply, 'a view the pinned contract does not have')
-                : reply;
-        };
-        let item: unknown = chart;
-        let page: Record<string, unknown> = {};
-        const backend = {
-            base: APIS,
-            fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-                if (init?.method === 'POST') {
-                    const body = JSON.parse(String(init.body));
+    // The chart is the page's second item.
+    for (const [status, code, pointer, cause, reason] of [
+        [400, 'request_invalid', '/items/1', 'item_changed', 'changed'],
+        [400, 'request_invalid', '/items/1', 'item_unpublished', 'unpublished'],
+        [400, 'request_invalid', '/items/1', 'item_undrawn', 'unavailable'],
+        [400, 'request_invalid', '/items/1', undefined, 'refused'],
+        [400, 'request_invalid', '/items/1/title', undefined, 'refused'],
+        [404, 'not_found', '/items/1', undefined, 'unavailable'],
+        [404, 'version_unknown', '/items/1', 'unknown_to_the_site', 'unavailable'],
+        [410, 'version_withdrawn', '/items/1', undefined, 'unavailable'],
+        [422, 'select_limit_exceeded', '/items/1', undefined, 'rows'],
+        [422, 'binding_invalid', '/items/1', undefined, 'refused'],
+    ] as const) {
+        const problem = { pointer, code, action: 'fix', ...(cause && { cause }) };
 
-                    if (body.kind === 'page') {
-                        page = body;
-
-                        return componentJson({ ...PAYLOAD, ...body }, { status: 201 });
-                    }
-
-                    writes.push(body);
-                    item = { ...COMPONENT, ...served(body), id: copyId };
-
-                    return viewJson(item, { status: 201 });
-                }
-
-                return viewJson(
-                    String(input).endsWith(ITEM)
-                        ? chart
-                        : { ...PAYLOAD, title: page.title, text: page.text, items: [item] },
-                );
-            },
-        };
-
-        await createComponentShare(
-            backend,
-            {
-                kind: 'canvas',
-                title: question,
-                latest: true,
-                cards: [{ component_id: ITEM, revision: 1 }],
-                payload: {
-                    widgets: [{ id: 'chart', kind: 'chart', chartType: 'line', slot: 0 }],
-                    ...(title && { titles: { chart: title }, notes: { chart: 'My note' } }),
-                    ...(picked && { views: { chart: picked } }),
-                },
-            },
-            'token',
-            { action: 'share-one' },
+        await assert.rejects(
+            refusal(() => problemReply(status, code, { ...problem, params: { items: [problem] } })),
+            { code: 'share_cards_refused', cards: [{ cause: reason, id: 'chart' }] },
+            `${code} ${cause} ${pointer}`,
         );
+    }
 
-        assert.deepEqual(
-            writes,
-            asked === null
-                ? []
-                : [
-                      {
-                          kind: 'line',
-                          ...(asked && { view: asked }),
-                          published: true,
-                          ...(title && { title, text: 'My note' }),
-                          source: { dataset: 'spec_00000000000000000000000000000061' },
-                          select,
-                      },
-                  ],
+    const several = [
+        { pointer: '/items/0/text', code: 'request_invalid', action: 'fix' },
+        { pointer: '/items/1', code: 'request_invalid', action: 'fix', cause: 'item_changed' },
+    ];
+    const passing = { pointer: '/items/0', code: 'capacity_exhausted', action: 'retry' };
+
+    await assert.rejects(
+        refusal(() =>
+            problemReply(400, 'request_invalid', { ...several[0], params: { items: several } }),
+        ),
+        {
+            code: 'share_cards_refused',
+            cards: [
+                { cause: 'refused', id: 'context' },
+                { cause: 'changed', id: 'chart' },
+            ],
+        },
+    );
+
+    // A card whose own fault may pass is not named among those to change.
+    await assert.rejects(
+        refusal(() =>
+            problemReply(400, 'request_invalid', {
+                ...several[1],
+                params: { items: [passing, several[1]] },
+            }),
+        ),
+        { cards: [{ cause: 'changed', id: 'chart' }] },
+    );
+
+    // A body that does not match its schema has a pointer alone.
+    await assert.rejects(
+        refusal(() => problemReply(400, 'request_invalid', { pointer: '/items/1/text' })),
+        { cards: [{ cause: 'refused', id: 'chart' }] },
+    );
+
+    for (const [status, code, pointer, retryable] of [
+        [400, 'request_invalid', '/layout', false],
+        [410, 'version_withdrawn', undefined, false],
+        [503, 'service_unavailable', '/items/1', true],
+    ] as const) {
+        await assert.rejects(
+            refusal(() => problemReply(status, code, { ...(pointer && { pointer }) })),
+            { code, retryable },
         );
-        assert.deepEqual(page.items, [asked === null ? ITEM : copyId]);
-        assert.equal(page.text, question);
-    });
-}
+    }
 
-for (const mode of ['live', 'snapshot', 'same-frame edit', 'publish race'] as const) {
-    test(`a ${mode} share publishes only a validated page of its selected items`, async () => {
-        const copyId = 'comp_00000000000000000000000003';
-        const source = { ...SOURCE, version: 'cv_00000000000000000000000000000061' };
-        const select = { intent: { select: { country: 'KEN' }, window: { start: '2021' } } };
-        // The API refuses an empty title on a create, so the copy is sent without it.
-        const original = {
-            ...COMPONENT,
-            id: ITEM,
-            kind: 'line',
-            title: '',
-            revision: 3,
-            source,
-            select,
-        };
-        const live = mode === 'live';
-        let copy: Record<string, unknown> | undefined;
-        let phase = 'draft';
-        const writes: unknown[] = [];
-        const withdrawn: string[] = [];
-        const fetchImpl: typeof fetch = async (input, init) => {
-            const url = new URL(String(input));
-            const method = init?.method ?? 'GET';
-            assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer owner');
-
-            if (method === 'POST') {
-                const body = JSON.parse(String(init?.body));
-                writes.push(body);
-                if (body.kind === 'line') {
-                    copy = {
-                        ...original,
-                        title: undefined,
-                        ...served(body),
-                        id: copyId,
-                        revision: 1,
-                    };
-                    return componentJson(copy, { status: 201 });
-                }
-                return componentJson({ ...PAYLOAD, ...body }, { status: 201 });
-            }
-
-            if (method === 'DELETE') {
-                withdrawn.push(url.pathname.split('/').at(-1)!);
-
-                return new Response(null, {
-                    status: 204,
-                    headers: { 'cache-control': CACHE.noStore },
-                });
-            }
-
-            if (url.pathname.endsWith(copyId)) return componentJson(copy);
-
-            if (url.pathname.endsWith(ITEM)) {
-                assert.equal(method, 'GET');
-                return componentJson(original);
-            }
-
-            assert.ok(url.pathname.endsWith(ID));
-            if (method === 'PATCH') {
-                const patch = JSON.parse(String(init?.body));
-                writes.push(patch);
-                assert.equal(
-                    new Headers(init?.headers).get('if-match'),
-                    `"${Buffer.from(phase).toString('hex')}"`,
-                );
-                phase = patch.fix ? 'frozen' : 'published';
-                // A stored PATCH may answer 204 with its ETag and no body; the share counts it done.
-                return new Response(null, {
-                    status: 204,
-                    headers: {
-                        etag: `"${Buffer.from(phase).toString('hex')}"`,
-                        'cache-control': CACHE.componentWrite,
-                    },
-                });
-            }
-
-            const frozen = phase === 'frozen';
-            const expanded = url.searchParams.get('expand') === 'items';
-            const pageRevision = frozen ? (mode === 'publish race' && !expanded ? 3 : 2) : 1;
-            const item = frozen && mode === 'same-frame edit' ? { ...copy, revision: 2 } : copy;
-            return componentJson(
-                {
-                    ...PAYLOAD,
-                    title: 'Share',
-                    published: false,
-                    revision: pageRevision,
-                    items: expanded ? [item] : [copyId],
-                    live: !frozen,
+    // A create answered with a body that was cut off may have made the page.
+    await assert.rejects(
+        refusal(() =>
+            Object.assign(componentJson(PAYLOAD, { status: 201 }), {
+                json: async () => {
+                    throw new DOMException('The call timed out.', 'TimeoutError');
                 },
-                { headers: { etag: `"${Buffer.from(phase).toString('hex')}"` } },
-            );
-        };
-        const result = createComponentShare(
-            { base: APIS, fetch: fetchImpl },
-            {
-                kind: 'canvas',
-                title: 'Share',
-                cards: [{ component_id: ITEM, revision: 3 }],
-                latest: live,
-            },
-            'owner',
-            { action: 'share-one', listed: true },
-        );
-
-        if (mode === 'same-frame edit' || mode === 'publish race') {
-            await assert.rejects(result, { code: 'edit_conflict' });
-            assert.deepEqual(withdrawn.toSorted(), [ID, copyId]);
-        } else {
-            assert.deepEqual(await result, { id: ID });
-            assert.deepEqual(withdrawn, []);
-        }
-
-        assert.deepEqual(writes, [
-            {
-                kind: 'line',
-                published: true,
-                source: {
-                    dataset: 'spec_00000000000000000000000000000061',
-                    ...(live ? {} : { version: 'cv_00000000000000000000000000000061' }),
-                },
-                select,
-            },
-            { kind: 'page', published: false, title: 'Share', items: [copyId] },
-            ...(live ? [] : [{ fix: true, require_snapshot: true }]),
-            ...(mode === 'same-frame edit' || mode === 'publish race'
-                ? []
-                : [{ published: true, listed: true }]),
-        ]);
-    });
-}
+            }),
+        ),
+        { code: 'backend_invalid', retryable: true },
+    );
+});
 
 test('CSV serves the selected fixed rows and refuses a different page, item, or live draw', async () => {
     const version = 'cv_00000000000000000000007361766564';
@@ -1764,6 +1257,17 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
         assert.equal((await read()).status, 404);
     }
 
+    // The page's problems tell a slot that may be drawn later from one that shows nothing.
+    for (const [code, action, status, retryable] of [
+        ['version_withdrawn', 'stop', 404, false],
+        ['service_unavailable', 'retry', 502, true],
+    ] as const) {
+        body = { ...PAYLOAD, items: [other], problems: [{ pointer: '/items/0', code, action }] };
+        const refused = await read();
+        assert.equal(refused.status, status, code);
+        assert.equal((await refused.json()).retryable, retryable, code);
+    }
+
     const before = reads;
     for (const query of ['slot=1&slot=1', 'slot=1&page_revision=2', 'slot=01', 'slot=25']) {
         assert.equal((await read(query)).status, 404);
@@ -1814,70 +1318,4 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
     const terminal = await read();
     assert.equal(terminal.status, 410);
     assert.equal((await terminal.json()).code, 'component_withdrawn');
-});
-
-test('validating a full canvas bounds concurrent reads and keeps the selected order', async () => {
-    const ids = Array.from(
-        { length: 24 },
-        (_, index) => `comp_${String(index + 10).padStart(26, '0')}`,
-    );
-    const cards = ids.map((id) => ({
-        ...COMPONENT,
-        id,
-        kind: 'line',
-        source: SOURCE,
-    }));
-    let inFlight = 0;
-    let peak = 0;
-    let reads = 0;
-    const backend = {
-        base: APIS,
-        fetch: async (target: string | URL | Request, init?: RequestInit) => {
-            const url = new URL(String(target));
-            if (init?.method === 'POST') {
-                assert.deepEqual(JSON.parse(String(init.body)).items, ids);
-                assert.equal(reads, ids.length);
-                return componentJson({ ...PAYLOAD, published: false, items: ids }, { status: 201 });
-            }
-            if (init?.method === 'PATCH') {
-                assert.deepEqual(JSON.parse(String(init.body)), { published: true });
-                return componentJson({ ...PAYLOAD, items: ids });
-            }
-            if (url.pathname.endsWith(ID)) {
-                return componentJson(
-                    {
-                        ...PAYLOAD,
-                        published: false,
-                        title: 'Share',
-                        items: url.searchParams.has('expand') ? cards : ids,
-                    },
-                    { headers: { etag: '"70616765"' } },
-                );
-            }
-            const card = cards.find(({ id }) => url.pathname.endsWith(id));
-            assert.ok(card);
-            inFlight++;
-            peak = Math.max(peak, inFlight);
-            await setImmediate();
-            inFlight--;
-            reads++;
-            return componentJson(card);
-        },
-    };
-
-    const result = await createComponentShare(
-        backend,
-        {
-            kind: 'canvas',
-            title: 'Share',
-            latest: true,
-            cards: ids.map((component_id) => ({ component_id, revision: 1 })),
-        },
-        'owner',
-        { action: 'share-one' },
-    );
-
-    assert.equal(result.id, ID);
-    assert.equal(reads, 24);
-    assert.equal(peak, 3);
 });

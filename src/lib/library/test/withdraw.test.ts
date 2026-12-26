@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { CACHE, COMPONENT_BASE, componentJson, problemReply } from '../../test/contractBodies.ts';
+import { COMPONENT_BASE, componentJson, problemReply } from '../../test/contractBodies.ts';
 import { takeDownShare, withdraw, type WithdrawDeps, type WithdrawOutcome } from '../withdraw.ts';
 
 const SHARE = { slug: 'health-oda', shareId: 'Share001', shareWriteToken: 'shw_1' };
@@ -188,12 +188,9 @@ test("a page whose data dfo-apis withdrew is taken down by the admin's withdrawa
 
                 asked.push(`${method} ${new URL(String(input)).pathname}`);
 
-                return method === 'DELETE'
-                    ? new Response(null, {
-                          status: 204,
-                          headers: { 'cache-control': CACHE.noStore },
-                      })
-                    : read();
+                if (method !== 'DELETE') return read();
+
+                return share.shareId === page ? served() : new Response(null, { status: 204 });
             },
         };
 

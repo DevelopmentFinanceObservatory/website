@@ -2,7 +2,7 @@ import { creditedNames } from '../chat/widgets.ts';
 import { embedTextOf } from '../share/embedText.ts';
 import { sourceLineOf } from '../share/cardFacts.ts';
 import type { EmbedFallback } from '../studio/embedSnippet.ts';
-import { type Component, componentRecordOf, isDrawn } from './client.ts';
+import { type Component, componentRecordOf, isDrawn, passingFaults } from './client.ts';
 import { sharedComponentCsvHref } from './paths.ts';
 import { drawingUnread } from './shareChart.ts';
 
@@ -32,6 +32,6 @@ export const componentEmbedText = (share: Component, citeAs: string): EmbedFallb
         kind,
         mode,
         citeAs,
-        complete: !cards.some(drawingUnread),
+        complete: !cards.some(drawingUnread) && passingFaults(share).length === 0,
     });
 };

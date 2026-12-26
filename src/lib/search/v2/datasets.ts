@@ -82,22 +82,30 @@ const isConversionPrices = (value: unknown): value is ConversionPrices =>
     typeof value.active === 'boolean' &&
     (value.years_without_rate === undefined || isYearSpans(value.years_without_rate)) &&
     (value.base_years === undefined || isYearSpans(value.base_years)) &&
-    (value.base_year === undefined || Number.isInteger(value.base_year)) &&
-    (value.edit === undefined || isRecord(value.edit));
+    (value.base_year === undefined || Number.isInteger(value.base_year));
 
 const OPTION_KINDS = new Set<string>(['entity', 'facet', 'slot', 'currency', 'base_year']);
 
-const isEdit = (value: unknown): boolean => value === undefined || isRecord(value);
+const isOptionEdits = (value: unknown): boolean =>
+    Array.isArray(value) &&
+    value.every(
+        (item) =>
+            isRecord(item) &&
+            typeof item.label === 'string' &&
+            typeof item.change === 'string' &&
+            isRecord(item.edit),
+    );
 
 /** One route 7 item of a kind the contract lists, with the members a picker
  *  reads in their types. */
 const isKnownOption = (item: Record<string, unknown>): item is OptionItem => {
+    if (!isOptionEdits(item.edits)) return false;
+
     switch (item.kind) {
         case 'entity':
-            return isEdit(item.edit) && isEdit(item.add) && isEdit(item.remove);
         case 'facet':
         case 'slot':
-            return isEdit(item.edit);
+            return true;
         case 'currency':
             return (
                 (item.roles === undefined || Array.isArray(item.roles)) &&
@@ -105,9 +113,7 @@ const isKnownOption = (item: Record<string, unknown>): item is OptionItem => {
                 (item.constant === undefined || isConversionPrices(item.constant))
             );
         case 'base_year':
-            return (
-                isEdit(item.edit) && (item.active === undefined || typeof item.active === 'boolean')
-            );
+            return item.active === undefined || typeof item.active === 'boolean';
         default:
             return false;
     }

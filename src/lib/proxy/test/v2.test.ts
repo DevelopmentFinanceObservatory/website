@@ -127,9 +127,9 @@ const upstream = createServer((req, res) => {
         }
 
         const validator = req.headers['if-match'];
-        const status = validator === tag ? 204 : validator ? 412 : 428;
+        const status = validator === tag ? 200 : validator ? 412 : 428;
 
-        if (status !== 204) {
+        if (status !== 200) {
             const code = status === 412 ? 'edit_conflict' : 'precondition_required';
 
             res.writeHead(status, {
@@ -142,11 +142,10 @@ const upstream = createServer((req, res) => {
         }
 
         res.writeHead(status, {
-            // A stored PATCH answers 204 with the new validator and no body.
-            ...(req.method === 'PATCH'
-                ? { 'cache-control': CACHE.componentWrite, etag: '"c0ffee01"' }
-                : { 'cache-control': CACHE.noStore }),
-        }).end();
+            'content-type': 'application/json',
+            'cache-control': CACHE.componentWrite,
+            etag: '"c0ffee01"',
+        }).end(JSON.stringify(req.method === 'DELETE' ? { ...NOTE, withdrawn: true } : NOTE));
         return;
     }
 
@@ -859,10 +858,10 @@ test('v2 relays the GET validator for PATCH and DELETE without content encoding 
             method,
         );
 
-        assert.equal(done.status, 204);
-        assert.equal(await done.text(), '');
-        // The bodyless 204 of a PATCH keeps the validator the next edit sends back.
-        assert.equal(done.headers.get('etag'), method === 'PATCH' ? '"c0ffee01"' : null);
+        assert.equal(done.status, 200);
+        assert.equal((await done.json()).withdrawn, method === 'DELETE' ? true : undefined);
+        // The validator the next edit sends back.
+        assert.equal(done.headers.get('etag'), '"c0ffee01"');
     }
 });
 

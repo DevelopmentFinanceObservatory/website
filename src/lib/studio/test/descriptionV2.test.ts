@@ -13,7 +13,7 @@ import test from 'node:test';
 
 import type { CardInfo } from '../../chat/widgets.ts';
 import { describedCredit } from '../../chat/widgets.ts';
-import { readComponentChart, readSharedComponent } from '../../components/shareChart.ts';
+import { readSharedComponent } from '../../components/shareChart.ts';
 import { CACHE, COMPONENT_BASE, componentJson } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 import { lineDrawing } from '../../test/lineDrawing.ts';
@@ -60,6 +60,7 @@ const bodyWith = (description: unknown, rows: Json[] = []): Response =>
             id: ID,
             kind: 'line',
             revision: 1,
+            select: { intent: {} },
             drawn_on: { version: VERSION, since: '2026-12-17T01:00:00Z' },
             payload: { rows, chart: drawing() },
             ...(description === undefined ? {} : { description }),
@@ -95,22 +96,12 @@ const infoOn = (widget: ReturnType<typeof widgetFromComponent>): CardInfo => {
 };
 
 const infoFrom = async (reply: Response): Promise<CardInfo> => {
-    const read = await readComponentChart(
-        { base: 'https://apis.example.org', fetch: async () => reply },
-        {
-            id: ID,
-            revision: 1,
-            kind: 'line',
-            selection: { intent: {} },
-            drawnVersion: VERSION,
-            since: null,
-            warnings: [],
-        },
-    );
+    const backend = { base: 'https://apis.example.org', fetch: async () => reply };
+    const read = await readSharedComponent(backend, backend, ID);
 
-    assert.ok(read && read !== 'withdrawn' && read.info);
+    assert.ok(read && read !== 'withdrawn' && read.chart?.info);
 
-    return read.info;
+    return read.chart.info;
 };
 
 const pageInfo = (description: unknown, rows?: Json[]): Promise<CardInfo> =>
@@ -327,7 +318,7 @@ test('a warning the description repeats is said once, in the panel and on the fa
     }
 });
 
-test('a whole component read and its drawing join into one card with its panel and its warning', async () => {
+test('a component read with its drawing is one card with its panel and its warning', async () => {
     const body = example('component-plain');
     const id = body['id'] as string;
     const { version } = body['drawn_on'] as { version: string };
@@ -346,11 +337,11 @@ test('a whole component read and its drawing join into one card with its panel a
             },
         },
     };
-    const backend = (reply: Json) => ({
+    const backend = {
         base: 'https://apis.example.org',
-        fetch: async () => componentJson(reply, { headers: { 'cache-control': CACHE.noStore } }),
-    });
-    const card = await readSharedComponent(backend(body), backend(drawn), id);
+        fetch: async () => componentJson(drawn, { headers: { 'cache-control': CACHE.noStore } }),
+    };
+    const card = await readSharedComponent(backend, backend, id);
 
     assert.ok(card && card !== 'withdrawn' && card.chart?.info);
 

@@ -28,7 +28,7 @@ type ArtifactData = LibraryPageData & { component?: Component | null };
  * artifact's text, which can state the data's figures. `open` says whether
  * the Library is open, so the page is the address to cite, and `seenRevision`
  * is a revision of the share's record the reader has seen. The `preview`
- * picture waits `PREVIEW_WAIT_MS` and reads no component's chart.
+ * picture waits `PREVIEW_WAIT_MS`.
  */
 export const artifactData = cache(
     async (
@@ -53,10 +53,7 @@ export const artifactData = cache(
             );
         }
 
-        const read = await getLibraryComponent(
-            shareId,
-            preview ? { expand: false, deadlineMs: PREVIEW_WAIT_MS } : {},
-        );
+        const read = await getLibraryComponent(shareId, preview ? PREVIEW_WAIT_MS : undefined);
         const withdrawn = read === 'withdrawn';
         const component = withdrawn ? null : read;
 

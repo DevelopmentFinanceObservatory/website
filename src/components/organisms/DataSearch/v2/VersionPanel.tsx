@@ -124,6 +124,7 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
             <PreviewGrid
                 rows={{
                     items: facts.preview ?? [],
+                    amounts_unit: facts.amounts_unit,
                     total: { ...facts.coverage, dimensions: facts.dimensions },
                 }}
             />

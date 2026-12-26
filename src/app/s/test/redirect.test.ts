@@ -22,6 +22,7 @@ const OLD_CARD = 'cmp_0000000000000000000000000';
 // The old frame of each card, short of its last character.
 const OLD_FRAME = 'cv_0000000000000000000000000000007';
 const APIS = 'http://127.0.0.1:29996';
+const DRAWING = `/internal/presentation/components/${PAGE}/drawing`;
 
 process.env.SEARCH_API_BASE = APIS;
 process.env.LIVE_REFRESH_PRINCIPAL = 'redirect-test-refresh';
@@ -42,8 +43,8 @@ test('issued share and embed URLs redirect only to readable equivalent component
     let kind = 'canvas';
     // Each card of the share: its kind, and whether its selection holds an intent.
     let cards: [kind: string, intent: boolean][] = [['line', true]];
-    // What the drawing of the card at a place answers, when it is not its chart.
-    let undrawn: Record<number, (signal: AbortSignal) => Response | Promise<Response>> = {};
+    // What the page serves for the card at a place, when it is not the card with its chart.
+    let undrawn: Record<number, object | string> = {};
     let mode = 'snapshot';
     let legacyVersion = 'cv_00000000000000000000000000000061';
     // Whether the old frame of the card at a place leads to the one its component draws. When
@@ -87,18 +88,16 @@ test('issued share and embed URLs redirect only to readable equivalent component
             },
         };
     };
-    // The drawing of the card at a place, with `changes` to what its reply says.
-    const drawnReply = (at: number, changes: object = {}) => {
+    const drawnCard = (at: number) => {
         const card = cardBody(at);
 
-        return drawingJson({
+        return {
             ...card,
             payload: {
                 ...card.payload,
                 chart: lineDrawing(card.id, { revision: 1, version: card.drawn_on.version }),
             },
-            ...changes,
-        });
+        };
     };
     const visit = (path: string, method = 'GET') =>
         proxy(new NextRequest(`https://developmentfinance.org${path}`, { method }));
@@ -161,33 +160,22 @@ test('issued share and embed URLs redirect only to readable equivalent component
                 });
             }
 
-            if (pathname === `/v2/components/${PAGE}`) {
+            if (pathname === DRAWING) {
                 onPageRead();
-
-                return componentJson({
-                    ...COMPONENT_BASE,
-                    id: PAGE,
-                    kind: 'page',
-                    title: 'Pinned data',
-                    live: pageLive ?? mode === 'live',
-                    items: cards.map((_, at) => cardBody(at)),
-                    ...(layout && { layout }),
-                });
-            }
-
-            const drawn = /^\/internal\/presentation\/components\/comp_0{25}(\d)\/drawing$/.exec(
-                pathname,
-            );
-
-            if (drawn) {
-                const at = Number(drawn[1]) - 2;
-
                 assert.equal(
                     new Headers(init?.headers).get('x-dfo-principal'),
                     process.env.LIVE_REFRESH_PRINCIPAL,
                 );
 
-                return undrawn[at]?.(init!.signal!) ?? drawnReply(at);
+                return drawingJson({
+                    ...COMPONENT_BASE,
+                    id: PAGE,
+                    kind: 'page',
+                    title: 'Pinned data',
+                    live: pageLive ?? mode === 'live',
+                    items: cards.map((_, at) => undrawn[at] ?? drawnCard(at)),
+                    ...(layout && { layout }),
+                });
             }
 
             if (sameFrame && pathname.includes(OLD_FRAME)) {
@@ -253,18 +241,21 @@ test('issued share and embed URLs redirect only to readable equivalent component
         calls.length = 0;
         const { status } = await call(`/s/${SHARE}`);
 
-        return { moved: status === 308, drawings: calls.filter((path) => /drawing$/.test(path)) };
+        return {
+            moved: status === 308,
+            pageReads: calls.filter((path) => path === DRAWING).length,
+        };
     };
 
     for (const itemKind of ['line', 'bar', 'table', 'key_number']) {
         cards = [[itemKind, false]];
-        assert.deepEqual(await moves(), { moved: false, drawings: [] }, itemKind);
+        assert.deepEqual(await moves(), { moved: false, pageReads: 1 }, itemKind);
     }
     cards = [
         ['line', true],
         ['table', false],
     ];
-    assert.deepEqual(await moves(), { moved: false, drawings: [] });
+    assert.deepEqual(await moves(), { moved: false, pageReads: 1 });
 
     // Several cards move only with an arrangement that the page holds.
     const saved = { col: 0, row: 0, w: 22, h: 14 };
@@ -285,47 +276,24 @@ test('issued share and embed URLs redirect only to readable equivalent component
         ),
     };
     layout = column.map(() => held);
-    assert.equal((await moves()).moved, true);
-    assert.equal(new Set((await moves()).drawings).size, 5);
+    assert.deepEqual(await moves(), { moved: true, pageReads: 1 });
 
-    // The rows and the intent stay, as an older dfo-apis serves a mapped card.
-    const untilCalledOff = (signal: AbortSignal) =>
-        new Promise<Response>((_, reject) => {
-            signal.addEventListener('abort', () => reject(signal.reason));
-        });
-    const logged = t.mock.method(console, 'error', () => {});
-    for (const [label, answer] of [
-        ['refused', () => problemReply(404, 'not_found')],
-        ['no chart', () => drawingJson(cardBody(1))],
-        ['withdrawn', () => problemReply(410, 'version_withdrawn')],
-        ['another revision', () => drawnReply(1, { revision: 2 })],
-        [
-            'another version',
-            () => drawnReply(1, { drawn_on: { version: 'cv_00000000000000000000000000000062' } }),
-        ],
-    ] as const) {
-        undrawn = { 0: untilCalledOff, 1: answer, 2: untilCalledOff };
-        logged.mock.resetCalls();
-
-        const { moved, drawings } = await moves();
-
-        assert.equal(moved, false, label);
-        // The cards past the first three are never asked for.
-        assert.equal(drawings.length, 3, label);
-        // Nor is a read that this one called off an outage.
-        assert.equal(logged.mock.callCount(), 1, label);
+    // A card without its chart keeps the link, and so does one the page cannot show.
+    t.mock.method(console, 'error', () => {});
+    for (const card of [cardBody(1), { ...drawnCard(1), revision: 2 }, cardBody(1).id]) {
+        undrawn = { 1: card };
+        assert.deepEqual(await moves(), { moved: false, pageReads: 1 });
     }
     undrawn = {};
 
-    // The old frames are asked about three at a time, before any drawing, up to the first that
-    // is another.
+    // The old frames are asked about three at a time, up to the first that is another.
     const frameChecks = () => calls.filter((path) => path.includes(OLD_FRAME)).length;
 
     sameFrame = () => true;
     assert.equal((await moves()).moved, true);
     assert.deepEqual([frameChecks(), mostUnderWay], [5, 3]);
     sameFrame = (at) => at !== 1;
-    assert.deepEqual(await moves(), { moved: false, drawings: [] });
+    assert.deepEqual(await moves(), { moved: false, pageReads: 1 });
     assert.equal(frameChecks(), 3);
     sameFrame = null;
     cards = [['line', true]];
@@ -413,16 +381,14 @@ test('issued share and embed URLs redirect only to readable equivalent component
 
     const reader = new AbortController();
 
-    undrawn = {
-        0: () => {
-            reader.abort();
-            throw reader.signal.reason;
-        },
+    onPageRead = () => {
+        reader.abort();
+        throw reader.signal.reason;
     };
     await proxy(
         new NextRequest(`https://developmentfinance.org/s/${SHARE}`, { signal: reader.signal }),
     );
-    undrawn = {};
+    onPageRead = () => {};
     assert.equal((await visit(`/s/${SHARE}`)).status, 308);
 
     // The three seconds running out decides that the link stays, for a minute too.

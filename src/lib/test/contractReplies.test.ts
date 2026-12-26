@@ -257,14 +257,14 @@ test('a broken attempt a retry passes, and a broken redirect hop, reject the cal
 
 test('one reply object served to two requests is checked for each', async () => {
     const shared = new Response(null, {
-        status: 204,
-        headers: { 'cache-control': 'no-store' },
+        status: 304,
+        headers: { 'cache-control': 'no-store', etag: '"c0ffee"' },
     });
     const serve: (url: string, init?: RequestInit) => Promise<Response> = async () => shared;
 
-    // An /api path is out of scope, and a DELETE answers 204. A create declares none.
+    // An /api path is out of scope, and a read answers 304. A create declares none.
     await apisCall(serve, 'https://apis.test/api/x');
-    await apisCall(serve, URL_OF_PATH, { method: 'DELETE' });
+    await apisCall(serve, URL_OF_PATH);
     assert.deepEqual(drained(), []);
     await assert.rejects(
         apisCall(serve, 'https://apis.test/v2/components', { method: 'POST' }),

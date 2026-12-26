@@ -204,10 +204,14 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
                 return { outcome: 'share_gone' };
             }
 
-            const { items } = found.component;
+            const { items, problems } = found.component;
+            const unread = items.findIndex((item) => typeof item === 'string');
 
-            if (items.some((item) => typeof item === 'string')) {
-                return { outcome: 'unreadable', detail: { code: 'item_unavailable' } };
+            if (unread !== -1) {
+                return {
+                    outcome: 'unreadable',
+                    detail: { code: problems[unread]?.code ?? 'backend_invalid' },
+                };
             }
 
             ids = items.flatMap((item) =>

@@ -370,7 +370,7 @@ test('datasets: an option without an id or label is unreadable', async () => {
 test('datasets: a currency whose price basis has no coverage years or no active flag is unreadable', async () => {
     const currency = (current: unknown) => ({
         partial: false,
-        items: [{ kind: 'currency', id: 'EUR', label: 'euros', current }],
+        items: [{ kind: 'currency', id: 'EUR', label: 'euros', current, edits: [] }],
     });
 
     await rejectsUnreadable(
@@ -389,6 +389,18 @@ test('datasets: a currency whose price basis has no coverage years or no active 
     const [euros] = page.items;
     assert.ok(euros && isKnownOption(euros) && euros.kind === 'currency');
     assert.deepEqual(euros.current?.coverage, { from: 2000, to: 2024 });
+});
+
+test('datasets: an option whose edits are absent or miss a member is unreadable', async () => {
+    const entity = { kind: 'entity', id: 'country/KEN', label: 'Kenya' };
+
+    for (const item of [entity, { ...entity, edits: [{ label: 'Kenya', change: 'set' }] }]) {
+        await rejectsUnreadable(
+            readOptions('spec_a', 'recipient', undefined, {
+                fetchImpl: malformed({ partial: false, items: [item] }),
+            }),
+        );
+    }
 });
 
 test('datasets: route 5 answering null, or an id that is not a string, is unreadable', async () => {
