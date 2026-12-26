@@ -261,7 +261,6 @@ const serve = async ({
             specId: reader.specId,
             version: reader.version,
             artifactDigest: reader.kind === 'version' ? reader.artifactDigest : undefined,
-            requireDigest: true,
             exactFile: readExactHistoricalFile,
             signal,
             cite,

@@ -861,22 +861,6 @@ const serveFileLink = async ({
     return reply(502, NOT_PREPARED);
 };
 
-/** Whether route 11 answered that a file will never be written: the problem of
- *  the job that failed for good. A problem whose action is `retry` is a file to
- *  wait for or a brief fault, and a 404 or 410 speaks of the version. */
-const failedForGood = async (answer: Response | null): Promise<boolean> => {
-    if (!answer || answer.status < 400 || [404, 410].includes(answer.status)) {
-        return false;
-    }
-
-    const body: unknown = await answer
-        .clone()
-        .json()
-        .catch(() => null);
-
-    return isProblem(body) && body.action !== 'retry';
-};
-
 /** Keeps the version link printed in a bundle before its file is delivered. */
 type CiteBundle = (specId: string, version: string, csvDigest: string) => Promise<void>;
 
@@ -903,29 +887,17 @@ const citeBundleBeforeRedirect = async (
 };
 
 /**
- * Serves a snapshot part on the `/v2` version path: reads the version's
- * facts (route 10), takes its CSV bundle through fileFor, and reads that
- * file's link (route 11) without following it, answering its 302 to storage
- * as a 302. The bundle zips the version's own CSV with its README, sources
- * and citation, so it holds the rows captured. A version kept from a pinned
- * frame makes no bundle, and a bundle listed with no wait can have failed for
- * good, which its link says (failedForGood). Either serves the file whose
- * `sha256:<sha256>` is the part's stored `artifactDigest` (the CSV its capture
- * kept, see captureVersion). When `requireDigest` is set, no other file may
- * stand in for that digest. A v1 capture's
- * `content_version` reads the same way: the id map answers 308 to its kept
- * version, which `fetch` follows. A file not written yet (a facts entry
- * marked pending, or route 11's 503 `file_pending`) answers 503 with route
- * 11's `Retry-After`, else BUSY_RETRY_AFTER_S. A withdrawn version answers
- * 410, and an expired or unknown one is not found. Facts that list neither the digest nor a
- * CSV, or list the digest with no link, and any other failure, answer 502.
+ * Reads a stored version's facts and the chosen file's download link. The bundle
+ * contains that version's CSV, README, sources, and citation. A snapshot with a
+ * captured digest takes the bundle when its CSV matches, or the exact artifact
+ * from the facts or archive. A pending bundle keeps its wait, and a refused
+ * download keeps its failure.
  */
 export const serveVersionDownload = async ({
     base,
     specId,
     version,
     artifactDigest,
-    requireDigest = false,
     exactFile,
     archivedVersionFile,
     signal,
@@ -936,7 +908,6 @@ export const serveVersionDownload = async ({
     specId: string;
     version: string;
     artifactDigest?: string;
-    requireDigest?: boolean;
     exactFile?: (
         target: HistoricalVersion & { digest: string },
         signal?: AbortSignal,
@@ -969,13 +940,11 @@ export const serveVersionDownload = async ({
 
         // A historical version can still own the exact bytes without a v2 mapping.
         if (factsRes.status === 404 && problem?.code === 'version_unknown') {
-            if (requireDigest && artifactDigest) return archivedFile(artifactDigest);
+            if (artifactDigest) return archivedFile(artifactDigest);
             // The authenticated fetch can follow a mapped version manually, where
             // Response.redirected stays false but the final URL is different.
             if (
                 archivedVersionFile &&
-                !requireDigest &&
-                !artifactDigest &&
                 isProblem(problem) &&
                 !factsRes.redirected &&
                 (!factsRes.url || factsRes.url === new URL(`${base}${factsPath}`).href)
@@ -998,15 +967,10 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    const unlisted =
-        !!artifactDigest &&
-        !Object.values(facts.files ?? {}).some(
-            ({ sha256 }) => !!sha256 && `sha256:${sha256}` === artifactDigest,
-        );
     const bundle = fileFor({ format: 'csv', bundle: true }, facts);
-    const serve = async (file: VersionFile, name: string, readFile: VersionRead = read) =>
+    const serve = async (file: VersionFile, name: string) =>
         citeBundleBeforeRedirect(
-            await serveFileLink({ file, read: readFile, withdrawn: STORED_WITHDRAWN, log }),
+            await serveFileLink({ file, read, withdrawn: STORED_WITHDRAWN, log }),
             cite,
             name,
             facts,
@@ -1015,53 +979,30 @@ export const serveVersionDownload = async ({
             STORED_WITHDRAWN,
         );
 
-    if (requireDigest && artifactDigest) {
-        const captured = fileFor({ digest: artifactDigest }, facts);
+    if (artifactDigest) {
+        const digest = artifactDigest.startsWith('sha256:')
+            ? artifactDigest
+            : `sha256:${artifactDigest}`;
+        const captured = fileFor({ digest }, facts);
         if (captured.kind === 'absent') return archivedFile(artifactDigest);
         if (captured.kind === 'pending') return reply(503, FILE_PENDING, captured.retryAfter);
-        return serve(captured.file, captured.name);
-    }
-
-    // The facts name no wait for a bundle that no job is writing, so its own
-    // link says whether one will be written.
-    const listed = facts.files?.bundle;
-    const unscheduled =
-        bundle.kind === 'pending' && listed?.href && listed.ready_in === undefined ? listed : null;
-
-    if (unscheduled) {
-        const answer = await read(unscheduled.href, { redirect: 'manual' });
-
-        if (!(await failedForGood(answer))) {
-            return serve(unscheduled, bundle.name, async () => answer);
+        if (digest !== keepDigest(facts) || bundle.kind === 'absent') {
+            return serve(captured.file, captured.name);
         }
-
-        log('the bundle failed for good, so the version CSV is served', {});
     }
 
-    const csv = artifactDigest && !unlisted ? { digest: artifactDigest } : PLAIN_CSV;
-    const found =
-        unscheduled || (bundle.kind === 'absent' && artifactDigest) ? fileFor(csv, facts) : bundle;
-
-    if (found.kind === 'absent') {
-        log(
-            artifactDigest
-                ? 'the version facts list no file to serve for the stored digest'
-                : 'the version facts list no bundle',
-            { digest: artifactDigest },
-        );
-
+    // The link knows whether a pending bundle with no estimated wait can be served.
+    const listed = facts.files?.bundle;
+    if (bundle.kind === 'pending' && listed?.href && listed.ready_in === undefined) {
+        return serve(listed, bundle.name);
+    }
+    if (bundle.kind === 'pending') return reply(503, FILE_PENDING, bundle.retryAfter);
+    if (bundle.kind === 'absent') {
+        log('the version facts list no bundle', {});
         return reply(502, NOT_PREPARED);
     }
 
-    if (found.kind === 'pending') {
-        return reply(503, FILE_PENDING, found.retryAfter);
-    }
-
-    if (unlisted && found !== bundle) {
-        logDigestFallback(specId, version, artifactDigest);
-    }
-
-    return serve(found.file, found.name);
+    return serve(bundle.file, bundle.name);
 };
 
 /**
