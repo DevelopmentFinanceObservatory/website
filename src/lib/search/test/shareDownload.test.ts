@@ -581,6 +581,8 @@ const V2_PARQUET = {
 // and route 11 answers `data`. Records every request.
 const versionPath = ({
     factsStatus = 200,
+    factsVersion = V2_CV,
+    factsUrl,
     files = {
         csv: V2_CSV,
         parquet: V2_PARQUET,
@@ -589,6 +591,8 @@ const versionPath = ({
     exempt,
 }: {
     factsStatus?: number;
+    factsVersion?: string;
+    factsUrl?: string;
     files?: Record<string, object>;
     data?: () => Response;
     exempt?: string;
@@ -603,9 +607,10 @@ const versionPath = ({
 
         const reply =
             factsStatus === 200
-                ? json(200, versionFacts({ id: V2_CV, dataset: V2_SPEC, files }))
+                ? json(200, versionFacts({ id: factsVersion, dataset: V2_SPEC, files }))
                 : problemReply(factsStatus, 'version_expired');
 
+        if (factsUrl) Object.defineProperty(reply, 'url', { value: factsUrl });
         return exempt ? contractExempt(reply, exempt) : reply;
     }) as typeof fetch);
 
@@ -697,6 +702,69 @@ test('a /v2 part whose version has no zip answers the link of the CSV under its 
         { url: `https://api${V2_VERSION}`, redirect: undefined },
         { url: `https://api${V2_VERSION}/data?format=csv`, redirect: 'manual' },
     ]);
+});
+
+test('a download without a digest uses CSV from the verified fixed version when there is no bundle', async () => {
+    const mappedVersion = `cv_${'ab'.repeat(16)}`;
+    const mappedPath = `/v2/datasets/${V2_SPEC}/versions/${mappedVersion}`;
+    const mappedCsv = { ...V2_CSV, href: `${mappedPath}/data?format=csv` };
+
+    for (const [label, api, csv] of [
+        ['exact', versionPath(), V2_CSV.href],
+        [
+            'mapped',
+            versionPath({
+                factsVersion: mappedVersion,
+                factsUrl: `https://api${mappedPath}`,
+                files: { csv: mappedCsv },
+            }),
+            mappedCsv.href,
+        ],
+        [
+            'mismatched facts',
+            versionPath({ factsVersion: mappedVersion, files: { csv: mappedCsv } }),
+            null,
+        ],
+        ['mismatched file href', versionPath({ files: { csv: mappedCsv } }), null],
+    ] as const) {
+        const answer = await serveVersionDownload({
+            base: 'https://api',
+            specId: V2_SPEC,
+            version: V2_CV,
+            fetchImpl: api.fetchImpl,
+        });
+
+        assert.deepEqual(
+            csv ? answer : [answer.kind, answer.kind === 'reply' && answer.status],
+            csv ? { kind: 'redirect', status: 302, location: STORAGE } : ['reply', 502],
+            label,
+        );
+        assert.deepEqual(
+            api.calls.map(({ url }) => url),
+            [`https://api${V2_VERSION}`, ...(csv ? [`https://api${csv}`] : [])],
+            label,
+        );
+    }
+});
+
+test('only an old share with a fixed version takes the no-digest snapshot reader', () => {
+    const target = { ...SNAPSHOT, artifactDigest: null };
+    const versions = true;
+    assert.deepEqual(shareDownloadReader({ share: {}, target, versions, nativeV2: true }), {
+        kind: 'legacy-version',
+        specId: target.specId,
+        version: target.contentVersion,
+    });
+    assert.deepEqual(shareDownloadReader({ share: {}, target, versions: false }), {
+        kind: 'snapshot',
+    });
+    assert.partialDeepStrictEqual(
+        shareDownloadReader({ share: { identityVersion: 2 }, target, versions }),
+        {
+            kind: 'refused',
+            status: 404,
+        },
+    );
 });
 
 test('a /v2 part serves its version as the zip, and waits for one being written', async () => {

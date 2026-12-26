@@ -23,6 +23,7 @@
 import { asRecord } from '../asRecord.ts';
 
 import { hasDefiniteSpec, type DefiniteHydratedPart, type HydratedPart } from './types.ts';
+import { SPEC_SHAPE, VERSION_SHAPE } from './versionLink.ts';
 
 /** The omission reason and warning code of withdrawn data. The pinned wire
  *  type leaves `reason` open and does not list it. */
@@ -54,7 +55,7 @@ export const THIS_VERSION_REPLACED = 'This version of the data was replaced.';
 type SuccessorRead = { method: 'GET'; href: string };
 export type VersionReplacement = { code: typeof VERSION_REPLACED; next?: SuccessorRead[] };
 
-const SUCCESSOR_PATH = /^\/v2\/datasets\/spec_[a-z0-9]+\/versions\/cv_[a-z0-9]+$/;
+const SUCCESSOR_PATH = /^\/v2\/datasets\/([^/]+)\/versions\/([^/]+)$/;
 
 /** A replaced fixed version can name an exact successor, which the reader can open separately. */
 export const versionReplacement = (body: unknown): VersionReplacement | null => {
@@ -64,7 +65,10 @@ export const versionReplacement = (body: unknown): VersionReplacement | null => 
     const next = Array.isArray(problem.next)
         ? problem.next.flatMap((entry): SuccessorRead[] => {
               const { method, href } = asRecord(entry) ?? {};
-              return method === 'GET' && typeof href === 'string' && SUCCESSOR_PATH.test(href)
+              if (method !== 'GET' || typeof href !== 'string') return [];
+
+              const [, dataset, version] = SUCCESSOR_PATH.exec(href) ?? [];
+              return dataset && version && SPEC_SHAPE.test(dataset) && VERSION_SHAPE.test(version)
                   ? [{ method, href }]
                   : [];
           })

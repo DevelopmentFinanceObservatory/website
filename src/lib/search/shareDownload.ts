@@ -901,8 +901,9 @@ const citeBundleBeforeRedirect = async (
  * Reads a stored version's facts and the chosen file's download link. The bundle
  * contains that version's CSV, README, sources, and citation. A snapshot with a
  * captured digest takes the bundle when its CSV matches, or the exact artifact
- * from the facts or archive. A pending bundle keeps its wait, and a refused
- * download keeps its failure.
+ * from the facts or archive. A fixed version without a digest uses its own CSV
+ * when there is no bundle. A pending bundle keeps its wait, and a refused download
+ * keeps its failure.
  */
 export const serveVersionDownload = async ({
     base,
@@ -976,9 +977,10 @@ export const serveVersionDownload = async ({
     }
 
     const facts = factsRes?.ok
-        ? ((await factsRes.json().catch(() => null)) as {
-              files?: Record<string, VersionFile>;
-          } | null)
+        ? ((await factsRes.json().catch(() => null)) as Pick<
+              VersionFacts,
+              'id' | 'dataset' | 'files'
+          > | null)
         : null;
 
     if (!facts) {
@@ -1018,7 +1020,26 @@ export const serveVersionDownload = async ({
     }
     if (bundle.kind === 'pending') return reply(503, FILE_PENDING, bundle.retryAfter);
     if (bundle.kind === 'absent') {
-        log('the version facts list no bundle', {});
+        // Without a capture digest, the exact version read binds the CSV, including
+        // a legacy pair the API redirects to an exact kept version.
+        const dataset = facts.dataset?.id;
+        if (
+            typeof dataset === 'string' &&
+            SPEC_SHAPE.test(dataset) &&
+            typeof facts.id === 'string' &&
+            VERSION_SHAPE.test(facts.id)
+        ) {
+            const canonicalPath = `/v2/datasets/${dataset}/versions/${facts.id}`;
+            const sameVersion = factsRes?.url
+                ? factsRes.url === new URL(`${base}${canonicalPath}`).href
+                : canonicalPath === factsPath;
+            if (sameVersion && facts.files?.csv?.href === `${canonicalPath}/data?format=csv`) {
+                const csv = fileFor(PLAIN_CSV, facts);
+                if (csv.kind === 'ready') return serve(csv.file, csv.name);
+                if (csv.kind === 'pending') return reply(503, FILE_PENDING, csv.retryAfter);
+            }
+        }
+        log('the version facts list neither a bundle nor a verified CSV', {});
         return reply(502, NOT_PREPARED);
     }
 
