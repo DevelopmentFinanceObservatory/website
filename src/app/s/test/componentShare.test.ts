@@ -404,7 +404,7 @@ test('a chart lists the warnings of its version, each sentence once, and one wit
     const notKept = {
         code: 'not_kept',
         severity: 'warn',
-        detail: 'This component does not keep its version.',
+        detail: 'The data shown here is kept until 22 January 2027.',
         params: { version: 'cv_a1', expires_at: '2027-01-22T00:00:00Z' },
     };
     const unknown = { code: 'some_new_code', severity: 'odd', detail: 'Read this with care.' };
@@ -449,8 +449,6 @@ test('a chart lists the warnings of its version, each sentence once, and one wit
 });
 
 test('a page says how long its data is kept once, and each day where its charts differ', () => {
-    const undated = { code: 'not_kept', severity: 'warn' };
-    const until = (day: string) => ({ ...undated, params: { expires_at: `${day}T00:00:00Z` } });
     const overlap = {
         code: 'places_or_donors_overlap',
         severity: 'warn',
@@ -465,6 +463,12 @@ test('a page says how long its data is kept once, and each day where its charts 
     const none = 'The data shown here is not kept permanently.';
     const january = 'The data shown here is kept until 22 January 2027.';
     const february = 'The data shown here is kept until 3 February 2027.';
+    const undated = { code: 'not_kept', severity: 'warn', detail: none };
+    const until = (day: string) => ({
+        ...undated,
+        detail: day === '2027-01-22' ? january : february,
+        params: { expires_at: `${day}T00:00:00Z` },
+    });
     const twice = 'Kenya comes into this figure twice: World already includes it.';
 
     // The page's list, then each card's.

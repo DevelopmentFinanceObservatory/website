@@ -62,6 +62,10 @@ const movedItem = {
     ...slotItem(V2_CARD, 1, false),
     kind: 'line',
     select: { intent: {} },
+    payload: {
+        ...slotItem(V2_CARD, 1, false).payload,
+        chart: lineDrawing(V2_CARD, { revision: 1, version: SLOT_CV }),
+    },
 };
 // What PAGE shows, or null once its owner withdrew it.
 let pageItems: object[] | null = [];
@@ -149,16 +153,6 @@ const apis = createServer(
                     { 'cache-control': 'no-cache' },
                 );
             case `/internal/presentation/components/${V2_CARD}/drawing`:
-                if (url.searchParams.get('revision') === '1') {
-                    return json({
-                        ...movedItem,
-                        payload: {
-                            ...movedItem.payload,
-                            chart: lineDrawing(V2_CARD, { revision: 1, version: SLOT_CV }),
-                        },
-                    });
-                }
-            // falls through
             case `/v2/components/${V2_CARD}`:
                 return json({ ...COMPONENT_BASE, id: V2_CARD, kind: 'line', revision: 3 });
             case `/api/presentation/components/${V1_CARD}/revisions/3/data`:
@@ -201,16 +195,16 @@ const apis = createServer(
                         'cache-control': CACHE.noStore,
                     })
                     .end();
-            case `/v2/components/${MOVED_PAGE}`:
-            case `/v2/components/${KEPT_PAGE}`:
+            case `/internal/presentation/components/${MOVED_PAGE}/drawing`:
+            case `/internal/presentation/components/${KEPT_PAGE}/drawing`:
                 return json({
                     ...COMPONENT_BASE,
-                    id: url.pathname.split('/').at(-1),
+                    id: url.pathname.split('/').at(-2),
                     kind: 'page',
                     title: 'A share',
                     live: false,
                     items: [
-                        url.pathname.endsWith(MOVED_PAGE) ? movedItem : slotItem(V2_CARD, 1, false),
+                        url.pathname.includes(MOVED_PAGE) ? movedItem : slotItem(V2_CARD, 1, false),
                     ],
                 });
             case `/api/presentation/shares/${MOVED}`:
@@ -234,6 +228,7 @@ const apis = createServer(
                         },
                     ],
                 });
+            case `/internal/presentation/components/${PAGE}/drawing`:
             case `/v2/components/${PAGE}`:
                 return pageItems
                     ? json({
@@ -505,7 +500,9 @@ test('a legacy share stays while its page holds a card with no drawing', routes,
         reads.push(...seen);
     }
 
-    assert.ok(reads.includes(`GET /v2/components/${KEPT_PAGE}?expand=items`));
+    assert.ok(
+        reads.includes(`GET /internal/presentation/components/${KEPT_PAGE}/drawing?expand=items`),
+    );
 });
 
 test(

@@ -589,23 +589,6 @@ test('an overlap warning names the places by their labels and shows no id', () =
     }
 });
 
-test('a version that is not kept says until when, where the warning gives a date', () => {
-    const textOf = (params?: Record<string, unknown>) =>
-        warningText({
-            code: 'not_kept',
-            severity: 'warn',
-            detail: 'This component does not keep its version.',
-            ...(params ? { params } : {}),
-        });
-
-    assert.match(textOf({ expires_at: '2027-01-22T23:30:00Z' }), /kept until 22 January 2027\.$/);
-
-    for (const params of [undefined, {}, { expires_at: 'soon' }, { expires_at: 7 }]) {
-        assert.match(textOf(params), /not kept/);
-        assert.doesNotMatch(textOf(params), /until|soon|version/);
-    }
-});
-
 test('a filter that leaves no row says so only once every page is read', () => {
     const page = { next: null, loadingMore: false };
 

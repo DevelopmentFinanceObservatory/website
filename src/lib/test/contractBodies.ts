@@ -154,8 +154,8 @@ const ROUTE_CACHE: [method: string, path: RegExp, value: string][] = [
     ['GET', /^\/v2\/datasets\/[^/]+\/options$/, CACHE.short],
     ['GET', /^\/v2\/graph\//, CACHE.short],
     ['GET', /^\/v2\/components\//, CACHE.componentRead],
-    ['POST', /^\/v2\/components$/, CACHE.componentWrite],
-    ['PATCH', /^\/v2\/components\//, CACHE.componentWrite],
+    ['POST', /^\/v2\/components(?:\/[^/]+\/fix)?$/, CACHE.componentWrite],
+    ['DELETE', /^\/v2\/components\//, CACHE.componentWrite],
 ];
 
 /**

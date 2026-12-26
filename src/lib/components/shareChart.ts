@@ -8,19 +8,20 @@ import {
     type Component,
     type ComponentBackend,
     ComponentError,
+    componentOf,
     type DrawnKind,
+    faultyItems,
     hasDrawing,
     isDrawn,
     isWithdrawal,
     logDrawingFailure,
-    READ_TIMEOUT_MS,
+    readBody,
     readComponent,
-    refusal,
     send,
     text,
+    withdrawnItems,
 } from './client.ts';
-import { everyInThrees } from './everyInThrees.ts';
-import { COMPONENT_ID, componentDrawingPath } from './paths.ts';
+import { componentDrawingPath, componentPath } from './paths.ts';
 
 /** The Studio card a shared component draws. */
 export type SharedWidget = Exclude<Widget, TextWidget>;
@@ -34,21 +35,17 @@ const DRAWN_TYPES: Record<DrawnKind, string> = {
 };
 
 /**
- * The card a component's first-party drawing draws, as Studio draws a live card
- * (`widgetFromLiveCard`), or null for a drawing of another component, revision or kind, and for one
- * that resolves none. `description` is the one the component's body states beside its payload,
- * and `rows` are the payload's. The card states `warnings`, those of its version.
+ * The card `component` draws, as Studio draws a live card (`widgetFromLiveCard`), from `value`, its
+ * body as the first-party drawing serves it. Null for a drawing of another component, revision or
+ * kind, and for one that resolves none. The card states the warnings of its version.
  */
-export const shareChartOf = (
-    id: string,
-    revision: number,
-    kind: unknown,
+const chartOf = (
+    { id, revision, kind, warnings }: Component,
     value: unknown,
-    warnings: Component['warnings'],
-    description?: unknown,
-    rows?: unknown,
 ): SharedWidget | null => {
-    const chart = asRecord(value);
+    const body = asRecord(value);
+    const payload = asRecord(body?.payload);
+    const chart = asRecord(payload?.chart);
     const drawing = asRecord(chart?.resolved_payload);
     const facts = asRecord(chart?.fact_summary);
 
@@ -68,7 +65,7 @@ export const shareChartOf = (
         {
             component_id: id,
             revision,
-            payload: describedPayload(drawing, description, rows),
+            payload: describedPayload(drawing, body?.description, payload?.rows),
             fact_summary: facts as LiveFactSummary,
             warnings,
         },
@@ -83,243 +80,93 @@ export const shareChartOf = (
     return drawn.kind === 'key_number' ? { ...drawn, label: title } : { ...drawn, title };
 };
 
-type DrawnCard = Pick<
-    Component,
-    'id' | 'revision' | 'kind' | 'selection' | 'drawnVersion' | 'since' | 'warnings'
->;
-
-/** Whether `card`'s drawing was not read although dfo-apis makes one for it. */
+/** Whether `card` shows no drawing although dfo-apis makes one for it. */
 export const drawingUnread = (card: Pick<Component, 'kind' | 'selection' | 'chart'>): boolean =>
     card.chart === null && hasDrawing(card);
 
-// Whether `signal` ended a read for any cause but its time: the reader left, or another card had
-// already failed (`everyInThrees`).
-const calledOff = (signal: AbortSignal | undefined): boolean =>
-    signal?.aborted === true && asRecord(signal.reason)?.name !== 'TimeoutError';
+/** `component`, read from `value`, with the card it draws and those its items draw. */
+const withCharts = (component: Component, value: unknown): Component => {
+    const items = asRecord(value)?.items;
+    const drawn = {
+        ...component,
+        chart: hasDrawing(component) ? chartOf(component, value) : null,
+        items: component.items.map((item, at) =>
+            typeof item === 'string' || !Array.isArray(items) ? item : withCharts(item, items[at]),
+        ),
+    };
+
+    if (drawingUnread(drawn)) {
+        logDrawingFailure(component.id, new ComponentError('backend_invalid'));
+    }
+
+    return drawn;
+};
 
 /**
- * The card a line, bar, table or key number draws, from the first-party
- * `GET /internal/presentation/components/{id}/drawing`. `backend.fetch` must
- * carry the site's proof (`apisFirstPartyFetch`). The route honours the
- * visitor `token`, so an owner reads an unpublished card. A card with a
- * `since` is read as it is now and names no revision, which draws the version
- * it shows: `?revision=N` draws the one that revision recorded, older once the
- * card has refreshed. A card saved in a page's slot has no `since` and names
- * its revision. `withdrawn` when dfo-apis refuses the drawing because the card
- * or its data was withdrawn (`isWithdrawal`). Null for a card with no drawing,
- * on any other refusal, and for a drawing of another card, revision or version
- * than `card` shows. A read that yields no card logs its status and code,
- * unless `backend.signal` called it off before its time ran out.
+ * Component `id` with its chart and those of its items, from one read of the first-party
+ * `GET /internal/presentation/components/{id}/drawing`. `backend.fetch` must carry the site's proof
+ * (`apisFirstPartyFetch`). Null when it is missing or private. Any other refusal throws.
  */
-export const readComponentChart = async (
+export const readDrawnComponent = async (
     backend: ComponentBackend,
-    card: DrawnCard,
-    token?: string,
-): Promise<SharedWidget | 'withdrawn' | null> => {
-    if (!hasDrawing(card) || !COMPONENT_ID.test(card.id)) return null;
+    id: string,
+): Promise<Component | null> => {
+    const res = await send(backend, `${componentDrawingPath(id)}?expand=items`);
 
-    // A slot saved with the page has no `since`. Any other drawn card has one.
-    const query = card.since === null ? `?revision=${card.revision}` : '';
+    if (res.status === 404) {
+        await res.body?.cancel();
 
-    try {
-        const res = await send(backend, `${componentDrawingPath(card.id)}${query}`, {}, token);
-
-        if (!res.ok) throw await refusal(res);
-
-        const body = asRecord(await res.json().catch(() => null));
-
-        if (body?.id !== card.id || body.revision !== card.revision) {
-            throw new ComponentError('backend_invalid', res.status);
-        }
-
-        // The card refreshed between its read and this one, so its rows are of another version.
-        if (text(asRecord(body.drawn_on)?.version) !== card.drawnVersion) {
-            throw new ComponentError('drawn_version_changed', res.status);
-        }
-
-        const payload = asRecord(body.payload);
-        const drawing = asRecord(payload?.chart);
-        const chart = shareChartOf(
-            card.id,
-            card.revision,
-            card.kind,
-            drawing,
-            card.warnings,
-            body.description,
-            payload?.rows,
-        );
-
-        if (!chart) throw new ComponentError('backend_invalid', res.status);
-
-        return chart;
-    } catch (error) {
-        if (!calledOff(backend.signal)) logDrawingFailure(card.id, error);
-
-        return isWithdrawal(error) ? 'withdrawn' : null;
+        return null;
     }
-};
 
-/** Whether dfo-apis draws every one of `cards` for this site to show. A card's `intent` says it has
- *  a drawing, which dfo-apis can still refuse or answer without its chart. */
-export const everyCardDraws = (
-    backend: ComponentBackend,
-    cards: readonly Component[],
-): Promise<boolean> =>
-    everyInThrees(cards, backend.signal, async (card, _, signal) => {
-        const drawn = await readComponentChart({ ...backend, signal }, card);
+    const component = await readBody(res, id, (value) => {
+        const read = componentOf(value);
 
-        return drawn !== null && drawn !== 'withdrawn';
+        return read && withCharts(read, value);
     });
 
-/** `component` and its expanded items with the card each data component draws
- *  (`readComponentChart`), read three at a time. A drawing not read within
- *  READ_TIMEOUT_MS of the first is null, as a failed read is, and one line logs
- *  how many were never asked for. A withdrawn item becomes its id, as an item
- *  dfo-apis does not serve is, so nothing read of it earlier is shown. Null
- *  when `component` itself is withdrawn. */
-export const withCharts = async (
-    backend: ComponentBackend,
-    component: Component,
-    token?: string,
-): Promise<Component | null> => {
-    const cards = [component, ...component.items].filter(
-        (card): card is Component => typeof card !== 'string' && hasDrawing(card),
-    );
-    const charts = new Map<Component, SharedWidget | 'withdrawn' | null>();
-    const deadline = AbortSignal.timeout(READ_TIMEOUT_MS);
-
-    await everyInThrees(
-        cards,
-        backend.signal ? AbortSignal.any([deadline, backend.signal]) : deadline,
-        async (card, _, signal) => {
-            charts.set(card, await readComponentChart({ ...backend, signal }, card, token));
-
-            return true;
-        },
-    );
-
-    if (charts.size < cards.length) {
-        console.error('component drawings skipped at the deadline', {
-            component: component.id,
-            skipped: cards.length - charts.size,
-        });
+    for (const item of faultyItems(component)) {
+        logDrawingFailure(item, new ComponentError(component.problems[item]!));
     }
 
-    const drawn = (card: Component): Component | null => {
-        const chart = charts.get(card) ?? null;
-
-        return chart === 'withdrawn' ? null : { ...card, chart };
-    };
-    const shown = drawn(component);
-
-    return (
-        shown && {
-            ...shown,
-            items: component.items.map((item) =>
-                typeof item === 'string' ? item : (drawn(item) ?? item.id),
-            ),
-        }
-    );
-};
-
-// How long the reads of `withdrawnOf` may take together.
-const WITHDRAWN_CHECK_MS = 10_000;
-
-// What was withdrawn of page `component`, shown as `shown`: the items (`items`), and whether they
-// are every data card it shows (`every`). Notes do not count. dfo-apis serves a card it cannot show
-// as its id, whatever the cause, so only that card's own refusal tells, and a read with no verdict
-// counts as a card that stands, one not done in WITHDRAWN_CHECK_MS included. Without `all` the reads
-// end at the first that does.
-const withdrawnOf = async (
-    backend: ComponentBackend,
-    component: Component,
-    shown: Component,
-    { all }: { all: boolean },
-): Promise<{ items: string[]; every: boolean }> => {
-    const items: string[] = [];
-
-    if (component.kind !== 'page') return { items, every: false };
-
-    const ids = shown.items.flatMap((id, index) =>
-        typeof id === 'string'
-            ? // Served whole, and made an id by `withCharts` for its withdrawn drawing.
-              [{ id, drawingGone: typeof component.items[index] !== 'string' }]
-            : [],
-    );
-    let stands = shown.items.some((item) => typeof item !== 'string' && item.kind !== 'note');
-    const deadline = AbortSignal.timeout(WITHDRAWN_CHECK_MS);
-    const asked = await everyInThrees(
-        ids,
-        backend.signal ? AbortSignal.any([deadline, backend.signal]) : deadline,
-        async ({ id, drawingGone }, _, signal) => {
-            try {
-                if (!drawingGone) {
-                    const read = await readComponent({ ...backend, signal }, id, {
-                        throwWithdrawn: true,
-                    });
-
-                    if (read?.component.kind === 'note') return true;
-
-                    stands = true;
-
-                    return all;
-                }
-            } catch (error) {
-                if (!isWithdrawal(error)) {
-                    if (!calledOff(signal)) {
-                        console.error('component_item_unavailable', {
-                            component: id,
-                            code: error instanceof ComponentError ? error.code : String(error),
-                        });
-                    }
-
-                    stands = true;
-
-                    return all;
-                }
-            }
-
-            items.push(id);
-
-            return true;
-        },
-    );
-
-    return { items, every: asked && !stands && items.length > 0 };
+    // This route states no links to the image, which every published component has.
+    return { ...component, imageHref: `${componentPath(id)}?format=png` };
 };
 
 /**
  * Published component `id` with its charts, `withdrawn` when dfo-apis says it or its data was
  * taken back (`isWithdrawal`), or null when it is missing, private, or past its keeping. Any other
- * failed read throws. `drawings` is the backend `withCharts` reads. Without `expand` a page's items
- * are ids, and none of their charts is read. With `byCards` a page is withdrawn when
- * every data card it shows is, and else names the withdrawn ones (`withdrawnItems`).
+ * failed read throws. `drawings` is `backend` with the site's proof (`readDrawnComponent`).
  */
 export const readSharedComponent = async (
     backend: ComponentBackend,
     drawings: ComponentBackend,
     id: string,
-    { expand = true, byCards = false }: { expand?: boolean; byCards?: boolean } = {},
 ): Promise<Component | 'withdrawn' | null> => {
     try {
-        const found = await readComponent(backend, id, { expand, throwWithdrawn: true });
-
-        if (!found?.component.published) return null;
-
-        const shown = await withCharts(drawings, found.component);
-
-        if (!shown) return 'withdrawn';
-        if (!byCards) return shown;
-
-        const { items, every } = await withdrawnOf(backend, found.component, shown, {
-            all: expand,
-        });
-
-        return every ? 'withdrawn' : { ...shown, withdrawnItems: items };
+        return await readDrawnComponent(drawings, id);
     } catch (error) {
         if (isWithdrawal(error)) return 'withdrawn';
-        if (error instanceof ComponentError && error.status === 410) return null;
+        if (!(error instanceof ComponentError)) throw error;
+        if (error.status === 410) return null;
+
+        // A card too large to send with its chart can still be read as rows.
+        if (error.code === 'select_limit_exceeded') {
+            return (await readComponent(backend, id))?.component ?? null;
+        }
 
         throw error;
     }
+};
+
+/** Whether `component` is a page and every data card it shows was withdrawn. Notes do not count. */
+export const everyCardWithdrawn = (component: Component): boolean => {
+    const withdrawn = withdrawnItems(component);
+
+    return (
+        withdrawn.length > 0 &&
+        component.items.every((item) =>
+            typeof item === 'string' ? withdrawn.includes(item) : item.kind === 'note',
+        )
+    );
 };

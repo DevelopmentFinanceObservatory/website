@@ -7,7 +7,7 @@
  */
 
 import { LIBRARY_AUTHOR, type LibraryArtifact } from './artifact.ts';
-import type { Component } from '../components/client.ts';
+import { type Component, withdrawnItems } from '../components/client.ts';
 import { drawingUnread } from '../components/shareChart.ts';
 import { citeRetrievedOf, citeTitleOf, listOf } from '../share/cardFacts.ts';
 import { citeForms, type PanelCite, utcDay } from '../studio/descriptionBlocks.ts';
@@ -52,7 +52,7 @@ export const componentCards = (
         return { dataIds, charts: [], withdrawn: [] };
     }
 
-    const gone = new Set(component.withdrawnItems);
+    const gone = new Set(withdrawnItems(component));
     const items = (component.kind === 'page' ? component.items : [component]).flatMap((item) => {
         if (typeof item === 'string') {
             return [{ withdrawn: gone.has(item), drawn: null }];

@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { applyMigrations } from '../../../../db/apply-migrations.ts';
 import { user } from '../../../../db/schema.ts';
 import { createTestDatabase } from '../../../../db/test/harness.ts';
-import { CACHE, COMPONENT_BASE, componentJson, datasetRef } from '../../test/contractBodies.ts';
+import { COMPONENT_BASE, componentJson, datasetRef } from '../../test/contractBodies.ts';
 
 // Types only: the modules load after ../../test/serverModules.ts below.
 import type { LibraryAdminDeps, LibraryStore } from '../admin.ts';
@@ -465,26 +465,27 @@ test('library admin handlers', async (t) => {
                     version: `cv_${'a'.repeat(32)}`,
                 },
             };
-            const copy = { ...card, id: 'comp_0000000000000000000000000D' };
+            const page = {
+                ...COMPONENT_BASE,
+                kind: 'page',
+                title: 'Aid',
+                live: false,
+                items: [card.id],
+            };
             const pages = new Map<string, string>();
             const withdrawn: string[] = [];
             // dfo-apis' components: a page for each idempotency key.
             const fetcher: typeof fetch = async (input, init) => {
                 const { pathname } = new URL(String(input));
                 const id = pathname.split('/').at(-1)!;
-                const sent = init?.body ? JSON.parse(String(init.body)) : null;
 
                 if (init?.method === 'DELETE') {
                     withdrawn.push(id);
 
-                    return new Response(null, {
-                        status: 204,
-                        headers: { 'cache-control': CACHE.noStore },
-                    });
+                    return componentJson({ ...page, id, withdrawn: true });
                 }
 
                 if (id === card.id) return componentJson(card);
-                if (sent?.kind === 'line') return componentJson(copy, { status: 201 });
 
                 const key = new Headers(init?.headers).get('idempotency-key');
 
@@ -495,14 +496,7 @@ test('library admin handlers', async (t) => {
                 }
 
                 return componentJson(
-                    {
-                        ...COMPONENT_BASE,
-                        id: key ? pages.get(key) : id,
-                        kind: 'page',
-                        title: 'Aid',
-                        live: false,
-                        items: [copy],
-                    },
+                    { ...page, id: key ? pages.get(key) : id },
                     {
                         status: made ? 201 : 200,
                         headers: {

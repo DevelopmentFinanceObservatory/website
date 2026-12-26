@@ -48,9 +48,9 @@ export type Component = {
     items: (string | Component)[];
     /** How the page's author laid out its items, one entry each, or null when it states none. */
     layout: LayoutCard[] | null;
-    /** The items served as ids whose own read says they were withdrawn, which
-     *  only a Library artifact's page asks (`readSharedComponent`). */
-    withdrawnItems?: string[];
+    /** The code of the problem that keeps each item an id, by that id. Only the
+     *  first-party drawing states it (`readSharedComponent`). */
+    problems: Record<string, string>;
     /** Whether a page can show a change made after its own revision. Null on
      *  every other kind. */
     live: boolean | null;
@@ -61,7 +61,7 @@ export type Component = {
     /** The warnings of the version drawn, in the order served. */
     warnings: Warning[];
     /** The card a data component draws, which only the first-party routes
-     *  serve (`withCharts`). Null from every other read. */
+     *  serve (`readSharedComponent`). Null from every other read. */
     chart: SharedWidget | null;
     /** The link a citation's version is cited by. */
     citeAs: string | null;
@@ -127,17 +127,37 @@ export class ComponentError extends Error {
     /** Whether asking again can succeed: a call that got no answer, or a
      *  refusal a retry can outlive (refusalRetryable). */
     readonly retryable: boolean;
+    /** The member of the request's body a refusal is about, as a JSON pointer. */
+    readonly pointer: string | null;
 
-    constructor(code: string, status?: number, retryable = false) {
+    constructor(code: string, status?: number, retryable = false, pointer: string | null = null) {
         super(`dfo-apis components: ${code}`);
         this.name = 'ComponentError';
         this.code = code;
         this.status = status;
         this.retryable = retryable;
+        this.pointer = pointer;
     }
 }
 
 export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
+/** The place in a page's `items` that `pointer`, such as `/items/3/title`, leads to. */
+export const itemPlace = (pointer: unknown): number | null => {
+    const place = /^\/items\/(\d+)(?:\/|$)/.exec(text(pointer) ?? '')?.[1];
+
+    return place === undefined ? null : Number(place);
+};
+
+const problemsOf = (value: unknown, items: Component['items']): Component['problems'] =>
+    Object.fromEntries(
+        (Array.isArray(value) ? value : []).flatMap((entry) => {
+            const { pointer, code } = asRecord(entry) ?? {};
+            const item = items[itemPlace(pointer) ?? -1];
+
+            return typeof item === 'string' && typeof code === 'string' ? [[item, code]] : [];
+        }),
+    );
 
 export const componentOf = (value: unknown, expanded = true): Component | null => {
     const body = asRecord(value);
@@ -209,6 +229,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
             : [],
         items,
         layout: body.kind === 'page' ? readPageLayout(body.layout, items.length) : null,
+        problems: problemsOf(body.problems, items),
         live: body.kind === 'page' ? (body.live as boolean) : null,
         rows,
         droppedRows: served.length - rows.length,
@@ -236,6 +257,23 @@ const WITHDRAWAL_CODES: ReadonlySet<string> = new Set([
 export const isWithdrawal = (error: unknown): boolean =>
     error instanceof ComponentError && error.status === 410 && WITHDRAWAL_CODES.has(error.code);
 
+// The other codes of an item that reading it again does not change.
+const SETTLED_CODES: ReadonlySet<string> = new Set([
+    ...WITHDRAWAL_CODES,
+    'not_found',
+    'version_expired',
+    'binding_invalid',
+    'select_limit_exceeded',
+]);
+
+/** The items of `page` served as ids because they or their data were withdrawn. */
+export const withdrawnItems = ({ problems }: Component): string[] =>
+    Object.keys(problems).filter((id) => WITHDRAWAL_CODES.has(problems[id]!));
+
+/** The items of `page` served as ids for a fault that may pass. */
+export const faultyItems = ({ problems }: Component): string[] =>
+    Object.keys(problems).filter((id) => !SETTLED_CODES.has(problems[id]!));
+
 /** The code of a call that got no reply the site takes. */
 const unsentCode = (error: unknown): string =>
     error instanceof ApisRedirectError || error instanceof ApisProofError
@@ -250,8 +288,8 @@ export const logDrawingFailure = (component: string, error: unknown): void => {
     console.error('component drawing failed', { component, status, code });
 };
 
-// The longest a call to dfo-apis takes, and the longest a page's charts take together.
-export const READ_TIMEOUT_MS = 30_000;
+// The longest a call to dfo-apis takes.
+const READ_TIMEOUT_MS = 30_000;
 
 export const send = async (
     backend: ComponentBackend,
@@ -288,13 +326,20 @@ export const refusal = async (res: Response): Promise<ComponentError> => {
         typeof code === 'string' && ERROR_CODE.test(code) ? code : 'backend_refused',
         res.status,
         refusalRetryable(body, res.status),
+        text(body?.pointer),
     );
 };
 
-const readBody = async (res: Response, id?: string): Promise<Component> => {
+/** The component a reply's body gives, as `read` reads it. Throws a refusal, and a body that is no
+ *  component or not `id`'s. */
+export const readBody = async (
+    res: Response,
+    id?: string,
+    read: (body: unknown) => Component | null = componentOf,
+): Promise<Component> => {
     if (!res.ok) throw await refusal(res);
 
-    const component = componentOf(await res.json().catch(() => null));
+    const component = read(await res.json().catch(() => null));
 
     if (!component || (id && component.id !== id)) {
         throw new ComponentError('backend_invalid');
@@ -388,104 +433,74 @@ export const resolveComponentAlias = async (
     return { id: match[1], ...(match[2] ? { revision: Number(match[2]) } : {}) };
 };
 
-/** Creates a component. Under one `idempotencyKey` (16 to 128 characters of
- *  `[A-Za-z0-9_-]`) the API makes one component: the same body again answers
- *  it, and another body is refused `idempotency_key_reused`. `onMade` gets the
- *  id of a component this call made, which the API answers 201, and is not
- *  called for one an earlier call made. */
-export const createComponent = async (
+/** An item of a page to create: a note, or component `from` at its `revision`, shown with the
+ *  words and view given here. A `saved` item stays as it is when the page is made, and any other
+ *  follows its component. */
+export type PageItem = { title?: string; saved?: true } & (
+    | { kind: 'note'; text: string }
+    | { from: string; revision: number; text?: string; view?: ComponentView }
+);
+
+export type NewPage = {
+    title?: string;
+    text?: string;
+    items: PageItem[];
+    layout?: LayoutCard[];
+    /** Only the Library's token may list a page. */
+    listed?: true;
+};
+
+/** Creates a published page with its items, all or none. Under one `idempotencyKey` (16 to 128
+ *  characters of `[A-Za-z0-9_-]`) the API makes one page: the same body again answers it, and
+ *  another body is refused `idempotency_key_reused`. */
+export const createPage = async (
     backend: ComponentBackend,
-    draft: {
-        kind: Component['kind'];
-        view?: ComponentView;
-        title?: string;
-        text?: string;
-        items?: string[];
-        layout?: LayoutCard[];
-        source?: { dataset: string; version?: string };
-        select?: Record<string, unknown>;
-        published?: boolean;
-    },
+    page: NewPage,
     token: string,
     idempotencyKey: string,
-    onMade?: (id: string) => void,
-): Promise<Component> => {
-    const res = await send(
-        backend,
-        '/v2/components',
-        {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey },
-            body: JSON.stringify({ published: true, ...draft }),
-        },
-        token,
-    );
-    const component = await readBody(res);
-
-    if (res.status === 201) onMade?.(component.id);
-
-    return component;
-};
-
-/** Withdraws the caller's own component `id`. */
-export const withdrawComponent = async (
-    backend: ComponentBackend,
-    id: string,
-    token: string,
-): Promise<void> => {
-    const current = await readComponent(backend, id, { token });
-
-    if (current === null) return;
-    if (!current.etag) throw new ComponentError('backend_invalid');
-
-    const res = await send(
-        backend,
-        componentPath(id),
-        { method: 'DELETE', headers: { 'if-match': current.etag } },
-        token,
+): Promise<Component> =>
+    readBody(
+        await send(
+            backend,
+            '/v2/components',
+            {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey },
+                body: JSON.stringify({ kind: 'page', ...page }),
+            },
+            token,
+        ),
     );
 
-    if (!res.ok && res.status !== 404) throw await refusal(res);
-
-    await res.body?.cancel();
-};
-
+/** Fixes the caller's own page `id` to the data it shows, or withdraws it. False when there is no
+ *  such page. */
 export const mutatePage = async (
     backend: ComponentBackend,
     id: string,
     token: string,
-    action: 'snapshot' | 'delete' | 'publish',
-    { revision, listed = false }: { revision?: number; listed?: boolean } = {},
+    action: 'snapshot' | 'delete',
 ): Promise<boolean> => {
     const current = await readComponent(backend, id, { token });
 
     if (current === null) return false;
-    if (revision !== undefined && current.component.revision !== revision) {
-        throw new ComponentError('edit_conflict', 409);
-    }
-
     if (current.component.kind !== 'page') throw new ComponentError('unsupported_kind');
     if (!current.etag || !STRONG_ETAG.test(current.etag)) {
         throw new ComponentError('backend_invalid');
     }
 
-    const patch =
-        action === 'snapshot'
-            ? { fix: true, require_snapshot: true }
-            : { published: true, ...(listed ? { listed } : {}) };
-    const res = await send(
-        backend,
-        componentPath(id),
-        {
-            method: action === 'delete' ? 'DELETE' : 'PATCH',
-            headers: {
-                'if-match': current.etag,
-                ...(action === 'delete' ? {} : { 'content-type': 'application/merge-patch+json' }),
-            },
-            ...(action === 'delete' ? {} : { body: JSON.stringify(patch) }),
-        },
-        token,
-    );
+    const match = { 'if-match': current.etag };
+    const res = await (action === 'delete'
+        ? send(backend, componentPath(id), { method: 'DELETE', headers: match }, token)
+        : send(
+              backend,
+              `${componentPath(id)}/fix`,
+              {
+                  method: 'POST',
+                  headers: { ...match, 'content-type': 'application/json' },
+                  body: JSON.stringify({ require_snapshot: true }),
+              },
+              token,
+          ));
 
     if (!res.ok && res.status !== 404) throw await refusal(res);
 
