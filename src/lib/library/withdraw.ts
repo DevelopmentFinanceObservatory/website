@@ -38,7 +38,10 @@ export const takeDownShare = async (
 
         return 'done';
     } catch (error) {
-        if (error instanceof SharesError || error instanceof ComponentError) {
+        if (error instanceof SharesError) {
+            return error.code === 'share_not_found' ? 'done' : error.code;
+        }
+        if (error instanceof ComponentError) {
             return error.code === 'not_found' ? 'done' : error.code;
         }
 

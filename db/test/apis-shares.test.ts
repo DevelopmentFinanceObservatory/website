@@ -201,7 +201,7 @@ test('owner writes to shares held in dfo-apis', async (t) => {
     });
 
     await t.test(
-        'protected metadata never invalidates an owner token before the snapshot write',
+        'protected writes keep the token unless the share store confirms its loss',
         async (t) => {
             const versionSetting = process.env.V2_VERSIONS_ENABLED;
             process.env.V2_VERSIONS_ENABLED = 'true';
@@ -276,21 +276,25 @@ test('owner writes to shares held in dfo-apis', async (t) => {
             ]);
 
             const removal = { shareId: 'Ab3dEf7z', userId: 'owner' };
-            await putShareToken(db, { ...removal, writeToken: 'shw_made' });
-            for (const [extra, expected] of [
-                [{}, 'forbidden'],
-                [{ cause: 'write_token_invalid' }, 'not_found'],
+            for (const [status, code, extra, gone] of [
+                [404, 'not_found', {}, false],
+                [404, 'not_found', { cause: 'route_missing' }, false],
+                [404, 'not_found', { cause: 'frame_unavailable' }, false],
+                [404, 'not_found', { cause: 'share_not_found' }, true],
+                [403, 'forbidden', {}, false],
+                [403, 'forbidden', { cause: 'write_token_invalid' }, true],
             ] as const) {
-                const service = backendOf(() => problemReply(403, 'forbidden', extra)).backend;
+                await putShareToken(db, { ...removal, writeToken: 'shw_made' });
+                const service = backendOf(() => problemReply(status, code, extra)).backend;
                 const attempt = ownerShareWrite(
                     { db, backend: { ...service, firstPartyFetch: service.fetch }, expire },
                     { ...removal, action: 'delete' },
                 );
-                if (expected === 'forbidden') {
-                    await assert.rejects(attempt, { code: expected });
+                if (!gone) {
+                    await assert.rejects(attempt, { status });
                     assert.equal(await readShareToken(db, removal), 'shw_made');
                 } else {
-                    assert.equal(await attempt, expected);
+                    assert.equal(await attempt, 'not_found');
                     assert.equal(await readShareToken(db, removal), null);
                 }
             }

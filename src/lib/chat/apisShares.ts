@@ -220,8 +220,8 @@ const issueCards = (
     return cardIds.length ? { cardIds, beyondCards: ids.includes(null) } : {};
 };
 
-// The private route distinguishes a missing service grant from a rejected
-// share token. Only the latter allows the account to forget its token.
+// A protected route can be missing on an older API. Only a refusal from
+// the share store proves that the share is gone or its token is invalid.
 const shareRefusal = (status: number, code: unknown, cause: unknown): unknown => {
     if (status === 403 && code === 'forbidden' && cause === 'write_token_invalid') return cause;
     if (
@@ -244,10 +244,17 @@ const refusalOf = async (
     res: Response,
     sent: unknown,
     privateRoute: boolean,
+    ownerWrite: boolean,
 ): Promise<SharesError> => {
     const body = namedWithdrawal(asRecord(await res.json().catch(() => null)));
     const raw = body?.['code'];
     const code = privateRoute ? shareRefusal(res.status, raw, body?.['cause']) : raw;
+    if (ownerWrite && res.status === 404 && (code === 'not_found' || code === 'share_not_found')) {
+        // Only v1 reports a missing share without a cause.
+        const gone =
+            code === 'not_found' && (!privateRoute || body?.['cause'] === 'share_not_found');
+        return new SharesError(gone ? 'share_not_found' : 'backend_refused', { status: 404 });
+    }
     const wait = Number(res.headers.get('retry-after'));
     const params = asRecord(body?.['params']);
     const cause = privateRoute ? params?.['frame_reason'] : asRecord(body?.['cause'])?.['code'];
@@ -327,7 +334,7 @@ const send = async (
 
         // A 304 answers a request that sent `If-None-Match`.
         if (!res.ok && !(init.ifNoneMatch && res.status === 304)) {
-            throw await refusalOf(res, init.body, privateRoute);
+            throw await refusalOf(res, init.body, privateRoute, Boolean(init.token));
         }
     } finally {
         if (timer) {
@@ -774,7 +781,7 @@ export const createOwnedShare = async (
                 : String(kept),
     });
 
-    if (removed !== 'deleted' && removed !== 'not_found') {
+    if (removed !== 'deleted' && removed !== 'share_not_found') {
         await keepForCleanup(db, { shareId: id, userId, writeToken, reason: removed }).catch(
             (error: unknown) => {
                 console.error('share_cleanup_not_recorded', {
@@ -791,7 +798,7 @@ export const createOwnedShare = async (
 
 // The refusals that say the share is gone or its token grants nothing.
 const isLostShare = ({ code, status }: SharesError): boolean =>
-    (status === 404 && code === 'not_found') ||
+    (status === 404 && code === 'share_not_found') ||
     (status === 403 && code === 'write_token_invalid') ||
     (status === 401 && code === 'write_token_required');
 
@@ -912,7 +919,7 @@ export const takeDownUserShares = async (
                         throw error;
                     }
 
-                    if (error.code !== 'not_found') {
+                    if (error.code !== 'share_not_found') {
                         await keepForCleanup(db, {
                             shareId,
                             userId,
