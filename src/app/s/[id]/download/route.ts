@@ -24,6 +24,7 @@ import { citeDownloadedVersion, pinDownload } from '@/lib/search/snapshot';
 import {
     downloadAllowance,
     readExactHistoricalFile,
+    readHistoricalVersionDownload,
     readVersionFile,
     resolveRetiredArtifact,
 } from '@/lib/search/storedFile';
@@ -48,7 +49,12 @@ const TOO_MANY = {
 // This instance's requests held open on the Datasets API.
 const upstreamWaits = createWaitGate(MAX_UPSTREAM_WAITS);
 
-type Reply = (status: number, text: string, headers?: Record<string, string>) => Response;
+type Reply = (
+    status: number,
+    text: string,
+    headers?: Record<string, string>,
+    successor?: string,
+) => Response;
 type Redirect = (status: 302 | 303, location: string) => Response;
 
 // GET /s/<id>/download[?part=&format=&bundle=] → 302 to the file of one
@@ -74,8 +80,8 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const allowance = await downloadAllowance(req);
 
-    const reply: Reply = (status, text, headers = {}) =>
-        new Response(shareDownloadText(id, text), {
+    const reply: Reply = (status, text, headers = {}, successor) =>
+        new Response(shareDownloadText(id, text, successor), {
             status,
             headers: {
                 ...allowance.headers,
@@ -108,13 +114,14 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
 
             return 'url' in file
                 ? redirect(answer.status, file.url)
-                : reply(file.status, file.message);
+                : reply(file.status, file.message, undefined, file.next?.[0]?.href);
         }
 
         return reply(
             answer.status,
             answer.text,
             answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {},
+            answer.next?.[0]?.href,
         );
     } catch (error) {
         if (isWithdrawal(error)) return reply(410, THIS_VERSION_WITHDRAWN);
@@ -260,9 +267,9 @@ const serve = async ({
             base: searchApiBase(),
             specId: reader.specId,
             version: reader.version,
-            artifactDigest: reader.kind === 'version' ? reader.artifactDigest : undefined,
-            requireDigest: true,
-            exactFile: readExactHistoricalFile,
+            ...(reader.kind === 'version'
+                ? { artifactDigest: reader.artifactDigest, exactFile: readExactHistoricalFile }
+                : { archivedVersionFile: readHistoricalVersionDownload }),
             signal,
             cite,
         });

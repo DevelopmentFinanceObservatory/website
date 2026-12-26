@@ -293,6 +293,35 @@ test('a replaced version of a link that names no successor reads as withdrawn', 
     ]);
 });
 
+test('a replaced version opens only a validated GET of an exact successor', async () => {
+    const url = `/v2/datasets/${NEW_SPEC}/versions/${NEW_CV}`;
+    const link = openLinkOf(new URLSearchParams({ spec: SPEC, v: CV }));
+    assert.ok(link?.kind === 'datasets');
+    const { calls, fetchImpl } = api((_method, path) =>
+        path === url
+            ? json(200, versionFacts({ id: NEW_CV, dataset: NEW_SPEC }))
+            : json(
+                  410,
+                  problemBody(410, 'version_replaced', {
+                      next: [
+                          {
+                              method: 'POST',
+                              href: `/v2/datasets/${NEW_SPEC}/versions/${CV}`,
+                              body: {},
+                          },
+                          { method: 'GET', href: `/v2/datasets/%2e%2e/versions/${NEW_CV}` },
+                          { method: 'GET', href: url },
+                      ],
+                  }),
+              ),
+    );
+    const [opened] = await openVersions(link.targets, { base: '', fetchImpl });
+
+    assert.ok(opened?.facts);
+    assert.equal(opened.instead, 'successor');
+    assert.deepEqual(calls, [`GET /v2/datasets/${SPEC}/versions/${CV}`, `GET ${url}`]);
+});
+
 test('a replaced standalone link keeps the successor’s latest-data fallback', async () => {
     const link = openLinkOf(new URLSearchParams({ spec: SPEC, v: CV }));
     assert.ok(link?.kind === 'datasets');

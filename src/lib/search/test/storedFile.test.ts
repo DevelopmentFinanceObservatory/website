@@ -7,8 +7,10 @@
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
 
+import { problemReply } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 
 import type { NextRequest } from 'next/server';
@@ -215,9 +217,18 @@ test('retired exact links use first-party access and never forward caller creden
     const version = `cv_${'b'.repeat(32)}`;
     const digest = `sha256:${'c'.repeat(64)}`;
     const requested: { url: string; headers: Headers }[] = [];
-    let mode: 'ok' | 'withdrawn' | 'missing' | 'redirect' = 'ok';
+    let mode: 'ok' | 'withdrawn' | 'replaced' | 'missing' | 'redirect' = 'ok';
+    const successor = `/v2/datasets/${spec}/versions/cv_${'f'.repeat(32)}`;
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
         requested.push({ url: String(input), headers: new Headers(init?.headers) });
+        if (mode === 'replaced') {
+            return contractExempt(
+                problemReply(410, 'version_replaced', {
+                    next: [{ method: 'GET', href: successor }],
+                }),
+                'The saved-file API starts sending version_replaced after this consumer deploys.',
+            );
+        }
         if (mode === 'redirect')
             return contractExempt(
                 new Response(null, {
@@ -260,12 +271,199 @@ test('retired exact links use first-party access and never forward caller creden
     assert.ok(requested[0]?.url.includes('/internal/presentation/'));
     mode = 'withdrawn';
     assert.equal(((await resolveRetiredArtifact(path, request)) as { status: number }).status, 410);
+    mode = 'replaced';
+    assert.partialDeepStrictEqual(await resolveRetiredArtifact(path, request), {
+        status: 410,
+        code: 'version_replaced',
+        next: [{ method: 'GET', href: successor }],
+    });
     mode = 'missing';
     assert.equal(((await resolveRetiredArtifact(path, request)) as { status: number }).status, 404);
     mode = 'redirect';
     assert.equal(((await resolveRetiredArtifact(path, request)) as { status: number }).status, 502);
-    assert.equal(requested.length, 4);
+    assert.equal(requested.length, 5);
 });
+
+test('a replaced standalone archive download returns its successor as a separate read', async (t) => {
+    const env = {
+        SEARCH_API_BASE: 'https://apis.test',
+        LIVE_REFRESH_PRINCIPAL: 'refresh-secret',
+        V2_VERSIONS_ENABLED: 'true',
+        V2_SEARCH_ENABLED: 'true',
+    };
+    const saved = Object.keys(env).map((key) => [key, process.env[key]] as const);
+    Object.assign(process.env, env);
+    t.after(() => {
+        for (const [key, value] of saved) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+    t.mock.method(accessDeps, 'visitorLimits', () => false);
+    t.mock.method(accessDeps, 'admit', async () => ({ refusedBy: null, verdicts: {} }));
+
+    const spec = `spec_${'a'.repeat(32)}`;
+    const cv = `cv_${'b'.repeat(32)}`;
+    const facts = `/v2/datasets/${spec}/versions/${cv}`;
+    const archive = `/internal/presentation/datasets/${spec}/versions/${cv}/download`;
+    const next = [{ method: 'GET', href: `/v2/datasets/${spec}/versions/cv_${'f'.repeat(32)}` }];
+    const calls: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
+        const path = new URL(input).pathname;
+        calls.push(path);
+        if (path === facts) return problemReply(404, 'version_unknown');
+
+        assert.equal(path, archive);
+        assert.equal(new Headers(init?.headers).get('x-dfo-principal'), 'refresh-secret');
+        return contractExempt(
+            problemReply(410, 'version_replaced', { next }),
+            'The saved-file API starts sending version_replaced after this consumer deploys.',
+        );
+    });
+
+    const { NextRequest } = await import('next/server.js');
+    const { GET } = await import('../../../app/api/version-download/[spec]/[cv]/route.ts');
+    const request = new NextRequest(`https://site.test/api/version-download/${spec}/${cv}`);
+    const reply = await GET(request, { params: Promise.resolve({ spec, cv }) });
+
+    assert.equal(reply.status, 410);
+    assert.equal(reply.headers.get('location'), null);
+    assert.partialDeepStrictEqual(await reply.json(), { code: 'version_replaced', next });
+    assert.deepEqual(calls, [facts, archive]);
+});
+
+for (const mode of ['unmapped', 'replaced', 'archived-replaced', 'captured'] as const) {
+    test(`a historical share download keeps its exact saved reference (${mode})`, async (t) => {
+        const env = {
+            SEARCH_API_BASE: 'https://apis.test',
+            LIVE_REFRESH_PRINCIPAL: 'refresh-secret',
+            V2_VERSIONS_ENABLED: 'true',
+            V2_SEARCH_ENABLED: 'true',
+        };
+        const saved = Object.keys(env).map((key) => [key, process.env[key]] as const);
+        Object.assign(process.env, env);
+        t.after(() => {
+            for (const [key, value] of saved) {
+                if (value === undefined) delete process.env[key];
+                else process.env[key] = value;
+            }
+        });
+        t.mock.method(accessDeps, 'visitorLimits', () => false);
+        t.mock.method(accessDeps, 'admit', async () => ({ refusedBy: null, verdicts: {} }));
+
+        // The route reads share metadata inside a Next request scope.
+        const hook = registerHooks({
+            resolve(specifier, context, nextResolve) {
+                return specifier === 'next/headers'
+                    ? {
+                          shortCircuit: true,
+                          url: 'data:text/javascript,export const headers = async () => new Headers()',
+                      }
+                    : nextResolve(specifier, context);
+            },
+        });
+        t.after(() => hook.deregister());
+
+        const id = 'OldS1234';
+        const spec = `spec_${'a'.repeat(32)}`;
+        const cv = `cv_${'b'.repeat(32)}`;
+        const digest = `sha256:${'c'.repeat(64)}`;
+        const metadata = `/internal/presentation/shares/${id}`;
+        const facts = `/v2/datasets/${spec}/versions/${cv}`;
+        const archived = `/internal/presentation/datasets/${spec}/versions/${cv}`;
+        const exact = `${archived}/files/${encodeURIComponent(digest)}`;
+        const successor = `/v2/datasets/${spec}/versions/cv_${'f'.repeat(32)}`;
+        const signed = 'https://storage.googleapis.com/bucket/saved.csv?sig=example';
+        const calls: string[] = [];
+        t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
+            const url = new URL(input);
+            const path = url.pathname;
+            calls.push(path);
+            assert.equal(url.origin, env.SEARCH_API_BASE);
+
+            if (path === metadata)
+                return Response.json(
+                    {
+                        id,
+                        kind: 'search',
+                        mode: 'snapshot',
+                        title: 'Saved aid',
+                        revision: 1,
+                        slots: [],
+                        created_at: '2026-10-25T00:00:00Z',
+                        payload: {
+                            query: 'Saved aid',
+                            parts: [
+                                {
+                                    part_index: 0,
+                                    spec_id: spec,
+                                    content_version: cv,
+                                    artifact_digest: mode === 'captured' ? digest : null,
+                                },
+                            ],
+                        },
+                    },
+                    { headers: { 'cache-control': 'no-store' } },
+                );
+
+            if (path === facts) {
+                return mode === 'replaced'
+                    ? problemReply(410, 'version_replaced', {
+                          detail: 'Private upstream details',
+                          next: [
+                              { method: 'GET', href: `${successor}?token=private` },
+                              { method: 'GET', href: successor },
+                          ],
+                      })
+                    : problemReply(404, 'version_unknown');
+            }
+            assert.equal(path, mode === 'captured' ? exact : `${archived}/download`);
+            assert.equal(
+                new Headers(init?.headers).get('x-dfo-principal'),
+                env.LIVE_REFRESH_PRINCIPAL,
+            );
+            assert.equal(new Headers(init?.headers).get('authorization'), null);
+            assert.equal(init?.redirect, 'manual');
+            if (mode === 'archived-replaced') {
+                return contractExempt(
+                    problemReply(410, 'version_replaced', {
+                        next: [{ method: 'GET', href: successor }],
+                    }),
+                    'The saved-file API starts sending version_replaced after this consumer deploys.',
+                );
+            }
+            return Response.json({ url: signed }, { headers: { 'cache-control': 'no-store' } });
+        });
+
+        const { NextRequest } = await import('next/server.js');
+        const { GET } = await import('../../../app/s/[id]/download/route.ts');
+        const request = new NextRequest(`https://site.test/s/${id}/download?part=0`, {
+            headers: { authorization: 'Bearer browser-secret' },
+        });
+        const reply = await GET(request, { params: Promise.resolve({ id }) });
+        assert.equal(reply.headers.get('cache-control'), 'no-store');
+        if (mode === 'replaced' || mode === 'archived-replaced') {
+            assert.equal(reply.status, 410);
+            assert.equal(reply.headers.get('location'), null);
+            const body = await reply.text();
+            assert.ok(body.split('\n').includes(`The replacement version: ${successor}`), body);
+            assert.doesNotMatch(body, /Private upstream details|token=private/);
+            assert.deepEqual(calls, [
+                metadata,
+                facts,
+                ...(mode === 'archived-replaced' ? [`${archived}/download`] : []),
+            ]);
+        } else {
+            assert.equal(reply.status, 302);
+            assert.equal(reply.headers.get('location'), signed);
+            assert.deepEqual(calls, [
+                metadata,
+                facts,
+                mode === 'captured' ? exact : `${archived}/download`,
+            ]);
+        }
+    });
+}
 
 test('v2 search resolves an absolute legacy link privately even before retirement', async (t) => {
     const { resolveRetiredArtifact } = await import('../storedFile.ts');
