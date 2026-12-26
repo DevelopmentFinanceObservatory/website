@@ -23,6 +23,7 @@
 
 import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
+import { legacySearchHref } from './legacySearchPath.ts';
 import { GRAPH_NODES_PATH } from '../graph/v2Paths.ts';
 import type { GraphNode, NodeEntry, NodesRequest } from '../graph/wire.ts';
 
@@ -35,7 +36,7 @@ export const RETRY_DELAY_MS = 500;
 // The batch door's ceiling (`caps.max_node_batch_dcids`).
 export const MAX_NODE_BATCH = 50;
 
-const NODES_URL = '/api/graph/nodes';
+const NODES_URL = legacySearchHref('/api/graph/nodes');
 // A node's cache key, apart from the URLs `read` caches under.
 const nodeKey = (dcid: string) => `node:${dcid}`;
 

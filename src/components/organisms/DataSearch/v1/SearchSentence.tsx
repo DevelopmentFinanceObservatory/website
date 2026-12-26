@@ -12,8 +12,8 @@ import {
     type SetStateAction,
 } from 'react';
 
-import styles from './DataSearch.module.scss';
-import DepartureList, { type DepartureItem } from './DepartureList';
+import styles from '../DataSearch.module.scss';
+import DepartureList, { type DepartureItem } from '../DepartureList';
 import { PhraseEditor, PlaceEditor, PlaceScopeEditor, WindowEditor } from './editors';
 import {
     AnySelectionRow,
@@ -30,11 +30,11 @@ import {
     slotAriaLabel,
     UnresolvedToken,
     useToggleSelection,
-} from './SlotMenu';
-import { GraphInfo, MeasureInfo, SourceInfo } from './GraphInfo';
+} from '../SlotMenu';
+import { GraphInfo, MeasureInfo, SourceInfo } from '../GraphInfo';
 import { TokenAbout } from './TokenAbout';
 import { UnitPicker } from './UnitPicker';
-import WhyPanel, { type ChangeAction } from './WhyPanel';
+import WhyPanel, { type ChangeAction } from '../WhyPanel';
 
 import Button from '@/components/atoms/Button/Button';
 import { capitalise } from '@/lib/capitalise';

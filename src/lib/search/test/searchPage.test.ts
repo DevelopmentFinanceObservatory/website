@@ -11,13 +11,13 @@ import { fetchSearchShare } from '../searchClient.ts';
 import { linkFormatOf, searchPageFor } from '../searchPage.ts';
 
 for (const [name, link, page] of [
-    ['an edited v1 permalink', { permalink: true, shareFormat: null }, ['v1', 'v1', 'v1']],
-    ['a v1 share', { permalink: false, shareFormat: 1 }, ['v1', 'v1', 'v1']],
+    ['an edited v1 permalink', { permalink: true, shareFormat: null }, ['v1', 'v1', 'legacy']],
+    ['a v1 share', { permalink: false, shareFormat: 1 }, ['v1', 'v1', 'legacy']],
     ['a v2 share', { permalink: false, shareFormat: 2 }, ['v1', 'v2', 'v2']],
     [
         'a v1 dataset link',
         { permalink: false, shareFormat: null, linkFormat: 1 },
-        ['v1', 'v1', 'v1'],
+        ['v1', 'v1', 'legacy'],
     ],
     [
         'a v2 dataset link',

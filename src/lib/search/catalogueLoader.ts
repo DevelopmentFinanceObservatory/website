@@ -17,6 +17,7 @@ import { unstable_cache } from 'next/cache.js';
 import { apisFetch } from '../apisAuth.ts';
 import { searchApiBase } from '../searchApi.ts';
 
+import { searchV2Enabled } from './searchV2Setting.ts';
 import { parseCatalogue, type SearchCatalogue } from './catalogue.ts';
 
 const REVALIDATE_SECONDS = 300;
@@ -26,7 +27,7 @@ const READ_TIMEOUT_MS = 3000;
 
 const FAILURE_TTL_MS = 60_000;
 
-const CATALOGUE_PATH = '/api/search/catalogue';
+const cataloguePath = () => (searchV2Enabled() ? '/v2/search/catalogue' : '/api/search/catalogue');
 
 // When the last failed read happened, or null after a success.
 let failedAt: number | null = null;
@@ -57,7 +58,7 @@ const cachedCatalogueRead = unstable_cache(
 
 const readCatalogue = async (): Promise<SearchCatalogue | null> => {
     try {
-        const catalogue = parseCatalogue(await cachedCatalogueRead(CATALOGUE_PATH));
+        const catalogue = parseCatalogue(await cachedCatalogueRead(cataloguePath()));
 
         if (!catalogue) {
             console.warn('search catalogue: the API answered with a body that is not a catalogue');

@@ -1,10 +1,5 @@
-/**
- * The /data page (src/app/(site)/data/page.tsx) renders DataSearch with
- * V2_SEARCH_ENABLED off and DataSearchV2 with it on, each with the same
- * props, except for a stored link, which opens on the page for its stored
- * format (searchPageFor). The page is bundled with its data reads and both
- * containers stubbed, and its JSX built as plain objects.
- */
+/** The /data page's choice of search or read-only link viewer, with
+ *  data reads and the rendered containers stubbed. */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,8 +14,10 @@ const REPO = join(import.meta.dirname, '../../../..');
 const STUBS: Record<string, string> = {
     'server-only': '',
     'next/headers': 'export const headers = async () => new Headers();',
-    '@/components/organisms/DataSearch/DataSearch':
+    '@/components/organisms/DataSearch/v1/DataSearch':
         'export default function DataSearch() { return null; }',
+    '@/components/organisms/DataSearch/LegacySearchLink':
+        'export default function LegacySearchLink() { return null; }',
     '@/components/organisms/DataSearch/DataSearchV2':
         'export default function DataSearchV2() { return null; }',
     '@/components/organisms/DataSearch/GraphInfo':
@@ -31,7 +28,7 @@ const STUBS: Record<string, string> = {
     '@/lib/search/studioRoute': 'export const visitorIsGuest = async () => true;',
     // A share's stored format: `v1share` was made on the v1 page, `v2share`
     // on the v2 page, and any other id reads as no share.
-    '@/lib/search/searchShare':
+    '@/lib/search/storedSearchShare':
         "export const getSearchShare = async (id) => id === 'v2share' ? { identityVersion: 2 } : id === 'v1share' ? {} : null;",
 };
 
@@ -124,7 +121,7 @@ test('the data page renders DataSearch with V2_SEARCH_ENABLED off and DataSearch
     assert.deepEqual(on.props, off.props);
 });
 
-test('a stored link opens on the page for its stored format, whatever V2_SEARCH_ENABLED says', async () => {
+test('v2 search opens legacy links in its read-only viewer', async () => {
     set('V2_VERSIONS_ENABLED', 'true');
 
     const pages: Record<string, string[]> = {};
@@ -149,12 +146,12 @@ test('a stored link opens on the page for its stored format, whatever V2_SEARCH_
     }
 
     assert.deepEqual(pages, {
-        '{"share":"v1share"}': ['DataSearch', 'DataSearch'],
+        '{"share":"v1share"}': ['DataSearch', 'LegacySearchLink'],
         '{"share":"v2share"}': ['DataSearchV2', 'DataSearchV2'],
         '{"share":"gone"}': ['DataSearch', 'DataSearchV2'],
-        '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearch', 'DataSearch'],
+        '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearch', 'LegacySearchLink'],
         '{"spec":"spec_0123","v":"cv_0123","iv":"2"}': ['DataSearchV2', 'DataSearchV2'],
-        '{"q":"ODA to Kenya","s":"encoded"}': ['DataSearch', 'DataSearch'],
+        '{"q":"ODA to Kenya","s":"encoded"}': ['DataSearch', 'LegacySearchLink'],
         '{"q":"ODA to Kenya"}': ['DataSearch', 'DataSearchV2'],
     });
 });

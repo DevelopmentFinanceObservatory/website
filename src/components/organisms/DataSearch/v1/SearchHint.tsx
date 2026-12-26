@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-import styles from './DataSearch.module.scss';
+import styles from '../DataSearch.module.scss';
 
 const SEEN_KEY = 'dfo.search.refineHintSeen';
 

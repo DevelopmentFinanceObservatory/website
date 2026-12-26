@@ -376,17 +376,15 @@ export const logRequest = (request: IncomingMessage, response: ResponseMetadata)
 };
 
 /**
- * One JSON line on stdout for a search resolve (POST /api/v1/search/resolve,
- * or its /api/search/resolve alias) or a chart share creation (POST
- * /api/share) made by a signed-in user, written by the route handler after
- * its response. It ties the request line's `caller` to an account, since the
- * close hook that writes the request line cannot see the session.
+ * One JSON line on stdout for a signed-in caller's search resolve or share
+ * creation, written by the route handler after its response. It ties the
+ * request line's `caller` to an account, since the close hook that writes
+ * the request line cannot see the session.
  *
  * `caller` is the request line's `ip:<digest>` (requestCaller), null when it
  * cannot be resolved. `user_hash` is exportDigest of the user id under
  * EXPORT_ID_HMAC_KEY (accountFor in account.ts), the event and account
- * exports' `user_hash`. `path` is the handler's path, `/api/v1/search/resolve`
- * or `/api/share`, whichever alias the request arrived at. A guest, an unset
+ * exports' `user_hash`. `path` names the route handler. A guest, an unset
  * key or a session read that fails writes no line. The line holds no raw
  * user id, email, address, cookie or token.
  */
@@ -398,7 +396,8 @@ export type AccountLogEntry = {
     path: AccountPath;
 };
 
-export type AccountPath = '/api/v1/search/resolve' | '/api/share';
+export type AccountPath =
+    '/api/v1/search/resolve' | '/api/legacy-search/search/resolve' | '/api/share';
 
 // Built once, so an unset EXPORT_ID_HMAC_KEY logs its warning once per process.
 const defaultAccountOf = accountFor(process.env, () =>

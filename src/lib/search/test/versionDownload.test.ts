@@ -10,6 +10,8 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 
+import type { AdmissionPlan } from '../../proxy/limitCounter.ts';
+
 import type { NextRequest } from 'next/server';
 
 const { GET } = await import('../../../app/api/version-download/[spec]/[cv]/route.ts');
@@ -115,4 +117,72 @@ test('version-download refusals after the count are logged with their tier, whic
             tier: 'address',
         })),
     );
+});
+
+test('a stored download uses the exact artifact after retirement and honours a takedown', async (t) => {
+    t.mock.method(accessDeps, 'visitorLimits', () => false);
+    t.mock.method(accessDeps, 'admit', async (plan: AdmissionPlan) => ({
+        refusedBy: null,
+        verdicts: {
+            minute: { allowed: true, limit: plan.minute.limit, remaining: 1, reset: 30 },
+        },
+    }));
+    const base = process.env.SEARCH_API_BASE;
+    const retirements = process.env.V1_ROUTE_RETIREMENTS;
+    const artifact = '/api/datasets/spec_1/cv_1/files/sha256:abc123';
+    const signed = 'https://storage.googleapis.com/fixtures/file.csv?signature=test';
+    const calls: string[] = [];
+    let revoked = false;
+
+    process.env.SEARCH_API_BASE = 'http://apis.test';
+    delete process.env.V1_ROUTE_RETIREMENTS;
+    t.after(() => {
+        if (base === undefined) delete process.env.SEARCH_API_BASE;
+        else process.env.SEARCH_API_BASE = base;
+        if (retirements === undefined) delete process.env.V1_ROUTE_RETIREMENTS;
+        else process.env.V1_ROUTE_RETIREMENTS = retirements;
+    });
+    t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+        const { pathname } = new URL(input);
+        calls.push(pathname);
+
+        if (pathname === '/api/datasets/spec_1/cv_1') {
+            return Response.json({
+                artifacts: [{ url: artifact, rendering: { format: 'csv' } }],
+            });
+        }
+
+        assert.equal(pathname, artifact);
+        assert.equal(init?.redirect, 'manual');
+
+        return revoked
+            ? Response.json({ code: 'snapshot_revoked' }, { status: 410 })
+            : new Response(null, { status: 302, headers: { Location: signed } });
+    });
+    const download = () =>
+        GET(new Request('http://site.test/api/version-download/spec_1/cv_1') as NextRequest, {
+            params: Promise.resolve({ spec: 'spec_1', cv: 'cv_1' }),
+        });
+
+    const current = await download();
+    assert.equal(current.status, 302);
+    assert.equal(current.headers.get('location'), artifact);
+
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
+    const retired = await download();
+    assert.equal(retired.status, 302);
+    assert.equal(retired.headers.get('location'), signed);
+
+    revoked = true;
+    const withdrawn = await download();
+    assert.equal(withdrawn.status, 410);
+    assert.equal(withdrawn.headers.get('location'), null);
+    assert.equal((await withdrawn.json()).code, 'version_withdrawn');
+    assert.deepEqual(calls, [
+        '/api/datasets/spec_1/cv_1',
+        '/api/datasets/spec_1/cv_1',
+        artifact,
+        '/api/datasets/spec_1/cv_1',
+        artifact,
+    ]);
 });

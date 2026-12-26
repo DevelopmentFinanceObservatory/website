@@ -5,7 +5,7 @@
  * Every example has been checked to resolve, so a click runs it as a search.
  *
  * The page reads the whole catalogue on the server (catalogueLoader.ts) and
- * a country's on the client (searchClient.ts's fetchSearchCatalogue). With
+ * a country's on the client (placeCatalogue.ts). With
  * neither, the starting point keeps its scope line without counts and offers
  * no examples.
  */

@@ -1,0 +1,10 @@
+# Public v1 mirrors and the editable v1 search page.
+src/app/api/v1/[[...path]]
+src/app/api/v1/datasets
+src/app/api/v1/graph
+src/app/api/v1/presentation
+src/app/api/v1/search
+src/components/organisms/DataSearch/v1
+
+# Remove after v2 component pages can replace legacy search-share writes.
+src/lib/search/v1

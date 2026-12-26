@@ -335,6 +335,7 @@ const DataSearchV2 = ({
                                 <SearchAnswer
                                     answer={{ kind: 'catalogue', scope: { place: null } }}
                                     catalogue={catalogue}
+                                    apiVersion={2}
                                     onRun={(text) => submit(text, 'example')}
                                     onStartNew={startNew}
                                     onShowCatalogue={() =>

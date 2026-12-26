@@ -134,7 +134,12 @@ const busy = () => json({ title: 'Too Many Requests' }, 429, { 'retry-after': '1
 
 test('the loader waits out a build and a spent allowance, then reads the document', async () => {
     const { options, waits, causes, urls } = rig([building, busy, () => json(schemaBody())]);
-    const document = await loadDocument('The model', '/api/graph/schema', readSchema, options);
+    const document = await loadDocument(
+        'The model',
+        '/api/graph-explorer/schema',
+        readSchema,
+        options,
+    );
     assert.ok(document.nodes.length > 0);
     assert.deepEqual(waits, [5000, 12_000]);
     assert.deepEqual(causes, ['schema_building', 'busy']);
@@ -142,7 +147,7 @@ test('the loader waits out a build and a spent allowance, then reads the documen
 });
 
 test('a 404 naming origin_not_served reads as not served, with no retry; any other 404 fails', async () => {
-    const UN_URL = '/api/graph/schema/terms/un_system';
+    const UN_URL = '/api/graph-explorer/schema/terms/un_system';
     const refusal = () =>
         json(
             {
@@ -197,7 +202,7 @@ test('each wait cause reads as its own line, and an unknown cause as a neutral w
 test('a build still running after a minute fails and says so', async () => {
     const { options, waits } = rig(Array.from({ length: 20 }, () => building));
     await assert.rejects(
-        loadDocument('The model', '/api/graph/schema', readSchema, options),
+        loadDocument('The model', '/api/graph-explorer/schema', readSchema, options),
         (error: unknown) =>
             error instanceof LoadError &&
             error.reason === 'build_timeout' &&
@@ -215,7 +220,7 @@ test('another failing status names the status and the problem detail', async () 
         () => json({ title: 'Bad gateway', detail: 'The graph did not answer' }, 502),
     ]);
     await assert.rejects(
-        loadDocument('The datasets', '/api/graph/schema/usage', readSchema, options),
+        loadDocument('The datasets', '/api/graph-explorer/schema/usage', readSchema, options),
         { name: 'LoadError', reason: 'status', status: 502, detail: 'The graph did not answer' },
     );
     assert.deepEqual(waits, []);
@@ -233,7 +238,7 @@ test('a failure explains what went wrong without naming the document the heading
     for (const { options } of failures) {
         const state = await loadDocument(
             'The model',
-            '/api/graph/schema',
+            '/api/graph-explorer/schema',
             readSchema,
             options,
         ).then(
@@ -267,7 +272,7 @@ test('a changed wire shape fails with the guard error', async () => {
     delete body.nodes[0]!.declared_by;
     const { options } = rig([() => json(body)]);
     await assert.rejects(
-        loadDocument('The model', '/api/graph/schema', readSchema, options),
+        loadDocument('The model', '/api/graph-explorer/schema', readSchema, options),
         (error: unknown) =>
             error instanceof LoadError &&
             error.reason === 'shape' &&
@@ -278,7 +283,7 @@ test('a changed wire shape fails with the guard error', async () => {
 test('a body that is not JSON and a request that fails each give their reason', async () => {
     const notJson = rig([() => new Response('<html>', { status: 200 })]);
     await assert.rejects(
-        loadDocument('The model', '/api/graph/schema', readSchema, notJson.options),
+        loadDocument('The model', '/api/graph-explorer/schema', readSchema, notJson.options),
         { name: 'LoadError', reason: 'not_json' },
     );
 
@@ -288,7 +293,7 @@ test('a body that is not JSON and a request that fails each give their reason', 
         },
     ]);
     await assert.rejects(
-        loadDocument('The model', '/api/graph/schema', readSchema, offline.options),
+        loadDocument('The model', '/api/graph-explorer/schema', readSchema, offline.options),
         { name: 'LoadError', reason: 'unreachable' },
     );
 });
@@ -297,7 +302,7 @@ test('an abort rejects with the signal reason, not a LoadError', async () => {
     const controller = new AbortController();
     const reason = new DOMException('stopped', 'AbortError');
     const { options } = rig([building, building]);
-    const waiting = loadDocument('The model', '/api/graph/schema', readSchema, {
+    const waiting = loadDocument('The model', '/api/graph-explorer/schema', readSchema, {
         ...options,
         signal: controller.signal,
         sleep: (_ms, signal) =>
@@ -320,7 +325,7 @@ const stalled = async (_url: string | URL | Request, init?: RequestInit): Promis
 
 test('a request with no answer fails as a timeout after the request bound', async () => {
     await assert.rejects(
-        loadDocument('The model', '/api/graph/schema', readSchema, {
+        loadDocument('The model', '/api/graph-explorer/schema', readSchema, {
             fetch: stalled,
             requestTimeoutMs: 10,
         }),
@@ -331,7 +336,7 @@ test('a request with no answer fails as a timeout after the request bound', asyn
 test('a load that outlasts its overall bound fails as a timeout', async () => {
     let calls = 0;
     await assert.rejects(
-        loadDocument('The model', '/api/graph/schema', readSchema, {
+        loadDocument('The model', '/api/graph-explorer/schema', readSchema, {
             fetch: async () => {
                 calls += 1;
                 return building();
@@ -390,7 +395,7 @@ test('a node view refused with node_not_held, origin_not_served, a bare 404, nod
         const { options, waits, urls } = rig([refusal, () => json(nodeViewBody())]);
         assert.equal(await loadNodeView('Person', options), expected);
         assert.deepEqual(waits, []);
-        assert.deepEqual(urls, ['/api/graph/schema/node/Person']);
+        assert.deepEqual(urls, ['/api/graph-explorer/schema/node/Person']);
     }
 });
 
@@ -416,15 +421,15 @@ test('a value node opens its neighbourhood on the schema door, and a node the gr
     assert.equal(view.generation, 'g');
     assert.equal(await loadNodeView('unknown', options), NOT_HELD);
     assert.deepEqual(urls, [
-        '/api/graph/schema/node/undata/who/country',
-        '/api/graph/schema/node/unknown',
+        '/api/graph-explorer/schema/node/undata/who/country',
+        '/api/graph-explorer/schema/node/unknown',
     ]);
 });
 
 test("a node view's path encodes each segment of the dcid and keeps its slashes", () => {
     assert.equal(
         nodeViewUrl('undata/eclac/SERIES-INSUF PENSION?#'),
-        '/api/graph/schema/node/undata/eclac/SERIES-INSUF%20PENSION%3F%23',
+        '/api/graph-explorer/schema/node/undata/eclac/SERIES-INSUF%20PENSION%3F%23',
     );
 });
 
@@ -435,7 +440,7 @@ test('a dcid with a dot segment, which a URL would resolve away, is not held, wi
         assert.equal(await loadNodeView(dcid, options), NOT_HELD);
         assert.deepEqual(urls, []);
     }
-    assert.equal(nodeViewUrl('dc/x.y..z'), '/api/graph/schema/node/dc/x.y..z');
+    assert.equal(nodeViewUrl('dc/x.y..z'), '/api/graph-explorer/schema/node/dc/x.y..z');
 });
 
 /** A shared load over a load the test settles by hand, and every state it published. */

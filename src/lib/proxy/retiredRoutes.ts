@@ -21,6 +21,12 @@ const enabledGroups = (setting: string): ReadonlySet<string> => {
     }
 };
 
+export const legacyDatasetsRetired = (): boolean => {
+    const setting = process.env.V1_ROUTE_RETIREMENTS;
+
+    return Boolean(setting && enabledGroups(setting).has('datasets'));
+};
+
 const keepGraphPath = (path: string): boolean => {
     const rest = path.replace(/^\/api\/(?:v1\/)?graph\//, '');
 

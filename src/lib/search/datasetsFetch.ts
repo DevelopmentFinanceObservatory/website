@@ -38,8 +38,8 @@ const RETRYABLE_STATUSES = new Set([429, 503]);
 const REPEATABLE_METHODS = new Set(['GET', 'HEAD']);
 // The POST routes the API documents as safe to repeat, matched on the path.
 const REPEATABLE_POSTS = [
-    /\/api\/datasets$/,
-    /\/api\/datasets\/[^/]+\/(options|members)$/,
+    /\/api\/(?:legacy-search\/)?datasets$/,
+    /\/api\/(?:legacy-search\/)?datasets\/[^/]+\/(options|members)$/,
     /\/api\/datasets\/[^/]+\/[^/]+\/pin$/,
 ];
 

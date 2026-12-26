@@ -1,27 +1,7 @@
-/**
- * Which search page renders `/data`: the v1 page (DataSearch) or the v2
- * answer's (DataSearchV2). A link that opens something stored goes to the
- * page for the format it was stored in, whatever V2_SEARCH_ENABLED says,
- * since a stored link outlives the switch:
- *
- * - an edited search's permalink (`s`) holds v1 entries, which only the v1
- *   page replays, so its edits survive with v2 search on;
- * - a share made on the v1 page replays on the v1 page;
- * - a dataset link (`?spec=`) opens on the page that wrote it
- *   (linkFormatOf): one the v2 page wrote on the v2 page with
- *   V2_VERSIONS_ENABLED on, and on the v1 page, as any dataset link, with
- *   it off;
- * - a v2 answer's share (`identityVersion: 2`) opens on the v2 page, which
- *   reads it on the `/v2` version path. With V2_VERSIONS_ENABLED off that
- *   path is closed, and the v1 page opens the v1 snapshot form of the same
- *   versions that the share holds (fetchSearchShare, versionShare.ts).
- *
- * Anything else follows the switch.
- *
- * No database or path-alias dependency, so `node --test` imports it.
- */
-
-export type SearchPage = 'v1' | 'v2';
+/** The read-only viewer replays v1 links while v2 search is open. The
+ *  full v1 page also reads those links when search is rolled back. V2 links
+ *  use the version path whenever that path is served. */
+export type SearchPage = 'v1' | 'v2' | 'legacy';
 
 /** The query parameter a dataset link (`?spec=`) the v2 page writes carries,
  *  `2`, naming the format it was written in. A dataset link without it was
@@ -59,7 +39,7 @@ export const searchPageFor = ({
     }
 
     if (shareFormat === 1 || permalink || linkFormat === 1) {
-        return 'v1';
+        return searchV2 ? 'legacy' : 'v1';
     }
 
     return searchV2 ? 'v2' : 'v1';

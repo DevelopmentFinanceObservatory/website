@@ -624,6 +624,12 @@ client contract. Each retired route returns `410 route_removed` with a
 response shapes. The indicator table also requires the v2 download checks.
 Graph Explorer still uses the schema node route.
 
+The legacy search surface has three entry points:
+
+- `src/components/organisms/DataSearch/v1/` contains the editable v1 page and its editors. `V2_SEARCH_ENABLED` opens old shares, dataset links, and edited permalinks in `LegacySearchLink`.
+- `src/app/api/legacy-search/` serves the website's old links and rollback search. Its path and method allowlist is separate from the public `src/app/api/v1/` mirrors and their unversioned aliases. The legacy viewer still needs the old Search resolve and dataset read formats.
+- `src/lib/search/v1/` writes search shares to the legacy share store. `storedSearchShare.ts` reads that store while any of its share links are in use.
+
 An archived link with the old website Cloud Run origin can meet ingress
 restrictions at that host. For a link whose original website origin is
 verified, keep its path and query and use `https://developmentfinance.org`

@@ -3,7 +3,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useEffect, useRef, useState } from 'react';
 
-import styles from './DataSearch.module.scss';
+import styles from '../DataSearch.module.scss';
 import {
     AnySelectionRow,
     MultiSelectApplyButton,
@@ -13,7 +13,7 @@ import {
     OptionRow,
     stopMenuFieldTypeahead,
     useToggleSelection,
-} from './SlotMenu';
+} from '../SlotMenu';
 
 import Button from '@/components/atoms/Button/Button';
 import {
