@@ -52,6 +52,7 @@ import {
     DATASET_ID,
     pinnedVersionPath,
     readPinnedVersion,
+    type SavedCalculationRead,
     VERSION_ID,
 } from './pinnedVersionRead.ts';
 import { artifactHref, DATASET_FORMATS } from './searchClient.ts';
@@ -927,6 +928,7 @@ export const serveVersionDownload = async ({
     signal,
     cite,
     fetchImpl = datasetsFetch,
+    readReference,
 }: {
     base: string;
     specId: string;
@@ -937,17 +939,20 @@ export const serveVersionDownload = async ({
     signal?: AbortSignal;
     cite?: CiteBundle;
     fetchImpl?: typeof fetch;
+    readReference?: SavedCalculationRead;
 }): Promise<DownloadAnswer> => {
     const log = (message: string, fields: Record<string, unknown>) =>
         console.error(`share-download: ${message}`, { spec: specId, cv: version, ...fields });
     const read = versionReader(base, signal, fetchImpl, log);
 
     const pair = { dataset: specId, version };
-    const pinned = exact
+    const deadline = exact ? withTimeout(signal, VERSION_READ_TIMEOUT_MS) : undefined;
+    const pinned = deadline
         ? await readPinnedVersion(
               pair,
               base,
-              versionReader(base, withTimeout(signal, VERSION_READ_TIMEOUT_MS), fetchImpl, log),
+              (path, init) => read(path, { ...init, signal: deadline }),
+              readReference && ((pair) => readReference(pair, deadline)),
           )
         : null;
     const factsRes =
@@ -990,7 +995,11 @@ export const serveVersionDownload = async ({
         const prefix = `${pinnedVersionPath(canonical)}/data?format=`;
         if (!path.startsWith(prefix) || !/^[a-z]+$/.test(path.slice(prefix.length))) return null;
 
-        const answer = await read(path, { ...init, redirect: 'manual' });
+        const answer = await read(path, {
+            ...init,
+            redirect: 'manual',
+            ...(deadline && specId.startsWith('ops_') && { signal: deadline }),
+        });
         if (answer && answer.status >= 300 && answer.status < 400) {
             const location = answer.headers.get('location');
             const storage = location === null ? null : URL.parse(location);

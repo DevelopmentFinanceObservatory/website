@@ -5,6 +5,7 @@ import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { isWithdrawal as componentWithdrawn, readComponent } from '@/lib/components/client';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import { readSharedBundle } from '@/lib/components/shareDrawing';
+import { savedCalculationReader } from '@/lib/search/savedCalculationRead';
 import { getSearchShare } from '@/lib/search/storedSearchShare';
 import {
     acceptsHtml,
@@ -270,13 +271,15 @@ const serve = async ({
     }
 
     if (reader.kind === 'version') {
+        const base = searchApiBase();
         return serveVersionDownload({
-            base: searchApiBase(),
+            base,
             specId: reader.specId,
             version: reader.version,
             artifactDigest: reader.artifactDigest,
             csvOnly,
             exact: reader.exact,
+            ...(reader.exact && { readReference: savedCalculationReader(base, headers) }),
             signal,
             cite,
         });
