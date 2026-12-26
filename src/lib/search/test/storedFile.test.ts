@@ -253,14 +253,24 @@ test('retired exact links use first-party access and never forward caller creden
 
 test('v2 search resolves an absolute legacy link privately even before retirement', async (t) => {
     const { resolveRetiredArtifact } = await import('../storedFile.ts');
-    const saved = { ...process.env };
+    const names = [
+        'SEARCH_API_BASE',
+        'LIVE_REFRESH_PRINCIPAL',
+        'V2_SEARCH_ENABLED',
+        'V2_VERSIONS_ENABLED',
+        'V1_ROUTE_RETIREMENTS',
+    ];
+    const saved = new Map(names.map((name) => [name, process.env[name]]));
     process.env.SEARCH_API_BASE = 'https://apis.test';
     process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-secret';
     process.env.V2_SEARCH_ENABLED = 'true';
     process.env.V2_VERSIONS_ENABLED = 'true';
     delete process.env.V1_ROUTE_RETIREMENTS;
     t.after(() => {
-        process.env = saved;
+        for (const [name, value] of saved) {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+        }
     });
     const calls: string[] = [];
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
@@ -282,4 +292,86 @@ test('v2 search resolves an absolute legacy link privately even before retiremen
     assert.deepEqual(calls, [
         `https://apis.test/internal/presentation/datasets/${spec}/versions/${cv}/files/${encodeURIComponent(digest)}`,
     ]);
+});
+
+test('the exact historical reader only accepts media links from the configured local stack', async (t) => {
+    const { readExactHistoricalFile } = await import('../storedFile.ts');
+    const keys = ['SEARCH_API_BASE', 'LIVE_REFRESH_PRINCIPAL', 'K_SERVICE', 'CLOUD_RUN_JOB'];
+    const before = new Map(keys.map((key) => [key, process.env[key]]));
+    t.after(() => {
+        for (const [key, value] of before) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+    delete process.env.K_SERVICE;
+    delete process.env.CLOUD_RUN_JOB;
+    process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-secret';
+
+    const ip = 'http://127.0.0.1:58083';
+    const localhost = 'http://localhost:58083';
+    const media = '/download/storage/v1/b/dfo-local-working/o/folder%2Fsha256%3Aabcd?alt=media';
+    const args = {
+        specId: `spec_${'a'.repeat(32)}`,
+        contentVersion: `cv_${'b'.repeat(32)}`,
+        digest: 'c'.repeat(64),
+    };
+    let url = '';
+    let answered = 0;
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(String(input));
+        if (path.hostname === 'metadata.google.internal') {
+            const claims = Buffer.from(
+                JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }),
+            ).toString('base64url');
+            return new Response(`mock.${claims}.signature`);
+        }
+        assert.equal(path.origin, process.env.SEARCH_API_BASE);
+        assert.match(path.pathname, /^\/internal\/presentation\/datasets\//);
+        assert.equal(init?.redirect, 'manual');
+        answered++;
+        return Response.json({ url }, { headers: { 'cache-control': 'no-store' } });
+    });
+
+    for (const base of [ip, localhost]) {
+        process.env.SEARCH_API_BASE = base;
+        url = `${base}${media}`;
+        assert.deepEqual(await readExactHistoricalFile(args), { url });
+    }
+    url +=
+        '&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22capture.csv%22';
+    assert.deepEqual(await readExactHistoricalFile(args), { url });
+
+    for (const [base, candidate] of [
+        ['https://apis.test', `${ip}${media}`],
+        [ip, `${localhost}${media}`],
+        [ip, `${ip}/api/datasets?alt=media`],
+        [ip, `${ip}${media.replace('%2F', '/')}`],
+        [ip, `${ip}${media.replace('folder%2F', '%2e%2e%2f')}`],
+        [ip, `${ip}${media.replace('media', 'json')}`],
+        [ip, `${ip}${media}&alt=media`],
+        [ip, `${ip}${media}&next=https%3A%2F%2Fother.test`],
+        [ip, `${ip}${media}#fragment`],
+        [ip, `http://user:pass@127.0.0.1:58083${media}`],
+        ['http://127.0.0.1:8083', `http://127.0.0.1:8083${media}`],
+    ]) {
+        process.env.SEARCH_API_BASE = base;
+        url = candidate!;
+        assert.equal(
+            ((await readExactHistoricalFile(args)) as { status: number }).status,
+            502,
+            candidate,
+        );
+    }
+
+    process.env.SEARCH_API_BASE = ip;
+    url = `${ip}${media}`;
+    for (const deployed of ['K_SERVICE', 'CLOUD_RUN_JOB']) {
+        process.env[deployed] = 'deployed';
+        assert.equal(((await readExactHistoricalFile(args)) as { status: number }).status, 502);
+        delete process.env[deployed];
+    }
+    url = 'https://storage.googleapis.com/bucket/capture?signature=test';
+    assert.deepEqual(await readExactHistoricalFile(args), { url });
+    assert.equal(answered, 17);
 });

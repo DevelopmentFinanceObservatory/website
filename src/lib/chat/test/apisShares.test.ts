@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 
 import { apisCallerFor, applyApisCaller } from '../../proxy/caller.ts';
+import { componentRead, DATASET_FRAME } from '../../studio/test/fixtures/component-read.ts';
 import { problemReply } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 
@@ -642,7 +643,12 @@ test('first-party share operations preserve the caller and send owner proof only
                 },
             });
         return Response.json(
-            { frame: null, freshness: 'current', retention: null },
+            {
+                ...componentRead('cmp_00000000000000000000000001', 3, DATASET_FRAME),
+                frame: DATASET_FRAME,
+                freshness: 'current',
+                retention: null,
+            },
             { headers: { 'cache-control': 'no-cache', etag: '"card"' } },
         );
     });

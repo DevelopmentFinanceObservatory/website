@@ -23,11 +23,14 @@
  */
 
 import { apisCall, globalFetch } from '../../apis/call.ts';
+import { asRecord } from '../../asRecord.ts';
+import { SHARE_ID } from '../../chat/apisShares.ts';
 import type { DescriptionUnit } from '../../studio/description.ts';
 import { shownUnit } from '../../studio/statFace.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
+import { SPEC_SHAPE, VERSION_SHAPE } from '../versionLink.ts';
 import { namedWithdrawal, VERSION_WITHDRAWN } from '../withdrawn.ts';
 import {
     fileReady,
@@ -61,6 +64,7 @@ export type VersionTarget = {
     version: string | null;
     question: string | null;
     liveFallback?: boolean;
+    savedFileHref?: string;
 };
 
 /** What a search page URL asks the v2 page to open, or null for none. */
@@ -126,6 +130,7 @@ export const datasetLinkHref = (datasets: readonly string[], version?: string): 
 /** The members of a search share (`GET /api/share/<id>`) this module reads. */
 export type OpenedShare = {
     withdrawnParts?: number[];
+    identityVersion?: 2;
     id: string;
     mode: 'live' | 'snapshot';
     query: string;
@@ -134,24 +139,82 @@ export type OpenedShare = {
         variableText: string | null;
         specId: string;
         contentVersion: string | null;
+        artifactDigest?: string | null;
         version?: string;
     }[];
 };
 
-/** The datasets a share opens: a snapshot part at the version it stored (a
- *  v1 capture's `content_version`, which the id map answers), a live part at
- *  its latest. */
-export const shareTargets = (share: OpenedShare): VersionTarget[] =>
-    share.refs.map((ref) => {
-        const stored = ref.version ?? ref.contentVersion;
+const partIndex = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
-        return {
-            partIndex: ref.partIndex,
-            dataset: ref.specId,
-            version: share.mode === 'snapshot' ? (stored ?? null) : null,
-            question: ref.variableText,
-            ...(share.mode === 'snapshot' && stored == null ? { liveFallback: true } : {}),
-        };
+export const openedShareOf = (value: unknown, id: string): OpenedShare | null => {
+    const share = asRecord(value);
+    if (
+        !SHARE_ID.test(id) ||
+        share?.id !== id ||
+        (share.mode !== 'live' && share.mode !== 'snapshot') ||
+        typeof share.query !== 'string' ||
+        (share.identityVersion !== undefined && share.identityVersion !== 2) ||
+        (share.withdrawnParts !== undefined &&
+            (!Array.isArray(share.withdrawnParts) || !share.withdrawnParts.every(partIndex))) ||
+        !Array.isArray(share.refs) ||
+        !share.refs.every((value: unknown) => {
+            const ref = asRecord(value);
+
+            return (
+                ref &&
+                partIndex(ref.partIndex) &&
+                typeof ref.specId === 'string' &&
+                (ref.variableText === null || typeof ref.variableText === 'string') &&
+                (ref.contentVersion === null || typeof ref.contentVersion === 'string') &&
+                (ref.version === undefined || typeof ref.version === 'string') &&
+                (ref.artifactDigest == null || typeof ref.artifactDigest === 'string')
+            );
+        })
+    ) {
+        return null;
+    }
+
+    return share as OpenedShare;
+};
+
+const CAPTURED_DIGEST = /^(?:sha256:)?[a-f0-9]{64}$/;
+
+/** A historical capture names a saved file by its version and digest. */
+const capturedFileHref = (share: OpenedShare, ref: OpenedShare['refs'][number]): string | null =>
+    share.mode === 'snapshot' &&
+    share.identityVersion === undefined &&
+    SHARE_ID.test(share.id) &&
+    partIndex(ref.partIndex) &&
+    share.refs.filter((candidate) => candidate.partIndex === ref.partIndex).length === 1 &&
+    SPEC_SHAPE.test(ref.specId) &&
+    ref.contentVersion !== null &&
+    VERSION_SHAPE.test(ref.contentVersion) &&
+    (ref.version === undefined || ref.version === ref.contentVersion) &&
+    typeof ref.artifactDigest === 'string' &&
+    CAPTURED_DIGEST.test(ref.artifactDigest)
+        ? `/s/${share.id}/download?part=${ref.partIndex}`
+        : null;
+
+/** The datasets a share opens: a snapshot part at its recorded version,
+ * or a live part at its latest. */
+export const shareTargets = (share: OpenedShare): VersionTarget[] =>
+    share.refs.flatMap((ref) => {
+        if (share.withdrawnParts?.includes(ref.partIndex)) return [];
+
+        const stored = ref.version ?? ref.contentVersion;
+        const savedFileHref = capturedFileHref(share, ref);
+
+        return [
+            {
+                partIndex: ref.partIndex,
+                dataset: ref.specId,
+                version: share.mode === 'snapshot' ? (stored ?? null) : null,
+                question: ref.variableText,
+                ...(share.mode === 'snapshot' && stored == null ? { liveFallback: true } : {}),
+                ...(savedFileHref && { savedFileHref }),
+            },
+        ];
     });
 
 /** A version's facts, the members the page reads (routes 8 and 10). */
@@ -301,7 +364,7 @@ export const openVersion = async (
     }
 
     const problem = await readProblem(response);
-    const moved = response.status === 404 ? nextDataset(problem) : null;
+    const moved = response.status === 404 && !target.savedFileHref ? nextDataset(problem) : null;
 
     if (moved) {
         return latest(moved, 'latest');
@@ -316,7 +379,12 @@ export const openVersion = async (
 
 /** A dataset of a link that did not open: `failure` says why, null for
  *  withdrawn data. */
-export type UnopenedVersion = { target: VersionTarget; facts: null; failure: string | null };
+export type UnopenedVersion = {
+    target: VersionTarget;
+    facts: null;
+    failure: string | null;
+    savedFileHref?: string;
+};
 
 const UNREAD = 'The data could not be read.';
 
@@ -335,6 +403,8 @@ const openTarget = async (
         const code = problemCode(error);
 
         if (code === 'version_replaced') {
+            if (target.savedFileHref) return { target, facts: null, failure: null };
+
             const successor = nextVersion((error as DatasetsRequestError).problem);
 
             // With no version named, a build says this of data that lost a period.
@@ -356,6 +426,10 @@ const openTarget = async (
         return {
             target,
             facts: null,
+            ...(code === 'version_unknown' &&
+                error instanceof DatasetsRequestError &&
+                error.status === 404 &&
+                target.savedFileHref && { savedFileHref: target.savedFileHref }),
             failure:
                 code === VERSION_WITHDRAWN
                     ? null

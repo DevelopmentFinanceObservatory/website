@@ -26,6 +26,15 @@ import { readShareAnswer } from '../studio/shareDialog.ts';
 
 const PAGE = 'comp_00000000000000000000000001';
 const APIS = 'http://apis.test';
+const STORED_SHARES = '/internal/presentation/shares';
+const PUBLIC_SHARES = '/api/presentation/shares';
+const CREATE = `POST ${STORED_SHARES}`;
+
+const storedShareCreated = (writeToken: string) =>
+    Response.json(
+        { id: 'Ab3dEf7h', write_token: writeToken },
+        { status: 201, headers: { 'cache-control': CACHE.noStore } },
+    );
 
 const stubs = new Map([
     ['next/cache', 'export const revalidateTag = () => {};'],
@@ -68,12 +77,27 @@ const { GUEST_COOKIE, issueGuestCookie } = await import('../tokens/guest.ts');
 
 test('an owner withdraws and fixes a component page while new pages are paused', async (t) => {
     const calls: string[] = [];
+    const versions = process.env.V2_VERSIONS_ENABLED;
+    process.env.V2_VERSIONS_ENABLED = 'false';
+    t.after(() => {
+        if (versions === undefined) delete process.env.V2_VERSIONS_ENABLED;
+        else process.env.V2_VERSIONS_ENABLED = versions;
+        delete process.env.V2_COMPONENTS_ENABLED;
+    });
 
     t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
         const { pathname } = new URL(input);
         const method = init?.method ?? 'GET';
 
         calls.push(`${method} ${pathname}`);
+
+        if (method === 'POST' && [STORED_SHARES, PUBLIC_SHARES].includes(pathname)) {
+            assert.equal(
+                new Headers(init?.headers).get('x-dfo-principal'),
+                pathname === STORED_SHARES ? 'test-principal' : null,
+            );
+            return storedShareCreated(JSON.parse(String(init?.body)).write_token);
+        }
 
         return componentJson({
             ...COMPONENT_BASE,
@@ -98,19 +122,22 @@ test('an owner withdraws and fixes a component page while new pages are paused',
         assert.ok(calls.splice(0).includes(call), action);
     }
 
-    // A new share still takes the v1 store.
-    await makeShare(new Headers(), null, {
-        kind: 'canvas',
-        latest: true,
-        title: 'T',
-        cards: [{ component_id: PAGE, revision: 1 }],
-        payload: {},
-    }).catch(() => undefined);
-    assert.deepEqual(calls.splice(0), ['POST /api/presentation/shares']);
+    const create = () =>
+        makeShare(new Headers(), null, {
+            kind: 'canvas',
+            latest: true,
+            title: 'T',
+            cards: [{ component_id: PAGE, revision: 1 }],
+            payload: {},
+        });
+    assert.deepEqual(await create(), { id: 'Ab3dEf7h' });
+    assert.deepEqual(calls.splice(0), [CREATE]);
 
     delete process.env.V2_COMPONENTS_ENABLED;
     assert.equal(await write('delete'), 'not_found');
     assert.deepEqual(calls, []);
+    assert.deepEqual(await create(), { id: 'Ab3dEf7h' });
+    assert.deepEqual(calls, [`POST ${PUBLIC_SHARES}`]);
 });
 
 test("a change made during an owner's write can be outlived by a second try", async (t) => {
@@ -315,29 +342,35 @@ type SentPayload = {
     activity: { tools: { widgetId?: string }[] }[];
 };
 
-/** dfo-apis, which refuses each create with `refusalOf` the place of the card `second` in the payload
- *  it was sent, or makes the share when there is none. The list it answers holds every request it
- *  was sent. */
+/** Record each request and either create the share or refuse it with issues
+ *  keyed to the place of the card `second` in the submitted payload. */
 const sharesDoor = (
     t: TestContext,
-    refusalOf?: (place: number, payload: SentPayload) => object,
+    issuesOf?: (
+        place: number,
+        payload: SentPayload,
+    ) => { pointer: string; member?: string }[] | undefined,
 ) => {
     const calls: string[] = [];
 
     t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
-        calls.push(`${init?.method ?? 'GET'} ${new URL(input).pathname}`);
+        const request = `${init?.method ?? 'GET'} ${new URL(input).pathname}`;
+        calls.push(request);
+        assert.equal(request, CREATE);
+        assert.equal(new Headers(init?.headers).get('x-dfo-principal'), 'test-principal');
 
         const sent = JSON.parse(String(init?.body));
+        if (!issuesOf) return storedShareCreated(sent.write_token);
 
-        return refusalOf
-            ? Response.json(
-                  refusalOf(
-                      sent.payload.widgets.findIndex(({ id }: { id: string }) => id === 'second'),
-                      sent.payload,
-                  ),
-                  { status: 404 },
-              )
-            : Response.json({ id: 'Ab3dEf7h', write_token: sent.write_token }, { status: 201 });
+        const issues = issuesOf(
+            sent.payload.widgets.findIndex(({ id }: { id: string }) => id === 'second'),
+            sent.payload,
+        );
+
+        return problemReply(410, 'version_withdrawn', {
+            cause: 'frame_unavailable',
+            params: { frame_reason: 'revoked', ...(issues?.length && { share_issues: issues }) },
+        });
     });
     Object.assign(process.env, {
         ADMIN_EMAILS: 'a@one.org',
@@ -353,12 +386,6 @@ const sharesDoor = (
     return calls;
 };
 
-const REVOKED = {
-    code: 'frame_unavailable',
-    cause: { code: 'revoked', entities: [], truncated: false },
-    retryable: false,
-};
-const CREATE = 'POST /api/presentation/shares';
 const REFS = { v1: [V1, V1], v2: [V2, V2], mixed: [V1, V2] } as const;
 
 for (const [way, cards, place] of [
@@ -381,13 +408,10 @@ for (const [way, cards, place] of [
             [{}, false],
             [{}, true],
         ] as const) {
-            const calls = sharesDoor(t, (index) => ({
-                ...REVOKED,
-                issues: [
-                    { pointer: `/payload/widgets/${index}`, ...member },
-                    ...(beyond ? [{ pointer: '/payload' }] : []),
-                ],
-            }));
+            const calls = sharesDoor(t, (index) => [
+                { pointer: `/payload/widgets/${index}`, ...member },
+                ...(beyond ? [{ pointer: '/payload' }] : []),
+            ]);
             const refusal = await shareAs(way, saved);
 
             assert.deepEqual([refusal?.status, refusal?.code], [422, 'share_cards_refused']);
@@ -408,9 +432,10 @@ for (const [way, cards, place] of [
     test(`${label}, says data was withdrawn when the refusal names no card`, async (t) => {
         // A slot card at fault gives no `issues`.
         for (const issues of [[{ pointer: '/payload' }], undefined]) {
-            const calls = sharesDoor(t, () => ({ ...REVOKED, issues }));
+            const calls = sharesDoor(t, () => issues);
+            const refusal = await shareAs(way, saved);
 
-            assert.equal((await shareAs(way, saved))?.code, 'share_data_withdrawn');
+            assert.deepEqual([refusal?.status, refusal?.code], [422, 'share_data_withdrawn']);
             assert.deepEqual(calls, [CREATE]);
             t.mock.restoreAll();
         }
@@ -424,17 +449,14 @@ test('a chat whose step made the withdrawn card is told of no other data', async
     } as unknown as SavedConversation;
 
     // dfo-apis names a withdrawn card, and `/payload` when a step of the payload made it.
-    sharesDoor(t, (place, { widgets, activity }) => ({
-        ...REVOKED,
-        issues: [
-            { pointer: `/payload/widgets/${place}`, member: widgets[place]?.id },
-            ...(activity.some(({ tools }) =>
-                tools.some(({ widgetId }) => widgetId === widgets[place]?.ref.component_id),
-            )
-                ? [{ pointer: '/payload' }]
-                : []),
-        ],
-    }));
+    sharesDoor(t, (place, { widgets, activity }) => [
+        { pointer: `/payload/widgets/${place}`, member: widgets[place]?.id },
+        ...(activity.some(({ tools }) =>
+            tools.some(({ widgetId }) => widgetId === widgets[place]?.ref.component_id),
+        )
+            ? [{ pointer: '/payload' }]
+            : []),
+    ]);
 
     const answer = readShareAnswer(false, await shareAs('conversation', saved));
 

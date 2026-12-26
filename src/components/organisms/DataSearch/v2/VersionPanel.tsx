@@ -13,6 +13,7 @@ import {
     DOWNLOAD_FORMATS,
     latestFileHref,
     openVersions,
+    openedShareOf,
     seriesRows,
     shareTargets,
     versionDownloads,
@@ -81,10 +82,17 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
     );
 };
 
+const SavedFile = ({ href }: { href: string }) => (
+    <Button variant="outline" small href={href} prefetch={false} download>
+        Download saved file
+    </Button>
+);
+
 const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
     const { facts } = opened;
     const series = seriesRows(facts);
-    const downloads = versionDownloads(facts);
+    const savedFile = opened.target.savedFileHref;
+    const downloads = savedFile ? [] : versionDownloads(facts);
 
     return (
         <div className={styles.results}>
@@ -134,6 +142,7 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                 }}
             />
             <div className={styles.actions}>
+                {savedFile && <SavedFile href={savedFile} />}
                 {downloads.map((link) => (
                     <Button
                         key={link.format}
@@ -165,7 +174,7 @@ type Opened =
 const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare | null> => {
     const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
 
-    return res.ok ? ((await res.json()) as OpenedShare) : null;
+    return res.ok ? openedShareOf(await res.json(), id) : null;
 };
 
 /**
@@ -259,6 +268,11 @@ export const OpenedLinkView = ({
                         >
                             {version.failure ?? withdrawnLinkText(version.target.version)}
                         </p>
+                        {version.savedFileHref && (
+                            <div className={styles.actions}>
+                                <SavedFile href={version.savedFileHref} />
+                            </div>
+                        )}
                     </div>
                 ),
             )}

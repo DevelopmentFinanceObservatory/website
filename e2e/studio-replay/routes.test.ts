@@ -345,6 +345,7 @@ before(async () => {
     reader = await makeReader();
     on = await startSite(reader, {
         ...base,
+        V2_SEARCH_ENABLED: 'true',
         V2_VERSIONS_ENABLED: 'true',
         V2_COMPONENTS_ENABLED: 'true',
         V2_COMPONENT_SHARE_REDIRECTS_ENABLED: 'true',
@@ -706,5 +707,21 @@ test(
             assert.equal(response.status, 410, path);
             assert.match(response.headers['cache-control'] ?? '', /no-store/);
         }
+    },
+);
+
+test(
+    'an in-flight legacy operation returns to the share after Search switches over',
+    routes,
+    async () => {
+        const path = `/s/${SHARE}/download/preparing?op=op_abc123&format=csv&bundle=false`;
+        const earlier = await ask(off.url, path);
+        assert.equal(earlier.status, 200);
+        assert.match(earlier.body, /Preparing your download/);
+
+        const migrated = await ask(on.url, path);
+        assert.equal(migrated.status, 307);
+        assert.equal(migrated.headers.location, `/s/${SHARE}`);
+        assert.deepEqual(seen.filter((call) => call.includes(' /api/')), []);
     },
 );

@@ -48,7 +48,6 @@ const { artifactData, artifactMetadata } = await import('../withdrawnData.ts');
 const SHARE = 'Ab3dEf7h';
 const PAGE = 'comp_00000000000000000000000001';
 const ITEMS = ['comp_00000000000000000000000002', 'comp_00000000000000000000000003'];
-const sharePath = `/api/presentation/shares/${SHARE}`;
 const WITHHELD = 'Hidden01';
 const withheldPath = `/internal/presentation/shares/${WITHHELD}`;
 const metadataPath = `/internal/presentation/shares/${SHARE}`;
@@ -82,12 +81,12 @@ const answers = new Map<string, () => Response>([
             ),
     ],
     ...[1, 2].map((slot): [string, () => Response] => [
-        `${sharePath}/slots/${slot}`,
+        `${metadataPath}/slots/${slot}`,
         () =>
-            Response.json(
-                { code: 'frame_unavailable', cause: { code: 'revoked' }, retryable: false },
-                { status: 404 },
-            ),
+            problemReply(410, 'version_withdrawn', {
+                cause: 'frame_unavailable',
+                params: { frame_reason: 'revoked' },
+            }),
     ]),
     [
         drawingPath,
@@ -112,7 +111,7 @@ const answers = new Map<string, () => Response>([
 ]);
 
 for (const [shareId, requests] of [
-    [SHARE, [metadataPath, `${sharePath}/slots/1`, `${sharePath}/slots/2`]],
+    [SHARE, [metadataPath, `${metadataPath}/slots/1`, `${metadataPath}/slots/2`]],
     [PAGE, [drawingPath]],
     [WITHHELD, [withheldPath]],
 ] as const) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import test from 'node:test';
 
@@ -45,7 +46,9 @@ const card = 'cmp_00000000000000000000000002';
 const proof = 'stripped-site-refresh';
 const factsPath = `/v2/datasets/${dataset}/versions/${version}`;
 const dataPath = `${factsPath}/data?format=csv`;
-const signedUrl = 'https://storage.example/published/saved.csv';
+const signedUrl = 'https://storage.googleapis.com/published/saved.csv';
+const archivePath = `/internal/presentation/datasets/${dataset}/versions/${version}/files/${encodeURIComponent(`sha256:${digest}`)}`;
+const csvDigest = 'de'.repeat(32);
 const storedTitle = 'Stored population in Kenya';
 const csv = 'year,population\n2021,31415\n';
 const question = generatedAnswer('catalogue-kenya.catalogueKenya.json');
@@ -109,6 +112,7 @@ test(
         const unexpected: string[] = [];
         const writers: (string | undefined)[] = [];
         const writeTokens = new Map<string, string>();
+        let archivedOnly = false;
         const api = createServer(
             checkedServer((req, res) => {
                 const path = req.url ?? '/';
@@ -129,13 +133,13 @@ test(
                             'cache-control': CACHE.noStore,
                         })
                         .end(body);
-                const missing = () =>
+                const missing = (code = 'not_found') =>
                     res
                         .writeHead(404, {
                             'content-type': 'application/problem+json',
                             'cache-control': CACHE.noStore,
                         })
-                        .end(JSON.stringify(problemBody(404, 'not_found')));
+                        .end(JSON.stringify(problemBody(404, code)));
                 const refuse = () => {
                     unexpected.push(call);
                     return missing();
@@ -191,7 +195,10 @@ test(
                 if (call === 'POST /internal/search/restore') return stream(restored.transcript);
                 if (call === `GET /internal/presentation/shares/${share}`) return json(storedShare);
                 if (call === `GET /v2/components/${share}`) return missing();
+                if (call === `GET ${archivePath}`) return json({ url: signedUrl });
                 if (call === `GET ${factsPath}`) {
+                    if (archivedOnly) return missing('version_unknown');
+
                     return json(
                         versionFacts({
                             id: version,
@@ -201,7 +208,7 @@ test(
                                 csv: {
                                     href: dataPath,
                                     state: 'stored',
-                                    sha256: digest,
+                                    sha256: csvDigest,
                                     bytes: Buffer.byteLength(csv),
                                 },
                             },
@@ -284,6 +291,15 @@ test(
             ) {
                 unexpected.push(`browser ${route.request().method()} ${url.pathname}`);
             }
+            if (url.href === signedUrl) {
+                return route.fulfill({
+                    body: csv,
+                    headers: {
+                        'Content-Type': 'text/csv',
+                        'Content-Disposition': 'attachment; filename="saved.csv"',
+                    },
+                });
+            }
             return url.origin === site.url ? route.continue() : route.abort();
         });
         const siteGet = (path: string, options?: { maxRedirects: number }) =>
@@ -314,17 +330,20 @@ test(
             .waitFor();
         await open(`/data?${new URLSearchParams({ spec: dataset, v: version })}`);
         await page.getByText(storedTitle, { exact: true }).first().waitFor();
-        await open(`/data?share=${share}`);
-        await page.getByText(storedTitle, { exact: true }).first().waitFor();
-        assert.equal(
-            await page.getByRole('link', { name: 'Download CSV' }).getAttribute('href'),
-            dataPath,
-        );
-        const download = await siteGet(`/s/${share}/download`, {
-            maxRedirects: 0,
-        });
-        assert.equal(download.status(), 302);
-        assert.equal(download.headers().location, signedUrl);
+        for (const archived of [false, true]) {
+            archivedOnly = archived;
+            const since = calls.length;
+            await open(`/data?share=${share}`);
+            await page.getByRole('heading', { name: storedTitle }).waitFor();
+            const saved = page.getByRole('link', { name: 'Download saved file' });
+            assert.equal(await saved.getAttribute('href'), `/s/${share}/download?part=0`);
+            assert.equal(await page.getByRole('link', { name: 'Download CSV' }).count(), 0);
+            const [download] = await Promise.all([page.waitForEvent('download'), saved.click()]);
+            assert.equal(await readFile(await download.path(), 'utf8'), csv);
+            assert.ok(calls.slice(since).includes(`GET ${archivePath}`));
+            assert.ok(!calls.slice(since).includes(`GET ${dataPath}`));
+        }
+        archivedOnly = false;
 
         const legacyFile = await siteGet(
             `/api/studio/components/${card}/revisions/3/data?format=csv&bundle=false`,
@@ -401,7 +420,7 @@ test(
             'POST /v2/search/resolve',
             'POST /internal/search/restore',
             `GET /internal/presentation/shares/${share}`,
-            `GET ${dataPath}`,
+            `GET ${archivePath}`,
             'GET /internal/graph/schema',
         ]) {
             assert.ok(calls.includes(required), `The browser journey never reached ${required}`);

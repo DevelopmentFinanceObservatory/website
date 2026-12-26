@@ -54,6 +54,46 @@ const LEGACY_ARTIFACT =
 
 type FileResult = { url: string } | { status: 404 | 410 | 502; message: string };
 
+const LOCAL_STORAGE_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost):58083$/;
+const LOCAL_MEDIA_PATH =
+    /^\/download\/storage\/v1\/b\/[a-z0-9][a-z0-9._-]*\/o\/((?:[a-zA-Z0-9._~-]|%[0-9a-fA-F]{2})+)$/;
+const LOCAL_MEDIA_PARAMS = new Set([
+    'alt',
+    'response-content-type',
+    'response-content-disposition',
+]);
+
+// The local stack signs media URLs on the API's own port, including response overrides.
+const localMediaUrl = (url: URL, apiBase: string): boolean => {
+    if (
+        process.env.K_SERVICE ||
+        process.env.CLOUD_RUN_JOB ||
+        !LOCAL_STORAGE_ORIGIN.test(url.origin) ||
+        url.origin !== new URL(apiBase).origin
+    )
+        return false;
+
+    const object = LOCAL_MEDIA_PATH.exec(url.pathname)?.[1];
+    const query = url.searchParams;
+    if (
+        !object ||
+        query.get('alt') !== 'media' ||
+        ![...query.keys()].every(
+            (key) => LOCAL_MEDIA_PARAMS.has(key) && query.getAll(key).length === 1,
+        )
+    )
+        return false;
+
+    try {
+        const name = decodeURIComponent(object);
+        return (
+            !name.includes('\\') && !name.split('/').some((part) => part === '.' || part === '..')
+        );
+    } catch {
+        return false;
+    }
+};
+
 /** Read only the exact recorded artifact, without following a first-party redirect. */
 export const readExactHistoricalFile = async (
     { specId, contentVersion, digest }: { specId: string; contentVersion: string; digest: string },
@@ -67,7 +107,8 @@ export const readExactHistoricalFile = async (
         return { status: 404, message: 'No stored file for this version' };
     }
     const path = `/internal/presentation/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}/files/${encodeURIComponent(digest)}`;
-    const response = await apisCall(apisFirstPartyFetch, `${searchApiBase()}${path}`, {
+    const base = searchApiBase();
+    const response = await apisCall(apisFirstPartyFetch, `${base}${path}`, {
         cache: 'no-store',
         signal: signal
             ? AbortSignal.any([signal, AbortSignal.timeout(VERSION_READ_TIMEOUT_MS)])
@@ -88,7 +129,12 @@ export const readExactHistoricalFile = async (
     )
         return { status: 502, message: 'The file could not be read' };
     const parsed = new URL(url);
-    if (parsed.origin !== STORAGE_ORIGIN || parsed.username || parsed.password || parsed.hash) {
+    if (
+        parsed.username ||
+        parsed.password ||
+        parsed.hash ||
+        (parsed.origin !== STORAGE_ORIGIN && !localMediaUrl(parsed, base))
+    ) {
         return { status: 502, message: 'The file could not be read' };
     }
     return { url };
