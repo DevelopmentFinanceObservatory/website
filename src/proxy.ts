@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
-import type { SharesBackend } from '@/lib/chat/apisShares';
+import { protectedShareReadsEnabled, type SharesBackend } from '@/lib/chat/apisShares';
 import { componentPagesEnabled } from '@/lib/components/paths';
 import { legacyShareReadPolicy, withdrawnComponentPage } from '@/lib/components/shareReadPolicy';
 import { setApisCaller } from '@/lib/proxy/caller';
@@ -130,7 +130,7 @@ const SHARE_READ = /^\/(?:embed\/|api\/|s\/[^/]+\/data\.csv$)/;
  */
 export const proxy = async (request: NextRequest) => {
     const componentPages = componentPagesEnabled();
-    if (componentPages || /^\/s\/comp_[^/]+\/?$/.test(request.nextUrl.pathname)) {
+    if (protectedShareReadsEnabled() || /^\/s\/comp_[^/]+\/?$/.test(request.nextUrl.pathname)) {
         const backend: SharesBackend = {
             base: searchApiBase(),
             fetch: apisFetch,
@@ -141,15 +141,14 @@ export const proxy = async (request: NextRequest) => {
 
         if (gone) return gone;
 
-        const legacy =
-            componentPages &&
-            (await legacyShareReadPolicy(
-                backend,
-                request,
-                request.nextUrl,
-                process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true',
-                apisFirstPartyFetch,
-            ));
+        const legacy = await legacyShareReadPolicy(
+            backend,
+            request,
+            request.nextUrl,
+            componentPages,
+            process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true',
+            apisFirstPartyFetch,
+        );
 
         if (legacy) return legacy;
     }

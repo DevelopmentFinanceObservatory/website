@@ -29,7 +29,7 @@ const STUBS: Record<string, string> = {
     // A share's stored format: `v1share` was made on the v1 page, `v2share`
     // on the v2 page, and any other id reads as no share.
     '@/lib/search/storedSearchShare':
-        "export const getSearchShare = async (id) => id === 'v2share' ? { identityVersion: 2 } : id === 'v1share' ? {} : null;",
+        "export const getSearchShare = async (id) => id === 'v2share' ? { identityVersion: 2 } : id === 'oldShare' ? {} : null;",
 };
 
 type Element = { type: unknown; props: { children?: Element } & Record<string, unknown> };
@@ -121,12 +121,12 @@ test('the data page renders DataSearch with V2_SEARCH_ENABLED off and DataSearch
     assert.deepEqual(on.props, off.props);
 });
 
-test('v2 search opens edited and version links directly, and keeps legacy share replay', async () => {
+test('v2 search opens edited, version, and historical share links in the v2 viewer', async () => {
     set('V2_VERSIONS_ENABLED', 'true');
 
     const pages: Record<string, string[]> = {};
     const links: Record<string, string>[] = [
-        { share: 'v1share' },
+        { share: 'oldShare' },
         { share: 'v2share' },
         { share: 'gone' },
         { spec: 'spec_0123', v: 'cv_0123' },
@@ -147,7 +147,7 @@ test('v2 search opens edited and version links directly, and keeps legacy share 
     }
 
     assert.deepEqual(pages, {
-        '{"share":"v1share"}': ['DataSearch', 'LegacySearchLink'],
+        '{"share":"oldShare"}': ['DataSearch', 'DataSearchV2'],
         '{"share":"v2share"}': ['DataSearchV2', 'DataSearchV2'],
         '{"share":"gone"}': ['DataSearch', 'DataSearchV2'],
         '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearch', 'DataSearchV2'],

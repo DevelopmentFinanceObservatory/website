@@ -12,7 +12,7 @@ import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     getComponentShare,
     getPublicShareComponent,
-    getShare,
+    getShareForPage,
     type ShareRecord,
     slotDepsFor,
     viewerOwnsShare,
@@ -29,7 +29,7 @@ type SharePageProps = { params: Promise<{ id: string }> };
 export const generateMetadata = async ({ params }: SharePageProps): Promise<Metadata> => {
     const { id } = await params;
     const native = COMPONENT_ID.test(id) ? await publicComponent(id) : null;
-    const row = COMPONENT_ID.test(id) ? native : await getShare(id);
+    const row = COMPONENT_ID.test(id) ? native : await getShareForPage(id);
     const title = native?.answer?.query ?? row?.title;
 
     return {
@@ -103,7 +103,7 @@ const SharePage = async ({ params }: SharePageProps) => {
         return <ComponentShare component={component} />;
     }
 
-    const row = await getShare(id);
+    const row = await getShareForPage(id);
 
     if (!row) {
         notFound();

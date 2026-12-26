@@ -600,3 +600,36 @@ test('a redirected saved version from another origin is refused', async () => {
     const [opened] = await openVersions([target], { base: 'https://apis.test', fetchImpl });
     assert.equal(opened?.facts, null);
 });
+
+test('a share with a checked snapshot pair refuses a second redirect and unrelated file links', async () => {
+    const [target] = shareTargets({
+        id: 'OldS1234',
+        mode: 'snapshot',
+        query: '',
+        canonicalSnapshot: true,
+        refs: [{ partIndex: 0, variableText: null, specId: SPEC, contentVersion: CV }],
+    });
+    assert.ok(target);
+    const response = storedVersionReply({ id: NEW_CV, dataset: NEW_SPEC });
+    Object.defineProperties(response, {
+        redirected: { value: true },
+        url: { value: `https://apis.test/v2/datasets/${NEW_SPEC}/versions/${NEW_CV}` },
+    });
+    const calls: [string, RequestRedirect | undefined][] = [];
+    const [opened] = await openVersions([target], {
+        base: 'https://apis.test',
+        fetchImpl: apisReplies(async (input, init) => {
+            calls.push([String(input), init?.redirect]);
+            return response;
+        }),
+    });
+    assert.deepEqual(calls, [[`https://apis.test/v2/datasets/${SPEC}/versions/${CV}`, 'error']]);
+    assert.equal(opened?.facts, null);
+    assert.deepEqual(
+        versionDownloads({ files: files(NEW_SPEC, NEW_CV) }, { dataset: SPEC, version: CV }),
+        [],
+    );
+    assert.ok(
+        versionDownloads({ files: files(SPEC, CV) }, { dataset: SPEC, version: CV }).length > 0,
+    );
+});

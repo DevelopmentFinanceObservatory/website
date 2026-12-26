@@ -5,6 +5,7 @@ import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
 import LegacySearchLink from '@/components/organisms/DataSearch/LegacySearchLink';
 import { GraphInfoProvider } from '@/components/organisms/DataSearch/GraphInfo';
 import { getSession } from '@/lib/auth/session';
+import { SHARE_ID } from '@/lib/chat/apisShares';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import { dataPageMetadata } from '@/lib/crawl';
 import { graphV2Enabled } from '@/lib/graph/v2Paths';
@@ -50,11 +51,12 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         }
     }
 
+    const v2 = searchV2Enabled();
     const page =
-        shareId && COMPONENT_ID.test(shareId)
+        shareId && (COMPONENT_ID.test(shareId) || (v2 && SHARE_ID.test(shareId)))
             ? 'v2'
             : searchPageFor({
-                  searchV2: searchV2Enabled(),
+                  searchV2: v2,
                   versions: versionsEnabled(),
                   permalink: url.has('s'),
                   shareFormat: await shareFormatOf(shareId),

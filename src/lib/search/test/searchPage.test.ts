@@ -12,7 +12,7 @@ import { linkFormatOf, searchPageFor } from '../searchPage.ts';
 
 for (const [name, link, page] of [
     ['an edited permalink', { permalink: true, shareFormat: null }, ['v1', 'v1', 'v2']],
-    ['a v1 share', { permalink: false, shareFormat: 1 }, ['v1', 'v1', 'legacy']],
+    ['a v1 share', { permalink: false, shareFormat: 1 }, ['v1', 'v1', 'v2']],
     ['a v2 share', { permalink: false, shareFormat: 2 }, ['v1', 'v2', 'v2']],
     [
         'a v1 dataset link',

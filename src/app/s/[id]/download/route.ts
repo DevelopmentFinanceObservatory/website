@@ -115,7 +115,8 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
             answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {},
         );
     } catch (error) {
-        if (componentWithdrawn(error)) return reply(410, 'This share was withdrawn.');
+        if (componentWithdrawn(error) || isWithdrawal(error))
+            return reply(410, 'This share was withdrawn.');
 
         console.error('share-download: the download failed', {
             share: id,
@@ -230,7 +231,7 @@ const serve = async ({
         return { kind: 'reply', status: 404, text: 'No dataset is shared at this link.' };
     }
 
-    const csvOnly = component && query.has('file');
+    const csvOnly = (component || share.historical) && query.has('file');
     const partQuery = new URLSearchParams(query);
     if (csvOnly) {
         if (
@@ -275,6 +276,7 @@ const serve = async ({
             version: reader.version,
             artifactDigest: reader.artifactDigest,
             csvOnly,
+            exact: reader.exact,
             signal,
             cite,
         });
