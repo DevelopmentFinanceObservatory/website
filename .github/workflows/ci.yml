@@ -3,10 +3,11 @@ name: CI
 # Runs on every ready pull request, with no path filter. Once ci is a required
 # check, filtering by path would leave a docs-only PR without a triggered run,
 # and the merge would block forever. A draft pull request runs nothing.
-# Marking it ready starts the run. deploy.yml and deploy-v2.yml call this
-# workflow on every push to dev and v2 and deploy only when it passes. main
-# moves through a pull request whose own run tested the merge, so main runs
-# no push build.
+# Marking it ready starts the run. deploy.yml calls this workflow on every
+# push to dev and deploys only when it passes. deploy-v2.yml calls it on a
+# push to v2 unless scripts/passed-tree.mjs finds that it passed on the same
+# tree on the merged pull request. main moves through a pull request whose
+# own run tested the merge, so main runs no push build.
 #
 # The jobs run in parallel, each on its own checkout and install. The `ci`
 # job waits for all of them and is the check the branch rulesets require.

@@ -1,14 +1,15 @@
 name: Deploy v2
 
-# Runs ci.yml on every push to v2, then deploys that commit to the `v2`
-# GitHub Environment, which targets the v2-fin-observatory GCP project. The
-# steps live in build-migrate-deploy.yml, which deploy.yml and
-# deploy-prod.yml also run.
+# Deploys each push to v2 to the `v2` GitHub Environment, which targets the
+# v2-fin-observatory GCP project, once ci.yml has passed on its tree. ci.yml
+# runs here unless scripts/passed-tree.mjs finds that it passed on the same
+# tree on the merged pull request. The deploy steps live in
+# build-migrate-deploy.yml, which deploy.yml and deploy-prod.yml also run.
 #
 # The repository variable DEPLOY_V2 switches the deploy on. A repository
 # admin sets it to `true` once the v2 environment, its vars and its secrets
 # exist (deploy/README.md, v2 environment). While it is unset or anything
-# else, a push to v2 runs ci.yml and skips the deploy with a green run.
+# else, a push to v2 skips the deploy with a green run.
 #
 # There is no workflow_dispatch: a manual run could start from another
 # branch.
@@ -21,16 +22,109 @@ permissions:
   contents: read
 
 jobs:
+  # Any error or doubt answers false, and ci.yml runs.
+  passed_tree:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      passed: ${{ steps.lookup.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for a CI run that passed on this tree
+        id: lookup
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/passed-tree.mjs
+
   # ci.yml runs with the contents: read grant above and needs no secrets.
+  # A lookup that failed or was skipped runs it too.
   ci:
+    needs: [passed_tree]
+    if: >-
+      !cancelled()
+      && !(needs.passed_tree.result == 'success' && needs.passed_tree.outputs.passed == 'true')
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
 
+  # The one check in ci.yml that reads more than the tree: the commit history
+  # and the v2 branches of the sdk and apis repositories. It runs on every
+  # push, whether or not ci.yml does.
+  provenance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # No pnpm cache: this job installs few packages, and the store it saved
+      # under the lockfile's key would leave ci.yml's jobs without the rest.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Check client provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pnpm check:client-provenance --upstream v2
+
+  # A push that skips CI overtakes an older push still in CI. The older
+  # commit stops here, before it joins the deploy queue: there it would
+  # replace the newer commit's waiting deploy. A tip that cannot be read
+  # fails the job, and nothing deploys.
+  tip:
+    needs: [passed_tree, ci, provenance]
+    if: >-
+      !cancelled() && vars.DEPLOY_V2 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      current: ${{ steps.compare.outputs.current }}
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - name: Check that this commit is the tip of v2
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v2" --jq .object.sha)"
+          if [ -z "$tip" ]; then
+            echo "::error::The tip of v2 could not be read."
+            exit 1
+          fi
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::v2 has moved on to $tip, so this commit is not deployed."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The condition names every result it relies on: a skipped ci.yml counts
+  # only when the lookup found the passed tree. "Re-run failed jobs" keeps the
+  # earlier answer of `tip`, so the attempts must match: "Re-run all jobs" asks
+  # for the tip again.
   deploy:
-    needs: [ci]
-    if: vars.DEPLOY_V2 == 'true' && github.ref == 'refs/heads/v2'
+    needs: [passed_tree, ci, provenance, tip]
+    if: >-
+      !cancelled()
+      && vars.DEPLOY_V2 == 'true' && github.ref == 'refs/heads/v2'
+      && needs.provenance.result == 'success'
+      && needs.tip.result == 'success' && needs.tip.outputs.current == 'true'
+      && needs.tip.outputs.attempt == github.run_attempt
+      && (needs.ci.result == 'success'
+        || (needs.ci.result == 'skipped'
+          && needs.passed_tree.result == 'success' && needs.passed_tree.outputs.passed == 'true'))
     # One deploy runs at a time, and a newer push replaces a deploy still
-    # waiting. The concurrency sits on this job so CI runs for every push
-    # without waiting on a deploy.
+    # waiting. The concurrency sits on this job so CI runs without waiting on
+    # a deploy.
     concurrency:
       group: deploy-${{ github.ref }}
       cancel-in-progress: false

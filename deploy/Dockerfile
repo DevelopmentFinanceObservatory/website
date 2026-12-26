@@ -39,9 +39,14 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # per page when BETTER_AUTH_SECRET and BETTER_AUTH_URL are unset. The
 # placeholders live only in this command's environment, and the service reads
 # the real values at run time.
+#
+# next build leaves its compiler cache of several hundred MB in .next/cache.
+# No later stage reads it, so it goes in the same layer, which the deploy
+# compresses and uploads to the GitHub Actions cache.
 RUN BETTER_AUTH_SECRET=build-only-placeholder-signs-nothing \
     BETTER_AUTH_URL=http://localhost:3000 \
-    pnpm build
+    pnpm build \
+    && rm -rf .next/cache
 
 # Bundled separately from the Next.js build. Standalone output only traces
 # and copies files reachable from a route handler, and the migrate
