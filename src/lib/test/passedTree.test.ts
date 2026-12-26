@@ -141,6 +141,7 @@ test('the deploy runs only on passed CI or a passed tree', () => {
         provenance: 'success',
         tip: 'success',
         current: 'true',
+        attempt: '2',
         enabled: 'true',
         ref: 'refs/heads/v2',
         cancelled: false,
@@ -152,10 +153,10 @@ test('the deploy runs only on passed CI or a passed tree', () => {
                 ci: { result: state.ci },
                 passed_tree: { result: state.lookup, outputs: { passed: state.passed } },
                 provenance: { result: state.provenance },
-                tip: { result: state.tip, outputs: { current: state.current } },
+                tip: { result: state.tip, outputs: { current: state.current, attempt: state.attempt } },
             },
             { DEPLOY_V2: state.enabled },
-            { ref: state.ref },
+            { ref: state.ref, run_attempt: '2' },
             () => state.cancelled,
         );
     };
@@ -175,6 +176,7 @@ test('the deploy runs only on passed CI or a passed tree', () => {
         assert.equal(run({ tip: result }), false);
     }
     assert.equal(run({ current: 'false' }), false);
+    assert.equal(run({ attempt: '1' }), false);
     assert.equal(run({ enabled: '' }), false);
     assert.equal(run({ ref: 'refs/heads/dev' }), false);
     assert.equal(run({ cancelled: true }), false);

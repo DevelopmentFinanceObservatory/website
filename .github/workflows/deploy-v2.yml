@@ -65,10 +65,11 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
+      # No pnpm cache: this job installs few packages, and the store it saved
+      # under the lockfile's key would leave ci.yml's jobs without the rest.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
-          cache: pnpm
 
       - name: Check client provenance
         env:
@@ -87,6 +88,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       current: ${{ steps.compare.outputs.current }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - name: Check that this commit is the tip of v2
         id: compare
@@ -106,7 +108,9 @@ jobs:
           fi
 
   # The condition names every result it relies on: a skipped ci.yml counts
-  # only when the lookup found the passed tree.
+  # only when the lookup found the passed tree. "Re-run failed jobs" keeps the
+  # earlier answer of `tip`, so the attempts must match: "Re-run all jobs" asks
+  # for the tip again.
   deploy:
     needs: [passed_tree, ci, provenance, tip]
     if: >-
@@ -114,6 +118,7 @@ jobs:
       && vars.DEPLOY_V2 == 'true' && github.ref == 'refs/heads/v2'
       && needs.provenance.result == 'success'
       && needs.tip.result == 'success' && needs.tip.outputs.current == 'true'
+      && needs.tip.outputs.attempt == github.run_attempt
       && (needs.ci.result == 'success'
         || (needs.ci.result == 'skipped'
           && needs.passed_tree.result == 'success' && needs.passed_tree.outputs.passed == 'true'))
