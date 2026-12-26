@@ -399,6 +399,7 @@ const DataSearch = ({
     // The share link this view was opened from (?share=<id>), while the user
     // hasn't moved on from it: its snapshot date shows above the result, and
     // the URL keeps pointing at the link instead of being rewritten to ?q=.
+    const [shareFailure, setShareFailure] = useState<{ id: string; text: string } | null>(null);
     const [openedShare, setOpenedShare] = useState<OpenedSearchShare | null>(null);
     const openedShareRef = useRef<OpenedSearchShare | null>(null);
     // A version link the page could not open: unknown, expired or revoked
@@ -432,6 +433,7 @@ const DataSearch = ({
     const leaveShare = useCallback(() => {
         openedShareRef.current = null;
         setOpenedShare(null);
+        setShareFailure(null);
         setLinkRefusal(null);
         setLinkRetention(null);
         setStoredView(null);
@@ -442,6 +444,7 @@ const DataSearch = ({
         setStayed(null);
         openedShareRef.current = shared;
         setOpenedShare(shared);
+        setShareFailure(null);
         openShareRef.current(shared, source);
     }, []);
 
@@ -887,9 +890,16 @@ const DataSearch = ({
                 return;
             }
 
-            if (!shared) {
-                startedRef.current = null;
-                window.history.replaceState(null, '', '/data');
+            if (!shared?.refs.length) {
+                leaveShare();
+                clearPrompt();
+                resetRef.current();
+                setShareFailure({
+                    id,
+                    text: shared?.withdrawnParts?.length
+                        ? 'The data in this share was withdrawn.'
+                        : 'This share is unavailable.',
+                });
 
                 return;
             }
@@ -900,7 +910,7 @@ const DataSearch = ({
         // `replay` are off the permalink effect's array below: watching a
         // callback whose identity can change on reset() would re-open the
         // share after every reset.
-    }, [searchParams, enterShare]);
+    }, [searchParams, enterShare, leaveShare, clearPrompt]);
 
     // Reads a stored version's rows into the stored view, unless the page has
     // moved to another link or version since.
@@ -1398,6 +1408,13 @@ const DataSearch = ({
                             onChange={setDraft}
                             autoFocus={focusPrompt}
                         />
+                        {shareFailure &&
+                            shareFailure.id === searchParams.get('share') &&
+                            !typing && (
+                                <p className={styles.linkRefusal} role="alert">
+                                    {shareFailure.text}
+                                </p>
+                            )}
                         {linkRefusal && !typing && (
                             <p className={styles.linkRefusal} role="alert">
                                 {refusalText}
@@ -1468,6 +1485,12 @@ const DataSearch = ({
                         <div className={styles.resultToolbar}>
                             {/* Only while the view is still the link's own: an
                                 edit turns it into live data. */}
+                            {edits.length === 0 &&
+                                openedShare?.withdrawnParts?.map((index) => (
+                                    <p key={index} className={styles.shareNote}>
+                                        The data for part {index + 1} was withdrawn.
+                                    </p>
+                                ))}
                             {openedShare?.mode === 'snapshot' &&
                                 // Every dataset withdrawn: no figures to date.
                                 (previewedParts.length > 0 || definiteParts.length === 0) &&

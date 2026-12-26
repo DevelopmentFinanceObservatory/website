@@ -67,12 +67,15 @@ before(async () => {
         stdin: {
             contents: `
                 import { createRoot } from 'react-dom/client';
+                import DataSearch from '@/components/organisms/DataSearch/v1/DataSearch';
                 import LegacySearchLink from '@/components/organisms/DataSearch/LegacySearchLink';
                 import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
                 const root = document.querySelector('main');
                 createRoot(root).render(root.dataset.reader === 'v2'
                     ? <DataSearchV2 catalogue={null} guest={false} studioRouting={false} studioSeed={false} startNewOnServer={root.hasAttribute('data-search-rollback')} />
-                    : <LegacySearchLink link={location.search.slice(1)} />);
+                    : root.dataset.reader === 'v1'
+                      ? <DataSearch catalogue={null} guest={false} studioRouting={false} versions />
+                      : <LegacySearchLink link={location.search.slice(1)} />);
 `,
             resolveDir: ROOT,
             loader: 'tsx',
@@ -136,8 +139,9 @@ const view = async (
     {
         fileUrl,
         native = false,
+        editor = false,
         searchRollback = false,
-    }: { fileUrl?: string; native?: boolean; searchRollback?: boolean } = {},
+    }: { fileUrl?: string; native?: boolean; editor?: boolean; searchRollback?: boolean } = {},
 ) => {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
@@ -153,7 +157,9 @@ const view = async (
                 contentType: 'text/html',
                 body: native
                     ? `<!doctype html><main data-reader="v2"${searchRollback ? ' data-search-rollback' : ''}></main>`
-                    : '<!doctype html><main></main>',
+                    : editor
+                      ? '<!doctype html><main data-reader="v1"></main>'
+                      : '<!doctype html><main></main>',
             });
         }
         if (origin === ORIGIN && pathname === '/api/events') return route.fulfill({ status: 204 });
@@ -238,7 +244,7 @@ test('an old edited link replays its saved edit in the viewer', replay, async (t
 });
 
 const snapshotShare =
-    (contentVersion: string | null): Handler =>
+    (contentVersion: string | null, withdrawnParts?: number[]): Handler =>
     (route) =>
         route.fulfill({
             json: {
@@ -246,6 +252,7 @@ const snapshotShare =
                 query,
                 mode: 'snapshot',
                 createdAt: '2026-10-01',
+                withdrawnParts,
                 refs: [
                     {
                         partIndex: 0,
@@ -596,3 +603,72 @@ test('a fully withdrawn historical share never resubmits the question', replay, 
     assert.deepEqual(calls, [`GET /api/share/${share}`]);
     assert.deepEqual(errors, []);
 });
+
+test('the rollback editor does not resubmit a fully withdrawn share', replay, async (t) => {
+    const { page, calls, errors } = await view(
+        t,
+        new URLSearchParams({ share }),
+        {
+            [`/api/share/${share}`]: (route) =>
+                route.fulfill({
+                    json: { id: share, query, mode: 'snapshot', refs: [], withdrawnParts: [0] },
+                }),
+        },
+        { editor: true },
+    );
+    await page.getByText('The data in this share was withdrawn.', { exact: true }).waitFor();
+    assert.deepEqual(calls, [`GET /api/share/${share}`]);
+    assert.deepEqual(errors, []);
+});
+
+test(
+    'the rollback editor retains the link when a live share has no safe older reference',
+    replay,
+    async (t) => {
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ share }),
+            {
+                [`/api/share/${share}`]: (route) =>
+                    route.fulfill({
+                        json: {
+                            id: share,
+                            query,
+                            mode: 'live',
+                            identityVersion: 2,
+                            refs: [{ partIndex: 0, specId: spec, contentVersion: null }],
+                            v1Refs: [],
+                        },
+                    }),
+            },
+            { editor: true },
+        );
+        await page.getByText('This share is unavailable.', { exact: true }).waitFor();
+        assert.equal(new URL(page.url()).searchParams.get('share'), share);
+        assert.deepEqual(calls, [`GET /api/share/${share}`]);
+        assert.deepEqual(errors, []);
+    },
+);
+
+test(
+    'the rollback editor shows the surviving snapshot and names the missing part',
+    replay,
+    async (t) => {
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ share }),
+            {
+                [`/api/share/${share}`]: snapshotShare('cv_a1', [1]),
+                [RESOLVE]: stream,
+                [`${frame}/observations`]: (route) => route.fulfill({ json: storedRows }),
+            },
+            { editor: true },
+        );
+        await page.getByText('The data for part 2 was withdrawn.', { exact: true }).waitFor();
+        assert.deepEqual(
+            calls.toSorted(),
+            [`GET /api/share/${share}`, `GET ${frame}/observations`, `POST ${RESOLVE}`].toSorted(),
+        );
+        assert.deepEqual(errors, []);
+    },
+);
