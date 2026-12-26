@@ -2,8 +2,8 @@ import type { NextRequest } from 'next/server';
 
 import { getUser } from '@/lib/auth/session';
 import { sharesBackendFor } from '@/lib/chat/shareStore';
-import { readComponent } from '@/lib/components/client';
-import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
+import { isWithdrawal as componentWithdrawn, readComponent } from '@/lib/components/client';
+import { COMPONENT_ID } from '@/lib/components/paths';
 import { readSharedBundle } from '@/lib/components/shareDrawing';
 import { getSearchShare } from '@/lib/search/storedSearchShare';
 import {
@@ -115,6 +115,8 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
             answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {},
         );
     } catch (error) {
+        if (componentWithdrawn(error)) return reply(410, 'This share was withdrawn.');
+
         console.error('share-download: the download failed', {
             share: id,
             error: error instanceof Error ? error.message : String(error),
@@ -150,7 +152,8 @@ const serve = async ({
                   })
             : undefined;
 
-    if (componentPagesEnabled() && COMPONENT_ID.test(id)) {
+    const component = COMPONENT_ID.test(id);
+    if (component && (query.has('revision') || query.has('page_revision'))) {
         if (query.has('page_revision')) {
             const drawing = await readSharedBundle(
                 { ...sharesBackendFor(headers), signal },
@@ -227,7 +230,22 @@ const serve = async ({
         return { kind: 'reply', status: 404, text: 'No dataset is shared at this link.' };
     }
 
-    const target = selectShareDownload({ share, query });
+    const csvOnly = component && query.has('file');
+    const partQuery = new URLSearchParams(query);
+    if (csvOnly) {
+        if (
+            query.get('file') !== 'csv' ||
+            query.getAll('file').length !== 1 ||
+            query.getAll('part').length > 1 ||
+            [...query.keys()].some((key) => key !== 'part' && key !== 'file')
+        ) {
+            return { kind: 'reply', status: 400, text: 'Choose one part to download as CSV.' };
+        }
+
+        partQuery.delete('file');
+    }
+
+    const target = selectShareDownload({ share, query: partQuery });
 
     if (target.kind === 'refused') {
         return { kind: 'reply', status: target.status, text: target.message };
@@ -243,7 +261,7 @@ const serve = async ({
         return serveLatestVersionDownload({
             base: searchApiBase(),
             specId: reader.specId,
-            rendering: reader.rendering,
+            rendering: csvOnly ? { format: 'csv', bundle: false } : reader.rendering,
             signal,
             cite,
             gate: upstreamWaits,
@@ -256,6 +274,7 @@ const serve = async ({
             specId: reader.specId,
             version: reader.version,
             artifactDigest: reader.artifactDigest,
+            csvOnly,
             signal,
             cite,
         });

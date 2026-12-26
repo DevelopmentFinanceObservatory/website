@@ -24,6 +24,7 @@ import Button from '@/components/atoms/Button/Button';
 import DataPrompt from '@/components/molecules/DataPrompt/DataPrompt';
 import StatTiles from '@/components/molecules/StatTiles/StatTiles';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
+import { actionKeys } from '@/lib/actionKeys';
 import { track } from '@/lib/events/client';
 import type { BrowserEventName } from '@/lib/events/browserEvents';
 import {
@@ -117,6 +118,7 @@ const DataSearchV2 = ({
 
     const [promptEpoch, setPromptEpoch] = useState(0);
     const [shareOpen, setShareOpen] = useState(false);
+    const shareKeys = useRef(actionKeys());
     const link = openLinkOf(searchParams);
     const openedLink = link && phase === 'idle' ? link : null;
     const linkKey = openedLink ? searchParams.toString() : '';
@@ -256,7 +258,15 @@ const DataSearchV2 = ({
     // were drawn from (src/lib/search/versionShare).
     const sharedParts = sharedVersionParts(search.parts, search.previews);
     const createShare: CreateSearchShare = async (mode) => {
-        const result = await postVersionShare(versionShareBody(mode, query, sharedParts));
+        const result = await postVersionShare(
+            versionShareBody(mode, query, sharedParts),
+            undefined,
+            shareKeys.current.of(mode),
+        );
+
+        if ('refused' in result && result.refused === 'idempotency_key_reused') {
+            shareKeys.current.forget(mode);
+        }
 
         return 'id' in result
             ? {
@@ -471,7 +481,10 @@ const DataSearchV2 = ({
                                         {sharedParts.length > 0 && (
                                             <Button
                                                 variant="outline"
-                                                onClick={() => setShareOpen(true)}
+                                                onClick={() => {
+                                                    shareKeys.current = actionKeys();
+                                                    setShareOpen(true);
+                                                }}
                                             >
                                                 Share
                                             </Button>

@@ -7,10 +7,11 @@ import { ComponentShare } from '@/components/organisms/ComponentShare/ComponentS
 import { ShareData } from '@/components/organisms/ShareData/ShareData';
 import Studio from '@/components/organisms/Studio/Studio';
 import { auth } from '@/lib/auth/auth';
-import { componentRecordOf } from '@/lib/components/client';
+import { ComponentError, componentRecordOf } from '@/lib/components/client';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     getComponentShare,
+    getPublicShareComponent,
     getShare,
     type ShareRecord,
     slotDepsFor,
@@ -27,15 +28,21 @@ type SharePageProps = { params: Promise<{ id: string }> };
 
 export const generateMetadata = async ({ params }: SharePageProps): Promise<Metadata> => {
     const { id } = await params;
-    const row = COMPONENT_ID.test(id) ? await getComponentShare(id) : await getShare(id);
+    const native = COMPONENT_ID.test(id) ? await publicComponent(id) : null;
+    const row = COMPONENT_ID.test(id) ? native : await getShare(id);
+    const title = native?.answer?.query ?? row?.title;
 
-    // A share link is unlisted: anyone holding it can read it, nobody
-    // should find it in a search.
     return {
-        title: row?.title ? `${row.title} — DFO Studio` : 'DFO Studio',
+        title: title ? `${title} — ${native?.answer ? 'DFO Data' : 'DFO Studio'}` : 'DFO Studio',
         robots: { index: false, follow: false },
     };
 };
+
+const publicComponent = (id: string) =>
+    getPublicShareComponent(id).catch((error: unknown) => {
+        if (error instanceof ComponentError && error.status === 410) return null;
+        throw error;
+    });
 
 // Counted here, server-side, with no identifier and nothing stored on the
 // device, so it needs no consent. The event holds who viewed the share
@@ -76,6 +83,15 @@ const recordOpen = (
 const SharePage = async ({ params }: SharePageProps) => {
     const { id } = await params;
     if (COMPONENT_ID.test(id)) {
+        const record = await publicComponent(id);
+
+        if (!record) notFound();
+
+        if (record.answer) {
+            recordOpen(await headers(), { id, kind: 'search', mode: record.answer.mode });
+            redirect(`/data?share=${id}`);
+        }
+
         const component = await getComponentShare(id);
 
         if (!component) notFound();

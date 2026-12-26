@@ -177,3 +177,18 @@ test('only the Get Data page that prestarts a turn waits for guest verification'
     set('V2_SEARCH_ENABLED', 'true');
     assert.equal((await container()).props.guestVerificationRequired, undefined);
 });
+
+test('a native search share opens in v2 with both search switches off', async () => {
+    set('V2_SEARCH_ENABLED', undefined);
+    set('V2_VERSIONS_ENABLED', undefined);
+    const page = await DataPage({
+        searchParams: Promise.resolve({ share: 'comp_00000000000000000000000001' }),
+    });
+    const children = page.props.children;
+    const search =
+        typeof children?.type === 'function' && children.type.name === 'GraphInfoProvider'
+            ? children.props.children
+            : children;
+
+    assert.equal(typeof search?.type === 'function' && search.type.name, 'DataSearchV2');
+});

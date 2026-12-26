@@ -38,6 +38,10 @@ export const searchPageFor = ({
         return versions ? 'v2' : 'v1';
     }
 
+    if (shareFormat === null && !permalink && linkFormat === 1 && searchV2 && versions) {
+        return 'v2';
+    }
+
     if (shareFormat === 1 || permalink || linkFormat === 1) {
         return searchV2 ? 'legacy' : 'v1';
     }

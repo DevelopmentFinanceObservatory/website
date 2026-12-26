@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 
 import { getUser } from '@/lib/auth/session';
-import { SHARE_ID, SharesError } from '@/lib/chat/apisShares';
+import { SharesError } from '@/lib/chat/apisShares';
 import { isRetryable, sharesReadFailure } from '@/lib/chat/shareRefusal';
 import { writeOwnShare } from '@/lib/chat/shareStore';
+import { ComponentError, isWithdrawal } from '@/lib/components/client';
 import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     missingProblem,
@@ -26,11 +27,25 @@ export const GET = async (_request: Request, { params }: Context) => {
     let found: Awaited<ReturnType<typeof getSearchShare>> = null;
 
     try {
-        found = SHARE_ID.test(id) ? await getSearchShare(id) : null;
+        found = await getSearchShare(id);
     } catch (error) {
-        if (error instanceof SharesError) {
-            return sharesReadFailure(error);
+        if (isWithdrawal(error)) {
+            return problem({
+                status: 410,
+                code: 'component_withdrawn',
+                detail: 'The share was withdrawn.',
+                retryable: false,
+                headers: { 'Cache-Control': 'no-store' },
+            });
         }
+        if (error instanceof ComponentError) {
+            if (error.status === 410) return noSuchShare();
+
+            return sharesReadFailure(
+                new SharesError(error.code, { status: error.status, retryable: error.retryable }),
+            );
+        }
+        if (error instanceof SharesError) return sharesReadFailure(error);
 
         throw error;
     }

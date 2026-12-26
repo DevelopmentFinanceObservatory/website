@@ -89,7 +89,7 @@ test('a URL names a share, one version, several datasets, a v1 permalink, or not
     assert.deepEqual(of('share=abc'), { kind: 'share', id: 'abc' });
     assert.deepEqual(of(`spec=${SPEC}&v=${CV}`), {
         kind: 'datasets',
-        targets: [{ partIndex: 0, dataset: SPEC, version: CV, question: null }],
+        targets: [{ partIndex: 0, dataset: SPEC, version: CV, question: null, exact: true }],
     });
     assert.deepEqual(of(`spec=${SPEC}&spec=${NEW_SPEC}`), {
         kind: 'datasets',
@@ -484,4 +484,119 @@ test("postVersionShare names dfo-apis' refusal code and cause from every share r
         { refused: 'too_many_rows', retryable: true, detail: null },
     );
     assert.deepEqual(await postVersionShare(body, answering(200, { id: 'abc' })), { id: 'abc' });
+});
+
+test('a saved link never substitutes latest or a replacement without a choice', async () => {
+    const target = { partIndex: 0, dataset: SPEC, version: CV, question: null, exact: true };
+    for (const [status, code, href] of [
+        [404, 'version_unknown', `/v2/datasets/${NEW_SPEC}`],
+        [410, 'version_replaced', `/v2/datasets/${NEW_SPEC}/versions/${NEW_CV}`],
+    ] as const) {
+        const { calls, fetchImpl } = api(() =>
+            json(
+                status,
+                problemBody(status, code, {
+                    next: [{ method: 'GET', href }],
+                }),
+            ),
+        );
+        const [opened] = await openVersions([target], { base: '', fetchImpl });
+        assert.deepEqual(calls, [`GET /v2/datasets/${SPEC}/versions/${CV}`]);
+        assert.equal(opened?.facts, null);
+        assert.ok(opened && 'alternative' in opened && opened.alternative);
+    }
+});
+
+test('an unredirected wrong pair is not an exact saved version', async () => {
+    const target = { partIndex: 0, dataset: SPEC, version: CV, question: null, exact: true };
+    const { fetchImpl } = api(() => json(200, versionFacts({ id: NEW_CV, dataset: NEW_SPEC })));
+    const [opened] = await openVersions([target], { base: '', fetchImpl });
+    assert.equal(opened?.facts, null);
+    assert.equal(
+        opened && 'failure' in opened && opened.failure,
+        'The saved version is unavailable.',
+    );
+});
+
+test('a pinned redirect is checked against the pair in the final URL', async () => {
+    const target = { partIndex: 0, dataset: SPEC, version: CV, question: null, exact: true };
+    const redirected = (dataset: string, version: string) => {
+        const response = json(200, versionFacts({ id: version, dataset }));
+        Object.defineProperties(response, {
+            redirected: { value: true },
+            url: { value: `https://apis.test/v2/datasets/${NEW_SPEC}/versions/${NEW_CV}` },
+        });
+        return response;
+    };
+    const opened = await openVersion(target, {
+        base: 'https://apis.test',
+        fetchImpl: api(() => redirected(NEW_SPEC, NEW_CV)).fetchImpl,
+    });
+    assert.equal(opened.facts.id, NEW_CV);
+    const [wrong] = await openVersions([target], {
+        base: 'https://apis.test',
+        fetchImpl: api(() => redirected(SPEC, CV)).fetchImpl,
+    });
+    assert.equal(wrong?.facts, null);
+});
+
+test('a snapshot without a valid saved version does not build latest', async () => {
+    const [target] = shareTargets({
+        id: 's',
+        mode: 'snapshot',
+        query: '',
+        refs: [{ partIndex: 0, variableText: null, specId: SPEC, contentVersion: null }],
+    });
+    assert.ok(target);
+    const { calls, fetchImpl } = api(() => {
+        throw new Error('must not fetch');
+    });
+    const [result] = await openVersions([target], { base: '', fetchImpl });
+    assert.equal(result?.facts, null);
+    assert.deepEqual(calls, []);
+});
+
+test('a withdrawn saved version never follows a purported alternative', async () => {
+    const target = { partIndex: 0, dataset: SPEC, version: CV, question: null, exact: true };
+    const { calls, fetchImpl } = api(() =>
+        json(
+            410,
+            problemBody(410, 'version_withdrawn', {
+                next: [{ method: 'GET', href: `/v2/datasets/${NEW_SPEC}/versions/${NEW_CV}` }],
+            }),
+        ),
+    );
+    const [opened] = await openVersions([target], { base: '', fetchImpl });
+    assert.deepEqual(calls, [`GET /v2/datasets/${SPEC}/versions/${CV}`]);
+    assert.equal(opened?.facts, null);
+    assert.equal(opened && 'failure' in opened && opened.failure, null);
+    assert.equal(opened && 'alternative' in opened, false);
+});
+
+test('a malformed or non-GET fallback is never offered for a saved link', async () => {
+    const target = { partIndex: 0, dataset: SPEC, version: CV, question: null, exact: true };
+    for (const next of [
+        { method: 'GET', href: `/v2/datasets/${NEW_SPEC}/versions/${NEW_CV}/data` },
+        { method: 'POST', href: `/v2/datasets/${NEW_SPEC}`, body: {} },
+        { method: 'GET', href: 'https://other.invalid/v2/datasets/spec_wrong' },
+    ]) {
+        const { fetchImpl } = api(() =>
+            json(404, problemBody(404, 'version_unknown', { next: [next] })),
+        );
+        const [opened] = await openVersions([target], { base: '', fetchImpl });
+        assert.equal(opened?.facts, null);
+        assert.equal(opened && 'alternative' in opened, false);
+    }
+});
+
+test('a redirected saved version from another origin is refused', async () => {
+    const target = { partIndex: 0, dataset: SPEC, version: CV, question: null, exact: true };
+    const response = json(200, versionFacts({ id: NEW_CV, dataset: NEW_SPEC }));
+    Object.defineProperties(response, {
+        redirected: { value: true },
+        url: { value: `https://other.invalid/v2/datasets/${NEW_SPEC}/versions/${NEW_CV}` },
+    });
+    const { fetchImpl } = api(() => response);
+    const [opened] = await openVersions([target], { base: 'https://apis.test', fetchImpl });
+    assert.equal(opened?.facts, null);
 });

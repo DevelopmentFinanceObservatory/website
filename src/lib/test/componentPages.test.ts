@@ -1319,3 +1319,27 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
     assert.equal(terminal.status, 410);
     assert.equal((await terminal.json()).code, 'component_withdrawn');
 });
+
+test('an answer page fixes its mode from its parts and refuses mixed or incomplete snapshots', () => {
+    const dataset = `spec_${'1'.repeat(32)}`;
+    const version = `cv_${'2'.repeat(32)}`;
+    const artifact_digest = `sha256:${'3'.repeat(64)}`;
+    const livePart = { part_index: 0, dataset, question: 'debt' };
+    const snapshot = { ...livePart, version, artifact_digest };
+    const page = (parts: unknown[], items: unknown[] = []) =>
+        componentOf({
+            ...PAYLOAD,
+            kind: 'page',
+            live: true,
+            items,
+            answer: { query: 'debt', parts },
+        });
+
+    assert.equal(page([livePart])?.answer?.mode, 'live');
+    assert.equal(page([snapshot])?.answer?.mode, 'snapshot');
+    assert.deepEqual(page([snapshot])?.answer?.parts, [snapshot]);
+    assert.equal(page([{ ...livePart, version }]), null);
+    assert.equal(page([snapshot, { ...livePart, part_index: 4 }]), null);
+    assert.equal(page([livePart, livePart]), null);
+    assert.equal(page([livePart], [PAYLOAD.id]), null);
+});

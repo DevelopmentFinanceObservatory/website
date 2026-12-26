@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
 import { DEFAULT_THEME } from '../studio/theme.ts';
 import { asRecord } from '../asRecord.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
+import type { SearchAnswer } from '../search/searchAnswer.ts';
 import type { CardRef, Widget } from '../chat/widgets.ts';
 import {
     ComponentError,
@@ -40,6 +41,7 @@ export const asSharesError = (error: unknown): never => {
         throw new SharesError(error.code, {
             status: error.status,
             retryable: error.retryable,
+            retryAfterS: error.retryAfterS,
         });
     }
 
@@ -387,6 +389,34 @@ const pageItemOf = (entry: Placed | Note, latest: boolean): PageItem => {
     return item;
 };
 
+/** The request's submit key, or a fresh key for a request without one. */
+export const componentShareAction = (incoming: Headers): string =>
+    incoming.get('idempotency-key') ?? randomUUID();
+
+export const storeComponentPage = async (
+    backend: ComponentBackend,
+    page: NewPage | { answer: SearchAnswer },
+    token: string,
+    action: string,
+): Promise<{ id: string }> => {
+    const bounded = {
+        ...backend,
+        signal: AbortSignal.any([
+            AbortSignal.timeout(SHARE_TIMEOUT_MS),
+            ...(backend.signal ? [backend.signal] : []),
+        ]),
+    };
+
+    const key = createHash('sha256')
+        .update(JSON.stringify([action, page]))
+        .digest('base64url');
+    const { id } = await createPage(bounded, page, token, key).catch((error: unknown) => {
+        throw resumable(error);
+    });
+
+    return { id };
+};
+
 /**
  * Makes the component page a share shows, in one create that stores all of it or nothing.
  * `action` names the submit that asked for it: a retry that repeats it gets the same page, and a share
@@ -404,28 +434,14 @@ export const createComponentShare = async (
         throw new SharesError('unsupported_kind', { status: 400 });
     }
 
-    const bounded = {
-        ...backend,
-        signal: AbortSignal.any([
-            AbortSignal.timeout(SHARE_TIMEOUT_MS),
-            ...(backend.signal ? [backend.signal] : []),
-        ]),
-    };
-
     try {
         const page: NewPage = {
             ...draft,
             items: draft.items.map((item) => pageItemOf(item, body.latest)),
             ...(listed && { listed }),
         };
-        // The API binds a key to one body, so a card's text changed between tries gives another key.
-        const key = createHash('sha256')
-            .update(JSON.stringify([action, page]))
-            .digest('base64url');
-        const { id } = await createPage(bounded, page, token, key);
-
-        return { id };
+        return await storeComponentPage(backend, page, token, action);
     } catch (error) {
-        return asSharesError(itemRefusal(resumable(error), draft.items));
+        return asSharesError(itemRefusal(error, draft.items));
     }
 };

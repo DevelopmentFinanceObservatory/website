@@ -1,6 +1,11 @@
 import { apisCall } from '../apis/call.ts';
 import { ApisProofError, ApisRedirectError } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
+import {
+    readSearchAnswer,
+    type SearchAnswer,
+    type StoredSearchAnswer,
+} from '../search/searchAnswer.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
 import type { ShareRecord } from '../chat/apisShares.ts';
@@ -59,6 +64,7 @@ type ComponentBase = {
     /** Whether a page can show a change made after its own revision. Null on
      *  every other kind. */
     live: boolean | null;
+    answer?: StoredSearchAnswer;
 };
 
 /** A component as a write stored it, which every write answers. */
@@ -153,13 +159,22 @@ export class ComponentError extends Error {
     /** The items at fault, where a refused write of a page names them. */
     readonly items: ItemFault[];
 
-    constructor(code: string, status?: number, retryable = false, items: ItemFault[] = []) {
+    readonly retryAfterS?: number;
+
+    constructor(
+        code: string,
+        status?: number,
+        retryable = false,
+        items: ItemFault[] = [],
+        retryAfterS?: number,
+    ) {
         super(`dfo-apis components: ${code}`);
         this.name = 'ComponentError';
         this.code = code;
         this.status = status;
         this.retryable = retryable;
         this.items = items;
+        this.retryAfterS = retryAfterS;
     }
 }
 
@@ -201,6 +216,10 @@ const baseOf = (body: Record<string, unknown>): ComponentBase | null => {
         return null;
     }
 
+    const answer = body.answer == null ? null : readSearchAnswer(body.answer);
+
+    if (body.answer != null && (!answer || body.kind !== 'page')) return null;
+
     const source = asRecord(body.source);
     const drawn = asRecord(body.drawn_on);
     const items = Array.isArray(body.items) ? body.items.length : 0;
@@ -220,7 +239,12 @@ const baseOf = (body: Record<string, unknown>): ComponentBase | null => {
         drawnVersion: text(drawn?.version),
         since: text(drawn?.since),
         layout: body.kind === 'page' ? readPageLayout(body.layout, items) : null,
-        live: body.kind === 'page' ? (body.live as boolean) : null,
+        live: answer
+            ? answer.mode === 'live'
+            : body.kind === 'page'
+              ? (body.live as boolean)
+              : null,
+        ...(answer && { answer }),
     };
 };
 
@@ -229,7 +253,7 @@ const componentStoredOf = (value: unknown): ComponentStored | null => {
     const body = asRecord(value);
     const base = body && baseOf(body);
 
-    if (!base) return null;
+    if (!base || (base.answer && Array.isArray(body.items) && body.items.length > 0)) return null;
 
     const served: unknown[] = Array.isArray(body.items) ? body.items : [];
     const items = served.filter(
@@ -244,7 +268,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
     const body = asRecord(value);
     const base = body && baseOf(body);
 
-    if (!base) return null;
+    if (!base || (base.answer && Array.isArray(body.items) && body.items.length > 0)) return null;
 
     const drawn = asRecord(body.drawn_on);
     const payload = asRecord(body.payload);
@@ -369,6 +393,7 @@ export const send = async (
 export const refusal = async (res: Response): Promise<ComponentError> => {
     const body = asRecord(await res.json().catch(() => null));
     const code = body?.code;
+    const wait = Number(res.headers.get('retry-after'));
 
     return new ComponentError(
         typeof code === 'string' && ERROR_CODE.test(code) ? code : 'backend_refused',
@@ -376,6 +401,7 @@ export const refusal = async (res: Response): Promise<ComponentError> => {
         refusalRetryable(body, res.status),
         // A refusal that lists no items is of the one its own pointer leads to, if any.
         itemFaultsOf(asRecord(body?.params)?.items ?? [body]),
+        Number.isFinite(wait) && wait > 0 ? wait : undefined,
     );
 };
 
@@ -510,7 +536,7 @@ export type NewPage = {
  *  another body is refused `idempotency_key_reused`. */
 export const createPage = async (
     backend: ComponentBackend,
-    page: NewPage,
+    page: NewPage | { answer: SearchAnswer },
     token: string,
     idempotencyKey: string,
 ): Promise<ComponentStored> =>
@@ -539,7 +565,9 @@ export const mutatePage = async (
     const current = await readComponent(backend, id, { token });
 
     if (current === null) return false;
-    if (current.component.kind !== 'page') throw new ComponentError('unsupported_kind');
+    if (current.component.kind !== 'page' || (current.component.answer && action === 'snapshot')) {
+        throw new ComponentError('unsupported_kind');
+    }
     if (!current.etag || !STRONG_ETAG.test(current.etag)) {
         throw new ComponentError('backend_invalid');
     }

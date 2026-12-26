@@ -17,7 +17,7 @@ for (const [name, link, page] of [
     [
         'a v1 dataset link',
         { permalink: false, shareFormat: null, linkFormat: 1 },
-        ['v1', 'v1', 'legacy'],
+        ['v1', 'v1', 'v2'],
     ],
     [
         'a v2 dataset link',
@@ -83,4 +83,10 @@ test("linkFormatOf reads a dataset link as the v2 page's only when it says so", 
     ] as const) {
         assert.equal(linkFormatOf(new URLSearchParams(query)), format, query);
     }
+});
+
+test('an old dataset link respects the v1 rollout switch and version availability', () => {
+    const link = { permalink: false, shareFormat: null, linkFormat: 1 } as const;
+    assert.equal(searchPageFor({ ...link, searchV2: true, versions: false }), 'legacy');
+    assert.equal(searchPageFor({ ...link, searchV2: false, versions: true }), 'v1');
 });
