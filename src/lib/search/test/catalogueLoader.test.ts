@@ -73,3 +73,42 @@ for (const [label, answer] of [
         assert.equal(nextCache.stored.size, 1);
     });
 }
+
+test('v2 reads the whole catalogue with the refresh grant and keeps the rollback cache separate', async (t) => {
+    const calls: { url: string; proof: string | null }[] = [];
+    process.env.V2_SEARCH_ENABLED = 'true';
+    process.env.V2_VERSIONS_ENABLED = 'true';
+    process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-only';
+    t.after(() => {
+        delete process.env.V2_SEARCH_ENABLED;
+        delete process.env.V2_VERSIONS_ENABLED;
+        delete process.env.LIVE_REFRESH_PRINCIPAL;
+    });
+    t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+        calls.push({ url, proof: new Headers(init?.headers).get('x-dfo-principal') });
+        const emptyOrigin = { indicators: 0, datasets: 0, publishers: 0 };
+        const internalBody = {
+            ...wholeCatalogueBody,
+            counts: {
+                ...wholeCatalogueBody.counts,
+                by_origin: { dfo: emptyOrigin, data_commons: emptyOrigin, un: emptyOrigin },
+            },
+        };
+
+        return Response.json(url.includes('/internal/') ? internalBody : wholeCatalogueBody, {
+            headers: { 'cache-control': 'no-store' },
+        });
+    });
+
+    assert.deepEqual(await loadSearchCatalogue(), wholeCatalogueBody);
+    assert.deepEqual(await loadSearchCatalogue(), wholeCatalogueBody);
+    assert.deepEqual(calls, [
+        { url: 'https://apis.example.org/internal/search/catalogue', proof: 'refresh-only' },
+    ]);
+
+    process.env.V2_SEARCH_ENABLED = 'false';
+    assert.deepEqual(await loadSearchCatalogue(), wholeCatalogueBody);
+    assert.deepEqual(calls.slice(1), [
+        { url: 'https://apis.example.org/api/search/catalogue', proof: null },
+    ]);
+});

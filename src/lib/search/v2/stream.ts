@@ -43,6 +43,8 @@ import type {
 } from './types.ts';
 
 export const ANSWER_PATH = '/v2/search/resolve';
+export const RESTORE_PATH = '/api/search-restore';
+export type AnswerStreamRequest = AnswerRequest | { permalink: string };
 
 /** What a stream has said so far. */
 export type AnswerStreamState = {
@@ -360,10 +362,11 @@ export type ResolveStreamV2Options = ReadAnswerStreamOptions & {
  * with an AnswerStreamError for a stream that gave neither.
  */
 export const resolveStreamV2 = async (
-    request: AnswerRequest,
+    request: AnswerStreamRequest,
     { signal, ...options }: ResolveStreamV2Options = {},
 ): Promise<AnswerStreamOutcome> => {
-    const response = await apisCall(fetch, `${SEARCH_BASE}${ANSWER_PATH}`, {
+    const url = 'permalink' in request ? RESTORE_PATH : `${SEARCH_BASE}${ANSWER_PATH}`;
+    const response = await apisCall(fetch, url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(request),

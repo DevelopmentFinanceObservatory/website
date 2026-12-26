@@ -18,7 +18,6 @@ export const linkFormatOf = (params: Params): 1 | 2 | null =>
 export const searchPageFor = ({
     searchV2,
     versions,
-    permalink,
     shareFormat,
     linkFormat = null,
 }: {
@@ -26,8 +25,6 @@ export const searchPageFor = ({
     searchV2: boolean;
     /** V2_VERSIONS_ENABLED (versionsEnabled). */
     versions: boolean;
-    /** Whether the URL carries an edited search's permalink (`s`). */
-    permalink: boolean;
     /** The stored format of the share the URL opens: 1 for the v1 page's,
      *  2 for a v2 answer's, null for no share or one that could not be read. */
     shareFormat: 1 | 2 | null;
@@ -38,7 +35,7 @@ export const searchPageFor = ({
         return versions ? 'v2' : 'v1';
     }
 
-    if (shareFormat === 1 || permalink || linkFormat === 1) {
+    if (shareFormat === 1 || linkFormat === 1) {
         return searchV2 ? 'legacy' : 'v1';
     }
 

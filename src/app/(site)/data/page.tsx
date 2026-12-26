@@ -54,7 +54,6 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
     const page = searchPageFor({
         searchV2: searchV2Enabled(),
         versions: versionsEnabled(),
-        permalink: Boolean(url.get('s')),
         shareFormat: await shareFormatOf(shareId),
         linkFormat: linkFormatOf(url),
     });
