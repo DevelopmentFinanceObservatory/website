@@ -1653,7 +1653,8 @@ const readComponentBody = async (
 
         if (!COMPONENT_ID.test(componentId)) return body ?? null;
 
-        const chart = asRecord(asRecord(body?.payload)?.chart);
+        const drawn = asRecord(body?.payload);
+        const chart = asRecord(drawn?.chart);
         const drawing = asRecord(chart?.resolved_payload);
 
         return body?.id === componentId &&
@@ -1662,7 +1663,7 @@ const readComponentBody = async (
             drawing.revision === revision
             ? {
                   ...chart,
-                  resolved_payload: describedPayload(drawing, body.description),
+                  resolved_payload: describedPayload(drawing, body.description, drawn?.rows),
                   warnings: warningsOf(body.warnings),
               }
             : null;

@@ -1,9 +1,9 @@
 {
-  "apis_commit": "86744cc2e0bad8c0f242317ffe9b3348b985e003",
+  "apis_commit": "0e49df43f9f244036f798a790c0166e7879784f2",
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "website",
-  "contract_sha256": "9941f06fad5092bfd961fcd5e7f27bb2998a04a5b7346332446a63a1ed1d28de",
+  "contract_sha256": "f33f0e444ce28d6908ed8daa5f42957e05c9be25084419557483309661ff13fe",
   "counts": {
     "valid": 41
   },
@@ -1542,7 +1542,7 @@
     "definite-rank-operation.definiteRankOperation.json": "aa3f90787ab63e7125ccf05f9a3a65c44496e619321bc9cc7187fb63bdbce592",
     "definite-single.definiteSingle.json": "678019066dc24bc04c1b16f2e5483f7347e7d0de27edf1bad4c7e6a16bcbc49c",
     "entity-ambiguous.entityAmbiguous.json": "c3b09d7bc00bd02edfcc1b4f0fbb65bd8f1697c15d945f06b50d8dc9d3c9eb5e",
-    "equality.json": "3f5b0600880bc3ca77096fed9249039f6b297f8b8e01df9e314f2daee24509ef",
+    "equality.json": "f4bea6f7132a9dcfe58ad869c42c8db88ba7f03c62af81093bebeae6850ca872",
     "index.broadTruncated.json": "ab482bac40a3991fe57badbdd8e0a963da6fcd47623859e2aba587cb1e632d5b",
     "index.catalogueKenya.json": "809f102739daddbc4cfa6d010c74508e3f997c3ff105656da0426fdd8bcfc26c",
     "index.crsHierarchicalPurpose.json": "0ea62f8a342e7f11392ffd4b383dad9c3977ad23ea8a9728952e954f68d8bdea",

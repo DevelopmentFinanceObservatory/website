@@ -430,6 +430,7 @@ const chartWidget = (frame: ComponentCreated): ChartWidget | null => {
             title: titleOf(frame.payload, facts),
             unit: payloadUnitText(asUnit(facts.unit)),
             ...drawn,
+            ...(chart?.ordinal && { ordinal: true }),
             ref: refOf(frame),
             data: chart ? chartData(chart) : sketchData(facts),
             source: facts.attribution.label,
@@ -753,9 +754,18 @@ const redraw = (widget: Widget, payload: Record<string, unknown>): Widget | unde
             }
 
             const { periods, ...drawn } = payloadPlot(chart);
+            const held = { ...widget };
+
+            // The payload alone says whether its values are ranks.
+            delete held.ordinal;
 
             return comparison(
-                { ...widget, ...drawn, data: chartData(chart) },
+                {
+                    ...held,
+                    ...drawn,
+                    ...(chart.ordinal && { ordinal: true }),
+                    data: chartData(chart),
+                },
                 periods,
                 drawn.series,
                 chart.entityPeriod,

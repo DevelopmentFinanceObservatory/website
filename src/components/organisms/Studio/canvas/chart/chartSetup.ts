@@ -632,7 +632,8 @@ ChartJS.register(landing);
 // named, a long name wraps to the lines it needs, and `onLayout` hears what the
 // plot needs beside its rows after each layout. `spark` draws a sparkline, the
 // bare line with no axes, grid or ticks, and the hover dot and the tooltip as
-// on any line.
+// on any line. `ordinal` marks a line of ranks, whose value axis runs down from
+// rank 1 at the top.
 export const buildChartOptions = (
     scale: number,
     autoSkip: boolean,
@@ -644,6 +645,7 @@ export const buildChartOptions = (
         fontsReady = true,
         legend = false,
         spark = false,
+        ordinal = false,
         onLayout,
         onFocus,
         landsOn,
@@ -653,6 +655,7 @@ export const buildChartOptions = (
         rows?: boolean;
         fontsReady?: boolean;
         spark?: boolean;
+        ordinal?: boolean;
         // Whether the card shows a legend, which carries the text the series
         // names share, so the tooltip can name a series by what is left.
         legend?: boolean;
@@ -763,7 +766,7 @@ export const buildChartOptions = (
         },
         [horizontal ? 'x' : 'y']: {
             ...(rows && fullHeightAxis),
-            beginAtZero: true,
+            ...(ordinal ? { reverse: true, min: 1 } : { beginAtZero: true }),
             // Chart.js's own tick mark and title padding, scaled like
             // the rest. The axis is part of a ranking card's height.
             grid: { color: theme.line, tickLength: 8 * scale },
@@ -778,6 +781,7 @@ export const buildChartOptions = (
             },
             ticks: {
                 maxTicksLimit: 4,
+                ...(ordinal && { precision: 0 }),
                 color: theme.text,
                 font: labelFont,
                 // A touch of air between the values and the plot.
@@ -789,7 +793,7 @@ export const buildChartOptions = (
 
     const sparkScales = {
         x: { display: false },
-        y: { display: false, beginAtZero: false },
+        y: { display: false, beginAtZero: false, reverse: ordinal },
     };
 
     return {

@@ -53,26 +53,19 @@ const wordsOf = (view: DescribedView): string =>
 
 const drawing = () => lineDrawing(ID, { revision: 1, version: VERSION });
 
-const bodyWith = (description: unknown): Response => {
-    const reply = componentJson(
+const bodyWith = (description: unknown, rows: Json[] = []): Response =>
+    componentJson(
         {
             ...COMPONENT_BASE,
             id: ID,
             kind: 'line',
             revision: 1,
             drawn_on: { version: VERSION, since: '2026-12-17T01:00:00Z' },
-            payload: { rows: [], chart: drawing() },
+            payload: { rows, chart: drawing() },
             ...(description === undefined ? {} : { description }),
         },
         { headers: { 'cache-control': CACHE.noStore } },
     );
-
-    if (description !== undefined) {
-        contractExempt(reply, 'the pinned contract has no description on a component');
-    }
-
-    return reply;
-};
 
 const frameWith = (description: unknown): ComponentCreated => {
     const { resolved_payload, fact_summary } = drawing();
@@ -101,9 +94,9 @@ const infoOn = (widget: ReturnType<typeof widgetFromComponent>): CardInfo => {
     return widget.info;
 };
 
-const pageInfo = async (description: unknown): Promise<CardInfo> => {
+const infoFrom = async (reply: Response): Promise<CardInfo> => {
     const read = await readComponentChart(
-        { base: 'https://apis.example.org', fetch: async () => bodyWith(description) },
+        { base: 'https://apis.example.org', fetch: async () => reply },
         {
             id: ID,
             revision: 1,
@@ -118,6 +111,9 @@ const pageInfo = async (description: unknown): Promise<CardInfo> => {
 
     return read.chart.info;
 };
+
+const pageInfo = (description: unknown, rows?: Json[]): Promise<CardInfo> =>
+    infoFrom(bodyWith(description, rows));
 
 test('each description opens a full panel, with no gap shown as a name, a zero or a notice', () => {
     assert.equal(NAMES.length, 12);
@@ -242,10 +238,47 @@ test('a page card, a Studio frame, its revision and a Studio read open the same 
     }
 });
 
+test('a card whose data declares no unit names the one its rows name, unless they name several', async (t) => {
+    const description = example('plain');
+    const about = { ...(description['about'] as Json), unit: null };
+    const [row] = (example('component-plain')['payload'] as { rows: Json[] }).rows;
+    const rows = [{ ...row, unit: null, unit_label: 'Births per 1,000 people' }];
+
+    for (const [gaps, units, sentences] of [
+        [[], ['Births per 1,000 people'], 0],
+        [['about.unit'], [], 1],
+    ] as const) {
+        const stated = { ...description, about, gaps };
+
+        t.mock.method(globalThis, 'fetch', async () => bodyWith(stated, rows));
+
+        const read = await readComponent(ID, 1);
+        const bare = { ...frameWith(undefined), payload: read!.payload };
+
+        for (const info of [await pageInfo(stated, rows), infoOn(widgetFromComponent(bare))]) {
+            const view = panelViewOf(info, { retrievedOn: DAY });
+
+            assert.ok(view.kind === 'described');
+            assert.deepEqual(
+                view.rows.filter(({ label }) => label === 'Unit').map(({ value }) => value),
+                units,
+            );
+            assert.equal(
+                view.keepInMind.filter((said) => said === 'The unit is not known.').length,
+                sentences,
+            );
+        }
+    }
+});
+
 test('a card without a description, or with one that does not read, keeps the panel of facts', async () => {
+    const malformed = bodyWith({ ...example('plain'), steps: undefined });
+
+    contractExempt(malformed, 'the description lacks the steps the contract requires');
+
     const infos = [
         await pageInfo(undefined),
-        await pageInfo({ ...example('plain'), steps: undefined }),
+        await infoFrom(malformed),
         infoOn(widgetFromComponent(frameWith(undefined))),
         infoOn(widgetFromComponent(frameWith(null))),
     ];
@@ -272,11 +305,17 @@ test('a warning the description repeats is said once, in the panel and on the fa
     ];
 
     for (const code of codes) {
+        const reply = bodyWith({
+            ...description,
+            caveats: [{ kind: code, text: warning!.detail, severity: 'warn' }],
+        });
+
+        if (code === 'a_code_added_later') {
+            contractExempt(reply, 'the contract does not list the kind');
+        }
+
         const info = {
-            ...(await pageInfo({
-                ...description,
-                caveats: [{ kind: code, text: warning!.detail }],
-            })),
+            ...(await infoFrom(reply)),
             warnings: [{ ...warning, code }],
         } as CardInfo;
         const view = panelViewOf(info, { retrievedOn: DAY });
@@ -308,13 +347,7 @@ test('a whole component read and its drawing join into one card with its panel a
     };
     const backend = (reply: Json) => ({
         base: 'https://apis.example.org',
-        fetch: async () => {
-            const res = componentJson(reply, { headers: { 'cache-control': CACHE.noStore } });
-
-            contractExempt(res, 'the pinned contract has no description on a component');
-
-            return res;
-        },
+        fetch: async () => componentJson(reply, { headers: { 'cache-control': CACHE.noStore } }),
     });
     const card = await readSharedComponent(backend(body), backend(drawn), id);
 

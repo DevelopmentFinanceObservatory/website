@@ -44,12 +44,12 @@ export type InputRef = {
     id: string | null;
     content_version: string;
     label: string;
-    at_mint?: true;
 };
 
 export type CitedInput = Omit<InputRef, 'label'> & { label?: string };
 
-/** A unit by dcid (`ref`), by ISO 4217 code (`currency`), or both, with
+/** A unit by dcid (`ref`), by ISO 4217 code (`currency`), or both, or by its
+ *  label alone, which a card's rows give where the data declares none, with
  *  its price basis and, for constant prices, the base year and whose prices
  *  deflated it (`donor`, `recipient` or `national`) where the record says. */
 export type SimpleUnit = {
@@ -301,7 +301,6 @@ const asCitedInput: Reader<CitedInput> = (value) => {
               id,
               content_version: contentVersion,
               ...optional(record, 'label', asText),
-              ...asAtMint(record),
           }
         : undefined;
 };
@@ -316,7 +315,7 @@ const asSimpleUnit: Reader<SimpleUnit> = (value) => {
     const record = asRecord(value);
     const label = asText(record?.['label']);
 
-    if (!record || !label || !(asText(record['ref']) || asText(record['currency']))) {
+    if (!record || !label) {
         return undefined;
     }
 

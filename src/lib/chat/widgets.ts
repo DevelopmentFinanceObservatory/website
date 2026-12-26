@@ -161,6 +161,9 @@ export type ChartWidget = {
     /** Bars run along the value axis, categories down the side: a comparison
      *  of named things at one moment rather than a run over time. */
     horizontal?: boolean;
+    /** The values are ranks, 1 being first, as the API states. A line has
+     *  rank 1 at the top. */
+    ordinal?: true;
     ref?: CardRef;
     frame?: FrameRef;
     data?: CardData;

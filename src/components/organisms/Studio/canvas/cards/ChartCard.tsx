@@ -358,6 +358,7 @@ const ChartCard = ({
                 fontsReady,
                 legend: showLegend,
                 spark,
+                ordinal: line && widget.ordinal,
                 onLayout,
                 onFocus: setFocusedSeries,
                 landsOn: line ? 'line' : widget.horizontal ? 'ranking' : undefined,
