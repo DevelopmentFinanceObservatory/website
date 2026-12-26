@@ -17,10 +17,10 @@ name: CI
 # plus `lint:css` (stylelint).
 
 on:
-    # fix/** and feat/** cover a stacked PR, whose base is the branch below it.
+    # A stacked PR targets the branch below it.
     # `ready_for_review` starts the run when a draft is marked ready.
     pull_request:
-        branches: [main, dev, v2, 'fix/**', 'feat/**', 'cc/**']
+        branches: [main, dev, v2, 'fix/**', 'feat/**', 'refactor/**', 'cc/**']
         types: [opened, synchronize, reopened, ready_for_review, edited]
     workflow_call: {}
 
