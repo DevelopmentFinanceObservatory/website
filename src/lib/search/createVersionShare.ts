@@ -2,13 +2,13 @@ import { createOwnedShare } from '@/lib/chat/apisShares';
 import { sharesBackendFor } from '@/lib/chat/shareStore';
 import { db } from '@/lib/db';
 import { searchApiBase } from '@/lib/searchApi';
-import { datasetsFetch } from '../datasetsFetch.ts';
+import { datasetsFetch } from './datasetsFetch.ts';
 import {
     createVersionShare,
     endCallerOf,
     versionShareDeps,
     type VersionShareRequest,
-} from '../versionShare.ts';
+} from './versionShare.ts';
 
 const CAPTURE_POLL_DEADLINE_MS = 50_000;
 

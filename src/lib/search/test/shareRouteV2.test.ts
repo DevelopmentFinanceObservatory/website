@@ -40,7 +40,7 @@ const STUBS: Record<string, string> = {
     '@/lib/events/track': 'export const track = async () => {}; export const userWho = () => ({});',
     '@/lib/search/v1/createSearchShare':
         'export const createSearchShare = async () => { throw globalThis.shareRouteFailure; };',
-    '@/lib/search/v1/createVersionShare': `
+    '@/lib/search/createVersionShare': `
         export const createSearchVersionShare = async (_headers, _user, request) => {
             if (request.query === 'refused on route 8') {
                 throw Object.assign(new Error('The version request answered 422'), {

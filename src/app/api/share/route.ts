@@ -11,7 +11,7 @@ import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
 import { createSearchShare } from '@/lib/search/v1/createSearchShare';
-import { createSearchVersionShare } from '@/lib/search/v1/createVersionShare';
+import { createSearchVersionShare } from '@/lib/search/createVersionShare';
 import { readSearchShareRequest } from '@/lib/search/searchShareRequest';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { isVersionShareBody, readVersionShareRequest } from '@/lib/search/versionShare';

@@ -384,6 +384,27 @@ test('a node view refused with node_not_held, origin_not_served, a bare 404, nod
         );
     const rows: [() => Response, Refusal][] = [
         [notFound('node_not_held'), NOT_HELD],
+        [() => json({ code: 'not_found', action: 'stop', cause: 'node_not_held' }, 404), NOT_HELD],
+        [
+            () => json({ code: 'not_found', action: 'stop', cause: 'origin_not_served' }, 404),
+            ORIGIN_NOT_SERVED,
+        ],
+        [
+            () =>
+                json(
+                    { code: 'internal_error', action: 'retry', cause: 'node_view_too_large' },
+                    500,
+                ),
+            TOO_LARGE,
+        ],
+        [
+            () =>
+                json(
+                    { code: 'internal_error', action: 'retry', cause: 'graph_not_advancing' },
+                    500,
+                ),
+            NOT_ADVANCING,
+        ],
         [notFound('origin_not_served'), ORIGIN_NOT_SERVED],
         [notFound(null), NOT_SERVED],
         [() => new Response('Not Found', { status: 404 }), NOT_SERVED],
@@ -647,4 +668,21 @@ test('no path the Explorer requests is retired, by a tombstone row or the graph 
 
     // The matcher does catch a retired path.
     assert.notEqual(legacyRoute('GET', `/api/datasets/spec_${'a'.repeat(32)}`), null);
+});
+
+test('the first-party schema identifies a pending build with a string cause', async () => {
+    const waiting = () =>
+        json(
+            {
+                code: 'service_unavailable',
+                action: 'retry',
+                cause: 'schema_building',
+                retry_after: 5,
+            },
+            503,
+            { 'retry-after': '5' },
+        );
+    const { options, causes } = rig([waiting, () => json(schemaBody())]);
+    await loadDocument('The model', SCHEMA_URL, readSchema, options);
+    assert.deepEqual(causes, ['schema_building']);
 });

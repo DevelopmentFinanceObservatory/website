@@ -213,8 +213,13 @@ export const readProblem = async (response: Response): Promise<Problem> => {
         return {
             text: nonEmpty(body?.detail) ?? nonEmpty(body?.title),
             pointer: nonEmpty(body?.pointer),
-            cause: nonEmpty(asRecord(body?.cause)?.code),
-            retryable: typeof body?.retryable === 'boolean' ? body.retryable : null,
+            cause: nonEmpty(body?.cause) ?? nonEmpty(asRecord(body?.cause)?.code),
+            retryable:
+                typeof body?.retryable === 'boolean'
+                    ? body.retryable
+                    : body?.action === 'stop'
+                      ? false
+                      : null,
         };
     } catch {
         return NO_PROBLEM;
