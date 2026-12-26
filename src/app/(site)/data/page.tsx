@@ -18,6 +18,7 @@ import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { visitorIsGuest } from '@/lib/search/studioRoute';
 import { studioGuestChallenge } from '@/lib/studio/guestAccess';
+import { guestPromptAllowance } from '@/lib/studio/promptAllowance';
 
 // Rendered per request, so `next build` does not depend on the API
 // answering. The catalogue read revalidates every five minutes, so the API
@@ -82,6 +83,7 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         <Search
             catalogue={catalogue}
             guest={guest}
+            guestPrompts={guestPromptAllowance()}
             studioRouting={studioRoutingEnabled()}
             studioSeed={studioSeedEnabled()}
             versions={versionsEnabled()}

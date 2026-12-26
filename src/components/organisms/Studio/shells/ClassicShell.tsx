@@ -40,6 +40,7 @@ const ClassicShell = () => {
         solo,
         guest,
         walled,
+        guestPrompts,
         phone,
         chat,
         doc,
@@ -234,7 +235,7 @@ const ClassicShell = () => {
                     openingId={landingHistory.openingId}
                     onOpenHistory={landingHistory.openHistory}
                     leaving={leaving}
-                    wall={walled ? <GuestWall /> : null}
+                    wall={walled ? <GuestWall prompts={guestPrompts} /> : null}
                 />
             )}
 
@@ -283,7 +284,7 @@ const ClassicShell = () => {
                         // Skipped on a phone, where focus opens the keyboard, and on
                         // a share, which opens straight on the workspace.
                         autoFocus={!shared && !phone}
-                        wall={walled ? <GuestWall /> : null}
+                        wall={walled ? <GuestWall prompts={guestPrompts} /> : null}
                         arrival={routed && <RouteArrival {...routed} />}
                         shareMarks={doc.shareMarks}
                         titles={doc.titles}

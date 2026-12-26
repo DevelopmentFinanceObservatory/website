@@ -9,7 +9,7 @@ import {
     type Reservation,
 } from '../proxy/limitCounter.ts';
 import { problem } from '../proxy/problem.ts';
-import { GUEST_PROMPTS, USER_DAILY_PROMPTS } from './promptAllowance.ts';
+import { guestPromptAllowance, USER_DAILY_PROMPTS } from './promptAllowance.ts';
 import type { ToolError } from './wire.ts';
 
 /**
@@ -69,7 +69,10 @@ export type PromptSpend =
 // email address.
 const counterOf = (prompter: Prompter) =>
     'address' in prompter
-        ? { key: `studio-guest:${countedBucket(prompter.address)}`, allowance: GUEST_PROMPTS }
+        ? {
+              key: `studio-guest:${countedBucket(prompter.address)}`,
+              allowance: guestPromptAllowance(),
+          }
         : {
               key: `studio-user:${createHash('sha256').update(inboxOf(prompter.email)).digest('hex')}`,
               allowance: USER_DAILY_PROMPTS,
@@ -94,7 +97,7 @@ export const spendPrompt = async (db: CounterDb, prompter: Prompter): Promise<Pr
                 ? {
                       error: 'resource_exhausted',
                       retry: 'do_not_retry',
-                      detail: `This network has used today's ${GUEST_PROMPTS} guest prompts. Sign in to keep exploring Studio. It's free.`,
+                      detail: `This network has used today's ${allowance} guest prompts. Sign in to keep exploring Studio. It's free.`,
                       retry_after_seconds: reservation.reset,
                   }
                 : {

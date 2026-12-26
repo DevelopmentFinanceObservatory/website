@@ -72,6 +72,7 @@ import {
 } from '@/lib/studio/infoPanel';
 import {
     addGuestPrompts,
+    GUEST_PROMPTS,
     guestOutOfPrompts,
     guestPromptsUsed,
     promptEvent,
@@ -129,9 +130,12 @@ export type StudioProps = {
     // /studio/<id>: the conversation to open on arrival (a refresh, a link
     // from history, a fresh fork).
     openId?: string;
-    // Signed out: GUEST_PROMPTS prompts, then the wall; nothing is saved
+    // Signed out: `guestPrompts` prompts, then the wall; nothing is saved
     // (that needs an account), and shares are unowned snapshots.
     guest?: boolean;
+    // The deployment's free prompts a day (guestPromptAllowance, read by the
+    // page). A share takes no prompt and passes none.
+    guestPrompts?: number;
     // The landing's example prompts for this visit (pickExamples, drawn by
     // the page). A share has no landing and passes none.
     examples?: readonly string[];
@@ -191,6 +195,8 @@ export type StudioModel = {
     guest: boolean;
     /** A guest past the free prompts, queued ones counted. */
     walled: boolean;
+    /** The free prompts a day the wall names. */
+    guestPrompts: number;
     /** Below the phone breakpoint (false on the server and in hydration). */
     phone: boolean;
 
@@ -355,6 +361,7 @@ export const useStudio = ({
     shared,
     openId,
     guest = false,
+    guestPrompts = GUEST_PROMPTS,
     examples = [],
     variant = 'classic',
 }: StudioProps): StudioModel => {
@@ -502,7 +509,11 @@ export const useStudio = ({
     }, [guest, sentCount, refundedCount]);
 
     // Queued prompts hold their place in the limit until sent or removed.
-    const walled = guestOutOfPrompts({ guest, used: guestUsed + conversation.queued.length });
+    const walled = guestOutOfPrompts({
+        guest,
+        used: guestUsed + conversation.queued.length,
+        allowance: guestPrompts,
+    });
     // Every prompt (landing, follow-up, card menu, a clicked chip) goes
     // through here: past the limit a guest's is dropped, the rest are counted
     // as usage (turn, intent and a typed prompt's length, never the text). A
@@ -522,6 +533,7 @@ export const useStudio = ({
         // render's closure, before the stored count has synced in.
         const event = promptEvent({
             guest,
+            allowance: guestPrompts,
             used: readGuestUsed(),
             queued,
             sent: sentCount,
@@ -1210,6 +1222,7 @@ export const useStudio = ({
         solo,
         guest,
         walled,
+        guestPrompts,
         phone,
         chat: shownChat,
         doc,

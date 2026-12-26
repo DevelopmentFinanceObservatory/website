@@ -7,8 +7,24 @@
 
 import type { PromptSource } from './wire.ts';
 
-// Free prompts a day for a signed-out visitor, per network address.
+// Free prompts a day for a signed-out visitor, per network address, where the
+// deployment sets no other number (guestPromptAllowance).
 export const GUEST_PROMPTS = 5;
+
+/** The free prompts a day this deployment gives a guest: STUDIO_GUEST_PROMPTS,
+ *  or GUEST_PROMPTS when it is unset. Server only; a page passes the number to
+ *  the browser. Throws on a value that is not a whole number of at least 1. */
+export const guestPromptAllowance = (value = process.env.STUDIO_GUEST_PROMPTS): number => {
+    if (!value?.trim()) return GUEST_PROMPTS;
+
+    const prompts = Number(value);
+
+    if (!Number.isSafeInteger(prompts) || prompts < 1) {
+        throw new Error('STUDIO_GUEST_PROMPTS must be a whole number of at least 1');
+    }
+
+    return prompts;
+};
 
 // The localStorage key under which Studio counts a guest's prompts in this
 // browser, as the UTC day and the day's count (`2026-10-12 3`). The proxy holds
@@ -47,10 +63,17 @@ export const addGuestPrompts = (
     }
 };
 
-/** Whether a guest has no free prompt left, having spent or queued `used`.
- *  Always false for a signed-in user. */
-export const guestOutOfPrompts = ({ guest, used }: { guest: boolean; used: number }): boolean =>
-    guest && used >= GUEST_PROMPTS;
+/** Whether a guest has no free prompt left of `allowance`, having spent or
+ *  queued `used`. Always false for a signed-in user. */
+export const guestOutOfPrompts = ({
+    guest,
+    used,
+    allowance,
+}: {
+    guest: boolean;
+    used: number;
+    allowance: number;
+}): boolean => guest && used >= allowance;
 
 // Prompts a day for a signed-in user, shared by every account on one inbox.
 export const USER_DAILY_PROMPTS = 75;
@@ -79,6 +102,7 @@ export type PromptEvent = {
  */
 export const promptEvent = ({
     guest,
+    allowance,
     used,
     queued,
     sent,
@@ -87,6 +111,7 @@ export const promptEvent = ({
     source,
 }: {
     guest: boolean;
+    allowance: number;
     used: number;
     queued: number;
     sent: number;
@@ -94,7 +119,7 @@ export const promptEvent = ({
     length?: number;
     source?: PromptSource;
 }): PromptEvent | null =>
-    guestOutOfPrompts({ guest, used: used + queued })
+    guestOutOfPrompts({ guest, used: used + queued, allowance })
         ? null
         : {
               turn: sent + queued + 1,
