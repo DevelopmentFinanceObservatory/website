@@ -55,24 +55,34 @@ export const THIS_VERSION_REPLACED = 'This version of the data was replaced.';
 type SuccessorRead = { method: 'GET'; href: string };
 export type VersionReplacement = { code: typeof VERSION_REPLACED; next?: SuccessorRead[] };
 
-const SUCCESSOR_PATH = /^\/v2\/datasets\/([^/]+)\/versions\/([^/]+)$/;
+const SUCCESSOR_PATH = /^\/v2\/datasets\/([^/\s]+)\/versions\/([^/\s]+)$/;
+
+/** A successor must be a same-site GET of a canonical dataset and exact version. */
+export const versionSuccessors = (
+    next: unknown,
+): (SuccessorRead & { dataset: string; version: string })[] =>
+    Array.isArray(next)
+        ? next.flatMap((entry) => {
+              const { method, href } = asRecord(entry) ?? {};
+              if (method !== 'GET' || typeof href !== 'string') return [];
+
+              const [matched, dataset, version] = SUCCESSOR_PATH.exec(href) ?? [];
+              return matched === href &&
+                  dataset &&
+                  version &&
+                  SPEC_SHAPE.test(dataset) &&
+                  VERSION_SHAPE.test(version)
+                  ? [{ method, href, dataset, version }]
+                  : [];
+          })
+        : [];
 
 /** A replaced fixed version can name an exact successor, which the reader can open separately. */
 export const versionReplacement = (body: unknown): VersionReplacement | null => {
     const problem = asRecord(body);
     if (problem?.code !== VERSION_REPLACED) return null;
 
-    const next = Array.isArray(problem.next)
-        ? problem.next.flatMap((entry): SuccessorRead[] => {
-              const { method, href } = asRecord(entry) ?? {};
-              if (method !== 'GET' || typeof href !== 'string') return [];
-
-              const [, dataset, version] = SUCCESSOR_PATH.exec(href) ?? [];
-              return dataset && version && SPEC_SHAPE.test(dataset) && VERSION_SHAPE.test(version)
-                  ? [{ method, href }]
-                  : [];
-          })
-        : [];
+    const next = versionSuccessors(problem.next).map(({ method, href }) => ({ method, href }));
 
     return { code: VERSION_REPLACED, ...(next.length > 0 && { next }) };
 };

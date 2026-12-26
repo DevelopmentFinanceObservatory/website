@@ -134,8 +134,8 @@ export const shareDownloadLinks = <TRef extends DownloadPart>(
 };
 
 /** A plain-text answer of the download route, ending with the share's link. */
-export const shareDownloadText = (id: string, text: string): string =>
-    `${text}\n\nThe share: ${sharePath(id)}\n`;
+export const shareDownloadText = (id: string, text: string, successor?: string): string =>
+    `${text}${successor ? `\n\nThe replacement version: ${successor}` : ''}\n\nThe share: ${sharePath(id)}\n`;
 
 /**
  * The page that waits on the Datasets API operation building a share's
