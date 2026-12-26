@@ -1556,7 +1556,7 @@ test('v2 types: every enumeration typed open is open in the contract', () => {
         ['Retention', schemas.Retention],
         ['FileState', schemas.FileState],
         ['NodeKind', schemas.NodeKind],
-        ['Component kind', schemaAt('Component', 'properties', 'kind')],
+        ['Component kind', schemaAt('ComponentBase', 'properties', 'kind')],
     ];
 
     for (const [name, schema] of open) {
