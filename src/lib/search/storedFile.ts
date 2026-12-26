@@ -52,7 +52,8 @@ export const downloadAllowance = async (
 const LEGACY_ARTIFACT =
     /^\/api\/(?:v1\/)?datasets\/(spec_[a-z0-9]+)\/(cv_[a-z0-9]+)\/files\/((?:sha256(?::|%3[aA]))?[a-f0-9]{64})$/;
 
-type FileResult = { url: string } | { status: 404 | 410 | 502; message: string };
+export type FileResult = { url: string } | { status: 404 | 410 | 502; message: string };
+export type HistoricalVersion = { specId: string; contentVersion: string };
 
 const LOCAL_STORAGE_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost):58083$/;
 const LOCAL_MEDIA_PATH =
@@ -94,19 +95,15 @@ const localMediaUrl = (url: URL, apiBase: string): boolean => {
     }
 };
 
-/** Read only the exact recorded artifact, without following a first-party redirect. */
-export const readExactHistoricalFile = async (
-    { specId, contentVersion, digest }: { specId: string; contentVersion: string; digest: string },
+const readHistoricalFile = async (
+    { specId, contentVersion }: HistoricalVersion,
+    member: string,
     signal?: AbortSignal,
 ): Promise<FileResult> => {
-    if (
-        !/^(?:spec|ops)_[a-z0-9]+$/.test(specId) ||
-        !/^o?cv_[a-z0-9]+$/.test(contentVersion) ||
-        !/^(?:sha256:)?[a-f0-9]{64}$/.test(digest)
-    ) {
+    if (!/^(?:spec|ops)_[a-z0-9]+$/.test(specId) || !/^o?cv_[a-z0-9]+$/.test(contentVersion)) {
         return { status: 404, message: 'No stored file for this version' };
     }
-    const path = `/internal/presentation/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}/files/${encodeURIComponent(digest)}`;
+    const path = `/internal/presentation/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}/${member}`;
     const base = searchApiBase();
     const response = await apisCall(apisFirstPartyFetch, `${base}${path}`, {
         cache: 'no-store',
@@ -139,6 +136,23 @@ export const readExactHistoricalFile = async (
     }
     return { url };
 };
+
+/** Read only the exact recorded artifact, without following a first-party redirect. */
+export const readExactHistoricalFile = async (
+    { digest, ...version }: HistoricalVersion & { digest: string },
+    signal?: AbortSignal,
+): Promise<FileResult> => {
+    if (!/^(?:sha256:)?[a-f0-9]{64}$/.test(digest)) {
+        return { status: 404, message: 'No stored file for this version' };
+    }
+    return readHistoricalFile(version, `files/${encodeURIComponent(digest)}`, signal);
+};
+
+/** Resolve the archive's downloadable file for an exact standalone version link. */
+export const readHistoricalVersionDownload = (
+    version: HistoricalVersion,
+    signal?: AbortSignal,
+): Promise<FileResult> => readHistoricalFile(version, 'download', signal);
 
 /** Resolve a retired public artifact link through the private exact-file reader. */
 export const resolveRetiredArtifact = async (

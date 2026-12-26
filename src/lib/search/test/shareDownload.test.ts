@@ -1172,3 +1172,45 @@ for (const [status, code, archived] of [
         }
     });
 }
+
+test('only an exact standalone version_unknown checks the archive for a downloadable file', async () => {
+    for (const [status, code, redirected, url, useArchive] of [
+        [404, 'version_unknown', false, `https://api${V2_VERSION}`, true],
+        [404, 'version_unknown', true, `https://api${V2_VERSION}`, false],
+        [404, 'version_unknown', false, `https://api${V2_VERSION}0`, false],
+        [404, 'not_found', false, `https://api${V2_VERSION}`, false],
+        [410, 'version_withdrawn', false, `https://api${V2_VERSION}`, false],
+        [410, 'version_expired', false, `https://api${V2_VERSION}`, false],
+    ] as const) {
+        const checks: unknown[] = [];
+        const refusal = problemReply(status, code);
+        Object.defineProperties(refusal, {
+            redirected: { value: redirected },
+            url: { value: url },
+        });
+        const answer = await serveVersionDownload({
+            base: 'https://api',
+            specId: V2_SPEC,
+            version: V2_CV,
+            fetchImpl: apisReplies(async (url) => {
+                assert.equal(String(url), `https://api${V2_VERSION}`);
+                return refusal;
+            }),
+            archivedVersionFile: async (target: unknown) => {
+                checks.push(target);
+                return { url: STORAGE };
+            },
+        });
+        assert.deepEqual(
+            checks,
+            useArchive ? [{ specId: V2_SPEC, contentVersion: V2_CV }] : [],
+            code,
+        );
+        if (useArchive) {
+            assert.deepEqual(answer, { kind: 'redirect', status: 302, location: STORAGE });
+        } else {
+            assert.equal(answer.kind, 'reply');
+            assert.equal(answer.status, code === 'version_withdrawn' ? 410 : 404);
+        }
+    }
+});

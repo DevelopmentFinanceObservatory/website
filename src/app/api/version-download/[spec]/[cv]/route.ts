@@ -8,6 +8,7 @@ import {
 } from '@/lib/proxy/problem';
 import {
     downloadAllowance,
+    readHistoricalVersionDownload,
     readVersionFile,
     resolveRetiredArtifact,
 } from '@/lib/search/storedFile';
@@ -61,6 +62,7 @@ export const GET = async (
             specId: spec,
             version: cv,
             signal: req.signal,
+            archivedVersionFile: readHistoricalVersionDownload,
         });
         if (answer.kind === 'redirect') {
             return new Response(null, {

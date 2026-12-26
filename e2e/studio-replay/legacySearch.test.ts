@@ -9,6 +9,7 @@ import { build } from 'esbuild';
 import { chromium, type Browser, type Route } from 'playwright-core';
 
 import { encodePermalinkState, type PermalinkEdit } from '../../src/lib/search/permalink.ts';
+import { searchShareOf } from '../../src/lib/search/searchSharePayload.ts';
 import { placeCatalogueKenyaBody } from '../../src/lib/search/test/fixtures/catalogue-bodies.ts';
 import { artifact, definition } from '../../src/lib/search/test/fixtures/dataset-documents.ts';
 import { declinedOutOfScope } from '../../src/lib/search/test/fixtures/declined-out-of-scope.ts';
@@ -74,7 +75,7 @@ before(async () => {
                 createRoot(root).render(root.dataset.reader === 'v2'
                     ? <DataSearchV2 catalogue={null} guest={false} studioRouting={false} studioSeed={false} startNewOnServer={root.hasAttribute('data-search-rollback')} />
                     : root.dataset.reader === 'v1'
-                      ? <DataSearch catalogue={null} guest={false} studioRouting={false} versions />
+                      ? <DataSearch catalogue={null} guest={false} studioRouting={false} versions={!root.hasAttribute('data-versions-rollback')} />
                       : <LegacySearchLink link={location.search.slice(1)} />);
 `,
             resolveDir: ROOT,
@@ -141,7 +142,14 @@ const view = async (
         native = false,
         editor = false,
         searchRollback = false,
-    }: { fileUrl?: string; native?: boolean; editor?: boolean; searchRollback?: boolean } = {},
+        versionsRollback = false,
+    }: {
+        fileUrl?: string;
+        native?: boolean;
+        editor?: boolean;
+        searchRollback?: boolean;
+        versionsRollback?: boolean;
+    } = {},
 ) => {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
@@ -158,7 +166,7 @@ const view = async (
                 body: native
                     ? `<!doctype html><main data-reader="v2"${searchRollback ? ' data-search-rollback' : ''}></main>`
                     : editor
-                      ? '<!doctype html><main data-reader="v1"></main>'
+                      ? `<!doctype html><main data-reader="v1"${versionsRollback ? ' data-versions-rollback' : ''}></main>`
                       : '<!doctype html><main></main>',
             });
         }
@@ -653,6 +661,70 @@ test(
         await page.getByText('This share is unavailable.', { exact: true }).waitFor();
         assert.equal(new URL(page.url()).searchParams.get('share'), share);
         assert.deepEqual(calls, [`GET /api/share/${share}`]);
+        assert.deepEqual(errors, []);
+    },
+);
+
+test(
+    'the mixed rollback editor replays the compatible unpinned part as live data',
+    replay,
+    async (t) => {
+        const inputs: unknown[] = [];
+        const heading = 'Current population of Kenya';
+        const unpinned = {
+            part_index: 0,
+            spec_id: spec,
+            variable_text: query,
+            content_version: null,
+            artifact_digest: null,
+        };
+        const shared = searchShareOf({
+            id: share,
+            kind: 'search',
+            mode: 'live',
+            title: query,
+            revision: 1,
+            slots: [],
+            createdAt: '2026-10-01',
+            payload: {
+                query,
+                identity_version: 2,
+                version_parts: [{ ...unpinned, identity: { identity_version: 2 } }],
+                parts: [{ ...unpinned, identity: reading.spec.identity }],
+            },
+        });
+        assert.ok(shared);
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ share }),
+            {
+                [`/api/share/${share}`]: (route) => route.fulfill({ json: shared }),
+                [RESOLVE]: (route) => {
+                    inputs.push(route.request().postDataJSON().input);
+                    return stream(route, {
+                        ...searchAnswer,
+                        sentence_plan: [{ kind: 'text', segment: 'heading', text: heading }],
+                    });
+                },
+            },
+            { editor: true, versionsRollback: true },
+        );
+        await page.getByRole('heading', { name: heading }).waitFor();
+        assert.deepEqual(inputs, [
+            {
+                kind: 'dataset_resubmit',
+                raw_query: query,
+                entries: [
+                    {
+                        entry_kind: 'identity',
+                        identity: reading.spec.identity,
+                        variable_text: query,
+                    },
+                ],
+            },
+        ]);
+        assert.equal(await page.getByText(/Snapshot · data as of|31,415/).count(), 0);
+        assert.deepEqual(calls, [`GET /api/share/${share}`, `POST ${RESOLVE}`]);
         assert.deepEqual(errors, []);
     },
 );

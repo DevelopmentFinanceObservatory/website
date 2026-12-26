@@ -106,8 +106,9 @@ test('downloadAllowance: counts per visitor with a valid visitor token, else on 
     assert.equal(refusedVisitor.scope, 'visitor');
 });
 
-test('the exact historical reader authenticates only to the API and validates the signed URL', async (t) => {
-    const { readExactHistoricalFile } = await import('../storedFile.ts');
+test('historical downloads authenticate only to the API and validate their signed URLs', async (t) => {
+    const { readExactHistoricalFile, readHistoricalVersionDownload } =
+        await import('../storedFile.ts');
     const before = {
         base: process.env.SEARCH_API_BASE,
         principal: process.env.LIVE_REFRESH_PRINCIPAL,
@@ -140,6 +141,13 @@ test('the exact historical reader authenticates only to the API and validates th
     );
     assert.equal(seen[0]?.headers.get('x-dfo-principal'), 'refresh-secret');
     assert.equal(seen[0]?.redirect, 'manual');
+    assert.deepEqual(await readHistoricalVersionDownload({ specId, contentVersion }), body);
+    assert.equal(
+        seen[1]?.url,
+        `https://apis.test/internal/presentation/datasets/${specId}/versions/${contentVersion}/download`,
+    );
+    assert.equal(seen[1]?.headers.get('x-dfo-principal'), 'refresh-secret');
+    assert.equal(seen[1]?.redirect, 'manual');
     body = { url: 'https://storage.googleapis.com.attacker.test/file' };
     assert.equal(
         'status' in (await readExactHistoricalFile({ specId, contentVersion, digest })),
@@ -150,7 +158,15 @@ test('the exact historical reader authenticates only to the API and validates th
         'status' in (await readExactHistoricalFile({ specId, contentVersion, digest })),
         true,
     );
-    assert.equal(seen.length, 3);
+    assert.deepEqual(await readHistoricalVersionDownload({ specId, contentVersion }), {
+        status: 502,
+        message: 'The file could not be read',
+    });
+    assert.deepEqual(await readHistoricalVersionDownload({ specId, contentVersion: '../latest' }), {
+        status: 404,
+        message: 'No stored file for this version',
+    });
+    assert.equal(seen.length, 5);
 });
 
 test('a retired malformed artifact path fails closed without contacting v1', async (t) => {

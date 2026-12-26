@@ -51,6 +51,7 @@ import {
 import { artifactHref, DATASET_FORMATS } from './searchClient.ts';
 import type { SearchShare, SearchShareRef } from './searchShare';
 import { MINT_DEFAULT_RENDERING, renderingArtifact, type FileRendering } from './snapshot.ts';
+import type { FileResult, HistoricalVersion } from './storedFile.ts';
 import { isProblem } from './v2/problem.ts';
 import {
     SPEC_SHAPE,
@@ -926,6 +927,7 @@ export const serveVersionDownload = async ({
     artifactDigest,
     requireDigest = false,
     exactFile,
+    archivedVersionFile,
     signal,
     cite,
     fetchImpl = datasetsFetch,
@@ -936,9 +938,10 @@ export const serveVersionDownload = async ({
     artifactDigest?: string;
     requireDigest?: boolean;
     exactFile?: (
-        target: { specId: string; contentVersion: string; digest: string },
+        target: HistoricalVersion & { digest: string },
         signal?: AbortSignal,
-    ) => Promise<{ url: string } | { status: 404 | 410 | 502; message: string }>;
+    ) => Promise<FileResult>;
+    archivedVersionFile?: (target: HistoricalVersion, signal?: AbortSignal) => Promise<FileResult>;
     signal?: AbortSignal;
     cite?: CiteBundle;
     fetchImpl?: typeof fetch;
@@ -946,32 +949,39 @@ export const serveVersionDownload = async ({
     const log = (message: string, fields: Record<string, unknown>) =>
         console.error(`share-download: ${message}`, { spec: specId, cv: version, ...fields });
     const read = versionReader(base, signal, fetchImpl, log);
+    const target = { specId, contentVersion: version };
+    const fromArchive = (result: FileResult): DownloadAnswer =>
+        'url' in result
+            ? { kind: 'redirect', status: 302, location: result.url }
+            : reply(result.status, result.message);
 
-    const archivedFile = async (digest: string): Promise<DownloadAnswer> => {
-        if (!exactFile) return reply(404, NO_VERSION);
-        const exact = await exactFile({ specId, contentVersion: version, digest }, signal);
+    const archivedFile = async (digest: string): Promise<DownloadAnswer> =>
+        exactFile
+            ? fromArchive(await exactFile({ ...target, digest }, signal))
+            : reply(404, NO_VERSION);
 
-        return 'url' in exact
-            ? { kind: 'redirect', status: 302, location: exact.url }
-            : reply(exact.status, exact.message);
-    };
-
-    const factsRes = await read(
-        `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(version)}`,
-    );
+    const factsPath = `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(version)}`;
+    const factsRes = await read(factsPath);
 
     if (factsRes?.status === 404 || factsRes?.status === 410) {
         const problem = await factsRes.json().catch(() => null);
         if (isWithdrawnVersion(problem)) return STORED_WITHDRAWN;
 
         // A historical version can still own the exact bytes without a v2 mapping.
-        if (
-            factsRes.status === 404 &&
-            problem?.code === 'version_unknown' &&
-            requireDigest &&
-            artifactDigest
-        ) {
-            return archivedFile(artifactDigest);
+        if (factsRes.status === 404 && problem?.code === 'version_unknown') {
+            if (requireDigest && artifactDigest) return archivedFile(artifactDigest);
+            // The authenticated fetch can follow a mapped version manually, where
+            // Response.redirected stays false but the final URL is different.
+            if (
+                archivedVersionFile &&
+                !requireDigest &&
+                !artifactDigest &&
+                isProblem(problem) &&
+                !factsRes.redirected &&
+                (!factsRes.url || factsRes.url === new URL(`${base}${factsPath}`).href)
+            ) {
+                return fromArchive(await archivedVersionFile(target, signal));
+            }
         }
         return reply(404, NO_VERSION);
     }

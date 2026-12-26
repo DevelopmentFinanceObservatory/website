@@ -48,6 +48,7 @@ const factsPath = `/v2/datasets/${dataset}/versions/${version}`;
 const dataPath = `${factsPath}/data?format=csv`;
 const signedUrl = 'https://storage.googleapis.com/published/saved.csv';
 const archivePath = `/internal/presentation/datasets/${dataset}/versions/${version}/files/${encodeURIComponent(`sha256:${digest}`)}`;
+const archiveDownloadPath = `/internal/presentation/datasets/${dataset}/versions/${version}/download`;
 const csvDigest = 'de'.repeat(32);
 const storedTitle = 'Stored population in Kenya';
 const csv = 'year,population\n2021,31415\n';
@@ -196,6 +197,7 @@ test(
                 if (call === `GET /internal/presentation/shares/${share}`) return json(storedShare);
                 if (call === `GET /v2/components/${share}`) return missing();
                 if (call === `GET ${archivePath}`) return json({ url: signedUrl });
+                if (call === `GET ${archiveDownloadPath}`) return json({ url: signedUrl });
                 if (call === `GET ${factsPath}`) {
                     if (archivedOnly) return missing('version_unknown');
 
@@ -343,6 +345,16 @@ test(
             assert.ok(calls.slice(since).includes(`GET ${archivePath}`));
             assert.ok(!calls.slice(since).includes(`GET ${dataPath}`));
         }
+        const sinceStandalone = calls.length;
+        const standalone = await siteGet(`/api/version-download/${dataset}/${version}`, {
+            maxRedirects: 0,
+        });
+        assert.equal(standalone.status(), 302);
+        assert.equal(standalone.headers().location, signedUrl);
+        assert.deepEqual(calls.slice(sinceStandalone), [
+            `GET ${factsPath}`,
+            `GET ${archiveDownloadPath}`,
+        ]);
         archivedOnly = false;
 
         const legacyFile = await siteGet(
