@@ -71,7 +71,7 @@ before(async () => {
                 import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
                 const root = document.querySelector('main');
                 createRoot(root).render(root.dataset.reader === 'v2'
-                    ? <DataSearchV2 catalogue={null} guest={false} studioRouting={false} studioSeed={false} />
+                    ? <DataSearchV2 catalogue={null} guest={false} studioRouting={false} studioSeed={false} startNewOnServer={root.hasAttribute('data-search-rollback')} />
                     : <LegacySearchLink link={location.search.slice(1)} />);
 `,
             resolveDir: ROOT,
@@ -133,7 +133,11 @@ const view = async (
     t: test.TestContext,
     params: URLSearchParams,
     handlers: Record<string, Handler>,
-    { fileUrl, native = false }: { fileUrl?: string; native?: boolean } = {},
+    {
+        fileUrl,
+        native = false,
+        searchRollback = false,
+    }: { fileUrl?: string; native?: boolean; searchRollback?: boolean } = {},
 ) => {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
@@ -148,7 +152,7 @@ const view = async (
             return route.fulfill({
                 contentType: 'text/html',
                 body: native
-                    ? '<!doctype html><main data-reader="v2"></main>'
+                    ? `<!doctype html><main data-reader="v2"${searchRollback ? ' data-search-rollback' : ''}></main>`
                     : '<!doctype html><main></main>',
             });
         }
@@ -493,6 +497,42 @@ test(
         );
         await page.getByText('The edited search link is invalid.', { exact: true }).waitFor();
         assert.deepEqual(calls, [`POST ${restore}`]);
+        assert.deepEqual(errors, []);
+    },
+);
+
+test(
+    'Start New from a saved v2 dataset asks the server for bare /data during Search rollback',
+    replay,
+    async (t) => {
+        const version = `cv_${'a1'.repeat(16)}`;
+        const facts = `/v2/datasets/${spec}/versions/${version}`;
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ spec, v: version, iv: '2' }),
+            {
+                [facts]: (route) =>
+                    route.fulfill({
+                        json: versionFacts({
+                            dataset: spec,
+                            id: version,
+                            sentence: 'Saved population',
+                        }),
+                    }),
+            },
+            { native: true, searchRollback: true },
+        );
+        await page.getByText('Saved population', { exact: true }).waitFor();
+
+        const [opened] = await Promise.all([
+            page.waitForResponse(
+                (response) =>
+                    response.request().isNavigationRequest() && response.url() === `${ORIGIN}/data`,
+            ),
+            page.getByRole('button', { name: 'Start New' }).click(),
+        ]);
+        assert.equal(opened.status(), 200);
+        assert.deepEqual(calls, [`GET ${facts}`]);
         assert.deepEqual(errors, []);
     },
 );

@@ -89,12 +89,14 @@ const DataSearchV2 = ({
     guest,
     studioRouting,
     studioSeed,
+    startNewOnServer = false,
 }: {
     catalogue: SearchCatalogue | null;
     guest: boolean;
     studioRouting: boolean;
     studioSeed: boolean;
     versions?: boolean;
+    startNewOnServer?: boolean;
 }) => {
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -197,12 +199,18 @@ const DataSearchV2 = ({
     );
 
     const startNew = useCallback(() => {
+        // The saved link can use v2 even while bare /data serves the v1 editor.
+        if (startNewOnServer) {
+            window.location.replace('/data');
+            return;
+        }
+
         search.reset();
         startedRef.current = null;
         setDraft('');
         setPromptEpoch((epoch) => epoch + 1);
         window.history.replaceState(null, '', '/data');
-    }, [search]);
+    }, [search, startNewOnServer]);
     const startNewRef = useRef(startNew);
     useEffect(() => {
         startNewRef.current = startNew;

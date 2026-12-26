@@ -184,3 +184,26 @@ test('only the Get Data page that prestarts a turn waits for guest verification'
     set('V2_SEARCH_ENABLED', 'true');
     assert.equal((await container()).props.guestVerificationRequired, undefined);
 });
+
+test('v2 links use a fresh server page on Start New only while Search is rolled back', async () => {
+    set('V2_VERSIONS_ENABLED', 'true');
+    const links: Record<string, string>[] = [
+        { share: 'v2share' },
+        { spec: 'spec_0123', v: 'cv_0123', iv: '2' },
+    ];
+
+    set('V2_SEARCH_ENABLED', 'false');
+    for (const link of links) {
+        const saved = await container(link);
+        assert.equal(saved.name, 'DataSearchV2');
+        assert.equal(saved.props.startNewOnServer, true);
+    }
+    assert.equal((await container()).name, 'DataSearch');
+
+    set('V2_SEARCH_ENABLED', 'true');
+    for (const link of links) {
+        const saved = await container(link);
+        assert.equal(saved.name, 'DataSearchV2');
+        assert.equal(saved.props.startNewOnServer, undefined);
+    }
+});
