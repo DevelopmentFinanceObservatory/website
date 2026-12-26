@@ -752,7 +752,7 @@ const PromptDock = () => {
                 </div>
                 {view.mode === 'wall' ? (
                     <div className={styles.wall}>
-                        <GuestWall />
+                        <GuestWall prompts={model.guestPrompts} />
                     </div>
                 ) : (
                     view.mode === 'input' && (

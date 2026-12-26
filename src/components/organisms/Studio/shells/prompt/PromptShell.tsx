@@ -380,6 +380,7 @@ const PromptStage = () => {
         phone,
         guest,
         walled,
+        guestPrompts,
         doc,
         save,
         modals,
@@ -646,7 +647,7 @@ const PromptStage = () => {
                     openingId={landingHistory.openingId}
                     onOpenHistory={landingHistory.openHistory}
                     leaving={leaving}
-                    wall={walled ? <GuestWall /> : null}
+                    wall={walled ? <GuestWall prompts={guestPrompts} /> : null}
                 />
             )}
 

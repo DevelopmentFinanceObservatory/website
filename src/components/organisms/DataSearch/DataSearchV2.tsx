@@ -87,12 +87,14 @@ const failureText = (failure: RunFailure | null): string =>
 const DataSearchV2 = ({
     catalogue,
     guest,
+    guestPrompts,
     studioRouting,
     studioSeed,
     startNewOnServer = false,
 }: {
     catalogue: SearchCatalogue | null;
     guest: boolean;
+    guestPrompts: number;
     studioRouting: boolean;
     studioSeed: boolean;
     versions?: boolean;
@@ -108,7 +110,11 @@ const DataSearchV2 = ({
     const search = useDataSearchV2({
         studioRouting,
         studioSeed,
-        guestOutOfPrompts: guestOutOfPrompts({ guest, used: guestUsed }),
+        guestOutOfPrompts: guestOutOfPrompts({
+            guest,
+            used: guestUsed,
+            allowance: guestPrompts,
+        }),
         navigate: (href) => router.push(href, { transitionTypes: [ROUTE_TO_STUDIO] }),
         track: (name, props, page) => track(name as BrowserEventName, props, page),
         page: () => location.pathname,

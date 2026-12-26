@@ -214,6 +214,7 @@ const routingOffHere = (query: string): boolean =>
 const DataSearch = ({
     catalogue,
     guest,
+    guestPrompts,
     guestVerificationRequired = false,
     studioRouting,
     versions = false,
@@ -225,6 +226,7 @@ const DataSearch = ({
     // True when signed out. Studio answers a guest only while a free prompt
     // is left.
     guest: boolean;
+    guestPrompts: number;
     guestVerificationRequired?: boolean;
     // The server's V2_VERSIONS_ENABLED setting. On, a download takes the
     // /v2 version path (useDatasetDownload).
@@ -491,7 +493,7 @@ const DataSearch = ({
         () => guestPromptsSeen({ guest, storage: () => window.localStorage }),
         () => 0,
     );
-    const guestOut = guestOutOfPrompts({ guest, used: guestUsed });
+    const guestOut = guestOutOfPrompts({ guest, used: guestUsed, allowance: guestPrompts });
     const move = routeMove({
         route,
         kind: answer?.kind ?? (response ? 'resolution' : null),

@@ -6,6 +6,7 @@ import Studio from '@/components/organisms/Studio/Studio';
 import { getSession } from '@/lib/auth/session';
 import { pickExamples } from '@/lib/studio/examples';
 import { studioGuestChallenge } from '@/lib/studio/guestAccess';
+import { guestPromptAllowance } from '@/lib/studio/promptAllowance';
 import { pageVariant, promptEnabled, VARIANT_COOKIE } from '@/lib/studio/variant';
 
 export const metadata: Metadata = {
@@ -28,6 +29,7 @@ const StudioPage = async () => {
         <RouteMove layer="sheet">
             <Studio
                 guest={!session}
+                guestPrompts={guestPromptAllowance()}
                 guestVerification={guestVerification}
                 examples={pickExamples()}
                 variant={variant}
