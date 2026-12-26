@@ -77,7 +77,6 @@ export const versionFacts = ({
 }): Record<string, unknown> => ({
     id,
     dataset: datasetRef(dataset),
-    facts_format: 1,
     cite_as: `https://developmentfinance.org/v/${id}`,
     built_at: '2026-12-18T00:00:00Z',
     rows_sha256: 'ab'.repeat(32),

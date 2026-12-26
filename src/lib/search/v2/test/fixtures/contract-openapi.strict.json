@@ -12534,7 +12534,6 @@
     "required": [
      "rows_sha256",
      "retention",
-     "facts_format",
      "cite_as"
     ],
     "properties": {
@@ -12583,11 +12582,6 @@
      },
      "dataset": {
       "$ref": "#/components/schemas/DatasetRef"
-     },
-     "facts_format": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "The format of a version's facts. Every version the service serves has the same one."
      },
      "cite_as": {
       "type": "string",
@@ -14587,6 +14581,13 @@
          "$ref": "#/components/schemas/Component"
         }
        ]
+      }
+     },
+     "problems": {
+      "type": "array",
+      "description": "Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.",
+      "items": {
+       "$ref": "#/components/schemas/ItemProblem"
       }
      },
      "layout": {
@@ -17638,7 +17639,6 @@
     "required": [
      "rows_sha256",
      "retention",
-     "facts_format",
      "cite_as"
     ],
     "properties": {
@@ -17686,11 +17686,6 @@
      },
      "dataset": {
       "$ref": "#/components/schemas/DatasetRef"
-     },
-     "facts_format": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "The format of a version's facts. Every version the service serves has the same one."
      },
      "cite_as": {
       "type": "string",

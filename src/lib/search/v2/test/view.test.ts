@@ -523,70 +523,17 @@ test('a warning with a detail shows it as the API wrote it, and names no member 
             params: { members, kind: 'level_unknown', count: 2 },
         });
 
-    for (const code of ['members_left_out', 'amounts_overlap', 'measures_mixed', 'a_later_code']) {
+    for (const code of [
+        'members_left_out',
+        'amounts_overlap',
+        'places_or_donors_overlap',
+        'measures_mixed',
+        'a_later_code',
+    ]) {
         assert.equal(textOf(code, detail), detail, code);
     }
 
     assert.match(textOf('members_left_out'), /left out \(Kenya, Uganda\)$/);
-});
-
-test('an overlap warning names the places by their labels and shows no id', () => {
-    const world = { id: 'Earth', label: 'World' };
-    const kenya = { id: 'country/KEN', label: 'Kenya' };
-    const africa = { id: 'africa', label: 'Africa' };
-    const nameless = { id: 'country/XYZ', label: 'country/XYZ' };
-    const textOf = (params?: Record<string, unknown>) =>
-        warningText({
-            code: 'places_or_donors_overlap',
-            severity: 'warn',
-            detail: 'World (Earth) includes Kenya (country/KEN).',
-            ...(params ? { params } : {}),
-        });
-    const cases: [Record<string, unknown> | undefined, string[], RegExp][] = [
-        [
-            { members: [world, kenya], shared: kenya },
-            ['Kenya', 'World'],
-            /^Kenya comes into .* twice/,
-        ],
-        [
-            { members: [kenya, world], shared: kenya },
-            ['Kenya', 'World'],
-            /^Kenya comes into .* twice/,
-        ],
-        [
-            { members: [world, africa], shared: kenya },
-            ['Kenya', 'World', 'Africa'],
-            /^Kenya comes into .* twice/,
-        ],
-        [
-            { members: [world, africa], shared: kenya, in_some_years_of: 'africa' },
-            ['Kenya', 'Africa'],
-            /^Kenya may come into /,
-        ],
-        [{ members: [world, kenya] }, ['World', 'Kenya'], /may come into .* not be checked/],
-        [{ members: [kenya], shared: kenya }, ['Kenya'], /more than once/],
-        [
-            { members: [world, nameless], shared: nameless },
-            [],
-            /^Some amounts come into .* more than once/,
-        ],
-        [{ members: [world, nameless] }, [], /may come into .* twice/],
-        [{ members: 'Kenya' }, [], /not be checked/],
-        [undefined, [], /not be checked/],
-    ];
-
-    for (const [params, names, reading] of cases) {
-        const text = textOf(params);
-
-        assert.match(text, reading);
-        assert.ok(
-            names.every((name) => text.includes(name)),
-            text,
-        );
-        assert.doesNotMatch(text, /Earth|country\/|undefined/);
-        // The figure may take the two away, so no sentence says that it adds or counts them.
-        assert.doesNotMatch(text, /count|add|sum|total/i);
-    }
 });
 
 test('a filter that leaves no row says so only once every page is read', () => {

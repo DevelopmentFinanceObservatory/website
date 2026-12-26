@@ -335,7 +335,7 @@ const checkComponentPage = async (
         if (!found?.component.published || found.component.kind !== 'page') {
             failures.push(loadFailure({ state: 'refused', status: 404, code: 'not_found' }, at));
         } else {
-            const { items, live } = found.component;
+            const { items, live, problems } = found.component;
 
             // `live` counts withdrawn and unpublished items. An empty page
             // reads false whatever its mode.
@@ -356,7 +356,17 @@ const checkComponentPage = async (
                 };
 
                 if (typeof item === 'string') {
-                    failures.push({ ...read, class: 'empty_slot', code: 'item_unavailable' });
+                    const { code, retryable } = problems[item] ?? {
+                        code: 'backend_invalid',
+                        retryable: false,
+                    };
+
+                    failures.push({
+                        ...read,
+                        class: retryable ? 'transient' : 'empty_slot',
+                        code,
+                        retryable,
+                    });
                 } else if (item.kind !== 'note' && item.kind !== 'source') {
                     const rows = rowsFailure({ rows: item.rows }, { slot, live: true });
 

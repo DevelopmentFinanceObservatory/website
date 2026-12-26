@@ -1023,6 +1023,7 @@ test('a refused create names each card at fault, and any other refusal keeps its
         { pointer: '/items/0/text', code: 'request_invalid', action: 'fix' },
         { pointer: '/items/1', code: 'request_invalid', action: 'fix', cause: 'item_changed' },
     ];
+    const passing = { pointer: '/items/0', code: 'capacity_exhausted', action: 'retry' };
 
     await assert.rejects(
         refusal(() =>
@@ -1035,6 +1036,17 @@ test('a refused create names each card at fault, and any other refusal keeps its
                 { cause: 'changed', id: 'chart' },
             ],
         },
+    );
+
+    // A card whose own fault may pass is not named among those to change.
+    await assert.rejects(
+        refusal(() =>
+            problemReply(400, 'request_invalid', {
+                ...several[1],
+                params: { items: [passing, several[1]] },
+            }),
+        ),
+        { cards: [{ cause: 'changed', id: 'chart' }] },
     );
 
     // A body that does not match its schema has a pointer alone.
@@ -1251,6 +1263,17 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
     ]) {
         body = hidden;
         assert.equal((await read()).status, 404);
+    }
+
+    // The page's problems tell a slot that may be drawn later from one that shows nothing.
+    for (const [code, action, status, retryable] of [
+        ['version_withdrawn', 'stop', 404, false],
+        ['service_unavailable', 'retry', 502, true],
+    ] as const) {
+        body = { ...PAYLOAD, items: [other], problems: [{ pointer: '/items/0', code, action }] };
+        const refused = await read();
+        assert.equal(refused.status, status, code);
+        assert.equal((await refused.json()).retryable, retryable, code);
     }
 
     const before = reads;

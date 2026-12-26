@@ -890,6 +890,9 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             code: true,
             action: true,
             cause: true,
+            detail: true,
+            params: true,
+            next: true,
         } satisfies MemberSet<ItemProblem>,
     ],
     [

@@ -33,7 +33,8 @@ export type ComponentView = (typeof VIEWS)[number];
  *  can succeed. */
 export type ItemFault = Pick<ItemProblem, 'code' | 'cause'> & { place: number; retryable: boolean };
 
-export type Component = {
+/** What a read of a component and the answer to a write both state. */
+type ComponentBase = {
     id: string;
     kind: ComponentKind;
     /** How a line or bar component is shown, or null when it is shown as its
@@ -48,23 +49,30 @@ export type Component = {
     sourceVersion: string | null;
     selection: Record<string, unknown> | null;
     drawnVersion: string | null;
+    since: string | null;
+    /** How the page's author laid out its items, one entry each, or null when it states none. */
+    layout: LayoutCard[] | null;
+    /** Whether a page can show a change made after its own revision. Null on
+     *  every other kind. */
+    live: boolean | null;
+};
+
+/** A component as a write stored it, which every write answers. */
+export type ComponentStored = ComponentBase & { items: string[] };
+
+/** A component as a read gives it. */
+export type Component = ComponentBase & {
     /** Whether the drawing may not be the latest, of a card that follows its dataset
      *  (`drawn_on.stale`). False from a read that does not say. */
     stale: boolean;
     /** Why a stale drawing gets no later version (`drawn_on.stale_reason`), as served. Null when it is
      *  only behind, and from a read that does not say. */
     staleReason: string | null;
-    since: string | null;
     history: { version: string; since: string }[];
     items: (string | Component)[];
-    /** How the page's author laid out its items, one entry each, or null when it states none. */
-    layout: LayoutCard[] | null;
-    /** The fault that keeps each item an id, by that id. Only the first-party
-     *  drawing states it (`readSharedComponent`). */
+    /** The fault that keeps each item an id, by that id. Empty from a read that
+     *  does not expand the items. */
     problems: Record<string, ItemFault>;
-    /** Whether a page can show a change made after its own revision. Null on
-     *  every other kind. */
-    live: boolean | null;
     rows: FrameRow[];
     /** How many of the drawing's rows are not frame rows (isFrameRow), and so
      *  are left out of `rows`. */
@@ -172,11 +180,8 @@ const itemFaultsOf = (value: unknown): ItemFault[] =>
             : [];
     });
 
-export const componentOf = (value: unknown, expanded = true): Component | null => {
-    const body = asRecord(value);
-
+const baseOf = (body: Record<string, unknown>): ComponentBase | null => {
     if (
-        !body ||
         typeof body.id !== 'string' ||
         !COMPONENT_ID.test(body.id) ||
         typeof body.kind !== 'string' ||
@@ -193,9 +198,53 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
 
     const source = asRecord(body.source);
     const drawn = asRecord(body.drawn_on);
+    const items = Array.isArray(body.items) ? body.items.length : 0;
+
+    return {
+        id: body.id,
+        kind: body.kind,
+        view: VIEWS.find((view) => view === body.view) ?? null,
+        revision: body.revision,
+        createdAt: body.created_at,
+        published: body.published,
+        title: text(body.title),
+        text: text(body.text),
+        dataset: text(asRecord(source?.dataset)?.id),
+        sourceVersion: text(source?.version),
+        selection: asRecord(body.select) ?? null,
+        drawnVersion: text(drawn?.version),
+        since: text(drawn?.since),
+        layout: body.kind === 'page' ? readPageLayout(body.layout, items) : null,
+        live: body.kind === 'page' ? (body.live as boolean) : null,
+    };
+};
+
+/** The component the body of an answer to a write gives, or null. */
+const componentStoredOf = (value: unknown): ComponentStored | null => {
+    const body = asRecord(value);
+    const base = body && baseOf(body);
+
+    if (!base) return null;
+
+    const served: unknown[] = Array.isArray(body.items) ? body.items : [];
+    const items = served.filter(
+        (item): item is string => typeof item === 'string' && COMPONENT_ID.test(item),
+    );
+
+    return items.length === served.length ? { ...base, items } : null;
+};
+
+/** The component the body of a read gives, or null. */
+export const componentOf = (value: unknown, expanded = true): Component | null => {
+    const body = asRecord(value);
+    const base = body && baseOf(body);
+
+    if (!base) return null;
+
+    const drawn = asRecord(body.drawn_on);
     const payload = asRecord(body.payload);
     const links = asRecord(body.links);
-    const path = componentPath(body.id);
+    const path = componentPath(base.id);
     const items: Component['items'] = [];
     const served: unknown[] = Array.isArray(payload?.rows) ? payload.rows : [];
     const rows = served.filter(isFrameRow);
@@ -216,19 +265,7 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
     }
 
     return {
-        id: body.id,
-        kind: body.kind,
-        view: VIEWS.find((view) => view === body.view) ?? null,
-        revision: body.revision,
-        createdAt: body.created_at,
-        published: body.published,
-        title: text(body.title),
-        text: text(body.text),
-        dataset: text(asRecord(source?.dataset)?.id),
-        sourceVersion: text(source?.version),
-        selection: asRecord(body.select) ?? null,
-        drawnVersion: text(drawn?.version),
-        since: text(drawn?.since),
+        ...base,
         stale: drawn?.stale === true,
         staleReason: drawn?.stale === true ? text(drawn.stale_reason) : null,
         history: Array.isArray(body.history)
@@ -241,7 +278,6 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
               })
             : [],
         items,
-        layout: body.kind === 'page' ? readPageLayout(body.layout, items.length) : null,
         problems: Object.fromEntries(
             itemFaultsOf(body.problems).flatMap((fault) => {
                 const item = items[fault.place];
@@ -249,7 +285,6 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
                 return typeof item === 'string' ? [[item, fault]] : [];
             }),
         ),
-        live: body.kind === 'page' ? (body.live as boolean) : null,
         rows,
         droppedRows: served.length - rows.length,
         warnings: warningsOf(body.warnings),
@@ -341,20 +376,27 @@ export const refusal = async (res: Response): Promise<ComponentError> => {
     );
 };
 
-/** The component a reply's body gives, as `read` reads it. Throws a refusal, and a body that is no
- *  component or not `id`'s. */
-export const readBody = async (
-    res: Response,
-    id?: string,
-    read: (body: unknown) => Component | null = componentOf,
-): Promise<Component> => {
+/** What a reply's body gives, as `read` reads it. Throws a refusal, and a body `read` cannot take. */
+const replyBody = async <T>(res: Response, read: (body: unknown) => T | null): Promise<T> => {
     if (!res.ok) throw await refusal(res);
 
-    const component = read(await res.json().catch(() => null));
+    const body = read(await res.json().catch(() => null));
 
-    if (!component || (id && component.id !== id)) {
-        throw new ComponentError('backend_invalid');
-    }
+    if (body === null) throw new ComponentError('backend_invalid');
+
+    return body;
+};
+
+/** The component the reply to a read gives, as `read` reads it. Throws a refusal, and a body that is
+ *  no component or not `id`'s. */
+export const readBody = async (
+    res: Response,
+    id: string,
+    read: (body: unknown) => Component | null = componentOf,
+): Promise<Component> => {
+    const component = await replyBody(res, read);
+
+    if (component.id !== id) throw new ComponentError('backend_invalid');
 
     const dropped = [component, ...component.items].reduce(
         (sum, card) => sum + (typeof card === 'string' ? 0 : card.droppedRows),
@@ -468,8 +510,8 @@ export const createPage = async (
     page: NewPage,
     token: string,
     idempotencyKey: string,
-): Promise<Component> =>
-    readBody(
+): Promise<ComponentStored> =>
+    replyBody(
         await send(
             backend,
             '/v2/components',
@@ -480,6 +522,7 @@ export const createPage = async (
             },
             token,
         ),
+        componentStoredOf,
     );
 
 /** Fixes the caller's own page `id` to the data it shows, or withdraws it. False when there is no

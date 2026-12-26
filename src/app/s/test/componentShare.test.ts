@@ -391,7 +391,7 @@ test('a chart lists the warnings of its version, each sentence once, and one wit
     const overlap = {
         code: 'places_or_donors_overlap',
         severity: 'warn',
-        detail: 'World (Earth) includes Kenya (country/KEN).',
+        detail: 'Kenya comes into this figure twice, because World includes it.',
         params: {
             members: [
                 { id: 'Earth', label: 'World' },
@@ -449,17 +449,8 @@ test('a chart lists the warnings of its version, each sentence once, and one wit
 });
 
 test('a page says how long its data is kept once, and each day where its charts differ', () => {
-    const overlap = {
-        code: 'places_or_donors_overlap',
-        severity: 'warn',
-        params: {
-            members: [
-                { id: 'Earth', label: 'World' },
-                { id: 'country/KEN', label: 'Kenya' },
-            ],
-            shared: { id: 'country/KEN', label: 'Kenya' },
-        },
-    };
+    const twice = 'Kenya comes into this figure twice, because World includes it.';
+    const overlap = { code: 'places_or_donors_overlap', severity: 'warn', detail: twice };
     const none = 'The data shown here is not kept permanently.';
     const january = 'The data shown here is kept until 22 January 2027.';
     const february = 'The data shown here is kept until 3 February 2027.';
@@ -469,7 +460,6 @@ test('a page says how long its data is kept once, and each day where its charts 
         detail: day === '2027-01-22' ? january : february,
         params: { expires_at: `${day}T00:00:00Z` },
     });
-    const twice = 'Kenya comes into this figure twice: World already includes it.';
 
     // The page's list, then each card's.
     for (const [page, cards, shown] of [

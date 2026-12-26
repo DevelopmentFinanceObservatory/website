@@ -701,13 +701,16 @@ export type Problem = {
 };
 
 /** Why one item of a page is refused in a write, or left an id in a read of
- *  the page's drawings. `pointer` is the item, as `/items/3`, or its member at
+ *  the page with its items. `pointer` is the item, as `/items/3`, or its member at
  *  fault, as `/items/3/title`. */
 export type ItemProblem = {
     pointer: string;
     code: string;
     action: Action;
     cause?: string;
+    detail?: string;
+    params?: ProblemParams;
+    next?: NextRequest[];
 };
 
 export type ProblemParams = {
