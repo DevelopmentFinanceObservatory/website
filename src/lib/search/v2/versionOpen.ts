@@ -31,7 +31,12 @@ import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
 import { SPEC_SHAPE, VERSION_SHAPE, versionDownloadHref } from '../versionLink.ts';
-import { namedWithdrawal, VERSION_WITHDRAWN } from '../withdrawn.ts';
+import {
+    namedWithdrawal,
+    VERSION_REPLACED,
+    VERSION_WITHDRAWN,
+    versionSuccessors,
+} from '../withdrawn.ts';
 import {
     fileReady,
     openableFile,
@@ -275,23 +280,6 @@ export type OpenVersionOptions = {
 
 const DATASET_HREF = /^\/v2\/datasets\/([^/?#]+)(?:[/?#]|$)/;
 
-const VERSION_HREF = /^\/v2\/datasets\/([^/?#]+)\/versions\/([^/?#]+)$/;
-
-/** The version a `version_replaced` problem's `next` names, its successor. */
-const nextVersion = (
-    problem: Pick<Problem, 'next'> | null,
-): Pick<VersionTarget, 'dataset' | 'version'> | null => {
-    for (const request of problem?.next ?? []) {
-        const [, dataset, version] = VERSION_HREF.exec(request.href) ?? [];
-
-        if (dataset && version) {
-            return { dataset: decodeURIComponent(dataset), version: decodeURIComponent(version) };
-        }
-    }
-
-    return null;
-};
-
 /** The dataset a 404's `next` names, the identity version 2 dataset of an
  *  old version the id map holds no kept version for. */
 export const nextDataset = (problem: Pick<Problem, 'next'> | null): string | null => {
@@ -409,9 +397,6 @@ export type UnopenedVersion = {
 
 const UNREAD = 'The data could not be read.';
 
-const problemCode = (error: unknown): string | null =>
-    error instanceof DatasetsRequestError ? (error.problem?.code ?? null) : null;
-
 const openTarget = async (
     target: VersionTarget,
     options: OpenVersionOptions,
@@ -421,19 +406,25 @@ const openTarget = async (
     } catch (error) {
         options.signal?.throwIfAborted();
 
-        const code = problemCode(error);
+        const problem = error instanceof DatasetsRequestError ? error.problem : null;
+        const code = problem?.code;
 
-        if (code === 'version_replaced') {
+        if (problem?.code === VERSION_REPLACED) {
             if (target.savedFileHref) return { target, facts: null, failure: null };
 
-            const successor = nextVersion((error as DatasetsRequestError).problem);
+            const [successor] = versionSuccessors(problem.next);
 
             // With no version named, a build says this of data that lost a period.
             if (!successor) return { target, facts: null, failure: target.version ? null : UNREAD };
 
             try {
                 const opened = await openVersion(
-                    { ...target, ...successor, standalone: undefined },
+                    {
+                        ...target,
+                        dataset: successor.dataset,
+                        version: successor.version,
+                        standalone: undefined,
+                    },
                     options,
                 );
 
