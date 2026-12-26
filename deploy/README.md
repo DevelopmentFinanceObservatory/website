@@ -48,6 +48,8 @@ type-checks every file `tsconfig.json` includes.
 - `build-migrate-deploy.yml` reads and writes the layer cache in the
   GitHub Actions cache under the `dfo-website` scope, with `mode=max` so
   the dependency install layer is reused when only source files change.
+  The builder deletes `.next/cache` in the layer that writes it, which
+  keeps that cache small.
 
 ## Schema migrations
 
@@ -216,9 +218,13 @@ delete from share_cleanup where share_id = '<share_id>';
 
 ## v2 environment
 
-`deploy-v2.yml` runs on every push to `v2`. It calls `ci.yml`, then calls `build-migrate-deploy.yml` with `environment: v2`, which targets the `v2-fin-observatory` GCP project. It has no manual trigger. One deploy runs at a time, and a newer push replaces a deploy still waiting.
+`deploy-v2.yml` runs on every push to `v2`. It makes sure `ci.yml` has passed on the pushed tree, then calls `build-migrate-deploy.yml` with `environment: v2`, which targets the `v2-fin-observatory` GCP project. It has no manual trigger. One deploy runs at a time, and a newer push replaces a deploy still waiting.
 
-The deploy job runs only when the repository variable `DEPLOY_V2` equals `true` and the ref is `refs/heads/v2`. A repository admin sets `DEPLOY_V2` once the `v2` GitHub Environment exists with its vars and secrets. Until then a push to `v2` runs `ci.yml` and skips the deploy with a green run. `v2` is the environment's only deployment branch.
+`scripts/passed-tree.mjs` asks the GitHub API whether `ci.yml` already passed on the tree. `ci.yml` is skipped when the push is the merge of one pull request from this repository into `v2`, the pull request's head was level with `v2` and holds the same tree, no other pull request shares that head, and the newest `ci.yml` run on the head succeeded and is under seven days old. Any other answer, and any error, runs `ci.yml`. To skip the repeated run, bring the pull request level with `v2` and let its checks pass before merging. The client provenance check reads the commit history and the `sdk` and `apis` repositories, so it runs on every push.
+
+Before the deploy, the `tip` job compares the commit with the tip of `v2`. An older commit is not deployed, and the run ends green with a notice. If the tip cannot be read, the job fails and nothing deploys. GitHub's "Re-run failed jobs" keeps the earlier answer of `tip`, so use "Re-run all jobs" to retry a deploy after `v2` has moved.
+
+The deploy job runs only when the repository variable `DEPLOY_V2` equals `true` and the ref is `refs/heads/v2`. A repository admin sets `DEPLOY_V2` once the `v2` GitHub Environment exists with its vars and secrets. Until then a push to `v2` skips the deploy with a green run. `v2` is the environment's only deployment branch.
 
 The `v2` environment holds the same names as the table under "GitHub vars and secrets", except `SHARE_MIGRATE_JOB_WEBSITE`, `LIBRARY_SHARE_CHECK_JOB_WEBSITE` and `EXPORT_JOB_WEBSITE`, which v2 leaves unset: v2 has no share migration Job, no Library share check Job and no event export Job. For `environment: v2` the workflow skips the share migration and Library share check steps and leaves those two names out of its configuration check. An empty name in dev or production still fails the check.
 
