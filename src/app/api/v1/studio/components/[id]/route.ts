@@ -1,82 +1,71 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 
-import { apisFirstPartyFetch } from '@/lib/apisAuth';
 import { getUser } from '@/lib/auth/session';
-import { readLegacyDrawing } from '@/lib/components/legacyDrawing';
-import { COMPONENT_ID, componentDrawingPath, componentPagesEnabled } from '@/lib/components/paths';
-import { setApisCaller } from '@/lib/proxy/caller';
+import { legacyDrawingOf } from '@/lib/components/legacyDrawing';
+import {
+    COMPONENT_ID,
+    LEGACY_CARD_ID,
+    componentDrawingPath,
+    componentPagesEnabled,
+    legacyDrawingPath,
+    savedRevision,
+} from '@/lib/components/paths';
 import { forward } from '@/lib/proxy/forward';
 import { dotSegmentProblem, notFoundProblem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { forwardablePath } from '@/lib/proxy/surfaces';
 import { searchApiBase } from '@/lib/searchApi';
+import { forwardSavedCard } from '@/lib/studio/savedCardProxy';
 import { visitorToken } from '@/lib/tokens/visitor';
 
-// Studio reads a saved drawing here when its stream carries the revision
-// without the payload. A comp_ card reads the first-party drawing route with
-// the visitor's token, so an owner reads an unpublished card. A cmp_ card
-// prefers its exact saved drawing on the first-party legacy route, then the
-// saved v1 card.
+// A revision notification can omit the drawing. Studio reads the exact saved revision here.
 export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
     const { id } = await params;
     const rest = forwardablePath([id]);
 
-    if (rest === undefined) {
-        return dotSegmentProblem();
-    }
+    if (rest === undefined) return dotSegmentProblem();
 
     const base = searchApiBase();
-    const query = req.nextUrl.searchParams;
-    const revision = query.get('revision');
-    const exactRevision = query.size === 1 && revision && /^[1-9][0-9]{0,9}$/.test(revision);
+    const canonical = COMPONENT_ID.test(id);
 
-    if (COMPONENT_ID.test(id)) {
-        if (!componentPagesEnabled()) return notFoundProblem(req.nextUrl.pathname);
-        if (!exactRevision) return requestInvalidProblem('A saved drawing needs one revision.');
+    if (!componentPagesEnabled()) {
+        if (canonical) return notFoundProblem(req.nextUrl.pathname);
 
         return forward(req, {
             surface: 'api',
-            target: new URL(
-                `${componentDrawingPath(id)}?${new URLSearchParams({ revision })}`,
-                base,
-            ).href,
-            firstParty: true,
-            unreachable: 'The component drawing is unreachable.',
-            sessionUser: async () => (await getUser())?.id ?? null,
-            visitorToken,
-            rewrite: async (upstream) => {
-                const headers = new Headers(upstream.headers);
-                headers.set('cache-control', 'private, no-store');
-
-                return new Response(upstream.body, { status: upstream.status, headers });
-            },
+            target: `${base}/api/presentation/components${rest}${req.nextUrl.search}`,
+            unreachable: 'The Presentation API is unreachable.',
         });
     }
 
-    return forward(req, {
-        surface: 'api',
-        target: `${base}/api/presentation/components${rest}${req.nextUrl.search}`,
-        unreachable: 'The Presentation API is unreachable.',
-        admit:
-            componentPagesEnabled() && exactRevision
-                ? async () => {
-                      const exact = await readLegacyDrawing(
-                          {
-                              base,
-                              fetch: apisFirstPartyFetch,
-                              nameCaller: (headers) =>
-                                  setApisCaller(headers, req.headers, 'website'),
-                              signal: req.signal,
-                          },
-                          id,
-                          Number(revision),
-                      );
+    if (!canonical && !LEGACY_CARD_ID.test(id)) return notFoundProblem(req.nextUrl.pathname);
 
-                      return exact
-                          ? Response.json(exact, {
-                                headers: { 'cache-control': 'private, no-store' },
-                            })
-                          : null;
-                  }
-                : undefined,
+    const query = req.nextUrl.searchParams;
+    const revision = savedRevision(query.get('revision'));
+
+    if (query.size !== 1 || revision === undefined) {
+        return requestInvalidProblem('A saved drawing needs one revision.');
+    }
+
+    const path = canonical ? componentDrawingPath(id) : legacyDrawingPath(id);
+
+    return forwardSavedCard(req, {
+        target: new URL(`${path}?revision=${revision}`, base).href,
+        unreachable: 'The component drawing is unreachable.',
+        ...(canonical && { sessionUser: async () => (await getUser())?.id ?? null, visitorToken }),
+        rewrite: async (upstream) => {
+            if (!canonical && upstream.ok) {
+                const body = await upstream
+                    .clone()
+                    .json()
+                    .catch(() => null);
+
+                if (!legacyDrawingOf(body, id, revision)) {
+                    await upstream.body?.cancel();
+                    throw new Error('The saved drawing does not match the card revision.');
+                }
+            }
+
+            return upstream;
+        },
     });
 };

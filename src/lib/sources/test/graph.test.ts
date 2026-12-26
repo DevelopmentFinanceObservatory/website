@@ -3,6 +3,7 @@ import test, { beforeEach } from 'node:test';
 
 // Before graph.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
+import '../../test/serverModules.ts';
 
 import {
     loadDatasetRef,
@@ -12,7 +13,14 @@ import {
     type SourceCatalogueEntry,
     type SourceDataset,
 } from '../graph.ts';
-import { apisReplies } from '../../test/contractBodies.ts';
+import { apisReplies, problemReply } from '../../test/contractBodies.ts';
+import { wholeCatalogueBody } from '../../search/test/fixtures/catalogue-bodies.ts';
+
+const { GET: availabilitySources } =
+    await import('../../../app/api/data-availability/sources/route.ts');
+const { GET: availabilityCounts } =
+    await import('../../../app/api/data-availability/counts/route.ts');
+const { GET: sourceDocumentation } = await import('../../../app/api/source-doc/[...dcid]/route.ts');
 
 // graph.ts reads its API origin at call time; every fetch below is mocked.
 process.env.SEARCH_API_BASE = 'https://apis.example.org';
@@ -571,6 +579,13 @@ test('v2 source pages walk all source roots and keep catalogue card metadata', a
     ]);
     assert.equal(fetchMock.mock.callCount(), 2);
     assert.equal(await loadDatasetRef(WDI.provenances[0]!.ref), WDI.ref);
+    const response = await availabilitySources();
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).sources, [
+        { label: 'World Bank', count: 2 },
+        { label: 'World Food Programme', count: 1 },
+    ]);
+    assert.equal(fetchMock.mock.callCount(), 2);
 });
 
 test('v2 source details read the nested document and do not cache a cut read', async (t) => {
@@ -580,9 +595,10 @@ test('v2 source details read the nested document and do not cache a cut read', a
     const fetchMock = t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (url: string) => {
+        apisReplies(async (url: string, init?: RequestInit) => {
             const path = new URL(url);
 
+            assert.equal(init?.redirect, 'error');
             assert.equal(path.pathname, '/v2/graph/node/detail');
             assert.equal(path.searchParams.get('id'), IDS.ref);
 
@@ -610,8 +626,73 @@ test('v2 source details read the nested document and do not cache a cut read', a
         }),
     );
 
-    assert.equal((await loadSourceDoc(IDS.ref))?.details.name_of_source, 'IDS');
+    const answer = await sourceDocumentation(new Request('https://site.test'), {
+        params: Promise.resolve({ dcid: IDS.ref.split('/') }),
+    });
+    assert.equal(answer.status, 200);
+    assert.equal((await answer.json()).name, 'IDS');
     // The page reads the licence under the documentation door's member name.
     assert.equal((await loadSourceDoc(IDS.ref))?.license.type, 'CC BY 4.0');
     assert.equal(fetchMock.mock.callCount(), 2);
+});
+
+test('documentation misses and availability failures stay on the v2 services', async (t) => {
+    process.env.V2_GRAPH_ENABLED = 'true';
+    process.env.V2_SEARCH_ENABLED = 'true';
+    process.env.V2_VERSIONS_ENABLED = 'true';
+    process.env.LIVE_REFRESH_PRINCIPAL = 'site-test-proof';
+    t.after(() => {
+        delete process.env.V2_GRAPH_ENABLED;
+        delete process.env.V2_SEARCH_ENABLED;
+        delete process.env.V2_VERSIONS_ENABLED;
+        delete process.env.LIVE_REFRESH_PRINCIPAL;
+    });
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(console, 'warn', () => {});
+    const requests: string[] = [];
+    const emptyOrigin = { indicators: 0, datasets: 0, publishers: 0 };
+    const { indicators, datasets, publishers } = wholeCatalogueBody.counts;
+    let counts = () =>
+        Response.json({
+            ...wholeCatalogueBody,
+            counts: {
+                ...wholeCatalogueBody.counts,
+                by_origin: {
+                    dfo: { indicators, datasets, publishers },
+                    data_commons: emptyOrigin,
+                    un: emptyOrigin,
+                },
+            },
+        });
+    t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (url: string, options?: RequestInit) => {
+            const path = new URL(url);
+            requests.push(path.pathname);
+            if (path.pathname === '/v2/graph/node/detail') {
+                assert.equal(options?.redirect, 'error');
+                return problemReply(404, 'not_found');
+            }
+            assert.equal(path.pathname, '/internal/search/catalogue');
+            assert.equal(new Headers(options?.headers).get('x-dfo-principal'), 'site-test-proof');
+            return counts();
+        }),
+    );
+
+    const missing = await sourceDocumentation(new Request('https://site.test'), {
+        params: Promise.resolve({ dcid: ['dc', 'd', 'Unknown'] }),
+    });
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).code, 'not_found');
+    const good = await availabilityCounts();
+    assert.equal(good.status, 200);
+    assert.deepEqual((await good.json()).counts, wholeCatalogueBody.counts);
+    nextCache.clear();
+    counts = () => problemReply(503, 'service_unavailable');
+    assert.equal((await availabilityCounts()).status, 503);
+    assert.deepEqual(requests, [
+        '/v2/graph/node/detail',
+        ...Array(2).fill('/internal/search/catalogue'),
+    ]);
 });

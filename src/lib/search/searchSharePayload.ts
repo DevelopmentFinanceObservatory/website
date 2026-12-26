@@ -124,7 +124,8 @@ export const searchShareOf = (record: ShareRecord): SearchShare | null => {
     const parts = refsOf(payload['parts']);
     const refs = v2 ? refsOf(payload['version_parts']) : parts;
 
-    if (!refs || !parts) {
+    const withdrawn = record.withdrawnParts;
+    if (!refs || !parts || [...refs, ...parts].some((ref) => withdrawn?.includes(ref.partIndex))) {
         return null;
     }
 
@@ -134,6 +135,7 @@ export const searchShareOf = (record: ShareRecord): SearchShare | null => {
         query: textOrNull(payload['query']) ?? record.title ?? '',
         createdAt: record.createdAt,
         refs,
+        ...(withdrawn?.length && { withdrawnParts: withdrawn }),
         ...(v2 ? { identityVersion: 2 as const, v1Refs: parts } : {}),
     };
 };

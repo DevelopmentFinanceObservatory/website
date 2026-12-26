@@ -3,11 +3,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { boundedCache } from '../boundedCache.ts';
-import { SHARE_ID, readShare, type ShareRecord, type SharesBackend } from '../chat/apisShares.ts';
+import type { ShareRecord, SharesBackend } from '../chat/apisShares.ts';
 import type { FrameRef } from '../chat/widgets.ts';
 import { failedOperation } from '../proxy/failedOperation.ts';
 import { DEFAULT_THEME } from '../studio/theme.ts';
-import { type Component, ComponentError, resolveComponentAlias } from './client.ts';
+import { type Component, ComponentError } from './client.ts';
 import { everyInThrees } from './everyInThrees.ts';
 import { pageLayoutOf } from './pageBoard.ts';
 import { readDrawnComponent } from './shareChart.ts';
@@ -132,12 +132,10 @@ const equivalentFrame = async (
 const pageReplacesShare = async (
     backend: SharesBackend,
     drawingFetch: SharesBackend['fetch'],
-    id: string,
+    share: ShareRecord,
     target: string,
 ): Promise<boolean> => {
-    const share = await readShare(backend, id);
-
-    if (!share || (share.kind !== 'canvas' && share.kind !== 'card')) return false;
+    if (share.kind !== 'canvas' && share.kind !== 'card') return false;
 
     const slots = legacySlots(share);
 
@@ -154,7 +152,6 @@ const pageReplacesShare = async (
     );
 };
 
-const DECISION_MS = 3_000;
 const REMEMBERED_MS = 60_000;
 // Whether each link moves, by the link and the component it names. A decision takes up to one read
 // for each card beside those of the share and its page, and they count against the one allowance
@@ -164,24 +161,21 @@ const decisions = boundedCache<boolean>(500, () => Date.now());
 /**
  * The component page an old share link moves to, or null when it stays. It moves only when the page
  * shows all the share does, each card's drawing included. The page is read with `drawingFetch`,
- * which must carry the site's proof (`apisFirstPartyFetch`). A decision not made in DECISION_MS
+ * which must carry the site's proof (`apisFirstPartyFetch`). A decision not made within the deadline
  * keeps the link. A decision, that one included, holds for REMEMBERED_MS. The link's component is
  * asked for on every visit, so a withdrawn one throws its 410 at once.
  */
 export const legacyShareRedirect = async (
     backend: SharesBackend,
     drawingFetch: SharesBackend['fetch'],
-    { pathname, search }: Pick<URL, 'pathname' | 'search'>,
-    method: string,
+    pathname: string,
+    share: ShareRecord,
+    target: string,
+    deadline: AbortSignal,
 ): Promise<string | null> => {
     const match = SHARE_PATH.exec(pathname);
-    const id = match?.[2];
+    if (!match) return null;
 
-    if (!id || !SHARE_ID.test(id) || search !== '' || (method !== 'GET' && method !== 'HEAD')) {
-        return null;
-    }
-
-    const deadline = AbortSignal.timeout(DECISION_MS);
     const probe = {
         ...backend,
         signal: backend.signal ? AbortSignal.any([deadline, backend.signal]) : deadline,
@@ -189,11 +183,7 @@ export const legacyShareRedirect = async (
     let remember: (moves: boolean) => void = () => {};
 
     try {
-        const alias = await resolveComponentAlias(probe, id, { throwWithdrawn: true });
-
-        if (!alias) return null;
-
-        const key = `${id} ${alias.id}`;
+        const key = `${share.id} ${target}`;
         let moves = decisions.get(key);
 
         if (moves === undefined) {
@@ -203,11 +193,11 @@ export const legacyShareRedirect = async (
                     decisions.set(key, decided, Date.now() + REMEMBERED_MS);
                 }
             };
-            moves = await pageReplacesShare(probe, drawingFetch, id, alias.id);
+            moves = await pageReplacesShare(probe, drawingFetch, share, target);
             remember(moves);
         }
 
-        return moves ? `/${match?.[1]}/${alias.id}` : null;
+        return moves ? `/${match[1]}/${target}` : null;
     } catch (error) {
         if (error instanceof ComponentError && error.status === 410) throw error;
         if (deadline.aborted) remember(false);

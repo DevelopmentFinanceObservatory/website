@@ -13,6 +13,7 @@ import {
     DOWNLOAD_FORMATS,
     latestFileHref,
     openVersions,
+    openedShareOf,
     seriesRows,
     shareTargets,
     versionDownloads,
@@ -81,15 +82,27 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
     );
 };
 
+const SavedFile = ({ href }: { href: string }) => (
+    <Button variant="outline" small href={href} prefetch={false} download>
+        Download saved file
+    </Button>
+);
+
 const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
     const { facts } = opened;
     const series = seriesRows(facts);
-    const downloads = versionDownloads(facts);
+    const savedFile = opened.target.savedFileHref;
+    const downloads = savedFile ? [] : versionDownloads(facts);
 
     return (
         <div className={styles.results}>
             {opened.target.question && <p className={styles.eyebrow}>{opened.target.question}</p>}
             {facts.sentence && <p className={styles.resultsTitle}>{facts.sentence}</p>}
+            {opened.target.liveFallback && (
+                <p className={styles.stepsLine}>
+                    This older snapshot did not store a version. These figures are live data.
+                </p>
+            )}
             {opened.instead && (
                 <p className={styles.stepsLine}>
                     {opened.instead === 'latest'
@@ -129,6 +142,7 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                 }}
             />
             <div className={styles.actions}>
+                {savedFile && <SavedFile href={savedFile} />}
                 {downloads.map((link) => (
                     <Button
                         key={link.format}
@@ -150,12 +164,17 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
 type Opened =
     | { phase: 'loading' }
     | { phase: 'failed'; text: string }
-    | { phase: 'ready'; title: string | null; versions: (OpenedVersion | UnopenedVersion)[] };
+    | {
+          phase: 'ready';
+          withdrawnParts: number[];
+          title: string | null;
+          versions: (OpenedVersion | UnopenedVersion)[];
+      };
 
 const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare | null> => {
     const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
 
-    return res.ok ? ((await res.json()) as OpenedShare) : null;
+    return res.ok ? openedShareOf(await res.json(), id) : null;
 };
 
 /**
@@ -189,7 +208,12 @@ export const OpenedLinkView = ({
                   : [];
             const versions = await openVersions(targets, { signal });
 
-            return { phase: 'ready', title: share?.query ?? null, versions };
+            return {
+                phase: 'ready',
+                title: share?.query ?? null,
+                versions,
+                withdrawnParts: share?.withdrawnParts ?? [],
+            };
         } catch (error) {
             return { phase: 'failed', text: versionFailureText(error) };
         }
@@ -222,6 +246,11 @@ export const OpenedLinkView = ({
     return (
         <>
             {opened.title && <h1 className={styles.query}>{opened.title}</h1>}
+            {opened.withdrawnParts.map((index) => (
+                <p key={index} className={styles.resultsEmpty}>
+                    The data for part {index + 1} was withdrawn.
+                </p>
+            ))}
             {opened.versions.map((version) =>
                 version.facts ? (
                     <VersionFacts key={version.target.partIndex} opened={version} />
@@ -239,6 +268,11 @@ export const OpenedLinkView = ({
                         >
                             {version.failure ?? withdrawnLinkText(version.target.version)}
                         </p>
+                        {version.savedFileHref && (
+                            <div className={styles.actions}>
+                                <SavedFile href={version.savedFileHref} />
+                            </div>
+                        )}
                     </div>
                 ),
             )}

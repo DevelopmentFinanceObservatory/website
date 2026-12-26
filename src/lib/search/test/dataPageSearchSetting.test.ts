@@ -122,7 +122,7 @@ test('the data page renders DataSearch with V2_SEARCH_ENABLED off and DataSearch
     assert.deepEqual(on.props, off.props);
 });
 
-test('v2 search restores edited links and opens old shares and versions in the read-only viewer', async () => {
+test('with version reads enabled, v2 search restores edited links and opens old shares and versions', async () => {
     set('V2_VERSIONS_ENABLED', 'true');
 
     const pages: Record<string, string[]> = {};
@@ -145,22 +145,32 @@ test('v2 search restores edited links and opens old shares and versions in the r
 
             const page = await container(params);
             pages[key] = [...(pages[key] ?? []), page.name];
-            if (page.name === 'LegacySearchLink') {
-                assert.equal(page.props.link, new URLSearchParams(params).toString());
-            }
         }
     }
 
     assert.deepEqual(pages, {
-        '{"share":"v1share"}': ['DataSearch', 'LegacySearchLink'],
+        '{"share":"v1share"}': ['DataSearch', 'DataSearchV2'],
         '{"share":"v2share"}': ['DataSearchV2', 'DataSearchV2'],
         '{"share":"gone"}': ['DataSearch', 'DataSearchV2'],
-        '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearch', 'LegacySearchLink'],
+        '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearch', 'DataSearchV2'],
         '{"spec":"spec_0123","v":"cv_0123","iv":"2"}': ['DataSearchV2', 'DataSearchV2'],
         '{"q":"ODA to Kenya","s":"encoded"}': ['DataSearch', 'DataSearchV2'],
         '{"s":""}': ['DataSearch', 'DataSearchV2'],
         '{"q":"ODA to Kenya"}': ['DataSearch', 'DataSearchV2'],
     });
+});
+
+test('rolling back version reads also rolls back search and old links to the v1 editor', async () => {
+    set('V2_VERSIONS_ENABLED', 'false');
+    set('V2_SEARCH_ENABLED', 'true');
+
+    const links: Record<string, string>[] = [
+        { share: 'v1share' },
+        { spec: 'spec_0123', v: 'cv_0123' },
+    ];
+    for (const params of links) {
+        assert.equal((await container(params)).name, 'DataSearch');
+    }
 });
 
 test('the Graph switch wraps the selected search page with the v2 picker reader', async () => {

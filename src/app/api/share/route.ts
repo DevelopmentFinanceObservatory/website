@@ -34,8 +34,9 @@ const isRetryable = (error: Error & { retryable?: unknown }): boolean =>
 // while V2_SEARCH_ENABLED is on. dfo-apis composes its payload from them.
 const shareSearch = async (body: unknown, headers: Headers) => {
     const versioned = isVersionShareBody(body);
+    const useV2 = searchV2Enabled();
 
-    if (versioned && !searchV2Enabled()) {
+    if (versioned && !useV2) {
         return requestInvalidProblem('The v2 search is not open on this site.');
     }
 
@@ -48,7 +49,7 @@ const shareSearch = async (body: unknown, headers: Headers) => {
     }
 
     const writeLegacyShare = legacySearch.writeShare;
-    if (v1 && !writeLegacyShare) {
+    if (v1 && (useV2 || !writeLegacyShare)) {
         return problem({
             status: 410,
             code: 'route_removed',

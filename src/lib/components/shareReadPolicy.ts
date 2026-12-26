@@ -1,4 +1,9 @@
-import type { SharesBackend } from '../chat/apisShares.ts';
+import {
+    protectedShareReadsEnabled,
+    readShare,
+    SharesError,
+    type SharesBackend,
+} from '../chat/apisShares.ts';
 import { failedOperation } from '../proxy/failedOperation.ts';
 import { problem } from '../proxy/problem.ts';
 import { isBrowserPrefetch } from '../proxy/requestLog.ts';
@@ -102,6 +107,7 @@ export async function legacyShareReadPolicy(
     backend: SharesBackend,
     request: Request,
     url: Pick<URL, 'href' | 'pathname' | 'search'>,
+    checkAlias: boolean,
     redirects: boolean,
     drawingFetch: SharesBackend['fetch'],
 ): Promise<Response | null> {
@@ -110,13 +116,30 @@ export async function legacyShareReadPolicy(
 
     if (!legacy) return null;
 
+    const deadline = AbortSignal.timeout(CHECK_TIMEOUT_MS);
+    const probe = { ...backend, signal: AbortSignal.any([deadline, request.signal]) };
+
     try {
-        if (redirects && legacy.page && url.search === '' && pathname.endsWith(`/${legacy.id}`)) {
+        const alias = checkAlias
+            ? await resolveComponentAlias(probe, legacy.id, { throwWithdrawn: true })
+            : null;
+        const share =
+            legacy.page && protectedShareReadsEnabled() ? await readShare(probe, legacy.id) : null;
+
+        if (
+            alias &&
+            share &&
+            redirects &&
+            url.search === '' &&
+            pathname.endsWith(`/${legacy.id}`)
+        ) {
             const location = await legacyShareRedirect(
                 backend,
                 drawingFetch,
-                { pathname, search: '' },
-                request.method,
+                pathname,
+                share,
+                alias.id,
+                deadline,
             );
 
             // Next parses a proxy's Location without a base, then sends it as a
@@ -132,11 +155,14 @@ export async function legacyShareReadPolicy(
                   })
                 : null;
         }
-
-        await resolveComponentAlias({ ...backend, signal: checkSignal(request) }, legacy.id, {
-            throwWithdrawn: true,
-        });
     } catch (error) {
+        if (
+            error instanceof SharesError &&
+            error.status === 410 &&
+            error.code === 'version_withdrawn'
+        ) {
+            return withdrawn(request, legacy.page);
+        }
         if (
             error instanceof ComponentError &&
             error.status === 410 &&

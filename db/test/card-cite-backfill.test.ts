@@ -4,8 +4,15 @@ import test from 'node:test';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
+import { apisCall } from '../../src/lib/apis/call.ts';
 import type { SharesBackend } from '../../src/lib/chat/apisShares.ts';
-import { CACHE, COMPONENT_BASE, componentJson } from '../../src/lib/test/contractBodies.ts';
+import {
+    apisReplies,
+    CACHE,
+    COMPONENT_BASE,
+    componentJson,
+    problemReply,
+} from '../../src/lib/test/contractBodies.ts';
 import { contractExempt, drainViolations } from '../../src/lib/test/contractReplies.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import {
@@ -289,13 +296,23 @@ test('a run whose base URL misses the Presentation API refuses before reading an
 });
 
 test('with components on /v2, the run reads the /v2 service document as its control', async (t) => {
-    const { runtime, insert } = await setUp(t);
+    const { admin, runtime, insert } = await setUp(t);
 
     await insert('ok', [cite('Debt'), cite('Spend')]);
+    await insert('gone', [cite('Debt')]);
+    t.mock.method(globalThis, 'fetch', () => assert.fail('the backfill uses its injected backend'));
     process.env.V2_COMPONENTS_ENABLED = 'true';
     t.after(() => delete process.env.V2_COMPONENTS_ENABLED);
 
-    const shares = { Shok0000: () => Response.json(shareOf('Shok0000', ['c1', 'c2'])) };
+    const share = shareOf('Shok0000', ['c1', 'c2']);
+    const shares = {
+        Shok0000: () =>
+            Response.json({
+                ...share,
+                slots: share.slots.map((slot) => ({ ...slot, served_since: null })),
+            }),
+        Shgone00: () => problemReply(410, 'version_withdrawn'),
+    };
     const service = {
         stability: 'preview',
         formats: ['csv'],
@@ -321,9 +338,27 @@ test('with components on /v2, the run reads the /v2 service document as its cont
         [['getService', 'body_schema']],
     );
 
-    const { outcomes } = await run(runtime, backendOf(shares, document(service)).backend, true);
+    const { backend } = backendOf(shares, document(service));
+    const reply = apisReplies(backend.fetch);
+    const privateReads: string[] = [];
+    backend.fetch = async (input, init) => {
+        assert.equal(new URL(String(input)).pathname, '/v2');
+        return reply(input, init);
+    };
+    backend.firstPartyFetch = (input, init) => {
+        privateReads.push(new URL(String(input)).pathname);
+        return apisCall(reply, input, init);
+    };
 
-    assert.deepEqual(outcomes, { ok: 'written' });
+    const { code, outcomes, lines } = await run(runtime, backend, true);
+
+    assert.deepEqual([code, outcomes], [1, { ok: 'written', gone: 'unreadable' }]);
+    assert.deepEqual(privateReads.toSorted(), [
+        '/internal/presentation/shares/Shgone00',
+        '/internal/presentation/shares/Shok0000',
+    ]);
+    assert.equal(lines.find((line) => line.artifact === 'gone')?.code, 'version_withdrawn');
+    assert.deepEqual((await stored(admin, 'gone'))?.card_cites, [cite('Debt')]);
 });
 
 test("a component page with an item it cannot show is unreadable by that item's problem", async () => {

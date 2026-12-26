@@ -1,72 +1,74 @@
-import { apisCall } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
-import { type ComponentBackend, ComponentError, logDrawingFailure, refusal } from './client.ts';
-import { COMPONENT_ID, legacyDrawingPath } from './paths.ts';
+import {
+    type ComponentBackend,
+    ComponentError,
+    logDrawingFailure,
+    refusal,
+    send,
+} from './client.ts';
+import { COMPONENT_ID, LEGACY_CARD_ID, legacyDrawingPath, savedRevision } from './paths.ts';
 
-const CARD_ID = /^cmp_[0-9A-HJKMNP-TV-Z]{26}$/;
+/** The reply must name the exact original card and revision. A canonical component id can
+ * name an original card through its mapping. */
+export const legacyDrawingOf = (
+    value: unknown,
+    id: string,
+    revision?: number,
+): Record<string, unknown> | null => {
+    const body = asRecord(value);
+    const payload = asRecord(body?.resolved_payload);
+    const card = body?.component_id;
+    const original = body?.revision;
 
-/**
- * The exact saved drawing of a public component mapped from a v1 card, in the
- * card format: `GET /internal/presentation/components/{id}/legacy`, which takes
- * the comp_ id or the card's cmp_ id and answers with no redirect. The route
- * is first-party, so `backend.fetch` must carry the proof (`apisFirstPartyFetch`).
- * Null on any refusal, and for a body that names another card or revision. A
- * read that fails logs its status and code, save a 404: the card maps to no
- * component, and the caller reads its v1 drawing.
- */
+    return body &&
+        typeof card === 'string' &&
+        LEGACY_CARD_ID.test(card) &&
+        typeof original === 'number' &&
+        savedRevision(String(original)) === original &&
+        (COMPONENT_ID.test(id) ||
+            (card === id && (revision === undefined || original === revision))) &&
+        payload?.component_id === card &&
+        payload.revision === original &&
+        asRecord(body.fact_summary)
+        ? body
+        : null;
+};
+
+/** Read an original drawing through the first-party route and surface its refusal to the caller. */
 export const readLegacyDrawing = async (
     backend: ComponentBackend,
     id: string,
     revision?: number,
-): Promise<Record<string, unknown> | null> => {
-    const canonical = COMPONENT_ID.test(id);
+): Promise<Record<string, unknown>> => {
+    if (
+        (!COMPONENT_ID.test(id) && !LEGACY_CARD_ID.test(id)) ||
+        (revision !== undefined && savedRevision(String(revision)) !== revision)
+    ) {
+        throw new ComponentError('request_invalid', 400);
+    }
 
-    if (!canonical && !CARD_ID.test(id)) return null;
-    if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) return null;
-
-    const headers = new Headers({ accept: 'application/json' });
-    backend.nameCaller?.(headers);
     const query = revision === undefined ? '' : `?revision=${revision}`;
 
     try {
-        const response = await apisCall(
-            backend.fetch,
-            new URL(`${legacyDrawingPath(id)}${query}`, backend.base),
-            {
-                cache: 'no-store',
-                redirect: 'error',
-                headers,
-                signal: AbortSignal.any([
-                    AbortSignal.timeout(3_000),
-                    ...(backend.signal ? [backend.signal] : []),
-                ]),
-            },
-        );
-
-        if (response.status === 404) {
-            await response.body?.cancel();
-
-            return null;
-        }
+        const response = await send(backend, `${legacyDrawingPath(id)}${query}`, {
+            redirect: 'error',
+            signal: AbortSignal.any([
+                AbortSignal.timeout(3_000),
+                ...(backend.signal ? [backend.signal] : []),
+            ]),
+        });
 
         if (!response.ok) throw await refusal(response);
 
-        const body = asRecord(await response.json().catch(() => null));
+        const body = legacyDrawingOf(await response.json().catch(() => null), id, revision);
 
-        if (
-            !body ||
-            (!canonical && body.component_id !== id) ||
-            (!canonical && revision !== undefined && body.revision !== revision) ||
-            !asRecord(body.resolved_payload) ||
-            !asRecord(body.fact_summary)
-        ) {
-            throw new ComponentError('backend_invalid', response.status);
-        }
+        if (!body) throw new ComponentError('backend_invalid', response.status);
 
         return body;
     } catch (error) {
-        logDrawingFailure(id, error);
+        if (!(error instanceof ComponentError && error.status === 404))
+            logDrawingFailure(id, error);
 
-        return null;
+        throw error;
     }
 };

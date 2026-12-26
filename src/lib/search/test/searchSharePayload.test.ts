@@ -143,3 +143,15 @@ test('a share of another kind, or a payload with no parts, is no search share', 
     // A payload with no query reads the title, as the old table's rows did.
     assert.equal(searchShareOf(record({ parts: [] }, 'live'))?.query, 'aid to Kenya');
 });
+
+test('a withdrawn part keeps its original position without exposing its saved reference', () => {
+    const payload = searchSharePayload('Aid', [{ part: part(1, 'spec_b'), captured: null }]);
+    const share = searchShareOf({ ...record(payload), withdrawnParts: [0] });
+
+    assert.deepEqual(share?.withdrawnParts, [0]);
+    assert.deepEqual(
+        share?.refs.map((ref) => ref.partIndex),
+        [1],
+    );
+    assert.equal(searchShareOf({ ...record(payload), withdrawnParts: [1] }), null);
+});

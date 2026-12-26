@@ -1028,3 +1028,189 @@ test('a live v2 link past the waits cap answers 503 at once, and frees nothing i
     assert.equal(again.kind, 'redirect');
     assert.ok(gate.tryEnter(), 'the read released its slot');
 });
+
+test('a withdrawn share part cannot serve a surviving file in its place', () => {
+    const partial = {
+        id: 'abc',
+        mode: 'live' as const,
+        refs: [ref(1, 'spec_a1')],
+        withdrawnParts: [0],
+    };
+    const download = (part: string) =>
+        selectShareDownload({ share: partial, query: new URLSearchParams({ part }) });
+    const gone = { kind: 'refused', status: 410, message: THIS_VERSION_WITHDRAWN };
+
+    assert.deepEqual(download('0'), gone);
+    assert.deepEqual(download('1'), live(partial.refs, 'part=1'));
+    assert.deepEqual(
+        selectShareDownload({ share: { ...partial, refs: [] }, query: new URLSearchParams() }),
+        gone,
+    );
+});
+
+test('native v2 reads legacy snapshots by their stored version and live shares as latest', () => {
+    assert.deepEqual(
+        shareDownloadReader({ share: {}, target: SNAPSHOT, versions: true, nativeV2: true }),
+        V2_READ,
+    );
+    assert.deepEqual(
+        shareDownloadReader({ share: {}, target: LIVE, versions: true, nativeV2: true }),
+        { kind: 'latest', specId: LIVE.specId, rendering: LIVE.rendering },
+    );
+});
+
+test('a snapshot without a recorded version never downloads current rows', () => {
+    const share = { id: 'old', mode: 'snapshot' as const, refs: [ref(0, 'spec_a1')] };
+    const target = selectShareDownload({ share, query: new URLSearchParams() });
+    assert.equal(target.kind, 'refused');
+    if (target.kind === 'refused') assert.equal(target.status, 404);
+});
+
+test('an explicitly requested captured digest never falls back to another file', async () => {
+    const api = versionPath({
+        files: {
+            bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
+            csv: V2_CSV,
+        },
+    });
+    const answer = await serveVersionDownload({
+        base: 'https://api',
+        specId: V2_SPEC,
+        version: V2_CV,
+        artifactDigest: `sha256:${'ff'.repeat(32)}`,
+        requireDigest: true,
+        fetchImpl: api.fetchImpl,
+    });
+    assert.equal(answer.kind, 'reply');
+    if (answer.kind === 'reply') assert.equal(answer.status, 404);
+    assert.deepEqual(
+        api.calls.map(({ url }) => url),
+        [`https://api${V2_VERSION}`],
+    );
+});
+
+test('an explicitly requested captured digest selects those bytes over the bundle', async () => {
+    const api = versionPath({
+        files: {
+            bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
+            csv: V2_CSV,
+        },
+    });
+    const answer = await serveVersionDownload({
+        base: 'https://api',
+        specId: V2_SPEC,
+        version: V2_CV,
+        artifactDigest: CSV_DIGEST,
+        requireDigest: true,
+        fetchImpl: api.fetchImpl,
+    });
+    assert.deepEqual(answer, { kind: 'redirect', status: 302, location: STORAGE });
+    assert.deepEqual(
+        api.calls.map(({ url }) => url),
+        [`https://api${V2_VERSION}`, `https://api${V2_VERSION}/data?format=csv`],
+    );
+});
+
+test('an omitted captured digest uses only an exact first-party lookup', async () => {
+    const api = versionPath({
+        files: { bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' } },
+    });
+    const exact: unknown[] = [];
+    const answer = await serveVersionDownload({
+        base: 'https://api',
+        specId: V2_SPEC,
+        version: V2_CV,
+        artifactDigest: CSV_DIGEST,
+        requireDigest: true,
+        fetchImpl: api.fetchImpl,
+        exactFile: async (target) => {
+            exact.push(target);
+            return { url: 'https://storage.googleapis.com/bucket/captured' };
+        },
+    });
+    assert.deepEqual(answer, {
+        kind: 'redirect',
+        status: 302,
+        location: 'https://storage.googleapis.com/bucket/captured',
+    });
+    assert.deepEqual(exact, [{ specId: V2_SPEC, contentVersion: V2_CV, digest: CSV_DIGEST }]);
+    assert.deepEqual(
+        api.calls.map(({ url }) => url),
+        [`https://api${V2_VERSION}`],
+    );
+});
+
+for (const [status, code, archived] of [
+    [404, 'version_unknown', true],
+    [410, 'version_withdrawn', false],
+    [410, 'version_expired', false],
+] as const) {
+    test(`a ${code} refusal ${archived ? 'checks the original digest' : 'stops before the archive'}`, async () => {
+        let attempted = false;
+        const fetchImpl = apisReplies(async () => problemReply(status, code));
+        const answer = await serveVersionDownload({
+            base: 'https://api',
+            specId: V2_SPEC,
+            version: V2_CV,
+            artifactDigest: CSV_DIGEST,
+            requireDigest: true,
+            fetchImpl,
+            exactFile: async () => {
+                attempted = true;
+                return { url: 'https://storage.googleapis.com/b/file' };
+            },
+        });
+        assert.equal(attempted, archived);
+        if (archived) {
+            assert.deepEqual(answer, {
+                kind: 'redirect',
+                status: 302,
+                location: 'https://storage.googleapis.com/b/file',
+            });
+        } else {
+            assert.equal(answer.kind, 'reply');
+        }
+    });
+}
+
+test('only an exact standalone version_unknown checks the archive for a downloadable file', async () => {
+    for (const [status, code, redirected, url, useArchive] of [
+        [404, 'version_unknown', false, `https://api${V2_VERSION}`, true],
+        [404, 'version_unknown', true, `https://api${V2_VERSION}`, false],
+        [404, 'version_unknown', false, `https://api${V2_VERSION}0`, false],
+        [404, 'not_found', false, `https://api${V2_VERSION}`, false],
+        [410, 'version_withdrawn', false, `https://api${V2_VERSION}`, false],
+        [410, 'version_expired', false, `https://api${V2_VERSION}`, false],
+    ] as const) {
+        const checks: unknown[] = [];
+        const refusal = problemReply(status, code);
+        Object.defineProperties(refusal, {
+            redirected: { value: redirected },
+            url: { value: url },
+        });
+        const answer = await serveVersionDownload({
+            base: 'https://api',
+            specId: V2_SPEC,
+            version: V2_CV,
+            fetchImpl: apisReplies(async (url) => {
+                assert.equal(String(url), `https://api${V2_VERSION}`);
+                return refusal;
+            }),
+            archivedVersionFile: async (target: unknown) => {
+                checks.push(target);
+                return { url: STORAGE };
+            },
+        });
+        assert.deepEqual(
+            checks,
+            useArchive ? [{ specId: V2_SPEC, contentVersion: V2_CV }] : [],
+            code,
+        );
+        if (useArchive) {
+            assert.deepEqual(answer, { kind: 'redirect', status: 302, location: STORAGE });
+        } else {
+            assert.equal(answer.kind, 'reply');
+            assert.equal(answer.status, code === 'version_withdrawn' ? 410 : 404);
+        }
+    }
+});

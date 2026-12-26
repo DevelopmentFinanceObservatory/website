@@ -11,6 +11,8 @@ import {
     takeDownUserShares,
     type SharesBackend,
 } from '../../src/lib/chat/apisShares.ts';
+import { problemReply } from '../../src/lib/test/contractBodies.ts';
+import { contractExempt } from '../../src/lib/test/contractReplies.ts';
 import { putShareToken, readShareToken } from '../../src/lib/chat/shareTokens.ts';
 import { exportComponentOwners } from '../component-owners.ts';
 import { applyMigrations } from '../apply-migrations.ts';
@@ -197,6 +199,103 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         ]);
         assert.equal(await readShareToken(db, write), 'shw_made');
     });
+
+    await t.test(
+        'protected metadata never invalidates an owner token before the snapshot write',
+        async (t) => {
+            const versionSetting = process.env.V2_VERSIONS_ENABLED;
+            process.env.V2_VERSIONS_ENABLED = 'true';
+            t.after(() => {
+                if (versionSetting === undefined) delete process.env.V2_VERSIONS_ENABLED;
+                else process.env.V2_VERSIONS_ENABLED = versionSetting;
+            });
+
+            const write = { shareId: 'Ab3dEf7h', userId: 'owner' };
+            const metadataPath = '/internal/presentation/shares/Ab3dEf7h';
+            for (const [metadata, code, retryable] of [
+                [problemReply(404, 'not_found'), null, false],
+                [
+                    contractExempt(
+                        new Response('route missing', { status: 404 }),
+                        'An intermediary answered 404 instead of the API.',
+                    ),
+                    'backend_refused',
+                    false,
+                ],
+                [problemReply(401, 'unauthenticated'), 'unauthenticated', false],
+                [problemReply(410, 'version_withdrawn'), 'version_withdrawn', false],
+                [problemReply(503, 'service_unavailable'), 'service_unavailable', true],
+            ] as const) {
+                const { backend, calls } = backendOf(() => metadata);
+                const attempt = ownerShareWrite(
+                    { db, backend: { ...backend, firstPartyFetch: backend.fetch }, expire },
+                    { ...write, action: 'snapshot' },
+                );
+
+                if (code === null) assert.equal(await attempt, 'not_found');
+                else await assert.rejects(attempt, { code, retryable, status: metadata.status });
+                assert.equal(await readShareToken(db, write), 'shw_made');
+                assert.deepEqual(calls, [{ url: metadataPath, method: 'GET', token: null }]);
+            }
+
+            const { backend, calls } = backendOf((call) =>
+                call.method === 'GET'
+                    ? Response.json(
+                          {
+                              id: write.shareId,
+                              kind: 'canvas',
+                              mode: 'live',
+                              title: null,
+                              revision: 1,
+                              slots: [],
+                              payload: null,
+                              created_at: '2026-10-28T10:00:00Z',
+                          },
+                          { headers: { 'cache-control': 'no-store' } },
+                      )
+                    : Response.json(
+                          { id: write.shareId, revision: 2 },
+                          { headers: { 'cache-control': 'no-store' } },
+                      ),
+            );
+            assert.equal(
+                await ownerShareWrite(
+                    { db, backend: { ...backend, firstPartyFetch: backend.fetch }, expire },
+                    { ...write, action: 'snapshot' },
+                ),
+                'done',
+            );
+            assert.equal(await readShareToken(db, write), 'shw_made');
+            assert.deepEqual(calls, [
+                { url: metadataPath, method: 'GET', token: null },
+                {
+                    url: metadataPath + '/snapshot',
+                    method: 'POST',
+                    token: 'shw_made',
+                },
+            ]);
+
+            const removal = { shareId: 'Ab3dEf7z', userId: 'owner' };
+            await putShareToken(db, { ...removal, writeToken: 'shw_made' });
+            for (const [extra, expected] of [
+                [{}, 'forbidden'],
+                [{ cause: 'write_token_invalid' }, 'not_found'],
+            ] as const) {
+                const service = backendOf(() => problemReply(403, 'forbidden', extra)).backend;
+                const attempt = ownerShareWrite(
+                    { db, backend: { ...service, firstPartyFetch: service.fetch }, expire },
+                    { ...removal, action: 'delete' },
+                );
+                if (expected === 'forbidden') {
+                    await assert.rejects(attempt, { code: expected });
+                    assert.equal(await readShareToken(db, removal), 'shw_made');
+                } else {
+                    assert.equal(await attempt, expected);
+                    assert.equal(await readShareToken(db, removal), null);
+                }
+            }
+        },
+    );
 
     await t.test(
         'a search or conversation share is not switched, and keeps its token',

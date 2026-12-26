@@ -1,6 +1,6 @@
-/** The read-only viewer replays v1 links while v2 search is open. The
- *  full v1 page also reads those links when search is rolled back. V2 links
- *  use the version path whenever that path is served. */
+/** Old links use the v2 viewer when Search and version reads are enabled.
+ * The v1 editor reads them during rollback, and the legacy viewer covers
+ * Search enabled without version reads. */
 export type SearchPage = 'v1' | 'v2' | 'legacy';
 
 /** The query parameter a dataset link (`?spec=`) the v2 page writes carries,
@@ -36,7 +36,7 @@ export const searchPageFor = ({
     }
 
     if (shareFormat === 1 || linkFormat === 1) {
-        return searchV2 ? 'legacy' : 'v1';
+        return searchV2 ? (versions ? 'v2' : 'legacy') : 'v1';
     }
 
     return searchV2 ? 'v2' : 'v1';

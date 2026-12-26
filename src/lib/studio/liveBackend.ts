@@ -6,7 +6,7 @@
  *                                                                 readPeriodMode
  *
  * With the component switches on, a cmp_ card's exact saved drawing comes
- * first from the first-party `GET {apis}/internal/presentation/components/
+ * from the first-party `GET {apis}/internal/presentation/components/
  * {id}/legacy` (src/lib/components/legacyDrawing.ts), through
  * `apisFirstPartyFetch`, which carries the site's proof.
  *
@@ -26,7 +26,7 @@ import { apisCall } from '../apis/call.ts';
 import { apisFirstPartyFetch } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import type { CardRef, FrameRef } from '../chat/widgets.ts';
-import { readComponent as readV2Component } from '../components/client.ts';
+import { ComponentError, readComponent as readV2Component } from '../components/client.ts';
 import { readLegacyDrawing } from '../components/legacyDrawing.ts';
 import { COMPONENT_ID as V2_COMPONENT_ID, componentPagesEnabled } from '../components/paths.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
@@ -274,20 +274,26 @@ export const componentReadOf = (body: UnknownRecord): DrawnCard => ({
 
 /** One stored revision, with the frame its stored intent names. */
 const storedDrawing = async (backend: LiveBackend, ref: CardRef): Promise<UnknownRecord> => {
-    const path = componentPath(ref);
-    const v2 = componentPagesEnabled()
-        ? await readLegacyDrawing(
-              {
-                  base: backend.apisBase,
-                  fetch: backend.firstPartyFetch ?? apisFirstPartyFetch,
-                  signal: backend.signal,
-              },
-              ref.component_id,
-              ref.revision,
-          )
-        : null;
+    if (!componentPagesEnabled()) {
+        return json(backend, `${backend.apisBase}${componentPath(ref)}?revision=${ref.revision}`);
+    }
 
-    return v2 ?? json(backend, `${backend.apisBase}${path}?revision=${ref.revision}`);
+    try {
+        return await readLegacyDrawing(
+            {
+                base: backend.apisBase,
+                fetch: backend.firstPartyFetch ?? apisFirstPartyFetch,
+                signal: backend.signal,
+            },
+            ref.component_id,
+            ref.revision,
+        );
+    } catch (error) {
+        if (error instanceof ComponentError) {
+            throw new BackendError(error.code, error.status, error.retryable);
+        }
+        throw error;
+    }
 };
 
 export const readComponent = async (backend: LiveBackend, ref: CardRef): Promise<DrawnCard> =>

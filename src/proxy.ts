@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
-import type { SharesBackend } from '@/lib/chat/apisShares';
+import { protectedShareReadsEnabled, type SharesBackend } from '@/lib/chat/apisShares';
 import { componentPagesEnabled } from '@/lib/components/paths';
 import { legacyShareReadPolicy, withdrawnComponentPage } from '@/lib/components/shareReadPolicy';
 import { setApisCaller } from '@/lib/proxy/caller';
@@ -129,14 +129,16 @@ const SHARE_READ = /^\/(?:embed\/|api\/|s\/[^/]+\/data\.csv$)/;
  * (SHARE_READ) passes through as it came.
  */
 export const proxy = async (request: NextRequest) => {
-    if (componentPagesEnabled()) {
+    const componentPages = componentPagesEnabled();
+    if (protectedShareReadsEnabled()) {
         const backend: SharesBackend = {
             base: searchApiBase(),
             fetch: apisFetch,
             nameCaller: (headers) => setApisCaller(headers, request.headers, 'website'),
             signal: request.signal,
         };
-        const gone = await withdrawnComponentPage(backend, request, request.nextUrl);
+        const gone =
+            componentPages && (await withdrawnComponentPage(backend, request, request.nextUrl));
 
         if (gone) return gone;
 
@@ -144,6 +146,7 @@ export const proxy = async (request: NextRequest) => {
             backend,
             request,
             request.nextUrl,
+            componentPages,
             process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true',
             apisFirstPartyFetch,
         );

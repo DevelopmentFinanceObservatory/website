@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+
+import { apisCallerFor, applyApisCaller } from '../../proxy/caller.ts';
+import { componentRead, DATASET_FRAME } from '../../studio/test/fixtures/component-read.ts';
+import { problemReply } from '../../test/contractBodies.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
 
 import {
     bodyText,
     createOwnedShare,
     createShare,
     readShare,
+    readShareRecord,
+    readShareHistory,
+    takeDown,
     readSlotCard,
     readSlotFile,
     SharesError,
@@ -77,7 +85,7 @@ const RECORD = {
 const CREATED = (call: Call) =>
     Response.json(
         { id: 'Ab3dEf7h', write_token: (call.body as { write_token: string }).write_token },
-        { status: 201 },
+        { status: 201, headers: { 'cache-control': 'no-store' } },
     );
 
 const CREATE_BODY: CreateShareBody = {
@@ -327,6 +335,184 @@ test('no share is null: a 404, and an id not in dfo-apis form without a request'
     assert.equal(calls.length, 1);
 });
 
+const SHARED_SINCE = '2026-10-28T15:00:00+00:00';
+const PRIVATE_RECORD = {
+    ...RECORD,
+    mode: 'snapshot',
+    slots: RECORD.slots.map(({ slot, card }) => ({
+        slot,
+        card,
+        served_since: slot === 1 ? SHARED_SINCE : null,
+    })),
+};
+const PRIVATE_PATH = `${APIS}/internal/presentation/shares/${RECORD.id}`;
+const privateReply = (body: unknown) =>
+    Response.json(body, { headers: { 'cache-control': 'no-store' } });
+
+const withPrivateReads = (t: TestContext) => {
+    const settings = {
+        SEARCH_API_BASE: APIS,
+        V2_VERSIONS_ENABLED: 'true',
+        V2_COMPONENTS_ENABLED: undefined,
+        LIVE_REFRESH_PRINCIPAL: 'refresh-only',
+        DFO_CALLER_PRINCIPAL: 'fixture-caller-principal',
+        CALLER_HMAC_KEY: 'fixture-caller-key',
+        TRUSTED_PROXY_HOPS: '0',
+        K_SERVICE: undefined,
+        CLOUD_RUN_JOB: undefined,
+    };
+    for (const [name, value] of Object.entries(settings)) {
+        const previous = process.env[name];
+        const set = (next: string | undefined) => {
+            if (next === undefined) delete process.env[name];
+            else process.env[name] = next;
+        };
+        t.after(() => set(previous));
+        set(value);
+    }
+};
+
+test('reader requests use refresh proof with or without a signed-in session', async (t) => {
+    withPrivateReads(t);
+    const sent = t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+        assert.equal(url, PRIVATE_PATH);
+        assert.equal(init?.method, 'GET');
+        assert.equal(init.redirect, 'manual');
+        assert.equal(init.cache, 'no-store');
+        assert.equal(init.body, undefined);
+        const headers = new Headers(init.headers);
+        assert.match(headers.get('x-dfo-caller') ?? '', /^ip:/);
+        assert.equal(headers.get('x-dfo-surface'), 'website');
+        assert.equal(headers.get('x-dfo-principal'), 'refresh-only');
+        assert.equal(headers.get('x-dfo-caller-principal'), 'fixture-caller-principal');
+        for (const credential of [
+            'cookie',
+            'authorization',
+            'x-dfo-write-token',
+            'x-dfo-service-token',
+            'x-forwarded-for',
+        ]) {
+            assert.equal(headers.has(credential), false, credential);
+        }
+
+        return privateReply(PRIVATE_RECORD);
+    });
+
+    const nameCaller = apisCallerFor(process.env);
+    for (const signedIn of [false, true]) {
+        const headers = new Headers({
+            'x-forwarded-for': '192.0.2.1',
+            'x-dfo-write-token': 'caller-token',
+            'x-dfo-principal': 'caller-proof',
+            ...(signedIn && {
+                cookie: 'session=caller-cookie',
+                authorization: 'Bearer caller-token',
+            }),
+        });
+        const record = await readShareRecord(
+            {
+                base: APIS,
+                fetch: async () =>
+                    assert.fail('private metadata must not use the legacy transport'),
+                nameCaller: (outgoing) =>
+                    applyApisCaller(
+                        outgoing,
+                        nameCaller(headers.get('x-forwarded-for')),
+                        'website',
+                    ),
+            },
+            RECORD.id,
+        );
+        assert.equal(record.id, RECORD.id);
+        assert.deepEqual(record.servedSince, { 1: SHARED_SINCE });
+        assert.deepEqual(
+            record.slots,
+            PRIVATE_RECORD.slots.map(({ slot, card }) => ({ slot, card })),
+        );
+    }
+    assert.equal(sent.mock.callCount(), 2);
+});
+
+test('the components setting alone selects protected Search metadata and keeps original withdrawn positions', async (t) => {
+    withPrivateReads(t);
+    process.env.V2_VERSIONS_ENABLED = 'false';
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+
+    const { backend, calls } = backendOf(() =>
+        privateReply({
+            ...PRIVATE_RECORD,
+            kind: 'search',
+            slots: [],
+            payload: { query: 'Aid', parts: [{ part_index: 3 }] },
+            withdrawn_parts: [0, 2],
+        }),
+    );
+    const record = await readShareRecord({ ...backend, firstPartyFetch: backend.fetch }, RECORD.id);
+    assert.deepEqual(record.withdrawnParts, [0, 2]);
+    assert.deepEqual(record.payload, { query: 'Aid', parts: [{ part_index: 3 }] });
+    assert.deepEqual(record.servedSince, {});
+    assert.deepEqual(
+        calls.map(({ url }) => url),
+        [PRIVATE_PATH],
+    );
+});
+
+test('protected metadata distinguishes missing shares, upstream 404s, and withdrawals', async (t) => {
+    withPrivateReads(t);
+    for (const [answer, code] of [
+        [problemReply(404, 'not_found'), null],
+        [
+            contractExempt(
+                new Response('Missing upstream route', { status: 404 }),
+                'An intermediary answered HTML instead of the API problem.',
+            ),
+            'backend_refused',
+        ],
+        [problemReply(410, 'version_withdrawn'), 'version_withdrawn'],
+    ] as const) {
+        const { backend, calls } = backendOf(() => answer);
+        const result = readShare({ ...backend, firstPartyFetch: backend.fetch }, RECORD.id);
+        if (code === null) assert.equal(await result, null);
+        else await assert.rejects(result, { name: 'SharesError', code, status: answer.status });
+        assert.deepEqual(
+            calls.map(({ url }) => url),
+            [PRIVATE_PATH],
+        );
+    }
+});
+
+test('protected metadata refuses malformed withdrawal positions and snapshot dates', async (t) => {
+    withPrivateReads(t);
+    const invalid = [
+        ...[null, '0', [-1], [1.5], [0, 0], ['2'], [Number.MAX_SAFE_INTEGER + 1]].map(
+            (withdrawn_parts) => ({ ...PRIVATE_RECORD, withdrawn_parts }),
+        ),
+        ...[undefined, 123, '2026-10-28', 'yesterday'].map((served_since) => ({
+            ...PRIVATE_RECORD,
+            slots: [{ ...PRIVATE_RECORD.slots[0], served_since }],
+        })),
+    ];
+    for (const body of invalid) {
+        const { backend, calls } = backendOf(() =>
+            contractExempt(
+                privateReply(body),
+                'Exercise runtime parsing of malformed upstream metadata.',
+            ),
+        );
+        await assert.rejects(
+            readShareRecord({ ...backend, firstPartyFetch: backend.fetch }, RECORD.id),
+            {
+                name: 'SharesError',
+                code: 'backend_invalid',
+            },
+        );
+        assert.deepEqual(
+            calls.map(({ url }) => url),
+            [PRIVATE_PATH],
+        );
+    }
+});
+
 test('a slot card read passes If-None-Match on and gives the body, frame, ETag and caching', async () => {
     const frame = { spec_id: 'spec_aid', content_version: 'cv_1' };
     const { backend, calls } = backendOf((call) =>
@@ -435,5 +621,63 @@ test("a slot file's call deadline covers its whole body unless the read streams 
 
         assert.equal(calls.at(-1)?.signal?.aborted, !stream, String(stream));
         assert.equal(failed instanceof SharesError && failed.code, !stream && 'backend_timeout');
+    }
+});
+
+test('first-party share operations preserve the caller and send owner proof only on deletion', async (t) => {
+    withPrivateReads(t);
+    const { backend, calls } = backendOf((call) => {
+        if (call.method === 'POST') return CREATED(call);
+        if (call.method === 'DELETE') return new Response(null, { status: 204 });
+        if (call.url.includes('/history'))
+            return Response.json(
+                { id: RECORD.id, served: [], next: null },
+                { headers: { 'cache-control': 'no-store' } },
+            );
+        if (call.url.includes('/data'))
+            return new Response('year,value', {
+                headers: {
+                    'content-type': 'text/csv',
+                    'cache-control': 'no-cache',
+                    etag: '"rows"',
+                },
+            });
+        return Response.json(
+            {
+                ...componentRead('cmp_00000000000000000000000001', 3, DATASET_FRAME),
+                frame: DATASET_FRAME,
+                freshness: 'current',
+                retention: null,
+            },
+            { headers: { 'cache-control': 'no-cache', etag: '"card"' } },
+        );
+    });
+    const site = {
+        ...backend,
+        firstPartyFetch: backend.fetch,
+        fetch: async (): Promise<Response> => assert.fail('Unexpected v1 share request'),
+    };
+    const made = await createShare(site, CREATE_BODY);
+    assert.deepEqual(await readShareHistory(site, made.id), { served: [], next: null });
+    await readSlotCard(site, made.id, 1);
+    const csv = await readSlotFile(site, made.id, 1, { format: 'csv', bundle: 'false' });
+    assert.equal(await csv.text(), 'year,value');
+    await takeDown(site, made.id, made.writeToken);
+    assert.deepEqual(
+        calls.map(({ method, url }) => [method, url]),
+        [
+            ['POST', APIS + '/internal/presentation/shares'],
+            ['GET', PRIVATE_PATH + '/history?limit=100'],
+            ['GET', PRIVATE_PATH + '/slots/1'],
+            ['GET', PRIVATE_PATH + '/slots/1/data?format=csv&bundle=false'],
+            ['DELETE', PRIVATE_PATH],
+        ],
+    );
+    for (const { method, headers } of calls) {
+        assert.equal(headers.get('x-dfo-caller'), 'ip:test');
+        assert.equal(
+            headers.get('x-dfo-write-token'),
+            method === 'DELETE' ? made.writeToken : null,
+        );
     }
 });

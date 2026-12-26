@@ -62,6 +62,14 @@ const LegacySearchLink = ({ link }: { link: string }) => {
             }
 
             setOpened(found);
+            if (!found.refs.length) {
+                setFailure(
+                    found.withdrawnParts?.length
+                        ? 'The data in this share was withdrawn.'
+                        : 'This share is unavailable.',
+                );
+                return;
+            }
             search.openShare(found, 'share');
             return;
         }
@@ -198,6 +206,13 @@ const LegacySearchLink = ({ link }: { link: string }) => {
                                 {decline ? 'Your Query' : 'Your Dataset'}
                             </p>
                             <h1 className={styles.query}>{heading}</h1>
+                            {opened?.refs.length
+                                ? opened.withdrawnParts?.map((index) => (
+                                      <p key={index} className={styles.shareNote}>
+                                          The data for part {index + 1} was withdrawn.
+                                      </p>
+                                  ))
+                                : null}
                             {decline && <SearchDecline reason={decline.reason} />}
                             {coverage && <p className={styles.byline}>{coverage}</p>}
                             {byline && <p className={styles.byline}>{byline}</p>}

@@ -351,6 +351,28 @@ test("a snapshot card's citation date is when its slot began to show the frame i
     assert.equal(live.calls.length, 0);
 });
 
+test('protected snapshot metadata supplies dates without reading history, including when a date is absent', async () => {
+    for (const at of ['2026-10-28T15:00:00Z', null]) {
+        const record = {
+            ...recordOf('snapshot'),
+            servedSince: at === null ? {} : { 1: at },
+        };
+        const { deps, calls } = depsOf(record, DATASET_FRAME, undefined, () =>
+            Response.json({
+                id: record.id,
+                served: [servedEntry(1, DATASET_FRAME, '2026-10-28T16:00:00Z')],
+            }),
+        );
+        const view = await readRecordView(deps, record);
+
+        assert.deepEqual(view.servedAt, at === null ? {} : { c1: at });
+        assert.equal(
+            calls.some(({ path }) => path.includes('/history')),
+            false,
+        );
+    }
+});
+
 for (const [label, served, revision] of [
     ['drawn on another frame than its record pins', MOVED_FRAME, 2],
     ['of another revision than its record names', DATASET_FRAME, 3],

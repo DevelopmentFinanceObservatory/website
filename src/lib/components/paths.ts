@@ -1,17 +1,29 @@
 export const COMPONENT_ID = /^comp_[0-9A-HJKMNP-TV-Z]{26}$/;
-const LEGACY_ID = /^(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})$/;
+export const LEGACY_CARD_ID = /^cmp_[0-9A-HJKMNP-TV-Z]{26}$/;
+const LEGACY_SHARE_ID = /^[A-Za-z0-9]{8}$/;
 
 export const componentPath = (id: string): string => `/v2/components/${encodeURIComponent(id)}`;
 
-export const legacyComponentId = (id: string): boolean => LEGACY_ID.test(id);
+export const legacyComponentId = (id: string): boolean =>
+    LEGACY_CARD_ID.test(id) || LEGACY_SHARE_ID.test(id);
 
 /** The drawing of a component revision on its recorded version, a first-party read. */
 export const componentDrawingPath = (id: string): string =>
     `/internal/presentation/components/${encodeURIComponent(id)}/drawing`;
 
-/** The exact saved drawing of a card mapped from v1, in the card format, a first-party read. */
+/** The exact original card drawing, a first-party read. */
 export const legacyDrawingPath = (id: string): string =>
     `/internal/presentation/components/${encodeURIComponent(id)}/legacy`;
+
+export const legacyDrawingDataPath = (id: string): string => `${legacyDrawingPath(id)}/data`;
+
+export const savedRevision = (value: string | null): number | undefined => {
+    if (value === null || !/^[1-9][0-9]{0,9}$/.test(value)) return undefined;
+
+    const revision = Number(value);
+
+    return revision <= 2_147_483_647 ? revision : undefined;
+};
 
 export const componentCsvHref = (id: string, revision?: number): string =>
     `${componentPath(id)}?${new URLSearchParams({

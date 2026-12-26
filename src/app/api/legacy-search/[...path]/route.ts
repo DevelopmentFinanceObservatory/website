@@ -1,6 +1,7 @@
 import { after, type NextRequest } from 'next/server';
 
 import { getUser } from '@/lib/auth/session';
+import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { requestSurface } from '@/lib/proxy/caller';
 import { forwardDatasets } from '@/lib/proxy/datasetReads';
 import { forward } from '@/lib/proxy/forward';
@@ -15,8 +16,11 @@ type Context = { params: Promise<{ path: string[] }> };
 
 const proxy = async (request: NextRequest, { params }: Context): Promise<Response> => {
     const { path } = await params;
+    const useV2 = path[0] === 'graph' ? graphV2Enabled() : searchV2Enabled();
+    if (useV2) return notFoundProblem(request.nextUrl.pathname);
+
     const rest = forwardablePath(path);
-    const target = legacySearchTarget(path, request.method, !searchV2Enabled());
+    const target = legacySearchTarget(path, request.method, true);
 
     if (rest === undefined || !target || requestSurface(request.headers) !== 'website') {
         return notFoundProblem(request.nextUrl.pathname);

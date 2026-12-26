@@ -15,6 +15,7 @@ import {
     openLinkOf,
     openVersion,
     openVersions,
+    openedShareOf,
     postVersionShare,
     seriesRows,
     shareTargets,
@@ -89,7 +90,7 @@ test('a URL names a share, one version, several datasets, a v1 permalink, or not
     assert.deepEqual(of('share=abc'), { kind: 'share', id: 'abc' });
     assert.deepEqual(of(`spec=${SPEC}&v=${CV}`), {
         kind: 'datasets',
-        targets: [{ partIndex: 0, dataset: SPEC, version: CV, question: null }],
+        targets: [{ partIndex: 0, dataset: SPEC, version: CV, question: null, standalone: true }],
     });
     assert.deepEqual(of(`spec=${SPEC}&spec=${NEW_SPEC}`), {
         kind: 'datasets',
@@ -157,6 +158,8 @@ test('a version opens on route 10, and the facts name its dataset after a 308', 
 });
 
 test('an old version the id map keeps no copy of opens the latest of the dataset its 404 names', async () => {
+    const link = openLinkOf(new URLSearchParams({ spec: SPEC, v: CV }));
+    assert.ok(link?.kind === 'datasets');
     const { calls, fetchImpl } = api((method) =>
         method === 'GET'
             ? json(
@@ -171,10 +174,7 @@ test('an old version the id map keeps no copy of opens the latest of the dataset
                   files: files(NEW_SPEC, NEW_CV),
               }),
     );
-    const opened = await openVersion(
-        { partIndex: 0, dataset: SPEC, version: CV, question: 'aid' },
-        { base: '', fetchImpl },
-    );
+    const opened = await openVersion(link.targets[0]!, { base: '', fetchImpl });
 
     assert.deepEqual(calls, [
         `GET /v2/datasets/${SPEC}/versions/${CV}`,
@@ -290,6 +290,37 @@ test('a replaced version of a link that names no successor reads as withdrawn', 
 
     assert.deepEqual(await openVersions([latest], { base: '', fetchImpl }), [
         { target: latest, facts: null, failure: 'The data could not be read.' },
+    ]);
+});
+
+test('a replaced standalone link keeps the successor’s latest-data fallback', async () => {
+    const link = openLinkOf(new URLSearchParams({ spec: SPEC, v: CV }));
+    assert.ok(link?.kind === 'datasets');
+    const successor = `/v2/datasets/${NEW_SPEC}/versions/${NEW_CV}`;
+    const { calls, fetchImpl } = api((method, url) => {
+        if (method === 'POST') return storedVersionReply({ id: NEW_CV, dataset: NEW_SPEC });
+        return url === successor
+            ? json(
+                  404,
+                  problemBody(404, 'version_unknown', {
+                      next: [{ method: 'GET', href: `/v2/datasets/${NEW_SPEC}` }],
+                  }),
+              )
+            : json(
+                  410,
+                  problemBody(410, 'version_replaced', {
+                      next: [{ method: 'GET', href: successor }],
+                  }),
+              );
+    });
+    const [opened] = await openVersions(link.targets, { base: '', fetchImpl });
+
+    assert.ok(opened?.facts);
+    assert.equal(opened.instead, 'successor');
+    assert.deepEqual(calls, [
+        `GET /v2/datasets/${SPEC}/versions/${CV}`,
+        `GET ${successor}`,
+        `POST /v2/datasets/${NEW_SPEC}/versions`,
     ]);
 });
 
@@ -484,4 +515,138 @@ test("postVersionShare names dfo-apis' refusal code and cause from every share r
         { refused: 'too_many_rows', retryable: true, detail: null },
     );
     assert.deepEqual(await postVersionShare(body, answering(200, { id: 'abc' })), { id: 'abc' });
+});
+
+test('an unversioned old snapshot is visibly identified as live', () => {
+    const [target] = shareTargets({
+        id: 'old',
+        mode: 'snapshot',
+        query: 'aid',
+        refs: [{ partIndex: 0, variableText: 'aid', specId: SPEC, contentVersion: null }],
+    });
+    assert.equal(target?.version, null);
+    assert.equal(target?.liveFallback, true);
+});
+
+test('a malformed stored snapshot version is not treated as an unversioned live snapshot', async () => {
+    const [target] = shareTargets({
+        id: 'old',
+        mode: 'snapshot',
+        query: 'aid',
+        refs: [{ partIndex: 0, variableText: 'aid', specId: SPEC, contentVersion: 'invalid' }],
+    });
+    assert.ok(target);
+    assert.equal(target.version, 'invalid');
+    assert.equal(target.liveFallback, undefined);
+    const { calls, fetchImpl } = api(() => json(404, problemBody(404, 'not_found')));
+    const [result] = await openVersions([target], { base: '', fetchImpl });
+    assert.equal(result?.facts, null);
+    assert.deepEqual(calls, [`GET /v2/datasets/${SPEC}/versions/invalid`]);
+});
+
+const capturedShare: OpenedShare = {
+    id: 'OldS1234',
+    mode: 'snapshot',
+    query: 'Saved aid',
+    refs: [
+        {
+            partIndex: 2,
+            variableText: 'aid',
+            specId: SPEC,
+            contentVersion: CV,
+            artifactDigest: `sha256:${'c5'.repeat(32)}`,
+        },
+    ],
+};
+
+test('an exact historical capture names its share download with an explicit part index', () => {
+    const [target] = shareTargets(capturedShare);
+    assert.equal(target?.savedFileHref, '/s/OldS1234/download?part=2');
+});
+
+test('captured-file metadata must bind the share and part to an exact version and digest', () => {
+    const ref = capturedShare.refs[0]!;
+    assert.deepEqual(openedShareOf(capturedShare, capturedShare.id), capturedShare);
+    assert.equal(openedShareOf(capturedShare, 'Other123'), null);
+    assert.equal(openedShareOf({ ...capturedShare, refs: [{}] }, capturedShare.id), null);
+    assert.equal(
+        openedShareOf({ ...capturedShare, withdrawnParts: ['2'] }, capturedShare.id),
+        null,
+    );
+
+    for (const share of [
+        { ...capturedShare, id: '../bad' },
+        { ...capturedShare, mode: 'live' as const },
+        { ...capturedShare, identityVersion: 2 as const },
+        { ...capturedShare, refs: [ref, ref] },
+        { ...capturedShare, refs: [{ ...ref, partIndex: -1 }] },
+        { ...capturedShare, refs: [{ ...ref, contentVersion: null }] },
+        { ...capturedShare, refs: [{ ...ref, version: NEW_CV }] },
+        { ...capturedShare, refs: [{ ...ref, artifactDigest: 'c5' }] },
+    ]) {
+        assert.ok(shareTargets(share).every((target) => target.savedFileHref === undefined));
+    }
+    assert.deepEqual(shareTargets({ ...capturedShare, withdrawnParts: [2] }), []);
+});
+
+test('an archived file remains available on version_unknown and never offers replacement data', async () => {
+    const target = shareTargets(capturedShare)[0]!;
+    const next = [{ method: 'GET', href: `/v2/datasets/${NEW_SPEC}/versions/${NEW_CV}` }];
+
+    for (const [status, code, savedFileHref] of [
+        [404, 'version_unknown', '/s/OldS1234/download?part=2'],
+        [404, 'not_found', undefined],
+        [410, 'version_withdrawn', undefined],
+        [410, 'version_replaced', undefined],
+    ] as const) {
+        const { calls, fetchImpl } = api(() => json(status, problemBody(status, code, { next })));
+        const [opened] = await openVersions([target], { base: '', fetchImpl });
+        assert.equal(opened?.facts, null);
+        assert.ok(opened && 'failure' in opened);
+        assert.equal(opened.savedFileHref, savedFileHref);
+        assert.deepEqual(calls, [`GET /v2/datasets/${SPEC}/versions/${CV}`]);
+    }
+});
+
+test('only an exact standalone version miss offers the protected version download', async () => {
+    const link = openLinkOf(new URLSearchParams({ spec: SPEC, v: CV }));
+    assert.ok(link?.kind === 'datasets');
+
+    for (const [status, code, redirected, savedFileHref] of [
+        [404, 'version_unknown', false, `/api/version-download/${SPEC}/${CV}`],
+        [404, 'version_unknown', true, undefined],
+        [404, 'not_found', false, undefined],
+        [410, 'version_withdrawn', false, undefined],
+        [410, 'version_expired', false, undefined],
+    ] as const) {
+        const { calls, fetchImpl } = api(() => {
+            const response = json(
+                status,
+                problemBody(
+                    status,
+                    code,
+                    savedFileHref
+                        ? {
+                              next: [{ method: 'GET', href: `/v2/datasets/${NEW_SPEC}` }],
+                          }
+                        : {},
+                ),
+            );
+            return Object.defineProperty(response, 'redirected', { value: redirected });
+        });
+        const [opened] = await openVersions(link.targets, { base: '', fetchImpl });
+
+        assert.ok(opened && 'failure' in opened);
+        assert.equal(opened.savedFileHref, savedFileHref, code);
+        assert.deepEqual(calls, [`GET /v2/datasets/${SPEC}/versions/${CV}`]);
+    }
+
+    const noCapture = {
+        ...capturedShare,
+        refs: [{ ...capturedShare.refs[0]!, artifactDigest: null }],
+    };
+    const { fetchImpl } = api(() => json(404, problemBody(404, 'version_unknown')));
+    const [opened] = await openVersions(shareTargets(noCapture), { base: '', fetchImpl });
+    assert.ok(opened && 'failure' in opened);
+    assert.equal(opened.savedFileHref, undefined);
 });
