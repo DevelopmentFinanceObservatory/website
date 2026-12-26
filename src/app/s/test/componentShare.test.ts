@@ -1096,6 +1096,14 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
             { stale: true, stale_reason: 'share_part_outside' },
             saying('divide an amount by a total that does not include it'),
         ],
+        [
+            { stale: true, stale_reason: 'unlike_units' },
+            saying('put amounts in different units into one figure'),
+        ],
+        [
+            { stale: true, stale_reason: 'ratio_added_over_years' },
+            saying('add up a percentage or another ratio year after year'),
+        ],
         [{ stale: true, stale_reason: 'a_later_cause' }, note],
         [{ stale: true, stale_reason: null }, note],
         [{ stale: true }, note],

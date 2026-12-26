@@ -1078,7 +1078,12 @@ export type ComponentDrawnOn = {
     /** Whether a live component may not draw the latest data. */
     stale?: boolean;
     /** Beside `stale` only, where the dataset's next version was refused: why. */
-    stale_reason?: 'series_counted_twice' | 'stock_added_over_years' | 'share_part_outside';
+    stale_reason?:
+        | 'series_counted_twice'
+        | 'stock_added_over_years'
+        | 'share_part_outside'
+        | 'unlike_units'
+        | 'ratio_added_over_years';
     fallback?: {
         wanted: VersionId;
         /** `labels_unreadable`: the labels of the wanted version's rows could

@@ -309,6 +309,8 @@ const REFUSED_CAUSES: ReadonlyMap<string, string> = new Map([
     ['series_counted_twice', 'count some amounts twice'],
     ['stock_added_over_years', 'add up the same debt or balance year after year'],
     ['share_part_outside', 'divide an amount by a total that does not include it'],
+    ['unlike_units', 'put amounts in different units into one figure'],
+    ['ratio_added_over_years', 'add up a percentage or another ratio year after year'],
 ]);
 
 /** What a card says when a later version of its data was refused for `reason`, after the period its
