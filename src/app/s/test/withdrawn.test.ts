@@ -133,6 +133,7 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
                 slots: [
                     {
                         slot: 1,
+                        served_since: null,
                         card: {
                             component_id: 'cmp_00000000000000000000000002',
                             revision: 1,

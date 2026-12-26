@@ -269,11 +269,11 @@ const savedOf = <Card extends CanvasCard>(
 const servedSince = async (
     shares: SharesBackend,
     record: ShareRecord,
-): Promise<Map<number, string>> => {
+): Promise<Partial<Record<number, string>>> => {
     const pending = record.slots.flatMap(({ slot, card }) =>
         card?.frame ? [{ slot, frame: card.frame }] : [],
     );
-    const since = new Map<number, string>();
+    const since: Partial<Record<number, string>> = {};
     const seen = new Set<string>();
     let before: string | null = null;
 
@@ -297,7 +297,7 @@ const servedSince = async (
             );
 
             if (found !== -1) {
-                since.set(at, firstServedAt);
+                since[at] = firstServedAt;
                 pending.splice(found, 1);
             }
         }
@@ -460,11 +460,12 @@ export const readRecordView = async (
         return [page.held];
     });
 
-    // Read beside the cards, within the same deadline.
+    // On rollback, read the history beside the cards, within the same deadline.
     const firstServed =
         live || !reading
-            ? Promise.resolve(new Map<number, string>())
-            : servedSince({ ...deps.shares, signal: AbortSignal.timeout(deadlineMs) }, record);
+            ? {}
+            : (record.servedSince ??
+              servedSince({ ...deps.shares, signal: AbortSignal.timeout(deadlineMs) }, record));
     // A live card the page missed is filled in the browser, so its lateness
     // is a warning.
     const logged = (slot: number, load: CardLoad) => {
@@ -605,7 +606,7 @@ export const readRecordView = async (
     const servedBySlot = await firstServed;
     const servedAt = Object.fromEntries(
         Object.entries(slots).flatMap(([id, slot]) => {
-            const at = servedBySlot.get(slot);
+            const at = servedBySlot[slot];
 
             return at ? [[id, at]] : [];
         }),

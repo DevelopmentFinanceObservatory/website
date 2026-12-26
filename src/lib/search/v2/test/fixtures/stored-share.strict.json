@@ -104,7 +104,6 @@
     "schemas": {
         "StoredShare": {
             "type": "object",
-            "additionalProperties": false,
             "required": [
                 "id",
                 "kind",
@@ -144,17 +143,20 @@
                     "type": "array",
                     "items": {
                         "type": "object",
-                        "required": ["slot", "card"],
-                        "additionalProperties": false,
+                        "required": ["slot", "card", "served_since"],
                         "properties": {
                             "slot": {
                                 "type": "integer",
                                 "minimum": 1
                             },
+                            "served_since": {
+                                "type": ["string", "null"],
+                                "format": "date-time",
+                                "description": "When this snapshot slot last began showing this frame, or null without a recorded start."
+                            },
                             "card": {
                                 "type": ["object", "null"],
                                 "required": ["component_id", "revision", "frame"],
-                                "additionalProperties": false,
                                 "properties": {
                                     "component_id": {
                                         "type": "string"
@@ -166,7 +168,6 @@
                                     "frame": {
                                         "type": ["object", "null"],
                                         "required": ["spec_id", "content_version"],
-                                        "additionalProperties": false,
                                         "properties": {
                                             "spec_id": {
                                                 "type": "string"
@@ -178,10 +179,12 @@
                                     }
                                 }
                             }
-                        }
+                        },
+                        "additionalProperties": false
                     }
                 }
-            }
+            },
+            "additionalProperties": false
         }
     }
 }

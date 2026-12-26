@@ -3,6 +3,7 @@ import test, { beforeEach } from 'node:test';
 
 // Before slotCards.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
+import { apisReplies } from '../../test/contractBodies.ts';
 
 import {
     readShare,
@@ -349,6 +350,61 @@ test("a snapshot card's citation date is when its slot began to show the frame i
 
     assert.deepEqual((await readRecordView(live.deps, recordOf('live'))).servedAt, {});
     assert.equal(live.calls.length, 0);
+});
+
+test('private snapshot metadata supplies the date or omits it without reading history', async (t) => {
+    const env = {
+        SEARCH_API_BASE: APIS,
+        LIVE_REFRESH_PRINCIPAL: 'snapshot-metadata',
+        V2_VERSIONS_ENABLED: 'true',
+    };
+    for (const [key, value] of Object.entries(env)) {
+        const previous = process.env[key];
+        process.env[key] = value;
+        t.after(() => {
+            if (previous === undefined) delete process.env[key];
+            else process.env[key] = previous;
+        });
+    }
+
+    const record = recordOf('snapshot');
+    const body = shareBody(record);
+    const metadata = `/internal/presentation/shares/${record.id}`;
+    let at: string | null = '2026-10-28T15:00:00Z';
+    const reads: string[] = [];
+    t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (input, init) => {
+            const { pathname } = new URL(String(input));
+            assert.equal(pathname, metadata);
+            assert.equal(
+                new Headers(init?.headers).get('x-dfo-principal'),
+                env.LIVE_REFRESH_PRINCIPAL,
+            );
+            reads.push(pathname);
+            return Response.json({
+                ...body,
+                slots: body.slots.map(({ slot, card }) => ({ slot, card, served_since: at })),
+            });
+        }),
+    );
+
+    for (const date of ['2026-10-28T15:00:00Z', null]) {
+        at = date;
+        nextCache.clear();
+        const { deps, calls } = depsOf(record);
+        const saved = await readShareRecord(deps.shares, record.id);
+        const view = await readRecordView(deps, saved);
+
+        assert.deepEqual(view.servedAt, date ? { c1: date } : {});
+        assert.deepEqual(view.undrawn, []);
+        assert.deepEqual(
+            calls.map(({ path }) => path),
+            [`/api/presentation/shares/${record.id}/slots/1`],
+        );
+    }
+    assert.deepEqual(reads, [metadata, metadata]);
 });
 
 for (const [label, served, revision] of [
