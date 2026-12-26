@@ -17,7 +17,7 @@ import type { NextRequest } from 'next/server';
 
 const { accessDeps, forward } = await import('../forward.ts');
 const { NextRequest: NextRequestClass } = await import('next/server.js');
-const Graph = await import('../../../app/api/v1/graph/[...path]/route.ts');
+const { CONDITIONAL_CORS_HEADERS, PUBLIC_GRAPH_PATHS } = await import('../headers.ts');
 
 // Over 1 KiB of JSON, so an encoder that skips small bodies would still act on it.
 const JSON_BODY = Buffer.from(
@@ -352,19 +352,24 @@ accessDeps.hitAddress = async (surface) => {
     return { allowed: true, limit: 600, remaining: 599, reset: 30 };
 };
 
+const relayGraph = (request: NextRequest, path: string): Promise<Response> =>
+    forward(request, {
+        surface: 'api',
+        target: `${base}/api/graph${path}`,
+        pass: CONDITIONAL_CORS_HEADERS,
+        publicRead:
+            (request.method === 'GET' || request.method === 'HEAD') && PUBLIC_GRAPH_PATHS.has(path),
+        unreachable: 'The Graph API is unreachable.',
+    });
+
 const graphCall = (
     path: string,
     { method = 'GET', headers = {} }: { method?: string; headers?: Record<string, string> } = {},
-): Promise<Response> => {
-    const handler = { GET: Graph.GET, POST: Graph.POST, OPTIONS: Graph.OPTIONS }[method]!;
-
-    return handler(
+): Promise<Response> =>
+    relayGraph(
         new NextRequestClass(`http://site.test/api/v1/graph${path}`, { method, headers }),
-        {
-            params: Promise.resolve({ path: path.split('/').slice(1) }),
-        },
+        path,
     );
-};
 
 const graphRefused = async (path: string, method = 'GET'): Promise<Response> => {
     apiRefused = true;
@@ -480,7 +485,7 @@ test('forward: a Graph CORS preflight sent with a body reaches upstream with no 
         body: 'smuggled',
     });
 
-    const res = await Graph.OPTIONS(req, { params: Promise.resolve({ path: ['variables'] }) });
+    const res = await relayGraph(req, '/variables');
 
     assert.equal(res.status, 200);
     assert.equal(receivedBody, '');

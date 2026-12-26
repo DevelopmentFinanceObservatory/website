@@ -128,19 +128,15 @@ test('a stored download uses the exact artifact after retirement and honours a t
         },
     }));
     const base = process.env.SEARCH_API_BASE;
-    const retirements = process.env.V1_ROUTE_RETIREMENTS;
     const artifact = '/api/datasets/spec_1/cv_1/files/sha256:abc123';
     const signed = 'https://storage.googleapis.com/fixtures/file.csv?signature=test';
     const calls: string[] = [];
     let revoked = false;
 
     process.env.SEARCH_API_BASE = 'http://apis.test';
-    delete process.env.V1_ROUTE_RETIREMENTS;
     t.after(() => {
         if (base === undefined) delete process.env.SEARCH_API_BASE;
         else process.env.SEARCH_API_BASE = base;
-        if (retirements === undefined) delete process.env.V1_ROUTE_RETIREMENTS;
-        else process.env.V1_ROUTE_RETIREMENTS = retirements;
     });
     t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
         const { pathname } = new URL(input);
@@ -164,11 +160,6 @@ test('a stored download uses the exact artifact after retirement and honours a t
             params: Promise.resolve({ spec: 'spec_1', cv: 'cv_1' }),
         });
 
-    const current = await download();
-    assert.equal(current.status, 302);
-    assert.equal(current.headers.get('location'), artifact);
-
-    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
     const retired = await download();
     assert.equal(retired.status, 302);
     assert.equal(retired.headers.get('location'), signed);
@@ -179,7 +170,6 @@ test('a stored download uses the exact artifact after retirement and honours a t
     assert.equal(withdrawn.headers.get('location'), null);
     assert.equal((await withdrawn.json()).code, 'version_withdrawn');
     assert.deepEqual(calls, [
-        '/api/datasets/spec_1/cv_1',
         '/api/datasets/spec_1/cv_1',
         artifact,
         '/api/datasets/spec_1/cv_1',

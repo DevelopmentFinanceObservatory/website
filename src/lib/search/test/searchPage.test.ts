@@ -1,9 +1,4 @@
-/**
- * The search page a `/data` URL renders (searchPage.ts), and the v1 page's
- * read of a share (fetchSearchShare): a stored link opens on the page for
- * its stored format whatever V2_SEARCH_ENABLED says, and the v1 page replays
- * a v2 answer's share only by the v1 answer it holds.
- */
+/** The v2 search page and the read-only viewer for old links. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -11,40 +6,19 @@ import { fetchSearchShare } from '../searchClient.ts';
 import { linkFormatOf, searchPageFor } from '../searchPage.ts';
 
 for (const [name, link, page] of [
-    ['an edited v1 permalink', { permalink: true, shareFormat: null }, ['v1', 'v1', 'legacy']],
-    ['a v1 share', { permalink: false, shareFormat: 1 }, ['v1', 'v1', 'legacy']],
-    ['a v2 share', { permalink: false, shareFormat: 2 }, ['v1', 'v2', 'v2']],
-    [
-        'a v1 dataset link',
-        { permalink: false, shareFormat: null, linkFormat: 1 },
-        ['v1', 'v1', 'legacy'],
-    ],
-    [
-        'a v2 dataset link',
-        { permalink: false, shareFormat: null, linkFormat: 2 },
-        ['v1', 'v2', 'v2'],
-    ],
-    ['a plain question', { permalink: false, shareFormat: null }, ['v1', 'v1', 'v2']],
+    ['an edited v1 permalink', { permalink: true, shareFormat: null }, 'legacy'],
+    ['a v1 share', { permalink: false, shareFormat: 1 }, 'legacy'],
+    ['a v2 share', { permalink: false, shareFormat: 2 }, 'v2'],
+    ['a v1 dataset link', { permalink: false, shareFormat: null, linkFormat: 1 }, 'legacy'],
+    ['a v2 dataset link', { permalink: false, shareFormat: null, linkFormat: 2 }, 'v2'],
+    ['a plain question', { permalink: false, shareFormat: null }, 'v2'],
 ] as const) {
-    test(`searchPageFor: ${name} opens by its format, not the switch`, () => {
-        const pages = [
-            { searchV2: false, versions: false },
-            { searchV2: false, versions: true },
-            { searchV2: true, versions: true },
-        ].map((switches) => searchPageFor({ ...switches, ...link }));
-
-        assert.deepEqual(pages, page);
+    test(`searchPageFor: ${name} opens by its format`, () => {
+        assert.equal(searchPageFor(link), page);
     });
 }
 
-test('a v2 snapshot uses the v1 page with search on and versions off', () => {
-    assert.equal(
-        searchPageFor({ searchV2: true, versions: false, permalink: false, shareFormat: 2 }),
-        'v1',
-    );
-});
-
-test("the v1 page replays a v2 answer's share by the v1 answer it holds, and never its v2 parts", async (t) => {
+test("the legacy share reader replays a v2 answer's share by the v1 answer it holds, and never its v2 parts", async (t) => {
     const ref = { partIndex: 0, variableText: null, specId: 'spec_a', contentVersion: null };
     const v1Ref = { ...ref, variableText: 'aid', specId: 'spec_v1', identity: { shape: {} } };
     const v2 = {

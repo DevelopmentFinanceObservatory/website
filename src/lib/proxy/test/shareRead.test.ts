@@ -1,5 +1,5 @@
 /**
- * The public reads of a share under `/api/v1/presentation/shares`: a stored
+ * The shared proxy checks for a legacy share read: a stored
  * canvas, its slots and its history go out without the cards its owner took
  * off, and every other call is relayed as dfo-apis answers it.
  */
@@ -96,10 +96,11 @@ process.env.CALLER_HMAC_KEY = 'test-key';
 process.env.DFO_CALLER_PRINCIPAL = 'secret';
 process.env.TRUSTED_PROXY_HOPS = '0';
 
-const { accessDeps } = await import('../forward.ts');
+const { accessDeps, forward } = await import('../forward.ts');
 const { countVerdict } = await import('../limitCounter.ts');
 const { NextRequest } = await import('next/server.js');
-const route = await import('../../../app/api/v1/presentation/shares/[[...path]]/route.ts');
+const { shareReadChecks } = await import('../shareRead.ts');
+const { PRESENTATION_HEADERS } = await import('../headers.ts');
 
 accessDeps.admit = async () => ({
     refusedBy: null,
@@ -107,12 +108,18 @@ accessDeps.admit = async () => ({
 });
 
 const call = (path: string[], method: 'GET' | 'HEAD' | 'DELETE' | 'OPTIONS' = 'GET') =>
-    route[method === 'HEAD' ? 'GET' : method](
+    forward(
         new NextRequest(`https://site.test/api/v1/presentation/shares/${path.join('/')}`, {
             method,
             headers: { 'x-forwarded-for': '203.0.113.7' },
         }),
-        { params: Promise.resolve({ path }) },
+        {
+            surface: 'api',
+            target: `${process.env.SEARCH_API_BASE}/api/presentation/shares/${path.join('/')}`,
+            pass: PRESENTATION_HEADERS,
+            unreachable: 'The Presentation API is unreachable.',
+            ...shareReadChecks(method, path),
+        },
     );
 
 test('the read of a share gives the cards it shows, and nothing of a card taken off', async () => {

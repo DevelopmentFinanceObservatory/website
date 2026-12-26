@@ -38,8 +38,6 @@ const STUBS: Record<string, string> = {
         export const requestInvalidProblem = (detail) => new Response(JSON.stringify({ code: 'request_invalid', detail }), { status: 400 });`,
     '@/lib/proxy/requestLog': 'export const logAccount = async () => {};',
     '@/lib/events/track': 'export const track = async () => {}; export const userWho = () => ({});',
-    '@/lib/search/v1/createSearchShare':
-        'export const createSearchShare = async () => { throw globalThis.shareRouteFailure; };',
     '@/lib/search/createVersionShare': `
         export const createSearchVersionShare = async (_headers, _user, request) => {
             if (request.query === 'refused on route 8') {
@@ -187,31 +185,19 @@ const V1_PART = {
     definition: {},
 };
 
-test('a failed register says whether asking again can succeed', async () => {
-    const rows: [Error, boolean][] = [
-        [Object.assign(new Error('spec_id_mismatch'), { retryable: false }), false],
-        [Object.assign(new Error('transient_unavailable'), { retryable: true }), true],
-        [new DOMException('The call timed out.', 'TimeoutError'), true],
-        [new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') }), true],
-        [new TypeError('x is not a function'), false],
-    ];
+test('the v2 share route refuses an unversioned write', async () => {
+    set('V2_VERSIONS_ENABLED', 'true');
+    set('V2_SEARCH_ENABLED', 'true');
 
-    for (const [failure, retryable] of rows) {
-        (globalThis as { shareRouteFailure?: Error }).shareRouteFailure = failure;
+    const before = created.length;
+    const response = await POST(
+        new Request('https://site/api/share', {
+            method: 'POST',
+            body: JSON.stringify({ kind: 'search', mode: 'live', query: 'aid', parts: [V1_PART] }),
+        }),
+    );
 
-        const res = await POST(
-            new Request('https://site/api/share', {
-                method: 'POST',
-                body: JSON.stringify({
-                    kind: 'search',
-                    mode: 'live',
-                    query: 'aid',
-                    parts: [V1_PART],
-                }),
-            }),
-        );
-
-        assert.equal(res.status, 502, failure.message);
-        assert.equal(((await res.json()) as { retryable: boolean }).retryable, retryable);
-    }
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, 'request_invalid');
+    assert.equal(created.length, before);
 });

@@ -1,11 +1,6 @@
 import { NextRequest } from 'next/server';
 
-import * as datasetDocuments from '@/app/api/v1/datasets/[...path]/route';
-import * as datasetMint from '@/app/api/v1/datasets/route';
-import * as graph from '@/app/api/v1/graph/[...path]/route';
-import * as components from '@/app/api/v1/presentation/components/[[...path]]/route';
-import * as shares from '@/app/api/v1/presentation/shares/[[...path]]/route';
-import * as search from '@/app/api/v1/search/[...path]/route';
+import * as v2 from '@/app/v2/[[...path]]/route';
 import * as codes from '@/app/codes/[code]/route';
 import { refuseCrossOrigin } from '@/lib/apiKeys/sameOrigin';
 import { apiReferenceServed } from '@/lib/docs/reference/reference';
@@ -18,10 +13,10 @@ import {
 import { notFoundProblem } from '@/lib/proxy/problem';
 
 // The docs API reference's playground (src/lib/proxy/playground): a call to
-// one of the site's /api/v1 routes or /codes/{code}, handed to that route's own handler.
+// one of the site's /v2 routes or /codes/{code}, handed to that route's own handler.
 type CatchAll = (
     req: NextRequest,
-    context: { params: Promise<{ path: string[] }> },
+    context: { params: Promise<{ path?: string[] }> },
 ) => Promise<Response>;
 
 const withPath =
@@ -44,20 +39,7 @@ const codeHandler: PlaygroundHandler = (req, segments) =>
 
 const ROUTES: PlaygroundRoute[] = [
     { prefix: '/codes', segments: 'some', handlers: { GET: codeHandler } },
-    { prefix: '/api/v1/search', segments: 'some', handlers: handlersOf(search) },
-    {
-        prefix: '/api/v1/datasets',
-        segments: 'exact',
-        handlers: { GET: datasetMint.GET, POST: datasetMint.POST },
-    },
-    { prefix: '/api/v1/datasets', segments: 'some', handlers: handlersOf(datasetDocuments) },
-    { prefix: '/api/v1/graph', segments: 'some', handlers: handlersOf(graph) },
-    {
-        prefix: '/api/v1/presentation/components',
-        segments: 'any',
-        handlers: handlersOf(components),
-    },
-    { prefix: '/api/v1/presentation/shares', segments: 'any', handlers: handlersOf(shares) },
+    { prefix: '/v2', segments: 'any', handlers: handlersOf(v2) },
 ];
 
 export const POST = (req: NextRequest) => {

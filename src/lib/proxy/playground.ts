@@ -7,7 +7,7 @@ import { notFoundProblem, requestInvalidProblem } from './problem.ts';
  * Fumadocs OpenAPI's playground sends every request to its `proxyUrl` as a
  * POST, with the call's absolute URL in `url` and its method in `method`
  * (fumadocs-openapi's playground/fetcher). This route answers only a call to
- * one of this site's own /api/v1 routes, or to /codes/{code}, on the host
+ * one of this site's registered API routes on the host
  * that served the page: it
  * builds the call as a request to that route, with the caller's headers and
  * body, and hands it to the route's own handler, so the call is counted,
@@ -37,7 +37,7 @@ export const DOCS_PLAYGROUND_LOG_SOURCE = 'docs_playground';
 
 // The site's public API and its refusal-code registry, the paths the
 // playground may call.
-const TARGET_PREFIXES = ['/api/v1/', '/codes/'];
+const TARGET_PREFIXES = ['/v2/', '/api/v1/', '/codes/'];
 
 // The methods an operation in the published document uses.
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
@@ -91,9 +91,8 @@ const ownHosts = (req: Request): Set<string> =>
     );
 
 /**
- * The URL the playground asked for, when it is one of this site's /api/v1 or
- * /codes paths over http or https on a host the request names, with no userinfo or
- * fragment; otherwise the reason it is refused.
+ * The URL the playground asked for under a supported API prefix on the
+ * request's host, or its refusal.
  */
 export const playgroundTarget = (
     req: Request,
@@ -110,9 +109,10 @@ export const playgroundTarget = (
         url.username ||
         url.password ||
         !ownHosts(req).has(url.host.toLowerCase()) ||
-        !TARGET_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))
+        (url.pathname !== '/v2' &&
+            !TARGET_PREFIXES.some((prefix) => url.pathname.startsWith(prefix)))
     ) {
-        return { refused: 'The playground calls only this site’s own /api/v1 and /codes routes.' };
+        return { refused: 'The playground calls only this site’s own API routes.' };
     }
 
     return { url };

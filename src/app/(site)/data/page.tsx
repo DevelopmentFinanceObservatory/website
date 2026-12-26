@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
 
 import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
 import LegacySearchLink from '@/components/organisms/DataSearch/LegacySearchLink';
@@ -10,12 +9,10 @@ import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
 import { getSearchShare } from '@/lib/search/storedSearchShare';
 import { linkFormatOf, searchPageFor } from '@/lib/search/searchPage';
-import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { studioSeedEnabled } from '@/lib/search/studioSeedSetting';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { visitorIsGuest } from '@/lib/search/studioRoute';
-import { studioGuestChallenge } from '@/lib/studio/guestAccess';
 
 // Rendered per request, so `next build` does not depend on the API
 // answering. The catalogue read revalidates every five minutes, so the API
@@ -50,8 +47,6 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
     }
 
     const page = searchPageFor({
-        searchV2: searchV2Enabled(),
-        versions: versionsEnabled(),
         permalink: Boolean(url.get('s')),
         shareFormat: await shareFormatOf(shareId),
         linkFormat: linkFormatOf(url),
@@ -72,20 +67,13 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         loadSearchCatalogue(),
         visitorIsGuest(getSession),
     ]);
-    const Search =
-        page === 'v2'
-            ? DataSearchV2
-            : (await import('@/components/organisms/DataSearch/v1/DataSearch')).default;
-    const guestVerificationRequired =
-        page !== 'v2' && guest && Boolean(studioGuestChallenge(await headers()));
     const search = (
-        <Search
+        <DataSearchV2
             catalogue={catalogue}
             guest={guest}
             studioRouting={studioRoutingEnabled()}
             studioSeed={studioSeedEnabled()}
             versions={versionsEnabled()}
-            {...(guestVerificationRequired && { guestVerificationRequired: true })}
         />
     );
 

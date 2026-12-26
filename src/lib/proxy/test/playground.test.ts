@@ -16,6 +16,8 @@ import test from 'node:test';
 
 import type { NextRequest } from 'next/server';
 
+import { placeCatalogueKenyaBody } from '../../search/test/fixtures/catalogue-bodies.ts';
+
 import type { AdmissionPlan } from '../limitCounter.ts';
 
 type Seen = { method?: string; url?: string; headers: Record<string, unknown>; body: string };
@@ -29,7 +31,14 @@ const upstream = createServer((req, res) => {
     req.on('data', (chunk: string) => (body += chunk));
     req.on('end', () => {
         seen.push({ method: req.method, url: req.url, headers: req.headers, body });
-        res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+        if (req.url?.startsWith('/v2/search/catalogue?')) {
+            res.writeHead(200, {
+                'content-type': 'application/json',
+                'cache-control': 'public, max-age=0, must-revalidate, s-maxage=60',
+            }).end(JSON.stringify(placeCatalogueKenyaBody));
+        } else {
+            res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+        }
     });
 });
 
@@ -204,4 +213,41 @@ test('every other target is refused, and nothing is counted or sent', async () =
 
     assert.equal(seen.length, 0);
     assert.equal(plans.length, 0);
+});
+
+test('the trial playground reaches v2 and refuses deleted v1 mirrors', async (t) => {
+    const { POST } = await import('../../../app/api/docs/playground/route.ts');
+    const { NextRequest: RequestClass } = await import('next/server.js');
+    const reference = process.env.DOCS_API_REFERENCE;
+    const versions = process.env.V2_VERSIONS_ENABLED;
+
+    process.env.DOCS_API_REFERENCE = 'on';
+    process.env.V2_VERSIONS_ENABLED = 'true';
+    t.after(() => {
+        if (reference === undefined) delete process.env.DOCS_API_REFERENCE;
+        else process.env.DOCS_API_REFERENCE = reference;
+        if (versions === undefined) delete process.env.V2_VERSIONS_ENABLED;
+        else process.env.V2_VERSIONS_ENABLED = versions;
+    });
+
+    const ask = (path: string) =>
+        POST(
+            new RequestClass(
+                `${SITE}/api/docs/playground?${new URLSearchParams({ url: `${SITE}${path}` })}`,
+                { method: 'POST', headers: { origin: SITE, host: 'site.test' } },
+            ),
+        );
+    const target = '/v2/search/catalogue?place=country%2FKEN';
+    const current = await ask(target);
+    const removed = await ask('/api/v1/search/catalogue');
+
+    assert.equal(current.status, 200);
+    assert.deepEqual(await current.json(), placeCatalogueKenyaBody);
+    assert.equal(removed.status, 404);
+    assert.equal((await removed.json()).code, 'not_found');
+    assert.deepEqual(
+        seen.map(({ method, url }) => [method, url]),
+        [['GET', target]],
+    );
+    assert.equal(seen[0]?.headers['x-dfo-source'], 'docs-playground');
 });

@@ -1,7 +1,5 @@
-/** The read-only viewer replays v1 links while v2 search is open. The
- *  full v1 page also reads those links when search is rolled back. V2 links
- *  use the version path whenever that path is served. */
-export type SearchPage = 'v1' | 'v2' | 'legacy';
+/** Stored v1 links open in the read-only viewer. Other links use v2 search. */
+export type SearchPage = 'v2' | 'legacy';
 
 /** The query parameter a dataset link (`?spec=`) the v2 page writes carries,
  *  `2`, naming the format it was written in. A dataset link without it was
@@ -16,16 +14,10 @@ export const linkFormatOf = (params: Params): 1 | 2 | null =>
     params.has('spec') ? (params.get(LINK_FORMAT_PARAM) === '2' ? 2 : 1) : null;
 
 export const searchPageFor = ({
-    searchV2,
-    versions,
     permalink,
     shareFormat,
     linkFormat = null,
 }: {
-    /** V2_SEARCH_ENABLED (searchV2Enabled). */
-    searchV2: boolean;
-    /** V2_VERSIONS_ENABLED (versionsEnabled). */
-    versions: boolean;
     /** Whether the URL carries an edited search's permalink (`s`). */
     permalink: boolean;
     /** The stored format of the share the URL opens: 1 for the v1 page's,
@@ -35,12 +27,12 @@ export const searchPageFor = ({
     linkFormat?: 1 | 2 | null;
 }): SearchPage => {
     if (shareFormat === 2 || (shareFormat === null && linkFormat === 2)) {
-        return versions ? 'v2' : 'v1';
+        return 'v2';
     }
 
     if (shareFormat === 1 || permalink || linkFormat === 1) {
-        return searchV2 ? 'legacy' : 'v1';
+        return 'legacy';
     }
 
-    return searchV2 ? 'v2' : 'v1';
+    return 'v2';
 };

@@ -14,8 +14,6 @@ const REPO = join(import.meta.dirname, '../../../..');
 const STUBS: Record<string, string> = {
     'server-only': '',
     'next/headers': 'export const headers = async () => new Headers();',
-    '@/components/organisms/DataSearch/v1/DataSearch':
-        'export default function DataSearch() { return null; }',
     '@/components/organisms/DataSearch/LegacySearchLink':
         'export default function LegacySearchLink() { return null; }',
     '@/components/organisms/DataSearch/DataSearchV2':
@@ -108,19 +106,6 @@ const container = async (params: Record<string, string> = {}) => {
     return { name: (child.type as { name: string }).name, props: child.props };
 };
 
-test('the data page renders DataSearch with V2_SEARCH_ENABLED off and DataSearchV2 with it on', async () => {
-    set('V2_VERSIONS_ENABLED', 'true');
-    set('V2_SEARCH_ENABLED', undefined);
-    const off = await container();
-
-    set('V2_SEARCH_ENABLED', 'true');
-    const on = await container();
-
-    assert.equal(off.name, 'DataSearch');
-    assert.equal(on.name, 'DataSearchV2');
-    assert.deepEqual(on.props, off.props);
-});
-
 test('v2 search opens legacy links in its read-only viewer', async () => {
     set('V2_VERSIONS_ENABLED', 'true');
 
@@ -146,13 +131,13 @@ test('v2 search opens legacy links in its read-only viewer', async () => {
     }
 
     assert.deepEqual(pages, {
-        '{"share":"v1share"}': ['DataSearch', 'LegacySearchLink'],
+        '{"share":"v1share"}': ['LegacySearchLink', 'LegacySearchLink'],
         '{"share":"v2share"}': ['DataSearchV2', 'DataSearchV2'],
-        '{"share":"gone"}': ['DataSearch', 'DataSearchV2'],
-        '{"spec":"spec_0123","v":"cv_0123"}': ['DataSearch', 'LegacySearchLink'],
+        '{"share":"gone"}': ['DataSearchV2', 'DataSearchV2'],
+        '{"spec":"spec_0123","v":"cv_0123"}': ['LegacySearchLink', 'LegacySearchLink'],
         '{"spec":"spec_0123","v":"cv_0123","iv":"2"}': ['DataSearchV2', 'DataSearchV2'],
-        '{"q":"ODA to Kenya","s":"encoded"}': ['DataSearch', 'LegacySearchLink'],
-        '{"q":"ODA to Kenya"}': ['DataSearch', 'DataSearchV2'],
+        '{"q":"ODA to Kenya","s":"encoded"}': ['LegacySearchLink', 'LegacySearchLink'],
+        '{"q":"ODA to Kenya"}': ['DataSearchV2', 'DataSearchV2'],
     });
 });
 
@@ -167,12 +152,12 @@ test('the Graph switch wraps the selected search page with the v2 picker reader'
     assert.equal((page.props.children!.type as { name: string }).name, 'DataSearchV2');
 });
 
-test('only the Get Data page that prestarts a turn waits for guest verification', async () => {
+test('the v2 page never waits for guest verification', async () => {
     set('V2_VERSIONS_ENABLED', 'true');
     set('V2_COMPONENTS_ENABLED', 'true');
     set('V2_VISITOR_TOKENS_ENABLED', 'true');
     set('V2_SEARCH_ENABLED', undefined);
-    assert.equal((await container()).props.guestVerificationRequired, true);
+    assert.equal((await container()).props.guestVerificationRequired, undefined);
 
     set('V2_SEARCH_ENABLED', 'true');
     assert.equal((await container()).props.guestVerificationRequired, undefined);

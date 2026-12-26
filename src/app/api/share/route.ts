@@ -10,9 +10,7 @@ import { buildStudioShare, readShareJson, studioShareRefusal } from '@/lib/chat/
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
-import { createSearchShare } from '@/lib/search/v1/createSearchShare';
 import { createSearchVersionShare } from '@/lib/search/createVersionShare';
-import { readSearchShareRequest } from '@/lib/search/searchShareRequest';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { isVersionShareBody, readVersionShareRequest } from '@/lib/search/versionShare';
 
@@ -33,15 +31,11 @@ const isRetryable = (error: Error & { retryable?: unknown }): boolean =>
 // part's dataset and the `cv_` its chart was drawn from, and is taken only
 // while V2_SEARCH_ENABLED is on. dfo-apis composes its payload from them.
 const shareSearch = async (body: unknown, headers: Headers) => {
-    const versioned = isVersionShareBody(body);
-
-    if (versioned && !searchV2Enabled()) {
+    if (!searchV2Enabled()) {
         return requestInvalidProblem('The v2 search is not open on this site.');
     }
 
-    const v1 = versioned ? null : readSearchShareRequest(body);
-    const v2 = versioned ? readVersionShareRequest(body) : null;
-    const request = v1 ?? v2;
+    const request = isVersionShareBody(body) ? readVersionShareRequest(body) : null;
 
     if (!request) {
         return requestInvalidProblem('The request is not a search share.');
@@ -52,23 +46,13 @@ const shareSearch = async (body: unknown, headers: Headers) => {
     let created: { id: string };
 
     try {
-        created = v2
-            ? await createSearchVersionShare(headers, user?.id ?? null, v2)
-            : await createSearchShare(
-                  headers,
-                  user?.id ?? null,
-                  request.mode,
-                  request.query,
-                  v1!.parts,
-              );
+        created = await createSearchVersionShare(headers, user?.id ?? null, request);
     } catch (error) {
         if (error instanceof SharesError) {
             return sharesRefusal(error);
         }
 
-        // The platform refused the register/mint, or a v2 share's route 8
-        // read — say which, don't store a link that can't open. The log
-        // names the datasets and the cause.
+        // A route 8 refusal leaves no share. The log names its datasets and cause.
         const { message, cause } = error as Error;
         const { code } = error as { code?: unknown };
         // A code of the API's or of the capture, and no other error's words.
@@ -79,9 +63,7 @@ const shareSearch = async (body: unknown, headers: Headers) => {
 
         console.error('share: search share capture failed', {
             mode: request.mode,
-            specIds: v2
-                ? v2.parts.map((part) => part.dataset)
-                : v1!.parts.map((part) => part.specId),
+            specIds: request.parts.map((part) => part.dataset),
             error: message,
             cause: cause instanceof Error ? cause.message : undefined,
         });

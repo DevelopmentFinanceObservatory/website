@@ -10,10 +10,7 @@ const { accessDeps } = await import('../forward.ts');
 const { retiredRoute } = await import('../retiredRoutes.ts');
 const { legacyApi } = await import('../sunset.ts');
 const { proxyCodeEntry } = await import('../proxyCodes.ts');
-const catchAll = await import('../../../app/api/v1/[[...path]]/route.ts');
 const legacySearch = await import('../../../app/api/legacy-search/[...path]/route.ts');
-const apiDatasets = await import('../../../app/api/v1/datasets/[...path]/route.ts');
-const apiGraph = await import('../../../app/api/v1/graph/[...path]/route.ts');
 const presentationFallback = await import('../../../app/api/presentation/[...path]/route.ts');
 const apiCardRows =
     await import('../../../app/api/presentation/components/[id]/revisions/[revision]/data/route.ts');
@@ -22,6 +19,13 @@ const dataset = `spec_${'1'.repeat(32)}`;
 const version = `cv_${'2'.repeat(32)}`;
 const req = (path: string, method = 'GET', headers?: HeadersInit) =>
     new NextRequest(`https://developmentfinance.org${path}`, { method, headers });
+
+const retirement = (request: ReturnType<typeof req>): Response => {
+    const response = retiredRoute(request);
+
+    assert.ok(response);
+    return response;
+};
 
 test.afterEach(() => {
     delete process.env.V1_ROUTE_RETIREMENTS;
@@ -47,7 +51,6 @@ test('default and invalid settings preserve the existing mirror', async () => {
     }
 
     assert.equal(calls, 4);
-    assert.equal((await catchAll.GET(req('/api/v1/missing'))).status, 404);
 });
 
 test('issued dataset links redirect to the v2 read, and explain a selection the read drops', async () => {
@@ -75,7 +78,7 @@ test('issued dataset links redirect to the v2 read, and explain a selection the 
         }
     }
 
-    const read = await catchAll.GET(req(`/api/v1/datasets/${dataset}/${version}?format=csv`));
+    const read = retirement(req(`/api/v1/datasets/${dataset}/${version}?format=csv`));
 
     assert.equal(read.status, 410);
     assert.equal(read.headers.get('cache-control'), 'no-store');
@@ -87,19 +90,17 @@ test('retired dataset reads expose recovery to keyed browsers on an allowed orig
     const origin = 'https://preview.developmentfinance.org';
     // A selection keeps the read from redirecting, so it answers the recovery.
     const path = `/api/v1/datasets/${dataset}/${version}?format=csv`;
-    const context = { params: Promise.resolve({ path: [dataset, version] }) };
 
     for (const [credential, value] of [
         ['authorization', 'Bearer dfo_browser_control'],
         ['x-api-key', 'dfo_browser_control'],
     ] as const) {
-        const preflight = await apiDatasets.OPTIONS(
+        const preflight = retirement(
             req(path, 'OPTIONS', {
                 origin,
                 'access-control-request-method': 'GET',
                 'access-control-request-headers': `${credential}, x-dfo-client`,
             }),
-            context,
         );
         assert.equal(preflight.status, 204);
         assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
@@ -109,9 +110,8 @@ test('retired dataset reads expose recovery to keyed browsers on an allowed orig
         assert.ok(headers.includes(credential));
         assert.ok(headers.includes('x-dfo-client'));
 
-        const answer = await apiDatasets.GET(
+        const answer = retirement(
             req(path, 'GET', { origin, [credential]: value, 'x-dfo-client': 'browser' }),
-            context,
         );
         assert.equal(answer.status, 410);
         assert.equal(answer.headers.get('access-control-allow-origin'), origin);
@@ -126,21 +126,19 @@ test('retired dataset recovery keeps public reads and restricts credentialed COR
     process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
     const path = `/api/v1/datasets/${dataset}/${version}?format=csv`;
     const origin = 'https://preview.developmentfinance.org.example.test';
-    const context = { params: Promise.resolve({ path: [dataset, version] }) };
 
     for (const [asked, credentials, allowOrigin] of [
         ['x-dfo-client', {}, '*'],
         ['x-api-key, x-dfo-client', { 'x-api-key': 'dfo_browser_control' }, null],
     ] as const) {
-        const preflight = await apiDatasets.OPTIONS(
+        const preflight = retirement(
             req(path, 'OPTIONS', {
                 origin,
                 'access-control-request-method': 'GET',
                 'access-control-request-headers': asked,
             }),
-            context,
         );
-        const answer = await apiDatasets.GET(req(path, 'GET', { origin, ...credentials }), context);
+        const answer = retirement(req(path, 'GET', { origin, ...credentials }));
 
         assert.equal(preflight.status, 204);
         assert.equal(preflight.headers.get('access-control-allow-origin'), allowOrigin);
@@ -149,13 +147,12 @@ test('retired dataset recovery keeps public reads and restricts credentialed COR
         assert.equal((await answer.json()).code, 'route_removed');
     }
 
-    const head = await apiDatasets.OPTIONS(
+    const head = retirement(
         req(path, 'OPTIONS', {
             origin: 'https://preview.developmentfinance.org',
             'access-control-request-method': 'HEAD',
             'access-control-request-headers': 'authorization',
         }),
-        context,
     );
     assert.doesNotMatch(head.headers.get('access-control-allow-headers') ?? '', /authorization/i);
 });
@@ -270,9 +267,7 @@ test('fixed, live and cleared slots keep v1 replies until the slot retirement gr
 test('Graph retirement keeps the Explorer routes and encodes slash-delimited ids as one query value', async () => {
     process.env.V1_ROUTE_RETIREMENTS = '["graph"]';
 
-    const documentation = await apiGraph.GET(req('/api/v1/graph/documentation/dc/base/WDI'), {
-        params: Promise.resolve({ path: ['documentation', 'dc', 'base', 'WDI'] }),
-    });
+    const documentation = retirement(req('/api/v1/graph/documentation/dc/base/WDI'));
 
     assert.equal(documentation.status, 410);
     assert.equal(documentation.headers.get('location'), null);

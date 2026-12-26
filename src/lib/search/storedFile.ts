@@ -6,7 +6,6 @@ import { limitHeaders, type LimitScope } from '@/lib/proxy/access';
 import { apisCall } from '@/lib/apis/call';
 import { setApisCaller } from '@/lib/proxy/caller';
 import { STORAGE_ORIGIN } from '@/lib/proxy/datasetReads';
-import { legacyDatasetsRetired } from '@/lib/proxy/retiredRoutes';
 import { countAnonymous } from '@/lib/proxy/forward';
 import { datasetsFetch } from '@/lib/search/datasetsFetch';
 import { artifactHref } from '@/lib/search/searchClient';
@@ -58,7 +57,7 @@ export const resolveRetiredArtifact = async (
     url: string,
     request: Pick<Request, 'headers' | 'signal'>,
 ): Promise<FileResult> => {
-    if (!legacyDatasetsRetired() || !LEGACY_ARTIFACT.test(url)) return { url };
+    if (!LEGACY_ARTIFACT.test(url)) return { url };
 
     const headers = new Headers();
     setApisCaller(headers, request.headers, 'website');
