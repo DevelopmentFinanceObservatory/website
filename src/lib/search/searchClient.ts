@@ -37,7 +37,7 @@ import type {
 } from '@developmentfinance/client/wire';
 
 import { asRecord } from '../asRecord.ts';
-import { SEARCH_BASE } from './browserBase.ts';
+import { parsePlaceCatalogue, type PlaceCatalogue } from './catalogue.ts';
 import { shareRefused, type ShareRefused } from './shareMessage.ts';
 import type { SearchShareRef } from './searchShare.ts';
 import { legacySearchHref } from './legacySearchPath.ts';
@@ -89,7 +89,7 @@ import {
     withdrawal,
 } from './withdrawn.ts';
 
-export { SEARCH_BASE };
+export const SEARCH_BASE = process.env.NEXT_PUBLIC_SEARCH_API_BASE ?? '';
 
 export type { SlotKey };
 
@@ -957,6 +957,30 @@ export async function mintDataset(
     const manifest: Manifest | null = body;
 
     return { artifacts: manifest?.artifacts ?? [], manifest };
+}
+
+/** One country's search catalogue (GET /api/search/catalogue?place=): its
+ *  counts, and the examples with data there, filled with it. Null when the
+ *  API counts no such country or the read fails. A place-scoped starting
+ *  point then shows its scope line without counts; a declined answer offers
+ *  the whole catalogue's examples. */
+export async function fetchSearchCatalogue(
+    place: string,
+    signal?: AbortSignal,
+): Promise<PlaceCatalogue | null> {
+    try {
+        const res = await fetch(
+            legacySearchHref(
+                `/api/search/catalogue?${new URLSearchParams({ place })}`,
+                SEARCH_BASE,
+            ),
+            { signal },
+        );
+
+        return res.ok ? parsePlaceCatalogue(await res.json()) : null;
+    } catch {
+        return null;
+    }
 }
 
 /** One output option's state. Only `available` may be offered; `partial` is offerable but

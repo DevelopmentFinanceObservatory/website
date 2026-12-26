@@ -17,7 +17,7 @@ import type { NextRequest } from 'next/server';
 
 const { accessDeps, forward } = await import('../forward.ts');
 const { NextRequest: NextRequestClass } = await import('next/server.js');
-const Graph = await import('../../../app/api/v1/graph/[...path]/route.ts');
+const { graph: Graph } = await import('../legacyPublicRoutes.ts');
 
 // Over 1 KiB of JSON, so an encoder that skips small bodies would still act on it.
 const JSON_BODY = Buffer.from(

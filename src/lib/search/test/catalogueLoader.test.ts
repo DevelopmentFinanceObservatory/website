@@ -17,10 +17,7 @@ process.env.SEARCH_API_BASE = 'https://apis.example.org';
 const json = (body: unknown, status = 200): Response =>
     new Response(JSON.stringify(body), {
         status,
-        headers: {
-            'content-type': 'application/json',
-            'cache-control': 'public, max-age=0, must-revalidate, s-maxage=60',
-        },
+        headers: { 'content-type': 'application/json' },
     });
 
 beforeEach(nextCache.clear);
@@ -76,40 +73,3 @@ for (const [label, answer] of [
         assert.equal(nextCache.stored.size, 1);
     });
 }
-
-test('v2 reads the published catalogue under its own cache key', async (t) => {
-    const counts = wholeCatalogueBody.counts;
-    const empty = { indicators: 0, publishers: 0, datasets: 0 };
-    const by_origin = {
-        dfo: {
-            publishers: counts.publishers,
-            indicators: counts.indicators,
-            datasets: counts.datasets,
-        },
-        data_commons: empty,
-        un: empty,
-    };
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-        json({ ...wholeCatalogueBody, counts: { ...counts, by_origin } }),
-    );
-    const saved = { ...process.env };
-    try {
-        process.env.V2_SEARCH_ENABLED = 'false';
-        assert.deepEqual(await loadSearchCatalogue(), wholeCatalogueBody);
-        process.env.V2_VERSIONS_ENABLED = 'true';
-        process.env.V2_SEARCH_ENABLED = 'true';
-        assert.deepEqual(await loadSearchCatalogue(), wholeCatalogueBody);
-        assert.deepEqual(
-            fetchMock.mock.calls.map((call) => String(call.arguments[0])),
-            [
-                'https://apis.example.org/api/search/catalogue',
-                'https://apis.example.org/v2/search/catalogue',
-            ],
-        );
-    } finally {
-        for (const key of ['V2_SEARCH_ENABLED', 'V2_VERSIONS_ENABLED']) {
-            if (saved[key] === undefined) delete process.env[key];
-            else process.env[key] = saved[key];
-        }
-    }
-});

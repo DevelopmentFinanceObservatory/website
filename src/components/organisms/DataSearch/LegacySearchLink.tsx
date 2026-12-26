@@ -15,7 +15,7 @@ import {
 } from '@/lib/search/searchClient';
 import { planCoverageText, planSentenceText, segmentText } from '@/lib/search/sentencePlan';
 import { shareDownloadLinks } from '@/lib/search/shareDownload';
-import { hasDefiniteSpec, knownPart, type SpecObservations } from '@/lib/search/types';
+import { hasDefiniteSpec, type SpecObservations } from '@/lib/search/types';
 import {
     parseVersionLink,
     retentionText,
@@ -24,7 +24,7 @@ import {
     versionDownloadHref,
     versionLinkHref,
 } from '@/lib/search/versionLink';
-import { noDataText } from '@/lib/search/view';
+import { unresolvedPartText } from '@/lib/search/view';
 import { isWithdrawn, previewPart, withdrawnLinkText } from '@/lib/search/withdrawn';
 import { localShortDateText } from '@/lib/sources/updateDates';
 
@@ -258,10 +258,7 @@ const LegacySearchLink = ({ link }: { link: string }) => {
                         {panel && <SearchPanel spec={panel.hydratedSpec} versions />}
                     </div>
                     {search.parts.map(({ index, part, editError }) => {
-                        const answer = knownPart(part);
-                        const note =
-                            editError ??
-                            (answer?.status === 'no_data' ? noDataText(answer.no_data) : null);
+                        const note = editError ?? unresolvedPartText(part);
 
                         return (
                             note && (

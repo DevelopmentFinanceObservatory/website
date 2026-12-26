@@ -630,6 +630,8 @@ The legacy search surface has three entry points:
 - `src/app/api/legacy-search/` serves the website's old links and rollback search. Its path and method allowlist is separate from the public `src/app/api/v1/` mirrors and their unversioned aliases. The legacy viewer still needs the old Search resolve and dataset read formats.
 - `src/lib/search/v1/` writes search shares to the legacy share store. `storedSearchShare.ts` reads that store while any of its share links are in use.
 
+The `/api/v1` catch-all stays outside the deletion list so retired addresses keep their problem responses and replacement links. `pnpm test:v1-removal` checks the ordinary routes in a disposable copy, deletes the listed folders, switches the two compositions, and checks TypeScript and the retired route handlers.
+
 An archived link with the old website Cloud Run origin can meet ingress
 restrictions at that host. For a link whose original website origin is
 verified, keep its path and query and use `https://developmentfinance.org`

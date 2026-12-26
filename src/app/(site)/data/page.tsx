@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
 
 import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
 import LegacySearchLink from '@/components/organisms/DataSearch/LegacySearchLink';
@@ -8,6 +9,7 @@ import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
 import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
+import { legacySearch } from '@/lib/search/legacySearchComposition';
 import { getSearchShare } from '@/lib/search/storedSearchShare';
 import { linkFormatOf, searchPageFor } from '@/lib/search/searchPage';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
@@ -72,10 +74,8 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         loadSearchCatalogue(),
         visitorIsGuest(getSession),
     ]);
-    const Search =
-        page === 'v2'
-            ? DataSearchV2
-            : (await import('@/components/organisms/DataSearch/v1/DataSearch')).default;
+    const Search = page === 'v2' ? DataSearchV2 : await legacySearch.loadEditor();
+    if (!Search) notFound();
     const guestVerificationRequired =
         page !== 'v2' && guest && Boolean(studioGuestChallenge(await headers()));
     const search = (

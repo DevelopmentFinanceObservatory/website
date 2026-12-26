@@ -10,7 +10,7 @@ import { buildStudioShare, readShareJson, studioShareRefusal } from '@/lib/chat/
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
-import { createSearchShare } from '@/lib/search/v1/createSearchShare';
+import { legacySearch } from '@/lib/search/legacySearchComposition';
 import { createSearchVersionShare } from '@/lib/search/createVersionShare';
 import { readSearchShareRequest } from '@/lib/search/searchShareRequest';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
@@ -47,6 +47,16 @@ const shareSearch = async (body: unknown, headers: Headers) => {
         return requestInvalidProblem('The request is not a search share.');
     }
 
+    const writeLegacyShare = legacySearch.writeShare;
+    if (v1 && !writeLegacyShare) {
+        return problem({
+            status: 410,
+            code: 'route_removed',
+            detail: 'The legacy search editor no longer creates shares.',
+            retryable: false,
+        });
+    }
+
     const user = await getUser();
 
     let created: { id: string };
@@ -54,7 +64,7 @@ const shareSearch = async (body: unknown, headers: Headers) => {
     try {
         created = v2
             ? await createSearchVersionShare(headers, user?.id ?? null, v2)
-            : await createSearchShare(
+            : await writeLegacyShare!(
                   headers,
                   user?.id ?? null,
                   request.mode,

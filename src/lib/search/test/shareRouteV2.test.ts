@@ -38,8 +38,8 @@ const STUBS: Record<string, string> = {
         export const requestInvalidProblem = (detail) => new Response(JSON.stringify({ code: 'request_invalid', detail }), { status: 400 });`,
     '@/lib/proxy/requestLog': 'export const logAccount = async () => {};',
     '@/lib/events/track': 'export const track = async () => {}; export const userWho = () => ({});',
-    '@/lib/search/v1/createSearchShare':
-        'export const createSearchShare = async () => { throw globalThis.shareRouteFailure; };',
+    '@/lib/search/legacySearchComposition':
+        'export const legacySearch = { writeShare: async () => { throw globalThis.shareRouteFailure; } };',
     '@/lib/search/createVersionShare': `
         export const createSearchVersionShare = async (_headers, _user, request) => {
             if (request.query === 'refused on route 8') {

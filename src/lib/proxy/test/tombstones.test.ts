@@ -12,8 +12,7 @@ const { legacyApi } = await import('../sunset.ts');
 const { proxyCodeEntry } = await import('../proxyCodes.ts');
 const catchAll = await import('../../../app/api/v1/[[...path]]/route.ts');
 const legacySearch = await import('../../../app/api/legacy-search/[...path]/route.ts');
-const apiDatasets = await import('../../../app/api/v1/datasets/[...path]/route.ts');
-const apiGraph = await import('../../../app/api/v1/graph/[...path]/route.ts');
+const { datasetDocuments: apiDatasets, graph: apiGraph } = await import('../legacyPublicRoutes.ts');
 const presentationFallback = await import('../../../app/api/presentation/[...path]/route.ts');
 const apiCardRows =
     await import('../../../app/api/presentation/components/[id]/revisions/[revision]/data/route.ts');
@@ -387,6 +386,12 @@ test('site search and stored observations stay available after public route reti
         assert.equal(file.status, 200);
     }
 
+    const catalogue = await legacySearch.GET(
+        req('/api/legacy-search/search/catalogue?place=country%2FKEN', 'GET', headers),
+        { params: Promise.resolve({ path: ['search', 'catalogue'] }) },
+    );
+    assert.equal(catalogue.status, 200);
+
     assert.equal(observations.status, 410);
     assert.equal((await observations.json()).code, 'snapshot_revoked');
     assert.deepEqual(calls, [
@@ -394,5 +399,6 @@ test('site search and stored observations stay available after public route reti
         `GET /api/datasets/${dataset}/${version}/observations`,
         `GET /api/datasets/${dataset}/${version}/files/${'c5'.repeat(32)}`,
         `GET /api/datasets/${dataset}/${version}/files/sha256:${'c5'.repeat(32)}`,
+        'GET /api/search/catalogue',
     ]);
 });

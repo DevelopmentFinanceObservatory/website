@@ -23,7 +23,7 @@ export const legacySearchTarget = (
         method === 'POST'
             ? WRITE.test(path) || (rollback && ROLLBACK_WRITE.test(path))
             : (method === 'GET' || method === 'HEAD') &&
-              (READ.test(path) || (rollback && path === 'search/catalogue'));
+              (READ.test(path) || path === 'search/catalogue');
 
     return allowed ? `/api/${path}` : null;
 };

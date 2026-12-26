@@ -14,8 +14,9 @@ const REPO = join(import.meta.dirname, '../../../..');
 const STUBS: Record<string, string> = {
     'server-only': '',
     'next/headers': 'export const headers = async () => new Headers();',
-    '@/components/organisms/DataSearch/v1/DataSearch':
-        'export default function DataSearch() { return null; }',
+    'next/navigation': 'export function notFound() { throw new Error("notFound"); }',
+    '@/lib/search/legacySearchComposition':
+        'export const legacySearch = { loadEditor: async () => function DataSearch() { return null; } };',
     '@/components/organisms/DataSearch/LegacySearchLink':
         'export default function LegacySearchLink() { return null; }',
     '@/components/organisms/DataSearch/DataSearchV2':
@@ -60,7 +61,7 @@ before(async () => {
                 name: 'stubs',
                 setup(stubBuild) {
                     stubBuild.onResolve(
-                        { filter: /^(?:@\/|next\/headers$|server-only$)/ },
+                        { filter: /^(?:@\/|next\/(?:headers|navigation)$|server-only$)/ },
                         ({ path }) => (path in STUBS ? { path, namespace: 'stub' } : undefined),
                     );
                     stubBuild.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({
@@ -141,7 +142,11 @@ test('v2 search opens legacy links in its read-only viewer', async () => {
         for (const params of links) {
             const key = JSON.stringify(params);
 
-            pages[key] = [...(pages[key] ?? []), (await container(params)).name];
+            const page = await container(params);
+            pages[key] = [...(pages[key] ?? []), page.name];
+            if (page.name === 'LegacySearchLink') {
+                assert.equal(page.props.link, new URLSearchParams(params).toString());
+            }
         }
     }
 
