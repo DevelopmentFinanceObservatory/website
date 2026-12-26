@@ -17,12 +17,7 @@ const retired: Record<'GET' | 'OPTIONS' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', R
 };
 
 export const datasetMint = { GET, POST, OPTIONS };
+export * as graph from '../../app/api/v1/graph/[...path]/route.ts';
 
-// The retired build keeps the public refusal and redirects, with no upstream mirror.
-export {
-    retired as datasetDocuments,
-    retired as graph,
-    retired as components,
-    retired as shares,
-    retired as search,
-};
+// These mirrors use the catch-all for public refusals and redirects after removal.
+export { retired as datasetDocuments, retired as components, retired as shares, retired as search };

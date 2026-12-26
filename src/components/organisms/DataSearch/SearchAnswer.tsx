@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 
 import styles from './DataSearch.module.scss';
 import type { PartlessAnswer } from './useSearchRun';
@@ -133,6 +133,35 @@ const StartingPoint = ({
     );
 };
 
+export const SearchDecline = ({
+    reason,
+    children,
+}: {
+    reason: Extract<PartlessAnswer, { kind: 'declined' }>['reason'];
+    children?: ReactNode;
+}) => (
+    <div className={styles.callout}>
+        {reason === 'requires_analysis' ? (
+            <>
+                <p className={styles.calloutTitle}>This question needs analysis.</p>
+                <p className={styles.calloutText}>
+                    Search finds and downloads data. Studio can plan the analysis, run it and show
+                    its working.
+                </p>
+            </>
+        ) : (
+            <>
+                <p className={styles.calloutTitle}>That’s outside what DFO covers.</p>
+                <p className={styles.calloutText}>
+                    DFO answers questions about development finance and the data around it, such as
+                    aid, debt, health, population and the economy.
+                </p>
+            </>
+        )}
+        {children}
+    </div>
+);
+
 /** out_of_scope: the scope of DFO and three examples to run instead. */
 const OutOfScope = ({
     catalogue,
@@ -152,17 +181,12 @@ const OutOfScope = ({
 
     return (
         <>
-            <div className={styles.callout}>
-                <p className={styles.calloutTitle}>That’s outside what DFO covers.</p>
-                <p className={styles.calloutText}>
-                    DFO answers questions about development finance and the data around it, such as
-                    aid, debt, health, population and the economy.
-                </p>
+            <SearchDecline reason="out_of_scope">
                 <AnswerActions
                     onStartNew={onStartNew}
                     away={{ label: 'See what data DFO holds', run: onShowCatalogue }}
                 />
-            </div>
+            </SearchDecline>
             <AnswerExamples examples={examples} onRun={onRun} />
         </>
     );
@@ -184,12 +208,7 @@ const RequiresAnalysis = ({
     onStartNew: () => void;
     onShowCatalogue: () => void;
 }) => (
-    <div className={styles.callout}>
-        <p className={styles.calloutTitle}>This question needs analysis.</p>
-        <p className={styles.calloutText}>
-            Search finds and downloads data. Studio can plan the analysis, run it and show its
-            working.
-        </p>
+    <SearchDecline reason="requires_analysis">
         <AnswerActions
             lead={
                 <>
@@ -208,7 +227,7 @@ const RequiresAnalysis = ({
             onStartNew={onStartNew}
             away={onData ? undefined : { label: 'See what data DFO holds', run: onShowCatalogue }}
         />
-    </div>
+    </SearchDecline>
 );
 
 /**

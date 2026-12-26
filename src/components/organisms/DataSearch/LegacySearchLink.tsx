@@ -29,6 +29,7 @@ import { isWithdrawn, previewPart, withdrawnLinkText } from '@/lib/search/withdr
 import { localShortDateText } from '@/lib/sources/updateDates';
 
 import styles from './DataSearch.module.scss';
+import { SearchDecline } from './SearchAnswer';
 import SearchPanel from './SearchPanel';
 import SearchTable from './SearchTable';
 import { useSearchRun } from './useSearchRun';
@@ -156,10 +157,13 @@ const LegacySearchLink = ({ link }: { link: string }) => {
     const assumptions = segmentText(plan, 'assumption');
     const message = failure ?? (search.phase === 'error' ? search.error : null);
     const loading = search.phase === 'loading' || (search.phase === 'idle' && !failure);
+    const decline = search.answer?.kind === 'declined' ? search.answer : null;
     const downloads = opened?.link?.contentVersion
         ? [{ path: versionDownloadHref(opened.link), ref: null }]
         : opened && !opened.link
-          ? shareDownloadLinks(opened.id, opened.refs, opened.mode)
+          ? shareDownloadLinks(opened.id, opened.refs, opened.mode).filter(
+                ({ ref }) => opened.mode === 'live' || (ref ?? opened.refs[0])?.contentVersion,
+            )
           : [];
     const panel =
         downloads.length === 0 && served.length === 1 && parts.length === 1 ? parts[0] : undefined;
@@ -190,8 +194,11 @@ const LegacySearchLink = ({ link }: { link: string }) => {
                     )}
                     <div className={classNames(styles.hero, !panel && styles.heroBare)}>
                         <div className={styles.heroMain}>
-                            <p className={styles.eyebrow}>Your Dataset</p>
+                            <p className={styles.eyebrow}>
+                                {decline ? 'Your Query' : 'Your Dataset'}
+                            </p>
                             <h1 className={styles.query}>{heading}</h1>
+                            {decline && <SearchDecline reason={decline.reason} />}
                             {coverage && <p className={styles.byline}>{coverage}</p>}
                             {byline && <p className={styles.byline}>{byline}</p>}
                             {assumptions && <p className={styles.byline}>{assumptions}</p>}

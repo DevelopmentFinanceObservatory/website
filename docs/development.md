@@ -622,7 +622,7 @@ The route table in `src/lib/proxy/route-tombstones.json` comes from the API
 client contract. Each retired route returns `410 route_removed` with a
 `next` request for the replacement. Dataset and version reads return new
 response shapes. The indicator table also requires the v2 download checks.
-Graph Explorer still uses the schema node route.
+Graph Explorer uses the legacy schema, usage, terms, search, node, and check routes. The Graph mirror stays outside the deletion manifest until the Explorer moves to v2. The Graph retirement setting keeps those calls live and serves replacement links for retired Graph operations.
 
 The legacy search surface has three entry points:
 

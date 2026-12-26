@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
 
@@ -7,8 +10,10 @@ import { chromium, type Browser, type Route } from 'playwright-core';
 
 import { encodePermalinkState, type PermalinkEdit } from '../../src/lib/search/permalink.ts';
 import { artifact, definition } from '../../src/lib/search/test/fixtures/dataset-documents.ts';
+import { declinedOutOfScope } from '../../src/lib/search/test/fixtures/declined-out-of-scope.ts';
 import { definiteSingle } from '../../src/lib/search/test/fixtures/definite-single.ts';
 import { definite, resolution } from '../../src/lib/search/test/fixtures/resolution.ts';
+import { versionFacts } from '../../src/lib/test/contractBodies.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
 const ORIGIN = 'https://legacy-link.test';
@@ -119,6 +124,7 @@ const view = async (
     t: test.TestContext,
     params: URLSearchParams,
     handlers: Record<string, Handler>,
+    fileUrl?: string,
 ) => {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
@@ -126,6 +132,8 @@ const view = async (
     const calls: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.route('**/*', async (route) => {
+        if (route.request().url() === fileUrl) return route.continue();
+
         const { origin, pathname } = new URL(route.request().url());
         if (origin === ORIGIN && pathname === '/data') {
             return route.fulfill({
@@ -214,32 +222,59 @@ test('an old edited link replays its saved edit in the viewer', replay, async (t
     assert.deepEqual(errors, []);
 });
 
+const snapshotShare =
+    (contentVersion: string | null): Handler =>
+    (route) =>
+        route.fulfill({
+            json: {
+                id: share,
+                query,
+                mode: 'snapshot',
+                createdAt: '2026-10-01',
+                refs: [
+                    {
+                        partIndex: 0,
+                        variableText: 'population',
+                        specId: spec,
+                        identity: reading.spec.identity,
+                        contentVersion,
+                        operations: [],
+                        entityGroups: null,
+                        assumptions: null,
+                    },
+                ],
+            },
+        });
+
+test('an old edited link shows the reason Search declined its question', replay, async (t) => {
+    const question = "What's the temperature in Guatemala City right now?";
+    const encoded = await encodePermalinkState({
+        query: question,
+        edits: [
+            {
+                part: 0,
+                variableText: 'temperature',
+                entry: { entry_kind: 'parsed', part: { variable_text: 'temperature' } },
+            },
+        ],
+    });
+    const { page, calls, errors } = await view(
+        t,
+        new URLSearchParams({ s: encoded, q: question }),
+        { [RESOLVE]: (route) => stream(route, declinedOutOfScope) },
+    );
+    await page.getByText('That’s outside what DFO covers.', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: question }).waitFor();
+    assert.deepEqual(calls, [`POST ${RESOLVE}`]);
+    assert.deepEqual(errors, []);
+});
+
 test(
     'a historical snapshot share renders frozen rows and keeps its stable download',
     replay,
     async (t) => {
         const { page, calls, errors } = await view(t, new URLSearchParams({ share }), {
-            [`/api/share/${share}`]: (route) =>
-                route.fulfill({
-                    json: {
-                        id: share,
-                        query,
-                        mode: 'snapshot',
-                        createdAt: '2026-10-01',
-                        refs: [
-                            {
-                                partIndex: 0,
-                                variableText: 'population',
-                                specId: spec,
-                                identity: reading.spec.identity,
-                                contentVersion: 'cv_a1',
-                                operations: [],
-                                entityGroups: null,
-                                assumptions: null,
-                            },
-                        ],
-                    },
-                }),
+            [`/api/share/${share}`]: snapshotShare('cv_a1'),
             [RESOLVE]: stream,
             [`${frame}/observations`]: (route) => route.fulfill({ json: storedRows }),
         });
@@ -252,6 +287,93 @@ test(
             calls.toSorted(),
             [`GET /api/share/${share}`, `GET ${frame}/observations`, `POST ${RESOLVE}`].toSorted(),
         );
+        assert.deepEqual(errors, []);
+    },
+);
+
+test(
+    'a historical snapshot part without a version offers the live dataset download',
+    replay,
+    async (t) => {
+        const dataset = `/v2/datasets/${spec}`;
+        const version = `cv_${'a1'.repeat(16)}`;
+        const file = '/population.csv';
+        const csv = 'year,population\n2021,31415\n';
+        const fileRequests: string[] = [];
+        const storage = createServer((request, response) => {
+            fileRequests.push(`${request.method} ${request.url}`);
+            if (request.method !== 'GET' || request.url !== file) {
+                response.writeHead(404).end();
+                return;
+            }
+
+            response
+                .writeHead(200, {
+                    'Content-Disposition': 'attachment; filename="population.csv"',
+                    'Content-Type': 'text/csv',
+                })
+                .end(csv);
+        });
+        const listening = once(storage, 'listening');
+        storage.listen(0, '127.0.0.1');
+        await listening;
+        t.after(() => storage.close());
+        const address = storage.address();
+        assert.ok(address && typeof address === 'object');
+        const fileUrl = `http://127.0.0.1:${address.port}${file}`;
+
+        const { page, calls, errors } = await view(
+            t,
+            new URLSearchParams({ share }),
+            {
+                [`/api/share/${share}`]: snapshotShare(null),
+                [RESOLVE]: (route) =>
+                    stream(route, {
+                        ...searchAnswer,
+                        parts: searchAnswer.parts.map((part) => ({
+                            ...part,
+                            spec: { ...reading.spec, observations: storedRows },
+                        })),
+                    }),
+                [`${dataset}/versions`]: (route) =>
+                    route.fulfill({
+                        json: versionFacts({
+                            id: version,
+                            dataset: spec,
+                            files: {
+                                csv: {
+                                    href: fileUrl,
+                                    bytes: Buffer.byteLength(csv),
+                                    sha256: 'bc'.repeat(32),
+                                    state: 'stored',
+                                },
+                            },
+                        }),
+                    }),
+            },
+            fileUrl,
+        );
+        await page.getByText('31,415', { exact: true }).waitFor();
+        await page.getByText(/These figures are live data/).waitFor();
+        await page.evaluate(() => {
+            localStorage.setItem(
+                'dfo-download-choices',
+                JSON.stringify({ format: 'csv', bundle: false }),
+            );
+            dispatchEvent(new StorageEvent('storage'));
+        });
+        const download = page.getByRole('button', { name: 'Download CSV', exact: true });
+        await download.waitFor();
+        assert.equal(await page.locator(`a[href^="/s/${share}/download"]`).count(), 0);
+        const [downloaded] = await Promise.all([page.waitForEvent('download'), download.click()]);
+        assert.equal(downloaded.url(), fileUrl);
+        assert.equal(await readFile(await downloaded.path(), 'utf8'), csv);
+        assert.deepEqual(fileRequests, [`GET ${file}`]);
+        assert.deepEqual(calls, [
+            `GET /api/share/${share}`,
+            `POST ${RESOLVE}`,
+            `POST ${dataset}/versions`,
+        ]);
         assert.deepEqual(errors, []);
     },
 );
