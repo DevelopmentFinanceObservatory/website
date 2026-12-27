@@ -50,7 +50,8 @@ import { isWithdrawn } from '../withdrawn.ts';
 
 import { DatasetsRequestError } from './datasets.ts';
 import type { PreviewRows, ShownPart } from './run.ts';
-import type { Coverage, DatasetRef, FileDigest, NextRequest, Problem } from './types.ts';
+import type { Coverage, DatasetRef, FileDigest, NextRequest, Problem, Warning } from './types.ts';
+import { isOverlap, warningSentences, warningsOf } from './warnings.ts';
 
 /** A dataset id the version routes take: an identity version 2 `spec_`, or
  *  an old `spec_` or `ops_` id the id map answers. */
@@ -255,6 +256,7 @@ export type OpenedFacts = {
     dimensions?: { name: string; count?: number }[];
     preview?: Record<string, unknown>[];
     amounts_unit?: DescriptionUnit | null;
+    warnings?: Warning[];
     files?: Record<string, FactsFile>;
     citation?: { source?: string; url?: string; licence?: string }[];
     next?: NextRequest[];
@@ -509,6 +511,16 @@ export type SeriesRow = { label: string; unit: string | null; points: string; la
 
 const pointText = (point: SeriesPoint | undefined): string =>
     point ? `${valueFormat.format(point.value)} (${point.period})` : '—';
+
+/** The sentences of a version's warnings, those about amounts counted twice first. */
+export const versionCautions = (facts: Pick<OpenedFacts, 'warnings'>): string[] => {
+    const warnings = warningsOf(facts.warnings);
+
+    return warningSentences([
+        ...warnings.filter(({ code }) => isOverlap(code)),
+        ...warnings.filter(({ code }) => !isOverlap(code)),
+    ]);
+};
 
 /** A row per series of the facts: its label, unit in words, span and latest
  *  value. */
