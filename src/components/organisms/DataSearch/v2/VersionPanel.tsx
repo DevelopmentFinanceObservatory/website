@@ -16,6 +16,7 @@ import {
     openedShareOf,
     seriesRows,
     shareTargets,
+    versionCautions,
     versionDownloads,
     versionFailureText,
     type OpenedShare,
@@ -91,6 +92,7 @@ const SavedFile = ({ href }: { href: string }) => (
 const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
     const { facts } = opened;
     const series = seriesRows(facts);
+    const cautions = versionCautions(facts);
     const savedFile = opened.target.savedFileHref;
     const downloads = savedFile ? [] : versionDownloads(facts);
 
@@ -109,6 +111,15 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                         ? 'The version this link names is no longer kept. This is the latest data.'
                         : 'This version was replaced. These are the figures of the version that replaced it.'}
                 </p>
+            )}
+            {cautions.length > 0 && (
+                <ul aria-label="Warnings">
+                    {cautions.map((text) => (
+                        <li key={text} className={styles.stepsLine}>
+                            {text}
+                        </li>
+                    ))}
+                </ul>
             )}
             {series.length > 0 && (
                 <div className={styles.seriesTable} role="region" aria-label="Series" tabIndex={0}>
