@@ -13,9 +13,14 @@ import {
     noDataText,
     primaryStatVarLabel,
     shapeOrigin,
-    statVarsUnreadable,
 } from '@/lib/search/view';
-import { knownPart, type ParsedPart, type Part, type PartSpec } from '@/lib/search/types';
+import {
+    knownPart,
+    type ParsedPart,
+    type Part,
+    type PartSpec,
+    statVarsUnreadable,
+} from '@/lib/search/types';
 import { isUnchecked, UNCHECKED_TEXT } from '@/lib/search/withdrawn';
 
 // A card's meta line, its coverage then its origin (specOrigin beside the

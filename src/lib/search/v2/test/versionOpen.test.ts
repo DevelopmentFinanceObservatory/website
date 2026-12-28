@@ -6,7 +6,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { downloadFailureMessage } from '../../downloadMessage.ts';
 import { readVersionShareRequest } from '../../versionShare.ts';
 import {
     datasetLinkHref,
@@ -436,7 +435,6 @@ test('a failed download says when to try again, once, and only where that can he
         const error = Object.assign(new Error(message), fields);
 
         assert.equal(versionFailureText(error), said);
-        assert.equal(downloadFailureMessage(error), said);
     }
 });
 

@@ -15,7 +15,7 @@ const cwd = fileURLToPath(new URL('../../../', import.meta.url));
 const eslint = new ESLint({ cwd });
 
 /** The callees the rule refuses in `source`, read as the module `file`. */
-const refused = async (source: string, file = 'src/lib/search/graphReads.ts') => {
+const refused = async (source: string, file = 'src/lib/search/versionRequest.ts') => {
     const [result] = await eslint.lintText(source, { filePath: `${cwd}${file}` });
 
     assert.ok(result);

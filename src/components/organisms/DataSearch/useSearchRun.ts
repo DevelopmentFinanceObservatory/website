@@ -198,9 +198,7 @@ import {
 } from '@/lib/search/searchClient';
 import {
     type BaseIdentity,
-    type CatalogueAnswer,
     type DatasetResubmitEntry,
-    type DeclinedAnswer,
     type EntityRoleKey,
     type ExpectedPart,
     type FacetOptionsEntry,
@@ -210,6 +208,7 @@ import {
     type IdentityFacetBinding,
     knownPart,
     type ParsedPart,
+    type PartlessAnswer,
     type PartPhase,
     type PartSpec,
     type Resolution,
@@ -246,11 +245,6 @@ export type SearchPhase = 'idle' | 'loading' | 'done' | 'error';
  *  from the early `route` frame, so a click on the offer it shows before
  *  the answer joins the search API's log. Null when no frame carried one. */
 export type RunRoute = StudioRoute & { traceId: string | null };
-
-/** What the page renders of a catalogue or declined answer. The starting
- *  point the page shows from its own catalogue carries only these. */
-export type PartlessAnswer =
-    Pick<CatalogueAnswer, 'kind' | 'scope'> | Pick<DeclinedAnswer, 'kind' | 'reason' | 'scope'>;
 
 type PartRuntime = Pick<HydratedPart, 'phase' | 'editError'>;
 

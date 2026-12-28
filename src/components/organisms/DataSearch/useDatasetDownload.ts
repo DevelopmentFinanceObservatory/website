@@ -484,5 +484,3 @@ export const useDatasetDownload = ({
         fileBytes: fileSize?.key === renderingKey ? fileSize.bytes : null,
     };
 };
-
-export type DatasetDownloadState = ReturnType<typeof useDatasetDownload>;

@@ -16,11 +16,9 @@ const STUBS: Record<string, string> = {
     'next/headers': 'export const headers = async () => new Headers();',
     'next/navigation': 'export function notFound() { throw new Error("notFound"); }',
     '@/lib/search/legacySearchComposition':
-        'export const legacySearch = { loadEditor: async () => function DataSearch() { return null; } };',
+        'function GraphInfoProvider() { return null; } export const legacySearch = { loadEditor: async () => function DataSearch() { return null; }, loadGraphNotes: async () => GraphInfoProvider };',
     '@/components/organisms/DataSearch/DataSearchV2':
         'export default function DataSearchV2() { return null; }',
-    '@/components/organisms/DataSearch/GraphInfo':
-        'export function GraphInfoProvider() { return null; }',
     '@/lib/auth/session': 'export const getSession = async () => null;',
     '@/lib/crawl': 'export const dataPageMetadata = () => ({});',
     '@/lib/search/catalogueLoader': 'export const loadSearchCatalogue = async () => null;',

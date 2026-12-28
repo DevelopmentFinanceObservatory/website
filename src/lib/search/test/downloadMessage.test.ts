@@ -45,3 +45,14 @@ test('a failed build asks for another try only where the API says one can succee
         assert.equal(downloadFailureMessage(error), message);
     }
 });
+
+test('a retryable failure also says when to try again', () => {
+    for (const [code, said] of [
+        ['service_unavailable', 'It failed. Try again in a minute.'],
+        ['allowance_exhausted', 'It failed. Try again tomorrow.'],
+    ] as const) {
+        const error = Object.assign(new Error('It failed.'), { code, retryable: true });
+
+        assert.equal(downloadFailureMessage(error), said);
+    }
+});

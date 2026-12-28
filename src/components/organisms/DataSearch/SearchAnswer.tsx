@@ -3,7 +3,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 
 import styles from './DataSearch.module.scss';
-import type { PartlessAnswer } from './useSearchRun';
 
 import Button from '@/components/atoms/Button/Button';
 import TryChips from '@/components/molecules/TryChips/TryChips';
@@ -16,7 +15,7 @@ import {
     type SearchCatalogue,
 } from '@/lib/search/catalogue';
 import { fetchPlaceCatalogue } from '@/lib/search/placeCatalogue';
-import type { GraphRef } from '@/lib/search/types';
+import type { GraphRef, PartlessAnswer } from '@/lib/search/types';
 
 /** One country's catalogue from `?place=`, and whether it is still on its
  *  way. No place reads nothing. */

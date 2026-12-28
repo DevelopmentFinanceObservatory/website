@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeResponse } from '../searchClient.ts';
-import { statVarsUnreadable } from '../view.ts';
+import { statVarsUnreadable } from '../types.ts';
 import { noDataResponse, wireSpec } from './fixtures/no-data.ts';
 
 /**
