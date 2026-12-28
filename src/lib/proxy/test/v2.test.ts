@@ -821,6 +821,59 @@ test('/v2: a valid API key names its account over a signed-in session, which is 
     }
 });
 
+test('/v2: with keys counted upstream, the key goes to dfo-apis and the site counts nothing', async (t) => {
+    const verifier = accessDeps.verifier;
+    const key = signKey(`dfo_k_${'v'.repeat(32)}`, [SECRET]);
+    let found: Awaited<ReturnType<typeof verifier.verify>> = {
+        kind: 'valid',
+        keyId: 'key_1',
+        accountId: 'account_key',
+        rateLimit: null,
+        accountDailyLimit: null,
+        dailyLimit: 1,
+        expiresAt: null,
+    };
+
+    t.after(() => {
+        accessDeps.verifier = verifier;
+        delete process.env.V2_API_KEYS_UPSTREAM_ENABLED;
+    });
+    accessDeps.verifier = {
+        cacheSize: () => 0,
+        cachedValid: async () => undefined,
+        verify: async () => found,
+    };
+    process.env.V2_API_KEYS_UPSTREAM_ENABLED = 'true';
+
+    const sentAs: Record<string, string>[] = [
+        { authorization: `Bearer ${key}` },
+        { 'x-api-key': key },
+    ];
+
+    for (const headers of sentAs) {
+        for (const path of ['/search/resolve', '/components']) {
+            fresh('true');
+            await call(path, headers);
+
+            assert.equal(seen[0]?.headers.authorization, `Bearer ${key}`, path);
+            assert.equal(seen[0]?.headers['x-api-key'], undefined, path);
+            assert.deepEqual(counted, [], path);
+        }
+    }
+
+    // dfo-apis checks the key itself, so a key this site cannot look up is not
+    // sent on as an anonymous call.
+    found = { kind: 'unavailable' };
+    fresh('true');
+    await call('/search/resolve', { authorization: `Bearer ${key}` });
+    assert.equal(seen[0]?.headers.authorization, `Bearer ${key}`);
+
+    found = { kind: 'invalid' };
+    fresh('true');
+    assert.equal((await call('/search/resolve', { 'x-api-key': key })).status, 401);
+    assert.equal(seen.length, 0);
+});
+
 test('v2 relays the GET validator for PATCH and DELETE without content encoding changes', async () => {
     fresh('true');
     const read = await call(

@@ -85,7 +85,7 @@ const AdminKeyRow = ({ keyData, actions, onChanged }: AdminKeyRowProps) => {
                         {keyData.dailyCap !== null && (
                             <>
                                 <UsageMeter
-                                    used={keyData.capUsedToday ?? 0}
+                                    used={keyData.capUsedToday}
                                     limit={keyData.dailyCap}
                                     label="API calls today with this key"
                                     layout="inline"

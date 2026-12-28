@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 
+import { keysCountedUpstream } from '@/lib/apiKeys/usage';
 import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchApiBase } from '@/lib/searchApi';
@@ -45,7 +46,10 @@ import { forwardablePath } from './surfaces';
  * `x-dfo-trace-id` come back on every route (./headers). The caller's
  * `X-API-Key` and `Authorization` never go up: a key is checked here and the
  * call goes on with the site's token for its account, so dfo-apis's 400 for
- * an `X-API-Key` or a repeated `Authorization` never meets a gateway call. A file's 302 to signed storage
+ * an `X-API-Key` or a repeated `Authorization` never meets a gateway call.
+ * While V2_API_KEYS_UPSTREAM_ENABLED is on, the key itself goes up as the
+ * bearer of a `/v2` or citation call, and dfo-apis applies and counts the
+ * account's limits and the key's cap in place of this site. A file's 302 to signed storage
  * goes back as dfo-apis sent it, `no-store`, so the browser fetches the bytes
  * itself.
  * `POST /v2/search/resolve` with `Accept: text/event-stream` answers an
@@ -152,6 +156,7 @@ const forwardGateway = (
         unreachable: 'The API is unreachable.',
         upstreamCounts: true,
         visitorToken: visitorTokensEnabled() ? visitorToken : undefined,
+        passKey: !options.firstParty && keysCountedUpstream(),
         // A call with no cookie is a guest, and reads no session.
         sessionUser: req.headers.has('cookie')
             ? () => gatewayDeps.sessionUser(req.headers)

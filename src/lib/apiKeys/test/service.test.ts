@@ -19,6 +19,7 @@ import {
 } from '../../auth/apiKeyOptions.ts';
 import { createKeyVerifier } from '../../proxy/keyVerifier.ts';
 import { createKeyService } from '../service.ts';
+import { localUsage } from '../usage.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../../../../db/migrations');
 const BASE = 'http://localhost:3000';
@@ -69,6 +70,7 @@ test('API key service', async (t) => {
         defaultDailyLimit: () => defaultDaily,
         defaultRateLimit: () => 600,
         canMint: () => mintable,
+        usage: () => localUsage(db),
         log: (line) => lines.push(line),
     });
 

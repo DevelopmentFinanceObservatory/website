@@ -4,8 +4,9 @@ import styles from './UsageMeter.module.scss';
 
 type UsageMeterProps = {
     // Calls counted so far in the period. Refused calls count too, so this
-    // can exceed `limit`; the bar stops at full.
-    used: number;
+    // can exceed `limit`; the bar stops at full. Null when the count cannot be
+    // read, shown as a dash over an empty bar.
+    used: number | null;
     limit: number;
     // Read out with the numbers, for example "MCP calls today".
     label: string;
@@ -19,9 +20,11 @@ type UsageMeterProps = {
  * It turns red at the limit.
  */
 const UsageMeter = ({ used, limit, label, layout = 'stacked', className }: UsageMeterProps) => {
-    const shown = Math.min(used, limit);
-    const ratio = limit > 0 ? shown / limit : 1;
-    const full = used >= limit;
+    const known = used !== null;
+    const count = known ? used.toLocaleString('en-GB') : '–';
+    const shown = Math.min(used ?? 0, limit);
+    const ratio = limit > 0 || !known ? shown / Math.max(limit, 1) : 1;
+    const full = known && used >= limit;
 
     return (
         <div
@@ -33,7 +36,7 @@ const UsageMeter = ({ used, limit, label, layout = 'stacked', className }: Usage
             )}
         >
             <span className={styles.count} aria-hidden>
-                {used.toLocaleString('en-GB')}
+                {count}
             </span>
             <div
                 className={styles.track}
@@ -42,7 +45,7 @@ const UsageMeter = ({ used, limit, label, layout = 'stacked', className }: Usage
                 aria-valuemin={0}
                 aria-valuemax={limit}
                 aria-valuenow={shown}
-                aria-valuetext={`${used.toLocaleString('en-GB')} of ${limit.toLocaleString('en-GB')}`}
+                aria-valuetext={`${known ? count : 'Not available'} of ${limit.toLocaleString('en-GB')}`}
             >
                 <span className={styles.fill} style={{ width: `${ratio * 100}%` }} />
             </div>
