@@ -1,7 +1,7 @@
 'use client';
 
 import classNames from 'classnames';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 
 import { useStudioVariant } from '../hooks/studioContext';
 import { useCopied } from '../hooks/useCopied';
@@ -280,6 +280,13 @@ const ShareModal = ({
     // by the same keys.
     const [confirming, setConfirming] = useState<string | null>(null);
     const [removing, setRemoving] = useState<Record<string, 'busy' | 'refused' | 'failed'>>({});
+    const questionId = useId();
+    const questionRef = useRef<HTMLDivElement>(null);
+    const keepRef = useRef<HTMLElement>(null);
+    const removeRef = useRef<HTMLElement>(null);
+    const statusRef = useRef<HTMLParagraphElement>(null);
+    // Set by "Keep link", since a tab that closes the question keeps the focus.
+    const keptRef = useRef(false);
     // The Data tab's file choice, shared by every card's Download.
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
@@ -378,6 +385,19 @@ const ShareModal = ({
         }
     };
 
+    // Asked afresh, so a failure of an earlier attempt is not shown again. A
+    // refusal stays, since trying again cannot change it.
+    const askToRemove = () => {
+        if (!key) {
+            return;
+        }
+
+        setRemoving(({ [key]: last, ...rest }) =>
+            last === 'refused' ? { ...rest, [key]: last } : rest,
+        );
+        setConfirming(key);
+    };
+
     const removeLink = async () => {
         if (!key || !id) {
             return;
@@ -406,6 +426,46 @@ const ShareModal = ({
     const switchState = key ? switching[key] : undefined;
     const switchRefused = switchState === 'blocked' || switchState === 'refused';
     const removeState = key ? removing[key] : undefined;
+    // Where the question about this link stands, or null when it is not asked.
+    const question =
+        !key || confirming !== key
+            ? null
+            : removed
+              ? 'removed'
+              : id
+                ? (removeState ?? 'asked')
+                : null;
+
+    // Focus follows the question: to the answer that changes nothing when it
+    // is asked or its removal fails, to the line that says the link is gone,
+    // and back to the button that asked once the link is kept.
+    useEffect(() => {
+        const kept = keptRef.current;
+
+        keptRef.current = false;
+
+        if (question === null) {
+            if (kept) removeRef.current?.focus();
+
+            return;
+        }
+
+        if (question === 'busy') return;
+
+        const [shown, focused] =
+            question === 'removed'
+                ? [statusRef.current, statusRef.current]
+                : [questionRef.current, keepRef.current];
+
+        focused?.focus({ preventScroll: true });
+        shown?.scrollIntoView({
+            block: 'nearest',
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                ? 'auto'
+                : 'smooth',
+        });
+    }, [question]);
+
     const status = !hasMode
         ? null
         : withdrawal
@@ -605,7 +665,12 @@ const ShareModal = ({
                         {/* Always present for an owner, so a screen reader
                             hears the line as it arrives. */}
                         {!guest && (
-                            <p className={styles.status} role="status">
+                            <p
+                                ref={statusRef}
+                                className={styles.status}
+                                role="status"
+                                tabIndex={-1}
+                            >
                                 {removed ? COPY.removed : null}
                             </p>
                         )}
@@ -613,8 +678,14 @@ const ShareModal = ({
                             <>
                                 <hr className={styles.rule} />
                                 {confirming === key ? (
-                                    <>
-                                        <p className={styles.copyText}>{COPY.remove}</p>
+                                    <div
+                                        key="question"
+                                        ref={questionRef}
+                                        className={styles.question}
+                                    >
+                                        <p id={questionId} className={styles.copyText}>
+                                            {COPY.remove}
+                                        </p>
                                         {(removeState === 'failed' ||
                                             removeState === 'refused') && (
                                             <p className={styles.error} role="alert">
@@ -627,7 +698,12 @@ const ShareModal = ({
                                             <Button
                                                 variant="bordered"
                                                 small
-                                                onClick={() => setConfirming(null)}
+                                                ref={keepRef}
+                                                aria-describedby={questionId}
+                                                onClick={() => {
+                                                    keptRef.current = true;
+                                                    setConfirming(null);
+                                                }}
                                                 disabled={removeState === 'busy'}
                                             >
                                                 Keep link
@@ -636,6 +712,7 @@ const ShareModal = ({
                                                 <Button
                                                     variant="dark"
                                                     small
+                                                    aria-describedby={questionId}
                                                     onClick={removeLink}
                                                     disabled={removeState === 'busy'}
                                                 >
@@ -645,9 +722,9 @@ const ShareModal = ({
                                                 </Button>
                                             )}
                                         </div>
-                                    </>
+                                    </div>
                                 ) : (
-                                    <>
+                                    <Fragment key="actions">
                                         {canSwitch && !switchRefused && (
                                             <p className={styles.copyText}>{COPY.toSnapshot}</p>
                                         )}
@@ -677,13 +754,14 @@ const ShareModal = ({
                                             <Button
                                                 variant="bordered"
                                                 small
-                                                onClick={() => setConfirming(key)}
+                                                ref={removeRef}
+                                                onClick={askToRemove}
                                                 disabled={switchState === 'busy'}
                                             >
                                                 Remove link
                                             </Button>
                                         </div>
-                                    </>
+                                    </Fragment>
                                 )}
                             </>
                         )}

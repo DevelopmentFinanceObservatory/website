@@ -1,18 +1,18 @@
 /**
  * The Share dialog's Remove link control (`ShareModal`), pressed as its owner
  * would. The dialog is bundled with its children stubbed and called as a
- * function, its state kept here between draws, since the repository has no DOM
- * for tests.
+ * function, its state, effects and refs kept here between draws, since the
+ * repository has no DOM for tests.
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { build } from 'esbuild';
 import type { ReactElement, ReactNode } from 'react';
 
-type Props = Record<string, unknown> & { children?: ReactNode };
+type Props = Record<string, unknown> & { children?: ReactNode; ref?: { current: unknown } };
 
 const COMPONENT_PATHS =
     /^(?:\.\/PublishPanel|@\/components\/(?:atoms\/(?:Button\/Button|Icon\/Icon)|molecules\/(?:Modal\/Modal|SegmentedTabs\/SegmentedTabs)))$/;
@@ -29,6 +29,8 @@ const HOOKS: Record<string, string> = {
 let slots: unknown[] = [];
 let at = 0;
 let effects: (() => void)[] = [];
+// Whether a state was set since the last draw.
+let stale = false;
 
 const nodeRequire = createRequire(import.meta.url);
 const react = {
@@ -40,8 +42,10 @@ const react = {
 
         return [
             slots[slot],
-            (next: unknown) =>
-                (slots[slot] = typeof next === 'function' ? next(slots[slot]) : next),
+            (next: unknown) => {
+                slots[slot] = typeof next === 'function' ? next(slots[slot]) : next;
+                stale = true;
+            },
         ];
     },
     useRef: (initial: unknown) => {
@@ -49,7 +53,15 @@ const react = {
 
         return (slots[slot] ??= { current: initial });
     },
-    useEffect: (effect: () => void) => effects.push(effect),
+    useId: () => 'id',
+    useEffect: (effect: () => void, deps: unknown[]) => {
+        const slot = at++;
+        const last = slots[slot] as unknown[] | undefined;
+
+        if (deps.some((dep, index) => !last || !Object.is(dep, last[index]))) effects.push(effect);
+
+        slots[slot] = deps;
+    },
 };
 
 let ShareModal: (props: Props) => ReactElement;
@@ -112,33 +124,56 @@ const elementsOf = (node: ReactNode): ReactElement<Props>[] => {
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 /** The dialog opened on a card by its owner, or by a guest, once its link is made. */
-const opened = async (guest: boolean) => {
+const opened = async (t: TestContext, guest: boolean) => {
     slots = [];
 
-    const draw = () => {
-        at = 0;
-        effects = [];
+    let drawn: ReactElement<Props>[] = [];
+    let focused: ReactElement<Props> | undefined;
+    const attached = new Set<{ current: unknown }>();
 
-        return elementsOf(
-            ShareModal({
-                open: true,
-                onOpenChange: () => {},
-                scope: { kind: 'card', id: 'card', title: 'Aid' },
-                title: 'Aid',
-                data: [],
-                offerLive: true,
-                createShare: async () => ({ id: 'Live0006', cards: [] }),
-                guest,
-                snapshot: () => null,
-            }),
-        );
+    t.after(() => Reflect.deleteProperty(globalThis, 'window'));
+    Object.assign(globalThis, {
+        window: { location: { origin: '' }, matchMedia: () => ({ matches: false }) },
+    });
+
+    const draw = () => {
+        do {
+            stale = false;
+            at = 0;
+            effects = [];
+            drawn = elementsOf(
+                ShareModal({
+                    open: true,
+                    onOpenChange: () => {},
+                    scope: { kind: 'card', id: 'card', title: 'Aid' },
+                    title: 'Aid',
+                    data: [],
+                    offerLive: true,
+                    createShare: async () => ({ id: 'Live0006', cards: [] }),
+                    guest,
+                    snapshot: () => null,
+                }),
+            );
+            attached.forEach((ref) => (ref.current = null));
+
+            for (const element of drawn) {
+                const { ref } = element.props;
+
+                if (!ref) continue;
+
+                attached.add(ref);
+                ref.current = { focus: () => (focused = element), scrollIntoView: () => {} };
+            }
+
+            effects.forEach((effect) => effect());
+        } while (stale);
     };
     const button = (label: string) =>
-        draw().find(({ type, props }) => type === 'Button' && props.children === label);
+        drawn.find(({ type, props }) => type === 'Button' && props.children === label);
 
     draw();
-    effects.forEach((effect) => effect());
     await settled();
+    draw();
 
     return {
         button,
@@ -146,13 +181,22 @@ const opened = async (guest: boolean) => {
             const found = button(label);
 
             assert.ok(found, label);
+            focused = undefined;
             (found.props.onClick as () => void)();
+            draw();
             await settled();
+            draw();
         },
+        /** What took the focus on the last press. */
+        focused: () => focused?.props,
         /** The words of each paragraph, and whether the link can be copied. */
-        said: () => draw().flatMap(({ type, props }) => (type === 'p' ? [props.children] : [])),
-        copyable: () => draw().some(({ props }) => 'onCopied' in props),
-        alerts: () => draw().filter(({ props }) => props.role === 'alert').length,
+        said: () => drawn.flatMap(({ type, props }) => (type === 'p' ? [props.children] : [])),
+        described: (label: string) =>
+            drawn.find(
+                ({ props }) => props.id && props.id === button(label)?.props['aria-describedby'],
+            )?.props.children,
+        copyable: () => drawn.some(({ props }) => 'onCopied' in props),
+        alerts: () => drawn.filter(({ props }) => props.role === 'alert').length,
     };
 };
 
@@ -166,33 +210,47 @@ test('an owner removes a link after confirming, and again after a failure', asyn
         return new Response(null, { status });
     });
 
-    const dialog = await opened(false);
+    const dialog = await opened(t, false);
 
     assert.ok(dialog.button('Make this link a snapshot'));
     await dialog.press('Remove link');
     assert.deepEqual(requests, []);
+    assert.equal(dialog.focused()?.children, 'Keep link');
+
+    for (const answer of ['Keep link', 'Remove link']) {
+        assert.match(String(dialog.described(answer)), /^Remove this link\?/);
+    }
+
     assert.ok(
         dialog.said().some((text) => /embed.*downloads.*cannot be undone/.test(String(text))),
     );
 
     await dialog.press('Keep link');
+    assert.equal(dialog.focused()?.children, 'Remove link');
     assert.ok(dialog.button('Make this link a snapshot'));
 
     await dialog.press('Remove link');
     await dialog.press('Remove link');
     assert.equal(dialog.alerts(), 1);
+    assert.equal(dialog.focused()?.children, 'Keep link');
     assert.ok(dialog.copyable());
+
+    await dialog.press('Keep link');
+    await dialog.press('Remove link');
+    assert.equal(dialog.alerts(), 0);
 
     status = 204;
     await dialog.press('Remove link');
     assert.deepEqual(requests, Array(2).fill('DELETE /api/share/Live0006'));
     assert.equal(dialog.copyable(), false);
+    assert.equal(dialog.focused()?.role, 'status');
+    assert.match(String(dialog.focused()?.children), /removed/);
     assert.equal(dialog.button('Remove link'), undefined);
     assert.equal(dialog.button('Make this link a snapshot'), undefined);
 });
 
-test('a guest is told to sign in and offered no removal', async () => {
-    const dialog = await opened(true);
+test('a guest is told to sign in and offered no removal', async (t) => {
+    const dialog = await opened(t, true);
 
     assert.ok(dialog.copyable());
     assert.equal(dialog.button('Remove link'), undefined);

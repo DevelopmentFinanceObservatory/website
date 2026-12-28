@@ -58,6 +58,15 @@
     }
 }
 
+// The question before a removal, with its answers. The margin leaves the
+// dialog's own space under it when it is scrolled into view.
+.question {
+    @include flex(column, flex-start, stretch);
+
+    gap: rem(16);
+    scroll-margin-block: rem(20);
+}
+
 // Buttons on a row of their own, each at its own width.
 .actions {
     @include flex(row, flex-start, center);
