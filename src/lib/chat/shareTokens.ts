@@ -21,8 +21,8 @@ export type ShareTokenDb = Pick<NodePgDatabase, 'select' | 'insert' | 'update' |
 // such a fence would otherwise stop the account sharing for good.
 const FENCE_HOLDS = sql.raw(`interval '15 minutes'`);
 
-// `userId`'s row, when no deletion attempt holds a fence on it.
-const unfenced = (userId: string) =>
+/** `userId`'s row, when no deletion attempt holds a fence on it. */
+export const unfenced = (userId: string) =>
     and(
         eq(user.id, userId),
         or(isNull(user.deletingAt), lt(user.deletingAt, sql`now() - ${FENCE_HOLDS}`)),

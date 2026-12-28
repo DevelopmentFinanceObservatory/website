@@ -253,6 +253,13 @@
       "when": 1797942035214,
       "tag": "0036_component_accounts_served",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798483826220,
+      "tag": "0037_guest_move",
+      "breakpoints": true
     }
   ]
 }
