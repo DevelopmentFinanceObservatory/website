@@ -92,6 +92,9 @@ importers:
       isbot:
         specifier: 5.2.2
         version: 5.2.2
+      jose:
+        specifier: ^6.2.15
+        version: 6.2.15
       mermaid:
         specifier: ^12.3.0
         version: 12.3.0

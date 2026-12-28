@@ -135,6 +135,15 @@ export type KeyVerifier = {
     cacheSize(): number;
 };
 
+export type KeyStore = KeyVerifier & {
+    /**
+     * The verdict for a key by its hash, always from the key store: dfo-apis
+     * keeps the answer itself, so a cached one would add its age to the time a
+     * revoked key keeps working.
+     */
+    lookup(hash: string): Promise<KeyVerdict>;
+};
+
 export const createKeyVerifier = (
     db: KeyDb,
     {
@@ -150,7 +159,7 @@ export const createKeyVerifier = (
         maxEntries?: number;
         log?: (message: string, code: string) => void;
     } = {},
-): KeyVerifier => {
+): KeyStore => {
     // Apart, so a flood of made-up keys cannot push real ones out.
     const valid = boundedCache<KeyVerdict>(maxEntries, now);
     const invalid = boundedCache<KeyVerdict>(maxEntries, now);
@@ -233,6 +242,7 @@ export const createKeyVerifier = (
 
             return verdict?.kind === 'valid' ? verdict : undefined;
         },
+        lookup: read,
         async verify(key) {
             // Nothing of ours is shaped otherwise, so there is nothing to look up.
             if (!hasKeyPrefix(key)) {
