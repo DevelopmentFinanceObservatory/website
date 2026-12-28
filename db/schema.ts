@@ -203,6 +203,27 @@ export const componentAccountsServed = pgTable(
 );
 
 /**
+ * A guest whose components in dfo-apis are still to move to the account that
+ * signed in on the guest's browser (src/lib/auth/guestMoves.ts). The row is
+ * written before the browser gives up the guest's cookie, and deleted once
+ * dfo-apis answers that the move is done or can never be. An account's
+ * deletion settles its rows first (`deleteAccountComponents`), since only
+ * the account they move to can remove those components. A guest belongs to
+ * the first account paired with it.
+ */
+export const guestMove = pgTable(
+    'guest_move',
+    {
+        // The guest's subject, `guest_…`, which the move names to dfo-apis.
+        guest: text('guest').primaryKey(),
+        userId: text('user_id')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+    },
+    (table) => [index('guest_move_user_idx').on(table.userId)],
+);
+
+/**
  * One row per (user, roadmap entry) vote: the "Under consideration" items
  * on /data/roadmap, which only signed-in people can vote for. The entry id
  * is the corpus' own, so a re-synced roadmap keeps its votes.

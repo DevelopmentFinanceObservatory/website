@@ -113,7 +113,7 @@ export const auth = betterAuth({
     },
     user: {
         // Set while the account's deletion runs (takeDownUserShares), so no
-        // share token is stored for it meanwhile. Never sent or accepted.
+        // share token or guest move is stored for it meanwhile. Never sent or accepted.
         additionalFields: {
             deletingAt: { type: 'date', required: false, input: false, returned: false },
             // Set once dfo-apis confirms that the account's components are
@@ -129,8 +129,9 @@ export const auth = betterAuth({
         // Delete account (account menu). With no password to confirm with,
         // Better Auth asks for a fresh session instead (session.freshAge). The
         // user's shares live in dfo-apis, out of reach of the user row's
-        // cascade, so the account is fenced against new share tokens, its
-        // components are withdrawn, and each share is taken down with its write
+        // cascade, so the account is fenced against new share tokens and guest
+        // moves, its pending guest moves are made, its components are
+        // withdrawn, and each share is taken down with its write
         // token first. A share whose token dfo-apis refuses is kept in
         // `share_cleanup` for an operator and does not stop the deletion. When
         // the components or another share cannot be taken down, the fence is
@@ -183,7 +184,7 @@ export const auth = betterAuth({
                 signIn?.user ?? (ctx.path === '/get-session' ? ctx.context.session?.user : null);
 
             if (user) {
-                await settleGuestMoves(ctx, { user: user.id, signIn: signIn !== null });
+                await settleGuestMoves(ctx, db, { user: user.id, signIn: signIn !== null });
             }
 
             if (signIn && provider !== undefined) {
