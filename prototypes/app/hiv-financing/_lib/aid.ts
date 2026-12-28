@@ -1,8 +1,10 @@
-// The aid figures from DFO's analysis: the recipes the page runs on the aid reads, the names it
-// prints from the aid read's labels, and the derivation of the figures from the recipes' rows.
-// The build runs them (./figures.ts), and fails when the rows break what they assume.
-import { DatasetRef, recipe } from '@developmentfinance/client';
-
+// The aid figures: the sums the page takes of its aid reads, the names it prints from the aid
+// read's labels, and the derivation of the figures from the sums. The page sums the reads itself,
+// because DFO's steps do not filter on the kind of a recipient, which its rows state. A read
+// leaves the type of finance and the cooperation modality open, so one provider, recipient and
+// year has a row for each statistical variable, and their sum is the cell's aid. DFO's own sums of
+// the aid read by type of finance check the page's (`checkAgainstDfo`) and give the loans. The
+// build runs all this (./figures.ts), and fails when the rows break what it assumes.
 import type {
     HivData,
     Lender,
@@ -11,15 +13,20 @@ import type {
     ProviderSeries,
 } from '../_data/types.ts';
 
-import type { Recipe } from '#lib/liveRead.ts';
-import { recordOf } from '#lib/record.ts';
 import { pythonRound } from '#lib/round.ts';
+import { unitOf } from '#lib/unit.ts';
 
 const COUNTRY = 'country/';
 const US = 'country/USA';
 const GLOBAL_FUND = 'GlobalFund';
 const PROVIDER = 'financingProvider';
 const RECIPIENT = 'financingRecipient';
+/** The statistical variable of a base dataset's row. */
+const VARIABLE = 'stat_var';
+/** The type of finance of a row of DFO's sums by it, and the code of ODA loans. */
+const FINANCE = 'stat_var_crsTypeOfFinance';
+const FINANCE_CODE = 'CRSTypeOfFinance';
+const LOANS = 'CRSTypeOfFinance421';
 const PROVIDER_KEYS: readonly ProviderKey[] = ['us', 'globalFund', 'other'];
 const MIN_AID = 1_000_000;
 
@@ -46,14 +53,13 @@ const ALMOST_ALL = 0.95;
  *  to 2019 and mostly under 12110 from this year. */
 const GF_SWITCH_YEAR = 2020;
 
-/** DFO's analysis frames mark a recipient country as a party and a region or no country as
- *  residual. The step checks that the parties are the `country/` recipients. */
-const ALLOCATED = { financingRecipient_party_kind: 'party' };
-const UNALLOCATED = { financingRecipient_party_kind: 'residual' };
-/** The analysis frame holds the type of finance as its label, so the filter names the label. */
-const LOANS = { crsTypeOfFinance: 'standard loan' };
+/** DFO's rows mark a recipient country as a party and a region or no country as residual. The
+ *  derivation checks that the parties are the `country/` recipients. */
+const RECIPIENT_KIND = 'financingRecipient_party_kind';
+const PARTY = 'party';
+const RESIDUAL = 'residual';
 
-/** The column each recipe's or read's rows hold their members in. A total holds none. */
+/** The column each table's rows hold their members in. A total holds none. */
 const COLUMNS = {
     allocatedByProvider: PROVIDER,
     unallocatedByProvider: PROVIDER,
@@ -67,21 +73,22 @@ const COLUMNS = {
     'gf-12110': RECIPIENT,
 } as const;
 
+/** A table of sums (`aidTables`). */
 export type AidKey = keyof typeof COLUMNS;
 
-/** The keys read as rows of a Global Fund ref; the rest are recipes on the aid reads. */
-export const GF_KEYS = ['gf-12250', 'gf-12110'] as const;
+/** The reads of the Global Fund's multi-disease codes, and their tables by recipient. */
+const GF_KEYS = ['gf-12250', 'gf-12110'] as const;
 
-export type RecipeKey = Exclude<AidKey, (typeof GF_KEYS)[number]>;
+/** DFO's sums of the aid read by provider, recipient, type of finance and year. */
+const BY_FINANCE = 'aid/by-finance';
 
-// Object.keys widens to string. These are the keys of COLUMNS.
-export const AID_KEYS = Object.keys(COLUMNS) as AidKey[];
+/** The aid reads, keyed as in _data/refs.json: aid by provider and recipient, DFO's sums of it by
+ *  type of finance, and the Global Fund's 12250 and 12110 by recipient. */
+export const AID_READS = ['aid', BY_FINANCE, ...GF_KEYS] as const;
 
-export const RECIPE_KEYS = AID_KEYS.filter(
-    (key): key is RecipeKey => !(GF_KEYS as readonly string[]).includes(key),
-);
+export type AidRead = (typeof AID_READS)[number];
 
-/** One row of a recipe or read, as `Dataset.toRows()` gives it. */
+/** One row of a read, as `Dataset.toRows()` gives it, or of a table. */
 export type AidRow = Readonly<Record<string, unknown>>;
 
 /** The names the page prints, by code: each provider's, and each recipient country's
@@ -91,14 +98,13 @@ export type AidNames = {
     recipients: Readonly<Record<string, string>>;
 };
 
-/** The aid reads the recipes start from, keyed as in _data/live-refs.json. */
-export type AidRefs = Record<'aid' | (typeof GF_KEYS)[number], DatasetRef>;
-
 /** Why the rows gave no figures. */
 export type AidRowsErrorCode =
     | 'aid_unreadable_row'
     | 'aid_repeated_row'
     | 'aid_wrong_unit'
+    | 'aid_unknown_kind'
+    | 'aid_sums_off_dfo'
     | 'aid_not_a_country'
     | 'aid_unnamed'
     | 'aid_unlabelled'
@@ -108,8 +114,6 @@ export type AidRowsErrorCode =
 /**
  * A rule the figures break:
  *
- * - `aid_countries_off_allocated`: in the last year, the countries of a provider key sum to
- *   more than a dollar per country away from its allocated total;
  * - `aid_year_without_money`: a provider key gives countries nothing in some year;
  * - `aid_share_below_lede`: the United States and the Global Fund give less than
  *   `ALMOST_ALL` of the last year's money to countries, which the lede says they give;
@@ -122,7 +126,6 @@ export type AidRowsErrorCode =
  *   unallocated.
  */
 export type AidCheck =
-    | 'aid_countries_off_allocated'
     | 'aid_year_without_money'
     | 'aid_share_below_lede'
     | 'aid_gf_switch_moved'
@@ -130,8 +133,8 @@ export type AidCheck =
     | 'aid_countries_not_recipients'
     | 'aid_parties_not_countries';
 
-/** The rows break what `aidNames` or `aidFromRows` assumes, so the build stops. With the code
- *  `aid_checks_failed`, `checks` names each rule the figures break. */
+/** The rows break what `aidNames`, `aidTables` or `aidFromRows` assumes, so the build stops. With
+ *  the code `aid_checks_failed`, `checks` names each rule the figures break. */
 export class AidRowsError extends Error {
     readonly code: AidRowsErrorCode;
     readonly checks: readonly AidCheck[];
@@ -143,36 +146,6 @@ export class AidRowsError extends Error {
         this.checks = checks;
     }
 }
-
-/**
- * The recipes behind the aid figures, on the versions `refs` name, over `window`: totals by
- * provider for countries and for regions or no country, totals by recipient country for all
- * providers, the United States and the Global Fund, the ODA lenders ranked over the window,
- * and the Global Fund's 12250 and 12110 totals to countries.
- */
-export const aidRecipes = (
-    refs: AidRefs,
-    window: readonly [number, number],
-): Record<RecipeKey, Recipe> => {
-    const aid = () => recipe(refs.aid);
-
-    return {
-        allocatedByProvider: aid().filter({ keep: ALLOCATED }).aggregate({ by: 'origin' }),
-        unallocatedByProvider: aid().filter({ keep: UNALLOCATED }).aggregate({ by: 'origin' }),
-        allocatedByRecipient: aid().filter({ keep: ALLOCATED }).aggregate({ by: 'destination' }),
-        usByRecipient: aid()
-            .filter({ keep: { origin: US, ...ALLOCATED } })
-            .aggregate({ by: 'destination' }),
-        globalFundByRecipient: aid()
-            .filter({ keep: { origin: GLOBAL_FUND, ...ALLOCATED } })
-            .aggregate({ by: 'destination' }),
-        loans: aid()
-            .filter({ keep: { ...LOANS, ...ALLOCATED } })
-            .rank({ by: 'origin', window, how: 'sum', limit: 1000 }),
-        gf12250Total: recipe(refs['gf-12250']).filter({ keep: ALLOCATED }).aggregate(),
-        gf12110Total: recipe(refs['gf-12110']).filter({ keep: ALLOCATED }).aggregate(),
-    };
-};
 
 const providerKey = (code: string): ProviderKey => {
     if (code === US) {
@@ -188,7 +161,7 @@ const dollars = (value: number) => pythonRound(value) + 0;
 /** Orders strings by code point, as Python's `sorted` does. */
 const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-const yearOf = (key: AidKey, period: unknown): number => {
+const yearOf = (key: AidKey | AidRead, period: unknown): number => {
     const year = Number(period);
 
     if (!Number.isInteger(year)) {
@@ -198,7 +171,7 @@ const yearOf = (key: AidKey, period: unknown): number => {
     return year;
 };
 
-const valueOf = (key: AidKey, row: AidRow): number => {
+const valueOf = (key: AidKey | AidRead, row: AidRow): number => {
     const { value } = row;
 
     if (typeof value !== 'number' || Number.isNaN(value)) {
@@ -208,7 +181,7 @@ const valueOf = (key: AidKey, row: AidRow): number => {
     return value;
 };
 
-/** A recipe's or read's values by member and year. A total's member is "". */
+/** A table's values by member and year. A total's member is "". */
 const byCode = (key: AidKey, rows: readonly AidRow[]): Map<string, Map<number, number>> => {
     const column = COLUMNS[key];
     const found = new Map<string, Map<number, number>>();
@@ -232,27 +205,195 @@ const byCode = (key: AidKey, rows: readonly AidRow[]): Map<string, Map<number, n
     return found;
 };
 
-const checkUnits = (rows: Record<AidKey, readonly AidRow[]>, priceBase: number) => {
-    for (const key of AID_KEYS) {
-        for (const row of rows[key]) {
-            let read: unknown[];
+const checkUnits = (key: AidRead, rows: readonly AidRow[], priceBase: number) => {
+    for (const row of rows) {
+        const unit = unitOf(row);
 
-            if ((GF_KEYS as readonly string[]).includes(key)) {
-                read = [row.currency, row.price_basis, Number(row.base_year)];
-            } else {
-                const unit = JSON.parse(String(row.unit)) as Record<string, unknown>;
-
-                read = [unit.currency, unit.prices, unit.base_year];
-            }
-
-            if (read[0] !== 'USD' || read[1] !== 'constant' || read[2] !== priceBase) {
-                throw new AidRowsError(
-                    'aid_wrong_unit',
-                    `${key}: expected constant ${priceBase} US dollars, read ${read.join(' ')}`,
-                );
-            }
+        if (unit?.currency !== 'USD' || unit.prices !== 'constant' || unit.baseYear !== priceBase) {
+            throw new AidRowsError(
+                'aid_wrong_unit',
+                `${key}: expected constant ${priceBase} US dollars, read ${String(row.unit)}, ${String(row.unit_label)}`,
+            );
         }
     }
+};
+
+/** The rows of a read that hold a figure, one per provider, recipient, year and `part`: the
+ *  statistical variable, or the type of finance in DFO's sums by it.
+ *  @throws {AidRowsError} When a row states no `part`, or two hold a figure for the same one. */
+const figuresOf = (
+    key: AidRead,
+    rows: readonly AidRow[],
+    part: typeof VARIABLE | typeof FINANCE,
+): AidRow[] => {
+    const held = rows.filter(({ value }) => value !== null && !Number.isNaN(value));
+    const seen = new Set<string>();
+
+    for (const row of held) {
+        if (typeof row[part] !== 'string' || row[part] === '') {
+            throw new AidRowsError('aid_unreadable_row', `${key}: a row without a ${part}`);
+        }
+
+        const cell = `${String(row[PROVIDER])} ${String(row[RECIPIENT])} ${yearOf(key, row.time_period)} ${row[part]}`;
+
+        if (seen.has(cell)) {
+            throw new AidRowsError('aid_repeated_row', `${key}: more than one row for ${cell}`);
+        }
+
+        seen.add(cell);
+    }
+
+    return held;
+};
+
+/** `rows` split into money for countries, whose recipient DFO marks a party, and for regions or no
+ *  country, which it marks residual.
+ *  @throws {AidRowsError} When DFO marks a recipient as anything else, or states no kind. */
+const byKind = (
+    key: AidRead,
+    rows: readonly AidRow[],
+): { allocated: AidRow[]; unallocated: AidRow[] } => {
+    const unknown = rows.find(
+        (row) => row[RECIPIENT_KIND] !== PARTY && row[RECIPIENT_KIND] !== RESIDUAL,
+    );
+
+    if (unknown !== undefined) {
+        throw new AidRowsError(
+            'aid_unknown_kind',
+            `${key}: ${String(unknown[RECIPIENT])} is a recipient of kind ${String(unknown[RECIPIENT_KIND])}`,
+        );
+    }
+
+    return {
+        allocated: rows.filter((row) => row[RECIPIENT_KIND] === PARTY),
+        unallocated: rows.filter((row) => row[RECIPIENT_KIND] === RESIDUAL),
+    };
+};
+
+/** `rows` summed by the member in `column`, or into one member for null, and by year, or over
+ *  every year for the loans. */
+const summed = (
+    key: AidRead,
+    rows: readonly AidRow[],
+    column: typeof PROVIDER | typeof RECIPIENT | null,
+    byYear = true,
+): AidRow[] => {
+    const cells = new Map<string, Record<string, unknown> & { value: number }>();
+
+    for (const row of rows) {
+        const member = column === null ? {} : { [column]: row[column] };
+        const period = byYear ? { time_period: row.time_period } : {};
+        const cell = JSON.stringify([member, period]);
+        const { value } = cells.get(cell) ?? { value: 0 };
+
+        cells.set(cell, { ...member, ...period, value: value + valueOf(key, row) });
+    }
+
+    return [...cells.values()];
+};
+
+/** How far, in dollars, a year's sum of the page's may lie from DFO's of the same rows. Neither
+ *  side rounds a row. DFO's sums are correctly rounded doubles, and the page's drift by at most
+ *  2^-53 of the running sum at each addition: under 0.006 dollars for 5,000 rows that reach 10
+ *  billion dollars, more than any provider's or recipient's year of HIV aid. */
+const SUM_TOLERANCE = 0.01;
+
+/** Each year's sum by provider and kind of recipient, and by recipient. */
+const yearSums = (key: AidRead, rows: readonly AidRow[]): Map<string, number> => {
+    const sums = new Map<string, number>();
+
+    for (const row of rows) {
+        const value = valueOf(key, row);
+
+        for (const cell of [
+            `${PROVIDER} ${String(row[PROVIDER])} to ${String(row[RECIPIENT_KIND])}`,
+            `${RECIPIENT} ${String(row[RECIPIENT])}`,
+        ]) {
+            const name = `${cell} in ${yearOf(key, row.time_period)}`;
+
+            sums.set(name, (sums.get(name) ?? 0) + value);
+        }
+    }
+
+    return sums;
+};
+
+/**
+ * Checks the page's reading of the aid rows against DFO's sums of the same dataset version by type
+ * of finance: each provider's money to countries and to regions, and each recipient's, by year.
+ *
+ * @throws {AidRowsError} `aid_sums_off_dfo` when two sums differ by more than `SUM_TOLERANCE`, as
+ *   when a row is missing or counted twice.
+ */
+const checkAgainstDfo = (aid: readonly AidRow[], byFinance: readonly AidRow[]) => {
+    const [page, dfo] = [yearSums('aid', aid), yearSums(BY_FINANCE, byFinance)];
+    const off = [...new Set([...page.keys(), ...dfo.keys()])].filter(
+        (name) => Math.abs((page.get(name) ?? 0) - (dfo.get(name) ?? 0)) > SUM_TOLERANCE,
+    );
+
+    if (off.length > 0) {
+        throw new AidRowsError(
+            'aid_sums_off_dfo',
+            `${off.length} sums differ from DFO's, the first ${off[0]}: ${page.get(off[0]!) ?? 0} against ${dfo.get(off[0]!) ?? 0}`,
+        );
+    }
+};
+
+/** The ODA loans of DFO's sums by type of finance.
+ *  @throws {AidRowsError} When a row's type of finance is no CRS code. */
+const loanRows = (rows: readonly AidRow[]): AidRow[] => {
+    const other = rows.find((row) => !String(row[FINANCE]).startsWith(FINANCE_CODE));
+
+    if (other !== undefined) {
+        throw new AidRowsError(
+            'aid_unreadable_row',
+            `${BY_FINANCE}: ${String(other[FINANCE])} is not a CRS type of finance`,
+        );
+    }
+
+    return rows.filter((row) => row[FINANCE] === LOANS);
+};
+
+/**
+ * The page's tables, summed from its aid reads: totals by provider for countries and for regions
+ * or no country, totals by recipient country for all providers, the United States and the Global
+ * Fund, each lender's ODA loans to countries over the reads' whole window, and the Global Fund's
+ * 12250 and 12110, in total to countries and by recipient.
+ *
+ * @throws {AidRowsError} A row in another unit (`aid_wrong_unit`), a second row for a provider,
+ *   recipient, year and variable (`aid_repeated_row`), a row it cannot read
+ *   (`aid_unreadable_row`), a recipient that is neither a party nor residual (`aid_unknown_kind`),
+ *   or sums other than DFO's (`aid_sums_off_dfo`).
+ */
+export const aidTables = (
+    reads: Record<AidRead, readonly AidRow[]>,
+    { priceBase }: { priceBase: number },
+): Record<AidKey, AidRow[]> => {
+    const read = (key: AidRead) => {
+        checkUnits(key, reads[key], priceBase);
+
+        const rows = figuresOf(key, reads[key], key === BY_FINANCE ? FINANCE : VARIABLE);
+
+        return { rows, ...byKind(key, rows) };
+    };
+    const [aid, byFinance] = [read('aid'), read(BY_FINANCE)];
+    const [early, late] = [read('gf-12250'), read('gf-12110')];
+    const from = (code: string) => aid.allocated.filter((row) => row[PROVIDER] === code);
+
+    checkAgainstDfo(aid.rows, byFinance.rows);
+
+    return {
+        allocatedByProvider: summed('aid', aid.allocated, PROVIDER),
+        unallocatedByProvider: summed('aid', aid.unallocated, PROVIDER),
+        allocatedByRecipient: summed('aid', aid.allocated, RECIPIENT),
+        usByRecipient: summed('aid', from(US), RECIPIENT),
+        globalFundByRecipient: summed('aid', from(GLOBAL_FUND), RECIPIENT),
+        loans: summed(BY_FINANCE, loanRows(byFinance.allocated), PROVIDER, false),
+        gf12250Total: summed('gf-12250', early.allocated, null),
+        gf12110Total: summed('gf-12110', late.allocated, null),
+        'gf-12250': summed('gf-12250', early.rows, RECIPIENT),
+        'gf-12110': summed('gf-12110', late.rows, RECIPIENT),
+    };
 };
 
 const nameOf = (names: Readonly<Record<string, string>>, code: string): string => {
@@ -350,16 +491,6 @@ const aidProblems = (
     const share = (last('us') + last('globalFund')) / total;
     const problems: [AidCheck, boolean][] = [
         [
-            'aid_countries_off_allocated',
-            PROVIDER_KEYS.some(
-                (key) =>
-                    Math.abs(
-                        data.countries.reduce((sum, country) => sum + country.aid[key].at(-1)!, 0) -
-                            last(key),
-                    ) > data.countries.length,
-            ),
-        ],
-        [
             'aid_year_without_money',
             PROVIDER_KEYS.some((key) => allocated[key].some((value) => value <= 0)),
         ],
@@ -449,14 +580,14 @@ export const aidNames = (rows: readonly AidRow[]): AidNames => {
 };
 
 /**
- * The aid figures from the rows of the aid recipes and the Global Fund reads. Each provider counts as the United States, the Global Fund or other by
- * its code. A country is kept when its last-year aid rounds above zero. Countries come in
- * descending order of last-year aid, a tie in code order. The figures must pass every
- * `AidCheck`.
+ * The aid figures from the page's tables (`aidTables`), whose money is in constant US dollars of
+ * `priceBase`. Each provider counts as the United States, the Global Fund or other by its code. A
+ * country is kept when its last-year aid rounds above zero. Countries come in descending order of
+ * last-year aid, a tie in code order. The figures must pass every `AidCheck`.
  *
- * @throws {AidRowsError} A row in another unit, a second row for a member and year, a row it
- *   cannot read, a recipient that is not a country, a printed name `names` lacks, or figures
- *   that break a check (`aid_checks_failed`, naming each in `checks`).
+ * @throws {AidRowsError} A second row for a member and year, a row it cannot read, a recipient
+ *   that is not a country, a printed name `names` lacks, or figures that break a check
+ *   (`aid_checks_failed`, naming each in `checks`).
  */
 export const aidFromRows = (
     rows: Record<AidKey, readonly AidRow[]>,
@@ -467,8 +598,6 @@ export const aidFromRows = (
     if (lastYear === undefined) {
         throw new Error('no years');
     }
-
-    checkUnits(rows, priceBase);
 
     const allocated = byCode('allocatedByProvider', rows.allocatedByProvider);
     const totals = byCode('allocatedByRecipient', rows.allocatedByRecipient);
@@ -556,25 +685,4 @@ export const aidFromRows = (
     }
 
     return data;
-};
-
-/** The recipes and the Global Fund refs the page reads, from live-refs.json's parsed refs. */
-export const aidSources = (
-    refs: Record<'aid' | (typeof GF_KEYS)[number], unknown>,
-    window: readonly [number, number],
-) => {
-    const recipes = aidRecipes(
-        {
-            aid: DatasetRef.fromJSON(refs.aid),
-            'gf-12250': DatasetRef.fromJSON(refs['gf-12250']),
-            'gf-12110': DatasetRef.fromJSON(refs['gf-12110']),
-        },
-        window,
-    );
-
-    return {
-        ...recordOf(RECIPE_KEYS, (key) => ({ recipe: recipes[key] })),
-        'gf-12250': { ref: refs['gf-12250'] },
-        'gf-12110': { ref: refs['gf-12110'] },
-    };
 };

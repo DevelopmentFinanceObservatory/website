@@ -5,14 +5,16 @@ import {
     aidFromRows,
     aidNames,
     AidRowsError,
+    aidTables,
     PRICE_BASE,
     YEARS,
     type AidCheck,
     type AidKey,
     type AidNames,
+    type AidRead,
     type AidRow,
 } from './aid.ts';
-import { AID_DATA, AID_READ_ROWS, aidRows } from './rowsFixture.mts';
+import { AID_DATA, AID_READ_ROWS, aidReads, aidRows } from './rowsFixture.mts';
 
 const names = aidNames(AID_READ_ROWS);
 const scope = { years: YEARS, priceBase: PRICE_BASE, names };
@@ -104,12 +106,6 @@ test('rows the derivation cannot trust are refused', () => {
         rows.allocatedByRecipient[0] = { ...rows.allocatedByRecipient[0]!, value: null };
     }, 'aid_unreadable_row');
     refusal((rows) => {
-        rows.loans[0] = {
-            ...rows.loans[0]!,
-            unit: JSON.stringify({ currency: 'USD', prices: 'current' }),
-        };
-    }, 'aid_wrong_unit');
-    refusal((rows) => {
         rows.allocatedByRecipient.push({
             ...rows.allocatedByRecipient[0]!,
             financingRecipient: 'DACAfricaUnallocated',
@@ -118,6 +114,77 @@ test('rows the derivation cannot trust are refused', () => {
     refusal((rows) => {
         rows.loans.push({ ...rows.loans[0]!, financingProvider: 'NewLender' });
     }, 'aid_unnamed');
+});
+
+test('reads the sums cannot trust are refused', () => {
+    const refused = (change: (reads: Record<AidRead, AidRow[]>) => void, code: string) => {
+        const reads = aidReads();
+
+        change(reads);
+        assert.throws(
+            () => aidTables(reads, { priceBase: PRICE_BASE }),
+            (error) => error instanceof AidRowsError && error.code === code,
+            code,
+        );
+    };
+
+    for (const [key, field, value, code] of [
+        [
+            'aid/by-finance',
+            'unit',
+            JSON.stringify({ currency: 'USD', prices: 'current' }),
+            'aid_wrong_unit',
+        ],
+        ['aid/by-finance', 'stat_var_crsTypeOfFinance', 'loan', 'aid_unreadable_row'],
+        ['gf-12110', 'time_period', '2015/2024', 'aid_unreadable_row'],
+        ['aid', 'value', '1', 'aid_unreadable_row'],
+        ['aid', 'stat_var', null, 'aid_unreadable_row'],
+        ['aid', 'financingRecipient_party_kind', null, 'aid_unknown_kind'],
+        ['gf-12250', 'financingRecipient_party_kind', 'total', 'aid_unknown_kind'],
+    ] as const) {
+        refused((reads) => {
+            reads[key][0] = { ...reads[key][0]!, [field]: value };
+        }, code);
+    }
+
+    // The same variable twice in one cell, which other variables of the cell are not.
+    for (const key of ['aid', 'aid/by-finance', 'gf-12250', 'gf-12110'] as const) {
+        refused((reads) => {
+            reads[key].push(reads[key][0]!);
+        }, 'aid_repeated_row');
+    }
+
+    // Aid rows other than those DFO summed: one missing, and one counted again under a second
+    // variable, for a country and for a region.
+    for (const kind of ['party', 'residual']) {
+        const at = AID_READ_ROWS.findIndex((row) => row.financingRecipient_party_kind === kind);
+
+        refused((reads) => {
+            reads.aid.splice(at, 1);
+        }, 'aid_sums_off_dfo');
+        refused((reads) => {
+            reads.aid.push({ ...reads.aid[at]!, stat_var: 'Amount_Again' });
+        }, 'aid_sums_off_dfo');
+    }
+
+    refused((reads) => {
+        reads['aid/by-finance'].pop();
+    }, 'aid_sums_off_dfo');
+});
+
+test("a float's drift between the page's sums and DFO's passes", () => {
+    const reads = aidReads();
+    const [first] = reads['aid/by-finance'];
+
+    reads['aid/by-finance'][0] = { ...first, value: Number(first!.value) + 0.005 };
+    assert.doesNotThrow(() => aidTables(reads, { priceBase: PRICE_BASE }));
+});
+
+test('a row without a figure adds nothing', () => {
+    const reads = aidReads();
+
+    reads.aid.push({ ...reads.aid[0]!, value: Number.NaN });
+    assert.deepStrictEqual(aidTables(reads, { priceBase: PRICE_BASE }), aidRows());
 });
 
 test('a provider without a name is fine where the page prints none', () => {
@@ -163,17 +230,6 @@ test("figures that break the page's checks are refused, each check by its code",
     assert.deepEqual(
         broken(() => {}),
         [],
-    );
-    // A provider key's allocated total that its countries do not sum to.
-    assert.deepEqual(
-        broken((rows) => {
-            rows.allocatedByProvider = rows.allocatedByProvider.map((row) =>
-                row.financingProvider === US && inYear(row, LAST)
-                    ? { ...row, value: Number(row.value) + 1e9 }
-                    : row,
-            );
-        }),
-        ['aid_countries_off_allocated'],
     );
     // No Global Fund money to countries in an earlier year.
     assert.deepEqual(
@@ -228,8 +284,7 @@ test("figures that break the page's checks are refused, each check by its code",
         }),
         ['aid_gf_switch_moved'],
     );
-    // No other provider giving $1m in the first or last year. Their money to countries also
-    // drops below what the countries sum to.
+    // No other provider giving $1m in the first or last year.
     assert.deepEqual(
         broken((rows) => {
             rows.allocatedByProvider = rows.allocatedByProvider.map((row) =>
@@ -238,7 +293,7 @@ test("figures that break the page's checks are refused, each check by its code",
                     : row,
             );
         }),
-        ['aid_countries_off_allocated', 'aid_no_other_providers'],
+        ['aid_no_other_providers'],
     );
     // A recipient whose last-year total rounds to zero, kept for its rounded US dollar.
     assert.deepEqual(

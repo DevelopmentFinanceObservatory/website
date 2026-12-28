@@ -1,5 +1,5 @@
 // The UNAIDS figures by country, derived at build time from the rows of the reads in
-// _data/live-refs.json (./figures.ts).
+// _data/refs.json (./figures.ts).
 import type { Country, UnaidsFigures } from '../_data/types.ts';
 
 import { pythonRound } from '#lib/round.ts';
@@ -13,7 +13,7 @@ export type NamedFigures = Pick<Country, 'iso3' | 'name'> & UnaidsFigures;
 /** One row of a read, as `Dataset.toRows()` gives it. */
 export type UnaidsRow = Readonly<Record<string, unknown>>;
 
-/** The rows of the three reads, keyed as in live-refs.json. */
+/** The rows of the three reads, keyed as in refs.json. */
 export type UnaidsRows = {
     plhiv: readonly UnaidsRow[];
     art: readonly UnaidsRow[];
@@ -22,9 +22,11 @@ export type UnaidsRows = {
 
 const COUNTRY = 'country/';
 
-/** Why the rows of a read gave no figures: a second row for one place and year, or a row whose
- *  year or value is neither a number nor, for the value, null. */
-export type UnaidsRowsErrorCode = 'unaids_repeated_year' | 'unaids_unreadable_row';
+/** Why the rows of a read gave no figures: a second row for one place and year, a row whose year
+ *  is not a whole number or whose value is neither a number nor null, or a country the page keeps
+ *  that the read's definition does not name. */
+export type UnaidsRowsErrorCode =
+    'unaids_repeated_year' | 'unaids_unreadable_row' | 'unaids_place_not_read';
 
 /** The rows of a read break what `unaidsByCountry` assumes. */
 export class UnaidsRowsError extends Error {
@@ -46,16 +48,18 @@ const yearly = (rows: readonly UnaidsRow[], place: string): Map<number, number> 
             continue;
         }
 
-        const { time_period: year, value } = row;
+        const { value } = row;
+        // DFO writes a year as text.
+        const year = Number(row.time_period ?? Number.NaN);
 
         if (value === null || Number.isNaN(value)) {
             continue;
         }
 
-        if (typeof year !== 'number' || typeof value !== 'number') {
+        if (!Number.isInteger(year) || typeof value !== 'number') {
             throw new UnaidsRowsError(
                 'unaids_unreadable_row',
-                `${place}: a row with time_period ${String(year)} and value ${String(value)}`,
+                `${place}: a row with time_period ${String(row.time_period)} and value ${String(value)}`,
             );
         }
 

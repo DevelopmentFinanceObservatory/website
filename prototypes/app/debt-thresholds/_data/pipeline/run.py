@@ -1,17 +1,15 @@
 """The command line entry point of the data step: reads the sources and writes the files git keeps.
 
 `main` is the only place that reads the clock, opens the HTTP clients, sets up
-logging or exits. Every DFO read is a pinned ref (`pipeline.sources.pinned`):
-a plain run fetches the refs refs.json holds; `--refresh` fetches their newest
-versions; `--search` builds each read from its series code. Those two pin the
-new reads and write the refs files only after every check passes. `--no-pin`
-makes a trial run: it pins nothing and writes into a new temporary folder, or an
-`--out` outside `_data`, so the committed refs never name unpinned versions.
+logging or exits. Every DFO read is a dataset refs.json names, at its latest
+version (`pipeline.sources.reads`). A plain run takes the US rate and IDA status
+reference.json holds; `--refresh` reads the current view's again and writes the
+file once every check passes. `--out` writes into another folder, for a trial run.
 
-The step builds both base years, so a refresh pins only reads that pass every
+The step builds both base years, so a refresh keeps only inputs that pass every
 check, but commits only what comes from outside DFO: the 2024 view, whose IDS
-release the DFO no longer holds, and the inputs the page's build needs beside
-its DFO reads. The build makes the 2025 view from DFO's newest stored data
+release the DFO does not hold, and the inputs the page's build needs beside its
+DFO reads. The build makes the 2025 view from the latest data DFO holds
 (`pipeline.stored`). The step writes, into the output folder:
 
 - `coverage.md`: the countries by series for the 2024 view, the creditor-group
@@ -28,16 +26,15 @@ its DFO reads. The build makes the 2025 view from DFO's newest stored data
   message `project_service` raised for the country, or null.
 - `weo-2025.json`: the IMF WEO series of the 2025 view, by ISO3 code, series key
   and year, which the build reads beside the DFO.
-- `refs.json`: each DFO read's ref and provenance, and the reading the last
-  search made of it (Search's answer to its series code, or the pinned spec), by
-  read key; the build reads every ref at DFO's newest stored version.
 - `reference.json`: the US rate and IDA status each view is built on. A refresh
   keeps the archived view's values, so the 2024 view does not move.
 - the page's transfers parity fixture (`TRANSFERS_FIXTURE`): real net-transfers
   rows and `pipeline.transfers`' output for them, for the page's parity test.
-  A trial run writes it into its output folder.
+  A run with `--out` writes it into that folder.
 
-Each JSON file in `_data` but refs.json names its sources in `provenance.outside`,
+refs.json, which holds each read's dataset, is written by hand: a change of a
+definition is a change of the dataset (README.md, "Register a dataset"). Each other
+JSON file in `_data` names its sources in `provenance.outside`,
 which `pnpm check:data` requires of a build-read page.
 
 IDS projects service on all commitments already made, including the parts not
@@ -50,7 +47,6 @@ import argparse
 import json
 import logging
 import sys
-import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -67,7 +63,7 @@ from pipeline.output import write_envelope, write_text
 from pipeline.provenance import Ledger, base_provenance, outside_provenance, utc_stamp
 from pipeline.sources.dfo_api import fetch_dfo, ids_release
 from pipeline.sources.ids_bulk import load_ids
-from pipeline.sources.pinned import Mode, Reads
+from pipeline.sources.reads import Reads
 from pipeline.sources.reference import (
     Snapshot,
     load_capacity,
@@ -86,12 +82,14 @@ from pipeline.transfers import (
 
 log = logging.getLogger("pipeline")
 
+# How often DFO's client sends a refused request again, as the page's build does.
+MAX_RETRIES = 8
+
 # The page's transfers parity test reads this fixture, outside `_data`, so
 # `pnpm check:data` does not take its DFO rows for page data.
 TRANSFERS_FIXTURE = Paths.default().out.parent / "_lib" / "fixtures" / "transfers-parity.json"
 
 QUERIES = {
-    "refs.json": "debt-thresholds reads, each with the reading the last search made of it",
     "reference.json": (
         "debt-thresholds reference reads: FRED GS10 and World Bank lending categories by base year"
     ),
@@ -103,7 +101,7 @@ QUERIES = {
     "inputs": "The projection inputs of each of the 58 countries, base year {base}",
     "weo": "IMF WEO series of the 58 countries for base year {base}: {series}",
     "fixture": (
-        "Net-transfers rows of seven countries, one without rows, from the transfers ref, with "
+        "Net-transfers rows of seven countries, one without rows, from the transfers dataset, with "
         "pipeline.transfers' output for them"
     ),
 }
@@ -112,36 +110,20 @@ QUERIES = {
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the data step and return the process exit code."""
     parser = argparse.ArgumentParser(description="Build the debt-thresholds data files.")
+    parser.add_argument("--out", type=Path, help="output folder (default _data)")
     parser.add_argument(
-        "--out", type=Path, help="output folder (default _data, or a temporary one with --no-pin)"
-    )
-    parser.add_argument(
-        "--only", choices=("thresholds", "transfers"), help="build one part from the committed refs"
-    )
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument(
-        "--refresh", action="store_true", help="fetch the newest versions of the refs and pin them"
-    )
-    modes.add_argument(
-        "--search", action="store_true", help="build each read from its series code and pin it"
+        "--only", choices=("thresholds", "transfers"), help="build one part of the step's files"
     )
     parser.add_argument(
-        "--no-pin",
-        action="store_true",
-        help="leave new versions unpinned, for a trial run written outside _data",
+        "--refresh", action="store_true", help="read the US rate and IDA status again"
     )
     args = parser.parse_args(argv)
-    mode = Mode.SEARCH if args.search else Mode.REFRESH if args.refresh else Mode.PLAIN
-    if args.only and mode is not Mode.PLAIN:
-        # refs.json carries one `retrieved` stamp for every output, so a refresh
+    if args.only and args.refresh:
+        # reference.json carries the `retrieved` stamp of every output, so a refresh
         # rebuilds them all.
-        parser.error("--only builds from the committed refs; refresh or search without it")
+        parser.error("--only builds on the committed reference data; refresh without it")
     committed_dir = Paths.default().out
-    out = trial_out(args.out, no_pin=args.no_pin, committed=committed_dir)
-    if out is None:
-        parser.error(
-            "--no-pin writes refs that name unpinned versions; give an --out outside _data"
-        )
+    out = args.out or committed_dir
     fixture = TRANSFERS_FIXTURE if out == committed_dir else out / TRANSFERS_FIXTURE.name
 
     handler = logging.StreamHandler(sys.stdout)
@@ -153,22 +135,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     try:
         refs = read_data(committed_dir / "refs.json")
-        reference = read_data(committed_dir / "reference.json") or {}
-        if mode is Mode.PLAIN:
-            if refs is None:
-                raise DataError("refs.json is missing; run with --search.")
-            retrieved = read_retrieved(committed_dir / "refs.json")
-        else:
+        if refs is None:
+            raise DataError("refs.json is missing.")
+        reference = read_data(committed_dir / "reference.json")
+        if args.refresh:
             retrieved = utc_stamp(datetime.now(UTC))
+        elif reference is None:
+            raise DataError("reference.json is missing; run with --refresh.")
+        else:
+            retrieved = read_retrieved(committed_dir / "reference.json")
         today = date.fromisoformat(retrieved[:10])
 
-        with dfo.Client(timeout=900.0, max_retries=3) as dfo_client, httpx.Client() as client:
-            reads = Reads(dfo_client, mode=mode, committed=refs or {}, pin=not args.no_pin)
+        with (
+            dfo.Client(timeout=900.0, max_retries=MAX_RETRIES, data_api="v2") as dfo_client,
+            httpx.Client() as client,
+        ):
+            reads = Reads(dfo_client, refs=refs)
             release = ids_release(dfo_client)
+            both = views(today, current_ids=release)
             snapshots = view_snapshots(
-                views(today, current_ids=release),
-                reference.get("views", {}),
-                mode=mode,
+                both,
+                (reference or {}).get("views", {}),
+                refresh=args.refresh,
                 client=client,
                 today=today,
             )
@@ -184,41 +172,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             if args.only != "thresholds":
                 build_transfer_fixture(fixture, reads=reads, retrieved=retrieved)
-            if mode is not Mode.PLAIN:
-                if code != 0:
-                    print("fetch.py: the checks failed, so nothing was pinned.", file=sys.stderr)
-                    return code
-                # Pin only now that check_actuals and the coverage check hold.
-                reads.keep()
     except DataError as error:
         print(f"fetch.py: {error}", file=sys.stderr)
         return 1
 
-    if mode is not Mode.PLAIN:
-        write_refs(
-            out,
-            reads,
-            committed=refs or {},
-            snapshots=snapshots,
-            both=views(today, current_ids=release),
-            retrieved=retrieved,
-        )
-        log.info("pinned %d new member(s).", reads.pins)
+    if args.refresh:
+        if code != 0:
+            print("fetch.py: the checks failed, so reference.json is unchanged.", file=sys.stderr)
+            return code
+        write_reference(out, snapshots=snapshots, both=both, retrieved=retrieved)
     if out != committed_dir:
         log.info("wrote the outputs into %s.", out)
     return code
-
-
-def trial_out(out: Path | None, *, no_pin: bool, committed: Path) -> Path | None:
-    """Return the output folder, or None for a `--no-pin` run told to write into `committed`.
-
-    A `--no-pin` run without `--out` writes into a new temporary folder.
-    """
-    if not no_pin:
-        return out or committed
-    if out is None:
-        return Path(tempfile.mkdtemp(prefix="debt-thresholds-trial-"))
-    return None if out.resolve().is_relative_to(committed.resolve()) else out
 
 
 def read_data(path: Path) -> Any:
@@ -231,29 +196,20 @@ def read_retrieved(path: Path) -> str:
     return json.loads(path.read_text())["provenance"]["retrieved"]
 
 
-def write_refs(
-    out: Path,
-    reads: Reads,
-    *,
-    committed: Mapping[str, Any],
-    snapshots: Mapping[str, Snapshot],
-    both: Sequence[View],
-    retrieved: str,
+def write_reference(
+    out: Path, *, snapshots: Mapping[str, Snapshot], both: Sequence[View], retrieved: str
 ) -> None:
-    """Write refs.json, each read with its reading, and reference.json."""
-    sdk = dfo.__version__
-    write_envelope(
-        out / "refs.json",
-        base_provenance(sdk_version=sdk, query=QUERIES["refs.json"], retrieved=retrieved),
-        {**committed, **reads.records},
-    )
+    """Write reference.json, the US rate and IDA status each view is built on."""
     ledger = Ledger()
     for view in both:
         record_reference(ledger, view, snapshots[str(view.base)])
     write_envelope(
         out / "reference.json",
         outside_provenance(
-            ledger.preloads, sdk_version=sdk, query=QUERIES["reference.json"], retrieved=retrieved
+            ledger.preloads,
+            sdk_version=dfo.__version__,
+            query=QUERIES["reference.json"],
+            retrieved=retrieved,
         ),
         {"views": dict(snapshots)},
     )
@@ -309,8 +265,8 @@ def build_thresholds(
             "source": "capacity.csv",
         }
     )
-    # The current view is built for its checks, so a refresh pins only reads that
-    # pass them; the page's build makes it again from DFO's newest stored data.
+    # The current view is built for its checks, so a refresh keeps only inputs that
+    # pass them; the page's build makes it again from the latest data DFO holds.
     weo_ledger = Ledger()
     new, weo = assemble(current, Ledger(), weo_ledger, use_dfo=True)
 
@@ -382,10 +338,10 @@ def series_json(values: Mapping[int, float]) -> dict[str, float]:
 
 
 def build_transfer_fixture(path: Path, *, reads: Reads, retrieved: str) -> None:
-    """Refresh the transfers ref and write the page's parity fixture from groups.csv and it."""
+    """Read the transfers dataset and write the page's parity fixture from groups.csv and it."""
     with (Paths.default().out / "groups.csv").open(newline="") as lines:
         members = parse_groups(lines)
-    rows = read_net_transfers([member["iso3"] for member in members], reads=reads)
+    rows = read_net_transfers(reads=reads)
     years, countries = transfers_by_country(rows, members)
     path.parent.mkdir(parents=True, exist_ok=True)
     write_envelope(

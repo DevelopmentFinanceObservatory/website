@@ -1,8 +1,6 @@
 // The shape of what the build reads from DFO (_lib/build.ts): the figures, the definitions and
 // the reader's currency offer, read by _lib and the page's components. Both import it with
 // `import type`, so it never reaches the bundle.
-import type { BaseIdentity, ConversionCurrency } from '@developmentfinance/client/wire';
-
 /** The OECD counts of a donor's ODA the page sets side by side. */
 export type CountKey = 'gross' | 'grantEquivalent' | 'net' | 'commitments' | 'headline';
 
@@ -52,19 +50,27 @@ export type Definition = {
     url?: string;
 };
 
-/** A monetary series' Search identity, with no provider and no unit bound. */
-export type LiveIdentity = { key: SeriesKey; sentence: string; identity: BaseIdentity };
+/** A monetary series and the dataset of its figures at current prices, which an edit converts. */
+export type LiveSeries = { key: SeriesKey; dataset: string };
 
-/** The currencies and base years Search converts every monetary series to. */
-export type Offer = {
-    /** the base year a constant-price request that names none completes to */
-    defaultBaseYear: number;
-    currencies: ConversionCurrency[];
+/** A first and a last year. */
+export type Years = { from: number; to: number };
+
+/** A currency DFO converts every monetary series to. */
+export type OfferedCurrency = {
+    code: string;
+    /** the plural noun DFO names it by, such as euros */
+    noun: string;
+    /** whether it converts at current prices */
+    current: boolean;
+    /** the run of base years it converts at constant prices of, or null when it does not */
+    baseYears: { min: number; max: number } | null;
+    /** the years a series is cut to at a price basis, for a series with a year that has no
+     *  exchange rate */
+    windows: Record<Prices, Partial<Record<SeriesKey, Years>>>;
 };
 
-export type LiveData = {
-    /** the most entries one resolve request takes */
-    maxEntries: number;
-    identities: LiveIdentity[];
-    offer: Offer;
-};
+/** The currencies and base years DFO converts every monetary series to. */
+export type Offer = { currencies: OfferedCurrency[] };
+
+export type LiveData = { series: LiveSeries[]; offer: Offer };

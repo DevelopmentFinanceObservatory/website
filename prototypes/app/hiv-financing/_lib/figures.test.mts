@@ -1,38 +1,59 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { AID_KEYS, AidRowsError, GF_KEYS, RECIPE_KEYS, YEARS } from './aid.ts';
-import { hivFromRows, type HivKey, hivSources } from './figures.ts';
-import { AID_DATA, AID_READ_ROWS, aidRows } from './rowsFixture.mts';
+import refs from '../_data/refs.json' with { type: 'json' };
 
-const LAST = YEARS.at(-1)!;
+import { AidRowsError, YEARS } from './aid.ts';
+import { hivFromRows, type HivKey, hivSources } from './figures.ts';
+import { AID_DATA, AID_READ_ROWS, aidReads, byFinance } from './rowsFixture.mts';
+import { UnaidsRowsError } from './unaids.ts';
+
+const LAST = String(YEARS.at(-1));
+const FIRST = String(YEARS[0]);
+
+/** One row of a UNAIDS read, in the columns DFO's versions carry. */
+const unaidsRow = (
+    series: string,
+    place: string,
+    year: string,
+    value: number | null,
+): Record<string, unknown> => ({
+    stat_var: `undata/unaids/${series}`,
+    observationAbout: place,
+    observationAbout_label: place,
+    time_period: year,
+    value,
+    unit: null,
+    status: null,
+});
 
 const rows = (): Record<HivKey, Record<string, unknown>[]> => ({
-    ...aidRows(),
-    aid: AID_READ_ROWS,
+    ...aidReads(),
     plhiv: [
-        { observationAbout: 'country/KEN', time_period: LAST, value: 1_400_000 },
-        { observationAbout: 'country/CIV', time_period: LAST, value: 200_000 },
+        unaidsRow('PLWH', 'country/KEN', LAST, 1_400_000),
+        unaidsRow('PLWH', 'country/CIV', LAST, 200_000),
         // A region the page leaves out.
-        { observationAbout: 'africa', time_period: LAST, value: 25_000_000 },
+        unaidsRow('PLWH', 'africa', LAST, 25_000_000),
     ],
-    art: [{ observationAbout: 'country/KEN', time_period: LAST, value: 87.3 }],
+    art: [
+        unaidsRow('ART_COV', 'country/KEN', LAST, 87.3),
+        unaidsRow('ART_COV', 'country/CIV', LAST, null),
+    ],
     deaths: [
-        { observationAbout: 'country/KEN', time_period: YEARS[0], value: 30_000 },
-        { observationAbout: 'country/KEN', time_period: LAST, value: 20_000 },
+        unaidsRow('AIDS_DTH', 'country/KEN', FIRST, 30_000),
+        unaidsRow('AIDS_DTH', 'country/KEN', LAST, 20_000),
     ],
 });
 
 test('the figures are the aid figures, named from the aid read, and UNAIDS for each country', () => {
-    assert.deepStrictEqual(hivFromRows(rows()), {
+    assert.deepStrictEqual(hivFromRows(refs.data, rows()), {
         data: AID_DATA,
         unaids: {
             KEN: {
                 plhiv: 1_400_000,
                 art: 87.3,
                 deaths: YEARS.map((year) =>
-                    year === YEARS[0] ? 30_000 : year === LAST ? 20_000 : null,
+                    String(year) === FIRST ? 30_000 : String(year) === LAST ? 20_000 : null,
                 ),
             },
             CIV: { plhiv: 200_000, art: null, deaths: YEARS.map(() => null) },
@@ -47,11 +68,11 @@ test('a build read whose labels or figures break a check fails', () => {
         row.financingProvider === 'country/GBR' ? { ...row, financingProvider_label: null } : row,
     );
     assert.throws(
-        () => hivFromRows(unlabelled),
+        () => hivFromRows(refs.data, unlabelled),
         (error) => error instanceof AidRowsError && error.code === 'aid_unlabelled',
     );
 
-    // A country recipient of the aid read with no aid party, so its money is not counted.
+    // A country recipient that DFO marks residual, so its money counts as unallocated.
     const extra = rows();
 
     extra.aid = [
@@ -60,10 +81,12 @@ test('a build read whose labels or figures break a check fails', () => {
             ...AID_READ_ROWS[0]!,
             financingRecipient: 'country/UGA',
             financingRecipient_label: 'Uganda',
+            financingRecipient_party_kind: 'residual',
         },
     ];
+    extra['aid/by-finance'] = byFinance(extra.aid);
     assert.throws(
-        () => hivFromRows(extra),
+        () => hivFromRows(refs.data, extra),
         (error) =>
             error instanceof AidRowsError &&
             error.code === 'aid_checks_failed' &&
@@ -71,23 +94,24 @@ test('a build read whose labels or figures break a check fails', () => {
     );
 });
 
-test('the build reads each recipe, the Global Fund and aid reads, and the UNAIDS reads', () => {
-    const refs = JSON.parse(
-        readFileSync(new URL('../_data/live-refs.json', import.meta.url), 'utf8'),
-    ).data;
-    const sources = hivSources(refs);
-    const readKeys = [...GF_KEYS, 'aid', 'plhiv', 'art', 'deaths'] as const;
+test('a country the page keeps that the deaths read does not name fails the build', () => {
+    const { deaths } = refs.data;
+    const place = deaths.definition.roles.place.filter((each) => each !== 'country/KEN');
+    const without = { ...deaths, definition: { ...deaths.definition, roles: { place } } };
 
-    assert.deepEqual(
-        Object.keys(sources).toSorted(),
-        [...AID_KEYS, 'aid', 'plhiv', 'art', 'deaths'].toSorted(),
+    assert.throws(
+        () => hivFromRows({ ...refs.data, deaths: without }, rows()),
+        (error) => error instanceof UnaidsRowsError && error.code === 'unaids_place_not_read',
     );
+});
 
-    for (const key of RECIPE_KEYS) {
-        assert.ok('recipe' in sources[key], key);
-    }
+test('the build reads every dataset of refs.json, the sums by finance from the aid read', () => {
+    const sources = hivSources(refs.data);
 
-    for (const key of readKeys) {
-        assert.deepEqual(sources[key], { ref: refs[key] }, key);
-    }
+    assert.deepEqual(Object.keys(sources).toSorted(), Object.keys(refs.data).toSorted());
+    assert.deepEqual(sources['aid/by-finance'], {
+        dataset: refs.data['aid/by-finance'].dataset,
+        inputs: { aid: refs.data.aid.dataset },
+        expects: ['combinations_missing'],
+    });
 });

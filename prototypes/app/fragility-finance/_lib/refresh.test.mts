@@ -9,8 +9,6 @@ import { recipientGroups, sources } from './figures.ts';
 import { context } from './fixture.mts';
 import { loadRefresh, profilesOf } from './refresh.ts';
 
-import { assertSameSources } from '#lib/sameSources.mts';
-
 const profiles = parseClassification(
     readFileSync(new URL('../_data/fragility-2026.tsv', import.meta.url), 'utf8'),
 );
@@ -24,5 +22,5 @@ test('the browser reads again the sources the build reads', async () => {
     const { sources: loaded } = await loadRefresh(built);
 
     // As _lib/build.ts reads them, from the classification file.
-    assertSameSources(loaded, sources(refs.data, recipientGroups(refs.data, profiles)));
+    assert.deepEqual(loaded, sources(refs.data, recipientGroups(refs.data, profiles)));
 });

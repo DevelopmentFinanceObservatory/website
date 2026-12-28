@@ -13,7 +13,7 @@ export const BuiltSeries = async () => {
     return <SeriesChart series={value} />;
 };
 
-/** DFO's citation for the read. */
+/** The citation of the read. */
 export const Citation = async () => {
     const { value } = await readBuilt(page);
 

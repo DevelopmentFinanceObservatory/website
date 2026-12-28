@@ -1,13 +1,15 @@
-// The page's figures from the rows of its 19 reads of DAC1, which the build takes at DFO's newest
-// stored versions (_lib/build.ts) and the browser takes again when DFO stores newer data
+// The page's figures from the rows of its 19 reads of DAC1, which the build takes at DFO's latest
+// versions (_lib/build.ts) and the browser takes again when DFO stores newer data
 // (_lib/refresh.ts). It refuses rows that break a rule the figures rest on, which fails the build
 // and, in the browser, keeps the built figures.
 import type { Row } from '@developmentfinance/client/types';
 
 import type { ByYear, CountsData, Donor, Prices, SeriesKey } from '../_data/types.ts';
 
-import type { Derive, LiveSource } from '#lib/liveRead.ts';
+import { citationLine } from '#lib/citation.ts';
+import { type Derive, type LiveSource, type Ref, sourceOf } from '#lib/liveRead.ts';
 import { recordOf } from '#lib/record.ts';
+import { unitOf } from '#lib/unit.ts';
 
 /** The monetary series, in the order the page lists them. */
 export const MONETARY: readonly SeriesKey[] = [
@@ -22,7 +24,7 @@ export const MONETARY: readonly SeriesKey[] = [
     'grossNonGrants',
 ];
 
-/** A key of refs.json and live-refs.json: a series in one price basis, or the ODA/GNI ratio. */
+/** A key of refs.json: a series in one price basis, or the ODA/GNI ratio. */
 export type ReadKey = `${SeriesKey}/${Prices}` | 'odaGni/ratio';
 
 export const READ_KEYS: readonly ReadKey[] = [
@@ -129,12 +131,12 @@ const valuesOf = (
             throw new Error(`${key}: several rows for ${provider} in ${year}.`);
         }
 
-        bases.add(row.price_basis);
+        bases.add(prices === 'ratio' ? prices : unitOf(row)?.prices);
         byYear.set(year, Number(row.value));
         values.set(provider, byYear);
         providers.set(provider, {
             name: GROUP_NAMES[provider] ?? String(row.financingProvider_label),
-            isGroup: row.financingProvider_kind === 'total',
+            isGroup: row.financingProvider_party_kind === 'total',
         });
     }
 
@@ -204,10 +206,10 @@ const differ = (a: number, b: number, relative: number, absolute: number): boole
     Math.abs(a - b) > Math.max(relative * Math.abs(b), absolute);
 
 /**
- * Every rule the reads break that the page's figures rest on; empty when all hold. Each read serves one member; the known values,
- * group flags, renamed groups and duplicate groups hold; the OECD headline equals net
- * disbursements before 2018 and grant equivalents from 2018, within 0.1% or $10,000; and
- * constant prices equal current prices in the base year, within 0.01% or $10,000.
+ * Every rule the reads break that the page's figures rest on; empty when all hold. Each read
+ * serves one member; the known values, group flags, renamed groups and duplicate groups hold; the
+ * OECD headline equals net disbursements before 2018 and grant equivalents from 2018, within 0.1%
+ * or $10,000; and constant prices equal current prices in the base year, within 0.01% or $10,000.
  */
 const problems = (
     read: (key: ReadKey) => Values,
@@ -348,16 +350,27 @@ export const countsFromRows = (
 export type BuiltCounts = { data: CountsData; citation: string };
 
 /** The page's figures from the rows, and the citation the gross read gives. */
-export const deriveCounts: Derive<ReadKey, BuiltCounts> = (rows, datasets) => ({
+export const deriveCounts: Derive<ReadKey, BuiltCounts> = (rows, reads) => ({
     data: countsFromRows(rows, {
         years: [...YEARS],
         baseYear: BASE_YEAR,
-        members: recordOf(READ_KEYS, (key) => datasets[key].members.length),
+        members: recordOf(READ_KEYS, (key) => reads[key].data.members.length),
     }),
-    citation: datasets['gross/current'].citation.text,
+    citation: citationLine(reads['gross/current']),
 });
 
-/** The page's 19 DAC1 reads of `refs`, live-refs.json's `data`, by key. */
-export const countsSources = (
-    refs: Readonly<Record<ReadKey, unknown>>,
-): Record<ReadKey, LiveSource> => recordOf(READ_KEYS, (key) => ({ ref: refs[key] }));
+/** The reads of grant equivalents in constant prices, which hold a provider the deflator table
+ *  lacks a value for. The page leaves that provider's constant-price figures blank. */
+const WITHOUT_DEFLATOR: readonly ReadKey[] = ['grantEquivalent/constant', 'headline/constant'];
+
+/** The page's 19 DAC1 reads of `refs`, refs.json's `data`, by key. The gross read asks for its
+ *  version's facts, from which the citation takes its year. */
+export const countsSources = (refs: Readonly<Record<string, Ref>>): Record<ReadKey, LiveSource> =>
+    recordOf(READ_KEYS, (key) => ({
+        ...sourceOf(
+            refs,
+            key,
+            WITHOUT_DEFLATOR.includes(key) ? ['deflator_missing_omitted'] : undefined,
+        ),
+        ...(key === 'gross/current' && { facts: true as const }),
+    }));

@@ -17,6 +17,8 @@ import {
 } from './figures.ts';
 import { LAST_PAID_YEAR } from './profile.ts';
 
+import type { Ref } from '#lib/liveRead.ts';
+
 const profile = (iso3: string, tier: Profile['tier'] = 'extreme', rank = 1): Profile => ({
     iso3,
     name: iso3,
@@ -33,37 +35,28 @@ const profile = (iso3: string, tier: Profile['tier'] = 'extreme', rank = 1): Pro
     },
 });
 
-/** A ref of one member whose definition binds `destination` to `places`. */
-const refOf = (places: readonly string[] = []) => {
-    const specId = `spec_${'a'.repeat(32)}`;
-    const entities = places.length === 0 ? {} : { destination: places };
+/** A dataset whose definition names `recipients`. */
+const refOf = (recipients: readonly string[] = []): Ref => ({
+    dataset: `spec_${'a'.repeat(32)}`,
+    definition: recipients.length === 0 ? {} : { roles: { recipient: recipients } },
+});
 
-    return {
-        format_version: 1,
-        members: [
-            {
-                parts: [],
-                sentence: 'Gross ODA',
-                spec: {
-                    spec_id: specId,
-                    definition: { schema_version: 1, spec_id: specId, identity: { entities } },
-                },
-                content_version: `cv_${'b'.repeat(32)}`,
-                artifact: {
-                    digest: `sha256:${'c'.repeat(64)}`,
-                    rendering: { format: 'parquet', bundle: false },
-                },
-            },
-        ],
-    };
-};
+/** The dataset DFO derives from `input`. */
+const derivedOf = (input: string): Ref => ({
+    dataset: `spec_${'b'.repeat(32)}`,
+    definition: { inputs: { [input]: `spec_${'a'.repeat(32)}` }, steps: [] },
+});
+
+const DERIVED = [
+    'aid-1/purposes',
+    'climate-total/total',
+    'climate-adaptation/total',
+    'climate-mitigation/total',
+];
 
 const ROW_READS = [
     'donors2025',
     'donors2025-eu',
-    'climate-total',
-    'climate-adaptation',
-    'climate-mitigation',
     'remittances',
     'fdi',
     'debtService',
@@ -75,9 +68,10 @@ const ROW_READS = [
 
 /** refs.json with one CRS aid read and its OOF read, both of `places`. */
 const refsOf = (places: readonly string[], oof: readonly string[] = places): Refs => ({
-    'aid-1': { ref: refOf(places) },
-    'oof-1': { ref: refOf(oof) },
-    ...Object.fromEntries(ROW_READS.map((key) => [key, { ref: refOf() }])),
+    'aid-1': refOf(places),
+    'oof-1': refOf(oof),
+    ...Object.fromEntries(DERIVED.map((key) => [key, derivedOf('aid')])),
+    ...Object.fromEntries(ROW_READS.map((key) => [key, refOf()])),
 });
 
 const byRecipient = (place: string, year: number, value: number): Row => ({
@@ -87,7 +81,7 @@ const byRecipient = (place: string, year: number, value: number): Row => ({
 });
 const byPlace = (place: string, year: number, value: number): Row => ({
     observationAbout: `country/${place}`,
-    time_period: year,
+    time_period: String(year),
     value,
 });
 const byProvider = (provider: string, value: number, place: string, year = 2024): Row => ({
@@ -102,15 +96,29 @@ const byPurpose = (place: string, code: number | string, value: number): Row => 
     time_period: '2024',
     value,
 });
-const labelled = (provider: string, label: string): Row => ({
-    financingProvider: provider,
+/** One of an aid read's rows, in 2024 unless `year` says another, of the variable for `finance`. */
+const given = (
+    label: string,
+    provider: string,
+    value: number | null,
+    place: string,
+    year = 2024,
+    finance = 110,
+): Row => ({
+    ...byProvider(provider, 0, place, year),
+    stat_var: `Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance${finance}_Nominal`,
+    value,
     financingProvider_label: label,
-    value: 1,
+    financingProvider_party_kind: 'party',
+    financingRecipient_party_kind: 'party',
+    unit_label: 'Constant 2024 US dollars',
+    status: null,
 });
+const [IDA, DEU] = ['International Development Association', 'Germany'];
 /** DAC1 rows of `provider`'s total ODA in 2024 and 2025. */
 const dac1 = (provider: string, first: number, last: number): Row[] => [
-    { financingProvider: provider, time_period: 2024, value: first },
-    { financingProvider: provider, time_period: 2025, value: last },
+    { financingProvider: provider, time_period: '2024', value: first },
+    { financingProvider: provider, time_period: '2025', value: last },
 ];
 
 const PROFILES = [profile('AAA'), profile('BBB', 'high', 2)];
@@ -125,16 +133,14 @@ const ROWS: Record<string, Row[]> = {
         byPurpose('AAA', 11110, 600.5),
         byPurpose('BBB', 11110, 50),
     ],
-    'aid-1/providers': [
-        byProvider('IDA', 400, 'AAA'),
-        byProvider('country/DEU', 600, 'AAA'),
-        byProvider('IDA', 50, 'BBB'),
-        byProvider('IDA', 9, 'BBB', 2023),
-    ],
     'aid-1': [
-        labelled('IDA', 'International Development Association'),
-        labelled('country/DEU', 'Germany'),
-        labelled('country/DEU', 'Germany'),
+        given(IDA, 'IDA', 400, 'AAA'),
+        given(DEU, 'country/DEU', 250, 'AAA'),
+        // A grant and a loan of one provider, recipient and year, and a row without a value.
+        given(DEU, 'country/DEU', 350, 'AAA', 2024, 421),
+        given(DEU, 'country/DEU', null, 'AAA', 2024, 520),
+        given(IDA, 'IDA', 50, 'BBB'),
+        given(IDA, 'IDA', 9, 'BBB', 2023),
     ],
     'oof-1': [byRecipient('AAA', 2024, 15), byRecipient('AAA', 2024, 5)],
     donors2025: dac1('country/DEU', 100_000, 88_586),
@@ -155,53 +161,19 @@ const ROWS: Record<string, Row[]> = {
     dtp3: [byPlace('BBB', 2024, 0.125)],
 };
 
-test('the sources are two recipes and the rows per CRS aid read, the climate recipes, and the other reads as rows', () => {
-    const found = sources(refsOf(GROUPS['aid-1']), GROUPS);
-    const recipes = [
-        'aid-1/purposes',
-        'aid-1/providers',
-        'climate-total/total',
-        'climate-adaptation/total',
-        'climate-mitigation/total',
-    ];
-    const rows = [
-        'aid-1',
-        'oof-1',
-        'donors2025',
-        'donors2025-eu',
-        'remittances',
-        'fdi',
-        'debtService',
-        'population',
-        'stunting',
-        'water',
-        'dtp3',
-    ];
+test('the sources are every dataset of refs.json but the inputs only DFO reads', () => {
+    const refs = refsOf(GROUPS['aid-1']);
+    const found = sources({ ...refs, 'climate-total': refOf() }, GROUPS);
 
-    assert.deepEqual(Object.keys(found), [...recipes, ...rows]);
+    assert.deepEqual(Object.keys(found).toSorted(), Object.keys(refs).toSorted());
     assert.deepEqual(
-        Object.entries(found)
-            .filter(([, source]) => 'recipe' in source)
-            .map(([key]) => key),
-        recipes,
+        Object.keys(found).filter((key) => found[key]!.inputs !== undefined),
+        DERIVED,
     );
-
-    const tree = (key: string) => {
-        const source = found[key];
-
-        assert.ok(source !== undefined && 'recipe' in source);
-
-        return JSON.stringify(source.recipe.tree());
-    };
-
-    // No filter by purpose, which DFO sums on a slower path.
-    assert.doesNotMatch(tree('aid-1/purposes'), /filter/);
-    assert.match(tree('aid-1/purposes'), /crsPurpose/);
-    assert.match(tree('aid-1/providers'), /"2024"/);
     assert.throws(() => sources({}, GROUPS), /refs.json holds no aid-1/);
 });
 
-test("the recipients of each CRS read come from its ref's definition", () => {
+test('the recipients of each CRS read come from its definition', () => {
     const places = ['country/BBB', 'country/AAA'];
 
     assert.deepEqual(recipientGroups(refsOf(places), PROFILES), { 'aid-1': places });
@@ -218,8 +190,8 @@ test("the recipients of each CRS read come from its ref's definition", () => {
         /oof-1 holds other recipients than aid-1/,
     );
     assert.throws(
-        () => recipientGroups({ ...refsOf(places), 'aid-1': { ref: refOf() } }, PROFILES),
-        /aid-1 binds no destination/,
+        () => recipientGroups({ ...refsOf(places), 'aid-1': refOf() }, PROFILES),
+        /aid-1 names no recipient/,
     );
 });
 
@@ -318,7 +290,7 @@ test('a provider the aid reads give no label, or two, is refused', () => {
     assert.throws(
         () =>
             deriveFigures(
-                { ...ROWS, 'aid-1/providers': [byProvider('country/FRA', 1, 'AAA')] },
+                { ...ROWS, 'aid-1': [byProvider('country/FRA', 1, 'AAA')] },
                 PROFILES,
                 GROUPS,
             ),
@@ -327,7 +299,7 @@ test('a provider the aid reads give no label, or two, is refused', () => {
     assert.throws(
         () =>
             deriveFigures(
-                { ...ROWS, 'aid-1': [...ROWS['aid-1']!, labelled('IDA', 'IDA')] },
+                { ...ROWS, 'aid-1': [...ROWS['aid-1']!, given('IDA', 'IDA', 1, 'AAA')] },
                 PROFILES,
                 GROUPS,
             ),
@@ -369,17 +341,13 @@ const MOZ_2024 = KNOWN.find(({ iso3, year }) => iso3 === 'MOZ' && year === 2024)
 
 const passing = ({
     providers = PROVIDERS,
-    given = 1e6,
+    each = 1e6,
     oof = 300e6,
-}: { providers?: readonly string[]; given?: number; oof?: number } = {}): Record<
-    string,
-    Row[]
-> => ({
+}: { providers?: readonly string[]; each?: number; oof?: number } = {}): Record<string, Row[]> => ({
     'aid-1/purposes': PLACES.map((iso3) => byPurpose(iso3, 11110, 1e9)),
-    'aid-1/providers': PLACES.flatMap((iso3) =>
-        providers.map((provider) => byProvider(provider, given, iso3)),
+    'aid-1': PLACES.flatMap((iso3) =>
+        providers.map((provider) => given(`Provider ${provider}`, provider, each, iso3)),
     ),
-    'aid-1': providers.map((provider) => labelled(provider, `Provider ${provider}`)),
     'oof-1': PLACES.map((iso3) => byRecipient(iso3, 2024, oof)),
     donors2025: [],
     'donors2025-eu': [],
@@ -442,7 +410,7 @@ test('each structural check refuses the figures that break it', () => {
         ],
         ['group_short_of_donors', passing({ providers: PROVIDERS.slice(0, 5) })],
         // Six donors of 1bn to each context give 372bn of 62bn in ODA.
-        ['donors_above_oda', passing({ given: 1e9 })],
+        ['donors_above_oda', passing({ each: 1e9 })],
         // 62 times 400m is 24.8bn, above 21.875bn.
         ['oof_out_of_range', passing({ oof: 400e6 })],
         // 62 times 200m is 12.4bn, below 13.125bn.

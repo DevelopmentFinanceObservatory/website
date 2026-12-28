@@ -8,7 +8,6 @@ from pipeline import sources
 from pipeline.config import views
 from pipeline.countries import COUNTRIES, ISO3
 from pipeline.errors import DataError
-from pipeline.sources.pinned import Mode
 from pipeline.sources.reference import (
     capacity_notes,
     parse_ida,
@@ -74,25 +73,24 @@ def live(monkeypatch) -> list[int]:
     return called
 
 
-@pytest.mark.parametrize("mode", [Mode.REFRESH, Mode.SEARCH])
-def test_a_refresh_keeps_the_archived_view_and_reads_the_current_one(monkeypatch, mode):
+def test_a_refresh_keeps_the_archived_view_and_reads_the_current_one(monkeypatch):
     called = live(monkeypatch)
     committed = {"2024": {"read": "2026-11-16"}, "2025": {"read": "2026-11-16"}}
-    snapshots = view_snapshots(BOTH, committed, mode=mode, client=None, today=TODAY)
+    snapshots = view_snapshots(BOTH, committed, refresh=True, client=None, today=TODAY)
     assert called == [2025]
     assert snapshots == {"2024": committed["2024"], "2025": {"read": "2026-11-19", "base": 2025}}
 
 
 def test_a_refresh_reads_a_view_the_file_lacks(monkeypatch):
     called = live(monkeypatch)
-    view_snapshots(BOTH, {}, mode=Mode.REFRESH, client=None, today=TODAY)
+    view_snapshots(BOTH, {}, refresh=True, client=None, today=TODAY)
     assert called == [2024, 2025]
 
 
 def test_a_plain_run_takes_every_committed_view_and_refuses_a_missing_one(monkeypatch):
     called = live(monkeypatch)
     committed = {"2024": {"read": "a"}, "2025": {"read": "b"}}
-    assert view_snapshots(BOTH, committed, mode=Mode.PLAIN, client=None, today=TODAY) == committed
+    assert view_snapshots(BOTH, committed, refresh=False, client=None, today=TODAY) == committed
     with pytest.raises(DataError, match="no 2025 view"):
-        view_snapshots(BOTH, {"2024": {}}, mode=Mode.PLAIN, client=None, today=TODAY)
+        view_snapshots(BOTH, {"2024": {}}, refresh=False, client=None, today=TODAY)
     assert called == []

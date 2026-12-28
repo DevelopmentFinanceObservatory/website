@@ -2,7 +2,7 @@
 // (lib/storedCheck.ts): every source the build read, derived as the build derives them. The
 // contexts and their classification come from the built figures, which carry each context's
 // profile, so the browser needs no copy of the OECD's file. refs.json loads only here, when a
-// spec changed.
+// dataset has a newer version.
 import type { Profile } from './classification.ts';
 import type { Figures } from './figures.ts';
 

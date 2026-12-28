@@ -1,15 +1,14 @@
+import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import liveRefs from '../_data/live-refs.json' with { type: 'json' };
+import refs from '../_data/refs.json' with { type: 'json' };
 
 import { hivSources } from './figures.ts';
 import { loadRefresh } from './refresh.ts';
-
-import { assertSameSources } from '#lib/sameSources.mts';
 
 test('the browser reads again the sources the build reads', async () => {
     const { sources } = await loadRefresh();
 
     // As _lib/build.ts reads them.
-    assertSameSources(sources, hivSources(liveRefs.data));
+    assert.deepEqual(sources, hivSources(refs.data));
 });

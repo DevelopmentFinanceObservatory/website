@@ -1,11 +1,11 @@
-"""Offline tests for the DFO helpers, the series codes and the pinned specs file."""
+"""Offline tests for the DFO helpers and the datasets refs.json names."""
 
-import copy
 import json
 from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 from pipeline.errors import DataError
@@ -14,14 +14,15 @@ from pipeline.sources.dfo_api import (
     CHINA_KEYS,
     CODES,
     DFO_KEYS,
+    GDP,
+    IDS_NODE,
     IMF,
     Collected,
     by_creditor,
     check_roles,
-    pinned_specs,
+    ids_release,
     put,
 )
-from pipeline.sources.pinned import Mode, Reads
 
 
 def test_put_stores_one_value_per_country_year():
@@ -36,119 +37,88 @@ def test_put_refuses_several_rows_per_country_year():
         put(collected, [("KEN", 2020, 1.0), ("KEN", 2020, 2.0)], "ppg_stock")
 
 
-def test_codes_and_pinned_specs_cover_every_reading_the_fetch_maps_once():
-    specs = pinned_specs()
-    assert not set(CODES) & set(specs)
-    assert set(CODES) | set(specs) == set(DFO_KEYS) | set(CHINA_KEYS)
-    assert all(pin["definition"]["spec_id"].startswith("spec_") for pin in specs.values())
+REFS = json.loads((Path(__file__).parent.parent / "refs.json").read_text())["data"]
 
 
-class Analysis:
-    """DFO's filter and aggregate over fixed rows, by the origin each keeps."""
-
-    def __init__(self, rows: dict[str, list[dict]]) -> None:
-        self.rows = rows
-
-    def _frame(self, rows: list[dict]):
-        import pandas as pd
-
-        columns = ["financingRecipient", "time_period", "value"]
-        return SimpleNamespace(to_pandas=lambda: pd.DataFrame(rows, columns=columns))
-
-    def filter(self, ref, *, keep):
-        rows = self.rows.get(keep["origin"], [])
-        return Sized(self._frame(rows), len(rows))
-
-    def aggregate(self, ref, *, by):
-        assert by == "destination"
-        return self._frame(self.rows["sum"])
+def test_refs_hold_every_reading_the_fetch_maps_once_under_its_series_code():
+    keys = [*CODES, GDP]
+    assert sorted(keys) == sorted([*DFO_KEYS, *CHINA_KEYS])
+    assert {key: REFS[key].get("code") for key in keys} == {**CODES, GDP: None}
 
 
-class Sized(SimpleNamespace):
-    def __init__(self, inner, size: int) -> None:
-        super().__init__(to_pandas=inner.to_pandas)
-        self.size = size
-
-    def __len__(self) -> int:
-        return self.size
-
-
-def reads(client) -> Reads:
-    """Reads that run each cut on the ref's own version, as a plain run does."""
-    return Reads(client, mode=Mode.PLAIN, committed={})
-
-
-def row(iso3: str, year: str, value: float | None) -> dict:
-    return {"financingRecipient": f"country/{iso3}", "time_period": year, "value": value}
+def rows(*cells: tuple[str, str, str, float | None]) -> pd.DataFrame:
+    """A by-creditor frame of (debtor, creditor, year, value) rows, years as text."""
+    return pd.DataFrame(
+        [
+            {
+                "financingRecipient": f"country/{iso3}",
+                "financingProvider": creditor,
+                "time_period": year,
+                "value": value,
+            }
+            for iso3, creditor, year, value in cells
+        ]
+    )
 
 
 def test_by_creditor_cuts_china_and_sums_creditors_for_service():
-    client = SimpleNamespace(
-        analysis=Analysis(
-            {
-                CHINA: [row("KEN", "2020", 2.0), row("KEN", "2021", None), row("XXX", "2020", 1.0)],
-                "sum": [row("KEN", "2020", 9.0)],
-            }
-        )
-    )
+    cells = [
+        ("KEN", CHINA, "2020", 2.0),
+        ("KEN", "country/FRA", "2020", 7.0),
+        ("KEN", CHINA, "2021", None),
+        ("XXX", CHINA, "2020", 1.0),
+    ]
     sums: dict = defaultdict(dict)
-    frame = by_creditor(reads(client), "service_by_creditor", "ref", sums)
+    frame = by_creditor("service_by_creditor", rows(*cells), sums)
     assert list(frame[["iso3", "year", "value"]].itertuples(index=False, name=None)) == [
         ("KEN", 2020, 2.0)
     ]
     assert sums == {"KEN": {2020: 9.0}}
-    by_creditor(reads(client), "principal_by_creditor", "ref", sums := defaultdict(dict))
+    by_creditor("principal_by_creditor", rows(*cells), sums := defaultdict(dict))
     assert sums == {}
 
 
 def test_by_creditor_refuses_imf_among_creditors():
-    client = SimpleNamespace(analysis=Analysis({IMF: [row("KEN", "2020", 1.0)]}))
+    # A row without a value still names the IMF as a creditor.
     with pytest.raises(DataError, match="IMF is among the creditors"):
-        by_creditor(reads(client), "service_by_creditor", "ref", defaultdict(dict))
-
-
-REFS = json.loads((Path(__file__).parent.parent / "refs.json").read_text())["data"]
-
-
-def spec(key: str, change=None) -> SimpleNamespace:
-    """The committed spec of `key`, with `change` applied to a copy of its identity."""
-    definition = copy.deepcopy(REFS[key]["ref"]["members"][0]["spec"]["definition"])
-    if change:
-        change(definition["identity"])
-    return SimpleNamespace(definition=definition)
+        by_creditor("service_by_creditor", rows(("KEN", IMF, "2020", None)), defaultdict(dict))
 
 
 @pytest.mark.parametrize("key", list(REFS))
 def test_check_roles_accepts_every_committed_reading(key: str) -> None:
-    check_roles(key, spec(key))
-
-
-def open_origin(identity: dict) -> None:
-    identity["open_roles"] = ["origin"]
-
-
-def bind_imf(identity: dict) -> None:
-    identity["entities"]["origin"] = [IMF]
-
-
-def close_origin(identity: dict) -> None:
-    del identity["open_roles"]
-
-
-def bind_place(identity: dict) -> None:
-    identity["entities"]["destination"] = identity["entities"].pop("observationAbout")
+    check_roles(key, REFS[key]["definition"])
 
 
 @pytest.mark.parametrize(
     ("key", "change"),
     [
-        ("service", open_origin),  # an all-creditor code read creditor by creditor
-        ("imf_stock", bind_imf),  # the IMF is in the code; a bound origin is a new spec
-        ("service_by_creditor", close_origin),  # a by-creditor code read as the total
-        ("service_by_creditor", bind_imf),
-        ("gdp", bind_place),
+        # An all-creditor code read creditor by creditor.
+        ("service", {"open_roles": ["provider"]}),
+        # The IMF is in the code; a bound provider is another dataset.
+        ("imf_stock", {"roles": {"recipient": ["country/KEN"], "provider": [IMF]}}),
+        # A by-creditor code read as the total.
+        ("service_by_creditor", {"open_roles": []}),
+        ("service_by_creditor", {"roles": {"recipient": ["country/KEN"], "provider": [IMF]}}),
+        ("gdp", {"roles": {"recipient": ["country/KEN"]}}),
     ],
 )
-def test_check_roles_refuses_a_drifted_role(key: str, change) -> None:
-    with pytest.raises(DataError, match=f"spec of {key} binds"):
-        check_roles(key, spec(key, change))
+def test_check_roles_refuses_a_drifted_role(key: str, change: dict) -> None:
+    with pytest.raises(DataError, match=f"definition of {key} binds"):
+        check_roles(key, {**REFS[key]["definition"], **change})
+
+
+def node(documentation: dict | None) -> SimpleNamespace:
+    """A client whose node read answers `documentation`."""
+    answer = SimpleNamespace(json=lambda: {"id": IDS_NODE, "documentation": documentation})
+    return SimpleNamespace(request=lambda method, path, *, params: answer)
+
+
+def test_ids_release_names_the_month_of_the_last_refresh():
+    held = {"licence": {"last_update": "2026-11-18"}}
+    assert ids_release(node(held)) == "November 2026"
+
+
+@pytest.mark.parametrize("documentation", [None, {}, {"licence": {"last_update": None}}])
+def test_ids_release_refuses_a_source_without_a_refresh_date(documentation):
+    with pytest.raises(DataError, match="no last refresh date"):
+        ids_release(node(documentation))

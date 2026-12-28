@@ -1,0 +1,14 @@
+{
+    "packages": [
+        "developmentfinance-client-0.12.0.tgz",
+        "development_finance-0.12.0-py3-none-any.whl"
+    ],
+    "sdk": {
+        "repository": "https://github.com/DevelopmentFinanceObservatory/sdk",
+        "commit": "20b6140082bef95b27e5d3e1d9f7de4944b0a0fe"
+    },
+    "spec_kit": {
+        "repository": "https://github.com/DevelopmentFinanceObservatory/spec-kit",
+        "commit": "c3e4453a481223075599def3cb47b2b5e9269169"
+    }
+}

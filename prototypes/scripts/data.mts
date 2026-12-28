@@ -1,10 +1,8 @@
-// `pnpm data <slug>`: runs a prototype's data step by hand. app/<slug>/_data/
-// fetch.mts runs under Node, fetch.py under `uv run`, which installs the SDK
-// its inline metadata pins. The build runs no data step. Its own DFO reads run
-// in scripts/read.mts. A step rewrites the files git keeps under _data/: the
-// refs the build reads (refs.json, live-refs.json), and for debt-thresholds
-// the data from outside DFO its build reads beside them.
-// Arguments after the slug go to every step: `pnpm data <slug> --refresh`.
+// `pnpm data <slug>`: runs a prototype's data step by hand. app/<slug>/_data/fetch.mts runs under
+// Node, fetch.py under `uv run`, which installs the SDK its inline metadata names. The build runs
+// no data step. Its own DFO reads run in scripts/read.mts. A step rewrites files git keeps under
+// _data/: a new prototype's refs.json, and for debt-thresholds the data from outside DFO its build
+// reads beside its datasets. Arguments after the slug go to every step.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';

@@ -14,7 +14,7 @@ export const NODE_IDS: readonly string[] = [
     'Nominal',
 ];
 
-/** Labels for the graph nodes that carry none. */
+/** Labels for the graph nodes that carry none, whose label DFO gives as the id. */
 const FALLBACK_LABELS: Readonly<Record<string, string>> = { Nominal: 'current prices' };
 
 /** The OECD's own wording for the two definitions the graph has no node for. */
@@ -37,8 +37,8 @@ export const OECD_QUOTES: readonly Definition[] = [
     },
 ];
 
-/** A graph node as the page reads it: its dcid, name and description. */
-export type GraphDefinition = { id: string; name: string | null; description: unknown };
+/** A graph node as `GET /v2/graph/node` gives it, as far as the page reads it. */
+export type GraphDefinition = { id: string; label?: unknown; description?: unknown };
 
 /**
  * The page's definitions: each graph node's label and description, in `nodes`' order, then the
@@ -47,14 +47,14 @@ export type GraphDefinition = { id: string; name: string | null; description: un
  * @throws A node with no description, or with no name and no fallback label.
  */
 export const definitionsFromNodes = (nodes: readonly GraphDefinition[]): Definition[] => {
-    const graph = nodes.map(({ id, name, description }): Definition => {
-        const label = name ?? FALLBACK_LABELS[id];
+    const graph = nodes.map(({ id, label: given, description }): Definition => {
+        const label = given === undefined || given === id ? FALLBACK_LABELS[id] : given;
 
         if (typeof description !== 'string' || description === '') {
             throw new Error(`The graph returned no description for ${id}.`);
         }
 
-        if (label === undefined) {
+        if (typeof label !== 'string') {
             throw new Error(`The graph returned no label for ${id}, and none is written.`);
         }
 

@@ -109,8 +109,9 @@ export const FIRST_YEAR = 2010;
  * Port of `values_by_country`: each country's value by year from `FIRST_YEAR` on,
  * skipping null values. A country with no rows is absent.
  *
- * @throws When a row's `time_period` is not a whole year, as Python's `int()` refuses it,
- *   or when no row survives, as the Python step does.
+ * @throws When a row's `time_period` is not a whole year, as Python's `int()` refuses it, when
+ *   two rows hold a value for one country and year, or when no row survives, as the Python step
+ *   does.
  */
 export const valuesByCountry = (rows: TransferRow[]): Map<string, Map<number, number>> => {
     const values = new Map<string, Map<number, number>>();
@@ -125,6 +126,10 @@ export const valuesByCountry = (rows: TransferRow[]): Map<string, Map<number, nu
 
         const iso3 = String(row['financingRecipient']).replace(/^country\//, '');
         const byYear = values.get(iso3) ?? new Map<number, number>();
+
+        if (byYear.has(year)) {
+            throw new Error(`The fetch returned two values for ${iso3} in ${year}.`);
+        }
 
         byYear.set(year, Number(row['value']));
         values.set(iso3, byYear);
@@ -188,10 +193,10 @@ export const NO_DATA_ISO3: ReadonlySet<string> = new Set(['FSM', 'KIR', 'NAM', '
 
 /**
  * A rule the transfers read must keep for the section to draw what it says:
- * - `spec_roles`: the read's spec binds `destination` and leaves no role open, so its rows sum all
- *   creditors, as `_data/pipeline/sources/dfo_api.py`'s `check_roles` reads net transfers.
- * - `member_not_in_ref`: a member of groups.csv is not among the spec's destinations, which the
- *   data step fixed, so groups.csv changed after it ran.
+ * - `spec_roles`: the read's dataset binds `recipient` and leaves no role open, so its rows sum
+ *   all creditors, as `_data/pipeline/sources/dfo_api.py`'s `check_roles` reads net transfers.
+ * - `member_not_in_ref`: a member of groups.csv is not among the recipients the dataset's
+ *   definition in refs.json binds, so groups.csv changed without it.
  * - `member_without_values`: a member outside NO_DATA_ISO3 has no value from FIRST_YEAR on.
  */
 export type TransfersCheck = 'spec_roles' | 'member_not_in_ref' | 'member_without_values';
@@ -212,7 +217,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /**
  * The members' net transfers from the transfers read: `transfersByCountry` once the read keeps
- * every rule of `TransfersCheck`. `definition` is the definition of the read's spec.
+ * every rule of `TransfersCheck`. `definition` is the definition of the read's dataset.
  *
  * @throws {TransfersCheckError} With every rule the read breaks.
  */
@@ -221,15 +226,12 @@ export const transfersFromRead = (
     members: TransferMember[],
     definition: unknown,
 ): TransferSeries => {
-    const identity =
-        isRecord(definition) && isRecord(definition['identity']) ? definition['identity'] : {};
-    const entities = isRecord(identity['entities']) ? identity['entities'] : {};
-    const openRoles = Array.isArray(identity['open_roles']) ? identity['open_roles'] : [];
-    const destinations = new Set(
-        Array.isArray(entities['destination']) ? entities['destination'] : [],
-    );
+    const { roles: bound, open_roles: open } = isRecord(definition) ? definition : {};
+    const entities = isRecord(bound) ? bound : {};
+    const openRoles = Array.isArray(open) ? open : [];
+    const recipients = new Set(Array.isArray(entities['recipient']) ? entities['recipient'] : []);
     const values = valuesByCountry(rows);
-    const notInRef = members.filter(({ iso3 }) => !destinations.has(`country/${iso3}`));
+    const notInRef = members.filter(({ iso3 }) => !recipients.has(`country/${iso3}`));
     const withoutValues = members.filter(
         ({ iso3 }) => !NO_DATA_ISO3.has(iso3) && !values.has(iso3),
     );
@@ -237,13 +239,13 @@ export const transfersFromRead = (
     const found: [TransfersCheck, boolean, string][] = [
         [
             'spec_roles',
-            roles !== 'destination' || openRoles.length > 0,
-            `the spec binds ${roles || 'nothing'} and leaves ${openRoles.join(', ') || 'nothing'} open`,
+            roles !== 'recipient' || openRoles.length > 0,
+            `the dataset binds ${roles || 'nothing'} and leaves ${openRoles.join(', ') || 'nothing'} open`,
         ],
         [
             'member_not_in_ref',
             notInRef.length > 0,
-            `not among the destinations: ${notInRef.map(({ iso3 }) => iso3).join(', ')}`,
+            `not among the recipients: ${notInRef.map(({ iso3 }) => iso3).join(', ')}`,
         ],
         [
             'member_without_values',

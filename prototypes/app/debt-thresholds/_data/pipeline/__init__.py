@@ -10,10 +10,10 @@ Finance for Development Lab's March 2026 note (Annex 1):
   outside DFO, so the data step (`pnpm data debt-thresholds`, `pipeline.run`)
   commits it.
 - 2025 on current data: the IDS release the DFO holds, read entirely through the DFO
-  API (the refs in refs.json, `pipeline.sources.dfo_api`), and IMF WEO October 2026,
-  whose series the data step commits. The page's build makes it from DFO's newest
-  stored data (`pipeline.stored`, run by `build.py`), so the repository holds none
-  of its figures.
+  API (the datasets in refs.json, `pipeline.sources.dfo_api`), and IMF WEO October 2026,
+  whose series the data step commits. The page's build makes it from the latest
+  data DFO holds (`pipeline.stored`, run by `build.py`), so the repository holds
+  none of its figures.
 
 The files the step writes, and the shape of each, are described in `pipeline.run`;
 the creditor groups in `pipeline.creditors`; the coverage report in `pipeline.coverage`.

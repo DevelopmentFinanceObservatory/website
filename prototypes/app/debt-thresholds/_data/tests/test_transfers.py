@@ -101,3 +101,8 @@ def test_values_by_country_reads_a_missing_country_as_empty() -> None:
     values = values_by_country([row("AAA", FIRST_YEAR - 1, 1.0), row("AAA", FIRST_YEAR, 2)])
     assert values == {"AAA": {FIRST_YEAR: 2.0}}
     assert values["ZZZ"] == {}
+
+
+def test_values_by_country_refuses_two_values_for_one_country_and_year() -> None:
+    with pytest.raises(DataError, match="two values for AAA in 2010"):
+        values_by_country([row("AAA", 2010, 1.0), row("AAA", 2010, 2.0)])

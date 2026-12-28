@@ -9,8 +9,8 @@ importers:
   .:
     devDependencies:
       '@developmentfinance/client':
-        specifier: 0.8.0
-        version: 0.8.0
+        specifier: file:vendor/developmentfinance-client-0.12.0.tgz
+        version: file:vendor/developmentfinance-client-0.12.0.tgz
       '@mdx-js/loader':
         specifier: 3.1.1
         version: 3.1.1
@@ -73,8 +73,9 @@ packages:
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
 
-  '@developmentfinance/client@0.8.0':
-    resolution: {integrity: sha512-qmJBoUffa+UZmqgTawqd0qaDLBukUTr/RaaZB1awAU9fmblF6G/KSVs/E8zA6fq8Z3wGcOIq1G3Lavr+gTdPjQ==}
+  '@developmentfinance/client@file:vendor/developmentfinance-client-0.12.0.tgz':
+    resolution: {integrity: sha512-M3IMcYl8bLfknZ2cyUHuryaWonqe2FLf52K6loMlGVrwwfEIA5xPUQ8PLBHen8j4UAMnPKNirvnrlG7PWRGi9g==, tarball: file:vendor/developmentfinance-client-0.12.0.tgz}
+    version: 0.12.0
     engines: {node: '>=22.18'}
     peerDependencies:
       apache-arrow: ^21.0.0
@@ -576,6 +577,9 @@ packages:
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
 
+  fzstd@0.1.1:
+    resolution: {integrity: sha512-dkuVSOKKwh3eas5VkJy1AW1vFpet8TA/fGmVA5krThl8YcOVE/8ZIoEA1+U1vEn5ckxxhLirSdY837azmbaNHA==}
+
   hast-util-to-estree@3.1.3:
     resolution: {integrity: sha512-48+B/rJWAp0jamNbAAf9M7Uf//UVqAoMmgXhBdxTDJLGKY+LRnZ99qcG+Qjl5HfMpYNzS5v4EAwVEF34LeAj7w==}
 
@@ -585,11 +589,11 @@ packages:
   hast-util-whitespace@3.0.0:
     resolution: {integrity: sha512-88JUN06ipLwsnv+dVn+OIYOvAuvBMy/Qoi6O7mQHxdPXpjy+Cd6xRkWwux7DKO+4sYILtLBRIKgsdpS2gQc7qw==}
 
-  hyparquet-writer@0.16.10:
-    resolution: {integrity: sha512-53fpiA57kdJ2V7X97/VSAzHr8rb8Z2cr126T1pTL9TapZNOP/wNJqFh+jc7dRwwg9TpVMYeRNDMb+r5oiLqwjg==}
+  hyparquet-writer@0.18.1:
+    resolution: {integrity: sha512-UG3KALzvWcTD18FH3+mf8BOtPis31zSyeuvMtcr+omc+wZ7+AswCaHO6ugwDo7pMR2odPcTidAwjgm+p3WF1bg==}
 
-  hyparquet@1.31.1:
-    resolution: {integrity: sha512-tF9580Xb+41+Eb+mH0av1k7m1PWl+PSKrX66Yd7UOZ760cwEXP9/enwHRMSCeVncaubRI8XPb3v580/ujYKK5w==}
+  hyparquet@1.33.2:
+    resolution: {integrity: sha512-ShBSTCzDKG+ruyf2LpZ8DkNjYSmMA/VoBiFBQKi3lpQbste0NFGQfrAobgtnqLA+k+WU9dnXYM0wtIxmuid5Cg==}
 
   inline-style-parser@0.2.7:
     resolution: {integrity: sha512-Nb2ctOyNR8DqQoR0OwRG95uNWIC0C1lCgf5Naz5H6Ji72KZ8OcFZLz2P5sNgwlyoJ8Yif11oMuYs5pBQa86csA==}
@@ -933,10 +937,11 @@ snapshots:
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
 
-  '@developmentfinance/client@0.8.0':
+  '@developmentfinance/client@file:vendor/developmentfinance-client-0.12.0.tgz':
     dependencies:
-      hyparquet: 1.31.1
-      hyparquet-writer: 0.16.10
+      fzstd: 0.1.1
+      hyparquet: 1.33.2
+      hyparquet-writer: 0.18.1
 
   '@emnapi/runtime@1.11.3':
     dependencies:
@@ -1350,6 +1355,8 @@ snapshots:
   fsevents@2.3.3:
     optional: true
 
+  fzstd@0.1.1: {}
+
   hast-util-to-estree@3.1.3:
     dependencies:
       '@types/estree': 1.0.10
@@ -1395,11 +1402,11 @@ snapshots:
     dependencies:
       '@types/hast': 3.0.5
 
-  hyparquet-writer@0.16.10:
+  hyparquet-writer@0.18.1:
     dependencies:
-      hyparquet: 1.31.1
+      hyparquet: 1.33.2
 
-  hyparquet@1.31.1: {}
+  hyparquet@1.33.2: {}
 
   inline-style-parser@0.2.7: {}
 

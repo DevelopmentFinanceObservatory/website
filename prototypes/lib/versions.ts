@@ -1,50 +1,53 @@
-// The dataset versions a read took, and the rule that one page shows each spec at one version.
-// The build (./buildRead.ts) records them for each source; the browser's read again
+// The dataset versions a page's reads took, and the rule that one page shows each dataset at one
+// version. The build (./buildRead.ts) records them for each source; the browser's read again
 // (./storedCheck.ts) holds to the same rule. This module imports nothing that runs on the server
 // only, so the browser chunk stays small.
-import type { Dataset } from '@developmentfinance/client';
-import { type Freshness, isDerived } from '@developmentfinance/client/types';
+import { type LiveSource, type ReadDataset, type StoredVersion, versionOf } from './liveRead.ts';
+import { recordOf } from './record.ts';
 
-/** One dataset version a read took: the spec and the content version DFO served. */
-export type StoredVersion = { specId: string; contentVersion: string };
+export type { StoredVersion } from './liveRead.ts';
 
-/** What the build read for one source: the dataset versions it took and how new DFO says they
- *  are. A ref's versions are its members'; a recipe's are the roots DFO resolved it on. */
-export type BuildSource = { versions: StoredVersion[]; freshness: Freshness | null };
-
-/** The dataset versions a read took, each once: a dataset member's own version, or for a
- *  derived member each root its recipe ran on. */
-export const versionsOf = (dataset: Dataset): StoredVersion[] => {
-    const seen = new Map<string, StoredVersion>();
-
-    for (const member of dataset.ref.members) {
-        const versions = isDerived(member)
-            ? member.roots.map(({ specId, contentVersion }) => ({ specId, contentVersion }))
-            : [{ specId: member.spec.spec_id, contentVersion: member.contentVersion }];
-
-        for (const version of versions) {
-            seen.set(`${version.specId}@${version.contentVersion}`, version);
-        }
-    }
-
-    return [...seen.values()];
-};
+/** The base dataset versions behind each of a page's reads, by source key. */
+export type SourceVersions<K extends string = string> = Record<K, StoredVersion[]>;
 
 /**
- * Each spec the reads took at more than one content version, with those versions sorted, as when
- * DFO stored a new version between two reads of one build. A build that shows such reads side by
- * side mixes two releases.
+ * The base dataset versions a read took: the read's own, or for a derived dataset the version of
+ * each input DFO ran its steps on, since a derived version moves only when an input does.
+ *
+ * @throws When a derived version's facts leave out an input its definition names.
  */
-export const splitVersions = (
-    ...reads: readonly Readonly<Record<string, BuildSource>>[]
-): Map<string, string[]> => {
+const versionsOf = ({ dataset, inputs }: LiveSource, read: ReadDataset): StoredVersion[] =>
+    inputs === undefined
+        ? [versionOf(read.data)]
+        : Object.entries(inputs).map(([name, specId]) => {
+              const contentVersion = read.facts?.inputs[name];
+
+              if (contentVersion === undefined) {
+                  throw new Error(`The version of ${dataset} names no input ${name}.`);
+              }
+
+              return { specId, contentVersion };
+          });
+
+/** The base dataset versions behind each read, by the source's key. */
+export const versionsRead = <K extends string>(
+    sources: Readonly<Record<K, LiveSource>>,
+    reads: Readonly<Record<K, ReadDataset>>,
+): SourceVersions<K> =>
+    // Object.keys widens to string. These are the keys of `sources`.
+    recordOf(Object.keys(sources) as K[], (key) => versionsOf(sources[key], reads[key]));
+
+/**
+ * Each dataset the reads took at more than one version, with those versions sorted, as when DFO
+ * stored a new version between two reads of one build. A build that shows such reads side by side
+ * mixes two releases.
+ */
+export const splitVersions = (...reads: readonly SourceVersions[]): Map<string, string[]> => {
     const bySpec = new Map<string, Set<string>>();
 
     for (const sources of reads) {
-        for (const { versions } of Object.values(sources)) {
-            for (const { specId, contentVersion } of versions) {
-                bySpec.set(specId, (bySpec.get(specId) ?? new Set()).add(contentVersion));
-            }
+        for (const { specId, contentVersion } of Object.values(sources).flat()) {
+            bySpec.set(specId, (bySpec.get(specId) ?? new Set()).add(contentVersion));
         }
     }
 
@@ -56,14 +59,11 @@ export const splitVersions = (
 };
 
 /**
- * Checks that the reads took each spec at one content version.
+ * Checks that the reads took each dataset at one version.
  *
- * @throws An error naming `page`, each split spec and its versions.
+ * @throws An error naming `page`, each split dataset and its versions.
  */
-export const checkOneVersionPerSpec = (
-    page: string,
-    ...reads: readonly Readonly<Record<string, BuildSource>>[]
-): void => {
+export const checkOneVersionPerSpec = (page: string, ...reads: readonly SourceVersions[]): void => {
     const split = splitVersions(...reads);
 
     if (split.size > 0) {
@@ -71,29 +71,6 @@ export const checkOneVersionPerSpec = (
             .map(([specId, versions]) => `${specId} at ${versions.join(' and ')}`)
             .join('; ');
 
-        throw new Error(
-            `The build read of ${page} took one spec at two versions, so the build stops: ${named}.`,
-        );
+        throw new Error(`The read of ${page} took one dataset at two versions: ${named}.`);
     }
-};
-
-/** The dataset versions a read took, each once, as `versionsOf` gives them, less each derived
- *  root that names a `groupby`: such a root's version names the rendering DFO grouped from the
- *  spec's data, which is not a version of the spec, so two such roots cannot split a spec. */
-export const datasetVersionsOf = (dataset: Dataset): StoredVersion[] => {
-    const seen = new Map<string, StoredVersion>();
-
-    for (const member of dataset.ref.members) {
-        const versions = isDerived(member)
-            ? member.roots
-                  .filter(({ groupby }) => groupby === undefined)
-                  .map(({ specId, contentVersion }) => ({ specId, contentVersion }))
-            : [{ specId: member.spec.spec_id, contentVersion: member.contentVersion }];
-
-        for (const version of versions) {
-            seen.set(`${version.specId}@${version.contentVersion}`, version);
-        }
-    }
-
-    return [...seen.values()];
 };

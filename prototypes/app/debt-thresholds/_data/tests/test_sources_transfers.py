@@ -1,97 +1,69 @@
 """Offline test of the net-transfers read, with the SDK stubbed."""
 
+import copy
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from pipeline.errors import DataError
-from pipeline.sources.dfo_api import SEARCH_PLACE
+from pipeline.sources.reads import Reads
 from pipeline.sources.transfers import KEY, read_net_transfers
-from pipeline.transfers import INDICATOR, WINDOW
+
+REFS = json.loads((Path(__file__).parent.parent / "refs.json").read_text())["data"]
 
 
-class Reads:
-    """Runs the build as a search-mode read does."""
+def client(asked: list[str], *warned: str) -> SimpleNamespace:
+    """A client whose versions carry a warning of each code in `warned`."""
 
-    def __init__(self, client: object) -> None:
-        self.client = client
-        self.keys: list[str] = []
+    def fetch(dataset: str) -> SimpleNamespace:
+        asked.append(dataset)
+        return SimpleNamespace(
+            ref=SimpleNamespace(members=[SimpleNamespace(dataset=dataset, version="cv_1")]),
+            warnings=tuple(SimpleNamespace(code=code, message="m") for code in warned),
+            to_arrow=lambda: SimpleNamespace(to_pylist=lambda: [{"value": 1.0}]),
+        )
 
-    def fetch(self, key: str, build) -> object:
-        self.keys.append(key)
-        self.reading, data = build()
-        return data
-
-
-def client(*, complete: bool, calls: dict, identity: dict | None = None) -> SimpleNamespace:
-    rows = [{"value": 1.0}]
-    spec = SimpleNamespace(definition={"identity": identity or {"entities": {"destination": []}}})
-    dataset = SimpleNamespace(
-        ref=SimpleNamespace(members=[SimpleNamespace(spec=spec)]),
-        to_arrow=lambda: SimpleNamespace(to_pylist=lambda: rows),
-    )
-
-    def fetch(**kwargs: object) -> SimpleNamespace:
-        calls["fetch"] = kwargs
-        return dataset
-
-    part = {
-        "restatement": {"source_code": INDICATOR},
-        "spec": {
-            "spec_id": "spec_1",
-            "definition": {"d": 1},
-            "resolved": {"stat_vars": {"source_codes": [{"code": INDICATOR, "exact": True}]}},
-        },
-    }
-    answer = SimpleNamespace(
-        complete=complete,
-        gaps=[SimpleNamespace(message="holds two series.")],
-        raw={"parts": [part]},
-        sentence="s",
-        fetch=fetch,
-    )
-
-    def search(**kwargs: object) -> SimpleNamespace:
-        calls["search"] = kwargs
-        return answer
-
-    return SimpleNamespace(search=search)
+    return SimpleNamespace(fetch=fetch)
 
 
-def test_read_net_transfers_searches_the_code_and_fetches_the_destinations() -> None:
-    calls: dict[str, object] = {}
-    reads = Reads(client(complete=True, calls=calls))
-
-    assert read_net_transfers(["KEN", "UGA"], reads=reads) == [{"value": 1.0}]
-    assert reads.keys == [KEY]
-    assert reads.reading == {
-        "code": INDICATOR,
-        "openRoles": [],
-        "sentence": "s",
-        "sourceCodes": [{"code": INDICATOR, "exact": True}],
-        "specId": "spec_1",
-        "definition": {"d": 1},
-    }
-    assert calls["search"] == {
-        "codes": [INDICATOR],
-        "entities": {"destination": [SEARCH_PLACE]},
-        "window": WINDOW,
-    }
-    assert calls["fetch"] == {
-        "window": WINDOW,
-        "entities": {"destination": ["country/KEN", "country/UGA"]},
-        "progress": False,
-    }
+def test_read_net_transfers_reads_the_committed_dataset_and_records_its_version() -> None:
+    asked: list[str] = []
+    reads = Reads(client(asked), refs=REFS)
+    dataset = REFS[KEY]["dataset"]
+    assert read_net_transfers(reads=reads) == [{"value": 1.0}]
+    assert asked == [dataset]
+    assert reads.sources == {KEY: [{"specId": dataset, "contentVersion": "cv_1"}]}
 
 
-def test_read_net_transfers_refuses_a_code_that_reads_as_more_than_its_series() -> None:
-    reads = Reads(client(complete=False, calls={}))
-    with pytest.raises(DataError, match=f"{INDICATOR} did not read as its own series"):
-        read_net_transfers(["KEN"], reads=reads)
+def test_read_net_transfers_refuses_a_dataset_by_creditor_before_it_reads() -> None:
+    asked: list[str] = []
+    refs = copy.deepcopy(REFS)
+    refs[KEY]["definition"]["open_roles"] = ["provider"]
+    with pytest.raises(DataError, match="definition of transfers binds"):
+        read_net_transfers(reads=Reads(client(asked), refs=refs))
+    assert asked == []
 
 
-def test_read_net_transfers_refuses_a_reading_by_creditor() -> None:
-    identity = {"entities": {"destination": []}, "open_roles": ["origin"]}
-    reads = Reads(client(complete=True, calls={}, identity=identity))
-    with pytest.raises(DataError, match="spec of transfers binds"):
-        read_net_transfers(["KEN"], reads=reads)
+def test_a_version_that_lacks_rows_is_refused_and_not_recorded() -> None:
+    reads = Reads(client([], "coverage_below_scope", "deflator_missing_omitted"), refs=REFS)
+    with pytest.raises(DataError, match="deflator_missing_omitted") as refused:
+        read_net_transfers(reads=reads)
+    # Coverage below the definition's is logged and refuses nothing.
+    assert "coverage_below_scope" not in str(refused.value)
+    assert reads.sources == {}
+
+
+def test_coverage_below_the_definition_is_logged_and_read(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="pipeline")
+    reads = Reads(client([], "coverage_below_scope"), refs=REFS)
+    assert read_net_transfers(reads=reads) == [{"value": 1.0}]
+    assert "transfers: coverage_below_scope" in caplog.text
+
+
+def test_a_read_refs_json_lacks_is_refused() -> None:
+    with pytest.raises(DataError, match="no read 'transfers'"):
+        read_net_transfers(reads=Reads(client([]), refs={}))

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { debtBuild } from './build.ts';
 import type { Spawn } from './pipeline.ts';
 
-import type { Checker } from '#lib/buildRead.ts';
+import type { Fetcher } from '#lib/liveRead.ts';
 import { createLane } from '#lib/pacing.ts';
 
 test('a failed transfers read stops the pipeline child and fails the build', async () => {
@@ -27,15 +27,10 @@ test('a failed transfers read stops the pipeline child and fails the build', asy
         fetch: async () => {
             throw new Error('gateway refused');
         },
-    } as unknown as Checker;
+    } as unknown as Fetcher;
 
     await assert.rejects(
-        debtBuild.build({
-            client,
-            run,
-            lanes: { reads: createLane(2), recipes: createLane(1) },
-            pendingBound: 0,
-        }),
+        debtBuild.build({ client, run, lane: createLane(2) }),
         /debt-thresholds failed/,
     );
     assert.equal(stopped, true);

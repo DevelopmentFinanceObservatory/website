@@ -3,21 +3,18 @@
 // split, population and living-conditions indicators, and each group's donors. The contexts,
 // their tiers and their ranks come from the OECD's classification (./classification.ts).
 //
-// `sources` reads each CRS aid read through two recipes: a sum by recipient and purpose, which
-// gives the total and, by purpose code, each pillar, and 2024 by provider and recipient, from
-// which the page ranks each context's donors and sums each tier's. Neither filters by purpose,
-// so neither takes DFO's slower path for a sum of selected purposes. It also reads each aid
-// read's rows, whose `financingProvider_label` column names each provider, since a recipe's
-// rows carry no labels. Climate finance takes three recipes, since its values hold cents and
-// the page's sums must round as DFO's do. Every other read comes as rows, summed here; CRS,
-// DAC1 and OOF values are whole dollars, so those sums do not depend on the order they run in.
-// The recipients of each CRS read come from its ref's definition in refs.json.
+// `sources` reads each CRS aid read twice: its rows, one per provider, recipient, purpose and
+// year, from which the page ranks each context's donors in 2024, sums each tier's and names each
+// provider, and the dataset DFO derives from it, a sum by recipient and purpose, which gives the
+// total and, by purpose code, each pillar. Climate finance is read as three derived sums, since
+// its values hold cents and the page's sums must round as DFO's do. Every other read comes as
+// rows, summed here; CRS, DAC1 and OOF values are whole dollars, so those sums do not depend on
+// the order they run in. The recipients of each CRS read come from its definition in refs.json.
 //
 // `figuresFromRows` refuses figures that break a structural check (`FiguresCheck`), so a
 // broken read fails the build. The checks hold coverage and closed-year values, not totals,
 // which move with every revision of the sources.
-import { DatasetRef, recipe } from '@developmentfinance/client';
-import { isDerived, type Row } from '@developmentfinance/client/types';
+import type { Row } from '@developmentfinance/client/types';
 
 import type {
     ClimateSplit,
@@ -34,14 +31,14 @@ import type {
 import type { Profile } from './classification.ts';
 import { FLOW_YEARS, LAST_PAID_YEAR, yearsFrom } from './profile.ts';
 
-import type { LiveSource } from '#lib/liveRead.ts';
+import { type LiveSource, type Ref, sourceOf } from '#lib/liveRead.ts';
 import { recordOf } from '#lib/record.ts';
 import { pythonRound } from '#lib/round.ts';
 
 export type Figures = { contexts: Context[]; groups: Groups };
 
-/** refs.json's `data`: each read's ref by key. */
-export type Refs = Record<string, { ref: unknown }>;
+/** refs.json's `data`: each dataset by key. */
+export type Refs = Readonly<Record<string, Ref>>;
 
 const DONOR_YEAR = 2024;
 const CLIMATE_YEAR = 2024;
@@ -63,7 +60,11 @@ const PILLAR_CODES: Record<(typeof PILLARS)[number], ReadonlySet<number>> = {
         15153, 15160, 15170, 15180, 15190,
     ]),
 };
-const CLIMATE_READS = ['climate-total', 'climate-adaptation', 'climate-mitigation'] as const;
+const CLIMATE_READS = [
+    'climate-total/total',
+    'climate-adaptation/total',
+    'climate-mitigation/total',
+] as const;
 const CHANGE_READS = ['donors2025', 'donors2025-eu'] as const;
 /** The reads keyed by place in `observationAbout`. */
 const FLOW_READS = ['remittances', 'fdi'] as const;
@@ -96,43 +97,28 @@ const KNOWN_TOLERANCE = 0.25;
 /** A value by year. */
 type Yearly = Map<number, number>;
 
-const refOf = (refs: Refs, key: string): unknown => {
-    const source = refs[key];
-
-    if (source === undefined) {
-        throw new Error(`refs.json holds no ${key}`);
-    }
-
-    return source.ref;
-};
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The places a read's single member binds to `role`, from its spec's definition.
- *  @throws When the ref holds other than one member or the definition binds no places. */
-const placesOf = (refs: Refs, key: string, role: string): string[] => {
-    const { members } = DatasetRef.fromJSON(refOf(refs, key));
-    const [member] = members;
-    const identity =
-        member === undefined || isDerived(member) ? undefined : member.spec.definition.identity;
-    const entities = isRecord(identity) ? identity.entities : undefined;
-    const places = isRecord(entities) ? entities[role] : undefined;
+/** The recipients the definition of `key` names.
+ *  @throws When refs.json lacks the read, or its definition names no recipients. */
+const recipientsOf = (refs: Refs, key: string): string[] => {
+    const roles = refs[key]?.definition.roles;
+    const places = isRecord(roles) ? roles.recipient : undefined;
 
     if (
-        members.length !== 1 ||
         !Array.isArray(places) ||
         places.length === 0 ||
         !places.every((place) => typeof place === 'string')
     ) {
-        throw new Error(`refs.json: ${key} binds no ${role} in one member's definition`);
+        throw new Error(`refs.json: ${key} names no recipient in its definition`);
     }
 
     return places;
 };
 
 /**
- * The recipients of each CRS aid read, as its ref's definition binds them, keyed by the read.
+ * The recipients of each CRS aid read, as its definition names them, keyed by the read.
  *
  * @throws When a context of `profiles` is in no aid read or in two, an aid read holds a
  *   recipient outside `profiles`, or an OOF read's recipients differ from its aid read's.
@@ -142,7 +128,7 @@ export const recipientGroups = (
     profiles: readonly Profile[],
 ): Record<string, string[]> => {
     const reads = Object.keys(refs).filter((key) => AID_READ.test(key));
-    const groups = recordOf(reads, (key) => placesOf(refs, key, 'destination'));
+    const groups = recordOf(reads, (key) => recipientsOf(refs, key));
     const held = Object.values(groups).flat();
     const expected = new Set(profiles.map(({ iso3 }) => `country/${iso3}`));
 
@@ -157,7 +143,7 @@ export const recipientGroups = (
     }
 
     for (const key of reads) {
-        const oof = placesOf(refs, oofOf(key), 'destination');
+        const oof = recipientsOf(refs, oofOf(key));
 
         if (oof.toSorted().join() !== groups[key]!.toSorted().join()) {
             throw new Error(`refs.json: ${oofOf(key)} holds other recipients than ${key}`);
@@ -168,50 +154,34 @@ export const recipientGroups = (
 };
 
 /**
- * What the build reads, by key: per CRS aid read `aid-N`, the recipes `aid-N/purposes` and
- * `aid-N/providers` and its rows as `aid-N`, for the providers' labels; the climate recipes,
- * keyed as `climate-total/total`; and every other read as rows under its key in refs.json, such
- * as `oof-1` or `population`.
+ * What the build reads, by its key in refs.json: per CRS aid read `aid-N`, its rows and the sum
+ * by recipient and purpose DFO derives from it, `aid-N/purposes`; the climate sums by recipient,
+ * such as `climate-total/total`; and every other read, such as `oof-1` or `population`.
  */
 export const sources = (
     refs: Refs,
     groups: Record<string, readonly string[]>,
 ): Record<string, LiveSource> => {
-    const start = (key: string) => recipe(DatasetRef.fromJSON(refOf(refs, key)));
     const reads = Object.keys(groups);
-    const found: Record<string, LiveSource> = {};
 
-    for (const key of reads) {
-        found[`${key}/purposes`] = {
-            recipe: start(key).aggregate({ by: ['destination', 'crsPurpose'] }),
-        };
-        found[`${key}/providers`] = {
-            recipe: start(key)
-                .filter({ keep: { time_period: String(DONOR_YEAR) } })
-                .aggregate({ by: ['origin', 'destination'] }),
-        };
-    }
-
-    for (const key of CLIMATE_READS) {
-        found[`${key}/total`] = { recipe: start(key).aggregate({ by: 'destination' }) };
-    }
-
-    const rowReads = [
-        ...reads,
-        ...reads.map(oofOf),
-        ...CHANGE_READS,
-        ...FLOW_READS,
-        DEBT,
-        POPULATION,
-        ...INDICATORS,
-    ];
-
-    for (const key of rowReads) {
-        found[key] = { ref: refOf(refs, key) };
-    }
-
-    return found;
+    return recordOf(
+        [
+            ...reads.map(purposesOf),
+            ...CLIMATE_READS,
+            ...reads,
+            ...reads.map(oofOf),
+            ...CHANGE_READS,
+            ...FLOW_READS,
+            DEBT,
+            POPULATION,
+            ...INDICATORS,
+        ],
+        (key) => sourceOf(refs, key),
+    );
 };
+
+/** The sum by recipient and purpose of the CRS aid read `key`. */
+const purposesOf = (key: string) => `${key}/purposes`;
 
 /** The OOF read of the same recipients as the CRS aid read `key`. */
 const oofOf = (key: string) => key.replace(/^aid-/, 'oof-');
@@ -571,20 +541,19 @@ export const deriveFigures = (
     groups: Record<string, readonly string[]>,
 ): Figures => {
     const reads = Object.keys(groups);
-    const purposes = reads.map((key) => rowsOf(rows, `${key}/purposes`));
+    const purposes = reads.map((key) => rowsOf(rows, purposesOf(key)));
     const totals = joined(
-        reads.map((key, index) => byPlace(`${key}/purposes`, purposes[index]!, RECIPIENT, 'sum')),
+        reads.map((key, index) => byPlace(purposesOf(key), purposes[index]!, RECIPIENT, 'sum')),
     );
     const pillars = byPillar(purposes);
     const official = joined(
         reads.map((key) => byPlace(oofOf(key), rowsOf(rows, oofOf(key)), RECIPIENT, 'sum')),
     );
-    const climate = CLIMATE_READS.map((key) =>
-        byPlace(`${key}/total`, rowsOf(rows, `${key}/total`), RECIPIENT, 'sum'),
-    );
+    const climate = CLIMATE_READS.map((key) => byPlace(key, rowsOf(rows, key), RECIPIENT, 'sum'));
     const change = changes(CHANGE_READS.flatMap((key) => rowsOf(rows, key)));
-    const given = providersByPlace(reads.flatMap((key) => rowsOf(rows, `${key}/providers`)));
-    const labels = providerLabels(reads.flatMap((key) => rowsOf(rows, key)));
+    const aid = reads.flatMap((key) => rowsOf(rows, key));
+    const given = providersByPlace(aid);
+    const labels = providerLabels(aid);
     // These reads give one value per place and year, so a second row is an error to refuse.
     const plain = (key: string, column: string) =>
         byPlace(key, rowsOf(rows, key), column, 'refuse');

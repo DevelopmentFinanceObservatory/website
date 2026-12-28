@@ -1,23 +1,21 @@
 // Everything the page shows from DFO, as the build reads it before `next build`
 // (lib/buildData.ts): the 2025 thresholds view, which the data step's Python pipeline makes from
-// DFO's newest stored data in a child process (./pipeline.ts), and the net transfers of the 75
-// countries in _data/groups.csv, read from the `transfers` ref in refs.json at DFO's newest
-// stored version (lib/buildRead.ts). The 2024 view comes from outside DFO and stays committed
+// the latest data DFO holds in a child process (./pipeline.ts), and the net transfers of the 75
+// countries in _data/groups.csv, read from the `transfers` dataset in refs.json at its latest
+// version (lib/buildRead.ts). The 2024 view comes from outside DFO and stays committed
 // (_data/thresholds-2024.json); `thresholdsData` (./views.ts) puts the two views together. A
 // failed read, a refused check or a failed pipeline run fails the build, naming the page, so
 // production keeps the last good deploy, and a failed transfers read stops the pipeline's child.
-// The pipeline also reads the transfers ref, between two reads of the IDS release it names, so
-// a build whose transfers read took another version of it than the pipeline did, or that took
-// any spec at two versions, stops: the section's release label would not match its data. Runs
-// on the server only; the client components take the result as props.
+// The pipeline also reads the transfers dataset, between two reads of the IDS release it names, so
+// a build whose transfers read took another version of it than the pipeline did stops: the
+// section's release label would not match its data. Runs on the server only; the client components
+// take the result as props.
 //
-// The page records no stored-versions check (`readChecked`, lib/buildRead.ts) and checks nothing
-// in the browser: its 2025 view comes from the Python pipeline, whose reads a check here cannot
-// follow, so the page shows what the build read until the next build.
+// The page records no versions for a check in the browser (`readChecked`, lib/buildRead.ts): its
+// 2025 view comes from the Python pipeline, whose reads a check here cannot follow, so the page
+// shows what the build read until the next build.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-
-import { isDatasetMember } from '@developmentfinance/client/types';
 
 import refs from '../_data/refs.json' with { type: 'json' };
 import committed from '../_data/thresholds-2024.json' with { type: 'json' };
@@ -37,16 +35,17 @@ import {
     type BuildPage,
     type BuildRead,
     type BuildReadOptions,
-    buildLanes,
+    buildLane,
     checkOneVersionPerSpec,
-    readSettled,
-    settle,
+    readNewest,
+    stamped,
 } from '#lib/buildRead.ts';
+import { sourceOf } from '#lib/liveRead.ts';
 
 const PAGE = 'debt-thresholds';
 
-/** How long one run of the pipeline may take: its 45 or so DFO reads, one at a time, and a
- *  cold install of its environment. */
+/** How long one run of the pipeline may take: its 35 DFO reads, one at a time, and a cold
+ *  install of its environment. */
 export const PIPELINE_TIMEOUT_MS = 2 * BUILD_TIMEOUT_MS;
 
 /** The members of the net-transfers section, under the build's working directory,
@@ -78,7 +77,7 @@ export const debtBuild = {
     name: PAGE,
     build: async ({ run, ...options }: BuildReadOptions & { run?: Spawn } = {}) => {
         const members = parseGroups(readFileSync(GROUPS, 'utf8'));
-        const { reads } = options.lanes ?? buildLanes;
+        const lane = options.lane ?? buildLane;
         // Aborted when either read fails, so a failed transfers read stops the child.
         const abandon = new AbortController();
         const abandonOnFailure = <T>(read: Promise<T>): Promise<T> =>
@@ -88,27 +87,18 @@ export const debtBuild = {
             });
         const [thresholds, transfers] = await Promise.all([
             abandonOnFailure(
-                settle(
+                stamped(
                     PAGE,
-                    (timeout) => runPipeline({ timeout, reads, signal: abandon.signal, run }),
+                    (timeout) => runPipeline({ timeout, lane, signal: abandon.signal, run }),
                     { ...options, timeout: options.timeout ?? PIPELINE_TIMEOUT_MS },
                 ),
             ),
             abandonOnFailure(
-                readSettled(
+                readNewest(
                     PAGE,
-                    { transfers: { ref: refs.data.transfers.ref } },
-                    (rows, datasets) => {
-                        const [member] = datasets.transfers.ref.members;
-
-                        return transfersFromRead(
-                            rows.transfers,
-                            members,
-                            member !== undefined && isDatasetMember(member)
-                                ? member.spec.definition
-                                : undefined,
-                        );
-                    },
+                    { transfers: sourceOf(refs.data, 'transfers') },
+                    (rows) =>
+                        transfersFromRead(rows.transfers, members, refs.data.transfers.definition),
                     options,
                 ),
             ),

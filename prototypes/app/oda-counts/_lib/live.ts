@@ -1,14 +1,14 @@
-// The live half of the page: the unit a reader picks, the Search requests that fetch one
-// donor in it, the reading of their responses into the page's series, and the picker's offer,
-// which the build reads from Search with the same requests, every provider open.
-// Only type imports and web APIs Node also has, so `node --test` loads the module.
-import type {
-    BaseIdentity,
-    ConversionCurrency,
-    IdentityUnitRequest,
-} from '@developmentfinance/client/wire';
+// The live half of the page: the unit a reader picks, the datasets that hold every donor's
+// figures in it, and the picker's offer, which the build reads from DFO's currency options.
+// A picked unit is an edit of each series' current-price dataset (`POST /v2/datasets`), whose
+// latest version the page then reads, so one fetch of a unit serves every donor.
+import type { Client } from '@developmentfinance/client';
+import { RateLimitError } from '@developmentfinance/client/errors';
+import type { Row } from '@developmentfinance/client/types';
 
-import type { Lane } from '#lib/pacing.ts';
+import { isDatasetId } from '#lib/liveRead.ts';
+import type { Lane, Pacer } from '#lib/pacing.ts';
+import { unitOf } from '#lib/unit.ts';
 
 import { MONETARY } from './derive.ts';
 
@@ -17,10 +17,12 @@ import type {
     CountsData,
     Donor,
     LiveData,
-    LiveIdentity,
+    LiveSeries,
     Offer,
+    OfferedCurrency,
     Prices,
     SeriesKey,
+    Years,
 } from '../_data/types.ts';
 
 /** A currency and price basis, with the base year constant prices are in. */
@@ -73,137 +75,52 @@ export const resumePick = (
     };
 };
 
-/** The key a donor's figures in one currency at one price basis are cached under. */
-export const basisKey = (donorId: string, unit: Unit): string =>
+/** The key every donor's figures in one currency at one price basis are cached under. */
+export const basisKey = (unit: Unit): string =>
     unit.prices === 'current'
-        ? `${donorId} ${unit.currency} current`
-        : `${donorId} ${unit.currency} constant ${unit.baseYear}`;
+        ? `${unit.currency} current`
+        : `${unit.currency} constant ${unit.baseYear}`;
 
-/** The unit request a Search identity carries for `unit`. */
-export const unitRequest = (unit: Unit): IdentityUnitRequest =>
-    unit.prices === 'current'
-        ? { currency: unit.currency, prices: 'current' }
-        : { currency: unit.currency, prices: 'constant', base_year: unit.baseYear };
+/** The edit of a series' dataset that states `unit`, over the years DFO can convert when some of
+ *  the series' years have no exchange rate, since DFO refuses a unit over a year without one. */
+export const unitEdit = ({ key, dataset }: LiveSeries, unit: Unit, offer: Offer) => {
+    const window = offer.currencies.find(({ code }) => code === unit.currency)?.windows[
+        unit.prices
+    ]?.[key];
 
-/** `identity` for one provider in one unit. */
-const boundIdentity = (identity: BaseIdentity, donorId: string, unit: Unit): BaseIdentity => ({
-    ...identity,
-    entities: { origin: [donorId] },
-    facets: { ...identity.facets, unit: { state: 'value', request: unitRequest(unit) } },
-});
-
-/** The most entries one resolve request takes. */
-export const MAX_ENTRIES = 6;
-
-/** One resolve request: the series keys its entries are, in order, and its body. */
-export type ResolveRequest = { keys: SeriesKey[]; body: unknown };
-
-/** Resolve requests for `identities`, `perRequest` entries each, at most `maxEntries`, each entry
- *  the identity `bind` makes of a series'. */
-const batchedRequests = (
-    identities: readonly LiveIdentity[],
-    {
-        maxEntries,
-        perRequest,
-        observations,
-    }: { maxEntries: number; perRequest: number; observations: boolean },
-    bind: (identity: BaseIdentity) => unknown,
-): ResolveRequest[] => {
-    const size = Math.max(1, Math.min(perRequest, maxEntries));
-    const requests: ResolveRequest[] = [];
-
-    for (let start = 0; start < identities.length; start += size) {
-        const batch = identities.slice(start, start + size);
-
-        requests.push({
-            keys: batch.map(({ key }) => key),
-            body: {
-                schema_version: 1,
-                input: {
-                    kind: 'dataset_resubmit',
-                    entries: batch.map(({ sentence, identity }) => ({
-                        entry_kind: 'identity',
-                        variable_text: sentence,
-                        identity: bind(identity),
-                    })),
-                },
-                response_options: {
-                    include_option_coverage: false,
-                    include_observations: observations,
-                },
-            },
-        });
-    }
-
-    return requests;
+    return {
+        base: dataset,
+        set: {
+            unit:
+                unit.prices === 'current'
+                    ? { currency: unit.currency, prices: unit.prices }
+                    : {
+                          currency: unit.currency,
+                          prices: unit.prices,
+                          base_year: unit.baseYear,
+                      },
+            ...(window && { window: { kind: 'range', ...window } }),
+        },
+    };
 };
 
 /**
- * The resolve requests that fetch every monetary series for one donor in one unit, each
- * entry a series' identity with the donor bound as provider and the unit as its unit
- * request. Each request carries `perRequest` entries, at most `live.maxEntries` (two
- * requests for nine series by default). Search answers one-entry requests sent together
- * sooner than a full one, so the page fetches the basis a reader waits for that way.
- */
-export const resolveRequests = (
-    live: LiveData,
-    donorId: string,
-    unit: Unit,
-    perRequest = live.maxEntries,
-): ResolveRequest[] =>
-    batchedRequests(
-        live.identities,
-        { maxEntries: live.maxEntries, perRequest, observations: true },
-        (identity) => boundIdentity(identity, donorId, unit),
-    );
-
-/**
- * The resolve requests the build reads the offer with: every monetary series with the provider
- * role open, so the offer covers each currency any provider converts to, `maxEntries` entries a
- * request and no observations.
- */
-export const offerRequests = (
-    identities: readonly LiveIdentity[],
-    maxEntries = MAX_ENTRIES,
-): ResolveRequest[] =>
-    batchedRequests(
-        identities,
-        { maxEntries, perRequest: maxEntries, observations: false },
-        (identity) => ({ ...identity, open_roles: ['origin'] }),
-    );
-
-/**
- * Why the page refused a resolve answer:
+ * Why the page refused DFO's figures in a unit:
  *
- * - `status`: the client returned a response other than 200, such as a redirect it did not
- *   follow.
- * - `part_count`: the answer holds another number of parts than the request had entries.
- * - `not_definite`: a part is neither definite nor no data.
- * - `currency`: a definite part is served in another currency than the one asked for.
- * - `no_observations`: a definite part carries no observations.
- * - `omitted`: Search left a definite part's observations out, and says why in `omitted`.
- * - `empty`: a definite part's observations hold no series.
- * - `truncated`: Search cut a definite part's observations to their latest points.
- * - `two_values`: two series of one part hold a value in the same year.
+ * - `dataset`: the edit's answer names no dataset.
+ * - `unit`: a row is in another unit than the one asked for.
+ * - `empty`: the version holds no figure.
+ * - `two_values`: two rows hold a figure for one donor in one year.
  */
-export type RefusalCode =
-    | 'status'
-    | 'part_count'
-    | 'not_definite'
-    | 'currency'
-    | 'no_observations'
-    | 'omitted'
-    | 'empty'
-    | 'truncated'
-    | 'two_values';
+export type RefusalCode = 'dataset' | 'unit' | 'empty' | 'two_values';
 
-/** A resolve answer the page will not show as figures, with the reason as `code`. */
-export class SearchRefusalError extends Error {
+/** Figures the page will not show, with the reason as `code`. */
+export class ConversionRefusalError extends Error {
     readonly code: RefusalCode;
 
     constructor(code: RefusalCode, message: string) {
         super(message);
-        this.name = 'SearchRefusalError';
+        this.name = 'ConversionRefusalError';
         this.code = code;
     }
 }
@@ -211,166 +128,103 @@ export class SearchRefusalError extends Error {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const recordAt = (value: unknown, ...path: string[]): Record<string, unknown> | null => {
-    let at: unknown = value;
-
-    for (const key of path) {
-        at = isRecord(at) ? at[key] : undefined;
-    }
-
-    return isRecord(at) ? at : null;
-};
-
-const listAt = (value: unknown, key: string): unknown[] => {
-    const list = isRecord(value) ? value[key] : undefined;
-
-    return Array.isArray(list) ? list : [];
-};
+/** One series in one unit: each donor's figures by year, by donor id. */
+export type SeriesByDonor = ReadonlyMap<string, ByYear>;
 
 /**
- * Reads each series in `keys` by year of `years`, in millions, from one resolve response's
- * JSON body, which holds each definite part's observations in its `spec.resolved`. A part
- * Search answers with no data is null in every year. Throws a `SearchRefusalError` on a part
- * that is neither definite nor no data, on a part served in another currency than `currency`,
- * and on a definite part whose observations are missing, omitted, empty or truncated, so a
- * response the page cannot read never shows as figures.
+ * Reads each donor's figures of series `key` by year of `years`, in millions, from the rows of
+ * its version in `unit`. A year with no figure is null.
+ *
+ * @throws {ConversionRefusalError} Rows in another unit (`unit`), without a figure (`empty`), or
+ *   with two for one donor and year (`two_values`).
  */
-export const seriesFromResponse = (
-    body: unknown,
-    keys: SeriesKey[],
-    years: number[],
-    currency: string,
-): Partial<Record<SeriesKey, ByYear>> => {
-    const parts = listAt(body, 'parts');
+export const seriesFromRows = (
+    rows: readonly Row[],
+    key: SeriesKey,
+    years: readonly number[],
+    unit: Unit,
+): SeriesByDonor => {
+    const donors = new Map<string, ByYear>();
 
-    if (parts.length !== keys.length) {
-        throw new SearchRefusalError(
-            'part_count',
-            `Search answered ${parts.length} parts for ${keys.length} series.`,
-        );
+    for (const row of rows) {
+        const { value } = row;
+
+        if (typeof value !== 'number' || Number.isNaN(value)) {
+            continue;
+        }
+
+        const found = unitOf(row);
+
+        if (
+            found?.currency !== unit.currency ||
+            found.prices !== unit.prices ||
+            (unit.prices === 'constant' && found.baseYear !== unit.baseYear)
+        ) {
+            throw new ConversionRefusalError(
+                'unit',
+                `DFO served ${key} in ${String(row.unit)}, not ${basisKey(unit)}.`,
+            );
+        }
+
+        const donorId = String(row.financingProvider);
+        const values = donors.get(donorId) ?? years.map(() => null);
+        const at = years.indexOf(Number(row.time_period));
+
+        donors.set(donorId, values);
+
+        if (at === -1) {
+            continue;
+        }
+
+        if (values[at] != null) {
+            throw new ConversionRefusalError(
+                'two_values',
+                `DFO served two values for ${key}, ${donorId} in ${years[at]}.`,
+            );
+        }
+
+        values[at] = value / 1e6;
     }
 
-    const out: Partial<Record<SeriesKey, ByYear>> = {};
+    if (donors.size === 0) {
+        throw new ConversionRefusalError('empty', `DFO served no figure for ${key}.`);
+    }
 
-    keys.forEach((key, index) => {
-        const part = recordAt(parts[index]);
-        const values: ByYear = years.map(() => null);
-
-        out[key] = values;
-
-        if (part?.status === 'no_data') {
-            return;
-        }
-
-        const resolved = recordAt(part, 'spec', 'resolved');
-
-        if (part?.status !== 'definite' || resolved === null) {
-            throw new SearchRefusalError(
-                'not_definite',
-                `Search answered ${String(part?.status)} for ${key}.`,
-            );
-        }
-
-        const served = recordAt(resolved, 'facets', 'unit')?.currency;
-
-        if (served !== currency) {
-            throw new SearchRefusalError(
-                'currency',
-                `Search served ${key} in ${String(served)}, not ${currency}.`,
-            );
-        }
-
-        const observations = recordAt(resolved, 'observations');
-
-        if (observations === null) {
-            throw new SearchRefusalError(
-                'no_observations',
-                `Search sent no observations for ${key}.`,
-            );
-        }
-
-        // Search sets `omitted` with an empty `series` when it left the observations out.
-        if (observations.omitted != null) {
-            throw new SearchRefusalError('omitted', `Search left out the observations for ${key}.`);
-        }
-
-        const series = listAt(observations, 'series');
-
-        if (series.length === 0) {
-            throw new SearchRefusalError('empty', `Search sent no series for ${key}.`);
-        }
-
-        if (observations.truncated === true) {
-            throw new SearchRefusalError('truncated', `Search truncated the series for ${key}.`);
-        }
-
-        // The OECD headline arrives as two series, net flows to 2017 and grant
-        // equivalents from 2018, whose years are disjoint.
-        for (const points of series.map((each) => listAt(each, 'points'))) {
-            for (const point of points) {
-                const at = years.indexOf(Number(recordAt(point)?.date));
-                const value = recordAt(point)?.value;
-
-                if (at === -1 || typeof value !== 'number') {
-                    continue;
-                }
-
-                if (values[at] != null) {
-                    throw new SearchRefusalError(
-                        'two_values',
-                        `Search sent two values for ${key} in ${years[at]}.`,
-                    );
-                }
-
-                values[at] = value / 1e6;
-            }
-        }
-    });
-
-    return out;
+    return donors;
 };
 
-/** The Search route a resolve request posts to, under the client's base URL. */
-const RESOLVE_PATH = '/search/resolve';
+/** The part of a client a conversion uses. */
+export type Converter = Pick<Client, 'fetch' | 'request'>;
 
-/** The client call a resolve request makes, `Client.request`, as far as the page reads it. */
-export type Resolver = {
-    request: (
-        method: 'POST',
-        path: string,
-        options: { json: unknown; signal: AbortSignal },
-    ) => Promise<{ status: number; json: () => unknown }>;
-};
+/** Every series in one unit, for every donor. */
+export type UnitFigures = Record<SeriesKey, SeriesByDonor>;
 
 /**
- * Fetches `donorId`'s series in `unit` with the resolve requests `resolveRequests` gives for
- * `perRequest`, sent together, each through `lane` and posted by `client`. Each request may take
- * `timeoutMs` from the moment it leaves the lane's queue. Rejects with the first request's
- * error, as the client raises it (`RateLimitError` when the gateway refused the address), or as
- * `seriesFromResponse` refuses a body. That first failure, or an abort of `signal`, aborts the
- * other requests and takes those still queued out of the lane, so none goes out after it.
+ * Fetches every series in `unit`, for every donor: the edit that names each series' dataset in the
+ * unit, then that dataset's latest version, sent together, each series through `lane`. DFO builds a
+ * version the first time anyone asks for one. A series may take `timeoutMs` from the moment it
+ * leaves the lane's queue. Rejects with the first error, as the client raises it (`RateLimitError`
+ * when DFO refused the address), or as `seriesFromRows` refuses the rows. That first failure, or an
+ * abort of `signal`, aborts the other series and takes those still queued out of the lane, so no
+ * request goes out after it.
  */
-export const fetchBasis = async ({
+export const fetchUnit = async ({
     client,
     lane,
-    live,
-    donorId,
+    live: { series, offer },
     unit,
-    perRequest,
     years,
     timeoutMs,
     signal,
 }: {
-    client: Resolver;
+    client: Converter;
     lane: Lane;
     live: LiveData;
-    donorId: string;
     unit: Unit;
-    perRequest: number;
-    years: number[];
+    years: readonly number[];
     timeoutMs: number;
     signal: AbortSignal;
-}): Promise<LiveBasis> => {
+}): Promise<UnitFigures> => {
     // One controller for the pick's requests, so the page needs no AbortSignal.any, which older
     // browsers lack.
     const pick = new AbortController();
@@ -382,7 +236,7 @@ export const fetchBasis = async ({
         signal.addEventListener('abort', abortPick, { once: true });
     }
 
-    const send = async (keys: SeriesKey[], body: unknown) => {
+    const convert = async (one: LiveSeries): Promise<[SeriesKey, SeriesByDonor]> => {
         const request = new AbortController();
         const abortRequest = () => request.abort(pick.signal.reason);
         const timer = setTimeout(
@@ -396,17 +250,22 @@ export const fetchBasis = async ({
         pick.signal.addEventListener('abort', abortRequest, { once: true });
 
         try {
-            const response = await client.request('POST', RESOLVE_PATH, {
-                json: body,
+            const response = await client.request('POST', '/datasets', {
+                json: unitEdit(one, unit, offer),
                 signal: request.signal,
             });
+            const body: unknown = response.json();
 
-            // The client returns a redirect it did not follow as the response.
-            if (response.status !== 200) {
-                throw new SearchRefusalError('status', `Search answered ${response.status}.`);
+            if (!isRecord(body) || !isDatasetId(body.id)) {
+                throw new ConversionRefusalError(
+                    'dataset',
+                    `DFO answered ${response.status} to the edit of ${one.key}, naming no dataset.`,
+                );
             }
 
-            return seriesFromResponse(response.json(), keys, years, unit.currency);
+            const data = await client.fetch(body.id, { signal: request.signal });
+
+            return [one.key, seriesFromRows(await data.toRows(), one.key, years, unit)];
         } catch (error) {
             // Before the lane passes this slot on, so no queued sibling starts.
             pick.abort(error);
@@ -419,19 +278,45 @@ export const fetchBasis = async ({
 
     try {
         const parts = await Promise.all(
-            resolveRequests(live, donorId, unit, perRequest).map(({ keys, body }) =>
-                lane.run(() => send(keys, body), pick.signal),
-            ),
+            series.map((one) => lane.run(() => convert(one), pick.signal)),
         );
 
-        return Object.assign({}, ...parts) as LiveBasis;
+        // `series` holds every SeriesKey once (`seriesFromRefs`).
+        return Object.fromEntries(parts) as UnitFigures;
     } finally {
         signal.removeEventListener('abort', abortPick);
     }
 };
 
+/**
+ * Whether DFO's limits stopped a pick, so that waiting a minute helps: DFO refused the address, or
+ * a series ran out of time while the address had no allowance left, as when `pacer` held its
+ * request for the next minute's. Any other failure is none of the limits' doing, even one that
+ * comes while the allowance is spent.
+ */
+export const wasLimited = (error: unknown, pacer: Pick<Pacer, 'allowance'>): boolean =>
+    error instanceof RateLimitError ||
+    (error instanceof DOMException &&
+        error.name === 'TimeoutError' &&
+        (['write', 'versions'] as const).some(
+            (surface) => pacer.allowance(surface)?.remaining === 0,
+        ));
+
 /** A donor's live series at one price basis, each by year. */
 export type LiveBasis = Record<SeriesKey, ByYear>;
+
+/** `donorId`'s series out of every donor's, null in every year of a series that lacks it. */
+export const basisOf = (
+    figures: UnitFigures,
+    donorId: string,
+    years: readonly number[],
+): LiveBasis =>
+    Object.fromEntries(
+        Object.entries(figures).map(([key, byDonor]) => [
+            key,
+            byDonor.get(donorId) ?? years.map(() => null),
+        ]),
+    ) as LiveBasis;
 
 /** `live` with null wherever `built` is null, so a converted figure never appears for a
  * donor-year the built figures leave blank, such as a group total that sums only some members. */
@@ -483,91 +368,123 @@ export const DAC_CURRENCIES: readonly string[] = [
     'PLN', // Poland
 ];
 
-/**
- * Each monetary series' Search identity, with no provider and no unit bound, from the spec of its
- * current-price ref in `refs` (live-refs.json's `data`): the spec's identity less its open
- * provider role, and the member's sentence.
- *
- * @throws A ref that is missing or does not hold one member with a spec identity.
- */
-export const identitiesFromRefs = (refs: Readonly<Record<string, unknown>>): LiveIdentity[] =>
+/** Each monetary series and its current-price dataset, whose edits hold the series in any unit,
+ *  from `refs` (refs.json's `data`).
+ *  @throws When refs.json lacks a series. */
+export const seriesFromRefs = (refs: Readonly<Record<string, { dataset: string }>>): LiveSeries[] =>
     MONETARY.map((key) => {
-        const members = listAt(refs[`${key}/current`], 'members');
-        const member = members[0];
-        const identity = recordAt(member, 'spec', 'definition', 'identity');
-        const sentence = recordAt(member)?.sentence;
+        const dataset = refs[`${key}/current`]?.dataset;
 
-        if (members.length !== 1 || identity === null || typeof sentence !== 'string') {
-            throw new Error(`live-refs.json: ${key}/current holds no one member with an identity.`);
+        if (dataset === undefined) {
+            throw new Error(`refs.json holds no ${key}/current`);
         }
 
-        const { open_roles: _open, ...base } = identity;
-
-        // A spec's identity is a BaseIdentity with its open roles added.
-        return { key, sentence, identity: base as BaseIdentity };
+        return { key, dataset };
     });
 
-/**
- * The offer every monetary series shares, from the answers to `offerRequests`, cut to the DAC
- * members' currencies.
- *
- * @throws An answer whose part is not definite or has no conversion, offers that differ between
- *   series, or an offer that lacks a DAC currency.
- */
-export const offerFromResponses = (
-    answers: readonly { keys: readonly SeriesKey[]; body: unknown }[],
-): Offer => {
-    const offers = answers.flatMap(({ keys, body }) => {
-        const parts = listAt(body, 'parts');
+const yearsAt = (value: unknown): Years | null =>
+    isRecord(value) && typeof value.from === 'number' && typeof value.to === 'number'
+        ? { from: value.from, to: value.to }
+        : null;
 
-        if (parts.length !== keys.length) {
-            throw new Error(`Search answered ${parts.length} parts for ${keys.length} series.`);
-        }
+/** One currency as one series' options state it: whether it converts at each price basis, the
+ *  base years, and the years each basis is cut to where a rate is missing. */
+type SeriesCurrency = {
+    code: string;
+    noun: string;
+    current: boolean;
+    baseYears: { min: number; max: number } | null;
+    windows: Partial<Record<Prices, Years>>;
+};
 
-        return keys.map((key, index) => {
-            const part = recordAt(parts[index]);
-            const conversion = recordAt(part, 'spec', 'resolved', 'unit_conversion');
-
-            if (part?.status !== 'definite' || conversion === null) {
-                throw new Error(
-                    `Search answered ${key} ${String(part?.status)}, with no conversion.`,
-                );
-            }
-
-            return {
-                key,
-                offer: {
-                    defaultBaseYear: Number(conversion.default_base_year),
-                    // The wire's ConversionCurrency list, which the answer holds as sent.
-                    currencies: listAt(conversion, 'currencies') as ConversionCurrency[],
-                },
-            };
-        });
-    });
-    const [first] = offers;
-
-    if (first === undefined || first.offer.currencies.length === 0) {
-        throw new Error('Search offers no currency to convert the series to.');
+/** One item of `GET /v2/datasets/{id}/options?axis=currency`.
+ *  @throws When it is not a currency. */
+const currencyOf = (item: unknown): SeriesCurrency => {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.label !== 'string') {
+        throw new Error(`${JSON.stringify(item)} is not a currency option.`);
     }
 
-    const differ = offers
-        .filter(({ offer }) => JSON.stringify(offer) !== JSON.stringify(first.offer))
-        .map(({ key }) => key);
-
-    if (differ.length > 0) {
-        throw new Error(`The offers of ${differ.join(', ')} differ from ${first.key}'s.`);
-    }
-
-    const held = new Set(first.offer.currencies.map(({ code }) => code));
-    const missing = DAC_CURRENCIES.filter((code) => !held.has(code));
-
-    if (missing.length > 0) {
-        throw new Error(`Search offers no conversion to ${missing.join(', ')}.`);
-    }
+    const { id: code, label: noun, current, constant } = item;
+    const spans =
+        isRecord(constant) && Array.isArray(constant.base_years)
+            ? constant.base_years.map(yearsAt).filter((span) => span !== null)
+            : [];
+    const window = (offer: unknown): Years | null =>
+        isRecord(offer) && offer.years_without_rate !== undefined ? yearsAt(offer.coverage) : null;
+    const [currentWindow, constantWindow] = [window(current), window(constant)];
 
     return {
-        ...first.offer,
-        currencies: first.offer.currencies.filter(({ code }) => DAC_CURRENCIES.includes(code)),
+        code,
+        noun,
+        current: isRecord(current),
+        baseYears:
+            spans.length === 0
+                ? null
+                : {
+                      min: Math.min(...spans.map(({ from }) => from)),
+                      max: Math.max(...spans.map(({ to }) => to)),
+                  },
+        windows: {
+            ...(currentWindow && { current: currentWindow }),
+            ...(constantWindow && { constant: constantWindow }),
+        },
+    };
+};
+
+/**
+ * The offer every monetary series shares, from the items of each series' currency options, cut to
+ * the DAC members' currencies. A price basis and a base year stay in it when every series converts
+ * at them.
+ *
+ * @throws An item that is not a currency, no series, or a DAC currency some series does not
+ *   convert to.
+ */
+export const offerFromOptions = (
+    answers: readonly { key: SeriesKey; items: readonly unknown[] }[],
+): Offer => {
+    const offers = answers.map(({ key, items }) => ({
+        key,
+        currencies: new Map(items.map(currencyOf).map((currency) => [currency.code, currency])),
+    }));
+    const [first] = offers;
+
+    if (first === undefined) {
+        throw new Error('No series states the currencies it converts to.');
+    }
+
+    const missing = DAC_CURRENCIES.filter((code) =>
+        offers.some(({ currencies }) => !currencies.has(code)),
+    );
+
+    if (missing.length > 0) {
+        throw new Error(`DFO offers no conversion to ${missing.join(', ')}.`);
+    }
+
+    const shared = (code: string): OfferedCurrency => {
+        const each = offers.map(({ key, currencies }) => ({ key, ...currencies.get(code)! }));
+        const runs = each.map(({ baseYears }) => baseYears);
+        const min = Math.max(...runs.map((run) => run?.min ?? Infinity));
+        const max = Math.min(...runs.map((run) => run?.max ?? -Infinity));
+        const windows = (prices: Prices): Partial<Record<SeriesKey, Years>> =>
+            Object.fromEntries(
+                each.flatMap(({ key, windows: { [prices]: years } }) =>
+                    years === undefined ? [] : [[key, years]],
+                ),
+            );
+
+        return {
+            code,
+            noun: each[0]!.noun,
+            current: each.every(({ current }) => current),
+            baseYears: min <= max ? { min, max } : null,
+            windows: { current: windows('current'), constant: windows('constant') },
+        };
+    };
+
+    return {
+        currencies: [...first.currencies.keys()]
+            .filter((code) => DAC_CURRENCIES.includes(code))
+            .map(shared),
     };
 };
 
@@ -576,15 +493,10 @@ export type PriceBases = { current: boolean; baseYears: { min: number; max: numb
 
 /** What `offer` converts `code` at; neither basis for a currency it does not hold. */
 export const priceBases = (offer: Offer, code: string): PriceBases => {
-    const currency = offer.currencies.find((entry) => entry.code === code);
-    const min = currency?.base_year_min ?? null;
-    const max = currency?.base_year_max ?? null;
+    const { current = false, baseYears = null } =
+        offer.currencies.find((entry) => entry.code === code) ?? {};
 
-    return {
-        current: currency?.current_years != null,
-        baseYears:
-            currency?.constant_years != null && min !== null && max !== null ? { min, max } : null,
-    };
+    return { current, baseYears };
 };
 
 /** A base year typed into the picker, or null unless it is four digits inside the run. */
