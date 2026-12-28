@@ -19,6 +19,14 @@
  * can send neither proof. It follows no redirect: one is refused with an
  * ApisRedirectError. Only server code calls it: a browser has neither variable.
  *
+ * While dfo-apis is reached at its public address (`APIS_PUBLIC_ADDRESS`),
+ * nothing in front of it checks an ID token, so a `/v2` or `/v` request also
+ * carries the token in X-DFO-Service-Token. dfo-apis then counts the call as
+ * the visitor's it names in place of this site's own address. A v1 `/api`
+ * request never does, since there the token would lend a visitor this site's
+ * grants. An address behind Cloudflare Access also needs the service token's
+ * two headers (`APIS_ACCESS_CLIENT_ID`, `APIS_ACCESS_CLIENT_SECRET`).
+ *
  * The token never leaves the apis origin. A tokened request that follows
  * redirects (the default) is sent with `redirect: 'manual'` and followed here,
  * because undici drops `Authorization` on a cross-origin hop but keeps custom
@@ -61,12 +69,17 @@ const MAX_REDIRECTS = 5;
 
 // Dropped from a hop that leaves the apis origin, as fetch drops `Authorization`.
 const LEGACY_PRINCIPAL_HEADER = 'x-dfo-principal';
+const ACCESS_ID_HEADER = 'cf-access-client-id';
+const ACCESS_SECRET_HEADER = 'cf-access-client-secret';
 const CREDENTIAL_HEADERS = [
     APIS_AUTH_HEADER,
     SERVICE_TOKEN_HEADER,
     LEGACY_PRINCIPAL_HEADER,
+    ACCESS_ID_HEADER,
+    ACCESS_SECRET_HEADER,
     'authorization',
 ];
+const PUBLIC_PATH = /^\/v2?(?:\/|$)/;
 const LEGACY_SERVICE_WRITE = /^\/api\/datasets\/(?:frames\/refresh|[^/]+\/[^/]+\/pin)$/;
 
 type Minted = { token: string; refreshAt: number; expiresAt: number };
@@ -268,10 +281,20 @@ export const createApisFetch = ({
             LEGACY_SERVICE_WRITE.test(new URL(url).pathname);
 
         headers.set(APIS_AUTH_HEADER, `Bearer ${token}`);
-        headers.delete(SERVICE_TOKEN_HEADER);
+        [SERVICE_TOKEN_HEADER, ACCESS_ID_HEADER, ACCESS_SECRET_HEADER].forEach((name) =>
+            headers.delete(name),
+        );
 
-        if (serviceWork || legacyWrite) {
+        const publicCall =
+            env.APIS_PUBLIC_ADDRESS === 'true' && PUBLIC_PATH.test(new URL(url).pathname);
+
+        if (serviceWork || legacyWrite || publicCall) {
             headers.set(SERVICE_TOKEN_HEADER, token);
+        }
+
+        if (env.APIS_ACCESS_CLIENT_ID && env.APIS_ACCESS_CLIENT_SECRET) {
+            headers.set(ACCESS_ID_HEADER, env.APIS_ACCESS_CLIENT_ID);
+            headers.set(ACCESS_SECRET_HEADER, env.APIS_ACCESS_CLIENT_SECRET);
         }
 
         if (firstParty) {

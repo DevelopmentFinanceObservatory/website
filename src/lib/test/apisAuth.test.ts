@@ -20,6 +20,7 @@ import { contractExempt } from './contractReplies.ts';
 
 const APIS = 'https://apis.example.org';
 const STUDIO = 'https://ai.example.org';
+const missing = () => problemReply(404, 'not_found');
 const ON_CLOUD_RUN = { K_SERVICE: 'dfo-dev-website-staging', SEARCH_API_BASE: `${APIS}/` };
 const T0 = 1_800_000_000_000;
 const HOUR_MS = 3_600_000;
@@ -239,9 +240,50 @@ test('direct workload calls send service identity without legacy credentials and
     assert.equal(sent.length, 1);
 });
 
-const LEGACY = `${APIS}/internal/presentation/components/comp_1/legacy?revision=1`;
-const missing = () => problemReply(404, 'not_found');
+test('at the public address a /v2 call proves the service, and a v1 call never does', async () => {
+    const { apisFetch, sent } = stubbed({
+        env: { ...ON_CLOUD_RUN, APIS_PUBLIC_ADDRESS: 'true' },
+        respond: () => contractExempt(new Response(), 'only the request is read'),
+    });
 
+    for (const [path, proves] of [
+        ['/v2/search/resolve', true],
+        ['/v2', true],
+        ['/v/cv_1', true],
+        ['/api/datasets/spec/hash/pin', false],
+        ['/v2x', false],
+    ] as const) {
+        await apisFetch(`${APIS}${path}`, { headers: { [SERVICE_TOKEN_HEADER]: 'visitor' } });
+
+        const { headers } = sent.at(-1)!;
+
+        assert.equal(
+            headers.get(SERVICE_TOKEN_HEADER),
+            proves ? headers.get(APIS_AUTH_HEADER)?.slice(7) : null,
+            path,
+        );
+    }
+});
+
+test('the Access service token goes to the apis origin alone', async () => {
+    const access = { 'cf-access-client-id': 'id', 'cf-access-client-secret': 'secret' };
+    const { apisFetch, sent } = stubbed({
+        env: { ...ON_CLOUD_RUN, APIS_ACCESS_CLIENT_ID: 'id', APIS_ACCESS_CLIENT_SECRET: 'secret' },
+        respond: (url) =>
+            new URL(url).origin === new URL(APIS).origin
+                ? redirectTo(`${STUDIO}/elsewhere`, 307)
+                : new Response(),
+    });
+
+    await apisFetch(`${APIS}/api/graph/node`);
+
+    for (const [name, value] of Object.entries(access)) {
+        assert.equal(sent[0]!.headers.get(name), value);
+        assert.equal(sent[1]!.headers.get(name), null);
+    }
+});
+
+const LEGACY = `${APIS}/internal/presentation/components/comp_1/legacy?revision=1`;
 test('a first-party read sends the live-refresh principal and the service token, to the apis origin alone', async () => {
     const { apisFetch, sent } = stubbed({
         env: { ...ON_CLOUD_RUN, LIVE_REFRESH_PRINCIPAL: ' refresh-secret ' },
