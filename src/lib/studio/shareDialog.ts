@@ -75,6 +75,7 @@ export type Withdrawal =
 /**
  * One link of the dialog. A key with no entry is being made. `ready`: the
  * link to copy, in the mode it has now. `withdrawn`: no link, and why.
+ * `removed`: its owner took the link down in this opening.
  * `failed`: the share was not made and a second try may make it. `limited`:
  * this network has made today's shares (dfo-apis' share allowance).
  * `refused`: the share cannot be made as it stands, because it is too large,
@@ -85,6 +86,7 @@ export type Withdrawal =
 export type ShareLink =
     | { status: 'ready'; id: string; mode: ShareMode }
     | { status: 'withdrawn'; withdrawal: Withdrawal }
+    | { status: 'removed' }
     | { status: 'failed' }
     | { status: 'limited' }
     | { status: 'refused'; reason: 'too_large' | 'withdrawn' | 'empty' | 'refused' }
@@ -271,6 +273,29 @@ export const snapshotShare = async (
         if (response.status === 400 && body?.code === 'snapshot_unavailable') {
             return 'blocked';
         }
+
+        return body?.retryable === false ? 'refused' : 'failed';
+    } catch {
+        return 'failed';
+    }
+};
+
+/** Takes down the caller's own share (`DELETE /api/share/[id]`). A share that
+ *  is already gone is `done`, as after a try whose answer was lost. `refused`
+ *  is any other answer that says a retry will not help, and `failed` a fault a
+ *  second try can outlive. */
+export const removeShare = async (
+    fetcher: typeof fetch,
+    id: string,
+): Promise<'done' | 'refused' | 'failed'> => {
+    try {
+        const response = await fetcher(shareUrl(id), { method: 'DELETE' });
+
+        if (response.ok) return 'done';
+
+        const body = asRecord(await response.json().catch(() => null));
+
+        if (response.status === 404 && body?.code === 'not_found') return 'done';
 
         return body?.retryable === false ? 'refused' : 'failed';
     } catch {

@@ -14,6 +14,7 @@ import {
     guestLinkText,
     openShareLink,
     readShareAnswer,
+    removeShare,
     type SharedCard,
     sharedDataCards,
     type ShareLink,
@@ -505,6 +506,26 @@ test('the withdrawal sentence names every card in the way, and the limit with th
 
     assert.ok(page.includes('"Debt service"') && page.includes('…"'));
     assert.equal(page.includes('x'.repeat(61)), false);
+});
+
+test("a link is removed through the owner's DELETE, and one already gone counts as removed", async () => {
+    for (const [status, body, outcome] of [
+        [204, null, 'done'],
+        [404, { code: 'not_found', retryable: false }, 'done'],
+        [404, null, 'failed'],
+        [401, { code: 'unauthorized', retryable: false }, 'refused'],
+        [502, { code: 'transient_unavailable', retryable: true }, 'failed'],
+    ] as const) {
+        const requests: string[] = [];
+        const fetcher: typeof fetch = async (input, init) => {
+            requests.push(`${init?.method} ${String(input)}`);
+
+            return new Response(body && JSON.stringify(body), { status });
+        };
+
+        assert.equal(await removeShare(fetcher, 'Live0006'), outcome, `${status} ${outcome}`);
+        assert.deepEqual(requests, ['DELETE /api/share/Live0006']);
+    }
 });
 
 test("a live link is made a snapshot through the owner's PATCH", async () => {
