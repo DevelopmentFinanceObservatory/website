@@ -64,9 +64,9 @@ import {
     type Spec,
     type MissingYear,
     type SpecReading,
+    statVarsUnreadable,
     type TimeWindow,
     type UnitAlternative,
-    type UnreadableSpec,
     type Warning,
 } from './types.ts';
 import { keyRef, sentenceOf } from './searchClient.ts';
@@ -78,15 +78,6 @@ export const optionLabel = (option: OptionLike | null | undefined): string =>
 
 /** True for a non-empty string, which drops the refs a list leaves absent. */
 const isRef = (ref: string | null | undefined): ref is string => !!ref;
-
-/** True when searchClient.flattenSpec could not read this spec, because its `stat_vars`
- *  is not the wire's ResolvedStatVars object shape or it lacks the
- *  definition/resolved split, and logged the raw value to the
- *  console at parse time. A card reading this spec's variable label should
- *  show a failure state. */
-export function statVarsUnreadable(spec: SpecReading | null | undefined): spec is UnreadableSpec {
-    return !!spec && 'stat_vars_unreadable' in spec;
-}
 
 /** The resolved spec's measure, named for a card whose part carries no
  *  variable_text: its measure label, else its shape's label. Null when

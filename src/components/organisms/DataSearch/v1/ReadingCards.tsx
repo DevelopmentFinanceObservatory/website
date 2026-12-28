@@ -9,8 +9,7 @@ import Button from '@/components/atoms/Button/Button';
 import { isClosestMatch } from '@/lib/search/departures';
 import { basisNote, readingOf, readingsSummary } from '@/lib/search/readings';
 import { tokenAbout } from '@/lib/search/tokenAbout';
-import type { CandidatesPart, Spec } from '@/lib/search/types';
-import { statVarsUnreadable } from '@/lib/search/view';
+import { type CandidatesPart, type Spec, statVarsUnreadable } from '@/lib/search/types';
 import { isUnchecked, isWithdrawn, UNCHECKED_TEXT, WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
 /**

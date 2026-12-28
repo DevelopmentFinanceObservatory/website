@@ -262,15 +262,30 @@ export type UnreadableSpec = Pick<Spec, 'spec_id'> &
         stat_vars?: unknown;
     };
 
-/** A Spec as a part holds it: read, or flagged unreadable. `view.statVarsUnreadable` tells them
+/** A Spec as a part holds it: read, or flagged unreadable. `statVarsUnreadable` tells them
  *  apart. */
 export type PartSpec = Spec | UnreadableSpec;
 
 /** A spec as the view helpers read it: a part's spec, read or unreadable, or a copy holding only
  *  the members its caller has. Any member may be absent, so each reader checks the ones it names.
- *  An unreadable spec's `stat_vars` reads as `unknown` until `view.statVarsUnreadable` rules it
+ *  An unreadable spec's `stat_vars` reads as `unknown` until `statVarsUnreadable` rules it
  *  out. */
 export type SpecReading = Partial<Spec> | UnreadableSpec;
+
+/** True when searchClient.flattenSpec could not read this spec, because its `stat_vars`
+ *  is not the wire's ResolvedStatVars object shape or it lacks the
+ *  definition/resolved split, and logged the raw value to the
+ *  console at parse time. A card reading this spec's variable label should
+ *  show a failure state. */
+export function statVarsUnreadable(spec: SpecReading | null | undefined): spec is UnreadableSpec {
+    return !!spec && 'stat_vars_unreadable' in spec;
+}
+
+/** What the page renders of a catalogue or declined answer. The starting
+ *  point the page shows from its own catalogue carries only these. */
+export type PartlessAnswer =
+    | Pick<wire.CatalogueAnswer, 'kind' | 'scope'>
+    | Pick<wire.DeclinedAnswer, 'kind' | 'reason' | 'scope'>;
 
 /** A set of competing Specs, each flattened. */
 type CandidateSet = Omit<wire.CandidateSet, 'specs'> & { specs: PartSpec[] };

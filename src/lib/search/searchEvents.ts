@@ -38,8 +38,8 @@ import {
     type ResolveResponse,
     type Spec,
     type SpecIdentity,
+    statVarsUnreadable,
 } from './types.ts';
-import { statVarsUnreadable } from './view.ts';
 import type { HandoffTrigger } from './studioHandoff.ts';
 
 /** How many entity terms a refused part keeps. */

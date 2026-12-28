@@ -2,37 +2,42 @@
 
 import styles from './DataSearch.module.scss';
 import DownloadOptions from './DownloadOptions';
-import type { DatasetDownloadState } from './useDatasetDownload';
 
 import Button from '@/components/atoms/Button/Button';
 import { followsNatively } from '@/lib/download';
-import { downloadAriaLabel, downloadButtonLabel } from '@/lib/search/downloadOptions';
+import {
+    downloadAriaLabel,
+    downloadButtonLabel,
+    type EnrichmentGroup,
+} from '@/lib/search/downloadOptions';
+import type { OperationProgress } from '@/lib/search/operationPoll';
+import type { DATASET_FORMATS, DatasetFormat } from '@/lib/search/searchClient';
 
 /** What the sheet and its dialog read: Search's useDatasetDownload and a
  *  Studio card's useCardDownload both return it. */
-export type DownloadSheetState = Pick<
-    DatasetDownloadState,
-    | 'optionsOpen'
-    | 'openOptions'
-    | 'optionsPending'
-    | 'formatChoices'
-    | 'format'
-    | 'setFormat'
-    | 'bundleOffered'
-    | 'bundle'
-    | 'toggleBundle'
-    | 'enrichmentGroups'
-    | 'enrichment'
-    | 'toggleEnrichment'
-    | 'totalsNote'
-    | 'downloading'
-    | 'progress'
-    | 'error'
-    | 'download'
-> &
+export type DownloadSheetState = {
+    optionsOpen: boolean;
+    openOptions: (open: boolean) => void;
+    optionsPending: boolean;
+    formatChoices: readonly (typeof DATASET_FORMATS)[number][];
+    format: DatasetFormat;
+    setFormat: (format: DatasetFormat) => void;
+    bundleOffered: boolean;
+    bundle: boolean;
+    toggleBundle: () => void;
+    enrichmentGroups: EnrichmentGroup[];
+    enrichment: string[];
+    toggleEnrichment: (token: string) => void;
+    totalsNote: string | null;
+    downloading: boolean;
+    progress: OperationProgress | null;
+    error: string | null;
+    download: () => void;
     // Studio's card download pins nothing, so it supplies no note, and
     // offers the bundle with every format.
-    Partial<Pick<DatasetDownloadState, 'pinNote' | 'bundleUnavailable'>>;
+    pinNote?: string | null;
+    bundleUnavailable?: boolean;
+};
 
 /**
  * The download sheet: the Download button, which repeats the viewer's last

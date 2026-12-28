@@ -18,9 +18,8 @@ import type { DatasetSeed, SeedOperation, SeedStep, SpecSeed } from '../studio/w
 
 import { unflattenSpec } from './searchClient.ts';
 import type { SearchSource } from './searchEvents.ts';
-import { type HydratedPart, knownPart, type Operation } from './types.ts';
+import { type HydratedPart, knownPart, type Operation, statVarsUnreadable } from './types.ts';
 import type { Part } from './v2/types.ts';
-import { statVarsUnreadable } from './view.ts';
 import { isWithdrawn, isWithdrawnPart } from './withdrawn.ts';
 
 /** Whether the answer on screen may differ from the query's own reading: a
