@@ -209,7 +209,8 @@ const serve = async ({
         });
         const component = read?.component;
         const dataset = component?.dataset;
-        const version = component?.drawnVersion ?? component?.sourceVersion;
+        const version =
+            component?.drawnVersion ?? component?.revisionVersion ?? component?.sourceVersion;
 
         if (!dataset || !SPEC_SHAPE.test(dataset) || !version || !VERSION_SHAPE.test(version)) {
             return { kind: 'reply', status: 404, text: 'This component has no version bundle.' };

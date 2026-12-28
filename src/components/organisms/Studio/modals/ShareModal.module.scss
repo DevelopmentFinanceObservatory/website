@@ -58,9 +58,12 @@
     }
 }
 
-// A button on its own row, at its own width.
+// Buttons on a row of their own, each at its own width.
 .actions {
     @include flex(row, flex-start, center);
+
+    flex-wrap: wrap;
+    gap: rem(8);
 }
 
 .error {

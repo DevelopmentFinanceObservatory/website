@@ -66,6 +66,9 @@ export type ComponentStored = ComponentBase & { items: string[] };
 
 /** A component as a read gives it. */
 export type Component = ComponentBase & {
+    /** The version this revision drew, from its entry in `revisions`. A read of an earlier revision
+     *  has it where `drawnVersion` is null. */
+    revisionVersion: string | null;
     /** Whether the drawing may not be the latest, of a card that follows its dataset
      *  (`drawn_on.stale`). False from a read that does not say. */
     stale: boolean;
@@ -269,8 +272,13 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
         }
     }
 
+    const entry = (Array.isArray(body.revisions) ? body.revisions : [])
+        .map(asRecord)
+        .find((revision) => revision?.revision === base.revision);
+
     return {
         ...base,
+        revisionVersion: text(entry?.version),
         stale: drawn?.stale === true,
         staleReason: drawn?.stale === true ? text(drawn.stale_reason) : null,
         history: Array.isArray(body.history)

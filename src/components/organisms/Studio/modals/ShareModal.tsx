@@ -36,6 +36,7 @@ import {
     guestLinkText,
     openShareLink,
     OWN_WORDS_TEXT,
+    removeShare,
     type ShareLink,
     type ShareLinkDeps,
     shareLinkKey,
@@ -65,6 +66,9 @@ import {
  * could not be read, is asked again on the next visit to the embed code and
  * after a few seconds (`useEmbedFallback`). A live share made a snapshot is
  * asked afresh.
+ *
+ * A signed-in owner can remove a link once it is made, and confirms it in the
+ * dialog (`removeShare`). Opening the dialog again makes a new link.
  *
  * The server records `share.create` when it makes a link. Copying a link or
  * an embed code records `share.copy`, and a Data file saved to the device
@@ -97,7 +101,7 @@ type ShareModalProps = {
     createShare: ShareLinkDeps['createShare'];
     // Signed out: the site keeps no write token for the links, so the dialog
     // says what a guest cannot do with one (`guestLinkText`) and offers no
-    // switch to a snapshot.
+    // switch to a snapshot and no removal.
     guest: boolean;
     // The conversation as it is saved, or null when there is none.
     snapshot: () => SavedConversation | null;
@@ -144,6 +148,8 @@ const COPY = {
     toSnapshot:
         'To stop live updates, make this link a snapshot. Everyone who has the link then sees the numbers it shows now, and they stay that way. This cannot be undone.',
     nowSnapshot: 'This link is now a snapshot. It keeps the numbers it showed when you switched.',
+    remove: 'Remove this link? Its page, every embed of it and its downloads stop working for everyone. This cannot be undone.',
+    removed: 'This link is removed. To make a new one, close this dialog and open it again.',
     shareLimit: "This network has made today's links. Try again tomorrow.",
     tooLarge: 'This is too large to share as a link.',
     empty: 'The canvas has no cards to share. Add a card, then share it.',
@@ -270,6 +276,10 @@ const ShareModal = ({
     const [switching, setSwitching] = useState<
         Record<string, 'busy' | 'blocked' | 'refused' | 'failed'>
     >({});
+    // The link whose removal is being confirmed, and where each removal stands,
+    // by the same keys.
+    const [confirming, setConfirming] = useState<string | null>(null);
+    const [removing, setRemoving] = useState<Record<string, 'busy' | 'refused' | 'failed'>>({});
     // The Data tab's file choice, shared by every card's Download.
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
@@ -293,6 +303,7 @@ const ShareModal = ({
     const id = link?.status === 'ready' ? link.id : undefined;
     const failed = link?.status === 'failed';
     const limited = link?.status === 'limited';
+    const removed = link?.status === 'removed';
     const refused = link?.status === 'refused' ? link : null;
     const withdrawal = link?.status === 'withdrawn' ? link.withdrawal : null;
 
@@ -327,12 +338,14 @@ const ShareModal = ({
 
     const switchTab = (next: string) => {
         setTab(next);
+        setConfirming(null);
         setPublished((was) => was || next === 'publish');
         retryFailed();
     };
 
     const switchMode = (next: ShareMode) => {
         setMode(next);
+        setConfirming(null);
         retryFailed();
     };
 
@@ -365,6 +378,22 @@ const ShareModal = ({
         }
     };
 
+    const removeLink = async () => {
+        if (!key || !id) {
+            return;
+        }
+
+        setRemoving((prev) => ({ ...prev, [key]: 'busy' }));
+
+        const result = await removeShare(browserLiveDeps.fetch, id);
+
+        if (result === 'done') {
+            setLinks((prev) => ({ ...prev, [key]: { status: 'removed' } }));
+        } else {
+            setRemoving((prev) => ({ ...prev, [key]: result }));
+        }
+    };
+
     const scopeTabs = scope.kind === 'whole' ? WHOLE_TABS : CARD_TABS;
     const tabs = publish ? [...scopeTabs, PUBLISH_TAB] : scopeTabs;
     const embedTitle = scope.kind === 'card' ? scope.title : title;
@@ -375,6 +404,8 @@ const ShareModal = ({
     const canvasText = canvasLinkText(id, shownMode);
     const canSwitch = hasMode && !guest && link?.status === 'ready' && link.mode === 'live';
     const switchState = key ? switching[key] : undefined;
+    const switchRefused = switchState === 'blocked' || switchState === 'refused';
+    const removeState = key ? removing[key] : undefined;
     const status = !hasMode
         ? null
         : withdrawal
@@ -525,7 +556,7 @@ const ShareModal = ({
                                 </Button>
                             </div>
                         )}
-                        {showLink && !withdrawal && (
+                        {showLink && !withdrawal && !removed && (
                             <CopyBox
                                 value={id ? shareUrl(id) : ''}
                                 pending={pending && !failed}
@@ -533,7 +564,7 @@ const ShareModal = ({
                                 onCopied={() => trackCopy('link')}
                             />
                         )}
-                        {showEmbed && !withdrawal && (
+                        {showEmbed && !withdrawal && !removed && (
                             <>
                                 {scope.kind === 'whole' && (
                                     <>
@@ -571,33 +602,85 @@ const ShareModal = ({
                                 )}
                             </>
                         )}
-                        {canSwitch && (
+                        {/* Always present for an owner, so a screen reader
+                            hears the line as it arrives. */}
+                        {!guest && (
+                            <p className={styles.status} role="status">
+                                {removed ? COPY.removed : null}
+                            </p>
+                        )}
+                        {id && !guest && (
                             <>
                                 <hr className={styles.rule} />
-                                {switchState === 'blocked' || switchState === 'refused' ? (
-                                    <p className={styles.error} role="alert">
-                                        {switchState === 'blocked'
-                                            ? 'This link stays live because some cards could not be saved in the snapshot.'
-                                            : 'This link could not be made a snapshot.'}
-                                    </p>
-                                ) : (
+                                {confirming === key ? (
                                     <>
-                                        <p className={styles.copyText}>{COPY.toSnapshot}</p>
-                                        {switchState === 'failed' && (
+                                        <p className={styles.copyText}>{COPY.remove}</p>
+                                        {(removeState === 'failed' ||
+                                            removeState === 'refused') && (
                                             <p className={styles.error} role="alert">
-                                                Couldn&apos;t switch the link. Try again.
+                                                {removeState === 'failed'
+                                                    ? "Couldn't remove the link. Try again."
+                                                    : 'This link could not be removed.'}
                                             </p>
                                         )}
                                         <div className={styles.actions}>
                                             <Button
                                                 variant="bordered"
                                                 small
-                                                onClick={makeSnapshot}
+                                                onClick={() => setConfirming(null)}
+                                                disabled={removeState === 'busy'}
+                                            >
+                                                Keep link
+                                            </Button>
+                                            {removeState !== 'refused' && (
+                                                <Button
+                                                    variant="dark"
+                                                    small
+                                                    onClick={removeLink}
+                                                    disabled={removeState === 'busy'}
+                                                >
+                                                    {removeState === 'busy'
+                                                        ? 'Removing…'
+                                                        : 'Remove link'}
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </>
+                                ) : (
+                                    <>
+                                        {canSwitch && !switchRefused && (
+                                            <p className={styles.copyText}>{COPY.toSnapshot}</p>
+                                        )}
+                                        {canSwitch &&
+                                            (switchRefused || switchState === 'failed') && (
+                                                <p className={styles.error} role="alert">
+                                                    {switchState === 'blocked'
+                                                        ? 'This link stays live because some cards could not be saved in the snapshot.'
+                                                        : switchState === 'refused'
+                                                          ? 'This link could not be made a snapshot.'
+                                                          : "Couldn't switch the link. Try again."}
+                                                </p>
+                                            )}
+                                        <div className={styles.actions}>
+                                            {canSwitch && !switchRefused && (
+                                                <Button
+                                                    variant="bordered"
+                                                    small
+                                                    onClick={makeSnapshot}
+                                                    disabled={switchState === 'busy'}
+                                                >
+                                                    {switchState === 'busy'
+                                                        ? 'Switching…'
+                                                        : 'Make this link a snapshot'}
+                                                </Button>
+                                            )}
+                                            <Button
+                                                variant="bordered"
+                                                small
+                                                onClick={() => setConfirming(key)}
                                                 disabled={switchState === 'busy'}
                                             >
-                                                {switchState === 'busy'
-                                                    ? 'Switching…'
-                                                    : 'Make this link a snapshot'}
+                                                Remove link
                                             </Button>
                                         </div>
                                     </>
