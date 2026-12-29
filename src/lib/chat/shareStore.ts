@@ -132,6 +132,14 @@ export const orFileOfCode = async (
     if (![400, 404].includes(answer.status) || !shareCodeOf(id)) return answer;
 
     try {
+        // The code of a page made from a v1 share is the share's id, whose own files stay the share's.
+        if (
+            !request.nextUrl.searchParams.has('page_revision') &&
+            (await readShare(sharesBackendFor(request.headers), id))
+        ) {
+            return answer;
+        }
+
         const page = await pageIdOfCode(request.headers, id);
 
         if (!page) return answer;

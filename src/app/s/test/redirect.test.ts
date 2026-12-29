@@ -23,6 +23,7 @@ const OLD_CARD = 'cmp_0000000000000000000000000';
 // The old frame of each card, short of its last character.
 const OLD_FRAME = 'cv_0000000000000000000000000000007';
 const APIS = 'http://127.0.0.1:29996';
+const PAGE_READ = `/v2/components/${PAGE}`;
 const SHARE_READ = `/internal/presentation/shares/${SHARE}`;
 const DRAWING = `/internal/presentation/components/${PAGE}/drawing`;
 
@@ -196,17 +197,18 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     : drawingJson(page);
             }
 
-            if (code && pathname === `/v2/components/${PAGE}`) {
-                return codedPageJson({
+            if (pathname === PAGE_READ) {
+                const page = {
                     ...COMPONENT_BASE,
                     id: PAGE,
                     kind: 'page',
                     live: true,
                     items: [],
-                    share_code: code,
                     revision: pageRevision,
                     revisions: [{ revision: pageRevision, created_at: COMPONENT_BASE.created_at }],
-                });
+                };
+
+                return code ? codedPageJson({ ...page, share_code: code }) : componentJson(page);
             }
 
             if (sameFrame && pathname.includes(OLD_FRAME)) {
@@ -242,7 +244,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     process.env.V2_COMPONENTS_ENABLED = 'true';
     delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
-    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ]);
+    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ, PAGE_READ]);
 
     process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
     for (const [surface, method] of [
@@ -273,10 +275,8 @@ test('issued share and embed URLs redirect only to readable equivalent component
             ?.replace('https://developmentfinance.org', '');
 
     code = SHARE;
-    for (const query of ['', '?utm_source=mail']) {
-        assert.equal(await servedBy(`/s/${SHARE}${query}`), `/s/${PAGE}${query}`);
-        assert.equal(await servedBy(`/embed/${SHARE}${query}`), `/embed/${PAGE}${query}`);
-    }
+    assert.equal(await servedBy(`/s/${SHARE}`), `/s/${PAGE}`);
+    assert.equal(await servedBy(`/embed/${SHARE}`), `/embed/${PAGE}`);
 
     // The files the page links name its revision, and the share's own files stay the share's.
     assert.equal(
@@ -296,8 +296,12 @@ test('issued share and embed URLs redirect only to readable equivalent component
     payload = { textCards: [{ id: 'note', kind: 'text', body: 'Keep this text' }] };
     assert.equal(await servedBy(`/s/${SHARE}`), undefined);
     pageRevision = 2;
-    assert.equal(await servedBy(`/s/${SHARE}`), `/s/${PAGE}`);
+    delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
     for (const [path, moved] of [
+        [`/s/${SHARE}`, true],
+        [`/embed/${SHARE}?utm_source=mail`, true],
+        [`/embed/${SHARE}?foot=host`, false],
+        [`/embed/${SHARE}?pin=historic`, false],
         [`/s/${SHARE}/data.csv?slot=1`, true],
         [`/api/share/${SHARE}/embed-fallback`, true],
         [`/s/${SHARE}/data.csv?slot=1&component_id=${OLD_CARD}2&revision=1`, false],
@@ -305,8 +309,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     ] as const) {
         assert.equal(await servedBy(path), moved ? path.replace(SHARE, PAGE) : undefined, path);
     }
-    delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
-    assert.equal(await servedBy(`/s/${SHARE}`), undefined);
     process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
     pageRevision = 1;
     payload = null;
@@ -318,7 +320,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
         '1',
     );
     assert.equal((await call(`/s/${SHARE}`, 'POST')).headers.get('x-middleware-next'), '1');
-    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ]);
+    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ, PAGE_READ]);
 
     // A link moves only when every card of its page draws.
     const moves = async () => {
@@ -497,7 +499,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
 
 test("a component page's code serves the page, its files and its embed at the address asked for", async (t) => {
     const CODE = 'Page5678';
-    const PAGE_READ = `/v2/components/${PAGE}`;
     const calls: string[] = [];
     let read = () =>
         codedPageJson({

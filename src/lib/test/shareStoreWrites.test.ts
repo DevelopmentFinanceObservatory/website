@@ -275,6 +275,8 @@ test("a file asked for by a page's code is found after its proxy check failed", 
     let alias = () =>
         new Response(null, { status: 308, headers: { Location: `/v2/components/${PAGE}` } });
 
+    let share = () => problemReply(404, 'not_found');
+
     process.env.V2_COMPONENTS_ENABLED = 'true';
     t.after(() => {
         delete process.env.V2_COMPONENTS_ENABLED;
@@ -282,8 +284,12 @@ test("a file asked for by a page's code is found after its proxy check failed", 
     t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (input: string | URL) =>
-            new URL(input).pathname.endsWith(CODE)
+        apisReplies(async (input: string | URL) => {
+            const { pathname } = new URL(input);
+
+            if (pathname.includes('/shares/')) return share();
+
+            return pathname.endsWith(CODE)
                 ? alias()
                 : codedPageJson({
                       ...COMPONENT_BASE,
@@ -292,12 +298,12 @@ test("a file asked for by a page's code is found after its proxy check failed", 
                       items: [],
                       live: true,
                       share_code: CODE,
-                  }),
-        ),
+                  });
+        }),
     );
 
-    const request = new NextRequest(`https://site.test${file}?slot=1`);
-    const answered = async (status: number) => {
+    const answered = async (status: number, query = '?slot=1') => {
+        const request = new NextRequest(`https://site.test${file}${query}`);
         const { status: got, headers } = await orFileOfCode(
             request,
             CODE,
@@ -309,6 +315,25 @@ test("a file asked for by a page's code is found after its proxy check failed", 
 
     assert.deepEqual(await answered(200), [200, null]);
     assert.deepEqual(await answered(404), [307, `/s/${PAGE}/data.csv?slot=1`]);
+
+    // A share under the id keeps its own refusals, and the files of the page made from it are the page's.
+    share = () =>
+        Response.json({
+            id: CODE,
+            title: null,
+            kind: 'canvas',
+            mode: 'snapshot',
+            created_at: COMPONENT_BASE.created_at,
+            revision: 1,
+            payload: null,
+            slots: [],
+        });
+    assert.deepEqual(await answered(404), [404, null]);
+    assert.deepEqual(await answered(404, '?page_revision=1'), [
+        307,
+        `/s/${PAGE}/data.csv?page_revision=1`,
+    ]);
+    share = () => problemReply(404, 'not_found');
     alias = () => problemReply(404, 'not_found');
     assert.deepEqual(await answered(404), [404, null]);
     alias = () => problemReply(503, 'service_unavailable');

@@ -1,6 +1,7 @@
 import {
     protectedShareReadsEnabled,
     readShare,
+    type ShareRecord,
     SharesError,
     type SharesBackend,
 } from '../chat/apisShares.ts';
@@ -9,7 +10,7 @@ import { problem } from '../proxy/problem.ts';
 import { isBrowserPrefetch } from '../proxy/requestLog.ts';
 
 import { boundedCache } from '../boundedCache.ts';
-import { EMBED_PIN_PARAM } from '../studio/embedHost.ts';
+import { EMBED_FOOT_PARAM, EMBED_PIN_PARAM } from '../studio/embedHost.ts';
 import { ComponentError, isWithdrawal, readComponent, resolveComponentAlias } from './client.ts';
 import { COMPONENT_ID, shareUnder } from './paths.ts';
 import { editedSince, legacyShareRedirect } from './shareRedirect.ts';
@@ -38,12 +39,12 @@ const owners = boundedCache<CodeOwner>(500, () => Date.now());
 
 const ownerKey = (id: string, page: string): string => `${id} ${page}`;
 
-// `unshared` says the caller found no share under `id`.
+// `found` is the share the caller read under `id`, null when there is none.
 const ownerOf = async (
     backend: SharesBackend,
     id: string,
     page: string,
-    unshared: boolean,
+    found?: ShareRecord | null,
 ): Promise<CodeOwner> => {
     const key = ownerKey(id, page);
     const known = owners.get(key);
@@ -55,7 +56,7 @@ const ownerOf = async (
 
         if (read?.component.shareCode !== id) return 'share';
 
-        const share = unshared ? null : await readShare(backend, id);
+        const share = found === undefined ? await readShare(backend, id) : found;
 
         if (!share) return 'page';
 
@@ -199,11 +200,27 @@ export async function legacyShareReadPolicy(
                 ? await readShare(probe, legacy.id)
                 : null;
 
+        if (alias) {
+            const owner = await ownerOf(
+                probe,
+                legacy.id,
+                alias.id,
+                legacy.page ? share : undefined,
+            );
+            // A site page that frames the share beside its data asks for the share itself.
+            const framed = query.has(EMBED_PIN_PARAM) || query.has(EMBED_FOOT_PARAM);
+            const edited =
+                owner === 'edited page' &&
+                !(legacy.page ? framed : namesShareCard(pathname, query));
+
+            if (owner === 'page' || edited) return { serve: shareUnder(pathname, alias.id) };
+        }
+
         if (
             alias &&
             share &&
             redirects &&
-            !query.has(EMBED_PIN_PARAM) &&
+            url.search === '' &&
             pathname.endsWith(`/${legacy.id}`)
         ) {
             const location = await legacyShareRedirect(
@@ -221,7 +238,7 @@ export async function legacyShareReadPolicy(
             // Next parses a proxy's Location without a base, then sends it as a
             // path when its host is the request URL's own. The browser keeps
             // the host it asked, and no request header can name another.
-            return location && url.search === ''
+            return location
                 ? new Response(null, {
                       status: 308,
                       headers: {
@@ -230,17 +247,6 @@ export async function legacyShareReadPolicy(
                       },
                   })
                 : null;
-        }
-
-        if (alias && !share) {
-            const owner = await ownerOf(probe, legacy.id, alias.id, legacy.page);
-
-            if (
-                owner === 'page' ||
-                (owner === 'edited page' && redirects && !namesShareCard(pathname, query))
-            ) {
-                return { serve: shareUnder(pathname, alias.id) };
-            }
         }
     } catch (error) {
         if (

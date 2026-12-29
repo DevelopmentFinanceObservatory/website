@@ -587,7 +587,7 @@ To return to v2, go through the steps in reverse: the v2 assistant, then the six
 
 ### With the image from `main`
 
-Use this only if the v2 image cannot serve. Component pages, their embeds and files, and the `/v/{cv}` citation links answer `404` until the v2 image returns. A Get Data link or search share made on v2 shows no data, because `/api` does not serve version 2 definitions. Other shares open.
+Use this only if the v2 image cannot serve. Component pages, their embeds and files, and the `/v/{cv}` citation links answer `404` until the v2 image returns. A Get Data link or search share made on v2 shows no data, because `/api` does not serve version 2 definitions. Other shares open. The link of a share whose component page was edited on v2 shows the share as it was before the edit.
 
 1. Keep the API on its v2 image with its v2 settings as they are, `DFO_V2_MOUNT_COMPONENTS` and `DFO_V2_IDENTITY` on, and roll the assistant back as above. This image searches and builds every download through `/api`, at version 1. The components stay stored, and the API can still delete an account's components.
 2. Freeze pushes to this repository's `main`. The next push deploys over the rollback.
