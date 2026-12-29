@@ -15,6 +15,10 @@ import { problemBody, versionFacts } from '../../test/contractBodies.ts';
 
 import type { NextRequest } from 'next/server';
 
+// The caller settings caller.ts reads at import.
+process.env.CALLER_HMAC_KEY = 'caller-key';
+process.env.DFO_CALLER_PRINCIPAL = 'principal-secret';
+
 const { GET } = await import('../../../app/api/version-download/[spec]/[cv]/route.ts');
 const { accessDeps } = await import('../../proxy/forward.ts');
 const { registerRequestLogging } = await import('../../proxy/requestLog.ts');
@@ -244,9 +248,12 @@ test('with v2 on a stored link redirects to its version file', async (t) => {
     const versionPath = `/v2/datasets/${spec}/versions/${cv}`;
     const file = `${versionPath}/data?format=bundle`;
     const calls: string[] = [];
-    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        const headers = new Headers(init?.headers);
         calls.push(url);
+        assert.equal(headers.get('x-dfo-caller-principal'), 'principal-secret', url);
+        assert.match(headers.get('x-dfo-caller') ?? '', /^ip:[0-9a-f]{32}$/, url);
         if (url.endsWith(versionPath))
             return Response.json(
                 versionFacts({
@@ -267,7 +274,9 @@ test('with v2 on a stored link redirects to its version file', async (t) => {
         throw new Error(`unexpected ${url}`);
     });
     const response = await GET(
-        new Request(`http://site.test/api/version-download/${spec}/${cv}`) as NextRequest,
+        new Request(`http://site.test/api/version-download/${spec}/${cv}`, {
+            headers: { 'x-forwarded-for': '203.0.113.7' },
+        }) as NextRequest,
         { params: Promise.resolve({ spec, cv }) },
     );
     assert.equal(response.status, 302);

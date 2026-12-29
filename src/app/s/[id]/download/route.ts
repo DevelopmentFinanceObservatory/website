@@ -148,6 +148,7 @@ const serve = async ({
     headers: Headers;
     signal: AbortSignal;
 }): Promise<DownloadAnswer> => {
+    const nameCaller = endCallerOf(headers, null);
     const cite =
         process.env.V2_DOWNLOAD_CITATIONS_ENABLED === 'true'
             ? (specId: string, contentVersion: string, artifactDigest: string) =>
@@ -156,7 +157,7 @@ const serve = async ({
                       specId,
                       contentVersion,
                       artifactDigest,
-                      nameCaller: endCallerOf(headers, null),
+                      nameCaller,
                       mintToken: mintDownloadCitationToken,
                   })
             : undefined;
@@ -182,6 +183,7 @@ const serve = async ({
                 specId: drawing.dataset,
                 version: drawing.version,
                 cite,
+                nameCaller,
                 signal,
             });
         }
@@ -229,6 +231,7 @@ const serve = async ({
             specId: dataset,
             version,
             cite,
+            nameCaller,
             signal,
         });
     }
@@ -259,6 +262,7 @@ const serve = async ({
             rendering: reader.rendering,
             signal,
             cite,
+            nameCaller,
             gate: upstreamWaits,
         });
     }
@@ -273,6 +277,7 @@ const serve = async ({
                 : { archivedVersionFile: readHistoricalVersionDownload }),
             signal,
             cite,
+            nameCaller,
         });
     }
 

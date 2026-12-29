@@ -13,6 +13,7 @@ import {
     resolveRetiredArtifact,
 } from '@/lib/search/storedFile';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
+import { endCallerOf } from '@/lib/search/versionShare';
 import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { serveVersionDownload } from '@/lib/search/shareDownload';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
@@ -62,6 +63,7 @@ export const GET = async (
             specId: spec,
             version: cv,
             signal: req.signal,
+            nameCaller: endCallerOf(req.headers, null),
             archivedVersionFile: readHistoricalVersionDownload,
         });
         if (answer.kind === 'redirect') {

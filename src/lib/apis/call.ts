@@ -33,5 +33,20 @@ export const apisCall = <A extends readonly unknown[], T>(
     ...args: A
 ): Promise<T> => (observer ? observer(args, () => fetchImpl(...args)) : fetchImpl(...args));
 
+/** `fetchImpl` with the end caller named on every call's headers by `nameCaller`
+ *  (endCallerOf in src/lib/search/versionShare.ts). */
+export const namingCaller =
+    <I extends string | URL>(
+        fetchImpl: (input: I, init?: RequestInit) => Promise<Response>,
+        nameCaller: (headers: Headers) => void,
+    ) =>
+    (input: I, init?: RequestInit): Promise<Response> => {
+        const headers = new Headers(init?.headers);
+
+        nameCaller(headers);
+
+        return apisCall(fetchImpl, input, { ...init, headers });
+    };
+
 /** The global `fetch`, read at call time: the default a module takes for an injected fetch. */
 export const globalFetch: Fetch = (input, init) => fetch(input, init);

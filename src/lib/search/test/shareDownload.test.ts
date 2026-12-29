@@ -963,6 +963,38 @@ test('with the v2 search on, a live link reads the latest version and answers it
     ]);
 });
 
+test('the version readers name the end caller on every read', async () => {
+    const callers: (string | null)[] = [];
+    const files = {
+        csv: V2_CSV,
+        bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
+    };
+    const optionsOver = (fetchImpl: typeof fetch) => ({
+        base: 'https://api',
+        nameCaller: (headers: Headers) => headers.set('x-dfo-caller', 'ip:reader'),
+        fetchImpl: ((url, init) => {
+            callers.push(new Headers(init?.headers).get('x-dfo-caller'));
+
+            return fetchImpl(url, init);
+        }) as typeof fetch,
+    });
+
+    await serveLatestVersionDownload({
+        ...optionsOver(latestPath(files).fetchImpl),
+        specId: 'spec_old',
+        rendering: { format: 'csv', bundle: true },
+        gate: createWaitGate(MAX_UPSTREAM_WAITS),
+    });
+    assert.deepEqual(callers.splice(0), ['ip:reader', 'ip:reader']);
+
+    await serveVersionDownload({
+        ...optionsOver(versionPath({ files }).fetchImpl),
+        specId: V2_SPEC,
+        version: V2_CV,
+    });
+    assert.deepEqual(callers, ['ip:reader', 'ip:reader']);
+});
+
 test('a live link whose dataset route 8 does not know answers 404', async () => {
     const fetchImpl = apisReplies((async () =>
         problemReply(404, 'dataset_unknown')) as unknown as typeof fetch);

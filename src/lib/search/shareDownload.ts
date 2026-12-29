@@ -38,7 +38,7 @@
 
 import type { OperationResource, ProblemDetails } from '@developmentfinance/client/wire';
 
-import { apisCall } from '../apis/call.ts';
+import { apisCall, namingCaller } from '../apis/call.ts';
 
 import { datasetsFetch } from './datasetsFetch.ts';
 import { DEFAULT_DOWNLOAD_CHOICES } from './downloadOptions.ts';
@@ -814,13 +814,21 @@ const NO_VERSION = 'No such version.';
 // request, as a share's capture does.
 const LATEST_VERSION_DEADLINE_MS = 50_000;
 
+type CallerFetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+// `fetchImpl` with every call named by `nameCaller`, or as it is without one.
+const callerFetch = (
+    fetchImpl: typeof fetch,
+    nameCaller: ((headers: Headers) => void) | undefined,
+): CallerFetch => (nameCaller ? namingCaller(fetchImpl, nameCaller) : fetchImpl);
+
 type VersionRead = (path: string, init?: RequestInit) => Promise<Response | null>;
 
 const versionReader =
     (
         base: string,
         signal: AbortSignal | undefined,
-        fetchImpl: typeof fetch,
+        fetchImpl: CallerFetch,
         log: (message: string, fields: Record<string, unknown>) => void,
     ): VersionRead =>
     (path, init = {}) =>
@@ -914,6 +922,7 @@ export const serveVersionDownload = async ({
     archivedVersionFile,
     signal,
     cite,
+    nameCaller,
     fetchImpl = datasetsFetch,
 }: {
     base: string;
@@ -927,11 +936,13 @@ export const serveVersionDownload = async ({
     archivedVersionFile?: (target: HistoricalVersion, signal?: AbortSignal) => Promise<FileResult>;
     signal?: AbortSignal;
     cite?: CiteBundle;
+    /** Names the end caller on every read (endCallerOf in versionShare.ts). */
+    nameCaller?: (headers: Headers) => void;
     fetchImpl?: typeof fetch;
 }): Promise<DownloadAnswer> => {
     const log = (message: string, fields: Record<string, unknown>) =>
         console.error(`share-download: ${message}`, { spec: specId, cv: version, ...fields });
-    const read = versionReader(base, signal, fetchImpl, log);
+    const read = versionReader(base, signal, callerFetch(fetchImpl, nameCaller), log);
     const target = { specId, contentVersion: version };
     const fromArchive = (result: FileResult): DownloadAnswer =>
         'url' in result
@@ -1066,6 +1077,7 @@ export const serveLatestVersionDownload = async ({
     signal,
     gate,
     cite,
+    nameCaller,
     fetchImpl = datasetsFetch,
     deadlineMs = LATEST_VERSION_DEADLINE_MS,
 }: {
@@ -1075,6 +1087,8 @@ export const serveLatestVersionDownload = async ({
     signal?: AbortSignal;
     gate: WaitGate;
     cite?: CiteBundle;
+    /** Names the end caller on every read (endCallerOf in versionShare.ts). */
+    nameCaller?: (headers: Headers) => void;
     fetchImpl?: typeof fetch;
     deadlineMs?: number;
 }): Promise<DownloadAnswer> => {
@@ -1091,7 +1105,7 @@ export const serveLatestVersionDownload = async ({
             rendering,
             signal,
             cite,
-            fetchImpl,
+            fetchImpl: callerFetch(fetchImpl, nameCaller),
             deadlineMs,
         });
     } finally {
@@ -1113,7 +1127,7 @@ const serveLatestVersion = async ({
     rendering: FileRendering;
     signal: AbortSignal | undefined;
     cite?: CiteBundle;
-    fetchImpl: typeof fetch;
+    fetchImpl: CallerFetch;
     deadlineMs: number;
 }): Promise<DownloadAnswer> => {
     const log = (message: string, fields: Record<string, unknown>) =>

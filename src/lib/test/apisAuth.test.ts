@@ -240,29 +240,90 @@ test('direct workload calls send service identity without legacy credentials and
     assert.equal(sent.length, 1);
 });
 
-test('at the public address a /v2 call proves the service, and a v1 call never does', async () => {
+const PRINCIPAL = 'x-dfo-caller-principal';
+
+test('at the public address a call proves the service only where dfo-apis cannot take it for the site', async () => {
     const { apisFetch, sent } = stubbed({
         env: { ...ON_CLOUD_RUN, APIS_PUBLIC_ADDRESS: 'true' },
         respond: () => contractExempt(new Response(), 'only the request is read'),
     });
+    const named = { [PRINCIPAL]: 'secret', 'x-dfo-caller': 'ip:1' };
 
-    for (const [path, proves] of [
-        ['/v2/search/resolve', true],
-        ['/v2', true],
-        ['/v/cv_1', true],
-        ['/api/datasets/spec/hash/pin', false],
-        ['/v2x', false],
-    ] as const) {
-        await apisFetch(`${APIS}${path}`, { headers: { [SERVICE_TOKEN_HEADER]: 'visitor' } });
+    for (const [path, headers, proves] of [
+        ['/v2/search/resolve', named, true],
+        ['/v2', named, true],
+        ['/v/cv_1', named, true],
+        // dfo-apis refuses a principal with no caller.
+        ['/v2', { [PRINCIPAL]: 'secret' }, true],
+        ['/v2/components', { authorization: 'Bearer visitor' }, true],
+        ['/v2', {}, false],
+        ['/v/cv_1', {}, false],
+        // A caller without the principal names nobody to dfo-apis.
+        ['/v2', { 'x-dfo-caller': 'ip:1' }, false],
+        ['/v2', { [PRINCIPAL]: '' }, false],
+        ['/openapi.json', {}, true],
+        ['/codes/request_invalid', {}, true],
+        ['/api/datasets/spec/hash/pin', named, false],
+        ['/v2x', named, false],
+        ['/codesx', named, false],
+    ] as [string, Record<string, string>, boolean][]) {
+        await apisFetch(`${APIS}${path}`, {
+            headers: { ...headers, [SERVICE_TOKEN_HEADER]: 'visitor' },
+        });
 
-        const { headers } = sent.at(-1)!;
+        const { headers: carried } = sent.at(-1)!;
 
         assert.equal(
-            headers.get(SERVICE_TOKEN_HEADER),
-            proves ? headers.get(APIS_AUTH_HEADER)?.slice(7) : null,
-            path,
+            carried.get(SERVICE_TOKEN_HEADER),
+            proves ? carried.get(APIS_AUTH_HEADER)?.slice(7) : null,
+            `${path} ${JSON.stringify(headers)}`,
         );
     }
+});
+
+test('a redirect keeps the service token on public paths, and the caller on the apis origin', async () => {
+    const hops: Record<string, string> = {
+        '/v/cv_1': '/v2/datasets/spec_1',
+        '/v2/datasets/spec_1': '/api/datasets/spec_1',
+        '/api/datasets/spec_1': `${STUDIO}/elsewhere`,
+        '/openapi.json': '/v2',
+    };
+    const { apisFetch, sent } = stubbed({
+        env: { ...ON_CLOUD_RUN, APIS_PUBLIC_ADDRESS: 'true' },
+        respond: (url) => {
+            const next = hops[new URL(url).pathname];
+
+            return contractExempt(
+                next ? redirectTo(next) : new Response(),
+                'only the request is read',
+            );
+        },
+    });
+    const carried = () =>
+        sent
+            .splice(0)
+            .map(({ headers }) => [
+                headers.has(SERVICE_TOKEN_HEADER),
+                headers.has(PRINCIPAL),
+                headers.has('x-dfo-caller'),
+            ]);
+
+    await apisFetch(`${APIS}/v/cv_1`, {
+        headers: { [PRINCIPAL]: 'secret', 'x-dfo-caller': 'ip:1' },
+    });
+    assert.deepEqual(carried(), [
+        [true, true, true],
+        [true, true, true],
+        [false, true, true],
+        [false, false, false],
+    ]);
+
+    // The token of a path that needs no caller does not reach /v2 unnamed.
+    await apisFetch(`${APIS}/openapi.json`);
+    assert.deepEqual(carried(), [
+        [true, false, false],
+        [false, false, false],
+    ]);
 });
 
 test('the token names APIS_ID_TOKEN_AUDIENCE and goes to the SEARCH_API_BASE origin alone', async () => {
@@ -272,8 +333,10 @@ test('the token names APIS_ID_TOKEN_AUDIENCE and goes to the SEARCH_API_BASE ori
         respond: () => contractExempt(new Response(), 'only the request is read'),
     });
 
-    await apisFetch(`${APIS}/v2`);
-    await apisFetch(`${audience}/v2`);
+    const named = { headers: { [PRINCIPAL]: 'secret' } };
+
+    await apisFetch(`${APIS}/v2`, named);
+    await apisFetch(`${audience}/v2`, named);
 
     assert.deepEqual(
         mints.map(({ url }) => new URL(url).searchParams.get('audience')),

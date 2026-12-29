@@ -20,11 +20,16 @@
  * ApisRedirectError. Only server code calls it: a browser has neither variable.
  *
  * While dfo-apis is reached at its public address (`APIS_PUBLIC_ADDRESS`),
- * nothing in front of it checks an ID token, so a `/v2` or `/v` request also
- * carries the token in X-DFO-Service-Token. dfo-apis then counts the call as
- * the visitor's it names in place of this site's own address. A v1 `/api`
- * request never does, since there the token would lend a visitor this site's
- * grants. dfo-apis takes a token minted for its Cloud Run origin only, which
+ * nothing in front of it checks an ID token, so some requests also carry the
+ * token in X-DFO-Service-Token (`provesService`). A `/v2` or `/v` request does
+ * when it names its caller with `x-dfo-caller-principal` or has an
+ * `Authorization`, and dfo-apis counts it as that caller's. One that names
+ * nobody goes without, because dfo-apis would take a token alone for this
+ * site's own first-party call. `/openapi.json` and `/codes/*` always carry it,
+ * since dfo-apis answers 404 there without it. A v1 `/api` request never does,
+ * since there the token would lend a visitor this site's grants, so v1 does
+ * not work at the public address, which opens once v1 is deleted.
+ * dfo-apis takes a token minted for its Cloud Run origin only, which
  * `APIS_ID_TOKEN_AUDIENCE` then names, since the public address is another
  * origin. An address behind Cloudflare Access also needs the service token's
  * two headers (`APIS_ACCESS_CLIENT_ID`, `APIS_ACCESS_CLIENT_SECRET`).
@@ -33,7 +38,9 @@
  * redirects (the default) is sent with `redirect: 'manual'` and followed here,
  * because undici drops `Authorization` on a cross-origin hop but keeps custom
  * headers. A hop to another origin goes without the token and without the
- * caller's `Authorization`, and so does every hop after it. A caller that sets
+ * caller's `Authorization` and `x-dfo-caller` headers, and so does every hop
+ * after it. A hop inside the origin to a path that takes no service token goes
+ * without X-DFO-Service-Token. A caller that sets
  * `redirect: 'manual'` or `'error'` keeps that mode.
  *
  * Every other request, and every request off Cloud Run, goes out as given.
@@ -69,6 +76,12 @@ export const REFRESH_EARLY_MS = 5 * 60_000;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 5;
 
+// What a request names its caller with. src/lib/proxy/caller.ts sets them, and
+// needs Node's crypto, so the browser bundle that carries this module cannot
+// import the names from it.
+const CALLER_PRINCIPAL_HEADER = 'x-dfo-caller-principal';
+const CALLER_HEADERS = ['x-dfo-caller', CALLER_PRINCIPAL_HEADER];
+
 // Dropped from a hop that leaves the apis origin, as fetch drops `Authorization`.
 const LEGACY_PRINCIPAL_HEADER = 'x-dfo-principal';
 const ACCESS_ID_HEADER = 'cf-access-client-id';
@@ -79,9 +92,12 @@ const CREDENTIAL_HEADERS = [
     LEGACY_PRINCIPAL_HEADER,
     ACCESS_ID_HEADER,
     ACCESS_SECRET_HEADER,
+    ...CALLER_HEADERS,
     'authorization',
 ];
 const PUBLIC_PATH = /^\/v2?(?:\/|$)/;
+// Paths that answer no visitor's data and that dfo-apis serves to a service account alone.
+const SERVICE_READ_PATH = /^\/(?:openapi\.json$|codes\/)/;
 const LEGACY_SERVICE_WRITE = /^\/api\/datasets\/(?:frames\/refresh|[^/]+\/[^/]+\/pin)$/;
 
 type Minted = { token: string; refreshAt: number; expiresAt: number };
@@ -108,6 +124,19 @@ const urlOf = (input: string | URL | Request): string =>
 // The origin of an absolute URL, or null for a relative path, which only the
 // browser sends (to the site's own proxy).
 const originOf = (url: string): string | null => (URL.canParse(url) ? new URL(url).origin : null);
+
+// Whether a request to `url` at dfo-apis' public address proves the site's
+// service account. The principal decides, and not `x-dfo-caller`, since dfo-apis
+// ignores a caller that comes without it.
+const provesService = (url: string, headers: Headers): boolean => {
+    const { pathname } = new URL(url);
+
+    return (
+        SERVICE_READ_PATH.test(pathname) ||
+        (PUBLIC_PATH.test(pathname) &&
+            Boolean(headers.get(CALLER_PRINCIPAL_HEADER) || headers.get('authorization')))
+    );
+};
 
 /**
  * Builds the wrapper over `fetchImpl`, which also carries the metadata call.
@@ -176,12 +205,14 @@ export const createApisFetch = ({
     };
 
     // Sends the request and follows its redirects as fetch would, minus the
-    // credentials on a hop that leaves the apis origin. `headers` is ours to edit.
+    // credentials on a hop that leaves the apis origin, and minus the service
+    // token on one `keepsProof` refuses. `headers` is ours to edit.
     const sendFollowing = async (
         input: string | URL | Request,
         init: RequestInit | undefined,
         headers: Headers,
         apisOrigin: string,
+        keepsProof: (url: string, headers: Headers) => boolean,
     ): Promise<Response> => {
         let url = urlOf(input);
         let method = init?.method ?? (input instanceof Request ? input.method : 'GET');
@@ -209,6 +240,8 @@ export const createApisFetch = ({
 
             if (originOf(url) !== apisOrigin) {
                 CREDENTIAL_HEADERS.forEach((name) => headers.delete(name));
+            } else if (!keepsProof(url, headers)) {
+                headers.delete(SERVICE_TOKEN_HEADER);
             }
 
             res = await apisCall(fetchImpl, url, {
@@ -287,8 +320,7 @@ export const createApisFetch = ({
             headers.delete(name),
         );
 
-        const publicCall =
-            env.APIS_PUBLIC_ADDRESS === 'true' && PUBLIC_PATH.test(new URL(url).pathname);
+        const publicCall = env.APIS_PUBLIC_ADDRESS === 'true' && provesService(url, headers);
 
         if (serviceWork || legacyWrite || publicCall) {
             headers.set(SERVICE_TOKEN_HEADER, token);
@@ -310,7 +342,13 @@ export const createApisFetch = ({
         const redirect = init?.redirect ?? (input instanceof Request ? input.redirect : 'follow');
 
         return redirect === 'follow'
-            ? sendFollowing(input, init, headers, apisOrigin)
+            ? sendFollowing(
+                  input,
+                  init,
+                  headers,
+                  apisOrigin,
+                  legacyWrite ? () => true : provesService,
+              )
             : apisCall(fetchImpl, input, { ...init, headers });
     };
 };
