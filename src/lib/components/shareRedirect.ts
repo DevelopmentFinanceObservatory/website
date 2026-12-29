@@ -128,35 +128,38 @@ const equivalentFrame = async (
     return response.status === 308 && response.headers.get('location') === canonical;
 };
 
-// Whether component page `target` shows all that share `id` does, each card's drawing included.
+// What component page `target` is addressed by when it shows all that share `id` does, each card's
+// drawing included, and null when it does not.
 const pageReplacesShare = async (
     backend: SharesBackend,
     drawingFetch: SharesBackend['fetch'],
     share: ShareRecord,
     target: string,
-): Promise<boolean> => {
-    if (share.kind !== 'canvas' && share.kind !== 'card') return false;
+): Promise<string | null> => {
+    if (share.kind !== 'canvas' && share.kind !== 'card') return null;
 
     const slots = legacySlots(share);
 
-    if (!slots) return false;
+    if (!slots) return null;
 
     const page = await readDrawnComponent({ ...backend, fetch: drawingFetch }, target);
 
-    if (!page || !equivalent(share, slots, page)) return false;
+    if (!page || !equivalent(share, slots, page)) return null;
 
     const cards = page.items.filter((item) => typeof item !== 'string');
 
-    return everyInThrees(cards, backend.signal, (card, index, signal) =>
+    const same = await everyInThrees(cards, backend.signal, (card, index, signal) =>
         equivalentFrame({ ...backend, signal }, slots[index]?.card?.frame, card),
     );
+
+    return same ? (page.shareCode ?? page.id) : null;
 };
 
 const REMEMBERED_MS = 60_000;
-// Whether each link moves, by the link and the component it names. A decision takes up to one read
+// Where each link moves, or null when it stays, by the link and the component it names. A decision takes up to one read
 // for each card beside those of the share and its page, and they count against the one allowance
 // every visitor shares.
-const decisions = boundedCache<boolean>(500, () => Date.now());
+const decisions = boundedCache<string | null>(500, () => Date.now());
 
 /**
  * The component page an old share link moves to, or null when it stays. It moves only when the page
@@ -180,27 +183,27 @@ export const legacyShareRedirect = async (
         ...backend,
         signal: backend.signal ? AbortSignal.any([deadline, backend.signal]) : deadline,
     };
-    let remember: (moves: boolean) => void = () => {};
+    let remember: (address: string | null) => void = () => {};
 
     try {
         const key = `${share.id} ${target}`;
-        let moves = decisions.get(key);
+        let address = decisions.get(key);
 
-        if (moves === undefined) {
+        if (address === undefined) {
             remember = (decided) => {
                 // A visitor who left cut the reads short, which decides nothing.
                 if (!backend.signal?.aborted) {
                     decisions.set(key, decided, Date.now() + REMEMBERED_MS);
                 }
             };
-            moves = await pageReplacesShare(probe, drawingFetch, share, target);
-            remember(moves);
+            address = await pageReplacesShare(probe, drawingFetch, share, target);
+            remember(address);
         }
 
-        return moves ? `/${match[1]}/${target}` : null;
+        return address ? `/${match[1]}/${address}` : null;
     } catch (error) {
         if (error instanceof ComponentError && error.status === 410) throw error;
-        if (deadline.aborted) remember(false);
+        if (deadline.aborted) remember(null);
         if (!backend.signal?.aborted) failedOperation('share_alias_read', error);
 
         return null;

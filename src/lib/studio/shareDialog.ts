@@ -10,7 +10,7 @@ import {
     PAGE_LIMITS_CODE,
     readLimits,
 } from '../components/pageLimits.ts';
-import { COMPONENT_ID } from '../components/paths.ts';
+import { COMPONENT_ID, shareCodeOf } from '../components/paths.ts';
 import {
     CARDS_REFUSED_CODE,
     DATA_WITHDRAWN_CODE,
@@ -55,10 +55,12 @@ export type ShareRefusal =
     | { code: 'idempotency_key_reused' }
     | { code: 'failed' };
 
-/** What `POST /api/share` came to: the share's id, with the moment a
+/** What `POST /api/share` came to: the share's id, with what its address
+ *  shows in place of the id (`shareCode`) when that is another, and the moment a
  *  snapshot's data dates from (`servedAt`, ISO) when the site gives one, or
  *  the refusal. */
-export type ShareAnswer = { id: string; servedAt?: string } | { refusal: ShareRefusal };
+export type ShareAnswer =
+    { id: string; shareCode?: string; servedAt?: string } | { refusal: ShareRefusal };
 
 /** A made share with the data cards it holds, or the refusal with the cards
  *  the share would have held. */
@@ -84,7 +86,7 @@ export type Withdrawal =
  * names none.
  */
 export type ShareLink =
-    | { status: 'ready'; id: string; mode: ShareMode }
+    | { status: 'ready'; id: string; shareCode?: string; mode: ShareMode }
     | { status: 'withdrawn'; withdrawal: Withdrawal }
     | { status: 'removed' }
     | { status: 'failed' }
@@ -134,7 +136,13 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
             return FAILED;
         }
 
-        return typeof servedAt === 'string' && servedAt ? { id, servedAt } : { id };
+        const shareCode = shareCodeOf(body.shareCode);
+
+        return {
+            id,
+            ...(shareCode && { shareCode }),
+            ...(typeof servedAt === 'string' && servedAt && { servedAt }),
+        };
     }
 
     // Every refusal is a problem document; its `code` says which.
@@ -379,7 +387,9 @@ export const openShareLink = async (
         return;
     }
 
-    report({ status: 'ready', id: mint.id, mode });
+    const { id, shareCode } = mint;
+
+    report({ status: 'ready', id, ...(shareCode && { shareCode }), mode });
 };
 
 // What a component page keeps of the canvas. A live page keeps its layout. A snapshot page is a

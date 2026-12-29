@@ -29,7 +29,7 @@ export const GET = async (request: NextRequest, { params }: Context) => {
             { ...sharesBackendFor(request.headers), signal: request.signal },
             id,
             request.nextUrl.searchParams,
-            () => citableAddressOf(id),
+            ({ shareCode }) => citableAddressOf(id, shareCode ?? id),
         );
     }
 

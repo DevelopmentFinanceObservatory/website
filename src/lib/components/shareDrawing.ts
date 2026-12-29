@@ -18,6 +18,9 @@ const drawnIn = (page: Component, slot: number): Component | null => {
     return null;
 };
 
+/** The drawing a link names, and the page it is on. */
+type SharedDrawing = { page: Component; card: Component };
+
 /**
  * The drawing a slot-only link names: the one slot `slot` of the published
  * page `id` shows. A live slot gives its current drawing and a frozen slot the
@@ -29,7 +32,7 @@ export const readSlotDrawing = async (
     backend: ComponentBackend,
     id: string,
     query: URLSearchParams,
-): Promise<Component | null> => {
+): Promise<SharedDrawing | null> => {
     const slot = positive(query.get('slot'));
     if (!COMPONENT_ID.test(id) || query.size !== 1 || slot === undefined || slot > 24) {
         return null;
@@ -41,14 +44,14 @@ export const readSlotDrawing = async (
 
     const card = drawnIn(page, slot);
 
-    return card && card.published && card.kind !== 'note' ? card : null;
+    return card && card.published && card.kind !== 'note' ? { page, card } : null;
 };
 
 export const readSharedDrawing = async (
     backend: ComponentBackend,
     id: string,
     query: URLSearchParams,
-): Promise<Component | null> => {
+): Promise<SharedDrawing | null> => {
     const revision = positive(query.get('page_revision'));
     const item = query.get('component_id');
     const itemRevision = positive(query.get('revision'));
@@ -87,7 +90,7 @@ export const readSharedDrawing = async (
         return null;
     }
 
-    return card;
+    return { page, card };
 };
 
 export const readSharedBundle = async (
@@ -95,7 +98,7 @@ export const readSharedBundle = async (
     id: string,
     query: URLSearchParams,
 ): Promise<{ dataset: string; version: string } | null> => {
-    const card = await readSharedDrawing(backend, id, query);
+    const card = (await readSharedDrawing(backend, id, query))?.card;
     const link = /^\/v2\/datasets\/(spec_[a-z0-9]+)\/versions\/(cv_[a-z0-9]+)\/data\?format=csv$/;
     const match = link.exec(card?.versionDataHref ?? '');
 

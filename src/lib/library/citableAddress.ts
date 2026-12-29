@@ -22,7 +22,8 @@ type SlugOf = (shareId: string) => Promise<string | null>;
 
 /** The address share `shareId` is cited by: its Library page
  *  (`/library/<slug>`) when `slug` names the artifact on show that holds the
- *  share, else the share's own page (`/s/<id>`). */
+ *  share, else the share's own page (`/s/<id>`), a component page's by its
+ *  code when the caller gives that for `shareId`. */
 export const citableAddress = (shareId: string, slug: string | null): string =>
     new URL(slug === null ? sharePath(shareId) : artifactPath(slug), SITE_ORIGIN).href;
 
@@ -74,26 +75,29 @@ const whileOpen = async <T>(shareId: string, read: () => Promise<T>, own: T): Pr
  * its Library page and the artifact's stored citations when a published
  * artifact holds the share and the Library is open, else its own page and
  * no citations (`whileOpen`). For the embed text, which credits a card by
- * its stored citation.
+ * its stored citation. `address` is what the share's own page is named by, a
+ * component page's code or its id.
  */
 export const citedShareOf = async (
     shareId: string,
+    address: string = shareId,
     artifactOf: ArtifactOf = publishedArtifactOfShare,
 ): Promise<CitedShare> =>
     whileOpen(
         shareId,
-        async () => citedBy(shareId, await artifactOf(shareId)),
-        citedBy(shareId, null),
+        async () => citedBy(address, await artifactOf(shareId)),
+        citedBy(address, null),
     );
 
 /** The address share `shareId` is cited by (`citableAddress`), read from the
  *  Library's table as `citedShareOf` reads it, by the artifact's slug alone. */
 export const citableAddressOf = async (
     shareId: string,
+    address: string = shareId,
     slugOf: SlugOf = publishedSlugOfShare,
 ): Promise<string> =>
     whileOpen(
         shareId,
-        async () => citableAddress(shareId, await slugOf(shareId)),
-        citableAddress(shareId, null),
+        async () => citableAddress(address, await slugOf(shareId)),
+        citableAddress(address, null),
     );

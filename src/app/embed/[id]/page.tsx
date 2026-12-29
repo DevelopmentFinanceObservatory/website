@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { after } from 'next/server';
 
 import { ComponentEmbed } from '@/components/organisms/ComponentShare/ComponentEmbed';
@@ -11,6 +11,7 @@ import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     getComponentShare,
     getShareForPage,
+    pageIdOfCode,
     type ShareRecord,
     slotDepsFor,
     viewerOwnsShare,
@@ -129,7 +130,7 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         return (
             <ComponentEmbed
                 component={component}
-                citeAs={await citableAddressOf(id)}
+                citeAs={await citableAddressOf(id, component.shareCode ?? id)}
                 footHost={footHost}
             />
         );
@@ -137,7 +138,17 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
 
     const row = await getShareForPage(id);
 
-    if (!row || row.kind === 'search') {
+    if (!row) {
+        // The proxy serves a component page under its code, and leaves the request here when its
+        // check fails.
+        const page = await pageIdOfCode(id);
+
+        if (page) redirect(`/embed/${page}`);
+
+        notFound();
+    }
+
+    if (row.kind === 'search') {
         notFound();
     }
 

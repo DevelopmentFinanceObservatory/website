@@ -11,6 +11,7 @@ import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
 import {
     CACHE,
+    codedPageJson,
     COMPONENT_BASE,
     componentJson,
     datasetRef,
@@ -193,8 +194,15 @@ test('a retried submit makes one page, and two shares of the same cards make two
 
         return loseAnswer
             ? problemReply(503, 'service_unavailable')
-            : componentJson(
-                  { ...COMPONENT_BASE, id, kind: 'page', items: [card], live: false },
+            : codedPageJson(
+                  {
+                      ...COMPONENT_BASE,
+                      id,
+                      kind: 'page',
+                      items: [card],
+                      live: false,
+                      share_code: 'Code1234',
+                  },
                   {
                       status: earlier ? 200 : 201,
                       headers: { location: `/v2/components/${id}` },
@@ -237,6 +245,7 @@ test('a retried submit makes one page, and two shares of the same cards make two
 
     assert.deepEqual(await submit('first-share-key'), first);
     assert.equal(pages.size, 1);
+    assert.deepEqual(first, { id: first.id, shareCode: 'Code1234' });
 
     const second = await submit('second-share-key');
 

@@ -21,13 +21,19 @@ import { ownsShare, shareTokensFenced } from './shareTokens';
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { deleteAccountComponents } from '@/lib/auth/componentAccounts';
 import { db } from '@/lib/db';
-import { ComponentError, mutatePage } from '@/lib/components/client';
+import {
+    ComponentError,
+    isCodeOfPage,
+    mutatePage,
+    resolveComponentAlias,
+} from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
 import { everyCardWithdrawn, readSharedComponent } from '@/lib/components/shareChart';
 import {
     asSharesError,
     componentShareWritesEnabled,
     createComponentShare,
+    type MadeShare,
     nativeCards,
 } from '@/lib/components/sharePages';
 import { setApisCaller } from '@/lib/proxy/caller';
@@ -90,6 +96,23 @@ export const getComponentShare = cache(async (id: string) => {
     return shared === 'withdrawn' ? null : shared;
 });
 
+/** The id of the component page that has `code`, or null. A page's code is as long as a v1 share's id,
+ *  so a reader asks this for an id that no share has. A failed read throws. */
+export const pageIdOfCode = async (code: string): Promise<string | null> => {
+    if (!componentPagesEnabled()) return null;
+
+    const backend = sharesBackendFor(await headers());
+
+    try {
+        const page = await resolveComponentAlias(backend, code, { throwFailed: true });
+
+        return page && (await isCodeOfPage(backend, code, page.id)) ? page.id : null;
+    } catch (error) {
+        if (error instanceof ComponentError && error.status === 410) return null;
+        throw error;
+    }
+};
+
 /** The component a Library artifact shows: `withdrawn` when dfo-apis says so of it or of
  *  every data card it shows, and null when it cannot be read for any other reason, a failed read
  *  included, so the artifact's page stays. With `deadlineMs`, a longer read is such a failure. */
@@ -127,7 +150,7 @@ export const makeShare = async (
     incoming: Headers,
     userId: string | null,
     body: CreateShareBody,
-): Promise<{ id: string }> => {
+): Promise<MadeShare> => {
     const backend = sharesBackendFor(incoming);
 
     if (!componentShareWritesEnabled() || !nativeCards(body.cards)) {

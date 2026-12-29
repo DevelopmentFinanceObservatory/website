@@ -308,6 +308,8 @@ const ShareModal = ({
     const key = kind ? shareLinkKey(kind, cardId, linkMode) : null;
     const link = key ? links[key] : undefined;
     const id = link?.status === 'ready' ? link.id : undefined;
+    // What the share's addresses show. Every call to the site takes its id.
+    const address = link?.status === 'ready' ? (link.shareCode ?? link.id) : undefined;
     const failed = link?.status === 'failed';
     const limited = link?.status === 'limited';
     const removed = link?.status === 'removed';
@@ -365,7 +367,7 @@ const ShareModal = ({
     } = useEmbedFallback(id ? embedFallbackPath(id) : null, open && showEmbed);
 
     const makeSnapshot = async () => {
-        if (!key || !id) {
+        if (!key || !id || link?.status !== 'ready') {
             return;
         }
 
@@ -378,7 +380,7 @@ const ShareModal = ({
             forgetFallback(embedFallbackPath(id));
             setLinks((prev) => ({
                 ...prev,
-                [key]: { status: 'ready', id, mode: 'snapshot' },
+                [key]: { ...link, mode: 'snapshot' },
             }));
         } else {
             setSwitching((prev) => ({ ...prev, [key]: result }));
@@ -618,7 +620,7 @@ const ShareModal = ({
                         )}
                         {showLink && !withdrawal && !removed && (
                             <CopyBox
-                                value={id ? shareUrl(id) : ''}
+                                value={address ? shareUrl(address) : ''}
                                 pending={pending && !failed}
                                 pendingText={pendingText}
                                 onCopied={() => trackCopy('link')}
@@ -638,16 +640,16 @@ const ShareModal = ({
                                 )}
                                 <CopyBox
                                     value={
-                                        id
+                                        address
                                             ? embedSnippet({
                                                   origin: origin(),
-                                                  id,
+                                                  id: address,
                                                   title: embedTitle,
                                                   fallback:
                                                       fallback ??
                                                       embedPageFallback(
                                                           shownMode,
-                                                          `/s/${encodeURIComponent(id)}`,
+                                                          `/s/${encodeURIComponent(address)}`,
                                                       ),
                                               })
                                             : ''

@@ -721,7 +721,7 @@ test('library store', async (t) => {
     await t.test(
         'a share is cited by its Library page while an artifact on show holds it',
         async (sub) => {
-            const { citableAddressOf, citedShareOf } =
+            const { citableAddress, citableAddressOf, citedShareOf } =
                 await import('../../src/lib/library/citableAddress.ts');
             const enabled = process.env.LIBRARY_ENABLED;
 
@@ -808,12 +808,16 @@ test('library store', async (t) => {
             const warn = sub.mock.method(console, 'warn', () => {});
 
             assert.equal(
-                await citableAddressOf(made.shareId, () => Promise.reject(new Error('db down'))),
+                await citableAddressOf(made.shareId, undefined, () =>
+                    Promise.reject(new Error('db down')),
+                ),
                 sharePage,
             );
             assert.deepEqual(
-                await citedShareOf(made.shareId, () => Promise.reject(new Error('db down'))),
-                { citeAs: sharePage, cardCites: null },
+                await citedShareOf(made.shareId, 'Code1234', () =>
+                    Promise.reject(new Error('db down')),
+                ),
+                { citeAs: citableAddress('Code1234', null), cardCites: null },
             );
             assert.equal(warn.mock.callCount(), 2);
 
@@ -831,6 +835,7 @@ test('library store', async (t) => {
                 let rejectLookup: (error: Error) => void = () => {};
                 const answer = citableAddressOf(
                     made.shareId,
+                    undefined,
                     () =>
                         new Promise((_, reject) => {
                             rejectLookup = reject;

@@ -8,7 +8,14 @@ import { failedOperation } from '../proxy/failedOperation.ts';
 import { problem } from '../proxy/problem.ts';
 import { isBrowserPrefetch } from '../proxy/requestLog.ts';
 
-import { ComponentError, isWithdrawal, readComponent, resolveComponentAlias } from './client.ts';
+import { boundedCache } from '../boundedCache.ts';
+import {
+    ComponentError,
+    isCodeOfPage,
+    isWithdrawal,
+    readComponent,
+    resolveComponentAlias,
+} from './client.ts';
 import { COMPONENT_ID } from './paths.ts';
 import { legacyShareRedirect } from './shareRedirect.ts';
 import { withdrawnPage } from './withdrawnPage.ts';
@@ -25,6 +32,26 @@ const WITHDRAWN_TITLE = 'This share is no longer available.';
 const WITHDRAWN_COMPONENT_TITLE = 'This chart is no longer available.';
 // The longest the proxy holds a page for a withdrawal check.
 const CHECK_TIMEOUT_MS = 3_000;
+
+const REMEMBERED_MS = 60_000;
+// Whether each 8-character id is a page's code, by the id and the page it leads to. Every card of a
+// page asks.
+const codes = boundedCache<boolean>(500, () => Date.now());
+
+const codeKey = (id: string, page: string): string => `${id} ${page}`;
+
+const isCode = async (backend: SharesBackend, id: string, page: string): Promise<boolean> => {
+    const key = codeKey(id, page);
+    const known = codes.get(key);
+
+    if (known !== undefined) return known;
+
+    const coded = await isCodeOfPage(backend, id, page);
+
+    codes.set(key, coded, Date.now() + REMEMBERED_MS);
+
+    return coded;
+};
 
 function legacyRead(request: Request, pathname: string): { id: string; page: boolean } | null {
     const page = PAGE_PATH.exec(pathname);
@@ -100,9 +127,11 @@ export async function withdrawnComponentPage(
     return null;
 }
 
-/** A fresh alias response can suppress a legacy drawing that the site still has cached. `redirects`
- *  moves a page that its component page replaces, whose drawings `drawingFetch` reads
- *  (`legacyShareRedirect`). */
+/** What the proxy does with a request for an 8-character id: a `Response` to answer in its place, or
+ *  the path of the component page that has the id as its code, to serve under the address asked for.
+ *  Null leaves the request as it is. A fresh alias response can suppress a legacy drawing that the
+ *  site still has cached. `redirects` moves a page that its component page replaces, whose drawings
+ *  `drawingFetch` reads (`legacyShareRedirect`). */
 export async function legacyShareReadPolicy(
     backend: SharesBackend,
     request: Request,
@@ -110,7 +139,7 @@ export async function legacyShareReadPolicy(
     checkAlias: boolean,
     redirects: boolean,
     drawingFetch: SharesBackend['fetch'],
-): Promise<Response | null> {
+): Promise<Response | { serve: string } | null> {
     const pathname = url.pathname.replace(/\/$/, '');
     const legacy = legacyRead(request, pathname);
 
@@ -124,7 +153,11 @@ export async function legacyShareReadPolicy(
             ? await resolveComponentAlias(probe, legacy.id, { throwWithdrawn: true })
             : null;
         const share =
-            legacy.page && protectedShareReadsEnabled() ? await readShare(probe, legacy.id) : null;
+            legacy.page &&
+            protectedShareReadsEnabled() &&
+            !(alias && codes.get(codeKey(legacy.id, alias.id)))
+                ? await readShare(probe, legacy.id)
+                : null;
 
         if (
             alias &&
@@ -154,6 +187,12 @@ export async function legacyShareReadPolicy(
                       },
                   })
                 : null;
+        }
+
+        if (alias && !share && (await isCode(probe, legacy.id, alias.id))) {
+            return {
+                serve: pathname.replace(/^(\/(?:s|embed|api\/share)\/)[^/]+/, `$1${alias.id}`),
+            };
         }
     } catch (error) {
         if (

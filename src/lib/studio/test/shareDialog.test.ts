@@ -103,6 +103,16 @@ test("the site's answer to a new share is its id or the refusal it names", () =>
         ],
         [true, { id: 'Ab12Cd34', servedAt: 42 }, { id: 'Ab12Cd34' }],
         [
+            true,
+            { id: 'comp_00000000000000000000000001', shareCode: 'Ab12Cd34' },
+            { id: 'comp_00000000000000000000000001', shareCode: 'Ab12Cd34' },
+        ],
+        [
+            true,
+            { id: 'comp_00000000000000000000000001', shareCode: '/s/elsewhere' },
+            { id: 'comp_00000000000000000000000001' },
+        ],
+        [
             false,
             {
                 code: 'live_cards_blocked',
