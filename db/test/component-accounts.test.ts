@@ -182,6 +182,7 @@ test('account deletion and the components in dfo-apis', async (t) => {
 
     for (const [does, settings] of [
         ['signs visitor tokens', { V2_VISITOR_TOKENS_ENABLED: 'true' }],
+        ['sends API keys on to dfo-apis', { V2_API_KEYS_UPSTREAM_ENABLED: 'true' }],
         [
             'answers for API keys sent to dfo-apis',
             {

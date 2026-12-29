@@ -11,6 +11,7 @@ import { ACCOUNT_DAILY_LIMIT, KEYED_LIMIT } from '@/lib/proxy/rateLimit';
 
 import { createKeyService } from './service';
 import { adminFrom, maxKeysPerAccount } from './settings';
+import { keyUsage } from './usage';
 
 // Whether API_KEY_TAG_SECRETS holds a usable list. Without one, a key cannot
 // be signed, and src/instrumentation.ts lets production start so while keys
@@ -33,6 +34,7 @@ export const keyService = createKeyService({
     defaultDailyLimit: () => ACCOUNT_DAILY_LIMIT,
     defaultRateLimit: () => KEYED_LIMIT,
     canMint: tagSecretsSet,
+    usage: () => keyUsage(db),
 });
 
 /**

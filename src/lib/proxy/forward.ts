@@ -19,7 +19,7 @@ import {
     type Access,
     type AccessDeps,
 } from './access';
-import { API_KEY_HEADER, carriesKey } from './apiKey';
+import { API_KEY_HEADER, carriesKey, readApiKey } from './apiKey';
 import { failedOperation } from './failedOperation';
 import {
     accountCaller,
@@ -245,6 +245,9 @@ export type ForwardOptions = {
     bearer?: string;
     // Mint a visitor token for the verified key owner, signed-in user or guest.
     visitorToken?: (headers: Headers, userId: string | null) => string | undefined;
+    // Send a caller's API key to dfo-apis as it came, in place of a visitor
+    // token for its account. dfo-apis then applies and counts its limits.
+    passKey?: boolean;
     // A public component create requires a verified visitor at this gateway.
     requireVisitor?: boolean;
     // Carry a server-minted visitor token to the Studio harness.
@@ -623,7 +626,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
                   surface,
                   keys: honorsKeys && keysOn,
                   headers: req.headers,
-                  keyLimits: options.visitorToken ? accessDeps : undefined,
+                  keyLimits: options.visitorToken && !options.passKey ? accessDeps : undefined,
               })
             : await decideAccess(accessDeps, {
                   surface,
@@ -651,6 +654,12 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
 
     if (options.identityEncoding) headers.set('accept-encoding', 'identity');
 
+    // A key this site cannot look up goes too, since dfo-apis checks it itself.
+    const presented =
+        options.passKey && (access.outcome === 'allowed' || access.outcome === 'unavailable')
+            ? readApiKey(req.headers)
+            : undefined;
+    const passedKey = presented?.kind === 'key' ? presented.key : undefined;
     const callerAuth = req.headers.get('authorization');
     const apisTarget = isApisTarget(options.target);
     const userId =
@@ -664,7 +673,10 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     let studioVisitor: string | undefined;
 
     try {
-        if (!isPreflight && apisTarget) visitor = options.visitorToken?.(req.headers, userId);
+        if (!isPreflight && apisTarget && !passedKey) {
+            visitor = options.visitorToken?.(req.headers, userId);
+        }
+
         if (!apisTarget) studioVisitor = await options.studioVisitorToken?.();
     } catch (error) {
         failedOperation('visitor_credential', error);
@@ -679,7 +691,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         );
     }
 
-    if (options.requireVisitor && !visitor) {
+    if (options.requireVisitor && !visitor && !passedKey) {
         return own(
             problem({
                 status: 401,
@@ -696,7 +708,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         );
     }
 
-    const bearer = visitor ?? options.bearer;
+    const bearer = passedKey ?? visitor ?? options.bearer;
 
     if (bearer) {
         headers.set('authorization', `Bearer ${bearer}`);
