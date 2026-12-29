@@ -3,7 +3,7 @@ import classNames from 'classnames';
 import styles from './UsageMeter.module.scss';
 
 type UsageMeterProps = {
-    // Calls counted so far in the period. Refused calls count too, so this
+    // Calls counted so far in the period. A count that includes refused calls
     // can exceed `limit`; the bar stops at full. Null when the count cannot be
     // read, shown as a dash over an empty bar.
     used: number | null;

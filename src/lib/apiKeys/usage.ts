@@ -5,7 +5,13 @@
  * One service counts a keyed call. Off V2_API_KEYS_UPSTREAM_ENABLED it is
  * this site, in `limit_counter` (src/lib/proxy/access). On, the `/v2` gateway
  * hands the key to dfo-apis, which applies the account's limits and the key's
- * cap itself, so its counts are the ones to show.
+ * cap itself, so its counts are the ones to show. This site keeps counting
+ * the `/api/v1` calls either way, against the same limits, so the setting goes
+ * on where v1 is gone, and a reset clears both counts.
+ *
+ * The two treat a refused call differently. Here a call refused by the
+ * account's quota is in the account's count, and one refused by a key's cap is
+ * in the key's. dfo-apis counts a call it refuses in neither.
  */
 import { inArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -131,6 +137,30 @@ export const upstreamUsage = ({
         },
         async reset(asked) {
             await post(RESET_PATH, asked);
+        },
+    };
+};
+
+/** The counts to show and reset under the setting as it stands. */
+export const keyUsage = (
+    db: Parameters<typeof localUsage>[0],
+    upstream: () => KeyUsage = upstreamUsage,
+): KeyUsage => {
+    const local = localUsage(db);
+
+    if (!keysCountedUpstream()) {
+        return local;
+    }
+
+    const { read, reset } = upstream();
+
+    return {
+        read,
+        // dfo-apis first: it is the one more likely to fail, and then neither
+        // count has changed.
+        async reset(asked) {
+            await reset(asked);
+            await local.reset(asked);
         },
     };
 };

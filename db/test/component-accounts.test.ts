@@ -179,19 +179,24 @@ test('account deletion and the components in dfo-apis', async (t) => {
         }
     });
 
-    await t.test('a server that signs visitor tokens needs component accounts', async () => {
-        process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
+    await t.test(
+        'a server that lets accounts create components needs component accounts',
+        async () => {
+            for (const setting of ['V2_VISITOR_TOKENS_ENABLED', 'V2_API_KEYS_UPSTREAM_ENABLED']) {
+                process.env[setting] = 'true';
 
-        try {
-            await assert.rejects(
-                start('false'),
-                /V2_VISITOR_TOKENS_ENABLED.*V2_COMPONENT_ACCOUNTS_ENABLED/,
-            );
-            assert.deepEqual(await records(), []);
-        } finally {
-            delete process.env.V2_VISITOR_TOKENS_ENABLED;
-        }
-    });
+                try {
+                    await assert.rejects(
+                        start('false'),
+                        new RegExp(`${setting}.*V2_COMPONENT_ACCOUNTS_ENABLED`),
+                    );
+                    assert.deepEqual(await records(), []);
+                } finally {
+                    delete process.env[setting];
+                }
+            }
+        },
+    );
 
     await t.test('two servers starting together write one record, which stays', async () => {
         const other = drizzle(database.runtimePool());

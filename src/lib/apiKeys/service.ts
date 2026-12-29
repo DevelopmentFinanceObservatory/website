@@ -73,6 +73,9 @@ type PluginKey = {
 /** The signed-in request a user's own key functions act for. */
 export type Owner = { userId: string; headers: Headers };
 
+/** `failed` leaves the counts to be reset again; the service logged why. */
+export type ResetResult = 'reset' | 'no_such_account' | 'failed';
+
 export type DeleteResult = 'deleted' | 'not_found' | 'signed_out';
 
 export type KeyDb = Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>;
@@ -112,9 +115,10 @@ export type OwnKey = {
     lastRequest: Date | null;
     // The key's own cap on API calls per UTC day, null when it has none.
     dailyCap: number | null;
-    // API calls counted against the cap in the current UTC day, refused
-    // calls included; null when the key has no cap, as such a key's calls
-    // are counted only against its account, and when the count cannot be read.
+    // API calls counted against the cap in the current UTC day (./usage says
+    // which refused calls count); null when the key has no cap, as such a key's
+    // calls are counted only against its account, and when the count cannot be
+    // read.
     capUsedToday: number | null;
 };
 
@@ -127,8 +131,8 @@ export type AccountQuota = {
     dailyLimit: number;
     // The account's own daily quota, null when it has none.
     customDailyLimit: number | null;
-    // API calls counted against the account in the current UTC day, null when
-    // the count cannot be read.
+    // API calls counted against the account in the current UTC day (./usage
+    // says which refused calls count), null when the count cannot be read.
     usedToday: number | null;
 };
 
@@ -635,10 +639,9 @@ export const createKeyService = ({
         /**
          * Sets an account's API call count for the current UTC day back to 0,
          * and the count of each of its keys' caps, so an account that used
-         * its daily quota works again at once. False when there is no such
-         * account.
+         * its daily quota works again at once.
          */
-        async adminResetUsage(actor: string, userId: string): Promise<boolean> {
+        async adminResetUsage(actor: string, userId: string): Promise<ResetResult> {
             const [row] = await db
                 .select({ id: user.id })
                 .from(user)
@@ -646,7 +649,7 @@ export const createKeyService = ({
                 .limit(1);
 
             if (!row) {
-                return false;
+                return 'no_such_account';
             }
 
             const keys = await db
@@ -654,11 +657,17 @@ export const createKeyService = ({
                 .from(apikey)
                 .where(eq(apikey.referenceId, userId));
 
-            await usage().reset({ accounts: [userId], keys: keys.map(({ id }) => id) });
+            try {
+                await usage().reset({ accounts: [userId], keys: keys.map(({ id }) => id) });
+            } catch (error) {
+                console.error('api keys: the counts could not be reset', error);
+
+                return 'failed';
+            }
 
             log({ message: 'api key admin', action: 'reset-usage', actor, accountId: userId });
 
-            return true;
+            return 'reset';
         },
 
         /**
