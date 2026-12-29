@@ -1,24 +1,34 @@
 /**
  * What dfo-apis asks this site about an API key sent straight to it
  * (POST /api/internal/api-keys/introspect): which account the key belongs to,
- * and the limits an operator set on the account and the key. dfo-apis checks
+ * the limits the account has on this site and the key's own cap. dfo-apis checks
  * the key's signed tag itself and sends only the key's SHA-256 hash, the form
  * the `apikey` table stores.
  *
  * The caller proves itself with a Google ID token of a service account in
- * API_KEY_INTROSPECTION_ACCOUNTS, minted for API_KEY_INTROSPECTION_AUDIENCE.
- * With either unset the route answers 404.
+ * API_KEY_INTROSPECTION_ACCOUNTS, minted for API_KEY_INTROSPECTION_AUDIENCE
+ * and sent bare in X-DFO-Service-Token. No other header is read: Cloud Run
+ * strips the signature of a token it checks itself (`Authorization`,
+ * `X-Serverless-Authorization`) before this server sees it. With either
+ * setting unset the route answers 404.
  *
  * dfo-apis keeps an answer for 60 s, so this reads the key store on every call
  * and a revoked key stops working within that time. A store that cannot be
- * read answers 503, never `known: false`, which would refuse a good key. With
- * keys switched off (API_KEYS_ENABLED) no key is known. An answer records the
- * key's last use (keyVerifier).
+ * read answers 503, never `known: false`, which would refuse a good key. While
+ * this site gives no answer, dfo-apis goes on accepting a key for 10 minutes
+ * from its last confirmation, so a key revoked in an outage can work that long.
+ *
+ * With keys switched off (API_KEYS_ENABLED) no key is known, so within 60 s
+ * dfo-apis refuses every key sent straight to it with a 401. A key sent through
+ * this site is ignored instead, and its call is anonymous.
+ *
+ * An answer records the key's last use (keyVerifier).
  *
  * Neither the hash nor the token is logged.
  *
  * Its dependencies are passed in, so `node --test` can load it.
  */
+import { SERVICE_TOKEN_HEADER } from '../apisAuth.ts';
 import type { KeyVerdict } from '../proxy/keyVerifier.ts';
 import type { ServiceCaller } from '../googleServiceToken.ts';
 
@@ -29,10 +39,11 @@ export type Introspection =
           known: true;
           key_id: string;
           account: string;
-          // The account's own calls a minute and a UTC day, and the key's own
-          // calls a UTC day. Absent when an operator set none.
-          rate_limit?: number;
-          daily_limit?: number;
+          // The account's calls a minute and a UTC day: its own limits, else
+          // this site's defaults, so dfo-apis applies what the account panel shows.
+          rate_limit: number;
+          daily_limit: number;
+          // The key's own calls a UTC day, absent when it has no cap.
           key_daily_limit?: number;
       };
 
@@ -55,12 +66,11 @@ export const introspectionSettings = (
 
 export type IntrospectionDeps = {
     settings: () => IntrospectionSettings | null;
-    verifyCaller: (
-        authorization: string | null,
-        settings: IntrospectionSettings,
-    ) => Promise<ServiceCaller>;
+    verifyCaller: (token: string | null, settings: IntrospectionSettings) => Promise<ServiceCaller>;
     keysEnabled: () => boolean;
     lookup: (hash: string) => Promise<KeyVerdict>;
+    /** The limits of an account with none of its own. */
+    defaults: { rateLimit: number; dailyLimit: number };
     /** The subject dfo-apis knows an account by (src/lib/tokens/subject). */
     subject: (accountId: string) => string;
 };
@@ -90,7 +100,7 @@ const readHash = async (request: Request): Promise<string | null> => {
 };
 
 export const createIntrospection =
-    ({ settings, verifyCaller, keysEnabled, lookup, subject }: IntrospectionDeps) =>
+    ({ settings, verifyCaller, keysEnabled, lookup, defaults, subject }: IntrospectionDeps) =>
     async (request: Request): Promise<Response> => {
         const configured = settings();
 
@@ -98,7 +108,7 @@ export const createIntrospection =
             return answer({ error: 'not_found' }, 404);
         }
 
-        const caller = await verifyCaller(request.headers.get('authorization'), configured);
+        const caller = await verifyCaller(request.headers.get(SERVICE_TOKEN_HEADER), configured);
 
         if (caller !== 'allowed') {
             return caller === 'refused'
@@ -130,8 +140,8 @@ export const createIntrospection =
             known: true,
             key_id: verdict.keyId,
             account: subject(verdict.accountId),
-            ...(verdict.rateLimit !== null && { rate_limit: verdict.rateLimit }),
-            ...(verdict.accountDailyLimit !== null && { daily_limit: verdict.accountDailyLimit }),
+            rate_limit: verdict.rateLimit ?? defaults.rateLimit,
+            daily_limit: verdict.accountDailyLimit ?? defaults.dailyLimit,
             ...(verdict.dailyLimit !== null && { key_daily_limit: verdict.dailyLimit }),
         });
     };

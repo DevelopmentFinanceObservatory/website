@@ -12,7 +12,7 @@ const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2
     timeoutDuration: 2_000,
 });
 
-const BEARER = /^bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i;
+const COMPACT_JWT = /^[\w-]+\.[\w-]+\.[\w-]+$/;
 
 /** `refused` is a missing or bad token, `unavailable` Google's keys out of reach. */
 export type ServiceCaller = 'allowed' | 'refused' | 'unavailable';
@@ -25,17 +25,15 @@ const isTokenFault = (error: unknown): boolean =>
     error instanceof errors.JOSEError && !KEY_SET_FAULTS.has(error.code);
 
 /**
- * Whether `authorization` carries an unexpired Google ID token for `audience`
- * whose verified email is one of `accounts`.
+ * Whether `token` is an unexpired Google ID token for `audience` whose
+ * verified email is one of `accounts`.
  */
 export const verifyServiceCaller = async (
-    authorization: string | null,
+    token: string | null,
     { audience, accounts }: { audience: string; accounts: ReadonlySet<string> },
     keys: JWTVerifyGetKey = googleKeys,
 ): Promise<ServiceCaller> => {
-    const token = authorization?.match(BEARER)?.[1];
-
-    if (!token) {
+    if (!token || !COMPACT_JWT.test(token)) {
         return 'refused';
     }
 
