@@ -24,7 +24,9 @@
  * carries the token in X-DFO-Service-Token. dfo-apis then counts the call as
  * the visitor's it names in place of this site's own address. A v1 `/api`
  * request never does, since there the token would lend a visitor this site's
- * grants. An address behind Cloudflare Access also needs the service token's
+ * grants. dfo-apis takes a token minted for its Cloud Run origin only, which
+ * `APIS_ID_TOKEN_AUDIENCE` then names, since the public address is another
+ * origin. An address behind Cloudflare Access also needs the service token's
  * two headers (`APIS_ACCESS_CLIENT_ID`, `APIS_ACCESS_CLIENT_SECRET`).
  *
  * The token never leaves the apis origin. A tokened request that follows
@@ -179,7 +181,7 @@ export const createApisFetch = ({
         input: string | URL | Request,
         init: RequestInit | undefined,
         headers: Headers,
-        audience: string,
+        apisOrigin: string,
     ): Promise<Response> => {
         let url = urlOf(input);
         let method = init?.method ?? (input instanceof Request ? input.method : 'GET');
@@ -205,7 +207,7 @@ export const createApisFetch = ({
                 body = undefined;
             }
 
-            if (originOf(url) !== audience) {
+            if (originOf(url) !== apisOrigin) {
                 CREDENTIAL_HEADERS.forEach((name) => headers.delete(name));
             }
 
@@ -236,7 +238,7 @@ export const createApisFetch = ({
         proof?: Proof,
     ): Promise<Response> => {
         const url = urlOf(input);
-        const audience =
+        const apisOrigin =
             env.K_SERVICE || env.CLOUD_RUN_JOB ? new URL(searchApiBase(env)).origin : null;
         const headers = new Headers(
             init?.headers ?? (input instanceof Request ? input.headers : undefined),
@@ -251,7 +253,7 @@ export const createApisFetch = ({
                 throw new Error('apis auth: a first-party proof goes only to the apis origin');
             }
 
-            if (!principal && audience === null) {
+            if (!principal && apisOrigin === null) {
                 throw new ApisProofError(
                     'apis auth: no first-party proof, LIVE_REFRESH_PRINCIPAL is unset',
                 );
@@ -260,12 +262,12 @@ export const createApisFetch = ({
             headers.delete(LEGACY_PRINCIPAL_HEADER);
             if (principal) headers.set(LEGACY_PRINCIPAL_HEADER, principal);
 
-            if (audience === null) {
+            if (apisOrigin === null) {
                 return sendFirstParty(input, { ...init, headers, redirect: 'manual' });
             }
         }
 
-        if (audience === null || originOf(url) !== audience) {
+        if (apisOrigin === null || originOf(url) !== apisOrigin) {
             if (serviceWork) {
                 throw new Error('apis auth: service identity requires the Cloud Run apis origin');
             }
@@ -273,7 +275,7 @@ export const createApisFetch = ({
             return apisCall(fetchImpl, input, init);
         }
 
-        const token = await tokenFor(audience);
+        const token = await tokenFor(env.APIS_ID_TOKEN_AUDIENCE?.trim() || apisOrigin);
         const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
         const legacyWrite =
             method.toUpperCase() === 'POST' &&
@@ -308,7 +310,7 @@ export const createApisFetch = ({
         const redirect = init?.redirect ?? (input instanceof Request ? input.redirect : 'follow');
 
         return redirect === 'follow'
-            ? sendFollowing(input, init, headers, audience)
+            ? sendFollowing(input, init, headers, apisOrigin)
             : apisCall(fetchImpl, input, { ...init, headers });
     };
 };

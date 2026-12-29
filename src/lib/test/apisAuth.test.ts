@@ -265,6 +265,32 @@ test('at the public address a /v2 call proves the service, and a v1 call never d
     }
 });
 
+test('the token names APIS_ID_TOKEN_AUDIENCE and goes to the SEARCH_API_BASE origin alone', async () => {
+    const audience = 'https://apis-run.example.org';
+    const { apisFetch, mints, sent } = stubbed({
+        env: { ...ON_CLOUD_RUN, APIS_PUBLIC_ADDRESS: 'true', APIS_ID_TOKEN_AUDIENCE: audience },
+        respond: () => contractExempt(new Response(), 'only the request is read'),
+    });
+
+    await apisFetch(`${APIS}/v2`);
+    await apisFetch(`${audience}/v2`);
+
+    assert.deepEqual(
+        mints.map(({ url }) => new URL(url).searchParams.get('audience')),
+        [audience],
+    );
+    assert.deepEqual(
+        sent.map(({ headers }) => [
+            headers.has(APIS_AUTH_HEADER),
+            headers.has(SERVICE_TOKEN_HEADER),
+        ]),
+        [
+            [true, true],
+            [false, false],
+        ],
+    );
+});
+
 test('the Access service token goes to the apis origin alone', async () => {
     const access = { 'cf-access-client-id': 'id', 'cf-access-client-secret': 'secret' };
     const { apisFetch, sent } = stubbed({
