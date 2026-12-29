@@ -93,7 +93,7 @@ const SharePage = async ({ params }: SharePageProps) => {
     if (!row) {
         // The proxy serves a component page under its code, and leaves the request here when its
         // check fails.
-        const page = await pageIdOfCode(id);
+        const page = await pageIdOfCode(await headers(), id);
 
         if (page) redirect(`/s/${page}`);
 

@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server';
 
 import { getUser } from '@/lib/auth/session';
-import { sharesBackendFor } from '@/lib/chat/shareStore';
+import { orFileOfCode, sharesBackendFor } from '@/lib/chat/shareStore';
 import { readComponent } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
 import { readSharedBundle } from '@/lib/components/shareDrawing';
@@ -117,11 +117,15 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
                 : reply(file.status, file.message, undefined, file.next?.[0]?.href);
         }
 
-        return reply(
-            answer.status,
-            answer.text,
-            answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {},
-            answer.next?.[0]?.href,
+        return orFileOfCode(
+            req,
+            id,
+            reply(
+                answer.status,
+                answer.text,
+                answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {},
+                answer.next?.[0]?.href,
+            ),
         );
     } catch (error) {
         if (isWithdrawal(error)) return reply(410, THIS_VERSION_WITHDRAWN);

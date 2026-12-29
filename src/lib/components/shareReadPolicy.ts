@@ -16,7 +16,7 @@ import {
     readComponent,
     resolveComponentAlias,
 } from './client.ts';
-import { COMPONENT_ID } from './paths.ts';
+import { COMPONENT_ID, shareUnder } from './paths.ts';
 import { legacyShareRedirect } from './shareRedirect.ts';
 import { withdrawnPage } from './withdrawnPage.ts';
 
@@ -190,9 +190,7 @@ export async function legacyShareReadPolicy(
         }
 
         if (alias && !share && (await isCode(probe, legacy.id, alias.id))) {
-            return {
-                serve: pathname.replace(/^(\/(?:s|embed|api\/share)\/)[^/]+/, `$1${alias.id}`),
-            };
+            return { serve: shareUnder(pathname, alias.id) };
         }
     } catch (error) {
         if (

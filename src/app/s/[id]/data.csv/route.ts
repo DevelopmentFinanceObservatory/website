@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 
-import { sharesBackendFor, slotDepsFor } from '@/lib/chat/shareStore';
+import { orFileOfCode, sharesBackendFor, slotDepsFor } from '@/lib/chat/shareStore';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
 import { componentShareCsv } from '@/lib/components/shareCsv';
 import { citableAddressOf } from '@/lib/library/citableAddress';
@@ -33,5 +33,9 @@ export const GET = async (request: NextRequest, { params }: Context) => {
         );
     }
 
-    return shareCsvAlias(slotDepsFor(request.headers), id, request, () => citableAddressOf(id));
+    return orFileOfCode(
+        request,
+        id,
+        await shareCsvAlias(slotDepsFor(request.headers), id, request, () => citableAddressOf(id)),
+    );
 };

@@ -150,8 +150,10 @@ export const componentJson = (body: unknown, init: ResponseInit = {}): Response 
 };
 
 /** `componentJson` of a page with a `share_code`, which the pinned contract does not declare. */
-export const codedPageJson = (body: object & { share_code: string }, init?: ResponseInit): Response =>
-    contractExempt(componentJson(body, init), 'the pinned contract predates share_code');
+export const codedPageJson = (
+    body: Record<string, unknown> & { share_code: string },
+    init?: ResponseInit,
+): Response => contractExempt(componentJson(body, init), 'the pinned contract predates share_code');
 
 // The Cache-Control dfo-apis sends on a 2xx or 3xx of each route, by method and path.
 const ROUTE_CACHE: [method: string, path: RegExp, value: string][] = [

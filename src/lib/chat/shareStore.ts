@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { revalidateTag } from 'next/cache';
 import { headers } from 'next/headers';
+import type { NextRequest } from 'next/server';
 import { cache } from 'react';
 
 import {
@@ -27,7 +28,12 @@ import {
     mutatePage,
     resolveComponentAlias,
 } from '@/lib/components/client';
-import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
+import {
+    COMPONENT_ID,
+    componentPagesEnabled,
+    shareCodeOf,
+    shareUnder,
+} from '@/lib/components/paths';
 import { everyCardWithdrawn, readSharedComponent } from '@/lib/components/shareChart';
 import {
     asSharesError,
@@ -37,6 +43,8 @@ import {
     nativeCards,
 } from '@/lib/components/sharePages';
 import { setApisCaller } from '@/lib/proxy/caller';
+import { failedOperation } from '@/lib/proxy/failedOperation';
+import { problem } from '@/lib/proxy/problem';
 import { shareCacheTag } from '@/lib/share/cardLoad';
 import { searchApiBase } from '@/lib/searchApi';
 import type { SlotDeps } from '@/lib/studio/slotCards';
@@ -98,10 +106,10 @@ export const getComponentShare = cache(async (id: string) => {
 
 /** The id of the component page that has `code`, or null. A page's code is as long as a v1 share's id,
  *  so a reader asks this for an id that no share has. A failed read throws. */
-export const pageIdOfCode = async (code: string): Promise<string | null> => {
+export const pageIdOfCode = async (incoming: Headers, code: string): Promise<string | null> => {
     if (!componentPagesEnabled()) return null;
 
-    const backend = sharesBackendFor(await headers());
+    const backend = sharesBackendFor(incoming);
 
     try {
         const page = await resolveComponentAlias(backend, code, { throwFailed: true });
@@ -110,6 +118,43 @@ export const pageIdOfCode = async (code: string): Promise<string | null> => {
     } catch (error) {
         if (error instanceof ComponentError && error.status === 410) return null;
         throw error;
+    }
+};
+
+/** `answer`, or where it refuses share `id` and the id is a component page's code, a redirect to the
+ *  file of that page. The proxy serves a code's files, and leaves the request to the file's route when
+ *  its check fails. A code that cannot be checked here either answers a 503 that a retry can outlive. */
+export const orFileOfCode = async (
+    request: NextRequest,
+    id: string,
+    answer: Response,
+): Promise<Response> => {
+    if (![400, 404].includes(answer.status) || !shareCodeOf(id)) return answer;
+
+    try {
+        const page = await pageIdOfCode(request.headers, id);
+
+        if (!page) return answer;
+
+        const { pathname, search } = request.nextUrl;
+
+        return new Response(null, {
+            status: 307,
+            headers: {
+                Location: `${shareUnder(pathname, page)}${search}`,
+                'Cache-Control': 'no-store',
+            },
+        });
+    } catch (error) {
+        failedOperation('share_code_read', error);
+
+        return problem({
+            status: 503,
+            code: 'service_unavailable',
+            detail: 'The share could not be read. Try again.',
+            retryable: true,
+            headers: { 'Cache-Control': 'no-store' },
+        });
     }
 };
 

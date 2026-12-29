@@ -8,6 +8,10 @@ export const componentPath = (id: string): string => `/v2/components/${encodeURI
 export const shareCodeOf = (value: unknown): string | null =>
     typeof value === 'string' && LEGACY_SHARE_ID.test(value) ? value : null;
 
+/** Share path `pathname`, a page's or one of its files', with `id` in place of the id it has. */
+export const shareUnder = (pathname: string, id: string): string =>
+    pathname.replace(/^(\/(?:s|embed|api\/share)\/)[^/]+/, `$1${id}`);
+
 export const legacyComponentId = (id: string): boolean =>
     LEGACY_CARD_ID.test(id) || LEGACY_SHARE_ID.test(id);
 
