@@ -292,8 +292,19 @@ test('issued share and embed URLs redirect only to readable equivalent component
         assert.equal((await call(path)).headers.get('x-middleware-next'), '1', path);
     }
 
-    // The share stays while the page shows less than it does, until the owner edits the page.
+    // The API states no code for a page that cannot hold the share's note, so an edit to the page
+    // leaves the share at its link.
     payload = { textCards: [{ id: 'note', kind: 'text', body: 'Keep this text' }] };
+    code = undefined;
+    pageRevision = 2;
+    for (const path of [`/s/${SHARE}`, `/embed/${SHARE}`, `/s/${SHARE}/data.csv?slot=1`]) {
+        assert.equal((await call(path)).headers.get('x-middleware-next'), '1', path);
+    }
+
+    // A share whose arrangement the page lacks stays until the owner edits the page.
+    payload = { ratios: { a: 2 } };
+    code = SHARE;
+    pageRevision = 1;
     assert.equal(await servedBy(`/s/${SHARE}`), undefined);
     pageRevision = 2;
     delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
