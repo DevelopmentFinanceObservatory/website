@@ -47,7 +47,7 @@ import {
     type Validated,
     validationAllowsWrite,
 } from '../src/lib/studio/cardRefMatch.ts';
-import { apisFetch } from '../src/lib/apisAuth.ts';
+import { apisSiteFetch } from '../src/lib/apisAuth.ts';
 import { readLegacyDrawing } from '../src/lib/components/legacyDrawing.ts';
 import { COMPONENT_ID, componentPagesEnabled } from '../src/lib/components/paths.ts';
 import { searchApiBase } from '../src/lib/searchApi.ts';
@@ -67,7 +67,7 @@ const componentReader = (base: string): ReadComponent => {
     const reads = new Map<string, Promise<ComponentRead | null>>();
 
     const fetchRead = async (url: URL): Promise<ComponentRead | null> => {
-        const res = await apisFetch(url, { signal: AbortSignal.timeout(30_000) });
+        const res = await apisSiteFetch(url, { signal: AbortSignal.timeout(30_000) });
 
         if (res.status === 404) {
             return null;
@@ -103,7 +103,7 @@ const componentReader = (base: string): ReadComponent => {
         const read = (async () => {
             if (componentPagesEnabled()) {
                 const projected = await readLegacyDrawing(
-                    { base, fetch: apisFetch },
+                    { base, fetch: apisSiteFetch },
                     componentId,
                     revision,
                 );

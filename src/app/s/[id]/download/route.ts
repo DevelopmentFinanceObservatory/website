@@ -20,6 +20,7 @@ import {
     type PinServed,
     shareDownloadReader,
 } from '@/lib/search/shareDownload';
+import { signedInUser } from '@/lib/proxy/v2';
 import { citeDownloadedVersion, pinDownload } from '@/lib/search/snapshot';
 import {
     downloadAllowance,
@@ -71,8 +72,9 @@ type Redirect = (status: 302 | 303, location: string) => Response;
 // `/v2` version path whatever the switches say: a snapshot routes 10 and 11
 // for its version's bundle, a live part routes 8 and 11 (serveLatestVersionDownload),
 // each read holding a slot of the waits gate (shareDownloadReader). 404 for
-// a missing or non-search share or an unknown part, 400 for a bad query, 429 past the `api` allowance, 503 with
-// `Retry-After` when busy, and the door's own 400 or 422 passed on; 502 when
+// a missing or non-search share or an unknown part, 400 for a bad query, 429 past the `api` allowance or the
+// visitor's own at dfo-apis, 401 for a build only a signed-in visitor may make,
+// 503 with `Retry-After` when busy, and the door's own 400 or 422 passed on; 502 when
 // the door, or the share store, fails otherwise. Every body is plain text
 // that links back to the share, and every link is a path, because on Cloud
 // Run the request's origin is the container's bind address.
@@ -148,7 +150,7 @@ const serve = async ({
     headers: Headers;
     signal: AbortSignal;
 }): Promise<DownloadAnswer> => {
-    const nameCaller = endCallerOf(headers, null);
+    const nameCaller = endCallerOf(headers, await signedInUser(headers));
     const cite =
         process.env.V2_DOWNLOAD_CITATIONS_ENABLED === 'true'
             ? (specId: string, contentVersion: string, artifactDigest: string) =>

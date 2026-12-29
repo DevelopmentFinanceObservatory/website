@@ -26,7 +26,10 @@
  * `Authorization`, and dfo-apis counts it as that caller's. One that names
  * nobody goes without, because dfo-apis would take a token alone for this
  * site's own first-party call. `/openapi.json` and `/codes/*` always carry it,
- * since dfo-apis answers 404 there without it. A v1 `/api` request never does,
+ * since dfo-apis answers 404 there without it. The site's own
+ * Jobs call through `apisSiteFetch`, which declares the call the site's work: a
+ * `/v2` or `/v` request then carries the token and names nobody. Off Cloud Run
+ * and on a redirect such a call goes as `apisFetch` sends it. A v1 `/api` request never carries it,
  * since there the token would lend a visitor this site's grants, so v1 does
  * not work at the public address, which opens once v1 is deleted.
  * dfo-apis takes a token minted for its Cloud Run origin only, which
@@ -103,8 +106,9 @@ const LEGACY_SERVICE_WRITE = /^\/api\/datasets\/(?:frames\/refresh|[^/]+\/[^/]+\
 type Minted = { token: string; refreshAt: number; expiresAt: number };
 
 // What a call proves beyond the Cloud Run token: `service` the workload's own
-// identity, `firstParty` that and the live-refresh principal.
-type Proof = 'service' | 'firstParty';
+// identity, `firstParty` that and the live-refresh principal. `siteWork` proves
+// the identity only where `provesService` says, for a call no visitor started.
+type Proof = 'service' | 'firstParty' | 'siteWork';
 
 /** A redirect that answered a first-party read, which `apisFirstPartyFetch` refuses. */
 export class ApisRedirectError extends Error {
@@ -127,14 +131,15 @@ const originOf = (url: string): string | null => (URL.canParse(url) ? new URL(ur
 
 // Whether a request to `url` at dfo-apis' public address proves the site's
 // service account. The principal decides, and not `x-dfo-caller`, since dfo-apis
-// ignores a caller that comes without it.
-const provesService = (url: string, headers: Headers): boolean => {
+// ignores a caller that comes without it. `siteWork` needs no caller.
+const provesService = (url: string, headers: Headers, siteWork: boolean): boolean => {
     const { pathname } = new URL(url);
 
     return (
         SERVICE_READ_PATH.test(pathname) ||
         (PUBLIC_PATH.test(pathname) &&
-            Boolean(headers.get(CALLER_PRINCIPAL_HEADER) || headers.get('authorization')))
+            (siteWork ||
+                Boolean(headers.get(CALLER_PRINCIPAL_HEADER) || headers.get('authorization'))))
     );
 };
 
@@ -277,7 +282,8 @@ export const createApisFetch = ({
             init?.headers ?? (input instanceof Request ? input.headers : undefined),
         );
         const firstParty = proof === 'firstParty';
-        const serviceWork = proof !== undefined;
+        const serviceWork = proof === 'service' || firstParty;
+        const siteWork = proof === 'siteWork';
 
         if (firstParty) {
             const principal = env.LIVE_REFRESH_PRINCIPAL?.trim();
@@ -320,7 +326,8 @@ export const createApisFetch = ({
             headers.delete(name),
         );
 
-        const publicCall = env.APIS_PUBLIC_ADDRESS === 'true' && provesService(url, headers);
+        const publicCall =
+            env.APIS_PUBLIC_ADDRESS === 'true' && provesService(url, headers, siteWork);
 
         if (serviceWork || legacyWrite || publicCall) {
             headers.set(SERVICE_TOKEN_HEADER, token);
@@ -347,7 +354,7 @@ export const createApisFetch = ({
                   init,
                   headers,
                   apisOrigin,
-                  legacyWrite ? () => true : provesService,
+                  (hop, carried) => legacyWrite || provesService(hop, carried, siteWork),
               )
             : apisCall(fetchImpl, input, { ...init, headers });
     };
@@ -357,6 +364,13 @@ export const createApisFetch = ({
 const fetchWithIdentity = createApisFetch();
 
 export const apisFetch: Fetch = fetchWithIdentity;
+
+/** `apisFetch` for the site's own work, such as a Job's reads. Never for a
+ *  request a visitor starts: dfo-apis takes a `/v2` call that names nobody and
+ *  carries the token for the site's own, outside any visitor's allowance. */
+export const apisSiteFetch: Fetch = (input, init) =>
+    // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
+    fetchWithIdentity(input, init, 'siteWork');
 
 /** A workload-authenticated server call to apis, with redirects refused. */
 export const apisServiceFetch: Fetch = (input, init) =>

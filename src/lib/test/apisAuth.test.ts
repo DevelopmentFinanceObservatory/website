@@ -326,6 +326,61 @@ test('a redirect keeps the service token on public paths, and the caller on the 
     ]);
 });
 
+test("the site's own work proves the service on /v2 unnamed, and else goes out as any call", async () => {
+    const hops: Record<string, string> = {
+        '/v/cv_1': '/v2/datasets/spec_1',
+        '/v2/datasets/spec_1': '/api/datasets/spec_1',
+        '/api/datasets/spec_1': `${STUDIO}/elsewhere`,
+    };
+    const respond = (url: string) => {
+        const next = hops[new URL(url).pathname];
+
+        return contractExempt(next ? redirectTo(next) : new Response(), 'only the request is read');
+    };
+    const proofs = async (env: Record<string, string>) => {
+        const { apisFetch, mints, sent } = stubbed({ env, respond });
+
+        await apisFetch(`${APIS}/v/cv_1`, undefined, 'siteWork');
+
+        return { minted: mints.length, sent: sent.map((s) => s.headers.has(SERVICE_TOKEN_HEADER)) };
+    };
+
+    assert.deepEqual(await proofs({ ...ON_CLOUD_RUN, APIS_PUBLIC_ADDRESS: 'true' }), {
+        minted: 1,
+        sent: [true, true, false, false],
+    });
+    // The private address takes no such token, and off Cloud Run there is none.
+    assert.deepEqual(await proofs(ON_CLOUD_RUN), {
+        minted: 1,
+        sent: [false, false, false, false],
+    });
+    // Off Cloud Run fetch itself follows redirects.
+    assert.deepEqual(await proofs({ SEARCH_API_BASE: APIS, APIS_PUBLIC_ADDRESS: 'true' }), {
+        minted: 0,
+        sent: [false],
+    });
+});
+
+test("only the site's own Jobs declare their calls the site's work", () => {
+    const root = new URL('../../../', import.meta.url);
+    const files = globSync('{src,db,scripts}/**/*.{ts,tsx}', {
+        cwd: root,
+        exclude: (name) => name === 'test',
+    });
+
+    assert.deepEqual(
+        files
+            .filter((file) => readFileSync(new URL(file, root), 'utf8').includes('apisSiteFetch'))
+            .toSorted(),
+        [
+            'db/backfill-card-cites.ts',
+            'db/check-library-shares.ts',
+            'scripts/backfill-card-refs.ts',
+            'src/lib/apisAuth.ts',
+        ],
+    );
+});
+
 test('the token names APIS_ID_TOKEN_AUDIENCE and goes to the SEARCH_API_BASE origin alone', async () => {
     const audience = 'https://apis-run.example.org';
     const { apisFetch, mints, sent } = stubbed({
