@@ -145,6 +145,19 @@ export async function register(): Promise<void> {
         );
     }
 
+    const { introspectionSettings } = await import('./lib/apiKeys/introspection');
+
+    if (introspectionSettings(process.env) && !componentAccountsEnabled()) {
+        // With these set dfo-apis takes an API key sent straight to it, which
+        // lets the key's account create components as a visitor token does.
+        throw new Error(
+            'API_KEY_INTROSPECTION_ACCOUNTS and API_KEY_INTROSPECTION_AUDIENCE are set while ' +
+                'V2_COMPONENT_ACCOUNTS_ENABLED is off. A key sent straight to dfo-apis lets an ' +
+                'account create components, which its deletion must remove. Turn ' +
+                'V2_COMPONENT_ACCOUNTS_ENABLED on, or unset both.',
+        );
+    }
+
     const { resolveRuntimeConnection, connectCloudSqlRuntime, setCloudSqlRuntimeStream } =
         await import('../db/connection');
 
