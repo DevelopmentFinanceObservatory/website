@@ -706,6 +706,7 @@ test('a snapshot made for the citation is read from the share it came to', () =>
     assert.deepEqual(
         [
             citeLinkOf({ id: 'abc123', cards }),
+            citeLinkOf({ id: 'comp_1', shareCode: 'abc123', cards }),
             citeLinkOf({ id: 'abc123', servedAt: '2026-10-31T09:15:00Z', cards }),
             citeLinkOf({ refusal: { code: 'share_limit' }, cards }),
             citeLinkOf({ refusal: { code: 'failed' } }),
@@ -720,6 +721,7 @@ test('a snapshot made for the citation is read from the share it came to', () =>
             }),
         ],
         [
+            { id: 'abc123' },
             { id: 'abc123' },
             { id: 'abc123', servedAt: '2026-10-31T09:15:00Z' },
             { refusal: 'limited' },

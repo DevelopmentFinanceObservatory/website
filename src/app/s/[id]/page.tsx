@@ -12,6 +12,7 @@ import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     getComponentShare,
     getShareForPage,
+    pageIdOfCode,
     type ShareRecord,
     slotDepsFor,
     viewerOwnsShare,
@@ -90,6 +91,12 @@ const SharePage = async ({ params }: SharePageProps) => {
     const row = await getShareForPage(id);
 
     if (!row) {
+        // The proxy serves a component page under its code, and leaves the request here when its
+        // check fails.
+        const page = await pageIdOfCode(await headers(), id);
+
+        if (page) redirect(`/s/${page}`);
+
         notFound();
     }
 

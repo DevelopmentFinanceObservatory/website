@@ -15,7 +15,7 @@ import type {
 } from '../search/v2/types.ts';
 import type { SharedWidget } from './shareChart.ts';
 import { type LayoutCard, readPageLayout } from './pageLayout.ts';
-import { COMPONENT_ID, componentPath, legacyComponentId } from './paths.ts';
+import { COMPONENT_ID, componentPath, legacyComponentId, shareCodeOf } from './paths.ts';
 
 export type ComponentBackend = {
     base: string;
@@ -40,6 +40,9 @@ export type ItemFault = Pick<ItemProblem, 'code' | 'cause'> & {
 /** What a read of a component and the answer to a write both state. */
 type ComponentBase = {
     id: string;
+    /** What the page's `/s/` and `/embed/` addresses show in place of its id. Null on every other
+     *  kind, and from an API that gives pages no code. */
+    shareCode: string | null;
     kind: ComponentKind;
     /** How a line or bar component is shown, or null when it is shown as its
      *  kind, as it is for a view the site does not know. */
@@ -210,6 +213,7 @@ const baseOf = (body: Record<string, unknown>): ComponentBase | null => {
 
     return {
         id: body.id,
+        shareCode: body.kind === 'page' ? shareCodeOf(body.share_code) : null,
         kind: body.kind,
         view: VIEWS.find((view) => view === body.view) ?? null,
         revision: body.revision,
@@ -467,14 +471,25 @@ export const resolveComponentAlias = async (
         revision,
         token,
         throwWithdrawn = false,
-    }: { revision?: number; token?: string; throwWithdrawn?: boolean } = {},
+        throwFailed = false,
+    }: {
+        revision?: number;
+        token?: string;
+        throwWithdrawn?: boolean;
+        throwFailed?: boolean;
+    } = {},
 ): Promise<{ id: string; revision?: number } | null> => {
     if (!legacyComponentId(oldId)) return null;
 
     const query = revision === undefined ? '' : `?revision=${revision}`;
     const res = await send(backend, `${componentPath(oldId)}${query}`, {}, token);
 
-    if (throwWithdrawn && res.status === 410) throw await refusal(res);
+    if (
+        (throwWithdrawn && res.status === 410) ||
+        (throwFailed && (res.status >= 500 || res.status === 429))
+    ) {
+        throw await refusal(res);
+    }
 
     await res.body?.cancel();
 
@@ -496,6 +511,15 @@ export const resolveComponentAlias = async (
 
     return { id: match[1], ...(match[2] ? { revision: Number(match[2]) } : {}) };
 };
+
+/** Whether `code` is the code of page `id`. The code of a page made from a v1 share is that share's
+ *  id, and a v1 share's id can lead to a page that has another code or none. */
+export const isCodeOfPage = async (
+    backend: ComponentBackend,
+    code: string,
+    id: string,
+): Promise<boolean> =>
+    (await readComponent(backend, id, { throwWithdrawn: true }))?.component.shareCode === code;
 
 /** An item of a page to create: a note, or component `from` at its `revision`, shown with the
  *  words and view given here. A `saved` item stays as it is when the page is made, and any other

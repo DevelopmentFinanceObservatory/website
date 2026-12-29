@@ -4,7 +4,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { apisReplies, problemReply } from '../../../lib/test/contractBodies.ts';
+import {
+    apisReplies,
+    COMPONENT_BASE,
+    componentJson,
+    problemReply,
+} from '../../../lib/test/contractBodies.ts';
 
 const APIS = 'http://127.0.0.1:29996';
 const SHARE = 'Abcd1234';
@@ -121,6 +126,15 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
             calls.push(path);
             if (path === ALIAS) return alias();
             if (path === DRAWING) return target();
+            if (path === PAGE) {
+                return componentJson({
+                    ...COMPONENT_BASE,
+                    id: PAGE_ID,
+                    kind: 'page',
+                    live: false,
+                    items: [],
+                });
+            }
             assert.equal(path, SHARE_READ);
             return Response.json({
                 id: SHARE,
@@ -152,13 +166,19 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
     assert.deepEqual(calls.splice(0), [ALIAS]);
     alias = () => new Response(null, { status: 308, headers: { Location: PAGE } });
     assert.equal((await proxy(request(`/s/${SHARE}`))).status, 410);
-    assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ, DRAWING]);
+    assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ, PAGE, DRAWING]);
     target = () => gone('version_expired');
     assert.equal(next(await proxy(request(`/s/${SHARE}`))), true);
     assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ, DRAWING]);
     alias = () => problemReply(404, 'not_found');
     assert.equal(next(await proxy(request(`/s/${SHARE}?held=1`))), true);
     assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ]);
+    logged.mock.resetCalls();
+    // A refusal that may pass is logged, and the share is still checked.
+    alias = () => problemReply(503, 'service_unavailable');
+    assert.equal(next(await proxy(request(`/s/${SHARE}`))), true);
+    assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ]);
+    assert.equal(logged.mock.callCount(), 1);
     logged.mock.resetCalls();
     alias = () => {
         throw new Error('Backend is unavailable');

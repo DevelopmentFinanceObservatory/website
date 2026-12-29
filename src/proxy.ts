@@ -96,12 +96,17 @@ const layoutVariant = (request: NextRequest) => {
     return response;
 };
 
-const pageResponse = (request: NextRequest) => {
+/** `served` is the address of the page to answer with, when it is not the one asked for. */
+const pageResponse = (request: NextRequest, served: URL | null) => {
     const { pathname } = request.nextUrl;
     const variant = layoutVariant(request);
 
     if (variant) {
         return variant;
+    }
+
+    if (served) {
+        return NextResponse.rewrite(served);
     }
 
     if (isGraphExplorerPath(pathname)) {
@@ -126,10 +131,13 @@ const SHARE_READ = /^\/(?:embed\/|api\/|s\/[^/]+\/data\.csv$)/;
  * Every page request, document load or RSC fetch, gets its Studio layout
  * redirect, Graph Explorer, docs or /data handling, then a `dfo_v`
  * visitor cookie when one is due (issueVisitorCookie). A share read
- * (SHARE_READ) passes through as it came.
+ * (SHARE_READ) passes through as it came. A request that names a component
+ * page by its code is served by the page's id, at the address asked for.
  */
 export const proxy = async (request: NextRequest) => {
     const componentPages = componentPagesEnabled();
+    let served: URL | null = null;
+
     if (protectedShareReadsEnabled()) {
         const backend: SharesBackend = {
             base: searchApiBase(),
@@ -137,11 +145,6 @@ export const proxy = async (request: NextRequest) => {
             nameCaller: (headers) => setApisCaller(headers, request.headers, 'website'),
             signal: request.signal,
         };
-        const gone =
-            componentPages && (await withdrawnComponentPage(backend, request, request.nextUrl));
-
-        if (gone) return gone;
-
         const legacy = await legacyShareReadPolicy(
             backend,
             request,
@@ -151,12 +154,25 @@ export const proxy = async (request: NextRequest) => {
             apisFirstPartyFetch,
         );
 
-        if (legacy) return legacy;
+        if (legacy instanceof Response) return legacy;
+
+        if (legacy) {
+            served = request.nextUrl.clone();
+            served.pathname = legacy.serve;
+        }
+
+        const gone =
+            componentPages &&
+            (await withdrawnComponentPage(backend, request, served ?? request.nextUrl));
+
+        if (gone) return gone;
     }
 
-    if (SHARE_READ.test(request.nextUrl.pathname)) return NextResponse.next();
+    if (SHARE_READ.test(request.nextUrl.pathname)) {
+        return served ? NextResponse.rewrite(served) : NextResponse.next();
+    }
 
-    const response = pageResponse(request);
+    const response = pageResponse(request, served);
     const cookie = issueVisitorCookie(request);
 
     if (cookie) {

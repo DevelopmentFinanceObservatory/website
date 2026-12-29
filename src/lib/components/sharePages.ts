@@ -377,6 +377,9 @@ const itemRefusal = (error: unknown, items: PageDraft['items']): unknown => {
         : new CardsRefusedError(cards);
 };
 
+/** A share as made: its id, and what its address shows in place of the id when that is another. */
+export type MadeShare = { id: string; shareCode?: string };
+
 /** The item a page is created with for `entry`, saved as it is unless the share follows the `latest`
  *  data. */
 const pageItemOf = (entry: Placed | Note, latest: boolean): PageItem => {
@@ -397,7 +400,7 @@ export const createComponentShare = async (
     body: CreateShareBody,
     token: string,
     { action, listed = false }: { action: string; listed?: boolean },
-): Promise<{ id: string }> => {
+): Promise<MadeShare> => {
     const draft = componentPageDraft(body);
 
     if (!draft || 'limits' in draft) {
@@ -422,9 +425,9 @@ export const createComponentShare = async (
         const key = createHash('sha256')
             .update(JSON.stringify([action, page]))
             .digest('base64url');
-        const { id } = await createPage(bounded, page, token, key);
+        const { id, shareCode } = await createPage(bounded, page, token, key);
 
-        return { id };
+        return { id, ...(shareCode && { shareCode }) };
     } catch (error) {
         return asSharesError(itemRefusal(resumable(error), draft.items));
     }

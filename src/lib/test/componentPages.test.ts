@@ -23,6 +23,7 @@ import { tableUnit } from '../studio/tableFit.ts';
 import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
 import {
     CACHE,
+    codedPageJson,
     COMPONENT_BASE,
     componentJson,
     datasetRef,
@@ -1088,7 +1089,7 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
         items: undefined,
     };
     const url = new URL(sharedComponentCsvHref({ id: ID, revision: 1 }, card, version, 1), APIS);
-    let page = { ...PAYLOAD, items: [card] };
+    let page = { ...PAYLOAD, share_code: 'Code1234', items: [card] };
     let calls = 0;
     const read = () =>
         componentShareCsv(
@@ -1100,22 +1101,31 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
                         `${APIS}/v2/components/${ID}?expand=items&revision=1`,
                     );
                     assert.equal(new Headers(init?.headers).get('authorization'), null);
-                    return componentJson(page);
+                    return codedPageJson(page);
                 },
             },
             ID,
             url.searchParams,
-            async () => {
+            async ({ shareCode }) => {
                 calls++;
-                return `https://developmentfinance.org/s/${ID}`;
+                return `https://developmentfinance.org/s/${shareCode}`;
             },
         );
+    assert.ok(
+        sharedComponentCsvHref(
+            { id: ID, shareCode: 'Code1234', revision: 1 },
+            card,
+            version,
+            1,
+        ).startsWith('/s/Code1234/data.csv?'),
+    );
+
     const exported = await read();
     assert.equal(exported.status, 200);
     assert.equal(exported.headers.get('cache-control'), 'no-store');
     assert.equal(
         exported.headers.get('link'),
-        `<https://developmentfinance.org/s/${ID}>; rel="cite-as"`,
+        '<https://developmentfinance.org/s/Code1234>; rel="cite-as"',
     );
     assert.equal(
         await exported.text(),

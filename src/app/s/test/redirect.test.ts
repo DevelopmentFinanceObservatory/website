@@ -7,6 +7,7 @@ import { setImmediate } from 'node:timers/promises';
 import {
     apisReplies,
     CACHE,
+    codedPageJson,
     COMPONENT_BASE,
     componentJson,
     datasetRef,
@@ -22,6 +23,7 @@ const OLD_CARD = 'cmp_0000000000000000000000000';
 // The old frame of each card, short of its last character.
 const OLD_FRAME = 'cv_0000000000000000000000000000007';
 const APIS = 'http://127.0.0.1:29996';
+const PAGE_READ = `/v2/components/${PAGE}`;
 const SHARE_READ = `/internal/presentation/shares/${SHARE}`;
 const DRAWING = `/internal/presentation/components/${PAGE}/drawing`;
 
@@ -34,8 +36,8 @@ registerHooks({
     },
 });
 
-const drawingJson = (body: object) =>
-    componentJson(body, { headers: { 'cache-control': CACHE.noStore } });
+const DRAWN = { headers: { 'cache-control': CACHE.noStore } };
+const drawingJson = (body: object) => componentJson(body, DRAWN);
 
 const { proxy } = await import('../../../proxy.ts');
 const { NextRequest } = await import('next/server.js');
@@ -56,6 +58,8 @@ test('issued share and embed URLs redirect only to readable equivalent component
     let empty = false;
     let pageLive: boolean | null = null;
     let mapped = true;
+    let code: string | undefined;
+    let pageRevision = 1;
     let withdrawn = false;
     let onPageRead = () => {};
     let payload: object | null = null;
@@ -173,15 +177,38 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     process.env.LIVE_REFRESH_PRINCIPAL,
                 );
 
-                return drawingJson({
+                const page = {
                     ...COMPONENT_BASE,
                     id: PAGE,
                     kind: 'page',
                     title: 'Pinned data',
                     live: pageLive ?? mode === 'live',
+                    revision: pageRevision,
+                    revisions: Array.from({ length: pageRevision }, (_, at) => ({
+                        revision: pageRevision - at,
+                        created_at: COMPONENT_BASE.created_at,
+                    })),
                     items: cards.map((_, at) => undrawn[at] ?? drawnCard(at)),
                     ...(layout && { layout }),
-                });
+                };
+
+                return code
+                    ? codedPageJson({ ...page, share_code: code }, DRAWN)
+                    : drawingJson(page);
+            }
+
+            if (pathname === PAGE_READ) {
+                const page = {
+                    ...COMPONENT_BASE,
+                    id: PAGE,
+                    kind: 'page',
+                    live: true,
+                    items: [],
+                    revision: pageRevision,
+                    revisions: [{ revision: pageRevision, created_at: COMPONENT_BASE.created_at }],
+                };
+
+                return code ? codedPageJson({ ...page, share_code: code }) : componentJson(page);
             }
 
             if (sameFrame && pathname.includes(OLD_FRAME)) {
@@ -217,7 +244,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     process.env.V2_COMPONENTS_ENABLED = 'true';
     delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
-    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ]);
+    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ, PAGE_READ]);
 
     process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
     for (const [surface, method] of [
@@ -234,13 +261,77 @@ test('issued share and embed URLs redirect only to readable equivalent component
         assert.equal(response.headers.has('set-cookie'), false);
     }
 
+    // A page with a code is addressed by it.
+    code = 'Page5678';
+    assert.equal(
+        (await call(`/embed/${SHARE}`)).headers.get('location'),
+        'https://developmentfinance.org/embed/Page5678',
+    );
+
+    // A page made from the share has the share's id as its code, and is served there.
+    const servedBy = async (path: string) =>
+        (await call(path)).headers
+            .get('x-middleware-rewrite')
+            ?.replace('https://developmentfinance.org', '');
+
+    code = SHARE;
+    assert.equal(await servedBy(`/s/${SHARE}`), `/s/${PAGE}`);
+    assert.equal(await servedBy(`/embed/${SHARE}`), `/embed/${PAGE}`);
+
+    // The files the page links name its revision, and the share's own files stay the share's.
+    assert.equal(
+        await servedBy(`/s/${SHARE}/data.csv?page_revision=1&slot=1`),
+        `/s/${PAGE}/data.csv?page_revision=1&slot=1`,
+    );
+    for (const path of [
+        `/s/${SHARE}/data.csv?slot=1`,
+        `/api/share/${SHARE}/embed-fallback`,
+        `/api/share/${SHARE}/cards/${OLD_CARD}2/data`,
+        `/embed/${SHARE}?pin=historic`,
+    ]) {
+        assert.equal((await call(path)).headers.get('x-middleware-next'), '1', path);
+    }
+
+    // The API states no code for a page that cannot hold the share's note, so an edit to the page
+    // leaves the share at its link.
+    payload = { textCards: [{ id: 'note', kind: 'text', body: 'Keep this text' }] };
+    code = undefined;
+    pageRevision = 2;
+    for (const path of [`/s/${SHARE}`, `/embed/${SHARE}`, `/s/${SHARE}/data.csv?slot=1`]) {
+        assert.equal((await call(path)).headers.get('x-middleware-next'), '1', path);
+    }
+
+    // A share whose arrangement the page lacks stays until the owner edits the page.
+    payload = { ratios: { a: 2 } };
+    code = SHARE;
+    pageRevision = 1;
+    assert.equal(await servedBy(`/s/${SHARE}`), undefined);
+    pageRevision = 2;
+    delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
+    for (const [path, moved] of [
+        [`/s/${SHARE}`, true],
+        [`/embed/${SHARE}?utm_source=mail`, true],
+        [`/embed/${SHARE}?foot=host`, false],
+        [`/embed/${SHARE}?pin=historic`, false],
+        [`/s/${SHARE}/data.csv?slot=1`, true],
+        [`/api/share/${SHARE}/embed-fallback`, true],
+        [`/s/${SHARE}/data.csv?slot=1&component_id=${OLD_CARD}2&revision=1`, false],
+        [`/api/share/${SHARE}/cards/${OLD_CARD}2/data`, false],
+    ] as const) {
+        assert.equal(await servedBy(path), moved ? path.replace(SHARE, PAGE) : undefined, path);
+    }
+    process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
+    pageRevision = 1;
+    payload = null;
+    code = undefined;
+
     calls.length = 0;
     assert.equal(
         (await call(`/embed/${SHARE}?pin=historic`)).headers.get('x-middleware-next'),
         '1',
     );
     assert.equal((await call(`/s/${SHARE}`, 'POST')).headers.get('x-middleware-next'), '1');
-    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ]);
+    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ, PAGE_READ]);
 
     // A link moves only when every card of its page draws.
     const moves = async () => {
@@ -415,4 +506,80 @@ test('issued share and embed URLs redirect only to readable equivalent component
 
     mapped = false;
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
+});
+
+test("a component page's code serves the page, its files and its embed at the address asked for", async (t) => {
+    const CODE = 'Page5678';
+    const calls: string[] = [];
+    let read = () =>
+        codedPageJson({
+            ...COMPONENT_BASE,
+            id: PAGE,
+            kind: 'page',
+            live: true,
+            items: [],
+            share_code: CODE,
+        });
+
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000_000 });
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (url: string | URL) => {
+            const { pathname } = new URL(url);
+
+            calls.push(pathname);
+
+            if (pathname === `/v2/components/${CODE}`) {
+                return new Response(null, { status: 308, headers: { Location: PAGE_READ } });
+            }
+            if (pathname === PAGE_READ) return read();
+
+            assert.equal(pathname, `/internal/presentation/shares/${CODE}`);
+
+            return problemReply(404, 'not_found');
+        }),
+    );
+    const visit = (path: string, method = 'GET') =>
+        proxy(new NextRequest(`https://developmentfinance.org${path}`, { method }));
+    const servedBy = async (path: string, method?: string) =>
+        (await visit(path, method)).headers
+            .get('x-middleware-rewrite')
+            ?.replace('https://developmentfinance.org', '');
+
+    for (const [path, method] of [
+        [`/s/${CODE}`, 'GET'],
+        [`/s/${CODE}?_rsc=held`, 'GET'],
+        [`/embed/${CODE}?foot=host`, 'HEAD'],
+        [`/s/${CODE}/data.csv?slot=1`, 'GET'],
+        [`/s/${CODE}/download?slot=1`, 'GET'],
+        [`/api/share/${CODE}/embed-fallback`, 'GET'],
+    ] as const) {
+        assert.equal(await servedBy(path, method), path.replace(CODE, PAGE), path);
+    }
+
+    // The page's visitors get the cookie that any page gives them, and its files none.
+    assert.equal((await visit(`/embed/${CODE}`)).headers.has('set-cookie'), false);
+    assert.equal(
+        (await visit(`/s/${CODE}`)).headers.has('set-cookie'),
+        (await visit('/about')).headers.has('set-cookie'),
+    );
+
+    // Whether the id is a code holds for a minute, so a file is served on one read.
+    calls.length = 0;
+    await visit(`/s/${CODE}/data.csv?slot=1`);
+    assert.deepEqual(calls, [`/v2/components/${CODE}`]);
+
+    // A withdrawn page is gone from its code at once.
+    read = () => problemReply(410, 'component_withdrawn');
+    assert.equal((await visit(`/s/${CODE}`)).status, 410);
+
+    // An old id that only leads to the page is no code of it, so a share taken down stays so.
+    t.mock.timers.tick(60_000);
+    read = () =>
+        componentJson({ ...COMPONENT_BASE, id: PAGE, kind: 'page', live: true, items: [] });
+    assert.equal((await visit(`/s/${CODE}`)).headers.get('x-middleware-next'), '1');
 });

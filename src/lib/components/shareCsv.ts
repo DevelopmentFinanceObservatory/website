@@ -1,6 +1,6 @@
 import { toCsv } from '../graphExplorer/sheet.ts';
 import { missingProblem, problem } from '../proxy/problem.ts';
-import { ComponentError, type ComponentBackend } from './client.ts';
+import { type Component, ComponentError, type ComponentBackend } from './client.ts';
 import { readSharedDrawing, readSlotDrawing } from './shareDrawing.ts';
 
 const cell = (value: unknown): string => {
@@ -28,26 +28,29 @@ export const componentShareCsv = async (
     backend: ComponentBackend,
     id: string,
     query: URLSearchParams,
-    citeAs: () => Promise<string>,
+    citeAs: (page: Component) => Promise<string>,
 ): Promise<Response> => {
     const missing = () => missingProblem('This share does not show the requested drawing.');
     try {
-        const card =
+        const drawing =
             query.size === 1 && query.has('slot')
                 ? await readSlotDrawing(backend, id, query)
                 : await readSharedDrawing(backend, id, query);
 
+        const card = drawing?.card;
+
         // A file short of rows would read as whole.
         if (card?.droppedRows) throw new ComponentError('backend_invalid');
 
-        if (!card || !card.rows.some((row) => Object.keys(row).length)) return missing();
+        if (!drawing || !card || !card.rows.some((row) => Object.keys(row).length))
+            return missing();
 
         return new Response(rowsCsv(card.rows), {
             headers: {
                 'Cache-Control': 'no-store',
                 'Content-Type': 'text/csv; charset=utf-8',
                 'Content-Disposition': `attachment; filename="${card.id}-r${card.revision}.csv"`,
-                Link: `<${await citeAs()}>; rel="cite-as"`,
+                Link: `<${await citeAs(drawing.page)}>; rel="cite-as"`,
             },
         });
     } catch (error) {

@@ -1609,7 +1609,10 @@ test("the embed fallback of a component page credits its charts' sources, and cl
                     fetch: async () => assert.fail('no v1 share is read'),
                 },
                 component: async () => component,
-                cited: async () => ({ citeAs: citableAddress(id, null), cardCites: null }),
+                cited: async (_, address = id) => ({
+                    citeAs: citableAddress(address, null),
+                    cardCites: null,
+                }),
             },
             id,
         );
@@ -1623,6 +1626,12 @@ test("the embed fallback of a component page credits its charts' sources, and cl
         status: 200,
         body: { lines: ['Source: World Development Indicators.'], links, complete: true },
     });
+    // A page with a code is cited by it.
+    assert.deepEqual(
+        (await answerOf({ ...reply, shareCode: 'Code1234', items: [{ ...line!, chart }] })).body
+            .links,
+        [{ label: 'Latest data', href: '/s/Code1234' }],
+    );
     // A table of rows alone has no drawing to name its source.
     assert.deepEqual(
         (
