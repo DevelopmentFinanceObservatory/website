@@ -9,15 +9,10 @@ import { problem } from '../proxy/problem.ts';
 import { isBrowserPrefetch } from '../proxy/requestLog.ts';
 
 import { boundedCache } from '../boundedCache.ts';
-import {
-    ComponentError,
-    isCodeOfPage,
-    isWithdrawal,
-    readComponent,
-    resolveComponentAlias,
-} from './client.ts';
+import { EMBED_PIN_PARAM } from '../studio/embedHost.ts';
+import { ComponentError, isWithdrawal, readComponent, resolveComponentAlias } from './client.ts';
 import { COMPONENT_ID, shareUnder } from './paths.ts';
-import { legacyShareRedirect } from './shareRedirect.ts';
+import { editedSince, legacyShareRedirect } from './shareRedirect.ts';
 import { withdrawnPage } from './withdrawnPage.ts';
 
 const LEGACY_SHARE = /^[A-Za-z0-9]{8}$/;
@@ -34,24 +29,48 @@ const WITHDRAWN_COMPONENT_TITLE = 'This chart is no longer available.';
 const CHECK_TIMEOUT_MS = 3_000;
 
 const REMEMBERED_MS = 60_000;
-// Whether each 8-character id is a page's code, by the id and the page it leads to. Every card of a
-// page asks.
-const codes = boundedCache<boolean>(500, () => Date.now());
+/** Whose an 8-character id that leads to a page is. A page made from a v1 share has the share's id as
+ *  its code, and until the owner edits the page that id's own files are the share's. */
+type CodeOwner = 'page' | 'edited page' | 'share';
 
-const codeKey = (id: string, page: string): string => `${id} ${page}`;
+// Whose each id is, by the id and the page it leads to. Every card of a page asks.
+const owners = boundedCache<CodeOwner>(500, () => Date.now());
 
-const isCode = async (backend: SharesBackend, id: string, page: string): Promise<boolean> => {
-    const key = codeKey(id, page);
-    const known = codes.get(key);
+const ownerKey = (id: string, page: string): string => `${id} ${page}`;
+
+// `unshared` says the caller found no share under `id`.
+const ownerOf = async (
+    backend: SharesBackend,
+    id: string,
+    page: string,
+    unshared: boolean,
+): Promise<CodeOwner> => {
+    const key = ownerKey(id, page);
+    const known = owners.get(key);
 
     if (known !== undefined) return known;
 
-    const coded = await isCodeOfPage(backend, id, page);
+    const decide = async (): Promise<CodeOwner> => {
+        const read = await readComponent(backend, page, { throwWithdrawn: true });
 
-    codes.set(key, coded, Date.now() + REMEMBERED_MS);
+        if (read?.component.shareCode !== id) return 'share';
 
-    return coded;
+        const share = unshared ? null : await readShare(backend, id);
+
+        if (!share) return 'page';
+
+        return editedSince(share, read.component) ? 'edited page' : 'share';
+    };
+    const owner = await decide();
+
+    owners.set(key, owner, Date.now() + REMEMBERED_MS);
+
+    return owner;
 };
+
+// Whether a file request names a card of the v1 share, which the page's own files cannot answer.
+const namesShareCard = (pathname: string, query: URLSearchParams): boolean =>
+    pathname.includes('/cards/') || query.has('component_id');
 
 function legacyRead(request: Request, pathname: string): { id: string; page: boolean } | null {
     const page = PAGE_PATH.exec(pathname);
@@ -144,6 +163,8 @@ const aliasOf = (backend: SharesBackend, id: string): Promise<{ id: string } | n
 
 /** What the proxy does with a request for an 8-character id: a `Response` to answer in its place, or
  *  the path of the component page that has the id as its code, to serve under the address asked for.
+ *  An id that is a v1 share's too serves the page once the page replaces the share, the files that the
+ *  page's own links name (`page_revision`), and the other files once the page is edited.
  *  Null leaves the request as it is. A fresh alias response can suppress a legacy drawing that the
  *  site still has cached. `redirects` moves a page that its component page replaces, whose drawings
  *  `drawingFetch` reads (`legacyShareRedirect`). */
@@ -160,15 +181,21 @@ export async function legacyShareReadPolicy(
 
     if (!legacy) return null;
 
+    const query = new URLSearchParams(url.search);
     const deadline = AbortSignal.timeout(CHECK_TIMEOUT_MS);
     const probe = { ...backend, signal: AbortSignal.any([deadline, request.signal]) };
 
     try {
         const alias = checkAlias ? await aliasOf(probe, legacy.id) : null;
+
+        if (alias && !legacy.page && query.has('page_revision')) {
+            return { serve: shareUnder(pathname, alias.id) };
+        }
+
         const share =
             legacy.page &&
             protectedShareReadsEnabled() &&
-            !(alias && codes.get(codeKey(legacy.id, alias.id)))
+            !(alias && owners.get(ownerKey(legacy.id, alias.id)) === 'page')
                 ? await readShare(probe, legacy.id)
                 : null;
 
@@ -176,7 +203,7 @@ export async function legacyShareReadPolicy(
             alias &&
             share &&
             redirects &&
-            url.search === '' &&
+            !query.has(EMBED_PIN_PARAM) &&
             pathname.endsWith(`/${legacy.id}`)
         ) {
             const location = await legacyShareRedirect(
@@ -188,10 +215,13 @@ export async function legacyShareReadPolicy(
                 deadline,
             );
 
+            // The page has this id as its code, so it is shown where the share was.
+            if (location === pathname) return { serve: shareUnder(pathname, alias.id) };
+
             // Next parses a proxy's Location without a base, then sends it as a
             // path when its host is the request URL's own. The browser keeps
             // the host it asked, and no request header can name another.
-            return location
+            return location && url.search === ''
                 ? new Response(null, {
                       status: 308,
                       headers: {
@@ -202,8 +232,15 @@ export async function legacyShareReadPolicy(
                 : null;
         }
 
-        if (alias && !share && (await isCode(probe, legacy.id, alias.id))) {
-            return { serve: shareUnder(pathname, alias.id) };
+        if (alias && !share) {
+            const owner = await ownerOf(probe, legacy.id, alias.id, legacy.page);
+
+            if (
+                owner === 'page' ||
+                (owner === 'edited page' && redirects && !namesShareCard(pathname, query))
+            ) {
+                return { serve: shareUnder(pathname, alias.id) };
+            }
         }
     } catch (error) {
         if (

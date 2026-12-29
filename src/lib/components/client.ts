@@ -512,7 +512,8 @@ export const resolveComponentAlias = async (
     return { id: match[1], ...(match[2] ? { revision: Number(match[2]) } : {}) };
 };
 
-/** Whether `code` is the code of page `id`, and not a v1 share's id that leads to it. */
+/** Whether `code` is the code of page `id`. The code of a page made from a v1 share is that share's
+ *  id, and a v1 share's id can lead to a page that has another code or none. */
 export const isCodeOfPage = async (
     backend: ComponentBackend,
     code: string,

@@ -58,6 +58,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
     let pageLive: boolean | null = null;
     let mapped = true;
     let code: string | undefined;
+    let pageRevision = 1;
     let withdrawn = false;
     let onPageRead = () => {};
     let payload: object | null = null;
@@ -181,6 +182,11 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     kind: 'page',
                     title: 'Pinned data',
                     live: pageLive ?? mode === 'live',
+                    revision: pageRevision,
+                    revisions: Array.from({ length: pageRevision }, (_, at) => ({
+                        revision: pageRevision - at,
+                        created_at: COMPONENT_BASE.created_at,
+                    })),
                     items: cards.map((_, at) => undrawn[at] ?? drawnCard(at)),
                     ...(layout && { layout }),
                 };
@@ -188,6 +194,19 @@ test('issued share and embed URLs redirect only to readable equivalent component
                 return code
                     ? codedPageJson({ ...page, share_code: code }, DRAWN)
                     : drawingJson(page);
+            }
+
+            if (code && pathname === `/v2/components/${PAGE}`) {
+                return codedPageJson({
+                    ...COMPONENT_BASE,
+                    id: PAGE,
+                    kind: 'page',
+                    live: true,
+                    items: [],
+                    share_code: code,
+                    revision: pageRevision,
+                    revisions: [{ revision: pageRevision, created_at: COMPONENT_BASE.created_at }],
+                });
             }
 
             if (sameFrame && pathname.includes(OLD_FRAME)) {
@@ -246,6 +265,51 @@ test('issued share and embed URLs redirect only to readable equivalent component
         (await call(`/embed/${SHARE}`)).headers.get('location'),
         'https://developmentfinance.org/embed/Page5678',
     );
+
+    // A page made from the share has the share's id as its code, and is served there.
+    const servedBy = async (path: string) =>
+        (await call(path)).headers
+            .get('x-middleware-rewrite')
+            ?.replace('https://developmentfinance.org', '');
+
+    code = SHARE;
+    for (const query of ['', '?utm_source=mail']) {
+        assert.equal(await servedBy(`/s/${SHARE}${query}`), `/s/${PAGE}${query}`);
+        assert.equal(await servedBy(`/embed/${SHARE}${query}`), `/embed/${PAGE}${query}`);
+    }
+
+    // The files the page links name its revision, and the share's own files stay the share's.
+    assert.equal(
+        await servedBy(`/s/${SHARE}/data.csv?page_revision=1&slot=1`),
+        `/s/${PAGE}/data.csv?page_revision=1&slot=1`,
+    );
+    for (const path of [
+        `/s/${SHARE}/data.csv?slot=1`,
+        `/api/share/${SHARE}/embed-fallback`,
+        `/api/share/${SHARE}/cards/${OLD_CARD}2/data`,
+        `/embed/${SHARE}?pin=historic`,
+    ]) {
+        assert.equal((await call(path)).headers.get('x-middleware-next'), '1', path);
+    }
+
+    // The share stays while the page shows less than it does, until the owner edits the page.
+    payload = { textCards: [{ id: 'note', kind: 'text', body: 'Keep this text' }] };
+    assert.equal(await servedBy(`/s/${SHARE}`), undefined);
+    pageRevision = 2;
+    assert.equal(await servedBy(`/s/${SHARE}`), `/s/${PAGE}`);
+    for (const [path, moved] of [
+        [`/s/${SHARE}/data.csv?slot=1`, true],
+        [`/api/share/${SHARE}/embed-fallback`, true],
+        [`/s/${SHARE}/data.csv?slot=1&component_id=${OLD_CARD}2&revision=1`, false],
+        [`/api/share/${SHARE}/cards/${OLD_CARD}2/data`, false],
+    ] as const) {
+        assert.equal(await servedBy(path), moved ? path.replace(SHARE, PAGE) : undefined, path);
+    }
+    delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
+    assert.equal(await servedBy(`/s/${SHARE}`), undefined);
+    process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
+    pageRevision = 1;
+    payload = null;
     code = undefined;
 
     calls.length = 0;

@@ -128,8 +128,13 @@ const equivalentFrame = async (
     return response.status === 308 && response.headers.get('location') === canonical;
 };
 
-// What component page `target` is addressed by when it shows all that share `id` does, each card's
-// drawing included, and null when it does not.
+/** Whether `page`, made from `share`, was edited since. Its revisions carry on from the share's. */
+export const editedSince = (share: ShareRecord, page: Component): boolean =>
+    share.revision !== null && page.revision > share.revision;
+
+// What component page `target` is addressed by when it shows all that `share` does, each card's
+// drawing included, and null when it does not. A page that has the share's id as its code and a later
+// revision was edited after it was made from the share, and its one short address shows the edit.
 const pageReplacesShare = async (
     backend: SharesBackend,
     drawingFetch: SharesBackend['fetch'],
@@ -138,13 +143,14 @@ const pageReplacesShare = async (
 ): Promise<string | null> => {
     if (share.kind !== 'canvas' && share.kind !== 'card') return null;
 
-    const slots = legacySlots(share);
-
-    if (!slots) return null;
-
     const page = await readDrawnComponent({ ...backend, fetch: drawingFetch }, target);
 
-    if (!page || !equivalent(share, slots, page)) return null;
+    if (!page) return null;
+    if (page.shareCode === share.id && editedSince(share, page)) return share.id;
+
+    const slots = legacySlots(share);
+
+    if (!slots || !equivalent(share, slots, page)) return null;
 
     const cards = page.items.filter((item) => typeof item !== 'string');
 
@@ -163,7 +169,8 @@ const decisions = boundedCache<string | null>(500, () => Date.now());
 
 /**
  * The component page an old share link moves to, or null when it stays. It moves only when the page
- * shows all the share does, each card's drawing included. The page is read with `drawingFetch`,
+ * shows all the share does, each card's drawing included, or was edited since. The path is
+ * `pathname` itself when the page has the share's id as its code. The page is read with `drawingFetch`,
  * which must carry the site's proof (`apisFirstPartyFetch`). A decision not made within the deadline
  * keeps the link. A decision, that one included, holds for REMEMBERED_MS. The link's component is
  * asked for on every visit, so a withdrawn one throws its 410 at once.
