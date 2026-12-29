@@ -35,7 +35,8 @@ await applyMigrations(database.migratorPool(), {
 
 // The modules below read these when they load.
 for (const name of Object.keys(process.env)) {
-    if (/^(WEBSITE_|V2_|K_SERVICE$|CLOUD_RUN_JOB$)/.test(name)) delete process.env[name];
+    if (/^(WEBSITE_|V2_|API_KEY_INTROSPECTION_|K_SERVICE$|CLOUD_RUN_JOB$)/.test(name))
+        delete process.env[name];
 }
 
 const { host, port } = database.runtimePool().options;
@@ -179,19 +180,30 @@ test('account deletion and the components in dfo-apis', async (t) => {
         }
     });
 
-    await t.test('a server that signs visitor tokens needs component accounts', async () => {
-        process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
+    for (const [does, settings] of [
+        ['signs visitor tokens', { V2_VISITOR_TOKENS_ENABLED: 'true' }],
+        [
+            'answers for API keys sent to dfo-apis',
+            {
+                API_KEY_INTROSPECTION_ACCOUNTS: 'apis@example.iam.gserviceaccount.com',
+                API_KEY_INTROSPECTION_AUDIENCE: SITE,
+            },
+        ],
+    ] as const) {
+        await t.test(`a server that ${does} needs component accounts`, async () => {
+            Object.assign(process.env, settings);
 
-        try {
-            await assert.rejects(
-                start('false'),
-                /V2_VISITOR_TOKENS_ENABLED.*V2_COMPONENT_ACCOUNTS_ENABLED/,
-            );
-            assert.deepEqual(await records(), []);
-        } finally {
-            delete process.env.V2_VISITOR_TOKENS_ENABLED;
-        }
-    });
+            try {
+                await assert.rejects(
+                    start('false'),
+                    new RegExp(`${Object.keys(settings)[0]}.*V2_COMPONENT_ACCOUNTS_ENABLED`),
+                );
+                assert.deepEqual(await records(), []);
+            } finally {
+                for (const name of Object.keys(settings)) delete process.env[name];
+            }
+        });
+    }
 
     await t.test('two servers starting together write one record, which stays', async () => {
         const other = drizzle(database.runtimePool());
