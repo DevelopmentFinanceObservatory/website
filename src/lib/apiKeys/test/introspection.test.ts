@@ -42,6 +42,7 @@ const ask = async (
 
             return verdict;
         },
+        defaults: { rateLimit: 600, dailyLimit: 10_000 },
         subject: (id) => `subject:${id}`,
     })(new Request(`${AUDIENCE}/introspect`, { method: 'POST', body }));
 
@@ -50,10 +51,16 @@ const ask = async (
     return { status: response.status, body: await response.json(), looked };
 };
 
-test('a known key answers its account and only the limits set', async () => {
+test('a known key answers its account and the limits the account has, its own or the default', async () => {
     assert.deepEqual(await ask(VALID), {
         status: 200,
-        body: { known: true, key_id: 'key-1', account: 'subject:user-1' },
+        body: {
+            known: true,
+            key_id: 'key-1',
+            account: 'subject:user-1',
+            rate_limit: 600,
+            daily_limit: 10_000,
+        },
         looked: [HASH],
     });
     const limited = { ...VALID, rateLimit: 900, accountDailyLimit: 20_000, dailyLimit: 40 };
@@ -111,6 +118,7 @@ test('the route is closed until both settings are present', async () => {
         verifyCaller: () => assert.fail('the caller was checked'),
         keysEnabled: () => true,
         lookup: () => assert.fail('the key store was read'),
+        defaults: { rateLimit: 600, dailyLimit: 10_000 },
         subject: String,
     })(new Request(AUDIENCE, { method: 'POST' }));
 
@@ -123,8 +131,8 @@ test('only a Google ID token of a listed account for this site is allowed', asyn
         keys: [{ ...(await exportJWK(publicKey)), kid: 'k', alg: 'RS256' }],
     });
     const other = (await generateKeyPair('RS256')).privateKey;
-    const bearer = async (claims: Record<string, unknown> = {}, key = privateKey) =>
-        `Bearer ${await new SignJWT({
+    const token = async (claims: Record<string, unknown> = {}, key = privateKey) =>
+        new SignJWT({
             iss: 'https://accounts.google.com',
             aud: AUDIENCE,
             email: ACCOUNT,
@@ -134,27 +142,28 @@ test('only a Google ID token of a listed account for this site is allowed', asyn
             ...claims,
         })
             .setProtectedHeader({ alg: 'RS256', kid: 'k' })
-            .sign(key)}`;
+            .sign(key);
 
-    assert.equal(await verifyServiceCaller(await bearer(), SETTINGS, keys), 'allowed');
+    assert.equal(await verifyServiceCaller(await token(), SETTINGS, keys), 'allowed');
 
-    for (const [name, authorization] of Object.entries({
+    for (const [name, sent] of Object.entries({
         none: null,
-        basic: 'Basic abc',
-        'other signer': await bearer({}, other),
-        'other audience': await bearer({ aud: 'https://elsewhere.example' }),
-        'other issuer': await bearer({ iss: 'https://issuer.example' }),
-        'other account': await bearer({ email: 'person@example.org' }),
-        'unverified email': await bearer({ email_verified: false }),
-        expired: await bearer({ iat: 1, exp: 2 }),
-        'no expiry': await bearer({ exp: undefined }),
+        'not a token': 'abc',
+        'with a scheme': `Bearer ${await token()}`,
+        'other signer': await token({}, other),
+        'other audience': await token({ aud: 'https://elsewhere.example' }),
+        'other issuer': await token({ iss: 'https://issuer.example' }),
+        'other account': await token({ email: 'person@example.org' }),
+        'unverified email': await token({ email_verified: false }),
+        expired: await token({ iat: 1, exp: 2 }),
+        'no expiry': await token({ exp: undefined }),
     })) {
-        assert.equal(await verifyServiceCaller(authorization, SETTINGS, keys), 'refused', name);
+        assert.equal(await verifyServiceCaller(sent, SETTINGS, keys), 'refused', name);
     }
 
     const unreachable = async () => {
         throw new TypeError('fetch failed');
     };
 
-    assert.equal(await verifyServiceCaller(await bearer(), SETTINGS, unreachable), 'unavailable');
+    assert.equal(await verifyServiceCaller(await token(), SETTINGS, unreachable), 'unavailable');
 });
