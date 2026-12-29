@@ -31,7 +31,8 @@ const CHECK_TIMEOUT_MS = 3_000;
 
 const REMEMBERED_MS = 60_000;
 /** Whose an 8-character id that leads to a page is. A page made from a v1 share has the share's id as
- *  its code, and until the owner edits the page that id's own files are the share's. */
+ *  its code, and until the owner edits the page that id's own files are the share's. The API states
+ *  no code for a page that lacks notes, text cards or a theme of the share, whose id stays the share's. */
 type CodeOwner = 'page' | 'edited page' | 'share';
 
 // Whose each id is, by the id and the page it leads to. Every card of a page asks.
@@ -165,7 +166,7 @@ const aliasOf = (backend: SharesBackend, id: string): Promise<{ id: string } | n
 /** What the proxy does with a request for an 8-character id: a `Response` to answer in its place, or
  *  the path of the component page that has the id as its code, to serve under the address asked for.
  *  An id that is a v1 share's too serves the page once the page replaces the share, the files that the
- *  page's own links name (`page_revision`), and the other files once the page is edited.
+ *  page's own links name (`page_revision`), and the other files once a page that states the code is edited.
  *  Null leaves the request as it is. A fresh alias response can suppress a legacy drawing that the
  *  site still has cached. `redirects` moves a page that its component page replaces, whose drawings
  *  `drawingFetch` reads (`legacyShareRedirect`). */
