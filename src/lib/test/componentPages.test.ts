@@ -1111,6 +1111,15 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
                 return `https://developmentfinance.org/s/${shareCode}`;
             },
         );
+    assert.ok(
+        sharedComponentCsvHref(
+            { id: ID, shareCode: 'Code1234', revision: 1 },
+            card,
+            version,
+            1,
+        ).startsWith('/s/Code1234/data.csv?'),
+    );
+
     const exported = await read();
     assert.equal(exported.status, 200);
     assert.equal(exported.headers.get('cache-control'), 'no-store');

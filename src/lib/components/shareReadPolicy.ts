@@ -127,6 +127,21 @@ export async function withdrawnComponentPage(
     return null;
 }
 
+// The page `id` leads to. A refusal that may pass is logged and reads as none, so the share is still
+// checked.
+const aliasOf = (backend: SharesBackend, id: string): Promise<{ id: string } | null> =>
+    resolveComponentAlias(backend, id, { throwWithdrawn: true, throwFailed: true }).catch(
+        (error: unknown) => {
+            const status = error instanceof ComponentError ? error.status : undefined;
+
+            if (status === undefined || status === 410) throw error;
+
+            failedOperation('share_alias_read', error);
+
+            return null;
+        },
+    );
+
 /** What the proxy does with a request for an 8-character id: a `Response` to answer in its place, or
  *  the path of the component page that has the id as its code, to serve under the address asked for.
  *  Null leaves the request as it is. A fresh alias response can suppress a legacy drawing that the
@@ -149,9 +164,7 @@ export async function legacyShareReadPolicy(
     const probe = { ...backend, signal: AbortSignal.any([deadline, request.signal]) };
 
     try {
-        const alias = checkAlias
-            ? await resolveComponentAlias(probe, legacy.id, { throwWithdrawn: true })
-            : null;
+        const alias = checkAlias ? await aliasOf(probe, legacy.id) : null;
         const share =
             legacy.page &&
             protectedShareReadsEnabled() &&

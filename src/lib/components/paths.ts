@@ -40,7 +40,7 @@ export const componentCsvHref = (id: string, revision?: number): string =>
     })}`;
 
 type SharedDrawingArgs = [
-    page: { id: string; revision: number },
+    page: { id: string; shareCode?: string | null; revision: number },
     item: { id: string; revision: number },
     version: string,
     slot?: number,
@@ -50,7 +50,7 @@ const sharedComponentHref = (
     file: 'data.csv' | 'download',
     ...[page, item, version, slot]: SharedDrawingArgs
 ): string =>
-    `/s/${encodeURIComponent(page.id)}/${file}?${new URLSearchParams({
+    `/s/${encodeURIComponent(page.shareCode ?? page.id)}/${file}?${new URLSearchParams({
         page_revision: String(page.revision),
         component_id: item.id,
         revision: String(item.revision),

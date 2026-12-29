@@ -143,7 +143,8 @@ const EmbedPage = async ({ params, searchParams }: EmbedPageProps) => {
         // check fails.
         const page = await pageIdOfCode(await headers(), id);
 
-        if (page) redirect(`/embed/${page}`);
+        if (page)
+            redirect(`/embed/${page}${footHost ? `?${EMBED_FOOT_PARAM}=${EMBED_FOOT_HOST}` : ''}`);
 
         notFound();
     }
