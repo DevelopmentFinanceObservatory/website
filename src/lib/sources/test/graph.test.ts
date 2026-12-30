@@ -516,7 +516,14 @@ test('loadSourceDoc returns null for a node that is not a source', async (t) => 
 test('loadSourceDoc throws on a 401, 429 or 5xx so the page errors rather than rendering a 404', async (t) => {
     for (const [answer, status] of [
         [unavailable, /HTTP 503/],
-        [() => problemReply(401, 'unauthenticated'), /HTTP 401/],
+        [
+            () =>
+                contractExempt(
+                    problemReply(401, 'unauthenticated'),
+                    'dfo-apis refuses a service token before the route answers',
+                ),
+            /HTTP 401/,
+        ],
         [() => problemReply(429, 'rate_limited'), /HTTP 429/],
     ] as const) {
         const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer());

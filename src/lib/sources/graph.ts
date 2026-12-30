@@ -158,8 +158,9 @@ class GraphAnswer extends Error {
  * request headers, and the apis token (apisAuth.ts) changes at every refresh,
  * which would store a fresh copy of each read per token. The fetch itself is
  * `no-store`. It goes out as the site's own work (`apisSiteFetch`), since one
- * read answers every visitor and names none. Its timeout signal also opts it out of Next's per-render
- * request dedupe, which would otherwise replay the first 503 to the retry.
+ * read answers every visitor and names none. Its timeout signal also opts it
+ * out of Next's per-render request dedupe, which would otherwise replay the
+ * first 503 to the retry.
  */
 const fetchGraphRead = async (path: string): Promise<unknown> => {
     const res = await apisCall(apisSiteFetch, `${searchApiBase()}${path}`, {
@@ -188,7 +189,7 @@ const cachedGraphRead = unstable_cache(fetchGraphRead, ['sources-graph-read'], {
 });
 
 /**
- * One graph read. A 4xx answer other than 429 returns null: 404 `node_not_held` is this
+ * One graph read. A 4xx answer other than 401, 403 and 429 returns null: 404 `node_not_held` is this
  * deployment not holding the node, 404 `not_found` is a bad dcid (a defect
  * on our side, so it gets a log line), and 400 is a node that is not a
  * source. A 401, 403, 429 or 5xx answer or a failed request throws, so only a
