@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-    localShortDateText,
-    nextRefreshText,
-    refreshOverdue,
-    shortDateText,
-    sourceDateText,
-} from '../updateDates.ts';
+import { nextRefreshText, refreshOverdue, shortDateText, sourceDateText } from '../updateDates.ts';
 
 const NOW = new Date('2026-10-11T09:00:00Z');
 
@@ -29,11 +23,6 @@ test('sourceDateText writes a month, a date and a timestamp at their own precisi
 test('shortDateText spells September "Sep" whatever the ICU version, and reads in UTC', () => {
     assert.equal(shortDateText(new Date('2026-09-28T23:59:59Z')), '28 Sep 2026');
     assert.equal(shortDateText(new Date('2026-01-05T00:00:00Z')), '5 Jan 2026');
-});
-
-test("localShortDateText names the day on the reader's own clock", () => {
-    assert.equal(localShortDateText(new Date(2026, 8, 28, 23, 59)), '28 Sep 2026');
-    assert.equal(localShortDateText(new Date(2026, 8, 28, 0, 1)), '28 Sep 2026');
 });
 
 test('a release is overdue once its month precedes the current month', () => {

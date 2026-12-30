@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-    captureShareSnapshot,
     captureSnapshot,
     citeDownloadedVersion,
     keepDownloadedVersion,
@@ -16,13 +15,7 @@ import {
 import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../withdrawn.ts';
 import { shareFailure, shareRefused, SNAPSHOT_REFUSALS } from '../shareMessage.ts';
 import { artifact } from './fixtures/dataset-documents.ts';
-import {
-    apisReplies,
-    jobBody,
-    problemBody,
-    problemReply,
-    versionFacts,
-} from '../../test/contractBodies.ts';
+import { apisReplies, problemReply, versionFacts } from '../../test/contractBodies.ts';
 
 // The manifest lists a statistics artifact, a Parquet frame, a
 // column-enriched CSV bundle, then the plain CSV bundle a mint without
@@ -543,165 +536,28 @@ const V2_SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const V2_CV = 'cv_0123456789abcdef0123456789abcdef';
 const V2_VERSION = `/v2/datasets/${V2_SPEC}/versions/${V2_CV}`;
 const CSV_SHA = 'c5'.repeat(32);
-const V2_JOB = 'job_01J0000000000000000000000A';
 
-// dfo-apis on the /v2 version path: route 8 answers 202 with a job (or
-// `route8Status` with a problem), the job reads succeeded with the
-// version's href, route 10 answers the facts, and the v1 pin route answers
-// `pinStatus`. Records every request.
-const versionsApi = ({ route8Status = 202, pinStatus = 200, pinCode = 'refused' } = {}) => {
-    const calls: { method: string; url: string; headers: Record<string, string>; body: unknown }[] =
-        [];
-    const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
-        new Response(JSON.stringify(body), {
-            status,
-            headers: {
-                'content-type': status >= 400 ? 'application/problem+json' : 'application/json',
-                ...headers,
-            },
-        });
-    const fetchImpl = apisReplies((async (url: string, init: RequestInit = {}) => {
-        const method = init.method ?? 'GET';
-
+// The v1 pin door, answering `status` to a `/v2` version's keep.
+const pinDoor = (status: number, code = 'refused') => {
+    const calls: {
+        method?: string;
+        url: string;
+        headers: Record<string, string>;
+        body: unknown;
+    }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
         calls.push({
-            method,
+            method: init.method,
             url,
-            headers: (init.headers ?? {}) as Record<string, string>,
-            body: init.body ? JSON.parse(String(init.body)) : null,
+            headers: init.headers as Record<string, string>,
+            body: JSON.parse(String(init.body)),
         });
 
-        if (method === 'POST' && url === `https://api/v2/datasets/${V2_SPEC}/versions`) {
-            return route8Status === 202
-                ? json(202, jobBody({ id: V2_JOB, dataset: V2_SPEC, status: 'queued' }), {
-                      location: `/v2/jobs/${V2_JOB}`,
-                      'retry-after': '0',
-                  })
-                : json(
-                      route8Status,
-                      route8Status === 422
-                          ? problemBody(422, 'too_many_rows', { detail: 'Too many rows.' })
-                          : problemBody(route8Status, 'service_unavailable'),
-                      route8Status === 503 ? { 'retry-after': '5' } : {},
-                  );
-        }
-
-        if (url === `https://api/v2/jobs/${V2_JOB}`) {
-            return json(
-                200,
-                jobBody({
-                    id: V2_JOB,
-                    dataset: V2_SPEC,
-                    status: 'succeeded',
-                    result: { kind: 'version', version: V2_CV, href: V2_VERSION, files: {} },
-                }),
-            );
-        }
-
-        if (url === `https://api${V2_VERSION}`) {
-            return json(
-                200,
-                versionFacts({
-                    id: V2_CV,
-                    dataset: V2_SPEC,
-                    files: {
-                        csv: {
-                            href: `${V2_VERSION}/data?format=csv`,
-                            bytes: 42,
-                            sha256: CSV_SHA,
-                            state: 'stored',
-                        },
-                        parquet: {
-                            href: `${V2_VERSION}/data?format=parquet`,
-                            bytes: 21,
-                            sha256: 'a1'.repeat(32),
-                            state: 'stored',
-                        },
-                    },
-                }),
-            );
-        }
-
-        if (url.endsWith('/pin')) {
-            return json(pinStatus, pinStatus === 200 ? {} : { code: pinCode });
-        }
-
-        return json(404, problemBody(404, 'not_found'));
-    }) as typeof fetch);
+        return Response.json(status === 200 ? {} : { code }, { status });
+    }) as typeof fetch;
 
     return { calls, fetchImpl };
 };
-
-const shareCapture = (fetchImpl: typeof fetch, versions: boolean, specId = V2_SPEC) =>
-    captureShareSnapshot({
-        versions,
-        base: 'https://api',
-        specId,
-        definition: { spec_id: specId },
-        principal: 'site',
-        pollDeadlineMs: 1_000,
-        fetchImpl,
-    });
-
-test('a share capture with V2_VERSIONS_ENABLED off mints and pins on the v1 path alone', async () => {
-    const { calls, fetchImpl } = datasetsApi(200);
-
-    assert.deepEqual(await shareCapture(fetchImpl, false, 'spec_crs'), {
-        specId: 'spec_crs',
-        contentVersion: 'cv_abc',
-        artifactDigest: 'sha256:csv',
-    });
-    assert.deepEqual(
-        calls.map((call) => call.url),
-        ['https://api/api/datasets', 'https://api/api/datasets/spec_crs/cv_abc/pin'],
-    );
-});
-
-test('a share capture with V2_VERSIONS_ENABLED on requests the version once and keeps its cv_ by the CSV digest', async () => {
-    const { calls, fetchImpl } = versionsApi();
-
-    assert.deepEqual(await shareCapture(fetchImpl, true), {
-        specId: V2_SPEC,
-        contentVersion: V2_CV,
-        artifactDigest: `sha256:${CSV_SHA}`,
-        version: V2_CV,
-    });
-    assert.deepEqual(
-        calls.map((call) => `${call.method} ${call.url}`),
-        [
-            `POST https://api/v2/datasets/${V2_SPEC}/versions`,
-            `GET https://api/v2/jobs/${V2_JOB}`,
-            `GET https://api${V2_VERSION}`,
-            `POST https://api/api/datasets/${V2_SPEC}/${V2_CV}/pin`,
-        ],
-    );
-    assert.equal(calls[0]!.headers['Prefer'], 'wait=25');
-    assert.equal(calls[3]!.headers['x-dfo-principal'], 'site');
-    assert.deepEqual(calls[3]!.body, {
-        schema_version: 1,
-        artifact_digest: `sha256:${CSV_SHA}`,
-    });
-});
-
-test('a refused version request fails the capture with its code and keeps nothing', async () => {
-    const { calls, fetchImpl } = versionsApi({ route8Status: 422 });
-
-    await assert.rejects(shareCapture(fetchImpl, true), {
-        message: 'too_many_rows',
-        retryable: false,
-    });
-    assert.equal(calls.length, 1);
-
-    await assert.rejects(shareCapture(versionsApi({ route8Status: 503 }).fetchImpl, true), {
-        message: 'service_unavailable',
-        retryable: true,
-    });
-});
-
-test('a refused keep fails the version capture', async () => {
-    const { fetchImpl } = versionsApi({ pinStatus: 403 });
-
-    await assert.rejects(shareCapture(fetchImpl, true), { message: PIN_REFUSED });
-});
 
 const keep = (fetchImpl: typeof fetch) =>
     keepDownloadedVersion({
@@ -715,7 +571,7 @@ const keep = (fetchImpl: typeof fetch) =>
     });
 
 test('a downloaded v2 version is kept by its CSV digest on the pin door, as the end caller', async () => {
-    const { calls, fetchImpl } = versionsApi();
+    const { calls, fetchImpl } = pinDoor(200);
 
     await keep(fetchImpl);
 
@@ -729,8 +585,8 @@ test('a downloaded v2 version is kept by its CSV digest on the pin door, as the 
 });
 
 test("a pin door that keeps no v2 version refuses the download's keep as not kept", async () => {
-    const { fetchImpl } = versionsApi({ pinStatus: 404, pinCode: 'snapshot_not_found' });
+    const { fetchImpl } = pinDoor(404, 'snapshot_not_found');
 
     await assert.rejects(keep(fetchImpl), { message: VERSION_NOT_KEPT });
-    await assert.rejects(keep(versionsApi({ pinStatus: 403 }).fetchImpl), { message: PIN_REFUSED });
+    await assert.rejects(keep(pinDoor(403).fetchImpl), { message: PIN_REFUSED });
 });

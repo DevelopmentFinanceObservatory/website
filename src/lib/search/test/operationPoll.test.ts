@@ -4,10 +4,10 @@ import test from 'node:test';
 import {
     OPERATION_DEADLINE,
     pollOperation,
-    type OperationEnvelope,
     type OperationPollError,
     type PollResponse,
 } from '../operationPoll.ts';
+import type { OperationEnvelope } from '../v1Wire.ts';
 
 // A no-op sleep so these tests run instantly regardless of the module's own
 // default/backoff delays; the delays passed to it are asserted separately.

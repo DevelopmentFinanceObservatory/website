@@ -21,7 +21,7 @@
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
 
-import type { ShareRecord, SlotPin } from '../chat/apisShares.ts';
+import type { ShareRecord } from '../chat/apisShares.ts';
 import type { Widget } from '../chat/widgets.ts';
 import { type CardFacts, cardFactsOf } from '../share/cardFacts.ts';
 import {
@@ -29,7 +29,6 @@ import {
     cardDisclosureOf,
     type CardDownload,
     type DisclosedCard,
-    pinnedCsvHref,
 } from '../share/cardDisclosure.ts';
 import { cachedSlotCheck } from '../share/cachedReads.ts';
 import { servedPin } from '../share/servedCard.ts';
@@ -48,14 +47,6 @@ const csvRouteOf = (shareId: string, slot: number) => ({
     path: `${sharePath(shareId)}/data.csv`,
     query: { slot: String(slot) },
 });
-
-/** The CSV route's address for slot `slot` of share `shareId`, pinned to
- *  `pin`'s card and frame. */
-export const shareCsvHref = (shareId: string, slot: number, pin: SlotPin): string => {
-    const { path, query } = csvRouteOf(shareId, slot);
-
-    return pinnedCsvHref(path, query, pin);
-};
 
 // The data cards `view`'s Studio draws, with their place among them (from 1).
 const disclosedCards = (view: ReadView): { widget: Widget; position: number }[] =>

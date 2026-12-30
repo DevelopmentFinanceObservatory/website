@@ -1,0 +1,3752 @@
+{
+    "definite-single, live": {
+        "mode": "live",
+        "payload": {
+            "query": "Q definite-single",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": null,
+                    "artifact_digest": null,
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "live",
+            "query": "Q definite-single",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": null,
+                    "artifactDigest": null
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            },
+            "versions=false part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            },
+            "versions=true part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-single, snapshot": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q definite-single",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q definite-single",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-single, snapshot of a /v2 version": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q definite-single",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q definite-single",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "version",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "version",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-rank-operation, live": {
+        "mode": "live",
+        "payload": {
+            "query": "Q definite-rank-operation",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_8cf3214933343bf6235e098da8c15028",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "FinancialFlow",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_qualifier": "Nominal"
+                        },
+                        "slots": [
+                            {
+                                "property": "crsCooperationModality",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsPurpose",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSPurposeCode12262"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFinance",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFlow",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSTypeOfFlow10"
+                                }
+                            },
+                            {
+                                "property": "financialFlowType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Disbursement"
+                                }
+                            },
+                            {
+                                "property": "nettingBasis",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Gross"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "destination": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2015
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "ODA for malaria control",
+                    "content_version": null,
+                    "artifact_digest": null,
+                    "operations": [
+                        {
+                            "verb": "rank",
+                            "phrase": "top 5 donors",
+                            "over": "origin"
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "live",
+            "query": "Q definite-rank-operation",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "ODA for malaria control",
+                    "specId": "spec_8cf3214933343bf6235e098da8c15028",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "FinancialFlow",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_qualifier": "Nominal"
+                        },
+                        "slots": [
+                            {
+                                "property": "crsCooperationModality",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsPurpose",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSPurposeCode12262"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFinance",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFlow",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSTypeOfFlow10"
+                                }
+                            },
+                            {
+                                "property": "financialFlowType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Disbursement"
+                                }
+                            },
+                            {
+                                "property": "nettingBasis",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Gross"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "destination": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2015
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [
+                        {
+                            "verb": "rank",
+                            "phrase": "top 5 donors",
+                            "over": "origin"
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": null,
+                    "artifactDigest": null
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028?format=csv&bundle=true"
+            },
+            "versions=false part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028?format=csv&bundle=true"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028?format=csv&bundle=true"
+            },
+            "versions=true part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028?format=csv&bundle=true"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-rank-operation, snapshot": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q definite-rank-operation",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_8cf3214933343bf6235e098da8c15028",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "FinancialFlow",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_qualifier": "Nominal"
+                        },
+                        "slots": [
+                            {
+                                "property": "crsCooperationModality",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsPurpose",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSPurposeCode12262"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFinance",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFlow",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSTypeOfFlow10"
+                                }
+                            },
+                            {
+                                "property": "financialFlowType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Disbursement"
+                                }
+                            },
+                            {
+                                "property": "nettingBasis",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Gross"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "destination": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2015
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "ODA for malaria control",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [
+                        {
+                            "verb": "rank",
+                            "phrase": "top 5 donors",
+                            "over": "origin"
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q definite-rank-operation",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "ODA for malaria control",
+                    "specId": "spec_8cf3214933343bf6235e098da8c15028",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "FinancialFlow",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_qualifier": "Nominal"
+                        },
+                        "slots": [
+                            {
+                                "property": "crsCooperationModality",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsPurpose",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSPurposeCode12262"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFinance",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFlow",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSTypeOfFlow10"
+                                }
+                            },
+                            {
+                                "property": "financialFlowType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Disbursement"
+                                }
+                            },
+                            {
+                                "property": "nettingBasis",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Gross"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "destination": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2015
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [
+                        {
+                            "verb": "rank",
+                            "phrase": "top 5 donors",
+                            "over": "origin"
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-rank-operation, snapshot of a /v2 version": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q definite-rank-operation",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_8cf3214933343bf6235e098da8c15028",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "FinancialFlow",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_qualifier": "Nominal"
+                        },
+                        "slots": [
+                            {
+                                "property": "crsCooperationModality",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsPurpose",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSPurposeCode12262"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFinance",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFlow",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSTypeOfFlow10"
+                                }
+                            },
+                            {
+                                "property": "financialFlowType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Disbursement"
+                                }
+                            },
+                            {
+                                "property": "nettingBasis",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Gross"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "destination": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2015
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "ODA for malaria control",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [
+                        {
+                            "verb": "rank",
+                            "phrase": "top 5 donors",
+                            "over": "origin"
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q definite-rank-operation",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "ODA for malaria control",
+                    "specId": "spec_8cf3214933343bf6235e098da8c15028",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "FinancialFlow",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_qualifier": "Nominal"
+                        },
+                        "slots": [
+                            {
+                                "property": "crsCooperationModality",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsPurpose",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSPurposeCode12262"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFinance",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "crsTypeOfFlow",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "CRSTypeOfFlow10"
+                                }
+                            },
+                            {
+                                "property": "financialFlowType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Disbursement"
+                                }
+                            },
+                            {
+                                "property": "nettingBasis",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "Gross"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "destination": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2015
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [
+                        {
+                            "verb": "rank",
+                            "phrase": "top 5 donors",
+                            "over": "origin"
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "version",
+                "specId": "spec_8cf3214933343bf6235e098da8c15028",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "version",
+                "specId": "spec_8cf3214933343bf6235e098da8c15028",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-explain-operation, live": {
+        "mode": "live",
+        "payload": {
+            "query": "Q definite-explain-operation",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/ETH"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2023,
+                            "end_year": 2023
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": null,
+                    "artifact_digest": null,
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "live",
+            "query": "Q definite-explain-operation",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/ETH"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2023,
+                            "end_year": 2023
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": null,
+                    "artifactDigest": null
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261?format=csv&bundle=true"
+            },
+            "versions=false part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261?format=csv&bundle=true"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261?format=csv&bundle=true"
+            },
+            "versions=true part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261?format=csv&bundle=true"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-explain-operation, snapshot": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q definite-explain-operation",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/ETH"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2023,
+                            "end_year": 2023
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q definite-explain-operation",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/ETH"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2023,
+                            "end_year": 2023
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-explain-operation, snapshot of a /v2 version": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q definite-explain-operation",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/ETH"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2023,
+                            "end_year": 2023
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q definite-explain-operation",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/ETH"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2023,
+                            "end_year": 2023
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "version",
+                "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "version",
+                "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-explain-edited, live": {
+        "mode": "live",
+        "payload": {
+            "query": "Q definite-explain-edited",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_5b64672651da42cf4fd87664c7723c59",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2022,
+                            "end_year": 2022
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": null,
+                    "artifact_digest": null,
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "live",
+            "query": "Q definite-explain-edited",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_5b64672651da42cf4fd87664c7723c59",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2022,
+                            "end_year": 2022
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": null,
+                    "artifactDigest": null
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59?format=csv&bundle=true"
+            },
+            "versions=false part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59?format=csv&bundle=true"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59?format=csv&bundle=true"
+            },
+            "versions=true part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59?format=csv&bundle=true"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-explain-edited, snapshot": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q definite-explain-edited",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_5b64672651da42cf4fd87664c7723c59",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2022,
+                            "end_year": 2022
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q definite-explain-edited",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_5b64672651da42cf4fd87664c7723c59",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2022,
+                            "end_year": 2022
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "definite-explain-edited, snapshot of a /v2 version": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q definite-explain-edited",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_5b64672651da42cf4fd87664c7723c59",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2022,
+                            "end_year": 2022
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q definite-explain-edited",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_5b64672651da42cf4fd87664c7723c59",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2022,
+                            "end_year": 2022
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [
+                        {
+                            "verb": "explain",
+                            "phrase": "why did it fall",
+                            "over": null
+                        }
+                    ],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "version",
+                "specId": "spec_5b64672651da42cf4fd87664c7723c59",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "version",
+                "specId": "spec_5b64672651da42cf4fd87664c7723c59",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "region-group, live": {
+        "mode": "live",
+        "payload": {
+            "query": "Q region-group",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "EconomicActivity",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_denominator": {
+                                "ref": "Count_Person"
+                            }
+                        },
+                        "slots": [
+                            {
+                                "property": "activitySource",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "ExpenditureActivity"
+                                }
+                            },
+                            {
+                                "property": "expenditureType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "HealthcareExpenditure"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": [
+                                "country/AGO",
+                                "country/ATF",
+                                "country/BDI",
+                                "country/BEN",
+                                "country/BFA",
+                                "country/BWA",
+                                "country/CAF",
+                                "country/CIV",
+                                "country/CMR",
+                                "country/COD",
+                                "country/COG",
+                                "country/COM",
+                                "country/CPV",
+                                "country/DJI",
+                                "country/DZA",
+                                "country/EGY",
+                                "country/ERI",
+                                "country/ESH",
+                                "country/ETH",
+                                "country/GAB",
+                                "country/GHA",
+                                "country/GIN",
+                                "country/GMB",
+                                "country/GNB",
+                                "country/GNQ",
+                                "country/KEN",
+                                "country/LBR",
+                                "country/LBY",
+                                "country/LSO",
+                                "country/MAR",
+                                "country/MDG",
+                                "country/MLI",
+                                "country/MOZ",
+                                "country/MRT",
+                                "country/MUS",
+                                "country/MWI",
+                                "country/MYT",
+                                "country/NAM",
+                                "country/NER",
+                                "country/NGA",
+                                "country/REU",
+                                "country/RWA",
+                                "country/SDN",
+                                "country/SEN",
+                                "country/SHN",
+                                "country/SLE",
+                                "country/SOM",
+                                "country/SSD",
+                                "country/STP",
+                                "country/SWZ",
+                                "country/SYC",
+                                "country/TCD",
+                                "country/TGO",
+                                "country/TUN",
+                                "country/TZA",
+                                "country/UGA",
+                                "country/ZAF",
+                                "country/ZMB",
+                                "country/ZWE"
+                            ]
+                        },
+                        "requested_window": {
+                            "kind": "all"
+                        }
+                    },
+                    "entity_groups": {
+                        "observationAbout": {
+                            "ref": "africa",
+                            "label": "Africa",
+                            "entity_type": "Continent"
+                        }
+                    },
+                    "variable_text": "health expenditure per capita",
+                    "content_version": null,
+                    "artifact_digest": null,
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "live",
+            "query": "Q region-group",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "health expenditure per capita",
+                    "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "EconomicActivity",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_denominator": {
+                                "ref": "Count_Person"
+                            }
+                        },
+                        "slots": [
+                            {
+                                "property": "activitySource",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "ExpenditureActivity"
+                                }
+                            },
+                            {
+                                "property": "expenditureType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "HealthcareExpenditure"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": [
+                                "country/AGO",
+                                "country/ATF",
+                                "country/BDI",
+                                "country/BEN",
+                                "country/BFA",
+                                "country/BWA",
+                                "country/CAF",
+                                "country/CIV",
+                                "country/CMR",
+                                "country/COD",
+                                "country/COG",
+                                "country/COM",
+                                "country/CPV",
+                                "country/DJI",
+                                "country/DZA",
+                                "country/EGY",
+                                "country/ERI",
+                                "country/ESH",
+                                "country/ETH",
+                                "country/GAB",
+                                "country/GHA",
+                                "country/GIN",
+                                "country/GMB",
+                                "country/GNB",
+                                "country/GNQ",
+                                "country/KEN",
+                                "country/LBR",
+                                "country/LBY",
+                                "country/LSO",
+                                "country/MAR",
+                                "country/MDG",
+                                "country/MLI",
+                                "country/MOZ",
+                                "country/MRT",
+                                "country/MUS",
+                                "country/MWI",
+                                "country/MYT",
+                                "country/NAM",
+                                "country/NER",
+                                "country/NGA",
+                                "country/REU",
+                                "country/RWA",
+                                "country/SDN",
+                                "country/SEN",
+                                "country/SHN",
+                                "country/SLE",
+                                "country/SOM",
+                                "country/SSD",
+                                "country/STP",
+                                "country/SWZ",
+                                "country/SYC",
+                                "country/TCD",
+                                "country/TGO",
+                                "country/TUN",
+                                "country/TZA",
+                                "country/UGA",
+                                "country/ZAF",
+                                "country/ZMB",
+                                "country/ZWE"
+                            ]
+                        },
+                        "requested_window": {
+                            "kind": "all"
+                        }
+                    },
+                    "entityGroups": {
+                        "observationAbout": {
+                            "ref": "africa",
+                            "label": "Africa",
+                            "entity_type": "Continent"
+                        }
+                    },
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": null,
+                    "artifactDigest": null
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc?format=csv&bundle=true"
+            },
+            "versions=false part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc?format=csv&bundle=true"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc?format=csv&bundle=true"
+            },
+            "versions=true part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc?format=csv&bundle=true"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "region-group, snapshot": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q region-group",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "EconomicActivity",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_denominator": {
+                                "ref": "Count_Person"
+                            }
+                        },
+                        "slots": [
+                            {
+                                "property": "activitySource",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "ExpenditureActivity"
+                                }
+                            },
+                            {
+                                "property": "expenditureType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "HealthcareExpenditure"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": [
+                                "country/AGO",
+                                "country/ATF",
+                                "country/BDI",
+                                "country/BEN",
+                                "country/BFA",
+                                "country/BWA",
+                                "country/CAF",
+                                "country/CIV",
+                                "country/CMR",
+                                "country/COD",
+                                "country/COG",
+                                "country/COM",
+                                "country/CPV",
+                                "country/DJI",
+                                "country/DZA",
+                                "country/EGY",
+                                "country/ERI",
+                                "country/ESH",
+                                "country/ETH",
+                                "country/GAB",
+                                "country/GHA",
+                                "country/GIN",
+                                "country/GMB",
+                                "country/GNB",
+                                "country/GNQ",
+                                "country/KEN",
+                                "country/LBR",
+                                "country/LBY",
+                                "country/LSO",
+                                "country/MAR",
+                                "country/MDG",
+                                "country/MLI",
+                                "country/MOZ",
+                                "country/MRT",
+                                "country/MUS",
+                                "country/MWI",
+                                "country/MYT",
+                                "country/NAM",
+                                "country/NER",
+                                "country/NGA",
+                                "country/REU",
+                                "country/RWA",
+                                "country/SDN",
+                                "country/SEN",
+                                "country/SHN",
+                                "country/SLE",
+                                "country/SOM",
+                                "country/SSD",
+                                "country/STP",
+                                "country/SWZ",
+                                "country/SYC",
+                                "country/TCD",
+                                "country/TGO",
+                                "country/TUN",
+                                "country/TZA",
+                                "country/UGA",
+                                "country/ZAF",
+                                "country/ZMB",
+                                "country/ZWE"
+                            ]
+                        },
+                        "requested_window": {
+                            "kind": "all"
+                        }
+                    },
+                    "entity_groups": {
+                        "observationAbout": {
+                            "ref": "africa",
+                            "label": "Africa",
+                            "entity_type": "Continent"
+                        }
+                    },
+                    "variable_text": "health expenditure per capita",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q region-group",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "health expenditure per capita",
+                    "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "EconomicActivity",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_denominator": {
+                                "ref": "Count_Person"
+                            }
+                        },
+                        "slots": [
+                            {
+                                "property": "activitySource",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "ExpenditureActivity"
+                                }
+                            },
+                            {
+                                "property": "expenditureType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "HealthcareExpenditure"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": [
+                                "country/AGO",
+                                "country/ATF",
+                                "country/BDI",
+                                "country/BEN",
+                                "country/BFA",
+                                "country/BWA",
+                                "country/CAF",
+                                "country/CIV",
+                                "country/CMR",
+                                "country/COD",
+                                "country/COG",
+                                "country/COM",
+                                "country/CPV",
+                                "country/DJI",
+                                "country/DZA",
+                                "country/EGY",
+                                "country/ERI",
+                                "country/ESH",
+                                "country/ETH",
+                                "country/GAB",
+                                "country/GHA",
+                                "country/GIN",
+                                "country/GMB",
+                                "country/GNB",
+                                "country/GNQ",
+                                "country/KEN",
+                                "country/LBR",
+                                "country/LBY",
+                                "country/LSO",
+                                "country/MAR",
+                                "country/MDG",
+                                "country/MLI",
+                                "country/MOZ",
+                                "country/MRT",
+                                "country/MUS",
+                                "country/MWI",
+                                "country/MYT",
+                                "country/NAM",
+                                "country/NER",
+                                "country/NGA",
+                                "country/REU",
+                                "country/RWA",
+                                "country/SDN",
+                                "country/SEN",
+                                "country/SHN",
+                                "country/SLE",
+                                "country/SOM",
+                                "country/SSD",
+                                "country/STP",
+                                "country/SWZ",
+                                "country/SYC",
+                                "country/TCD",
+                                "country/TGO",
+                                "country/TUN",
+                                "country/TZA",
+                                "country/UGA",
+                                "country/ZAF",
+                                "country/ZMB",
+                                "country/ZWE"
+                            ]
+                        },
+                        "requested_window": {
+                            "kind": "all"
+                        }
+                    },
+                    "entityGroups": {
+                        "observationAbout": {
+                            "ref": "africa",
+                            "label": "Africa",
+                            "entity_type": "Continent"
+                        }
+                    },
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "region-group, snapshot of a /v2 version": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q region-group",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "EconomicActivity",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_denominator": {
+                                "ref": "Count_Person"
+                            }
+                        },
+                        "slots": [
+                            {
+                                "property": "activitySource",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "ExpenditureActivity"
+                                }
+                            },
+                            {
+                                "property": "expenditureType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "HealthcareExpenditure"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": [
+                                "country/AGO",
+                                "country/ATF",
+                                "country/BDI",
+                                "country/BEN",
+                                "country/BFA",
+                                "country/BWA",
+                                "country/CAF",
+                                "country/CIV",
+                                "country/CMR",
+                                "country/COD",
+                                "country/COG",
+                                "country/COM",
+                                "country/CPV",
+                                "country/DJI",
+                                "country/DZA",
+                                "country/EGY",
+                                "country/ERI",
+                                "country/ESH",
+                                "country/ETH",
+                                "country/GAB",
+                                "country/GHA",
+                                "country/GIN",
+                                "country/GMB",
+                                "country/GNB",
+                                "country/GNQ",
+                                "country/KEN",
+                                "country/LBR",
+                                "country/LBY",
+                                "country/LSO",
+                                "country/MAR",
+                                "country/MDG",
+                                "country/MLI",
+                                "country/MOZ",
+                                "country/MRT",
+                                "country/MUS",
+                                "country/MWI",
+                                "country/MYT",
+                                "country/NAM",
+                                "country/NER",
+                                "country/NGA",
+                                "country/REU",
+                                "country/RWA",
+                                "country/SDN",
+                                "country/SEN",
+                                "country/SHN",
+                                "country/SLE",
+                                "country/SOM",
+                                "country/SSD",
+                                "country/STP",
+                                "country/SWZ",
+                                "country/SYC",
+                                "country/TCD",
+                                "country/TGO",
+                                "country/TUN",
+                                "country/TZA",
+                                "country/UGA",
+                                "country/ZAF",
+                                "country/ZMB",
+                                "country/ZWE"
+                            ]
+                        },
+                        "requested_window": {
+                            "kind": "all"
+                        }
+                    },
+                    "entity_groups": {
+                        "observationAbout": {
+                            "ref": "africa",
+                            "label": "Africa",
+                            "entity_type": "Continent"
+                        }
+                    },
+                    "variable_text": "health expenditure per capita",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q region-group",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "health expenditure per capita",
+                    "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "EconomicActivity",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_denominator": {
+                                "ref": "Count_Person"
+                            }
+                        },
+                        "slots": [
+                            {
+                                "property": "activitySource",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "ExpenditureActivity"
+                                }
+                            },
+                            {
+                                "property": "expenditureType",
+                                "binding": {
+                                    "state": "value",
+                                    "ref": "HealthcareExpenditure"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": [
+                                "country/AGO",
+                                "country/ATF",
+                                "country/BDI",
+                                "country/BEN",
+                                "country/BFA",
+                                "country/BWA",
+                                "country/CAF",
+                                "country/CIV",
+                                "country/CMR",
+                                "country/COD",
+                                "country/COG",
+                                "country/COM",
+                                "country/CPV",
+                                "country/DJI",
+                                "country/DZA",
+                                "country/EGY",
+                                "country/ERI",
+                                "country/ESH",
+                                "country/ETH",
+                                "country/GAB",
+                                "country/GHA",
+                                "country/GIN",
+                                "country/GMB",
+                                "country/GNB",
+                                "country/GNQ",
+                                "country/KEN",
+                                "country/LBR",
+                                "country/LBY",
+                                "country/LSO",
+                                "country/MAR",
+                                "country/MDG",
+                                "country/MLI",
+                                "country/MOZ",
+                                "country/MRT",
+                                "country/MUS",
+                                "country/MWI",
+                                "country/MYT",
+                                "country/NAM",
+                                "country/NER",
+                                "country/NGA",
+                                "country/REU",
+                                "country/RWA",
+                                "country/SDN",
+                                "country/SEN",
+                                "country/SHN",
+                                "country/SLE",
+                                "country/SOM",
+                                "country/SSD",
+                                "country/STP",
+                                "country/SWZ",
+                                "country/SYC",
+                                "country/TCD",
+                                "country/TGO",
+                                "country/TUN",
+                                "country/TZA",
+                                "country/UGA",
+                                "country/ZAF",
+                                "country/ZMB",
+                                "country/ZWE"
+                            ]
+                        },
+                        "requested_window": {
+                            "kind": "all"
+                        }
+                    },
+                    "entityGroups": {
+                        "observationAbout": {
+                            "ref": "africa",
+                            "label": "Africa",
+                            "entity_type": "Continent"
+                        }
+                    },
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "version",
+                "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "version",
+                "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "two-part-ambiguous, live": {
+        "mode": "live",
+        "payload": {
+            "query": "Q two-part-ambiguous",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": null,
+                    "artifact_digest": null,
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "live",
+            "query": "Q two-part-ambiguous",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": null,
+                    "artifactDigest": null
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            },
+            "versions=false part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "live",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            },
+            "versions=true part=0": {
+                "reader": "live",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "two-part-ambiguous, snapshot": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q two-part-ambiguous",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q two-part-ambiguous",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    },
+    "two-part-ambiguous, snapshot of a /v2 version": {
+        "mode": "snapshot",
+        "payload": {
+            "query": "Q two-part-ambiguous",
+            "parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entity_groups": null,
+                    "variable_text": "population",
+                    "content_version": "cv_00000000000000000000000000000000",
+                    "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "read": {
+            "id": "shr_golden",
+            "mode": "snapshot",
+            "query": "Q two-part-ambiguous",
+            "createdAt": "2026-12-16T00:00:00Z",
+            "refs": [
+                {
+                    "partIndex": 0,
+                    "variableText": "population",
+                    "specId": "spec_169304e0963fceebb643825ae25a745c",
+                    "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "Person",
+                            "measured_property": "count",
+                            "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                            {
+                                "property": "age",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employment",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "employmentStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "gender",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "maritalStatus",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "nativity",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            },
+                            {
+                                "property": "placeOfBirth",
+                                "binding": {
+                                    "state": "unbound"
+                                }
+                            }
+                        ],
+                        "entities": {
+                            "observationAbout": ["country/KEN"]
+                        },
+                        "requested_window": {
+                            "kind": "range",
+                            "start_year": 2020,
+                            "end_year": 2020
+                        }
+                    },
+                    "entityGroups": null,
+                    "operations": [],
+                    "assumptions": null,
+                    "entry": null,
+                    "contentVersion": "cv_00000000000000000000000000000000",
+                    "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "version": "cv_00000000000000000000000000000000"
+                }
+            ]
+        },
+        "downloads": {
+            "versions=false part=null": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=0": {
+                "reader": "snapshot",
+                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=false part=1": {
+                "reader": "refused",
+                "status": 404
+            },
+            "versions=true part=null": {
+                "reader": "version",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=0": {
+                "reader": "version",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "version": "cv_00000000000000000000000000000000",
+                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            },
+            "versions=true part=1": {
+                "reader": "refused",
+                "status": 404
+            }
+        }
+    }
+}

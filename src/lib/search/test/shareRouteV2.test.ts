@@ -38,15 +38,9 @@ const STUBS: Record<string, string> = {
         export const requestInvalidProblem = (detail) => new Response(JSON.stringify({ code: 'request_invalid', detail }), { status: 400 });`,
     '@/lib/proxy/requestLog': 'export const logAccount = async () => {};',
     '@/lib/events/track': 'export const track = async () => {}; export const userWho = () => ({});',
-    '@/lib/search/legacySearchComposition':
-        'export const legacySearch = { writeShare: async () => { throw globalThis.shareRouteFailure; } };',
     '@/lib/search/createVersionShare': `
         export const createSearchVersionShare = async (_headers, _user, request) => {
-            if (request.query === 'refused on route 8') {
-                throw Object.assign(new Error('The version request answered 422'), {
-                    code: 'too_many_rows',
-                });
-            }
+            if (request.query === 'refused on route 8') throw globalThis.shareRouteFailure;
             globalThis.shareRouteCreated.push(request);
             return { id: 'v2' };
         };`,
@@ -119,14 +113,19 @@ const shareBody = (query = 'aid to Chad') =>
         parts: [{ partIndex: 0, dataset: 'spec_0123456789abcdef', question: 'aid' }],
     });
 
-const share = () =>
+const share = (body = shareBody()) =>
     POST(
         new Request('https://site/api/share', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: shareBody(),
+            body,
         }),
     );
+
+// What createSearchVersionShare throws for the 'refused on route 8' query.
+const failWith = (failure: Error) => {
+    (globalThis as { shareRouteFailure?: Error }).shareRouteFailure = failure;
+};
 
 test('a v2 share is refused unless both V2_VERSIONS_ENABLED and V2_SEARCH_ENABLED are on', async () => {
     for (const [versions, search] of [
@@ -167,6 +166,10 @@ test("a route 8 refusal in the share's retry reaches the share box as its upstre
     set('V2_VERSIONS_ENABLED', 'true');
     set('V2_SEARCH_ENABLED', 'true');
 
+    failWith(
+        Object.assign(new Error('The version request answered 422'), { code: 'too_many_rows' }),
+    );
+
     const { postVersionShare } = await import('../v2/versionOpen.ts');
     const result = await postVersionShare(
         JSON.parse(shareBody('refused on route 8')),
@@ -178,16 +181,38 @@ test("a route 8 refusal in the share's retry reaches the share box as its upstre
     assert.equal(result.retryable, false);
 });
 
-const V1_PART = {
-    partIndex: 0,
-    variableText: 'aid',
-    specId: `spec_${'0'.repeat(32)}`,
-    identity: {},
-    operations: [],
-    definition: {},
-};
+test('a share body from a page older than the v2 search answers that the route is removed', async () => {
+    const body = JSON.stringify({
+        kind: 'search',
+        mode: 'live',
+        query: 'aid',
+        parts: [
+            {
+                partIndex: 0,
+                variableText: 'aid',
+                specId: `spec_${'0'.repeat(32)}`,
+                identity: {},
+                operations: [],
+                definition: {},
+            },
+        ],
+    });
 
-test('a failed register says whether asking again can succeed', async () => {
+    for (const search of [undefined, 'true']) {
+        set('V2_VERSIONS_ENABLED', 'true');
+        set('V2_SEARCH_ENABLED', search);
+
+        const res = await share(body);
+
+        assert.equal(res.status, 410);
+        assert.equal(((await res.json()) as { code: string }).code, 'route_removed');
+    }
+});
+
+test('a failed dataset read says whether asking again can succeed', async () => {
+    set('V2_VERSIONS_ENABLED', 'true');
+    set('V2_SEARCH_ENABLED', 'true');
+
     const rows: [Error, boolean][] = [
         [Object.assign(new Error('spec_id_mismatch'), { retryable: false }), false],
         [Object.assign(new Error('transient_unavailable'), { retryable: true }), true],
@@ -197,19 +222,9 @@ test('a failed register says whether asking again can succeed', async () => {
     ];
 
     for (const [failure, retryable] of rows) {
-        (globalThis as { shareRouteFailure?: Error }).shareRouteFailure = failure;
+        failWith(failure);
 
-        const res = await POST(
-            new Request('https://site/api/share', {
-                method: 'POST',
-                body: JSON.stringify({
-                    kind: 'search',
-                    mode: 'live',
-                    query: 'aid',
-                    parts: [V1_PART],
-                }),
-            }),
-        );
+        const res = await share(shareBody('refused on route 8'));
 
         assert.equal(res.status, 502, failure.message);
         assert.equal(((await res.json()) as { retryable: boolean }).retryable, retryable);

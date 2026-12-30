@@ -43,6 +43,7 @@ export const REGISTRY_CODES = [
     'invalid_api_key',
     'request_invalid',
     'not_found',
+    'origin_not_allowed',
     'rate_limited',
     'route_removed',
     'transient_unavailable',

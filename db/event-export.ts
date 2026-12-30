@@ -19,6 +19,7 @@ import { exportDigest } from '../src/lib/proxy/account.ts';
 import type { DatasetFormat } from '../src/lib/search/searchClient.ts';
 import type {
     AbandonReason,
+    AnswerKind,
     EditKind,
     SearchOutcome,
     SearchSource,
@@ -26,7 +27,7 @@ import type {
 import type { SearchShareMode } from '../src/lib/search/searchShareRequest.ts';
 import type { HandoffTrigger } from '../src/lib/search/studioHandoff.ts';
 import type { RouteStayTrigger } from '../src/lib/search/studioRoute.ts';
-import type { DeclinedReason, Known, ResolveResponse } from '../src/lib/search/types.ts';
+import type { DeclinedReason } from '../src/lib/search/types.ts';
 
 import {
     CONNECTION_TIMEOUT_MS,
@@ -100,8 +101,7 @@ const MEASURE = MEASURE_PATTERN;
 const CALLER = /^ip:[0-9a-f]{32}$/;
 
 // Every member of the union T, so tsc fails when the site adds a member
-// that the list lacks and the export would drop. Known<> keeps the named
-// members of an API union that also admits any string.
+// that the list lacks and the export would drop.
 const every =
     <T extends string>() =>
     <const L extends readonly T[]>(list: L & ([T] extends [L[number]] ? unknown : never)) =>
@@ -133,7 +133,7 @@ const EDIT_KINDS = every<EditKind>()([
     'shared',
     'replay',
 ]);
-const OUTCOMES = every<Known<SearchOutcome>>()([
+const OUTCOMES = every<SearchOutcome>()([
     'definite',
     'candidates',
     'no_data',
@@ -142,8 +142,8 @@ const OUTCOMES = every<Known<SearchOutcome>>()([
     'catalogue',
     'declined',
 ]);
-const ANSWER_KINDS = every<ResolveResponse['kind']>()(['resolution', 'catalogue', 'declined']);
-const DECLINED_REASONS = every<Known<DeclinedReason>>()(['out_of_scope', 'requires_analysis']);
+const ANSWER_KINDS = every<AnswerKind>()(['resolution', 'catalogue', 'declined']);
+const DECLINED_REASONS = every<DeclinedReason>()(['out_of_scope', 'requires_analysis']);
 const ABANDON_REASONS = every<AbandonReason>()(['hidden', 'superseded', 'reset', 'left']);
 const SHARE_KINDS = every<ShareKind>()(['conversation', 'canvas', 'card', 'search']);
 // share.create, share.copy and share.open send Studio's ShareMode, search.action the search's.
@@ -189,8 +189,8 @@ const DOCS_ACTIONS = every<DocsAction['action']>()([
 ]);
 const DOCS_ASSISTANTS = every<DocsAssistant['name']>()(['Claude', 'ChatGPT', 'Gemini']);
 
-// The fields every search post's events carry (searchPostTracker in
-// src/lib/search/searchEvents.ts).
+// The fields every search post's events carry (RunPropsV2 in
+// src/lib/search/v2/events.ts).
 const RUN: Record<string, PropRule> = {
     searchId: 'token',
     post: 'count',
@@ -210,7 +210,7 @@ const SETTLE: Record<string, PropRule> = {
     timedOut: 'boolean',
 };
 
-// What searchEventProps() says about an answer. `query` and `refused` hold
+// What searchEventPropsV2() says about an answer. `query` and `refused` hold
 // the visitor's text, `resolved` holds group labels and nested filters, and
 // `operations` is a list.
 const ANSWER: Record<string, PropRule> = {
@@ -218,7 +218,7 @@ const ANSWER: Record<string, PropRule> = {
     reason: DECLINED_REASONS,
     truncated: 'boolean',
     // Flat copies of the nested `resolved` list, which is not exported, holding
-    // each resolved part's spec id and measure token (measureToken).
+    // each resolved part's spec id and measure token.
     specIds: 'tokens',
     measures: 'measures',
 };

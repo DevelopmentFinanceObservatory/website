@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
-import { buildRequest } from '../searchClient.ts';
 import { optsIntoStudioRouting, studioRoutingEnabled } from '../studioRoutingSetting.ts';
 
 const saved = process.env.STUDIO_ROUTING_ENABLED;
@@ -35,8 +34,7 @@ test('studioRoutingEnabled is on only for true, 1, on and yes', () => {
     }
 });
 
-test('a raw_text request carries studio_routing only when the setting is on and routing is not off', () => {
-    const input = { kind: 'raw_text', query: 'Why is aid to Kenya falling?' } as const;
+test('a search opts into Studio routing only when the setting is on and routing is not off', () => {
     const cases: [boolean, boolean, boolean][] = [
         [false, false, false],
         [false, true, false],
@@ -44,10 +42,11 @@ test('a raw_text request carries studio_routing only when the setting is on and 
         [true, false, true],
     ];
 
-    for (const [enabled, routingOff, sent] of cases) {
-        const studioRouting = optsIntoStudioRouting({ enabled, routingOff });
-        const body: Record<string, unknown> = buildRequest(input, true, { studioRouting }).input;
-
-        assert.equal('studio_routing' in body, sent, `${enabled} ${routingOff}`);
+    for (const [enabled, routingOff, expected] of cases) {
+        assert.equal(
+            optsIntoStudioRouting({ enabled, routingOff }),
+            expected,
+            `${enabled} ${routingOff}`,
+        );
     }
 });

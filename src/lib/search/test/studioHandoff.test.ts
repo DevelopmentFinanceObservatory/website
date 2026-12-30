@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- reads the raw wire fixtures */
 /**
  * `studioHandoff.ts`: the question and seeds a Studio action hands over,
  * and Studio's URL for them.
@@ -6,35 +5,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { MAX_PROPS_BYTES } from '../../events/limits.ts';
-import { EVENT_SAMPLE, searchEventName, searchEventProps } from '../searchEvents.ts';
-import { flattenSpec, unflattenSpec } from '../searchClient.ts';
+import { datasetRef } from '../../test/contractBodies.ts';
 import {
     handoffFromExample,
     handoffQuestion,
-    handoffSeeds,
     handoffSeedsV2,
     handoffTargetV2,
     handoffVia,
     searchFromExample,
     studioHref,
 } from '../studioHandoff.ts';
-import {
-    type DefiniteHydratedPart,
-    type HydratedPart,
-    knownPart,
-    type Operation,
-    type Part,
-    type PartSpec,
-    type Spec,
-} from '../types.ts';
-import { searchSharePart } from '../searchShareRequest.ts';
-import type { AnswerStep, Part as PartV2 } from '../v2/types.ts';
+import type { AnswerStep, Part } from '../v2/types.ts';
 import { sharedVersionParts } from '../v2/versionOpen.ts';
-import { isWithdrawn, previewPart, servedParts } from '../withdrawn.ts';
-import { datasetRef } from '../../test/contractBodies.ts';
-import { readable } from './fixtures/resolution.ts';
-import { hydratedParts, wireSpecOf } from './fixtures/studio-handoff.ts';
+import { isWithdrawn, WITHDRAWN_CODE } from '../withdrawn.ts';
 
 test('handoffQuestion is the query until a part is edited', () => {
     assert.equal(
@@ -57,91 +40,10 @@ test('handoffQuestion keeps the query when an edited answer has no sentence', ()
     );
 });
 
-test('handoffSeeds hands over the wire spec and the operations of a definite part', () => {
-    assert.deepEqual(handoffSeeds(hydratedParts('definite-rank-operation')), [
-        {
-            spec: wireSpecOf('definite-rank-operation'),
-            operations: [{ verb: 'rank', phrase: 'top 5 donors', over: 'origin' }],
-        },
-    ]);
-});
-
-test("handoffSeeds hands over a Spec's groups with their node under `ref`, the keys Studio's seed accepts", () => {
-    const [seed] = handoffSeeds(hydratedParts('region-group'));
-
-    assert.deepEqual((seed?.spec.resolved as any).entity_groups, {
-        observationAbout: { ref: 'africa', label: 'Africa', entity_type: 'Continent' },
-    });
-});
-
-test('handoffSeeds skips a part that is not definite', () => {
-    const seeds = handoffSeeds(hydratedParts('two-part-ambiguous'));
-
-    assert.deepEqual(
-        seeds.map((seed) => seed.spec.spec_id),
-        [wireSpecOf('two-part-ambiguous').spec_id],
-    );
-});
-
-test('handoffSeeds gives a folded part one seed with the operations of both', () => {
-    const [part] = hydratedParts('definite-rank-operation');
-    const folded: HydratedPart = {
-        ...part,
-        index: 1,
-        part: {
-            ...part.part!,
-            operations: [
-                { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
-                { verb: 'growth', phrase: 'change since 2015', over: null },
-                // A verb Studio's wire does not name stays out of the seed.
-                { verb: 'tally', phrase: 'tally them', over: null },
-            ],
-        },
-    };
-    const seeds = handoffSeeds([part, folded]);
-
-    assert.equal(seeds.length, 1);
-    assert.deepEqual(
-        seeds[0].operations.map((operation) => operation.verb),
-        ['rank', 'growth'],
-    );
-});
-
-for (const [name, spec] of [
-    ['with no definition', (read: Spec): PartSpec => ({ ...read, definition: null })],
-    [
-        'the site could not read',
-        (read: Spec): PartSpec => ({ ...read, stat_vars_unreadable: true }),
-    ],
-] as const) {
-    test(`handoffSeeds skips a spec ${name}, which Studio would refuse`, () => {
-        const [part] = hydratedParts('definite-single');
-        const definite = knownPart(part.part);
-
-        assert.ok(definite?.status === 'definite');
-
-        const left: HydratedPart = {
-            ...part,
-            part: { ...definite, spec: spec(readable(definite.spec)) },
-        };
-
-        assert.equal(handoffSeeds([part]).length, 1);
-        assert.deepEqual(handoffSeeds([left]), []);
-    });
-}
-
-test('unflattenSpec keeps the trace flattenSpec also reads as `resolution`', () => {
-    const wire = structuredClone(wireSpecOf('definite-single'));
-
-    wire.resolved.trace = { resolved_entities: [{ ref: 'country/KEN' }] };
-
-    assert.deepEqual(unflattenSpec(readable(flattenSpec(wire))), wire);
-});
-
 const KENYA_ID = `spec_${'a'.repeat(32)}`;
 const GHANA_ID = `spec_${'b'.repeat(32)}`;
 
-const definiteV2 = (id: string, steps?: AnswerStep[]): PartV2 => ({
+const definiteV2 = (id: string, steps?: AnswerStep[]): Part => ({
     index: 0,
     status: 'definite',
     dataset: { id, href: `/v2/datasets/${id}` },
@@ -150,7 +52,7 @@ const definiteV2 = (id: string, steps?: AnswerStep[]): PartV2 => ({
 });
 
 test("handoffSeedsV2 hands over each definite part's dataset and the steps Studio reads", () => {
-    const parts: PartV2[] = [
+    const parts: Part[] = [
         definiteV2(KENYA_ID, [
             { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
             { verb: 'growth', phrase: 'change since 2015', over: null },
@@ -160,7 +62,7 @@ test("handoffSeedsV2 hands over each definite part's dataset and the steps Studi
             { verb: 'rank' } as AnswerStep,
             { verb: 'rank', phrase: 'top 3', period: 2030 },
         ]),
-        { index: 1, status: 'unsupported', refusal: { code: 'x', action: 'stop' } } as PartV2,
+        { index: 1, status: 'unsupported', refusal: { code: 'x', action: 'stop' } } as Part,
         definiteV2(GHANA_ID),
         definiteV2(KENYA_ID, [
             { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
@@ -233,10 +135,6 @@ test('studioHref carries the question, and the token when there is one', () => {
         studioHref('Why is aid falling?', null, { via: 'route_auto', traceId: 't-1' }),
         '/studio?q=Why+is+aid+falling%3F&via=route_auto&trace=t-1',
     );
-    assert.equal(
-        studioHref('Why is aid falling?', 'abc-123', { via: 'route_auto', holdToken: 'h-1' }),
-        '/studio?q=Why+is+aid+falling%3F&seed=abc-123&via=route_auto&hold=h-1',
-    );
 });
 
 // A routed question keeps its example source beside the route's `via`; a
@@ -276,186 +174,6 @@ test('handoffVia names a routed handoff by its route, and a click by its example
     }
 });
 
-test('handoffSeeds keeps two forecasts of one phrase that differ in target year', () => {
-    const [part] = hydratedParts('definite-explain-operation');
-    const forecast = (target_year: number) =>
-        ({ verb: 'forecast', phrase: 'by then', over: null, target_year }) as const;
-    const asking = (operations: Operation[]): HydratedPart => ({
-        ...part,
-        part: { ...part.part!, operations },
-    });
-    // The same spec asked twice folds into one seed; an operation already on it is not added again.
-    const [seed] = handoffSeeds([
-        asking([forecast(2030)]),
-        asking([forecast(2035), forecast(2030)]),
-    ]);
-
-    assert.deepEqual(
-        seed.operations.map((op) => op.target_year),
-        [2030, 2035],
-    );
-});
-
-test('searchEventProps counts the served StatVars, else the family', () => {
-    const [part] = hydratedParts('definite-single');
-    const spec = part.hydratedSpec as any;
-    const props = (stat_vars: unknown) =>
-        searchEventProps({
-            query: 'Population of Kenya',
-            edited: false,
-            kind: 'resolution',
-            reason: null,
-            parts: [{ ...part, hydratedSpec: { ...spec, stat_vars } }],
-        }).resolved[0];
-
-    assert.equal(
-        props({ member_count: 486, member_count_exact: true, served_count: 12 }).statVarCount,
-        12,
-    );
-    // An unsettled membership counts the family.
-    assert.equal(
-        props({ member_count: 486, member_count_exact: true, served_count: null }).statVarCount,
-        486,
-    );
-});
-
-test('searchEventProps fits the events cap on the largest answer the API can send', () => {
-    // Six parts (the API's cap), each serving 486 StatVars over 28 places and
-    // 10 long source ids, under a 2,000-character question: the Germany to
-    // Kenya answer posted 61 KB when it listed them. The identity itself is
-    // wide too: three set-valued measures and a named group of 193 countries.
-    const [part] = hydratedParts('definite-single');
-    const spec = part.hydratedSpec as any;
-    const ref = (prefix: string, at: number) => `${prefix}_${'x'.repeat(140)}_${at}`;
-    const members = Array.from(
-        { length: 193 },
-        (_, at) => `country/C${String(at).padStart(3, '0')}`,
-    );
-    const wide = {
-        ...part,
-        hydratedSpec: {
-            ...spec,
-            identity: {
-                ...spec.identity,
-                slots: ['crsPurpose', 'crsTypeOfFlow', 'nettingBasis'].map((property) => ({
-                    property,
-                    binding: {
-                        state: 'set',
-                        refs: ['A', 'B', 'C'].map((id) => `${property}${id}`),
-                    },
-                })),
-                entities: { ...spec.identity.entities, destination: members },
-            },
-            entity_groups: { destination: { ref: 'grp/UN', label: 'United Nations members' } },
-            stat_vars: { member_count: 486, member_count_exact: true, served_count: 486 },
-            resolution: {
-                ...spec.resolution,
-                resolved_entities: Array.from({ length: 28 }, (_, at) => ({
-                    ref: `country/C${at}`,
-                })),
-                resolved_sources: Array.from({ length: 10 }, (_, at) => ({
-                    ref: ref('provenance/Source', at),
-                })),
-            },
-        },
-    };
-    const props = searchEventProps({
-        query: 'q'.repeat(2000),
-        edited: true,
-        kind: 'resolution',
-        reason: null,
-        parts: Array.from({ length: 6 }, (_, index) => ({ ...wide, index })),
-    });
-
-    assert.ok(JSON.stringify(props).length <= MAX_PROPS_BYTES);
-    assert.equal(props.truncated, undefined);
-    assert.equal(props.resolved[0].sources?.length, 3);
-    assert.equal(props.resolved.length, 6);
-    assert.equal(props.resolved[0].statVarCount, 486);
-    assert.equal(props.resolved[0].entityCount, 28);
-    assert.equal(props.resolved[0].entities?.destination.count, 193);
-    assert.equal(props.query.length, 500);
-    assert.deepEqual(props.resolved[0].measure, spec.identity.shape);
-});
-
-test('searchEventProps keeps the first three entity terms of a refused part', () => {
-    const terms = ['Kenya', 'Chad', 'Mali', 'Togo', 'Peru'];
-    const props = searchEventProps({
-        query: 'x',
-        edited: false,
-        kind: 'resolution',
-        reason: null,
-        parts: [
-            {
-                index: 0,
-                variableText: 'v'.repeat(300),
-                part: { status: 'no_data', no_data: { reason: 'no_statvar', entity_terms: terms } },
-                hydratedSpec: null,
-            } as unknown as HydratedPart,
-        ],
-    });
-
-    assert.deepEqual(props.refused[0].entityTerms, terms.slice(0, EVENT_SAMPLE));
-    assert.equal(props.refused[0].variableText?.length, 100);
-});
-
-test('searchEventProps describes a declined answer with no parts as search.empty', () => {
-    const props = searchEventProps({
-        query: 'What should the next IDA replenishment prioritise?',
-        edited: false,
-        kind: 'declined',
-        reason: 'requires_analysis',
-        parts: [],
-    });
-
-    assert.deepEqual(props, {
-        query: 'What should the next IDA replenishment prioritise?',
-        edited: false,
-        kind: 'declined',
-        reason: 'requires_analysis',
-        operations: [],
-        specIds: [],
-        measures: [],
-        resolved: [],
-        refused: [],
-    });
-    assert.equal(searchEventName(props), 'search.empty');
-});
-
-test('searchEventName counts a catalogue answer and a resolved part as search.query', () => {
-    const catalogue = searchEventProps({
-        query: 'What data do you have?',
-        edited: false,
-        kind: 'catalogue',
-        reason: null,
-        parts: [],
-    });
-    const resolved = searchEventProps({
-        query: 'Top 5 donors',
-        edited: false,
-        kind: 'resolution',
-        reason: null,
-        parts: hydratedParts('definite-rank-operation'),
-    });
-
-    assert.equal(searchEventName(catalogue), 'search.query');
-    assert.equal(searchEventName(resolved), 'search.query');
-    assert.deepEqual(resolved.operations, ['rank']);
-});
-
-test('searchEventName counts a resolution with nothing resolved as search.empty', () => {
-    const props = searchEventProps({
-        query: 'ODA to Congo from France in 2022',
-        edited: false,
-        kind: 'resolution',
-        reason: null,
-        parts: hydratedParts('entity-ambiguous'),
-    });
-
-    assert.equal(searchEventName(props), 'search.empty');
-    assert.equal(props.refused[0].reason, 'entity_ambiguous');
-});
-
 test('a search asks an example when it was picked as one or reruns one that was', () => {
     const cases: [Parameters<typeof searchFromExample>, boolean][] = [
         [['example', false], true],
@@ -480,62 +198,7 @@ test('a search asks an example when it was picked as one or reruns one that was'
     assert.equal(handoffFromExample({ fromExample: true, edited: true }), false);
 });
 
-/** A definite part of one Spec id, as a settled run holds it. */
-const partOf = (specId: string, warnings: Part['warnings'] = []): HydratedPart => {
-    const [part] = hydratedParts('definite-single');
-    const known = knownPart(part!.part);
-
-    assert.ok(known?.status === 'definite');
-
-    const spec = { ...known.spec, spec_id: specId };
-
-    return { ...part!, part: { ...known, spec, warnings }, hydratedSpec: spec };
-};
-
-const WITHDRAWN = {
-    code: 'observations_withdrawn',
-    severity: 'warn',
-    message: 'withdrawn',
-};
-const aboutGone = { ...WITHDRAWN, spec_id: 'spec_gone' };
-// A warning about another dataset, such as an equivalent reading, leaves it served.
-const kept = partOf('spec_kept', [aboutGone]);
-const byWarning = partOf('spec_gone', [WITHDRAWN]);
-const byReason = partOf('spec_gone');
-byReason.hydratedSpec = {
-    ...byReason.hydratedSpec!,
-    observations: {
-        series: [],
-        total_obs: 0,
-        truncated: false,
-        omitted: { reason: WITHDRAWN.code, message: WITHDRAWN.message },
-    },
-};
-
-test("a snapshot's captured rows show after the latest data was withdrawn, and only there", () => {
-    const captured = { series: [], total_obs: 7, truncated: false };
-
-    for (const gone of [byReason, byWarning]) {
-        const saved = { ...gone, captured } as DefiniteHydratedPart;
-        const preview = previewPart(saved);
-
-        assert.equal(preview.spec.observations, captured);
-        // The latest version's coverage would miscount the captured rows.
-        assert.equal(preview.spec.coverage, undefined);
-        assert.equal(isWithdrawn(preview), false);
-        assert.equal(isWithdrawn(previewPart(gone as DefiniteHydratedPart)), true);
-        // Until they land they are pending, which is not a withdrawal either.
-        assert.equal(previewPart({ ...saved, captured: null }).spec.observations, null);
-
-        // The share takes the latest version of each part, so this one stays out.
-        assert.deepEqual(
-            servedParts([saved, kept]).map((part) => searchSharePart(part).specId),
-            ['spec_kept'],
-        );
-    }
-});
-
-const v2Part = (id: string, index: number, warnings?: PartV2['warnings']): PartV2 => ({
+const v2Part = (id: string, index: number, warnings?: Part['warnings']): Part => ({
     index,
     status: 'definite',
     dataset: datasetRef(id),
@@ -543,47 +206,33 @@ const v2Part = (id: string, index: number, warnings?: PartV2['warnings']): PartV
     ...(warnings && { warnings }),
 });
 const v2Parts = [
-    v2Part('spec_gone', 0, [{ code: WITHDRAWN.code, severity: 'warn' }]),
+    v2Part('spec_gone', 0, [{ code: WITHDRAWN_CODE, severity: 'warn' }]),
     // A warning about another dataset leaves the part as it is.
     v2Part('spec_kept', 1, [
-        { code: WITHDRAWN.code, severity: 'warn', dataset: datasetRef('spec_gone') },
+        { code: WITHDRAWN_CODE, severity: 'warn', dataset: datasetRef('spec_gone') },
     ]),
 ];
 
 const controls: [string, () => string[]][] = [
-    ...[byReason, byWarning].flatMap((gone, at): [string, () => string[]][] => {
-        const how = at === 0 ? 'reason' : 'warning';
-
-        return [
-            [
-                `the v1 panel and share, by ${how}`,
-                () => servedParts([gone, kept]).map((part) => searchSharePart(part).specId),
-            ],
-            [
-                `the v1 Studio seeds, by ${how}`,
-                () => handoffSeeds([gone, kept]).map(({ spec }) => spec.spec_id),
-            ],
-        ];
-    }),
     [
-        'the v2 share',
+        'the share',
         () =>
             sharedVersionParts(
                 v2Parts.map((part, index) => ({ index, part })),
                 {},
             ).map(({ dataset }) => dataset),
     ],
-    ['the v2 Studio seeds', () => handoffSeedsV2(v2Parts).map(({ dataset }) => dataset.id)],
+    ['the Studio seeds', () => handoffSeedsV2(v2Parts).map(({ dataset }) => dataset.id)],
 ];
 
 test('a candidates part is not withdrawn, and each of its readings is by its own dataset', () => {
-    const warnings = [aboutGone];
-    const spec = (spec_id: string) => ({ spec_id });
+    const own = { code: WITHDRAWN_CODE };
+    const warnings = [{ ...own, dataset: datasetRef('spec_gone') }];
 
     assert.equal(isWithdrawn({ status: 'candidates', warnings }), false);
-    assert.equal(isWithdrawn({ status: 'candidates', warnings: [WITHDRAWN] }), false);
+    assert.equal(isWithdrawn({ status: 'candidates', warnings: [own] }), false);
     assert.deepEqual(
-        ['spec_gone', 'spec_kept'].map((id) => isWithdrawn({ warnings, spec: spec(id) })),
+        ['spec_gone', 'spec_kept'].map((id) => isWithdrawn({ warnings, dataset: datasetRef(id) })),
         [true, false],
     );
 });

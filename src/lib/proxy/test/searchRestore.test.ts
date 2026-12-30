@@ -6,7 +6,7 @@ import test from 'node:test';
 import { problemReply } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 import { placeCatalogueKenyaBody } from '../../search/test/fixtures/catalogue-bodies.ts';
-import { encodeSearchState } from '../../search/permalink.ts';
+import { encodeSearchState } from '../../search/test/fixtures/permalink.ts';
 
 const BASE = 'https://apis.test';
 process.env.SEARCH_API_BASE = BASE;
@@ -36,7 +36,7 @@ const state = {
         },
     ],
 };
-const permalink = await encodeSearchState(state);
+const permalink = encodeSearchState(state);
 const request = (
     body: unknown = { permalink },
     extras: Record<string, string> = {},
@@ -105,7 +105,7 @@ test('restore forwards only decoded edits and names the visitor with the gateway
 
 test('restore refuses invalid, oversized, foreign and disabled requests without sending a Search call', async (t) => {
     const send = t.mock.method(globalThis, 'fetch', async () => new Response(null));
-    const bomb = await encodeSearchState({ query: 'A'.repeat(65_536), edits: [] });
+    const bomb = encodeSearchState({ query: 'A'.repeat(65_536), edits: [] });
 
     for (const bad of [
         request({ permalink: '' }),

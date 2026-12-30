@@ -32,8 +32,4 @@ export type SearchShare = {
     // 2 for a v2 answer's share (versionShare.ts), whose refs name identity
     // version 2 datasets; absent for a share the v1 page made.
     identityVersion?: 2;
-    // A v2 answer's share only: the v1 snapshot form of the same versions
-    // (dfo-apis writes both), which the v1 page reads when
-    // V2_VERSIONS_ENABLED is off.
-    v1Refs?: SearchShareRef[];
 };

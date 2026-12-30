@@ -12,12 +12,8 @@ const { legacyApi } = await import('../sunset.ts');
 const { proxyCodeEntry } = await import('../proxyCodes.ts');
 const catchAll = await import('../../../app/api/v1/[[...path]]/route.ts');
 const legacySearch = await import('../../../app/api/legacy-search/[...path]/route.ts');
-const {
-    datasetDocuments: apiDatasets,
-    graph: apiGraph,
-    originalCardRows: apiCardRows,
-} = await import('../legacyPublicRoutes.ts');
 const presentationFallback = await import('../../../app/api/presentation/[...path]/route.ts');
+const playground = await import('../../../app/api/docs/playground/route.ts');
 
 const dataset = `spec_${'1'.repeat(32)}`;
 const version = `cv_${'2'.repeat(32)}`;
@@ -88,19 +84,17 @@ test('retired dataset reads expose recovery to keyed browsers on an allowed orig
     const origin = 'https://preview.developmentfinance.org';
     // A selection keeps the read from redirecting, so it answers the recovery.
     const path = `/api/v1/datasets/${dataset}/${version}?format=csv`;
-    const context = { params: Promise.resolve({ path: [dataset, version] }) };
 
     for (const [credential, value] of [
         ['authorization', 'Bearer dfo_browser_control'],
         ['x-api-key', 'dfo_browser_control'],
     ] as const) {
-        const preflight = await apiDatasets.OPTIONS(
+        const preflight = await catchAll.OPTIONS(
             req(path, 'OPTIONS', {
                 origin,
                 'access-control-request-method': 'GET',
                 'access-control-request-headers': `${credential}, x-dfo-client`,
             }),
-            context,
         );
         assert.equal(preflight.status, 204);
         assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
@@ -110,9 +104,8 @@ test('retired dataset reads expose recovery to keyed browsers on an allowed orig
         assert.ok(headers.includes(credential));
         assert.ok(headers.includes('x-dfo-client'));
 
-        const answer = await apiDatasets.GET(
+        const answer = await catchAll.GET(
             req(path, 'GET', { origin, [credential]: value, 'x-dfo-client': 'browser' }),
-            context,
         );
         assert.equal(answer.status, 410);
         assert.equal(answer.headers.get('access-control-allow-origin'), origin);
@@ -127,21 +120,19 @@ test('retired dataset recovery keeps public reads and restricts credentialed COR
     process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
     const path = `/api/v1/datasets/${dataset}/${version}?format=csv`;
     const origin = 'https://preview.developmentfinance.org.example.test';
-    const context = { params: Promise.resolve({ path: [dataset, version] }) };
 
     for (const [asked, credentials, allowOrigin] of [
         ['x-dfo-client', {}, '*'],
         ['x-api-key, x-dfo-client', { 'x-api-key': 'dfo_browser_control' }, null],
     ] as const) {
-        const preflight = await apiDatasets.OPTIONS(
+        const preflight = await catchAll.OPTIONS(
             req(path, 'OPTIONS', {
                 origin,
                 'access-control-request-method': 'GET',
                 'access-control-request-headers': asked,
             }),
-            context,
         );
-        const answer = await apiDatasets.GET(req(path, 'GET', { origin, ...credentials }), context);
+        const answer = await catchAll.GET(req(path, 'GET', { origin, ...credentials }));
 
         assert.equal(preflight.status, 204);
         assert.equal(preflight.headers.get('access-control-allow-origin'), allowOrigin);
@@ -150,13 +141,12 @@ test('retired dataset recovery keeps public reads and restricts credentialed COR
         assert.equal((await answer.json()).code, 'route_removed');
     }
 
-    const head = await apiDatasets.OPTIONS(
+    const head = await catchAll.OPTIONS(
         req(path, 'OPTIONS', {
             origin: 'https://preview.developmentfinance.org',
             'access-control-request-method': 'HEAD',
             'access-control-request-headers': 'authorization',
         }),
-        context,
     );
     assert.doesNotMatch(head.headers.get('access-control-allow-headers') ?? '', /authorization/i);
 });
@@ -201,9 +191,8 @@ test('a different dataset selector or any saved component row export needs recov
 
     for (const revision of ['1', '3']) {
         for (const selectors of ['', '?format=csv', '?format=xlsx&bundle=zip']) {
-            const refused = await apiCardRows.GET(
+            const refused = await presentationFallback.GET(
                 req(`/api/presentation/components/abc/revisions/${revision}/data${selectors}`),
-                { params: Promise.resolve({ id: 'abc', revision }) },
             );
             const body = await refused.json();
 
@@ -271,9 +260,7 @@ test('fixed, live and cleared slots keep v1 replies until the slot retirement gr
 test('Graph retirement keeps the Explorer routes and encodes slash-delimited ids as one query value', async () => {
     process.env.V1_ROUTE_RETIREMENTS = '["graph"]';
 
-    const documentation = await apiGraph.GET(req('/api/v1/graph/documentation/dc/base/WDI'), {
-        params: Promise.resolve({ path: ['documentation', 'dc', 'base', 'WDI'] }),
-    });
+    const documentation = await catchAll.GET(req('/api/v1/graph/documentation/dc/base/WDI'));
 
     assert.equal(documentation.status, 410);
     assert.equal(documentation.headers.get('location'), null);
@@ -289,6 +276,34 @@ test('Graph retirement keeps the Explorer routes and encodes slash-delimited ids
     assert.equal(retiredRoute(req('/api/v1/graph/schema/node/dc/Foo')), null);
     assert.equal(retiredRoute(req('/api/graph/schema/node/dc/Foo')), null);
     assert.equal(retiredRoute(req('/api/graph/schema/node/'))?.status, 404);
+});
+
+test('the docs playground answers a retired path as the route does, and refuses an unlisted one', async (t) => {
+    process.env.V1_ROUTE_RETIREMENTS = '["datasets","graph"]';
+    const { DOCS_API_REFERENCE } = process.env;
+    process.env.DOCS_API_REFERENCE = 'on';
+    t.after(() => {
+        if (DOCS_API_REFERENCE === undefined) delete process.env.DOCS_API_REFERENCE;
+        else process.env.DOCS_API_REFERENCE = DOCS_API_REFERENCE;
+    });
+    const upstream = t.mock.method(globalThis, 'fetch', () => Promise.reject(new Error('fetch')));
+    const origin = 'https://developmentfinance.org';
+
+    for (const [path, status, code] of [
+        ['/api/v1/graph/documentation/dc/base/WDI', 410, 'route_removed'],
+        [`/api/v1/datasets/${dataset}/${version}?format=csv`, 410, 'route_removed'],
+        ['/api/v1/graph/schema', 404, 'not_found'],
+    ] as const) {
+        const target = new URLSearchParams({ url: `${origin}${path}` });
+        const answer = await playground.POST(
+            req(`/api/docs/playground?${target}`, 'POST', { host: new URL(origin).host, origin }),
+        );
+
+        assert.equal(answer.status, status, path);
+        assert.equal((await answer.json()).code, code, path);
+    }
+
+    assert.equal(upstream.mock.callCount(), 0);
 });
 
 test('retired public Graph listings keep preflight and return indicator recovery', async () => {
@@ -318,7 +333,12 @@ test('site search and stored observations stay available during rollback after p
         },
     }));
     process.env.V1_ROUTE_RETIREMENTS = '["search","datasets"]';
-    const names = ['SEARCH_API_BASE', 'V2_SEARCH_ENABLED', 'V2_VERSIONS_ENABLED'];
+    const names = [
+        'SEARCH_API_BASE',
+        'V2_GRAPH_ENABLED',
+        'V2_SEARCH_ENABLED',
+        'V2_VERSIONS_ENABLED',
+    ];
     const settings = new Map(names.map((name) => [name, process.env[name]]));
 
     process.env.SEARCH_API_BASE = 'https://apis.test';
@@ -392,7 +412,9 @@ test('site search and stored observations stay available during rollback after p
     assert.equal((await observations.json()).code, 'snapshot_revoked');
 
     process.env.V2_SEARCH_ENABLED = 'true';
+    process.env.V2_GRAPH_ENABLED = 'true';
     for (const [url, segments, method] of [
+        ['/api/legacy-search/graph/nodes', ['graph', 'nodes'], 'POST'],
         [options, ['search', 'options'], 'POST'],
         ['/api/legacy-search/search/resolve', ['search', 'resolve'], 'POST'],
         ['/api/legacy-search/search/catalogue?place=country%2FKEN', ['search', 'catalogue'], 'GET'],

@@ -138,7 +138,7 @@ test('the deploy runs only on passed CI or a passed tree', () => {
         ci: 'success',
         lookup: 'success',
         passed: 'false',
-        provenance: 'success',
+        contract_copies: 'success',
         tip: 'success',
         current: 'true',
         attempt: '2',
@@ -152,7 +152,7 @@ test('the deploy runs only on passed CI or a passed tree', () => {
             {
                 ci: { result: state.ci },
                 passed_tree: { result: state.lookup, outputs: { passed: state.passed } },
-                provenance: { result: state.provenance },
+                contract_copies: { result: state.contract_copies },
                 tip: { result: state.tip, outputs: { current: state.current, attempt: state.attempt } },
             },
             { DEPLOY_V2: state.enabled },
@@ -172,7 +172,7 @@ test('the deploy runs only on passed CI or a passed tree', () => {
         }
     }
     for (const result of RESULTS.slice(1)) {
-        assert.equal(run({ provenance: result }), false);
+        assert.equal(run({ contract_copies: result }), false);
         assert.equal(run({ tip: result }), false);
     }
     assert.equal(run({ current: 'false' }), false);

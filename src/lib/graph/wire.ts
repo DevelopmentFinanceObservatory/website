@@ -1,21 +1,78 @@
 /**
- * Names for the Graph API bodies the site reads, from the client package's types generated from
- * the served OpenAPI document.
+ * The source documents of the Graph API that the Sources pages read, with the members the site
+ * reads. `/v2` serves the same bodies inside its nodes, where the contract leaves them open
+ * objects.
  */
 
-import type { NodesResponse } from '@developmentfinance/client/wire';
+import type { DataCommonsRef, GraphRef } from '../search/v1Wire.ts';
 
-export type { GraphNode } from '@developmentfinance/client/types';
-export type {
-    DatasetEntry,
-    DocumentErrorEntry,
-    NodesRequest,
-    SourceCatalogue,
-    SourceCatalogueEntry,
-    SourceDocumentation,
-    VersionHistoryEntry,
-} from '@developmentfinance/client/wire';
+export type DatasetEntry = {
+    ref: string;
+    label: string;
+    provenances: GraphRef[];
+    description: string | null;
+    license_type: string | null;
+    update_cadence: string | null;
+    years_covered: string | null;
+    source_url: string | null;
+};
 
-/** One entry of the `POST /api/graph/nodes` response, which holds one per requested dcid, in
- *  order: a node's body, or a `not_held` entry. */
-export type NodeEntry = NodesResponse['nodes'][number];
+export type SourceCatalogueEntry = {
+    source: GraphRef;
+    data_commons: DataCommonsRef;
+    datasets: DatasetEntry[];
+    exclusions: object[];
+};
+
+export type SourceCatalogue = {
+    sources: SourceCatalogueEntry[];
+};
+
+type UsageEntry = {
+    documentation_url: string | null;
+    code: string | null;
+};
+
+export type VersionHistoryEntry = {
+    date: string;
+    title: string;
+    changes: {
+        kind: 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed' | 'security' | (string & {});
+        note: string;
+    }[];
+};
+
+export type DocumentErrorEntry = object;
+
+export type SourceDocumentation = {
+    details: {
+        name_of_source: string | null;
+        publisher: string | null;
+        source: GraphRef | null;
+        data_commons: DataCommonsRef | null;
+        description: string | null;
+        source_url: string | null;
+        source_data_url: string | null;
+        citation: string | null;
+    };
+    license: {
+        type: string | null;
+        url: string | null;
+        update_cadence: string | null;
+        last_update: string | null;
+        next_expected_update: string | null;
+    };
+    scope_and_units: {
+        countries: string[];
+        years_covered: string | null;
+        granularity: string | null;
+        currencies: string[];
+    };
+    methodology: { description: string | null };
+    data_notes: string[];
+    usage: { api_access: UsageEntry | null; python: UsageEntry | null };
+    transformation_log: { transformation: string; description: string }[];
+    version_history: VersionHistoryEntry[];
+    gaps: string[];
+    document_errors: DocumentErrorEntry[];
+};

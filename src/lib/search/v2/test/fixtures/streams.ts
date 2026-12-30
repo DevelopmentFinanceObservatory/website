@@ -1,7 +1,6 @@
 /**
- * Route 4 stream transcripts, built from the generated v2 answers
- * (./generated, through ../fixtureTypes.ts) so they follow the answers when
- * the generator rewrites them.
+ * Route 4 stream transcripts, built from the v2 answer fixtures
+ * (./generated, through ../fixtureTypes.ts).
  *
  * answerTranscript gives the stream of a whole answer: `accepted`,
  * `interpretation` with each part's question, each part in index order, then

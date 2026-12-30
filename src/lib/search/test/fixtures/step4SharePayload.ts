@@ -7,7 +7,7 @@
 import { asRecord } from '../../../asRecord.ts';
 import type { ShareRecord } from '../../../chat/apisShares.ts';
 import type { SearchShare, SearchShareRef } from '../../searchShare.ts';
-import type { SearchSharePart } from '../../searchShareRequest.ts';
+import type { Assumption, DatasetIdentityEntry, EntityGroup, Operation } from '../../types.ts';
 
 /**
  * A search share's payload in dfo-apis: `{query, parts}`, each part under the
@@ -41,6 +41,32 @@ export type Captured = {
     contentVersion: string;
     artifactDigest: string;
     version?: string;
+};
+
+/** One definite part of the result being shared, as the page holds it. */
+type SearchSharePart = {
+    partIndex: number;
+    variableText: string | null;
+    specId: string;
+    identity: unknown;
+    // The Spec's named groups, keyed by role key, which the replay posts
+    // beside the identity. Null when no role was asked for as a group.
+    entityGroups?: Record<string, EntityGroup> | null;
+    // What the question asked of the part beyond its data. The replay
+    // carries them back.
+    operations: Operation[];
+    // The values the answer filled that the question did not ask for, as
+    // the response gave them, [] included. The replay echoes them, so a
+    // shared answer states the same defaults. Null when the response gave
+    // none.
+    assumptions?: Assumption[] | null;
+    // The canonical definition from the resolve response, which register
+    // and mint take. Not stored, since the identity is enough to replay.
+    definition: unknown;
+    // The part's own entry as the API gave it (`Part.entry`), which the
+    // replay posts so the shared answer keeps its origin and its question's
+    // exclusions. Null when the part has no identity entry.
+    entry?: DatasetIdentityEntry | null;
 };
 
 /** The payload of a search share of `parts` in part order, each with the

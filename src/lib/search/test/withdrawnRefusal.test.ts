@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { pollOperation } from '../operationPoll.ts';
-import { mintDataset } from '../searchClient.ts';
 import { createWaitGate, serveLatestVersionDownload, serveLiveDownload } from '../shareDownload.ts';
 import { shareFailure, shareRefused } from '../shareMessage.ts';
 import { captureSnapshot, pinArtifact, pinVersionFrame } from '../snapshot.ts';
@@ -91,7 +90,7 @@ test('a link to one version never says its data will show again, and a link to t
     }
 });
 
-test('every download request reads a withdrawal alike', async (t) => {
+test('every download request reads a withdrawal alike', async () => {
     await assert.rejects(requestVersionFacts(SPEC, { fetchImpl: withdrawnV2 }), REFUSED);
 
     const poll = (body: unknown) =>
@@ -104,12 +103,6 @@ test('every download request reads a withdrawal alike', async (t) => {
     await assert.rejects(poll({ ...FAILED_JOB, cause: { code: 'excel_limit' } }), {
         code: 'operation_failed',
         retryable: true,
-    });
-
-    t.mock.method(globalThis, 'fetch', answering(410, REVOKED));
-    await assert.rejects(mintDataset({ spec_id: SPEC, format: 'csv' }), {
-        code: VERSION_WITHDRAWN,
-        message: WITHDRAWN_TEXT,
     });
 });
 

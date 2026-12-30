@@ -12,7 +12,6 @@ import test, { type TestContext } from 'node:test';
 import {
     apisReplies,
     CACHE,
-    codedPageJson,
     COMPONENT_BASE,
     componentJson,
     datasetRef,
@@ -202,7 +201,7 @@ test('a retried submit makes one page, and two shares of the same cards make two
 
         return loseAnswer
             ? problemReply(503, 'service_unavailable')
-            : codedPageJson(
+            : componentJson(
                   {
                       ...COMPONENT_BASE,
                       id,
@@ -291,7 +290,7 @@ test("a file asked for by a page's code is found after its proxy check failed", 
 
             return pathname.endsWith(CODE)
                 ? alias()
-                : codedPageJson({
+                : componentJson({
                       ...COMPONENT_BASE,
                       id: PAGE,
                       kind: 'page',

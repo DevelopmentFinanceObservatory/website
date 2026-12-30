@@ -1,8 +1,7 @@
 /**
  * What a Studio action on the search page hands to Studio: a question, and
- * a seed for each definite part, in the form of the page that wrote it: the
- * v1 page's Spec block (handoffSeeds), the v2 page's dataset and steps
- * (handoffSeedsV2). The question is the user's query until
+ * a seed for each definite part, its dataset and steps (handoffSeedsV2). The
+ * question is the user's query until
  * they edit a part (a year, a place, a pick or a slot); from then on it is
  * the sentence on screen, so the question, the seeds and their operations
  * all describe the data the user sees.
@@ -10,30 +9,14 @@
 
 import {
     HANDOFF_EXAMPLE_PARAM,
-    HANDOFF_HOLD_PARAM,
     HANDOFF_TRACE_PARAM,
     HANDOFF_VIA_PARAM,
 } from '../studio/examples.ts';
-import type { DatasetSeed, SeedOperation, SeedStep, SpecSeed } from '../studio/wire.ts';
+import type { DatasetSeed, SeedOperation, SeedStep } from '../studio/wire.ts';
 
-import { unflattenSpec } from './searchClient.ts';
 import type { SearchSource } from './searchEvents.ts';
-import { type HydratedPart, knownPart, type Operation, statVarsUnreadable } from './types.ts';
 import type { Part } from './v2/types.ts';
-import { isWithdrawn, isWithdrawnPart } from './withdrawn.ts';
-
-/** Whether the answer on screen may differ from the query's own reading: a
- *  part was edited, or the answer was opened from a share link, which stores
- *  each part's current identity and never the query that led to it. */
-export function handoffEdited({
-    editCount,
-    fromShare,
-}: {
-    editCount: number;
-    fromShare: boolean;
-}): boolean {
-    return editCount > 0 || fromShare;
-}
+import { isWithdrawn } from './withdrawn.ts';
 
 /** The question Studio opens on: `sentence`, the sentence on screen without
  *  its notes, once any part was edited, and the query otherwise. */
@@ -47,42 +30,6 @@ export function handoffQuestion({
     sentence: string | null | undefined;
 }): string {
     return (edited && sentence?.trim()) || query;
-}
-
-/**
- * One seed per definite part, in part order: the part's Spec block as the
- * Search API returned it, and the part's operations. A folded part shares
- * its representative's spec, so the two make one seed carrying the operations
- * of both. A spec with no definition, or one the site could not read,
- * would make Studio refuse the whole turn, so it is left out, as is a part
- * whose data was withdrawn.
- */
-export function handoffSeeds(parts: HydratedPart[]): SpecSeed[] {
-    const seeds = new Map<string, SpecSeed>();
-
-    for (const hydrated of parts) {
-        const part = knownPart(hydrated.part);
-
-        if (part?.status !== 'definite' || isWithdrawnPart(hydrated)) {
-            continue;
-        }
-
-        if (statVarsUnreadable(part.spec) || !part.spec.definition) {
-            continue;
-        }
-
-        const block = unflattenSpec(part.spec);
-
-        const seed: SpecSeed = seeds.get(block.spec_id) ?? { spec: block, operations: [] };
-        const known = new Set(seed.operations.map(operationKey));
-
-        seed.operations.push(
-            ...part.operations.filter(isSeedOperation).filter((op) => !known.has(operationKey(op))),
-        );
-        seeds.set(block.spec_id, seed);
-    }
-
-    return [...seeds.values()];
 }
 
 const SEED_VERBS: Record<SeedOperation['verb'], true> = {
@@ -102,14 +49,6 @@ const SEED_AXES: Record<NonNullable<SeedOperation['over']>, true> = {
     category: true,
     year: true,
 };
-
-/** True for an operation Studio reads: one whose verb and axis Studio's wire names. A verb or
- *  axis the Search API adds before Studio knows it stays out of the handoff. */
-const isSeedOperation = (op: Operation): op is Operation & SeedOperation =>
-    Object.hasOwn(SEED_VERBS, op.verb) && (op.over == null || Object.hasOwn(SEED_AXES, op.over));
-
-const operationKey = ({ verb, phrase, over, target_year }: Operation): string =>
-    JSON.stringify([verb, phrase, over ?? null, target_year ?? null]);
 
 /** The most steps one seed carries: the Search API's own cap on a part's
  *  operations, which the harness holds a seed to. */
@@ -255,10 +194,8 @@ export const ROUTE_TO_DATA = 'route-to-data';
 
 /** Studio's URL for a handoff: the question, the token the seeds are
  *  stored under when there are any, how the question came (`via`), the
- *  search's trace id for a routed one, `example=1` for a routed question
- *  that is a Data search example's text (handoffFromExample), and the token
- *  of the turn the automatic move started for Studio to adopt
- *  (`holdToken`, HANDOFF_HOLD_PARAM). */
+ *  search's trace id for a routed one, and `example=1` for a routed question
+ *  that is a Data search example's text (handoffFromExample). */
 export function studioHref(
     question: string,
     token: string | null,
@@ -266,12 +203,10 @@ export function studioHref(
         via = null,
         traceId = null,
         fromExample = false,
-        holdToken = null,
     }: {
         via?: HandoffVia | null;
         traceId?: string | null;
         fromExample?: boolean;
-        holdToken?: string | null;
     } = {},
 ): string {
     const params = new URLSearchParams({ q: question });
@@ -292,10 +227,6 @@ export function studioHref(
         if (fromExample) {
             params.set(HANDOFF_EXAMPLE_PARAM, '1');
         }
-    }
-
-    if (holdToken) {
-        params.set(HANDOFF_HOLD_PARAM, holdToken);
     }
 
     return `/studio?${params}`;

@@ -277,8 +277,8 @@ Changing any of these is fine if the workflows and `deploy/Dockerfile` change in
 - pnpm is the package manager, with a committed `pnpm-lock.yaml` and a `packageManager` field in `package.json`. The pnpm setup in `ci.yml` reads its version from that field and fails without it.
 - TypeScript runs in strict mode on the Next.js App Router.
 - `package.json` defines `lint`, `typecheck`, `test` and `build` scripts, which `ci.yml` runs.
-- `ci.yml` runs on every ready pull request, `deploy.yml` calls it on every push to `dev`, and `deploy-v2.yml` calls it on a push to `v2` unless it already passed on the same tree on the merged pull request (`deploy/README.md`, v2 environment). It runs five jobs in parallel, each on its own checkout and install: `static` (client provenance, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
-- `deploy.yml` deploys to the dev service once `ci` passes, when the push changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `deploy-v2.yml` deploys to the v2 environment once `ci` has passed on the pushed tree, when the client provenance check passes, the commit is still the tip of `v2` and the repository variable `DEPLOY_V2` is `true`.
+- `ci.yml` runs on every ready pull request, `deploy.yml` calls it on every push to `dev`, and `deploy-v2.yml` calls it on a push to `v2` unless it already passed on the same tree on the merged pull request (`deploy/README.md`, v2 environment). It runs five jobs in parallel, each on its own checkout and install: `static` (contract copies, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
+- `deploy.yml` deploys to the dev service once `ci` passes, when the push changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `deploy-v2.yml` deploys to the v2 environment once `ci` has passed on the pushed tree, when the contract copies check passes, the commit is still the tip of `v2` and the repository variable `DEPLOY_V2` is `true`.
 - `next.config.ts` sets `output: 'standalone'`, so `deploy/Dockerfile` can copy the standalone server into the runtime image.
 
 ## Branches and releases
@@ -523,23 +523,16 @@ Parts of the site animate or draw at random: the home page's canvas and Studio's
 
 A capture passes when no more than `--max-pixels <n>` pixels differ outside the masks and the noise (default `0`). `--out <dir>` sets the report directory (default `visual-report`, ignored by git). The directory holds `<route>-<viewport>.base.png`, `.head.png` and `.diff.png` for each capture and a `summary.json` with each capture's differing and noise pixel counts and its result. The command exits 1 when a capture fails, and 2 on bad arguments. The browser installs as for the Studio replay test.
 
-## API client package
+## Contract copies
 
-The Search, Datasets and Graph types come from `@developmentfinance/client`, vendored as `vendor/developmentfinance-client-0.10.0.tgz`. The tarball is the `typescript/` package of the sdk repository, built and packed. It includes the apis pin in `dist/contract-source`. The package version can match a published release while the vendored build differs, so `vendor/developmentfinance-client.provenance.json` beside it names the sdk commit it was packed from and the apis revision that commit's `contract/SOURCE` pins. To refresh the tarball, pack that package into `vendor/`, update the provenance file, and re-lock:
+The site imports no DFO client package. It declares the bodies it reads: `src/lib/search/v2/types.ts` holds the `/v2` ones, `src/lib/search/v1Wire.ts` the v1 search and dataset bodies that stored shares hold and old links are read from, `src/lib/graph/wire.ts` the source documents, and `src/lib/search/catalogue.ts` the search catalogue.
 
-```sh
-cd <sdk checkout>/typescript
-pnpm install && pnpm run build
-pnpm pack --pack-destination <website checkout>/vendor
-cd <website checkout>
-just relock-client
-```
+Three files are copied from the apis repository and formatted with Prettier:
 
-Write the sdk checkout's `git rev-parse HEAD` as `sdk.commit` and its `contract/SOURCE` as `apis.commit` in the provenance file, both as full hashes. Name the sdk commit in the subject of the commit that vendors the tarball, as the earlier ones do (`chore(deps): vendor the client at sdk 82701c8`), and keep it in the pull request title, since a squash merge takes its subject from there. `pnpm check:client-provenance` checks the repository URLs, the pinned revisions, the package's contract source and the commit subject. Run it after committing. CI uses `--upstream v2` or `--upstream main` to check both revisions against their target branches, the sdk's `contract/SOURCE` and the proxy codes at that revision. After these checks pass, CI builds the pinned SDK commit in a fresh checkout with its frozen lockfile and compares the entire uncompressed tar archive with the vendored package. Merge the API and SDK changes with their history intact before merging the website change. If a squash changes a pin, rebuild and vendor the integrated SDK commit.
+- `src/lib/proxy/proxy-codes.json` and `src/lib/proxy/route-tombstones.json`, from the files of the same names in `contract/client/` or, at a revision without that directory, in `packages/client-contract/src/dfo_client_contract/`. The proxy serves its own codes and retired routes from them.
+- `src/lib/search/v2/test/fixtures/runtime-openapi.strict.json`, from `contract/v2/openapi.strict.json`. Tests check the declared `/v2` types, the fixtures and the replies they serve against it.
 
-A new package version packs under a new file name. Point the `@developmentfinance/client` entry in `package.json` and the provenance file's `package` at it, delete the old tarball, then re-lock. `just relock-client` deletes the client's stale directory under `node_modules/.pnpm` (pnpm keeps an installed `file:` package of the same name and version, so a rebuilt tarball is otherwise ignored), has pnpm re-resolve the client's lockfile entries from the tarball with `pnpm install --lockfile-only --fix-lockfile`, runs `pnpm install --frozen-lockfile`, and imports the client to prove it loads. The re-lock needs the registry. It changes the client's entries and those of any dependency the new tarball adds. pnpm 10.34.9 also fills in deprecation notices and writes `eslint-plugin-import`'s peer suffix in one of two equivalent forms, so a re-lock can touch those few lines too. Commit the tarball and the lockfile together.
-
-The tarball carries the statuses of the codes the proxy raises itself. `src/lib/proxy/proxy-codes.json` holds the full file, copied from the apis repository's `contract/client/proxy-codes.json` and formatted with Prettier. Copy it again when the client contract changes it.
+`src/lib/proxy/contract-source.json` names the apis commit all three come from. To update them, copy the three files from one commit on apis' `v2`, run Prettier on them, and write the commit's full hash there. `just check-contract-copies` checks the hash's form. CI runs `pnpm check:contract-copies --upstream v2`, or `--upstream main` for a pull request into `main`, which reads GitHub through `gh` and fails unless the branch holds the commit, each copy holds the same JSON as its file at that commit, and the proxy codes match the branch's own. A proxy code changed on that branch therefore fails CI here until the copies are updated.
 
 ## Conventions
 
@@ -567,47 +560,20 @@ The tarball carries the statuses of the codes the proxy raises itself. `src/lib/
 
 ## Going back from v2
 
-To take v2 away from readers, keep this website's v2 image and turn switches off. The image keeps serving the pages made on v2 with either assistant, and the database needs no change. The image that `main` builds is the last resort, because it cannot read component pages and cannot delete an account.
+This build has no v1 search page and no `/api/v1` mirror, so its `V2_*` switches cannot return readers to v1. With `V2_SEARCH_ENABLED` off, `/data` answers 404 for a new search. Going back means serving the website's previous image, which holds the v1 search and the same v2 readers, beside an API image that has the `/api` routes. The database needs no change.
 
-### With the v2 image
+1. Restore an API image that has the `/api` routes, if the serving one lacks them, with its v2 settings on, `DFO_V2_IDENTITY` and `DFO_V2_MOUNT_COMPONENTS` included. "Switch the readers back to v1" in dfo-apis' `deploy/README.md` gives the checks. Such an image gives out version 1 definitions on `/api` and version 2 on `/v2`.
+2. To take the assistant back too, follow the rollback section of its own deployment guide. `STUDIO_PROMPT_ENABLED` can stay on if the older assistant accepts `hold_removals`.
+3. On the website, turn off `V2_SEARCH_ENABLED`, `V2_STUDIO_SEED_ENABLED`, `V2_GRAPH_ENABLED`, `V2_DOWNLOAD_CITATIONS_ENABLED`, `V2_COMPONENT_SHARE_WRITES_ENABLED` and `V2_COMPONENT_SHARE_REDIRECTS_ENABLED`, and serve the previous image. Do both in one revision, because this build has no search with them off. Keep `V2_COMPONENTS_ENABLED`, `V2_COMPONENT_ACCOUNTS_ENABLED`, `V2_VISITOR_TOKENS_ENABLED` and `V2_VERSIONS_ENABLED` on: they serve the component pages, their files, the citation links and account deletion.
+4. Keep later deploys off the restored image. A push to the environment's branch deploys that branch's commit.
 
-The API needs no change. It gives out version 1 definitions on `/api`, which the assistant that predates v2 reads, and version 2 on `/v2`, which the v2 assistant reads, whatever `DFO_V2_IDENTITY` says. Leave that setting on: the v2 assistant needs it for search and new cards until it is replaced. This holds for an API image that gives each surface its own version, which "The identity version 2 setting" in dfo-apis' `deploy/README.md` says how to check. If only the website goes back and the v2 assistant stays, do step 1 alone. To take both back, go in this order:
+Conversations, datasets, shares, component pages with their embeds and files, and `/v/{cv}` links survive and open, and data made on v2 goes on refreshing. These things stop until this build serves again:
 
-1. On the website, turn off `V2_SEARCH_ENABLED`, `V2_STUDIO_SEED_ENABLED`, `V2_GRAPH_ENABLED`, `V2_DOWNLOAD_CITATIONS_ENABLED`, `V2_COMPONENT_SHARE_WRITES_ENABLED` and `V2_COMPONENT_SHARE_REDIRECTS_ENABLED`. Keep `V2_COMPONENTS_ENABLED`, `V2_COMPONENT_ACCOUNTS_ENABLED`, `V2_VISITOR_TOKENS_ENABLED` and `V2_VERSIONS_ENABLED` on: they serve the component pages, their files, the citation links and account deletion.
-2. Leave the API, its worker and its jobs on the v2 image with `DFO_V2_IDENTITY` and the other v2 settings as they are, since the four website switches that stay on read `/v2`.
-3. Roll the assistant back, by the rollback section of its own deployment guide. `STUDIO_PROMPT_ENABLED` can stay on if the older assistant accepts `hold_removals`.
-
-Search, downloads, Studio for guests and accounts, sign-in with a conversation in progress, and new shares work in this state. Component pages, their embeds and files, `/v/{cv}` links and conversations that the v2 assistant wrote open. Data from v2 goes on refreshing. These things stop:
-
-- A canvas that holds a card made with the v2 assistant cannot get a new live link, and such a card cannot get a new link of its own, live or snapshot. The share dialog says "This cannot be shared as it stands." A snapshot link to the whole canvas works.
-- A card made with the v2 assistant has no menu to change its unit. A page open since before the assistant went back still shows the menu, and Studio answers a pick with "This card's unit cannot change."
 - Studio and the Library make no new component pages. Owners can edit and withdraw the ones they have.
+- With the older assistant, a canvas that holds a card made on v2 cannot get a new live link, and such a card cannot get a new link of its own. A snapshot link to the whole canvas works.
+- With the older assistant, a card made on v2 has no menu to change its unit.
 
-To return to v2, go through the steps in reverse: the v2 assistant, then the six website switches. Conversations, datasets and shares made in between stay.
-
-### With the image from `main`
-
-Use this only if the v2 image cannot serve. Component pages, their embeds and files, and the `/v/{cv}` citation links answer `404` until the v2 image returns. A Get Data link or search share made on v2 shows no data, because `/api` does not serve version 2 definitions. Other shares open. The link of a share whose component page was edited on v2 shows the share as it was before the edit.
-
-1. Keep the API on its v2 image with its v2 settings as they are, `DFO_V2_MOUNT_COMPONENTS` and `DFO_V2_IDENTITY` on, and roll the assistant back as above. This image searches and builds every download through `/api`, at version 1. The components stay stored, and the API can still delete an account's components.
-2. Freeze pushes to this repository's `main`. The next push deploys over the rollback.
-3. Take "Delete account" off the account page, or complete each deletion by hand. The `user_components_deleted` trigger refuses to delete a `user` row until the API confirms that the account's components are gone, and this image never asks the API. The attempt answers 500 after the account's share links and sessions are gone, and the account stays. Find those accounts:
-
-   ```sql
-   SELECT id, deleting_at FROM "user" WHERE deleting_at IS NOT NULL AND components_deleted_at IS NULL;
-   ```
-
-   For each one, call the API's `POST /internal/components/delete-account` as the website's service account. After the API confirms, record it, and the deletion then succeeds. Leave the trigger in place, since without it the account goes and its components stay public.
-
-   ```sql
-   UPDATE "user" SET components_deleted_at = now() WHERE id = '<user id>';
-   ```
-
-4. Ask Library admins to delete nothing published on v2. The deletion answers `204` and withdraws the Library item, but the component page behind it stays public. Find the items deleted anyway, and withdraw their pages once the v2 image is back:
-
-   ```sql
-   SELECT slug, share_id, published_by FROM library_artifact WHERE withdrawn_at IS NOT NULL AND share_id LIKE 'comp\_%';
-   ```
+To return, restore the v2 assistant, then serve this build with the six switches on. An image older than the v2 release is no way back: it cannot read component pages, and "Account deletion and older images" in `deploy/README.md` says what it does to an account deletion.
 
 ## Legacy API retirement
 
@@ -616,27 +582,27 @@ and an optional `sunset_at`. Outside callers get 30 days of notice before
 the switch to v2, and every `/api/v1` route group ends at the switch.
 Review 30 days of website traffic for each group. Record a week of zero
 first-party calls and verify the replacement before adding the group to
-`V1_ROUTE_RETIREMENTS`. An empty list leaves the mirrors in service.
+`V1_ROUTE_RETIREMENTS`. The site has
+no mirror of these groups, so a route whose group is not in the list
+answers `404 not_found`.
 
 The route table in `src/lib/proxy/route-tombstones.json` comes from the API
 client contract. Each retired route returns `410 route_removed` with a
 `next` request for the replacement. Dataset and version reads return new
 response shapes. The indicator table also requires the v2 download checks.
-With `V2_GRAPH_ENABLED`, Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge. The bridge uses the refresh grant in `LIVE_REFRESH_PRINCIPAL`. The public Graph mirror stays available until deletion. The retirement handler preserves replacement links for retired operations after the mirror is removed.
+With `V2_GRAPH_ENABLED`, Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge. The bridge uses the refresh grant in `LIVE_REFRESH_PRINCIPAL`. The retirement handler keeps the replacement links of the retired Graph operations.
 
-The legacy search surface has three entry points:
+Old search links and shares have these entry points:
 
-- `src/components/organisms/DataSearch/v1/` contains the editable v1 page and its editors. With `V2_SEARCH_ENABLED` and `V2_VERSIONS_ENABLED`, the v2 viewer opens old shares and dataset links. Turning off version reads also rolls Search back to the v1 editor. Edited permalinks use the site's `/api/search-restore` route when v2 is on and the v1 editor when it is off.
-- `src/app/api/legacy-search/` serves rollback search. Its path and method allowlist is separate from the public `src/app/api/v1/` mirrors and their unversioned aliases. The site refuses this route once Search and version reads are both enabled.
-- `src/lib/search/v1/` writes search shares to the legacy share store. `storedSearchShare.ts` reads that store while any of its share links are in use.
+- With `V2_SEARCH_ENABLED` and `V2_VERSIONS_ENABLED`, the v2 viewer (`src/components/organisms/DataSearch/v2/`) opens old shares and dataset links, and edited permalinks go through the site's `/api/search-restore` route. The site has no v1 editor: with version reads off `/data` answers 404, and with only Search off it opens v2 shares and v2 dataset links alone (`src/lib/search/searchPage.ts`).
+- `src/app/api/legacy-search/` forwards the v1 reads that `legacySearchTarget` (`src/lib/search/legacySearchPath.ts`) lists, for the site's own pages. It answers 404 once Search and version reads are both enabled.
+- `src/lib/search/storedSearchShare.ts` reads the legacy share store while any of its share links are in use. A new share of a v1 answer is refused with `410 route_removed`.
 
-V2 Search reads catalogue counts and examples through the private Search API. The site uses the refresh grant in `LIVE_REFRESH_PRINCIPAL` for catalogue and edited-link restore calls. The browser sends neither proof. The reply checker uses the full pinned `runtime-openapi.strict.json` document. The generated search fixtures retain the API contract copies recorded in their provenance manifest.
+V2 Search reads catalogue counts and examples through the private Search API. The site uses the refresh grant in `LIVE_REFRESH_PRINCIPAL` for catalogue and edited-link restore calls. The browser sends neither proof. The reply checker uses the full pinned `runtime-openapi.strict.json` document. The search answer fixtures in `src/lib/search/v2/test/fixtures/generated/` are the site's own files, and `fixtures.test.ts` checks each one against the same document.
 
 With version or component reads enabled, the website uses the refresh grant for share creation, reads, history, downloads, snapshots, and deletion. The owner token is a separate credential. A service refusal leaves it intact. Both modes use the same stored records, so existing links and retries survive a rollback. Deploy the API operations before the website. Exact files require the original version and digest. A missing or withdrawn file cannot be replaced with a fresh build.
 
-The `/api/v1` catch-all stays outside the deletion list so retired addresses keep their problem responses and replacement links. `pnpm test:v1-removal` checks the current routes in a disposable copy, removes the files and folders in `v1-folders.txt`, and switches the two compositions. It fails when a module that only v1 loads is missing from the list, checks TypeScript, imports the source modules, and tests the retired handlers. Use `pnpm test:v1-removal --tests` with the test database for the shared suite and `pnpm test:v1-removal --browser` with Chromium for the built site.
-
-To prepare a deletion PR, run `pnpm test:v1-removal --write` on a clean branch in a separate checkout. It applies the same edits to that checkout. Inspect the diff and run all three checks again. Partial removal fails the manifest check.
+The `/api/v1` catch-all (`src/app/api/v1/[[...path]]/route.ts`) and its `/api/presentation` counterpart keep retired addresses on their problem responses and replacement links. `src/lib/proxy/test/tombstones.test.ts` covers them, and `e2e/studio-replay/oldLinks.test.ts` opens old links and shares on the built site.
 
 An archived link with the old website Cloud Run origin can meet ingress
 restrictions at that host. For a link whose original website origin is

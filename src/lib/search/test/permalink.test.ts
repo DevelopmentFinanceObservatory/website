@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-    decodePermalinkState,
-    decodeRestorablePermalink,
-    encodePermalinkState,
-    encodeSearchState,
-} from '../permalink.ts';
+import { decodeRestorablePermalink } from '../permalink.ts';
 import type { PermalinkEdit, PermalinkState } from '../permalink.ts';
 import type { Assumption } from '../types.ts';
+import { encodePermalinkState, encodeSearchState } from './fixtures/permalink.ts';
 
 const declaredDefault: Assumption = {
     kind: 'declared_default',
@@ -70,7 +66,7 @@ const multiEntityEdit: PermalinkEdit = {
     },
 };
 
-test('a PermalinkState round-trips through encode/decode -- a multi-dcid identity edit, a parsed-only edit, and an old identity-only ?s= payload alike', async () => {
+test('a PermalinkState decodes as it was stored, for identity and parsed edits alike', async () => {
     const cases = [
         {
             description: 'a multi-dcid identity edit (a multi-select Apply)',
@@ -103,32 +99,11 @@ test('a PermalinkState round-trips through encode/decode -- a multi-dcid identit
 
     for (const { description, query, edit } of cases) {
         const state: PermalinkState = { query, edits: [edit] };
-        const encoded = await encodePermalinkState(state);
-        const decoded = await decodePermalinkState(encoded);
+        const encoded = encodePermalinkState(state);
+        const decoded = await decodeRestorablePermalink(encoded);
 
         assert.deepEqual(decoded, state, description);
     }
-});
-
-test('an unknown entry_kind is dropped, not decoded', async () => {
-    // Deliberately malformed for this one case (an entry_kind this decoder
-    // doesn't know how to replay): built through the untyped
-    // `encodeSearchState` rather than `encodePermalinkState`/`PermalinkState`.
-    const rawState = {
-        query: 'donor spending',
-        edits: [
-            identityEdit,
-            {
-                part: 1,
-                variableText: 'recipient spending',
-                entry: { entry_kind: 'candidates', variable_text: 'recipient spending' },
-            },
-        ],
-    };
-    const encoded = await encodeSearchState(rawState);
-    const decoded = await decodePermalinkState(encoded);
-
-    assert.deepEqual(decoded, { query: rawState.query, edits: [identityEdit] });
 });
 
 test('an identity edit stored with its base and StatVars decodes to the identity alone', async () => {
@@ -147,7 +122,7 @@ test('an identity edit stored with its base and StatVars decodes to the identity
             },
         ],
     };
-    const decoded = await decodePermalinkState(await encodeSearchState(stored));
+    const decoded = await decodeRestorablePermalink(encodeSearchState(stored));
 
     assert.deepEqual(decoded, { query: stored.query, edits: [identityEdit] });
 });
@@ -168,7 +143,7 @@ test('an assumptions echo Search would refuse is dropped and the edit still repl
             query: 'ODA disbursements',
             edits: [{ ...identityEdit, entry: { ...identityEdit.entry, assumptions: echo } }],
         };
-        const decoded = await decodePermalinkState(await encodeSearchState(stored));
+        const decoded = await decodeRestorablePermalink(encodeSearchState(stored));
 
         assert.deepEqual(decoded, { query: stored.query, edits: [identityEdit] }, description);
     }
@@ -176,18 +151,17 @@ test('an assumptions echo Search would refuse is dropped and the edit still repl
 
 test('decoding refuses a small compressed permalink that expands past the Search body limit', async () => {
     const state = { query: 'x'.repeat(65_536), edits: [identityEdit] };
-    const encoded = await encodeSearchState(state);
+    const encoded = encodeSearchState(state);
 
     assert.match(encoded, /^d\./);
     assert.ok(encoded.length < 1_000);
     assert.equal(await decodeRestorablePermalink(encoded), null);
-    assert.deepEqual(await decodePermalinkState(encoded), state);
 });
 
 test('restore retains valid edits and rejects the whole link when any edit is invalid', async () => {
     const state = { query: 'donor spending', edits: [identityEdit, { ...parsedEdit, part: 2 }] };
 
-    assert.deepEqual(await decodeRestorablePermalink(await encodePermalinkState(state)), state);
+    assert.deepEqual(await decodeRestorablePermalink(encodePermalinkState(state)), state);
 
     for (const bad of [
         { ...state, query: '' },
@@ -200,6 +174,6 @@ test('restore retains valid edits and rejects the whole link when any edit is in
         { ...state, edits: [identityEdit, { ...parsedEdit, entry: { entry_kind: 'candidates' } }] },
         { ...state, edits: [{ ...identityEdit, entry: { ...identityEdit.entry, identity: 'x' } }] },
     ]) {
-        assert.equal(await decodeRestorablePermalink(await encodeSearchState(bad)), null);
+        assert.equal(await decodeRestorablePermalink(encodeSearchState(bad)), null);
     }
 });

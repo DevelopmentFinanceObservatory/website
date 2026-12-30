@@ -3,9 +3,8 @@
  * `mcp-*` header goes either way whatever its case, the cleaned x-dfo-client
  * label goes up, and the public x-dfo-trace-id and x-dfo-commit come back;
  * credentials, the caller headers and the other `x-dfo-*` headers are never
- * copied, bar the write token a route asks for in PRESENTATION_HEADERS and
- * the turn index a Studio stream names (STUDIO_HEADERS). The Graph and
- * Presentation routes carry the conditional and CORS headers both ways
+ * copied, bar the turn index a Studio stream names (STUDIO_HEADERS). The Graph
+ * Explorer's bridge carries the conditional and CORS headers both ways
  * (CONDITIONAL_CORS_HEADERS), and a strong ETag on an encoded body goes back
  * weak.
  */
@@ -16,7 +15,6 @@ import {
     clientResponseHeaders,
     CONDITIONAL_CORS_HEADERS,
     pick,
-    PRESENTATION_HEADERS,
     STUDIO_HEADERS,
     upstreamRequestHeaders,
 } from '../headers.ts';
@@ -128,56 +126,36 @@ const CONDITIONAL_CORS_RESPONSE = {
     vary: 'Origin',
 };
 
-// What each route's pass carries up and back, beyond the defaults.
-const PASSES = [
-    {
-        name: 'CONDITIONAL_CORS_HEADERS (Graph)',
-        pass: CONDITIONAL_CORS_HEADERS,
-        request: CONDITIONAL_CORS_REQUEST,
-        response: CONDITIONAL_CORS_RESPONSE,
-    },
-    {
-        name: 'PRESENTATION_HEADERS',
-        pass: PRESENTATION_HEADERS,
-        request: { ...CONDITIONAL_CORS_REQUEST, 'x-dfo-write-token': 'shw_1' },
-        response: {
-            ...CONDITIONAL_CORS_RESPONSE,
-            'x-dfo-checked-at': '2026-10-29T09:00:00+00:00',
-            'x-dfo-freshness': 'current',
-        },
-    },
-];
-
-for (const { name, pass, request, response } of PASSES) {
-    test(`upstreamRequestHeaders: carries the ${name} a route asks for`, () => {
-        const client = new Headers({
-            ...CONDITIONAL_CORS_REQUEST,
-            'x-dfo-write-token': 'shw_1',
-            'x-dfo-caller-principal': 'spoofed',
-        });
-
-        assert.deepEqual([...upstreamRequestHeaders(client)], []);
-        assert.deepEqual(
-            Object.fromEntries(upstreamRequestHeaders(client, new Headers(), pass.request)),
-            request,
-        );
+test('upstreamRequestHeaders: carries the conditional and CORS headers a route asks for, and not the write token', () => {
+    const client = new Headers({
+        ...CONDITIONAL_CORS_REQUEST,
+        'x-dfo-write-token': 'shw_1',
+        'x-dfo-caller-principal': 'spoofed',
     });
 
-    test(`clientResponseHeaders: carries the ${name} a route asks for`, () => {
-        const upstream = new Headers({
-            ...CONDITIONAL_CORS_RESPONSE,
-            'x-dfo-freshness': 'current',
-            'x-dfo-checked-at': '2026-10-29T09:00:00+00:00',
-            'x-dfo-write-token': 'shw_1',
-        });
+    assert.deepEqual([...upstreamRequestHeaders(client)], []);
+    assert.deepEqual(
+        Object.fromEntries(
+            upstreamRequestHeaders(client, new Headers(), CONDITIONAL_CORS_HEADERS.request),
+        ),
+        CONDITIONAL_CORS_REQUEST,
+    );
+});
 
-        assert.deepEqual([...clientResponseHeaders(upstream)], []);
-        assert.deepEqual(
-            Object.fromEntries(clientResponseHeaders(upstream, new Headers(), pass.response)),
-            response,
-        );
+test('clientResponseHeaders: carries the conditional and CORS headers a route asks for, and not the write token', () => {
+    const upstream = new Headers({
+        ...CONDITIONAL_CORS_RESPONSE,
+        'x-dfo-write-token': 'shw_1',
     });
-}
+
+    assert.deepEqual([...clientResponseHeaders(upstream)], []);
+    assert.deepEqual(
+        Object.fromEntries(
+            clientResponseHeaders(upstream, new Headers(), CONDITIONAL_CORS_HEADERS.response),
+        ),
+        CONDITIONAL_CORS_RESPONSE,
+    );
+});
 
 test('clientResponseHeaders: carries the turn index a Studio stream names', () => {
     const upstream = new Headers({ 'x-dfo-turn-index': '4' });

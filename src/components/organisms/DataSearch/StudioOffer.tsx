@@ -12,15 +12,14 @@ import Button from '@/components/atoms/Button/Button';
  *  route's early frame while the search keeps running beneath it, or an
  *  automatic move the reader stayed out of. A click hands the question over
  *  with the trace id the route's frame carried, or the answer's once it has
- *  landed (DataSearch's openStudio). The page shows no other Studio action
- *  meanwhile. A requires_analysis decline shows none: its own callout
- *  carries the card's actions (DataSearch's declineOffers). `inPlace` is
- *  the card that takes over the move's callout in its slot. The text swaps
- *  where it stands, and only the button fades in. `focusOnMount` moves
- *  focus to its button as it mounts, when nothing else holds focus. `onData`, given for a
- *  move a guest with no free prompt left would make, adds "Search the data
- *  instead", which searches the question as data, as staying out of the
- *  move does. */
+ *  landed. The page shows no other Studio action meanwhile. A
+ *  requires_analysis decline shows none: its own callout carries the card's
+ *  actions. `inPlace` is the card that takes over the move's callout in its
+ *  slot. The text swaps where it stands, and only the button fades in.
+ *  `focusOnMount` moves focus to its button as it mounts, when nothing else
+ *  holds focus. `onData`, given for a move a guest with no free prompt left
+ *  would make, adds "Search the data instead", which searches the question as
+ *  data, as staying out of the move does. */
 const StudioOffer = ({
     onStudio,
     onData,

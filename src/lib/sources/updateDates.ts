@@ -83,11 +83,6 @@ const SHORT_MONTHS = [
 export const shortDateText = (date: Date): string =>
     `${date.getUTCDate()} ${SHORT_MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 
-/** The day a moment falls on in the reader's own time zone, in the short
- *  form of `shortDateText`. */
-export const localShortDateText = (moment: Date): string =>
-    shortDateText(new Date(Date.UTC(moment.getFullYear(), moment.getMonth(), moment.getDate())));
-
 /** Whether the next refresh is overdue: its month precedes `now`'s month in
  *  UTC. A refresh due this month is not overdue, nor is text that names no
  *  date. */

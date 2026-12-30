@@ -10,30 +10,49 @@
  * no examples.
  */
 
-import type {
-    AidCounts,
-    CatalogueExampleSentence,
-    CatalogueResponse,
-    Counts,
-    PlaceCounts,
-} from '@developmentfinance/client/wire';
-
 /** One example sentence: a checked template filled with a place. */
-export type CatalogueExample = CatalogueExampleSentence;
+export type CatalogueExample = {
+    text: string;
+    template: string;
+    stat_var: string;
+    place: string;
+};
+
+/** The donors and recipients of the aid data, and its first and last years. */
+export type AidCounts = {
+    donors: number;
+    recipients: number;
+    years: { first: number; last: number } | null;
+};
 
 /** What DFO holds as a whole. `indicators` counts the StatVars search can
  *  serve and `datasets` the source datasets behind them. The page shows no
  *  split by origin, so it reads no `by_origin`. */
-export type CatalogueCounts = Omit<Counts, 'by_origin'>;
+export type CatalogueCounts = {
+    indicators: number;
+    datasets: number;
+    publishers: number;
+    countries: number;
+    aid: AidCounts;
+};
+
+/** What DFO holds of one country. */
+export type PlaceCounts = {
+    publishers: number;
+    variables: number;
+    aid: AidCounts;
+};
 
 /** The whole catalogue (`GET /api/search/catalogue`). */
-export type SearchCatalogue = Omit<CatalogueResponse, 'counts'> & { counts: CatalogueCounts };
+export type SearchCatalogue = {
+    catalogue_version: string;
+    counts: CatalogueCounts;
+    examples: CatalogueExample[];
+};
 
 /** One country's catalogue (`?place=`): its counts, and the examples with
  *  data there, filled with its name. */
-export type PlaceCatalogue = Omit<CatalogueResponse, 'counts'> & { counts: PlaceCounts };
-
-export type { AidCounts, PlaceCounts };
+export type PlaceCatalogue = Omit<SearchCatalogue, 'counts'> & { counts: PlaceCounts };
 
 /** The starting point's own question. Asked as a search, it shows the
  *  starting point from the catalogue the page already holds, with no search

@@ -1,13 +1,10 @@
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 
 import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
 import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
-import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
-import { legacySearch } from '@/lib/search/legacySearchComposition';
 import { getSearchShare } from '@/lib/search/storedSearchShare';
 import { linkFormatOf, searchPageFor } from '@/lib/search/searchPage';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
@@ -15,7 +12,6 @@ import { studioSeedEnabled } from '@/lib/search/studioSeedSetting';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { visitorIsGuest } from '@/lib/search/studioRoute';
-import { studioGuestChallenge } from '@/lib/studio/guestAccess';
 import { guestPromptAllowance } from '@/lib/studio/promptAllowance';
 
 // Rendered per request, so `next build` does not depend on the API
@@ -58,29 +54,25 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         linkFormat: linkFormatOf(url),
     });
 
+    if (page === null) notFound();
+
     const [catalogue, guest] = await Promise.all([
         loadSearchCatalogue(),
         visitorIsGuest(getSession),
     ]);
-    const Search = page === 'v2' ? DataSearchV2 : await legacySearch.loadEditor();
-    if (!Search) notFound();
-    const GraphNotes = graphV2Enabled() ? await legacySearch.loadGraphNotes() : null;
-    const guestVerificationRequired =
-        page !== 'v2' && guest && Boolean(studioGuestChallenge(await headers()));
-    const search = (
-        <Search
-            catalogue={catalogue}
-            guest={guest}
-            guestPrompts={guestPromptAllowance()}
-            studioRouting={studioRoutingEnabled()}
-            studioSeed={studioSeedEnabled()}
-            versions={versionsEnabled()}
-            {...(page === 'v2' && !searchV2 && { startNewOnServer: true })}
-            {...(guestVerificationRequired && { guestVerificationRequired: true })}
-        />
-    );
 
-    return <main>{GraphNotes ? <GraphNotes v2>{search}</GraphNotes> : search}</main>;
+    return (
+        <main>
+            <DataSearchV2
+                catalogue={catalogue}
+                guest={guest}
+                guestPrompts={guestPromptAllowance()}
+                studioRouting={studioRoutingEnabled()}
+                studioSeed={studioSeedEnabled()}
+                {...(!searchV2 && { startNewOnServer: true })}
+            />
+        </main>
+    );
 };
 
 export default DataPage;

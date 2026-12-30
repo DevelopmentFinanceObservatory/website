@@ -23,7 +23,6 @@ import { tableUnit } from '../studio/tableFit.ts';
 import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
 import {
     CACHE,
-    codedPageJson,
     COMPONENT_BASE,
     componentJson,
     datasetRef,
@@ -1101,7 +1100,7 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
                         `${APIS}/v2/components/${ID}?expand=items&revision=1`,
                     );
                     assert.equal(new Headers(init?.headers).get('authorization'), null);
-                    return codedPageJson(page);
+                    return componentJson(page);
                 },
             },
             ID,

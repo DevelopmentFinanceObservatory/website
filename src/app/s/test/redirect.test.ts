@@ -7,7 +7,6 @@ import { setImmediate } from 'node:timers/promises';
 import {
     apisReplies,
     CACHE,
-    codedPageJson,
     COMPONENT_BASE,
     componentJson,
     datasetRef,
@@ -193,7 +192,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
                 };
 
                 return code
-                    ? codedPageJson({ ...page, share_code: code }, DRAWN)
+                    ? componentJson({ ...page, share_code: code }, DRAWN)
                     : drawingJson(page);
             }
 
@@ -208,7 +207,7 @@ test('issued share and embed URLs redirect only to readable equivalent component
                     revisions: [{ revision: pageRevision, created_at: COMPONENT_BASE.created_at }],
                 };
 
-                return code ? codedPageJson({ ...page, share_code: code }) : componentJson(page);
+                return code ? componentJson({ ...page, share_code: code }) : componentJson(page);
             }
 
             if (sameFrame && pathname.includes(OLD_FRAME)) {
@@ -512,7 +511,7 @@ test("a component page's code serves the page, its files and its embed at the ad
     const CODE = 'Page5678';
     const calls: string[] = [];
     let read = () =>
-        codedPageJson({
+        componentJson({
             ...COMPONENT_BASE,
             id: PAGE,
             kind: 'page',

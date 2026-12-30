@@ -43,12 +43,9 @@ jobs:
         if: github.event.pull_request.draft != true
         runs-on: ubuntu-latest
         steps:
-            # Full history: the client provenance check reads the subject of the
-            # last commit that touched the vendored tarball. No job here pushes,
-            # so none keeps the token in .git/config.
+            # No job here pushes, so none keeps the token in .git/config.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  fetch-depth: 0
                   persist-credentials: false
 
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -61,13 +58,13 @@ jobs:
             - name: Install
               run: pnpm install --frozen-lockfile
 
-            # Check the package against the sdk commit and the contract it
-            # pins in apis. A release to main must use integrated revisions.
-            - name: Check client provenance
+            # Compares the files copied from apis with the commit they name. A
+            # release to main needs that commit on apis' main.
+            - name: Check contract copies
               env:
                   GH_TOKEN: ${{ github.token }}
                   TARGET: ${{ github.base_ref == 'main' && 'main' || 'v2' }}
-              run: pnpm check:client-provenance --upstream "$TARGET"
+              run: pnpm check:contract-copies --upstream "$TARGET"
 
             - name: Lint
               run: pnpm lint
@@ -77,9 +74,6 @@ jobs:
 
             - name: Typecheck
               run: pnpm typecheck
-
-            - name: Verify the v1 removal manifest
-              run: pnpm test:v1-removal
 
     test:
         if: github.event.pull_request.draft != true
@@ -125,9 +119,7 @@ jobs:
                   PGUSER: postgres
                   PGPASSWORD: postgres
                   DFO_V2_REPLY_CHECK: enforce
-              run: |
-                  pnpm test
-                  pnpm test:v1-removal --tests
+              run: pnpm test
 
     # Each shard builds the site itself, which takes about as long as
     # passing .next between jobs would, and keeps the standalone server's
@@ -205,15 +197,6 @@ jobs:
             # build it pins, with the system libraries it needs.
             - name: Install headless Chromium
               run: pnpm exec playwright-core install --with-deps --only-shell chromium
-
-            - name: Browse the website after removing v1
-              if: matrix.shard == 1
-              env:
-                  PGHOST: localhost
-                  PGPORT: 5432
-                  PGUSER: postgres
-                  PGPASSWORD: postgres
-              run: pnpm test:v1-removal --browser
 
             - name: Studio replay
               env:
