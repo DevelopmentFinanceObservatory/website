@@ -7,7 +7,7 @@ import {
     type EnrichmentGroup,
     inFileNote,
 } from '../downloadOptions.ts';
-import { operationProgressText } from '../operationPoll.ts';
+import { operationProgressText } from '../operationProgress.ts';
 
 const PROVIDER_KINDS = 'official, private or a total';
 const RECIPIENT_KINDS = 'a country or organisation, private or a total';

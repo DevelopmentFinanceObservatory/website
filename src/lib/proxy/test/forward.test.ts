@@ -506,36 +506,16 @@ test("forward: the proxy's own 429 and 502 carry the trace id", async (t) => {
     assert.equal(refused.headers.get('retry-after'), '30');
 });
 
-test('forward: a first-party read that fails logs its status and code, and an unset proof is a 502', async (t) => {
+test('forward: a first-party read that fails logs its status and code', async (t) => {
     const logged = t.mock.method(console, 'error', () => {});
-    const { LIVE_REFRESH_PRINCIPAL } = process.env;
+    const res = await firstParty('/internal/x?revision=1');
 
-    t.after(() => {
-        if (LIVE_REFRESH_PRINCIPAL === undefined) delete process.env.LIVE_REFRESH_PRINCIPAL;
-        else process.env.LIVE_REFRESH_PRINCIPAL = LIVE_REFRESH_PRINCIPAL;
-    });
-
-    for (const [principal, status, line] of [
-        [undefined, 502, { status: undefined, code: 'proof_unset' }],
-        ['wrong', 401, { status: 401, code: 'unauthenticated' }],
-    ] as const) {
-        if (principal) process.env.LIVE_REFRESH_PRINCIPAL = principal;
-        else delete process.env.LIVE_REFRESH_PRINCIPAL;
-
-        const res = await forward(new Request('http://site.test/api/v1/x') as NextRequest, {
-            target: `${base}/internal/x?revision=1`,
-            unreachable: 'The component drawing is unreachable.',
-            firstParty: true,
-        });
-
-        assert.equal(res.status, status);
-        await res.body?.cancel();
-        assert.deepEqual(
-            logged.mock.calls.map((entry) => entry.arguments[1]),
-            [{ path: '/internal/x', ...line }],
-        );
-        logged.mock.resetCalls();
-    }
+    assert.equal(res.status, 401);
+    await res.body?.cancel();
+    assert.deepEqual(
+        logged.mock.calls.map((entry) => entry.arguments[1]),
+        [{ path: '/internal/x', status: 401, code: 'unauthenticated' }],
+    );
 });
 
 const firstParty = async (path: string): Promise<Response> =>
@@ -547,13 +527,6 @@ const firstParty = async (path: string): Promise<Response> =>
 
 test('forward: a first-party 304 or not_found is relayed unlogged, and a 404 of no route is logged', async (t) => {
     const logged = t.mock.method(console, 'error', () => {});
-    const { LIVE_REFRESH_PRINCIPAL } = process.env;
-
-    process.env.LIVE_REFRESH_PRINCIPAL = 'proof';
-    t.after(() => {
-        if (LIVE_REFRESH_PRINCIPAL === undefined) delete process.env.LIVE_REFRESH_PRINCIPAL;
-        else process.env.LIVE_REFRESH_PRINCIPAL = LIVE_REFRESH_PRINCIPAL;
-    });
 
     for (const [path, status, body, logs] of [
         ['/internal/unchanged', 304, '', 0],
@@ -573,18 +546,12 @@ test(
     { timeout: 10_000 },
     async (t) => {
         const logged = t.mock.method(console, 'error', () => {});
-        const { LIVE_REFRESH_PRINCIPAL } = process.env;
         const { setTimeout: wait } = globalThis;
 
         // A hundredth of each wait of the proxy's. Node's HTTP client passes its timers an argument,
         // and they keep their time.
         t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms = 0, ...args: []) =>
             wait(run, args.length ? ms : ms / 100, ...args)) as typeof setTimeout);
-        process.env.LIVE_REFRESH_PRINCIPAL = 'proof';
-        t.after(() => {
-            if (LIVE_REFRESH_PRINCIPAL === undefined) delete process.env.LIVE_REFRESH_PRINCIPAL;
-            else process.env.LIVE_REFRESH_PRINCIPAL = LIVE_REFRESH_PRINCIPAL;
-        });
 
         // Only a refusal worth another try says so, with the wait the upstream names.
         for (const [path, refused, retry, wait] of [

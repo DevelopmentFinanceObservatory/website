@@ -1,8 +1,8 @@
 /**
  * `cardDownload.ts`: what a card's Download Data offers, the URLs it and the
  * proxy call, and how a file or a refusal comes back. The export route is
- * stubbed with the headers and refusal bodies dfo-apis serves for
- * `GET /api/presentation/components/{id}/revisions/{rev}/data`.
+ * stubbed with the headers and refusal bodies the site's
+ * `GET /api/studio/components/{id}/revisions/{rev}/data` answers.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,7 +15,6 @@ import {
     cardRefOf,
     cardRevisions,
     restoreCardRevisions,
-    componentDataTarget,
     fetchCardData,
     PINNED_FIRST_CHOICE,
     pinnedDownloadHref,
@@ -101,17 +100,6 @@ test('cardDataUrl: names the revision in the path and the file in the query', ()
     assert.equal(
         cardDataUrl(REF, { format: 'xlsx', bundle: false }),
         '/api/studio/components/cmp_9f8e/revisions/3/data?format=xlsx&bundle=false',
-    );
-});
-
-test('componentDataTarget: the proxy forwards to the export route with the query as sent', () => {
-    assert.equal(
-        componentDataTarget('https://apis.example', 'cmp_9f8e', '3', '?format=csv&bundle=true'),
-        'https://apis.example/api/presentation/components/cmp_9f8e/revisions/3/data?format=csv&bundle=true',
-    );
-    assert.equal(
-        componentDataTarget('https://apis.example', 'cmp/../x', '3', ''),
-        'https://apis.example/api/presentation/components/cmp%2F..%2Fx/revisions/3/data',
     );
 });
 

@@ -15,12 +15,12 @@ const DETAIL = 'Wait a minute.';
 const textOf = (mode: Mode, code: string | null, retryable = false) =>
     shareFailure(mode, shareRefused({ retryable, detail: DETAIL }, code)).text;
 
-test('shareFailure says an unavailable pin door is temporary', () => {
-    const text = textOf('snapshot', 'pin_unavailable', true);
+test('shareFailure says a snapshot the data platform cannot keep for now is temporary', () => {
+    const text = textOf('snapshot', 'service_unavailable', true);
 
-    assert.notEqual(text, textOf('snapshot', 'pin_refused'));
+    assert.notEqual(text, textOf('snapshot', 'service_unavailable'));
     assert.notEqual(text, DETAIL);
-    assert.equal(textOf('snapshot', 'service_unavailable', true), text);
+    assert.equal(textOf('live', 'service_unavailable', true), DETAIL);
 });
 
 test('shareFailure words a v2 share refusal by its code and cause, in either mode', () => {

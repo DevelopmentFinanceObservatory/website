@@ -3,6 +3,7 @@ import '../../test/serverModules.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { setEnv } from '../../test/siteProof.ts';
 import { registerStudioGuest } from '../guestRegistration.ts';
 
 process.env.CALLER_HMAC_KEY = 'test-guest-key';
@@ -13,25 +14,13 @@ const { guestDeps, registerGuest } = await import('../../tokens/issue.ts');
 const { studioGuestChallenge, verifiedStudioGuest } = await import('../guestAccess.ts');
 
 test('Studio registration sends one same-origin challenge and reuses the issued identity', async (t) => {
-    const env = { ...process.env };
     const deps = { ...guestDeps };
-    const keys = [
-        'V2_COMPONENTS_ENABLED',
-        'V2_VISITOR_TOKENS_ENABLED',
-        'CALLER_HMAC_KEY',
-        'TURNSTILE_SITE_KEY',
-        'TURNSTILE_SECRET_KEY',
-    ];
     t.after(() => {
         Object.assign(guestDeps, deps);
-        for (const key of keys) {
-            if (env[key] === undefined) delete process.env[key];
-            else process.env[key] = env[key];
-        }
     });
-    Object.assign(process.env, {
-        V2_COMPONENTS_ENABLED: 'true',
-        V2_VISITOR_TOKENS_ENABLED: 'true',
+    setEnv(t, {
+        DFO_TOKEN_SIGNING_KEY: 'set',
+        DFO_TOKEN_ISSUER: 'https://site.test',
         CALLER_HMAC_KEY: 'test-guest-key',
         TURNSTILE_SITE_KEY: 'site-test',
         TURNSTILE_SECRET_KEY: 'secret-test',
@@ -89,6 +78,6 @@ test('Studio registration sends one same-origin challenge and reuses the issued 
     });
     assert.equal(await registerStudioGuest('verified'), 'limited');
     assert.equal(verifiedStudioGuest(incoming), false);
-    delete process.env.V2_COMPONENTS_ENABLED;
+    setEnv(t, { DFO_TOKEN_SIGNING_KEY: undefined });
     assert.equal(studioGuestChallenge(new Headers()), undefined);
 });

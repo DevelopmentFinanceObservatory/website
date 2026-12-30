@@ -5,7 +5,7 @@ import { and, isNull, sql } from 'drizzle-orm';
 import { guestMove, user as userTable } from '../../../db/schema';
 import { unfenced } from '../chat/shareTokens';
 import { GUEST_COOKIE, guestSubject } from '../tokens/guest';
-import { componentAccountsEnabled, settlePendingMoves, type ServedDb } from './componentAccounts';
+import { settlePendingMoves, type ServedDb } from './componentAccounts';
 
 // A session read waits on the moves, so each gets one short attempt.
 const SESSION_READ = { attempts: 1, timeoutMs: 2_000 };
@@ -64,8 +64,7 @@ const recordGuestMove = async (db: ServedDb, guest: string, userId: string): Pro
  * being deleted takes no guest, and the cookie stays.
  *
  * Every move recorded for `user` is then tried, here and at each of their
- * session reads in any browser, until dfo-apis ends it. While
- * V2_COMPONENT_ACCOUNTS_ENABLED is off, the pairs are only kept.
+ * session reads in any browser, until dfo-apis ends it.
  */
 export const settleGuestMoves = async (
     ctx: HookContext,
@@ -92,8 +91,6 @@ export const settleGuestMoves = async (
             });
         }
     }
-
-    if (!componentAccountsEnabled()) return;
 
     try {
         await settlePendingMoves(db, user, signIn ? {} : SESSION_READ);

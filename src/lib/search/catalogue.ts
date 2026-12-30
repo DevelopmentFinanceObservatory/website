@@ -1,5 +1,5 @@
 /**
- * The search catalogue (`GET /api/search/catalogue`, and `?place=<dcid>` for
+ * The search catalogue (`GET /internal/search/catalogue`, and `?place=<dcid>` for
  * one country): the counts behind the scope line and the example sentences
  * the starting point, a declined answer and the idle prompt's chips offer.
  * Every example has been checked to resolve, so a click runs it as a search.
@@ -43,7 +43,7 @@ export type PlaceCounts = {
     aid: AidCounts;
 };
 
-/** The whole catalogue (`GET /api/search/catalogue`). */
+/** The whole catalogue (`GET /internal/search/catalogue`). */
 export type SearchCatalogue = {
     catalogue_version: string;
     counts: CatalogueCounts;

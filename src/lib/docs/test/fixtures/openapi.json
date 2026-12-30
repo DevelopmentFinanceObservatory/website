@@ -1,24 +1,41 @@
 {
     "openapi": "3.1.0",
-    "info": { "title": "DFO APIs", "version": "1.0" },
+    "info": {
+        "title": "DFO APIs",
+        "version": "1.0"
+    },
     "tags": [
-        { "name": "Search", "description": "Resolve a plain-language data question." },
-        { "name": "Datasets", "description": "Read dataset definitions and versions." },
-        { "name": "Skills", "description": "Agent skills, which the site does not publish." },
-        { "name": "Codes", "description": "Look up a problem code." }
+        {
+            "name": "answers",
+            "description": "Resolve a plain-language data question."
+        },
+        {
+            "name": "datasets",
+            "description": "Read dataset definitions."
+        },
+        {
+            "name": "versions",
+            "description": "Read dataset versions."
+        },
+        {
+            "name": "internal",
+            "description": "First-party reads, which the site does not publish."
+        }
     ],
     "paths": {
-        "/api/search/resolve": {
+        "/v2/search/resolve": {
             "post": {
-                "operationId": "search_resolve",
-                "tags": ["Search"],
-                "summary": "Resolve",
-                "description": "Resolve a question to dataset definitions. `POST /api/search/resolve` streams its answer.",
+                "operationId": "resolveQuestion",
+                "tags": ["answers"],
+                "summary": "Resolve a question",
+                "description": "Resolve a question to dataset definitions. `POST /v2/search/resolve` streams its answer.",
                 "requestBody": {
                     "required": true,
                     "content": {
                         "application/json": {
-                            "schema": { "$ref": "#/components/schemas/ResolveRequest" }
+                            "schema": {
+                                "$ref": "#/components/schemas/ResolveRequest"
+                            }
                         }
                     }
                 },
@@ -27,61 +44,77 @@
                         "description": "The answer.",
                         "content": {
                             "application/json": {
-                                "schema": { "$ref": "#/components/schemas/ResolveResponse" }
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResolveResponse"
+                                }
                             }
                         }
                     },
-                    "429": { "$ref": "#/components/responses/RateLimited" }
+                    "429": {
+                        "$ref": "#/components/responses/RateLimited"
+                    }
                 }
             }
         },
-        "/api/datasets/{id}": {
+        "/v2/datasets/{id}": {
             "parameters": [
                 {
                     "name": "id",
                     "in": "path",
                     "required": true,
                     "description": "The dataset's id.",
-                    "schema": { "type": "string" }
+                    "schema": {
+                        "type": "string"
+                    }
                 }
             ],
             "get": {
-                "operationId": "datasets_get_definition",
-                "tags": ["Datasets"],
-                "summary": "Get Definition",
+                "operationId": "getDataset",
+                "tags": ["datasets"],
+                "summary": "Get definition",
                 "responses": {
                     "200": {
                         "description": "The definition.",
                         "content": {
                             "application/json": {
-                                "schema": { "$ref": "#/components/schemas/Definition" }
+                                "schema": {
+                                    "$ref": "#/components/schemas/Definition"
+                                }
                             }
                         }
                     },
-                    "404": { "$ref": "#/components/responses/NotFound" }
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
                 }
             },
             "delete": {
-                "operationId": "datasets_delete_definition",
-                "tags": ["Datasets"],
-                "summary": "Delete Definition",
+                "operationId": "deleteDataset",
+                "tags": ["datasets"],
+                "summary": "Delete definition",
                 "responses": {
-                    "204": { "description": "Deleted." },
-                    "404": { "$ref": "#/components/responses/NotFound" }
+                    "204": {
+                        "description": "Deleted."
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
                 }
             }
         },
-        "/api/datasets/{id}/versions": {
+        "/v2/datasets/{id}/versions": {
             "get": {
-                "operationId": "datasets_list_versions",
-                "tags": ["Datasets"],
-                "summary": "List Versions",
+                "operationId": "listVersions",
+                "tags": ["versions"],
+                "summary": "List versions",
                 "parameters": [
                     {
                         "name": "limit",
                         "in": "query",
                         "description": "At most this many versions.",
-                        "schema": { "type": "integer" }
+                        "schema": {
+                            "type": "integer"
+                        }
                     }
                 ],
                 "responses": {
@@ -91,7 +124,9 @@
                             "application/json": {
                                 "schema": {
                                     "type": "array",
-                                    "items": { "$ref": "#/components/schemas/Version" }
+                                    "items": {
+                                        "$ref": "#/components/schemas/Version"
+                                    }
                                 }
                             }
                         }
@@ -99,31 +134,49 @@
                 }
             }
         },
-        "/api/skills": {
+        "/v/{cv}": {
             "get": {
-                "operationId": "skills_list",
-                "tags": ["Skills"],
-                "summary": "List Skills",
-                "responses": { "200": { "description": "The skills." } }
-            }
-        },
-        "/codes/{code}": {
-            "get": {
-                "operationId": "codes_get_code",
-                "tags": ["Codes"],
-                "summary": "Get Code",
+                "operationId": "getCitation",
+                "tags": ["versions"],
+                "summary": "Open a citation",
                 "parameters": [
                     {
-                        "name": "code",
+                        "name": "cv",
                         "in": "path",
                         "required": true,
-                        "schema": { "type": "string" }
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
-                    "200": { "description": "The code's registry entry." },
-                    "404": { "$ref": "#/components/responses/NotFound" }
+                    "200": {
+                        "description": "The version's facts."
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
                 }
+            }
+        },
+        "/internal/skills": {
+            "get": {
+                "operationId": "listSkills",
+                "tags": ["internal"],
+                "summary": "List skills",
+                "responses": {
+                    "200": {
+                        "description": "The skills.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Skill"
+                                }
+                            }
+                        }
+                    }
+                },
+                "x-internal": true
             }
         }
     },
@@ -132,34 +185,68 @@
             "ResolveRequest": {
                 "type": "object",
                 "required": ["question"],
-                "properties": { "question": { "type": "string", "description": "The question." } }
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "description": "The question."
+                    }
+                }
             },
             "ResolveResponse": {
                 "type": "object",
                 "properties": {
                     "definitions": {
                         "type": "array",
-                        "items": { "$ref": "#/components/schemas/Definition" }
+                        "items": {
+                            "$ref": "#/components/schemas/Definition"
+                        }
                     }
                 }
             },
-            "Definition": { "type": "object", "properties": { "id": { "type": "string" } } },
+            "Definition": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    }
+                }
+            },
             "Version": {
                 "type": "object",
-                "properties": { "content_version": { "type": "string" } }
+                "properties": {
+                    "content_version": {
+                        "type": "string"
+                    }
+                }
             },
             "Problem": {
                 "type": "object",
-                "properties": { "code": { "type": "string" }, "detail": { "type": "string" } }
+                "properties": {
+                    "code": {
+                        "type": "string"
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                }
             },
-            "Skill": { "type": "object", "properties": { "name": { "type": "string" } } }
+            "Skill": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    }
+                }
+            }
         },
         "responses": {
             "RateLimited": {
                 "description": "Too many requests: the caller's allowance is spent.",
                 "content": {
                     "application/problem+json": {
-                        "schema": { "$ref": "#/components/schemas/Problem" }
+                        "schema": {
+                            "$ref": "#/components/schemas/Problem"
+                        }
                     }
                 }
             },
@@ -167,7 +254,9 @@
                 "description": "No such resource.",
                 "content": {
                     "application/problem+json": {
-                        "schema": { "$ref": "#/components/schemas/Problem" }
+                        "schema": {
+                            "$ref": "#/components/schemas/Problem"
+                        }
                     }
                 }
             }

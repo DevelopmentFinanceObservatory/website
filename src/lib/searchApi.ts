@@ -1,6 +1,5 @@
 /**
- * The dfo-apis origin (the Search, Datasets and graph APIs) that the server
- * calls and the /api/search|datasets|graph proxy forwards to. It has no
+ * The dfo-apis origin that the server calls and the /v2 gateway forwards to. It has no
  * default, so a deploy without SEARCH_API_BASE fails instead of quietly
  * reaching another environment's API.
  *

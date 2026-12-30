@@ -7,7 +7,12 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { applyMigrations } from '../../../../db/apply-migrations.ts';
 import { user } from '../../../../db/schema.ts';
 import { createTestDatabase } from '../../../../db/test/harness.ts';
-import { COMPONENT_BASE, componentJson, datasetRef } from '../../test/contractBodies.ts';
+import {
+    COMPONENT_BASE,
+    componentJson,
+    datasetRef,
+    storeFetches,
+} from '../../test/contractBodies.ts';
 
 // Types only: the modules load after ../../test/serverModules.ts below.
 import type { LibraryAdminDeps, LibraryStore } from '../admin.ts';
@@ -44,7 +49,7 @@ const fakeApis = () => {
         const url = new URL(String(input));
         const method = init?.method ?? 'GET';
 
-        if (method === 'POST' && url.pathname === '/api/presentation/shares') {
+        if (method === 'POST' && url.pathname === '/internal/presentation/shares') {
             const body = JSON.parse(String(init?.body)) as CreateBody;
             const id = `Share${String((shareCount += 1)).padStart(3, '0')}`;
 
@@ -62,7 +67,7 @@ const fakeApis = () => {
             return state.takeDownStatus < 300
                 ? new Response(null, { status: state.takeDownStatus })
                 : Response.json(
-                      { code: 'transient_unavailable', retryable: true },
+                      { code: 'service_unavailable', retryable: true },
                       { status: state.takeDownStatus },
                   );
         }
@@ -74,7 +79,7 @@ const fakeApis = () => {
         created,
         takenDown,
         state,
-        backend: { base: 'https://apis.example', fetch: fetcher, nameCaller: () => {} },
+        backend: { base: 'https://apis.example', ...storeFetches(fetcher), nameCaller: () => {} },
     };
 };
 
@@ -441,8 +446,6 @@ test('library admin handlers', async (t) => {
         async (st) => {
             const { generateKeyPairSync } = await import('node:crypto');
             const settings = {
-                V2_COMPONENTS_ENABLED: 'true',
-                V2_COMPONENT_SHARE_WRITES_ENABLED: 'true',
                 DFO_TOKEN_ISSUER: SITE,
                 DFO_TOKEN_SIGNING_KEY: JSON.stringify({
                     ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
@@ -510,7 +513,11 @@ test('library admin handlers', async (t) => {
             const publish = (key: string, patch: Partial<LibraryStore> = {}) => {
                 const { deps } = depsFor(patch);
 
-                deps.shares = () => ({ base: SITE, fetch: fetcher, nameCaller: () => {} });
+                deps.shares = () => ({
+                    base: SITE,
+                    ...storeFetches(fetcher),
+                    nameCaller: () => {},
+                });
 
                 const native = {
                     ...chart('native', 1, 'IDS'),

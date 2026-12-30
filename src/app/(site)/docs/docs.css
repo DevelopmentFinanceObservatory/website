@@ -1002,20 +1002,6 @@
     color: var(--color-text-muted);
 }
 
-[data-docs-scope] .docs-api-service {
-    margin: 0 0 0 calc(1.75 * var(--docs-rem));
-    padding-block: calc(0.75 * var(--docs-rem)) var(--docs-rem);
-    font-size: calc(0.875 * var(--docs-rem));
-    color: var(--color-text-muted);
-}
-
-[data-docs-scope] .docs-api-service a {
-    color: var(--color-text);
-    text-decoration: underline;
-    text-decoration-color: var(--color-sage-dark);
-    text-underline-offset: 0.2em;
-}
-
 @media (hover: hover) {
     [data-docs-scope] .docs-api-operation-link:hover .docs-api-path {
         text-decoration: underline;
@@ -1025,8 +1011,7 @@
 }
 
 @media (width < 41.25rem) {
-    [data-docs-scope] .docs-api-operations,
-    [data-docs-scope] .docs-api-service {
+    [data-docs-scope] .docs-api-operations {
         margin-left: 0;
     }
 

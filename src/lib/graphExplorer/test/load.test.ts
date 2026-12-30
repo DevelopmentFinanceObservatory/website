@@ -38,7 +38,6 @@ import {
     UN_USAGE_URL,
     USAGE_URL,
 } from '../load.ts';
-import contract from '../../proxy/route-tombstones.json' with { type: 'json' };
 import { legacyRoute } from '../../proxy/legacyRoutes.ts';
 import { GRAPH_DETAIL_PATH, GRAPH_NODES_PATH, graphNodeDetailPath } from '../../graph/v2Paths.ts';
 import { CHECK_URL } from '../check.ts';
@@ -640,30 +639,20 @@ const explorerRequests = (): { method: string; url: string }[] => [
 
 const pathOf = (url: string) => new URL(url, 'https://site.test').pathname;
 
-test('no path the Explorer requests is retired, by a tombstone row or the graph group', () => {
-    const groups = [...new Set([...contract.routes.map((row) => row.group), 'graph'])];
-    const setting = process.env.V1_ROUTE_RETIREMENTS;
+test('no path the Explorer requests is retired', () => {
+    for (const { method, url } of explorerRequests()) {
+        const pathname = pathOf(url);
 
-    process.env.V1_ROUTE_RETIREMENTS = JSON.stringify(groups);
-
-    try {
-        for (const { method, url } of explorerRequests()) {
-            const pathname = pathOf(url);
-
-            assert.equal(legacyRoute(method, pathname), null, pathname);
-            assert.equal(
-                retiredRoute({
-                    method,
-                    headers: new Headers(),
-                    nextUrl: { pathname, search: new URL(url, 'https://site.test').search },
-                }),
-                null,
-                pathname,
-            );
-        }
-    } finally {
-        if (setting === undefined) delete process.env.V1_ROUTE_RETIREMENTS;
-        else process.env.V1_ROUTE_RETIREMENTS = setting;
+        assert.equal(legacyRoute(method, pathname), null, pathname);
+        assert.equal(
+            retiredRoute({
+                method,
+                headers: new Headers(),
+                nextUrl: { pathname, search: new URL(url, 'https://site.test').search },
+            }),
+            null,
+            pathname,
+        );
     }
 
     // The matcher does catch a retired path.

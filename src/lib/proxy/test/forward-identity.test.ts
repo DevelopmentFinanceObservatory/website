@@ -16,6 +16,7 @@ import type { NextRequest } from 'next/server';
 
 import type { ForwardOptions } from '../forward.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
+import { setEnv } from '../../test/siteProof.ts';
 
 // Echoes the request headers it received as JSON.
 const upstream = createServer((req, res) => {
@@ -87,7 +88,7 @@ const received = async (
 };
 
 test('forward: dfo-apis gets the surface website for a same-origin fetch', async () => {
-    const sent = await received(`${apisBase}/api/datasets`, {
+    const sent = await received(`${apisBase}/v2/datasets`, {
         ...FORGED,
         'sec-fetch-site': 'same-origin',
     });
@@ -99,7 +100,7 @@ test('forward: dfo-apis gets the surface website for a same-origin fetch', async
 });
 
 test('forward: dfo-apis gets the surface api and the X-DFO-Client of an SDK call', async () => {
-    const sent = await received(`${apisBase}/api/datasets`, {
+    const sent = await received(`${apisBase}/v2/datasets`, {
         ...FORGED,
         'x-dfo-client': 'dfo-python/0.4.1 (CPython 3.12)',
     });
@@ -262,8 +263,8 @@ test('studioIdentity: a visitor is named by the key the /v2 gateway counts it by
     assert.equal(viaStudio['x-dfo-caller'], await viaV2(sibling));
     // An /api/v1 call keeps the /64, so the two addresses stay apart there.
     assert.notEqual(
-        (await received(`${apisBase}/api/datasets`, visitor))['x-dfo-caller'],
-        (await received(`${apisBase}/api/datasets`, sibling))['x-dfo-caller'],
+        (await received(`${apisBase}/v2/datasets`, visitor))['x-dfo-caller'],
+        (await received(`${apisBase}/v2/datasets`, sibling))['x-dfo-caller'],
     );
 });
 
@@ -316,12 +317,7 @@ test('the /v2 gateway waits on headers past the longest Prefer wait the contract
 });
 
 test('Studio carries the account and a separate proxy-derived address', async (t) => {
-    const enabled = process.env.V2_VISITOR_TOKENS_ENABLED;
-    t.after(() => {
-        if (enabled === undefined) delete process.env.V2_VISITOR_TOKENS_ENABLED;
-        else process.env.V2_VISITOR_TOKENS_ENABLED = enabled;
-    });
-    process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
+    setEnv(t, { DFO_TOKEN_SIGNING_KEY: 'set', DFO_TOKEN_ISSUER: 'https://site.test' });
 
     const options = studioIdentity('turn', new Headers(FORGED), async () => 'user_1');
     const sent = await received(`${otherBase}/api/studio/turn`, FORGED, {
@@ -332,6 +328,6 @@ test('Studio carries the account and a separate proxy-derived address', async (t
     assert.equal(sent['x-dfo-caller'], accountCaller('user_1'));
     assert.equal(sent['x-dfo-studio-address'], countedCaller(new Headers(FORGED)));
     assert.notEqual(sent['x-dfo-studio-address'], FORGED['x-dfo-studio-address']);
-    const apis = await received(`${apisBase}/api/datasets`, FORGED, options);
+    const apis = await received(`${apisBase}/v2/datasets`, FORGED, options);
     assert.equal(apis['x-dfo-studio-address'], undefined);
 });

@@ -5,18 +5,16 @@ import test from 'node:test';
 
 import { problemReply } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
+import { SERVICE_TOKEN, withMetadata } from '../../test/siteProof.ts';
 import { placeCatalogueKenyaBody } from '../../search/test/fixtures/catalogue-bodies.ts';
 import { encodeSearchState } from '../../search/test/fixtures/permalink.ts';
 
 const BASE = 'https://apis.test';
 process.env.SEARCH_API_BASE = BASE;
-process.env.V2_VERSIONS_ENABLED = 'true';
-process.env.V2_SEARCH_ENABLED = 'true';
-process.env.DFO_PRINCIPAL = 'site-publish';
-process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-only';
 process.env.DFO_CALLER_PRINCIPAL = 'caller-proof';
 process.env.CALLER_HMAC_KEY = 'test-hmac';
 process.env.TRUSTED_PROXY_HOPS = '0';
+process.env.K_SERVICE = 'website';
 
 const { NextRequest } = await import('next/server.js');
 const { GET } = await import('../../../app/api/search-catalogue/route.ts');
@@ -57,17 +55,21 @@ const request = (
 test('restore forwards only decoded edits and names the visitor with the gateway caller', async (t) => {
     const called: Headers[] = [];
     t.mock.method(gatewayDeps, 'sessionUser', async () => 'account');
-    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-        assert.equal(url, UPSTREAM);
-        assert.equal(init.method, 'POST');
-        assert.equal(init.redirect, 'manual');
-        assert.deepEqual(JSON.parse(String(init.body)), state);
-        const headers = new Headers(init.headers);
-        called.push(headers);
-        return new Response(': restore\n\n', {
-            headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' },
-        });
-    });
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (url, init = {}) => {
+            assert.equal(url, UPSTREAM);
+            assert.equal(init.method, 'POST');
+            assert.equal(init.redirect, 'manual');
+            assert.deepEqual(JSON.parse(String(init.body)), state);
+            const headers = new Headers(init.headers);
+            called.push(headers);
+            return new Response(': restore\n\n', {
+                headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' },
+            });
+        }),
+    );
 
     const callers: Record<string, string>[] = [{ Cookie: 'session=site' }, {}];
     for (const headers of callers) {
@@ -95,15 +97,15 @@ test('restore forwards only decoded edits and names the visitor with the gateway
         ],
     );
     for (const headers of called) {
-        assert.equal(headers.get('x-dfo-principal'), 'refresh-only');
+        assert.equal(headers.get('x-dfo-service-token'), SERVICE_TOKEN);
         assert.equal(headers.get('x-dfo-caller-principal'), 'caller-proof');
         assert.equal(headers.get('x-dfo-surface'), 'website');
-        assert.equal(headers.has('x-dfo-service-token'), false);
+        assert.equal(headers.has('x-dfo-principal'), false);
         assert.notEqual(headers.get('authorization'), 'Bearer forged');
     }
 });
 
-test('restore refuses invalid, oversized, foreign and disabled requests without sending a Search call', async (t) => {
+test('restore refuses invalid, oversized and foreign requests without sending a Search call', async (t) => {
     const send = t.mock.method(globalThis, 'fetch', async () => new Response(null));
     const bomb = encodeSearchState({ query: 'A'.repeat(65_536), edits: [] });
 
@@ -127,11 +129,6 @@ test('restore refuses invalid, oversized, foreign and disabled requests without 
         404,
     );
 
-    t.after(() => {
-        process.env.V2_SEARCH_ENABLED = 'true';
-    });
-    process.env.V2_SEARCH_ENABLED = 'false';
-    assert.equal((await POST(request())).status, 404);
     assert.equal(send.mock.callCount(), 0);
 });
 
@@ -163,30 +160,24 @@ test('restore relays a stale edit refusal exactly and refuses a redirect', async
     assert.equal(send.mock.callCount(), 2);
 });
 
-test('a publish principal cannot stand in for the refresh grant', async (t) => {
-    t.mock.method(console, 'error', () => {});
-    const sent = t.mock.method(globalThis, 'fetch', async () => new Response(null));
-    delete process.env.LIVE_REFRESH_PRINCIPAL;
-    t.after(() => {
-        process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-only';
-    });
-
-    assert.equal((await POST(request())).status, 502);
-    assert.equal(sent.mock.callCount(), 0);
-});
-
 test('scoped catalogue uses the private read and rejects unsupported browser input', async (t) => {
     const direct = (query: string, site = 'same-origin') =>
         new NextRequest(`https://site.test/api/search-catalogue?${query}`, {
             headers: { 'Sec-Fetch-Site': site, 'X-DFO-Principal': 'forged' },
         });
-    const fetched = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-        assert.equal(url, `${BASE}/internal/search/catalogue?place=country%2FKEN`);
-        assert.equal(init.method, 'GET');
-        assert.equal(init.redirect, 'manual');
-        assert.equal(new Headers(init.headers).get('x-dfo-principal'), 'refresh-only');
-        return Response.json(placeCatalogueKenyaBody, { headers: { 'cache-control': 'no-store' } });
-    });
+    const fetched = t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (url, init = {}) => {
+            assert.equal(url, `${BASE}/internal/search/catalogue?place=country%2FKEN`);
+            assert.equal(init.method, 'GET');
+            assert.equal(init.redirect, 'manual');
+            assert.equal(new Headers(init.headers).get('x-dfo-service-token'), SERVICE_TOKEN);
+            return Response.json(placeCatalogueKenyaBody, {
+                headers: { 'cache-control': 'no-store' },
+            });
+        }),
+    );
     for (const bad of [
         '',
         'place=',

@@ -90,7 +90,6 @@ import {
     anonymousDailyProblem,
     dailyQuotaProblem,
     invalidKeyProblem,
-    problem,
     rateLimitedProblem,
 } from './problem.ts';
 import { readApiKey } from './apiKey.ts';
@@ -483,12 +482,10 @@ export const identifyCaller = async (
         surface,
         keys,
         headers,
-        keyLimits,
     }: {
         surface: Surface | undefined;
         keys: boolean;
         headers: Headers;
-        keyLimits?: KeyLimits;
     },
 ): Promise<Access> => {
     const anonymous: Identity = { kind: 'anonymous' };
@@ -519,8 +516,6 @@ export const identifyCaller = async (
         (await deps.verifier.cachedValid(read.key)) ?? (await deps.verifier.verify(read.key));
 
     if (found.kind === 'valid') {
-        if (keyLimits) return countAccount(keyLimits, surface, found);
-
         return {
             identity: { kind: 'keyed', keyId: found.keyId, accountId: found.accountId },
             outcome: 'allowed',
@@ -528,18 +523,7 @@ export const identifyCaller = async (
     }
 
     if (found.kind === 'unavailable') {
-        return {
-            identity: anonymous,
-            outcome: 'unavailable',
-            ...(keyLimits && {
-                refusal: problem({
-                    status: 503,
-                    code: 'service_unavailable',
-                    detail: 'The API key verifier is unavailable.',
-                    retryable: true,
-                }),
-            }),
-        };
+        return { identity: anonymous, outcome: 'unavailable' };
     }
 
     return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };

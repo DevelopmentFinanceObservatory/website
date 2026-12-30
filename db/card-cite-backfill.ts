@@ -4,7 +4,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { apisCall } from '../src/lib/apis/call.ts';
 import { readShareRecord, SharesError, type SharesBackend } from '../src/lib/chat/apisShares.ts';
 import { ComponentError, readComponent } from '../src/lib/components/client.ts';
-import { COMPONENT_ID, componentPagesEnabled } from '../src/lib/components/paths.ts';
+import { COMPONENT_ID } from '../src/lib/components/paths.ts';
 import { SHARE_CALL_DEADLINE_MS } from '../src/lib/share/readBudgets.ts';
 import { shownDataCardIds } from '../src/lib/studio/slotCards.ts';
 import { type LibraryCardCite, libraryArtifact } from './schema.ts';
@@ -27,10 +27,10 @@ import { type LibraryCardCite, libraryArtifact } from './schema.ts';
  * `revision` stay as they are.
  *
  * dfo-apis answers 404 `not_found` both for a share it does not hold and for
- * a path it has no route for, so a base URL that misses the Presentation API
- * would read every share as gone. The run therefore reads the Presentation
- * API's health route (`CONTROL_PATH`) first, and refuses to read any share
- * unless it answers 200 with `status` `ok`.
+ * a path it has no route for, so a base URL that misses dfo-apis would read
+ * every share as gone. The run therefore reads the root of `/v2`
+ * (`CONTROL_PATH`) first, and refuses to read any share unless it answers 200
+ * with its `stability` and `formats`.
  */
 
 /** The event name of each artifact's line. */
@@ -40,20 +40,19 @@ export const SUMMARY_EVENT = 'library_card_cites_backfill_summary';
 /** The event name of the one line of a run that the control refused. */
 export const REFUSED_EVENT = 'library_card_cites_backfill_refused';
 
-/** The Presentation API's health route, which answers 200 with `status`
- *  `ok` only where the base URL reaches the Presentation API. */
-export const CONTROL_PATH = '/api/presentation/healthz';
+/** The root of `/v2`, which names its `stability` and `formats` only where
+ *  the base URL reaches dfo-apis. */
+export const CONTROL_PATH = '/v2';
 
-// What the control read found wrong, or null when the base URL reaches the
-// Presentation API.
+// What the control read found wrong, or null when the base URL reaches
+// dfo-apis.
 const controlFailure = async (backend: SharesBackend): Promise<object | null> => {
     const headers = new Headers({ accept: 'application/json' });
 
     backend.nameCaller(headers);
 
     try {
-        const v2 = componentPagesEnabled();
-        const res = await apisCall(backend.fetch, `${backend.base}${v2 ? '/v2' : CONTROL_PATH}`, {
+        const res = await apisCall(backend.fetch, `${backend.base}${CONTROL_PATH}`, {
             headers,
             signal: AbortSignal.timeout(SHARE_CALL_DEADLINE_MS),
         });
@@ -63,12 +62,7 @@ const controlFailure = async (backend: SharesBackend): Promise<object | null> =>
             unknown
         >;
 
-        if (
-            res.ok &&
-            (v2
-                ? typeof fields.stability === 'string' && Array.isArray(fields.formats)
-                : fields.status === 'ok')
-        ) {
+        if (res.ok && typeof fields.stability === 'string' && Array.isArray(fields.formats)) {
             return null;
         }
 
@@ -221,8 +215,7 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
             ids = shownDataCardIds(await readShareRecord(backend, row.shareId));
         }
     } catch (error) {
-        // The control read showed the base URL reaches the Presentation API,
-        // so its `not_found` here names a missing share. A 404 from a proxy
+        // The control read showed the base URL reaches dfo-apis, so its `not_found` here names a missing share. A 404 from a proxy
         // carries another code and is retried.
         if (error instanceof SharesError && error.status === 404 && error.code === 'not_found') {
             return { outcome: 'share_gone' };
@@ -289,7 +282,7 @@ export const backfillCardCites = async ({
             JSON.stringify({
                 severity: 'ERROR',
                 event: REFUSED_EVENT,
-                message: `${REFUSED_EVENT}: ${backend.base}${CONTROL_PATH} did not answer as the Presentation API, so no share was read; check SEARCH_API_BASE`,
+                message: `${REFUSED_EVENT}: ${backend.base}${CONTROL_PATH} did not answer as dfo-apis, so no share was read; check SEARCH_API_BASE`,
                 artifacts: rows.length,
                 ...refused,
             }),

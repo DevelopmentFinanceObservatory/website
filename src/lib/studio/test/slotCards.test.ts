@@ -34,7 +34,15 @@ import {
     slotRefreshResponse,
     type SlotDeps,
 } from '../slotCards.ts';
-import { APIS, componentRead, DATASET_FRAME, MOVED_FRAME } from './fixtures/component-read.ts';
+import {
+    APIS,
+    componentRead,
+    DATASET_FRAME,
+    legacyRead,
+    MOVED_FRAME,
+} from './fixtures/component-read.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
+import { storeFetches } from '../../test/contractBodies.ts';
 
 type Call = { method: string; path: string; headers: Headers; signal?: AbortSignal | null };
 
@@ -54,7 +62,7 @@ const recordOf = (
     mode,
     title: 'Aid',
     revision: 1,
-    slots: [{ slot: 1, card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME } }],
+    slots: [{ slot: 1, card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME } }],
     payload: {
         id: 'conv-1',
         sessionId: null,
@@ -84,7 +92,6 @@ const shareBody = (record: ShareRecord) => ({
     revision: 1,
     slots: record.slots.map((slot) => ({
         ...slot,
-        data_url: `https://dfo.example/api/v1/presentation/shares/${record.id}/slots/${slot.slot}/data`,
     })),
     payload: record.payload,
     created_at: record.createdAt,
@@ -100,7 +107,7 @@ const sdkRecordOf = (mode: 'live' | 'snapshot'): ShareRecord => ({
     title: null,
     revision: 1,
     slots: [
-        { slot: 1, card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME } },
+        { slot: 1, card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME } },
         { slot: 2, card: null },
     ],
     payload: null,
@@ -112,7 +119,7 @@ const ETAG = '"slot-card-1"';
 // dfo-apis' slot card: revision `revision`'s component read, drawn on
 // `served`, which the top-level `frame` names as the share's history lists it.
 const slotCard = (served: typeof DATASET_FRAME, revision = 2) => {
-    const body = componentRead('cmp_a', revision, DATASET_FRAME);
+    const body = componentRead('cmp_a0000000', revision, DATASET_FRAME);
 
     body['resolved_payload'].provenance.inputs = [served];
 
@@ -149,15 +156,15 @@ const depsOf = (
 
         calls.push(call);
 
-        if (url.pathname === `/api/presentation/shares/${record.id}`) {
+        if (url.pathname === `/internal/presentation/shares/${record.id}`) {
             return Response.json(shareBody(record));
         }
 
-        if (url.pathname === `/api/presentation/shares/${record.id}/history`) {
+        if (url.pathname === `/internal/presentation/shares/${record.id}/history`) {
             return historyReply(url);
         }
 
-        if (url.pathname === `/api/presentation/shares/${record.id}/slots/1`) {
+        if (url.pathname === `/internal/presentation/shares/${record.id}/slots/1`) {
             if (slotReply) {
                 return slotReply(call);
             }
@@ -169,10 +176,6 @@ const depsOf = (
                 : Response.json(slotCard(served), { headers });
         }
 
-        if (url.pathname === '/api/presentation/components/cmp_a') {
-            return Response.json(componentRead('cmp_a', 2, DATASET_FRAME));
-        }
-
         if (url.pathname.endsWith('/data')) {
             return new Response('year,value\n2024,1\n', {
                 headers: { 'content-type': 'text/csv' },
@@ -181,7 +184,7 @@ const depsOf = (
 
         return Response.json({ code: 'not_found' }, { status: 404 });
     };
-    const shares: SharesBackend = { base: APIS, fetch: fetcher, nameCaller: () => {} };
+    const shares: SharesBackend = { base: APIS, ...storeFetches(fetcher), nameCaller: () => {} };
 
     return { deps: { shares }, calls };
 };
@@ -216,7 +219,7 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
         assert.ok(chart?.kind === 'chart', kind);
         assert.ok(chart.series.length > 0 && chart.title, kind);
         assert.deepEqual(chart.frame, MOVED_FRAME, kind);
-        assert.deepEqual(chart.ref, { component_id: 'cmp_a', revision: 2 }, kind);
+        assert.deepEqual(chart.ref, { component_id: 'cmp_a0000000', revision: 2 }, kind);
         // A snapshot's card with no slot stays as stored, and so does a note.
         assert.deepEqual(table, { kind: 'table', id: 'c2', turn: 1 }, kind);
         assert.deepEqual(note, NOTE, kind);
@@ -224,8 +227,8 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
         // The slot card read, never the revision's own read, with no credential,
         // and one read of the share's history.
         assert.deepEqual(calls.map(({ path }) => path).toSorted(), [
-            '/api/presentation/shares/Ab3dEf7h/history?limit=100',
-            '/api/presentation/shares/Ab3dEf7h/slots/1',
+            '/internal/presentation/shares/Ab3dEf7h/history?limit=100',
+            '/internal/presentation/shares/Ab3dEf7h/slots/1',
         ]);
         assert.ok(calls.every(({ headers }) => headers.get('x-dfo-principal') === null));
         // The card the read drew from, which its download and data link name.
@@ -236,7 +239,7 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
                     shareId: 'Ab3dEf7h',
                     cardId: 'c1',
                     slot: 1,
-                    card: { component_id: 'cmp_a', revision: 2 },
+                    card: { component_id: 'cmp_a0000000', revision: 2 },
                     frame: MOVED_FRAME,
                     mode: 'snapshot',
                     shareRevision: 1,
@@ -248,22 +251,22 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
     }
 });
 
-const servedEntry = (slot: number, frame: typeof DATASET_FRAME | null, at: string) => ({
+const servedEntry = (slot: number, frame: typeof DATASET_FRAME, at: string) => ({
     slot,
-    component_id: frame && 'cmp_a',
-    revision: frame && 2,
+    component_id: 'cmp_a0000000',
+    revision: 2,
     frame,
     rendering: null,
     first_served_at: at,
     retention: null,
-    fetchable: frame !== null,
+    fetchable: true,
 });
 
 test("a snapshot card's citation date is when its slot began to show the frame it serves", async () => {
     const record = recordOf('snapshot');
-    // Newest first: the live share moved on and back, and slot 2 was emptied.
+    // Newest first: the live share moved on and back, and slot 2 changed last.
     const history = [
-        servedEntry(2, null, '2026-10-29T09:00:00Z'),
+        servedEntry(2, MOVED_FRAME, '2026-10-29T09:00:00Z'),
         servedEntry(1, DATASET_FRAME, '2026-10-28T15:00:00Z'),
         servedEntry(1, MOVED_FRAME, '2026-10-28T12:00:00Z'),
         servedEntry(1, DATASET_FRAME, '2026-10-28T10:00:00Z'),
@@ -290,8 +293,8 @@ test("a snapshot card's citation date is when its slot began to show the frame i
     assert.deepEqual(
         paged.calls.flatMap(({ path }) => (path.includes('/history') ? [path] : [])),
         [
-            '/api/presentation/shares/Ab3dEf7h/history?limit=100',
-            '/api/presentation/shares/Ab3dEf7h/history?limit=500&before=p2',
+            '/internal/presentation/shares/Ab3dEf7h/history?limit=100',
+            '/internal/presentation/shares/Ab3dEf7h/history?limit=500&before=p2',
         ],
     );
 
@@ -308,9 +311,9 @@ test("a snapshot card's citation date is when its slot began to show the frame i
     assert.deepEqual(
         cycling.calls.flatMap(({ path }) => (path.includes('/history') ? [path] : [])),
         [
-            '/api/presentation/shares/Ab3dEf7h/history?limit=100',
-            '/api/presentation/shares/Ab3dEf7h/history?limit=500&before=p2',
-            '/api/presentation/shares/Ab3dEf7h/history?limit=500&before=p3',
+            '/internal/presentation/shares/Ab3dEf7h/history?limit=100',
+            '/internal/presentation/shares/Ab3dEf7h/history?limit=500&before=p2',
+            '/internal/presentation/shares/Ab3dEf7h/history?limit=500&before=p3',
         ],
     );
 
@@ -333,7 +336,11 @@ test("a snapshot card's citation date is when its slot began to show the frame i
                 next: url.searchParams.get('before') ?? 'p2',
             }),
         () => Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
-        () => Response.json({ id: record.id, served: [{ slot: 1 }] }),
+        () =>
+            contractExempt(
+                Response.json({ id: record.id, served: [{ slot: 1 }] }),
+                'an entry outside the contract',
+            ),
     ]) {
         const view = await readRecordView(
             depsOf(record, DATASET_FRAME, undefined, reply).deps,
@@ -398,7 +405,7 @@ for (const [label, served, revision] of [
         assert.deepEqual(view.undrawn, ['c1']);
         // Its refresh names the card and frame the record pins.
         assert.deepEqual(view.pins, {
-            c1: { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME },
+            c1: { card: { component_id: 'cmp_a0000000', revision: 2 }, frame: DATASET_FRAME },
         });
         assert.ok(chart?.kind === 'chart');
         assert.deepEqual(chart.series, []);
@@ -416,7 +423,7 @@ const twentyCards = (reply: (signal: AbortSignal | null | undefined) => Promise<
         ...recordOf('snapshot'),
         slots: ids.map((slot) => ({
             slot,
-            card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+            card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME },
         })),
         payload: {
             ...(recordOf('snapshot').payload as object),
@@ -452,7 +459,7 @@ const twentyCards = (reply: (signal: AbortSignal | null | undefined) => Promise<
 
     return {
         record,
-        deps: { shares: { base: APIS, fetch: fetcher, nameCaller: () => {} } },
+        deps: { shares: { base: APIS, ...storeFetches(fetcher), nameCaller: () => {} } },
         reads: () => ({ asked: [...asked], most }),
     };
 };
@@ -500,7 +507,7 @@ test('a snapshot card the server cannot read stays held and is named for the bro
     assert.deepEqual(view.undrawn, ['c1']);
     assert.ok(chart?.kind === 'chart');
     assert.deepEqual(chart.series, []);
-    assert.deepEqual(chart.ref, { component_id: 'cmp_a', revision: 2 });
+    assert.deepEqual(chart.ref, { component_id: 'cmp_a0000000', revision: 2 });
 
     // The failed read fills no cache entry, so the next view reads the slot.
     await readRecordView(deps, recordOf('snapshot'));
@@ -544,12 +551,12 @@ test("an SDK share's page draws one card per filled slot, titled by the slot's c
     assert.ok(card?.kind === 'chart');
     assert.equal(card.id, 'slot-1');
     assert.ok(card.title && card.series.length > 0);
-    assert.deepEqual(card.ref, { component_id: 'cmp_a', revision: 2 });
+    assert.deepEqual(card.ref, { component_id: 'cmp_a0000000', revision: 2 });
     assert.deepEqual(view.slots, { 'slot-1': 1 });
     assert.deepEqual(view.undrawn, []);
     assert.equal(view.saved.title, '');
     assert.deepEqual(view.saved.layout, {});
-    assert.equal(calls.at(-1)?.path, '/api/presentation/shares/Sd9kSh4r/slots/1');
+    assert.equal(calls.at(-1)?.path, '/internal/presentation/shares/Sd9kSh4r/slots/1');
 
     // A live one leaves the card held for the browser, with its slot.
     const live = await readRecordView(depsOf(sdkRecordOf('live')).deps, sdkRecordOf('live'));
@@ -562,7 +569,7 @@ test("an SDK share's page draws one card per filled slot, titled by the slot's c
             title: '',
             columns: [],
             rows: [],
-            ref: { component_id: 'cmp_a', revision: 2 },
+            ref: { component_id: 'cmp_a0000000', revision: 2 },
         },
     ]);
     assert.deepEqual(live.slots, { 'slot-1': 1 });
@@ -571,7 +578,7 @@ test("an SDK share's page draws one card per filled slot, titled by the slot's c
 test("a share's page draws the cards the share shows: a card share's first alone", async () => {
     const slots = [1, 2].map((slot) => ({
         slot,
-        card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+        card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME },
     }));
     const chart = (id: string, slot: number) => ({
         kind: 'chart',
@@ -636,7 +643,7 @@ test("a live share's data cards leave the server held, with their slot's ref", a
             title: '',
             categories: [],
             series: [],
-            ref: { component_id: 'cmp_a', revision: 2 },
+            ref: { component_id: 'cmp_a0000000', revision: 2 },
         },
         { kind: 'table', id: 'c2', turn: 1, title: '', columns: [], rows: [], ref: undefined },
         NOTE,
@@ -647,7 +654,7 @@ test("a live share's data cards leave the server held, with their slot's ref", a
 
 // The pin the Library's artifact page names for card c1: the frame it
 // served before the slot moved on to MOVED_FRAME.
-const C1_PIN = { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME };
+const C1_PIN = { card: { component_id: 'cmp_a0000000', revision: 2 }, frame: DATASET_FRAME };
 // Card c1 drawn on the frame its slot serves after it moved on.
 const C1_MOVED = { ...C1_PIN, frame: MOVED_FRAME };
 
@@ -685,7 +692,7 @@ test('an embed draws its cards on the server, a pinned live card on its pin afte
         [
             'a pin of another component',
             recordOf('live'),
-            { c1: { ...C1_PIN, card: { component_id: 'cmp_b', revision: 2 } } },
+            { c1: { ...C1_PIN, card: { component_id: 'cmp_b0000000', revision: 2 } } },
             MOVED_FRAME,
             C1_MOVED,
             false,
@@ -693,7 +700,7 @@ test('an embed draws its cards on the server, a pinned live card on its pin afte
         [
             'a pin of another revision',
             recordOf('live'),
-            { c1: { ...C1_PIN, card: { component_id: 'cmp_a', revision: 3 } } },
+            { c1: { ...C1_PIN, card: { component_id: 'cmp_a0000000', revision: 3 } } },
             MOVED_FRAME,
             C1_MOVED,
             false,
@@ -786,7 +793,7 @@ test('an embed pinned to a revision the fresh share record no longer holds draws
         pinPolicy: 'follow',
     });
     const [chart] = standalone.saved.widgets;
-    const current = { card: { component_id: 'cmp_a', revision: 3 }, frame: DATASET_FRAME };
+    const current = { card: { component_id: 'cmp_a0000000', revision: 3 }, frame: DATASET_FRAME };
 
     assert.deepEqual(
         slotReads(calls).map(({ path }) => path.includes('spec_id=')),
@@ -1001,14 +1008,14 @@ test("a live card is its slot's card from dfo-apis, under the slot's ETag and ca
         const answer = await response.json();
 
         assert.equal(answer.status, status);
-        assert.equal(answer.card.component_id, 'cmp_a');
+        assert.equal(answer.card.component_id, 'cmp_a0000000');
         assert.deepEqual(answer.card.payload.provenance.inputs, [served]);
         assert.equal(response.headers.get('etag'), ETAG);
         assert.equal(response.headers.get('cache-control'), 'no-cache');
         // The one slot card read, with no credential.
         assert.deepEqual(
             slotReads(calls).map(({ path }) => path),
-            ['/api/presentation/shares/Ab3dEf7h/slots/1'],
+            ['/internal/presentation/shares/Ab3dEf7h/slots/1'],
         );
         assert.ok(calls.every(({ headers }) => !headers.has('x-dfo-principal')));
     }
@@ -1082,7 +1089,7 @@ test('a withdrawn card is named by one code in its error and its data file', asy
         checkSlot,
     );
 
-    assert.equal(file.status, 404);
+    assert.equal(file.status, 410);
     assert.equal((await file.json()).code, 'version_withdrawn');
 });
 
@@ -1137,28 +1144,32 @@ test("a card share's later slot is served by neither card route, pinned or not",
         ...sdkRecordOf('live'),
         slots: [1, 2].map((slot) => ({
             slot,
-            card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+            card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME },
         })),
     };
     const { deps, calls } = depsOf(record);
     // dfo-apis serves slot 2's card and rows as it serves slot 1's.
     const shares: SharesBackend = {
         ...deps.shares,
-        fetch: async (input, init) => {
+        ...storeFetches(async (input, init) => {
             const url = new URL(String(input));
 
-            if (url.pathname === `/api/presentation/shares/${record.id}/slots/2`) {
+            if (url.pathname === `/internal/presentation/shares/${record.id}/slots/2`) {
                 calls.push({ method: 'GET', path: url.pathname, headers: new Headers() });
 
                 return Response.json(slotCard(DATASET_FRAME));
             }
 
             return deps.shares.fetch(input, init);
-        },
+        }),
     };
     const twoSlots = { shares };
     const check = cachedSlotCheck(record.id);
-    const pin = new URLSearchParams({ component_id: 'cmp_a', revision: '2', ...DATASET_FRAME });
+    const pin = new URLSearchParams({
+        component_id: 'cmp_a0000000',
+        revision: '2',
+        ...DATASET_FRAME,
+    });
     const answers = [
         await slotRefreshResponse(twoSlots, record.id, 2, check),
         await slotDataResponse(twoSlots, record.id, new URLSearchParams({ slot: '2' }), check),
@@ -1189,23 +1200,23 @@ test('a slot the cached share lacks is checked against a fresh read of the share
         kind: 'canvas',
         slots: [1, 2].map((slot) => ({
             slot,
-            card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+            card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME },
         })),
     };
     const { deps, calls } = depsOf(record);
     const shares: SharesBackend = {
         ...deps.shares,
-        fetch: async (input, init) => {
+        ...storeFetches(async (input, init) => {
             const url = new URL(String(input));
 
-            if (url.pathname === `/api/presentation/shares/${record.id}/slots/3`) {
+            if (url.pathname === `/internal/presentation/shares/${record.id}/slots/3`) {
                 calls.push({ method: 'GET', path: url.pathname, headers: new Headers() });
 
                 return Response.json(slotCard(DATASET_FRAME));
             }
 
             return deps.shares.fetch(input, init);
-        },
+        }),
     };
     const expired: string[] = [];
     const check = cachedSlotCheck(record.id, (id) => {
@@ -1219,7 +1230,7 @@ test('a slot the cached share lacks is checked against a fresh read of the share
     // dfo-apis' share gains slot 3 after the cache read it.
     record.slots.push({
         slot: 3,
-        card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+        card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME },
     });
 
     const response = await slotRefreshResponse({ shares }, record.id, 3, check);
@@ -1227,7 +1238,7 @@ test('a slot the cached share lacks is checked against a fresh read of the share
     assert.equal(response.status, 200);
     assert.deepEqual(
         slotReads(calls).map(({ path }) => path),
-        [`/api/presentation/shares/${record.id}/slots/3`],
+        [`/internal/presentation/shares/${record.id}/slots/3`],
     );
     // The fresh read found the slot, so the share's entries expire once.
     assert.deepEqual(expired, [record.id]);
@@ -1238,7 +1249,7 @@ test("a card share's other slots, and a slot past the most a share holds, make n
         ...sdkRecordOf('live'),
         slots: [1, 2].map((slot) => ({
             slot,
-            card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+            card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME },
         })),
     };
     const { deps, calls } = depsOf(record);
@@ -1267,7 +1278,7 @@ test("a card share's other slots, and a slot past the most a share holds, make n
             { slot: 1, card: null },
             ...[2, 3].map((slot) => ({
                 slot,
-                card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME },
+                card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME },
             })),
         ],
     };
@@ -1295,13 +1306,18 @@ test('a share read that fails refuses its slots, pinned or not, with no read of 
     const { deps, calls } = depsOf(record);
     const shares: SharesBackend = {
         ...deps.shares,
-        fetch: async (input, init) =>
-            new URL(String(input)).pathname === `/api/presentation/shares/${record.id}`
+        ...storeFetches(async (input, init) =>
+            new URL(String(input)).pathname === `/internal/presentation/shares/${record.id}`
                 ? Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 })
                 : deps.shares.fetch(input, init),
+        ),
     };
     const failing = { shares };
-    const pin = new URLSearchParams({ component_id: 'cmp_a', revision: '2', ...DATASET_FRAME });
+    const pin = new URLSearchParams({
+        component_id: 'cmp_a0000000',
+        revision: '2',
+        ...DATASET_FRAME,
+    });
     const query = new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false' });
     const refreshed = await slotRefreshResponse(failing, record.id, 1, checkSlot);
 
@@ -1322,10 +1338,10 @@ test('a share read that fails refuses its slots, pinned or not, with no read of 
 });
 
 test("a pinned card's refresh reads a snapshot pin's slot once without naming it, and a live pin's slot on the pin, falling back to the live card", async () => {
-    const pin = { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME };
-    const unpinned = '/api/presentation/shares/Ab3dEf7h/slots/1';
+    const pin = { card: { component_id: 'cmp_a0000000', revision: 2 }, frame: DATASET_FRAME };
+    const unpinned = '/internal/presentation/shares/Ab3dEf7h/slots/1';
     const pinned = `${unpinned}?${new URLSearchParams({
-        component_id: 'cmp_a',
+        component_id: 'cmp_a0000000',
         revision: '2',
         spec_id: DATASET_FRAME.spec_id,
         content_version: DATASET_FRAME.content_version,
@@ -1524,7 +1540,7 @@ test("a snapshot card's refresh and rows come from its slot, on the frame the sl
     assert.equal(file.status, 200);
     assert.equal(
         calls.at(-1)?.path,
-        '/api/presentation/shares/Ab3dEf7h/slots/1/data?format=csv&bundle=true',
+        '/internal/presentation/shares/Ab3dEf7h/slots/1/data?format=csv&bundle=true',
     );
 });
 
@@ -1555,14 +1571,14 @@ test("a live card's rows come from the slot data route in the format and bundle 
             assert.equal(await response.text(), 'year,value\n2024,1\n', name);
             assert.equal(
                 calls.at(-1)?.path,
-                `/api/presentation/shares/Ab3dEf7h/slots/1/data?${expected}`,
+                `/internal/presentation/shares/Ab3dEf7h/slots/1/data?${expected}`,
                 name,
             );
             // Never the stored revision's export, and no credential.
             assert.ok(
                 calls.every(
                     ({ path, headers }) =>
-                        !path.startsWith('/api/presentation/components/cmp_a/revisions') &&
+                        !path.startsWith('/api/presentation/components/cmp_a0000000/revisions') &&
                         !headers.has('x-dfo-principal'),
                 ),
                 name,
@@ -1577,10 +1593,11 @@ test("dfo-apis' refusal of a live card's format or bundle comes back as a proble
     const refusing: SlotDeps = {
         shares: {
             ...deps.shares,
-            fetch: async (input, init) =>
+            ...storeFetches(async (input, init) =>
                 new URL(String(input)).pathname.endsWith('/data')
                     ? Response.json({ code: 'request_invalid', retryable: false }, { status: 400 })
                     : deps.shares.fetch(input, init),
+            ),
         },
     };
     const response = await slotDataResponse(
@@ -1602,10 +1619,11 @@ const fileDeps = (file: () => Response): SlotDeps => {
     return {
         shares: {
             ...deps.shares,
-            fetch: async (input, init) =>
+            ...storeFetches(async (input, init) =>
                 new URL(String(input)).pathname.endsWith('/data')
                     ? file()
                     : deps.shares.fetch(input, init),
+            ),
         },
     };
 };
@@ -1614,16 +1632,20 @@ for (const [label, file, expected] of [
     [
         'a rate-limited export answers 429 with its wait',
         () =>
-            new Response(JSON.stringify({ code: 'rate_limited', retryable: true }), {
-                status: 429,
-                headers: { 'retry-after': '12' },
-            }),
+            Response.json(
+                { code: 'rate_limited', retryable: true },
+                { status: 429, headers: { 'retry-after': '12' } },
+            ),
         { status: 429, code: 'rate_limited', retryAfter: '12' },
     ],
     [
-        'an export dfo-apis cannot draw answers 422',
-        () => Response.json({ code: 'constraint_violation' }, { status: 422 }),
-        { status: 422, code: 'constraint_violation', retryAfter: null },
+        'an export dfo-apis cannot draw answers 400',
+        () =>
+            Response.json(
+                { code: 'request_invalid', cause: 'constraint_violation' },
+                { status: 400 },
+            ),
+        { status: 400, code: 'request_invalid', retryAfter: null },
     ],
     [
         'a frame DFO no longer holds answers 410',
@@ -1656,12 +1678,12 @@ test("a card's data file with `name` is an attachment of that name and the forma
         new Response('Country,Year\r\n', {
             headers: {
                 'content-type': 'application/zip',
-                'content-disposition': 'attachment; filename="cmp_a.r2.zip"',
+                'content-disposition': 'attachment; filename="cmp_a0000000.r2.zip"',
             },
         });
 
     for (const [query, disposition] of [
-        [{}, 'attachment; filename="cmp_a.r2.zip"'],
+        [{}, 'attachment; filename="cmp_a0000000.r2.zip"'],
         [{ name: 'aid-flows-2' }, 'attachment; filename="aid-flows-2.zip"'],
         [{ name: 'aid-flows', bundle: 'false' }, 'attachment; filename="aid-flows.csv"'],
         [
@@ -1711,11 +1733,11 @@ test("a card's data file with `name` is an attachment of that name and the forma
             {
                 shares: {
                     ...deps.shares,
-                    fetch: async (input, init) => {
+                    ...storeFetches(async (input, init) => {
                         asked.push(new URL(String(input)).searchParams.get('bundle'));
 
                         return deps.shares.fetch(input, init);
-                    },
+                    }),
                 },
             },
             'Ab3dEf7h',
@@ -1760,7 +1782,14 @@ const recordedBody = (cut: boolean) => {
         { highWaterMark: 0 },
     );
 
-    return { pulls, file: () => new Response(body, { headers: { 'content-type': 'text/csv' } }) };
+    return {
+        pulls,
+        file: () =>
+            contractExempt(
+                new Response(body, { headers: { 'content-type': 'text/csv' } }),
+                'a body only the code under test reads',
+            ),
+    };
 };
 
 test("a share's data file streams dfo-apis' body, unread until the response is", async () => {
@@ -1808,14 +1837,17 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
     const streaming: SlotDeps = {
         shares: {
             base: APIS,
-            fetch: async (_input, init) => {
+            ...storeFetches(async (_input, init) => {
                 signals.push(init?.signal as AbortSignal);
 
-                return new Response(
-                    new ReadableStream<Uint8Array>({ start: (c) => void (body = c) }),
-                    { headers: { 'content-type': 'application/zip' } },
+                return contractExempt(
+                    new Response(
+                        new ReadableStream<Uint8Array>({ start: (c) => void (body = c) }),
+                        { headers: { 'content-type': 'application/zip' } },
+                    ),
+                    'a body only the code under test reads',
                 );
-            },
+            }),
             nameCaller: () => {},
         },
     };
@@ -1880,10 +1912,14 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
         {
             shares: {
                 base: APIS,
-                fetch: (_input, init) =>
-                    new Promise((_resolve, reject) =>
-                        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
-                    ),
+                ...storeFetches(
+                    (_input, init) =>
+                        new Promise((_resolve, reject) =>
+                            init?.signal?.addEventListener('abort', () =>
+                                reject(init.signal?.reason),
+                            ),
+                        ),
+                ),
                 nameCaller: () => {},
             },
         },
@@ -1919,7 +1955,7 @@ test('a data file read whole answers 502 for a body cut off before its end', asy
 });
 
 test("a live pin's check uses a cached frame only of the card the share's entry holds", async () => {
-    const pin = { card: { component_id: 'cmp_a', revision: 2 }, frame: DATASET_FRAME };
+    const pin = { card: { component_id: 'cmp_a0000000', revision: 2 }, frame: DATASET_FRAME };
     const record = recordOf('live');
     // The check reads the card on the pin, and the cache keeps it.
     const before = depsOf(record);
@@ -1955,7 +1991,7 @@ test("a live pin's check uses a cached frame only of the card the share's entry 
 
 test("a card's data file names a pin of all four values to dfo-apis, reads the card on it before the file, and refuses any other set", async () => {
     const pin = {
-        component_id: 'cmp_a',
+        component_id: 'cmp_a0000000',
         revision: '2',
         spec_id: DATASET_FRAME.spec_id,
         content_version: DATASET_FRAME.content_version,
@@ -1968,13 +2004,13 @@ test("a card's data file names a pin of all four values to dfo-apis, reads the c
             new URLSearchParams({ slot: '1', format: 'csv', bundle: 'false', ...pin }),
             checkSlot,
         );
-    const cardRead = `/api/presentation/shares/Ab3dEf7h/slots/1?${new URLSearchParams(pin)}`;
-    const fileRead = `/api/presentation/shares/Ab3dEf7h/slots/1/data?format=csv&bundle=false&${new URLSearchParams(pin)}`;
+    const cardRead = `/internal/presentation/shares/Ab3dEf7h/slots/1?${new URLSearchParams(pin)}`;
+    const fileRead = `/internal/presentation/shares/Ab3dEf7h/slots/1/data?format=csv&bundle=false&${new URLSearchParams(pin)}`;
 
     assert.equal((await download()).status, 200);
     assert.deepEqual(
         calls.map(({ path }) => path),
-        ['/api/presentation/shares/Ab3dEf7h', cardRead, fileRead],
+        ['/internal/presentation/shares/Ab3dEf7h', cardRead, fileRead],
     );
 
     // A second download confirms the cached card, then reads the file.
@@ -2057,7 +2093,7 @@ for (const [label, mode, served, revision, expected, slotReply] of [
 ] as const) {
     test(`a pinned data file: ${label}, with no file read`, async () => {
         const pin = {
-            component_id: 'cmp_a',
+            component_id: 'cmp_a0000000',
             revision,
             spec_id: DATASET_FRAME.spec_id,
             content_version: DATASET_FRAME.content_version,
@@ -2133,47 +2169,58 @@ const readsOf = (answers: Record<string, () => Response>): { deps: SlotDeps; pat
     const paths: string[] = [];
     const fetcher: typeof fetch = async (input) => {
         const url = new URL(String(input));
-        const answer = answers[url.pathname.split('/').at(-1) ?? ''];
+        const [, id = ''] =
+            /^\/internal\/presentation\/components\/([^/]+)\/legacy$/.exec(url.pathname) ?? [];
+        const answer = answers[id];
 
         paths.push(`${url.pathname}${url.search}`);
 
         return answer ? answer() : Response.json({ code: 'not_found' }, { status: 404 });
     };
 
-    return { deps: { shares: { base: APIS, fetch: fetcher, nameCaller: () => {} } }, paths };
+    return {
+        deps: { shares: { base: APIS, ...storeFetches(fetcher), nameCaller: () => {} } },
+        paths,
+    };
 };
 
 test("a live share's cards pass the check when dfo-apis reads each on a frame a slot can follow", async () => {
     const { deps, paths } = readsOf({
-        cmp_a: () => Response.json(componentRead('cmp_a', 2, DATASET_FRAME)),
-        cmp_b: () =>
+        cmp_0000000000000000000000000A: () =>
+            Response.json(legacyRead('cmp_0000000000000000000000000A', 2, DATASET_FRAME)),
+        cmp_0000000000000000000000000B: () =>
             Response.json(
-                componentRead('cmp_b', 1, { spec_id: 'ops_x', content_version: 'ocv_1' }),
+                legacyRead('cmp_0000000000000000000000000B', 1, {
+                    spec_id: 'ops_x',
+                    content_version: 'ocv_1',
+                }),
             ),
     });
     const body = liveBody([
-        { component_id: 'cmp_a', revision: 2 },
-        { component_id: 'cmp_b', revision: 1 },
+        { component_id: 'cmp_0000000000000000000000000A', revision: 2 },
+        { component_id: 'cmp_0000000000000000000000000B', revision: 1 },
     ]);
 
     assert.equal(await liveCardsRefusal(deps, body), null);
     assert.deepEqual(paths.toSorted(), [
-        '/api/presentation/components/cmp_a?revision=2',
-        '/api/presentation/components/cmp_b?revision=1',
+        '/internal/presentation/components/cmp_0000000000000000000000000A/legacy?revision=2',
+        '/internal/presentation/components/cmp_0000000000000000000000000B/legacy?revision=1',
     ]);
 });
 
 test("a live share's check names each card that fails, by its widget", async () => {
     const { deps } = readsOf({
-        cmp_a: () => Response.json(componentRead('cmp_a', 2, DATASET_FRAME)),
-        cmp_n: () => Response.json(componentRead('cmp_n', 1, null)),
+        cmp_0000000000000000000000000A: () =>
+            Response.json(legacyRead('cmp_0000000000000000000000000A', 2, DATASET_FRAME)),
+        cmp_0000000000000000000000000N: () =>
+            Response.json(legacyRead('cmp_0000000000000000000000000N', 1, null)),
     });
     const refusal = await liveCardsRefusal(
         deps,
         liveBody([
-            { component_id: 'cmp_a', revision: 2 },
-            { component_id: 'cmp_gone', revision: 1 },
-            { component_id: 'cmp_n', revision: 1 },
+            { component_id: 'cmp_0000000000000000000000000A', revision: 2 },
+            { component_id: 'cmp_0000000000000000000000000G', revision: 1 },
+            { component_id: 'cmp_0000000000000000000000000N', revision: 1 },
         ]),
     );
     const body = await refusal?.json();
@@ -2202,11 +2249,12 @@ test("a live share's check refuses past the card cap without a read, and a faile
     assert.equal(capped.paths.length, 0);
 
     const down = readsOf({
-        cmp_a: () => Response.json({ code: 'service_unavailable' }, { status: 503 }),
+        cmp_0000000000000000000000000A: () =>
+            Response.json({ code: 'service_unavailable' }, { status: 503 }),
     });
     const failed = await liveCardsRefusal(
         down.deps,
-        liveBody([{ component_id: 'cmp_a', revision: 2 }]),
+        liveBody([{ component_id: 'cmp_0000000000000000000000000A', revision: 2 }]),
     );
 
     assert.equal(failed?.status, 502);
@@ -2214,13 +2262,18 @@ test("a live share's check refuses past the card cap without a read, and a faile
 });
 
 test("a live share's check reads only a 404 as a card that names no component", async () => {
-    for (const status of [400, 403, 409, 429]) {
+    for (const [status, code] of [
+        [400, 'request_invalid'],
+        [403, 'forbidden'],
+        [410, 'version_withdrawn'],
+        [429, 'rate_limited'],
+    ] as const) {
         const { deps } = readsOf({
-            cmp_a: () => Response.json({ code: 'refused' }, { status }),
+            cmp_0000000000000000000000000A: () => Response.json({ code }, { status }),
         });
         const refusal = await liveCardsRefusal(
             deps,
-            liveBody([{ component_id: 'cmp_a', revision: 2 }]),
+            liveBody([{ component_id: 'cmp_0000000000000000000000000A', revision: 2 }]),
         );
 
         assert.equal(refusal?.status, 502, String(status));
@@ -2229,7 +2282,7 @@ test("a live share's check reads only a 404 as a card that names no component", 
 });
 
 test("a published share's page reads its data cards back in the order publish cites them", async () => {
-    const ref = (revision: number) => ({ component_id: 'cmp_a', revision });
+    const ref = (revision: number) => ({ component_id: 'cmp_a0000000', revision });
     const table = (
         id: string,
         turn: number,
@@ -2294,7 +2347,7 @@ test("a published share's page reads its data cards back in the order publish ci
         const stored: SharesBackend = {
             base: APIS,
             nameCaller: () => {},
-            fetch: async () =>
+            ...storeFetches(async () =>
                 Response.json({
                     id: 'Ab3dEf7h',
                     kind,
@@ -2308,6 +2361,7 @@ test("a published share's page reads its data cards back in the order publish ci
                     payload: JSON.parse(JSON.stringify(body.payload)),
                     created_at: '2026-11-29T10:00:00Z',
                 }),
+            ),
         };
 
         assert.deepEqual(cited, ids);

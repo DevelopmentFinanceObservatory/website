@@ -10,7 +10,7 @@ import { problem, v2ProblemOf } from '@/lib/proxy/problem';
 import { hitDaily } from '@/lib/proxy/rateLimit';
 
 import { GUEST_COOKIE, GUEST_MAX_AGE, guestSubject, issueGuestCookie } from './guest';
-import { visitorTokensEnabled } from './sign';
+import { visitorTokensConfigured } from './sign';
 
 const unavailable = () =>
     v2ProblemOf(
@@ -43,7 +43,7 @@ async function checkTurnstile(token: string, secret: string): Promise<boolean> {
 export const guestDeps = { checkTurnstile, hitDaily };
 
 export async function registerGuest(request: NextRequest): Promise<Response> {
-    if (!visitorTokensEnabled()) {
+    if (!visitorTokensConfigured()) {
         return v2ProblemOf(
             problem({
                 status: 404,

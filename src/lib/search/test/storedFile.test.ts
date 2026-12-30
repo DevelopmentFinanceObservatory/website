@@ -12,6 +12,7 @@ import test from 'node:test';
 
 import { problemReply } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
+import { SERVICE_TOKEN, setEnv, withMetadata } from '../../test/siteProof.ts';
 
 import type { NextRequest } from 'next/server';
 
@@ -111,44 +112,37 @@ test('downloadAllowance: counts per visitor with a valid visitor token, else on 
 test('historical downloads authenticate only to the API and validate their signed URLs', async (t) => {
     const { readExactHistoricalFile, readHistoricalVersionDownload } =
         await import('../storedFile.ts');
-    const before = {
-        base: process.env.SEARCH_API_BASE,
-        principal: process.env.LIVE_REFRESH_PRINCIPAL,
-    };
-    process.env.SEARCH_API_BASE = 'https://apis.test';
-    process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-secret';
-    t.after(() => {
-        if (before.base === undefined) delete process.env.SEARCH_API_BASE;
-        else process.env.SEARCH_API_BASE = before.base;
-        if (before.principal === undefined) delete process.env.LIVE_REFRESH_PRINCIPAL;
-        else process.env.LIVE_REFRESH_PRINCIPAL = before.principal;
-    });
+    setEnv(t, { SEARCH_API_BASE: 'https://apis.test', K_SERVICE: 'website' });
     const specId = `spec_${'a'.repeat(32)}`;
     const contentVersion = `cv_${'b'.repeat(32)}`;
     const digest = `sha256:${'c'.repeat(64)}`;
     const seen: { url: string; headers: Headers; redirect: RequestRedirect | undefined }[] = [];
     let body = { url: 'https://storage.googleapis.com/bucket/exact?signature=test' };
-    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-        seen.push({
-            url: String(input),
-            headers: new Headers(init?.headers),
-            redirect: init?.redirect,
-        });
-        return Response.json(body, { headers: { 'cache-control': 'no-store' } });
-    });
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (input: RequestInfo | URL, init?: RequestInit) => {
+            seen.push({
+                url: String(input),
+                headers: new Headers(init?.headers),
+                redirect: init?.redirect,
+            });
+            return Response.json(body, { headers: { 'cache-control': 'no-store' } });
+        }),
+    );
     assert.deepEqual(await readExactHistoricalFile({ specId, contentVersion, digest }), body);
     assert.equal(
         seen[0]?.url,
         `https://apis.test/internal/presentation/datasets/${specId}/versions/${contentVersion}/files/${encodeURIComponent(digest)}`,
     );
-    assert.equal(seen[0]?.headers.get('x-dfo-principal'), 'refresh-secret');
+    assert.equal(seen[0]?.headers.get('x-dfo-service-token'), SERVICE_TOKEN);
     assert.equal(seen[0]?.redirect, 'manual');
     assert.deepEqual(await readHistoricalVersionDownload({ specId, contentVersion }), body);
     assert.equal(
         seen[1]?.url,
         `https://apis.test/internal/presentation/datasets/${specId}/versions/${contentVersion}/download`,
     );
-    assert.equal(seen[1]?.headers.get('x-dfo-principal'), 'refresh-secret');
+    assert.equal(seen[1]?.headers.get('x-dfo-service-token'), SERVICE_TOKEN);
     assert.equal(seen[1]?.redirect, 'manual');
     body = { url: 'https://storage.googleapis.com.attacker.test/file' };
     assert.equal(
@@ -173,12 +167,6 @@ test('historical downloads authenticate only to the API and validate their signe
 
 test('a retired malformed artifact path fails closed without contacting v1', async (t) => {
     const { resolveRetiredArtifact } = await import('../storedFile.ts');
-    const old = process.env.V1_ROUTE_RETIREMENTS;
-    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
-    t.after(() => {
-        if (old === undefined) delete process.env.V1_ROUTE_RETIREMENTS;
-        else process.env.V1_ROUTE_RETIREMENTS = old;
-    });
     let sent = false;
     t.mock.method(globalThis, 'fetch', async () => {
         sent = true;
@@ -195,66 +183,53 @@ test('a retired malformed artifact path fails closed without contacting v1', asy
 
 test('retired exact links use first-party access and never forward caller credentials', async (t) => {
     const { resolveRetiredArtifact } = await import('../storedFile.ts');
-    const previous = {
-        base: process.env.SEARCH_API_BASE,
-        principal: process.env.LIVE_REFRESH_PRINCIPAL,
-        retired: process.env.V1_ROUTE_RETIREMENTS,
-    };
-    process.env.SEARCH_API_BASE = 'https://apis.test';
-    process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-secret';
-    process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
-    t.after(() => {
-        for (const [key, value] of Object.entries({
-            SEARCH_API_BASE: previous.base,
-            LIVE_REFRESH_PRINCIPAL: previous.principal,
-            V1_ROUTE_RETIREMENTS: previous.retired,
-        })) {
-            if (value === undefined) delete process.env[key];
-            else process.env[key] = value;
-        }
-    });
+    setEnv(t, { SEARCH_API_BASE: 'https://apis.test', K_SERVICE: 'website' });
     const spec = `spec_${'a'.repeat(32)}`;
     const version = `cv_${'b'.repeat(32)}`;
     const digest = `sha256:${'c'.repeat(64)}`;
     const requested: { url: string; headers: Headers }[] = [];
     let mode: 'ok' | 'withdrawn' | 'replaced' | 'missing' | 'redirect' = 'ok';
     const successor = `/v2/datasets/${spec}/versions/cv_${'f'.repeat(32)}`;
-    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-        requested.push({ url: String(input), headers: new Headers(init?.headers) });
-        if (mode === 'replaced') {
-            return problemReply(410, 'version_replaced', {
-                next: [{ method: 'GET', href: successor }],
-            });
-        }
-        if (mode === 'redirect')
-            return contractExempt(
-                new Response(null, {
-                    status: 302,
-                    headers: { location: 'https://attacker.test/' },
-                }),
-                'A broken upstream must not redirect first-party credentials.',
-            );
-        if (mode === 'withdrawn' || mode === 'missing')
-            return new Response(
-                JSON.stringify({
-                    type: `https://docs.developmentfinance.org/codes/${mode === 'missing' ? 'version_unknown' : 'version_withdrawn'}`,
-                    status: mode === 'missing' ? 404 : 410,
-                    code: mode === 'missing' ? 'version_unknown' : 'version_withdrawn',
-                    action: mode === 'missing' ? 'fix' : 'stop',
-                }),
-                {
-                    status: mode === 'missing' ? 404 : 410,
-                    headers: {
-                        'content-type': 'application/problem+json',
-                        'cache-control': 'no-store',
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (input: RequestInfo | URL, init?: RequestInit) => {
+            requested.push({ url: String(input), headers: new Headers(init?.headers) });
+            if (mode === 'replaced') {
+                return problemReply(410, 'version_replaced', {
+                    next: [{ method: 'GET', href: successor }],
+                });
+            }
+            if (mode === 'redirect')
+                return contractExempt(
+                    new Response(null, {
+                        status: 302,
+                        headers: { location: 'https://attacker.test/' },
+                    }),
+                    'A broken upstream must not redirect first-party credentials.',
+                );
+            if (mode === 'withdrawn' || mode === 'missing')
+                return new Response(
+                    JSON.stringify({
+                        type: `https://docs.developmentfinance.org/codes/${mode === 'missing' ? 'version_unknown' : 'version_withdrawn'}`,
+                        status: mode === 'missing' ? 404 : 410,
+                        code: mode === 'missing' ? 'version_unknown' : 'version_withdrawn',
+                        action: mode === 'missing' ? 'fix' : 'stop',
+                    }),
+                    {
+                        status: mode === 'missing' ? 404 : 410,
+                        headers: {
+                            'content-type': 'application/problem+json',
+                            'cache-control': 'no-store',
+                        },
                     },
-                },
+                );
+            return Response.json(
+                { url: 'https://storage.googleapis.com/b/exact?signature=test' },
+                { headers: { 'cache-control': 'no-store' } },
             );
-        return Response.json(
-            { url: 'https://storage.googleapis.com/b/exact?signature=test' },
-            { headers: { 'cache-control': 'no-store' } },
-        );
-    });
+        }),
+    );
     const request = new Request('https://site.test/a', {
         headers: { authorization: 'Bearer user-secret', cookie: 'private=1' },
     });
@@ -264,7 +239,7 @@ test('retired exact links use first-party access and never forward caller creden
     });
     assert.equal(requested[0]?.headers.get('authorization'), null);
     assert.equal(requested[0]?.headers.get('cookie'), null);
-    assert.equal(requested[0]?.headers.get('x-dfo-principal'), 'refresh-secret');
+    assert.equal(requested[0]?.headers.get('x-dfo-service-token'), SERVICE_TOKEN);
     assert.ok(requested[0]?.url.includes('/internal/presentation/'));
     mode = 'withdrawn';
     assert.equal(((await resolveRetiredArtifact(path, request)) as { status: number }).status, 410);
@@ -282,20 +257,7 @@ test('retired exact links use first-party access and never forward caller creden
 });
 
 test('a replaced standalone archive download returns its successor as a separate read', async (t) => {
-    const env = {
-        SEARCH_API_BASE: 'https://apis.test',
-        LIVE_REFRESH_PRINCIPAL: 'refresh-secret',
-        V2_VERSIONS_ENABLED: 'true',
-        V2_SEARCH_ENABLED: 'true',
-    };
-    const saved = Object.keys(env).map((key) => [key, process.env[key]] as const);
-    Object.assign(process.env, env);
-    t.after(() => {
-        for (const [key, value] of saved) {
-            if (value === undefined) delete process.env[key];
-            else process.env[key] = value;
-        }
-    });
+    setEnv(t, { SEARCH_API_BASE: 'https://apis.test', K_SERVICE: 'website' });
     t.mock.method(accessDeps, 'visitorLimits', () => false);
     t.mock.method(accessDeps, 'admit', async () => ({ refusedBy: null, verdicts: {} }));
 
@@ -305,15 +267,19 @@ test('a replaced standalone archive download returns its successor as a separate
     const archive = `/internal/presentation/datasets/${spec}/versions/${cv}/download`;
     const next = [{ method: 'GET', href: `/v2/datasets/${spec}/versions/cv_${'f'.repeat(32)}` }];
     const calls: string[] = [];
-    t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
-        const path = new URL(input).pathname;
-        calls.push(path);
-        if (path === facts) return problemReply(404, 'version_unknown');
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (input: string | URL | Request, init?: RequestInit) => {
+            const path = new URL(String(input)).pathname;
+            calls.push(path);
+            if (path === facts) return problemReply(404, 'version_unknown');
 
-        assert.equal(path, archive);
-        assert.equal(new Headers(init?.headers).get('x-dfo-principal'), 'refresh-secret');
-        return problemReply(410, 'version_replaced', { next });
-    });
+            assert.equal(path, archive);
+            assert.equal(new Headers(init?.headers).get('x-dfo-service-token'), SERVICE_TOKEN);
+            return problemReply(410, 'version_replaced', { next });
+        }),
+    );
 
     const { NextRequest } = await import('next/server.js');
     const { GET } = await import('../../../app/api/version-download/[spec]/[cv]/route.ts');
@@ -328,20 +294,7 @@ test('a replaced standalone archive download returns its successor as a separate
 
 for (const mode of ['unmapped', 'replaced', 'archived-replaced', 'captured'] as const) {
     test(`a historical share download keeps its exact saved reference (${mode})`, async (t) => {
-        const env = {
-            SEARCH_API_BASE: 'https://apis.test',
-            LIVE_REFRESH_PRINCIPAL: 'refresh-secret',
-            V2_VERSIONS_ENABLED: 'true',
-            V2_SEARCH_ENABLED: 'true',
-        };
-        const saved = Object.keys(env).map((key) => [key, process.env[key]] as const);
-        Object.assign(process.env, env);
-        t.after(() => {
-            for (const [key, value] of saved) {
-                if (value === undefined) delete process.env[key];
-                else process.env[key] = value;
-            }
-        });
+        setEnv(t, { SEARCH_API_BASE: 'https://apis.test', K_SERVICE: 'website' });
         t.mock.method(accessDeps, 'visitorLimits', () => false);
         t.mock.method(accessDeps, 'admit', async () => ({ refusedBy: null, verdicts: {} }));
 
@@ -369,62 +322,63 @@ for (const mode of ['unmapped', 'replaced', 'archived-replaced', 'captured'] as 
         const successor = `/v2/datasets/${spec}/versions/cv_${'f'.repeat(32)}`;
         const signed = 'https://storage.googleapis.com/bucket/saved.csv?sig=example';
         const calls: string[] = [];
-        t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
-            const url = new URL(input);
-            const path = url.pathname;
-            calls.push(path);
-            assert.equal(url.origin, env.SEARCH_API_BASE);
+        t.mock.method(
+            globalThis,
+            'fetch',
+            withMetadata(async (input: string | URL | Request, init?: RequestInit) => {
+                const url = new URL(String(input));
+                const path = url.pathname;
+                calls.push(path);
+                assert.equal(url.origin, 'https://apis.test');
 
-            if (path === metadata)
-                return Response.json(
-                    {
-                        id,
-                        kind: 'search',
-                        mode: 'snapshot',
-                        title: 'Saved aid',
-                        revision: 1,
-                        slots: [],
-                        created_at: '2026-10-25T00:00:00Z',
-                        payload: {
-                            query: 'Saved aid',
-                            parts: [
-                                {
-                                    part_index: 0,
-                                    spec_id: spec,
-                                    content_version: cv,
-                                    artifact_digest: mode === 'captured' ? digest : null,
-                                },
-                            ],
+                if (path === metadata)
+                    return Response.json(
+                        {
+                            id,
+                            kind: 'search',
+                            mode: 'snapshot',
+                            title: 'Saved aid',
+                            revision: 1,
+                            slots: [],
+                            created_at: '2026-10-25T00:00:00Z',
+                            payload: {
+                                query: 'Saved aid',
+                                parts: [
+                                    {
+                                        part_index: 0,
+                                        spec_id: spec,
+                                        content_version: cv,
+                                        artifact_digest: mode === 'captured' ? digest : null,
+                                    },
+                                ],
+                            },
                         },
-                    },
-                    { headers: { 'cache-control': 'no-store' } },
-                );
+                        { headers: { 'cache-control': 'no-store' } },
+                    );
 
-            if (path === facts) {
-                return mode === 'replaced'
-                    ? problemReply(410, 'version_replaced', {
-                          detail: 'Private upstream details',
-                          next: [
-                              { method: 'GET', href: `${successor}?token=private` },
-                              { method: 'GET', href: successor },
-                          ],
-                      })
-                    : problemReply(404, 'version_unknown');
-            }
-            assert.equal(path, mode === 'captured' ? exact : `${archived}/download`);
-            assert.equal(
-                new Headers(init?.headers).get('x-dfo-principal'),
-                env.LIVE_REFRESH_PRINCIPAL,
-            );
-            assert.equal(new Headers(init?.headers).get('authorization'), null);
-            assert.equal(init?.redirect, 'manual');
-            if (mode === 'archived-replaced') {
-                return problemReply(410, 'version_replaced', {
-                    next: [{ method: 'GET', href: successor }],
-                });
-            }
-            return Response.json({ url: signed }, { headers: { 'cache-control': 'no-store' } });
-        });
+                if (path === facts) {
+                    return mode === 'replaced'
+                        ? problemReply(410, 'version_replaced', {
+                              detail: 'Private upstream details',
+                              next: [
+                                  { method: 'GET', href: `${successor}?token=private` },
+                                  { method: 'GET', href: successor },
+                              ],
+                          })
+                        : problemReply(404, 'version_unknown');
+                }
+                assert.equal(path, mode === 'captured' ? exact : `${archived}/download`);
+                assert.equal(new Headers(init?.headers).get('x-dfo-service-token'), SERVICE_TOKEN);
+                assert.equal(new Headers(init?.headers).get('authorization'), null);
+                assert.equal(init?.redirect, 'manual');
+                if (mode === 'archived-replaced') {
+                    return problemReply(410, 'version_replaced', {
+                        next: [{ method: 'GET', href: successor }],
+                    });
+                }
+                return Response.json({ url: signed }, { headers: { 'cache-control': 'no-store' } });
+            }),
+        );
 
         const { NextRequest } = await import('next/server.js');
         const { GET } = await import('../../../app/s/[id]/download/route.ts');
@@ -456,27 +410,9 @@ for (const mode of ['unmapped', 'replaced', 'archived-replaced', 'captured'] as 
     });
 }
 
-test('v2 search resolves an absolute legacy link privately even before retirement', async (t) => {
+test('an absolute legacy link is resolved privately, whatever origin it names', async (t) => {
     const { resolveRetiredArtifact } = await import('../storedFile.ts');
-    const names = [
-        'SEARCH_API_BASE',
-        'LIVE_REFRESH_PRINCIPAL',
-        'V2_SEARCH_ENABLED',
-        'V2_VERSIONS_ENABLED',
-        'V1_ROUTE_RETIREMENTS',
-    ];
-    const saved = new Map(names.map((name) => [name, process.env[name]]));
-    process.env.SEARCH_API_BASE = 'https://apis.test';
-    process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-secret';
-    process.env.V2_SEARCH_ENABLED = 'true';
-    process.env.V2_VERSIONS_ENABLED = 'true';
-    delete process.env.V1_ROUTE_RETIREMENTS;
-    t.after(() => {
-        for (const [name, value] of saved) {
-            if (value === undefined) delete process.env[name];
-            else process.env[name] = value;
-        }
-    });
+    setEnv(t, { SEARCH_API_BASE: 'https://apis.test' });
     const calls: string[] = [];
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
         calls.push(String(input));
@@ -501,7 +437,7 @@ test('v2 search resolves an absolute legacy link privately even before retiremen
 
 test('the exact historical reader only accepts media links from the configured local stack', async (t) => {
     const { readExactHistoricalFile } = await import('../storedFile.ts');
-    const keys = ['SEARCH_API_BASE', 'LIVE_REFRESH_PRINCIPAL', 'K_SERVICE', 'CLOUD_RUN_JOB'];
+    const keys = ['SEARCH_API_BASE', 'K_SERVICE', 'CLOUD_RUN_JOB'];
     const before = new Map(keys.map((key) => [key, process.env[key]]));
     t.after(() => {
         for (const [key, value] of before) {
@@ -511,7 +447,6 @@ test('the exact historical reader only accepts media links from the configured l
     });
     delete process.env.K_SERVICE;
     delete process.env.CLOUD_RUN_JOB;
-    process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-secret';
 
     const ip = 'http://127.0.0.1:58083';
     const localhost = 'http://localhost:58083';

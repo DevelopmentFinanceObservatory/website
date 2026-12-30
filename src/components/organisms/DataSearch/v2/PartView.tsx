@@ -782,7 +782,7 @@ const CatalogueCallout = ({
     next: React.ReactNode;
     onAct: ActV2;
 }) => {
-    const { placeCatalogue, pending } = usePlaceCatalogue(catalogue.place, 2);
+    const { placeCatalogue, pending } = usePlaceCatalogue(catalogue.place);
     const whole = use(SearchCatalogueContext);
     const shown = catalogue.place ? placeCatalogue : whole;
     const asks = (shown?.examples ?? []).map((example) => ({

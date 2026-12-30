@@ -3,7 +3,7 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 
 import { apisCall } from '@/lib/apis/call';
-import { apisFetch, apisFirstPartyFetch, ApisProofError, ApisRedirectError } from '@/lib/apisAuth';
+import { apisFetch, apisFirstPartyFetch, ApisRedirectError } from '@/lib/apisAuth';
 import { asRecord } from '@/lib/asRecord';
 import { keyDb } from '@/lib/db';
 
@@ -62,8 +62,7 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * the site's own domain, so one public host serves the browser and outside
  * callers alike (most engine routes ship no CORS headers, and the harness
  * token must not reach a client). An /api/*, /openapi.json or /mcp call, and a
- * /codes call the route forwards, is rate-limited per IP: /mcp and the
- * Datasets API's routes below /api/v1/datasets/ each on their own
+ * /codes call the route forwards, is rate-limited per IP: /mcp on its own
  * allowance, the rest on 'api' (src/lib/proxy/rateLimit; the X-RateLimit-*
  * headers and x-dfo-limit-tier go out only on a counted call). While visitor
  * limits are on, an anonymous 'api' or 'datasets' call with the site's
@@ -82,7 +81,8 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * Access-Control-Request-Method) that forward() counts spends the 'preflight'
  * allowance of its address, apart from the call it clears, with no key,
  * visitor or daily count. On /mcp and on the Studio route a key is ignored: the call is anonymous and counted by
- * address. The key is never forwarded, on any route, in any header or scheme.
+ * address. The key is forwarded only as the bearer of a call that sets `passKey`
+ * (the `/v2` gateway), whose upstream counts it.
  * dfo-apis gets no caller Authorization at all. A call is forwarded with its
  * method, query, body, content headers, user-agent, x-dfo-client and every
  * mcp-* header (src/lib/proxy/headers), and the upstream's response streamed back: SSE
@@ -101,9 +101,7 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * answer keeps the upstream's Cache-Control, or `no-cache` when it sends
  * none, and adds Authorization and X-API-Key to its Vary unless it is
  * `no-store`, so no cache, a browser's private one included, answers a keyed
- * call from a keyless copy (cacheForCaller). One a shared cache may store
- * (sharedCacheable) drops its X-RateLimit-* headers, since every later reader
- * would get them.
+ * call from a keyless copy (cacheForCaller).
  *
  * The first chunk of a body is read before the response goes out, so a body
  * that fails before its first byte is answered with a logged 502 problem
@@ -112,12 +110,11 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * so a failure there always takes the second form.
  *
  * Upstreams:
- *   /api/v1/search|datasets|graph/*, /api/v1/presentation/components|shares/*
- *                                    → SEARCH_API_BASE (dfo-apis, src/lib/searchApi)
- *   /openapi.json, /codes/{code}     → SEARCH_API_BASE, the same paths; the
- *                                    document is cut to this host's paths
- *                                    (src/lib/proxy/openapi)
- *   /api/v1/studio/turn|interrupt|cancel|composition|state|resume
+ *   /v2/*, /v/{cv}                   → SEARCH_API_BASE (dfo-apis, src/lib/searchApi)
+ *   /openapi.json                    → SEARCH_API_BASE's /v2/openapi.json, cut
+ *                                    to this host's paths (src/lib/proxy/openapi)
+ *   /codes/{code}                    → SEARCH_API_BASE, the same path
+ *   /api/studio/turn|interrupt|cancel|composition|state|resume
  *                                    → STUDIO_API_BASE (dfo-ai), STUDIO_TOKEN
  *
  * A call to SEARCH_API_BASE carries the site's ID token on Cloud Run
@@ -352,7 +349,7 @@ export const sessionId = async (
 };
 
 // The visitor sees a refused first-party read as the card's failure alone, so the log names its
-// cause: a wrong proof and an unset one among them.
+// cause, a missing or refused service token among them.
 const logFirstPartyFailure = (
     target: string,
     { status, code }: { status?: number; code?: unknown },
@@ -403,7 +400,7 @@ const problemCode = (body: Buffer): unknown => {
 
 // Whether `target` is on dfo-apis, read from SEARCH_API_BASE at call time as
 // src/lib/apisAuth reads it.
-export const isApisTarget = (target: string): boolean => {
+const isApisTarget = (target: string): boolean => {
     const base = process.env.SEARCH_API_BASE?.trim();
 
     return (
@@ -527,17 +524,6 @@ const directivesOf = (cacheControl: string | null): Set<string> =>
 const anyCacheable = (cacheControl: string | null): boolean =>
     cacheControl !== null && !directivesOf(cacheControl).has('no-store');
 
-/** Whether a shared cache may store an answer that has `cacheControl`. */
-export const sharedCacheable = (cacheControl: string | null): boolean => {
-    const directives = directivesOf(cacheControl);
-
-    if (directives.has('no-store') || directives.has('private')) {
-        return false;
-    }
-
-    return ['public', 's-maxage', 'max-age'].some((name) => directives.has(name));
-};
-
 const appendVary = (headers: Headers, names: readonly string[]): void => {
     const present = new Set(
         (headers.get('vary') ?? '').split(',').map((name) => name.trim().toLowerCase()),
@@ -556,30 +542,22 @@ const appendVary = (headers: Headers, names: readonly string[]): void => {
 
 /**
  * Apply the module comment's caching rule to `response`, the headers of the
- * answer to a call with `request` headers. Returns whether a shared cache may store the
- * answer.
+ * answer to a call with `request` headers.
  */
-export const cacheForCaller = (request: Headers, response: Headers): boolean => {
+const cacheForCaller = (request: Headers, response: Headers): void => {
     if (carriesCredential(request)) {
         response.set('Cache-Control', KEYED_CACHE);
 
-        return false;
+        return;
     }
 
-    const cacheControl = response.get('cache-control');
-
-    if (anyCacheable(cacheControl)) {
+    if (anyCacheable(response.get('cache-control'))) {
         appendVary(response, CREDENTIAL_VARY);
     }
-
-    return sharedCacheable(cacheControl);
 };
 
-/**
- * forward() before the caching rule, for forwardDatasets, which sets a read's
- * Cache-Control itself and then applies the rule (cacheForCaller).
- */
-export const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
+/** forward() before the caching rule. */
+const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
     // An answer the proxy makes itself, rather than relays.
     const own = async (made: Response): Promise<Response> =>
         options.ownAnswer ? await options.ownAnswer(made) : made;
@@ -604,7 +582,6 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
                   surface,
                   keys: honorsKeys && keysOn,
                   headers: req.headers,
-                  keyLimits: options.visitorToken && !options.passKey ? accessDeps : undefined,
               })
             : await decideAccess(accessDeps, {
                   surface,
@@ -764,10 +741,8 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
             } as RequestInit));
     } catch (error) {
         if (options.firstParty && !req.signal.aborted) {
-            const refused = error instanceof ApisProofError || error instanceof ApisRedirectError;
-
             logFirstPartyFailure(options.target, {
-                code: refused ? error.code : 'backend_unreachable',
+                code: error instanceof ApisRedirectError ? error.code : 'backend_unreachable',
             });
         }
 

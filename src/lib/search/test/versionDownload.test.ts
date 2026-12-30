@@ -53,16 +53,22 @@ test('version-download refusals after the count are logged with their tier, whic
     t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input instanceof Request ? input.url : input);
 
-        if (url.startsWith('http://apis.test/api/datasets/spec_gone/')) {
-            return Promise.resolve(new Response(null, { status: 404 }));
+        // The version read, then the archive of files the API keeps.
+        if (url.startsWith('http://apis.test/') && url.includes('/datasets/spec_gone/')) {
+            return Promise.resolve(problemReply(404, 'version_unknown'));
         }
 
-        if (url.startsWith('http://apis.test/api/datasets/spec_revoked/')) {
-            return Promise.resolve(Response.json({ code: 'snapshot_revoked' }, { status: 410 }));
+        if (url.startsWith('http://apis.test/v2/datasets/spec_revoked/')) {
+            return Promise.resolve(problemReply(410, 'version_withdrawn'));
         }
 
         if (url.startsWith('http://apis.test/')) {
-            return Promise.resolve(new Response('not json', { status: 200 }));
+            return Promise.resolve(
+                contractExempt(
+                    new Response('not json', { status: 200 }),
+                    'the route answers 502 for a body it cannot read',
+                ),
+            );
         }
 
         return realFetch(input, init);
@@ -128,86 +134,9 @@ test('version-download refusals after the count are logged with their tier, whic
     );
 });
 
-for (const [shape, digest, valid] of [
-    ['a prefixed digest', `sha256:${'a1'.repeat(32)}`, true],
-    ['an encoded prefix', `sha256%3A${'a1'.repeat(32)}`, true],
-    ['a bare 64-digit digest', 'a1'.repeat(32), true],
-    ['a short bare digest', 'abc123', false],
-] as const) {
-    test(`a stored download checks the exact artifact for ${shape}`, async (t) => {
-        t.mock.method(accessDeps, 'visitorLimits', () => false);
-        t.mock.method(accessDeps, 'admit', async (plan: AdmissionPlan) => ({
-            refusedBy: null,
-            verdicts: {
-                minute: { allowed: true, limit: plan.minute.limit, remaining: 1, reset: 30 },
-            },
-        }));
-        const before = { ...process.env };
-        process.env.SEARCH_API_BASE = 'http://apis.test';
-        process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-secret';
-        delete process.env.V1_ROUTE_RETIREMENTS;
-        delete process.env.V2_SEARCH_ENABLED;
-        t.after(() => {
-            process.env = before;
-        });
-        const spec = `spec_${'a'.repeat(32)}`;
-        const cv = `cv_${'b'.repeat(32)}`;
-        const manifest = `/api/datasets/${spec}/${cv}`;
-        const artifact = `${manifest}/files/${digest}`;
-        const exact = `/internal/presentation/datasets/${spec}/versions/${cv}/files/${encodeURIComponent(decodeURIComponent(digest))}`;
-        const signed = 'https://storage.googleapis.com/fixtures/file.csv?signature=test';
-        const calls: string[] = [];
-        let revoked = false;
-        t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
-            const { pathname } = new URL(input);
-            calls.push(pathname);
-            if (pathname === manifest)
-                return Response.json({
-                    artifacts: [{ url: artifact, rendering: { format: 'csv' } }],
-                });
-            assert.equal(pathname, exact);
-            assert.equal(init?.redirect, 'manual');
-            assert.equal(new Headers(init?.headers).get('x-dfo-principal'), 'refresh-secret');
-            return revoked
-                ? new Response(JSON.stringify(problemBody(410, 'version_withdrawn')), {
-                      status: 410,
-                      headers: {
-                          'content-type': 'application/problem+json',
-                          'cache-control': 'no-store',
-                      },
-                  })
-                : Response.json({ url: signed }, { headers: { 'cache-control': 'no-store' } });
-        });
-        const download = () =>
-            GET(new Request(`http://site.test/api/version-download/${spec}/${cv}`) as NextRequest, {
-                params: Promise.resolve({ spec, cv }),
-            });
-        const current = await download();
-        assert.equal(current.status, 302);
-        assert.equal(current.headers.get('location'), artifact);
-        process.env.V1_ROUTE_RETIREMENTS = '["datasets"]';
-        const retired = await download();
-        if (!valid) {
-            assert.equal(retired.status, 404);
-            assert.deepEqual(calls, [manifest, manifest]);
-            return;
-        }
-        assert.equal(retired.status, 302);
-        assert.equal(retired.headers.get('location'), signed);
-        revoked = true;
-        const withdrawn = await download();
-        assert.equal(withdrawn.status, 410);
-        assert.equal(withdrawn.headers.get('location'), null);
-        assert.equal((await withdrawn.json()).code, 'version_withdrawn');
-        assert.deepEqual(calls, [manifest, manifest, exact, manifest, exact]);
-    });
-}
-
-test('with v2 on a stored link reads its exact v2 version, never the legacy manifest', async (t) => {
+test('a stored link reads its exact version', async (t) => {
     const old = { ...process.env };
     process.env.SEARCH_API_BASE = 'http://apis.test';
-    process.env.V2_SEARCH_ENABLED = 'true';
-    process.env.V2_VERSIONS_ENABLED = 'true';
     t.after(() => {
         process.env = old;
     });
@@ -234,11 +163,9 @@ test('with v2 on a stored link reads its exact v2 version, never the legacy mani
     assert.deepEqual(calls, ['http://apis.test/v2/datasets/spec_1/versions/cv_1']);
 });
 
-test('with v2 on a stored link redirects to its version file', async (t) => {
+test('a stored link redirects to its version file', async (t) => {
     const old = { ...process.env };
     process.env.SEARCH_API_BASE = 'http://apis.test';
-    process.env.V2_SEARCH_ENABLED = 'true';
-    process.env.V2_VERSIONS_ENABLED = 'true';
     t.after(() => {
         process.env = old;
     });
@@ -291,8 +218,6 @@ test('with v2 on a stored link redirects to its version file', async (t) => {
 test("a stored link counts on the signed-in user's account, and keeps the API's refusal of them", async (t) => {
     const old = { ...process.env };
     process.env.SEARCH_API_BASE = 'http://apis.test';
-    process.env.V2_SEARCH_ENABLED = 'true';
-    process.env.V2_VERSIONS_ENABLED = 'true';
     t.after(() => {
         process.env = old;
     });
@@ -351,8 +276,6 @@ test("a stored link counts on the signed-in user's account, and keeps the API's 
 test("a share's download link counts on the signed-in user's account, and keeps the API's refusal of them", async (t) => {
     const old = { ...process.env };
     process.env.SEARCH_API_BASE = 'http://apis.test';
-    process.env.V2_SEARCH_ENABLED = 'true';
-    process.env.V2_VERSIONS_ENABLED = 'true';
     t.after(() => {
         process.env = old;
     });

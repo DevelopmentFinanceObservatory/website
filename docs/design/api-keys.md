@@ -37,12 +37,12 @@ Keys give the Development Finance Observatory backend per-user access. They prov
 
 The site keeps a free, open tier with minimal friction, since it is an onramp to the DFO. Search and AI crawlers are an important source of traffic. More expensive and frequent access goes through an API key.
 
-The proxy fronts the public Search, Datasets and Graph APIs (`/api/v1/*`) and the MCP servers (`/mcp`). Without a key it knows callers only by address. A key is honoured on the API: `/api/v1/*`, the Datasets API's routes included, `/openapi.json` and `/codes`. On `/mcp` and the Studio a key is stripped and ignored, and the call is anonymous, counted per address at the surface's anonymous limit.
+The proxy fronts the public API (`/v2/*`) and the MCP servers (`/mcp`). Without a key it knows callers only by address. A key is honoured on the API: `/v2/*`, `/openapi.json` and `/codes`. On `/mcp` and the Studio a key is stripped and ignored, and the call is anonymous, counted per address at the surface's anonymous limit.
 
 Requirements:
 
 - Anonymous access is open up to a limit. The goal is to manage usage with rate limits.
-- Keys apply to the API (`/api/v1/*`, `/openapi.json`, `/codes`). Each account that holds keys has a per-minute limit and a daily quota of API calls, both shared by all of its keys.
+- Keys apply to the API (`/v2/*`, `/openapi.json`, `/codes`). Each account that holds keys has a per-minute limit and a daily quota of API calls, both shared by all of its keys.
 - `/mcp` and the Studio are anonymous, with generous per-address limits: 300 calls a minute on `/mcp`, and the Studio's own daily prompt allowance per user.
 - Signed-in access to `/mcp` with OAuth is a separate feature and has no part in keys.
 
@@ -66,7 +66,7 @@ Every public API and MCP call passes through one function in the website, `forwa
 
 ## Requirements
 
-A key is optional, and it is read only on the API. On `/api/v1/*`, `/openapi.json` and `/codes`, a call with a valid key is counted against the key's account at the account's per-minute limit and against the account's daily quota, a call with no key is counted against the address, and a call with a bad key is refused. On `/mcp` and the Studio a key is stripped and ignored, and the call is anonymous.
+A key is optional, and it is read only on the API. On `/v2/*`, `/openapi.json` and `/codes`, a call with a valid key is counted against the key's account at the account's per-minute limit and against the account's daily quota, a call with no key is counted against the address, and a call with a bad key is refused. On `/mcp` and the Studio a key is stripped and ignored, and the call is anonymous.
 
 ### Key format and communication
 
@@ -102,11 +102,11 @@ The MCP specification defines authorisation as OAuth, with the token sent as `Au
 
 **Compatibility with the proxy as built**
 
-| Path                                               | Handling of `Authorization`                                           | Effect of a key there                                                                                         |
-| -------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `/api/v1/*`                                        | Not passed upstream, since dfo-apis reads no caller's `Authorization` | A `dfo_` bearer is read as the key and consumed. No conflict                                                  |
-| `/mcp`, proxy holds the harness token (production) | Overwritten with the harness token                                    | No conflict. A `dfo_` value is stripped and ignored, and the header is replaced with the token                |
-| `/mcp`, proxy holds no token                       | The caller's value is passed through to the harness                   | The `dfo_` prefix tells our key from any other token. A `dfo_` value is stripped and any other passes through |
+| Path                                               | Handling of `Authorization`                                                                                          | Effect of a key there                                                                                         |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `/v2/*`                                            | A valid `dfo_` key is passed to dfo-apis as the bearer, and a signed-in browser's call carries a visitor token there | A `dfo_` bearer is checked by the proxy and counted by dfo-apis. No conflict                                  |
+| `/mcp`, proxy holds the harness token (production) | Overwritten with the harness token                                                                                   | No conflict. A `dfo_` value is stripped and ignored, and the header is replaced with the token                |
+| `/mcp`, proxy holds no token                       | The caller's value is passed through to the harness                                                                  | The `dfo_` prefix tells our key from any other token. A `dfo_` value is stripped and any other passes through |
 
 ### Limits
 
@@ -115,13 +115,13 @@ Keyed use is limited twice, and both limits count API calls only.
 - The per-minute limit belongs to the account. All of an account's keys count against one per-minute allowance, so creating more keys does not multiply it. It is one plain number, in calls per window, and protects against bursts. There are no named tiers.
 - The daily quota also belongs to the account. All of an account's keys count against one daily count of API calls, which bounds total use. An operator may give one key a lower daily cap of its own.
 
-The visitor tier below sets the anonymous numbers on the API and the Datasets API. The MCP surface has no keyed limit, because a key is ignored there. Every MCP call counts against its address at the anonymous limit, so heavy MCP use leaves an account's API allowance untouched.
+The visitor tier below sets the anonymous numbers on the reads the site counts itself. The MCP surface has no keyed limit, because a key is ignored there. Every MCP call counts against its address at the anonymous limit, so heavy MCP use leaves an account's API allowance untouched.
 
-| Surface      | Covers                                 | Anonymous limit                                                                                                                                                    | Keyed limit                                                                     |
-| ------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| API          | `/api/v1/*`, `/openapi.json`, `/codes` | 20 calls a minute per address, or 120 per visitor with the site's cookie; 1,000 calls a day per visitor, or per address without it; 5,000 a day per address in all | The account's per-minute limit and daily quota, and the key's cap if it has one |
-| Datasets API | `/api/v1/datasets/*` document routes   | 300 calls a minute per address, or per visitor with the site's cookie; 1,000 calls a day per visitor, or per address without it; 5,000 a day per address in all    | The account's per-minute limit and daily quota, and the key's cap if it has one |
-| MCP          | `/mcp`                                 | 300 calls a minute per address                                                                                                                                     | None. A key is ignored, so the call is anonymous                                |
+| Surface                  | Covers                                       | Anonymous limit                                                                                                                                                    | Keyed limit                                                                                                                        |
+| ------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| API                      | `/v2/*`                                      | dfo-apis's own limits for the visitor, guest or address the site names                                                                                             | The account's per-minute limit and daily quota, one total for the whole API, and the key's cap if it has one. dfo-apis counts them |
+| The site's own API reads | `/openapi.json`, `/codes`, Studio card files | 20 calls a minute per address, or 120 per visitor with the site's cookie; 1,000 calls a day per visitor, or per address without it; 5,000 a day per address in all | The same limits, on the site's own counters                                                                                        |
+| MCP                      | `/mcp`                                       | 300 calls a minute per address                                                                                                                                     | None. A key is ignored, so the call is anonymous                                                                                   |
 
 - The per-minute limit is an optional integer on the account (`user.api_rate_limit`).
 - Empty means the default for keyed callers, set per deployment in env (`RATE_LIMIT_KEYED`, 600 by default). Most accounts store nothing, and raising the default moves them all at once.
@@ -140,7 +140,7 @@ An account at the keyed default of 600 calls a minute could make 864,000 calls a
 - A key may carry a lower cap of its own, the nullable `apikey.daily_limit` column, counted under `apiday:key:<keyId>` only when it is set. An admin sets it per key on the admin page, to hold back one key without touching the account's others.
 - Every limit applies to each keyed API call: the account's per-minute window first, then the key's own daily cap, then the account's daily quota. A call the key's cap refuses leaves the account's daily quota untouched, so one capped key cannot lock out the account's other keys, but it still counts against the per-minute window. A call the account quota refuses leaves the key's cap untouched.
 - Over a daily limit, a call is refused with a 429 problem document whose code is `allowance_exhausted`, not retryable, with `Retry-After` to 00:00 UTC, so a client stops for the day instead of waiting in a retry. The outcome is `limited`, and the detail says the count resets at 00:00 UTC.
-- A call the account quota refuses counts toward the day's total, and a call a key's cap refuses leaves the account's total alone. With `V2_API_KEYS_UPSTREAM_ENABLED` on, dfo-apis counts keyed `/v2` calls, and a call either limit refuses is in neither count. The usage bar on the self-service panel and the admin page shows the account's count, for example "4,000 of 10,000", and a capped key shows its own count beside its cap.
+- A call the account quota refuses counts toward the day's total, and a call a key's cap refuses leaves the account's total alone. That is the site's own count, of keyed `/openapi.json`, `/codes` and Studio card file calls. dfo-apis counts keyed `/v2` calls, and a call either limit refuses is in neither of its counts. The usage bar on the self-service panel and the admin page shows the account's count from dfo-apis, for example "4,000 of 10,000", and a capped key shows its own count beside its cap.
 
 Since both limits belong to the account, creating more keys multiplies neither, and deleting a key and creating another does not start the day again. Key creation needs no throttle of its own.
 
@@ -193,14 +193,15 @@ Below Enterprise, a rate limiting rule's own match expression cannot reference r
 
 ### Where keys apply
 
-| Surface                                                                          | Key honoured? | Notes                                                                                                                                                                                                                                |
-| -------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/api/v1/search`, `datasets`, `graph`, `presentation`; `/openapi.json`; `/codes` | Yes           | Counted at the account's per-minute limit, on the `datasets` count for `/api/v1/datasets/*` and the `api` count for the rest, and against the account's daily quota. A dataset read the edge cache answers is not counted or checked |
-| `/mcp`                                                                           | No            | A key is removed and ignored. The call is anonymous, counted per address at the MCP limit of 300 a minute. A `dfo_` bearer is not passed to the harness                                                                              |
-| `/api/v1/studio/*`                                                               | No            | The Studio is the site's own chat UI. A key never replaces or bypasses its daily prompt allowance. A key sent there is removed and otherwise ignored                                                                                 |
-| `/api/download-pin`, MCP theme stylesheets                                       | No            | These do not pass through the key check                                                                                                                                                                                              |
+| Surface                                      | Key honoured? | Notes                                                                                                                                                   |
+| -------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/v2/*`                                      | Yes           | dfo-apis counts the call at the account's per-minute limit and against its daily quota. The site checks the key and counts nothing                      |
+| `/openapi.json`; `/codes`; Studio card files | Yes           | The site counts the call on its own `api` count, at the same limits                                                                                     |
+| `/mcp`                                       | No            | A key is removed and ignored. The call is anonymous, counted per address at the MCP limit of 300 a minute. A `dfo_` bearer is not passed to the harness |
+| `/api/studio/*` turns and state              | No            | The Studio is the site's own chat UI. A key never replaces or bypasses its daily prompt allowance. A key sent there is removed and otherwise ignored    |
+| `/api/download-pin`, MCP theme stylesheets   | No            | These do not pass through the key check                                                                                                                 |
 
-Keys exist for scripts and pipelines that call the API directly or through the Python and TypeScript SDKs. On every surface, a `dfo_` value is consumed by the proxy and never copied upstream. On the API it is verified, and it is consumed even when verification fails. Elsewhere, `/mcp` included, it is dropped unread, so a bad key there is not refused. dfo-apis gets no caller `Authorization` at all. Other upstreams receive any other value unchanged.
+Keys exist for scripts and pipelines that call the API directly or through the Python and TypeScript SDKs. On `/v2/*` a verified `dfo_` value goes on to dfo-apis, which counts it. Everywhere else the proxy consumes it. On the API it is verified, and it is consumed when verification fails. Elsewhere, `/mcp` included, it is dropped unread, so a bad key there is not refused. dfo-apis gets no other caller `Authorization`. Other upstreams receive any other value unchanged.
 
 ### Identity, failure and abuse
 
@@ -213,7 +214,7 @@ Keys exist for scripts and pipelines that call the API directly or through the P
 
 ### Logs and docs
 
-- Key usage is logged in `forward()`, where the key is checked. The line carries the key's public id, its account, the surface and the outcome (`allowed`, `limited`, `invalid`, `forged` or `unavailable`), and never the key or its hash. The outcome `limited` covers a refusal by either limit. A failed key lookup logs only its error code, since the database error's message carries the query's parameters. The existing request log works the caller out from raw headers when the response closes, apart from `forward()`, so it cannot see which key was used. Per-key and per-account usage metrics come from this line. The usage bar on the self-service panel and the admin page reads the day's counter instead, which includes refused calls. With `V2_API_KEYS_UPSTREAM_ENABLED` on it reads dfo-apis's count, which leaves them out.
+- Key usage is logged in `forward()`, where the key is checked. The line carries the key's public id, its account, the surface and the outcome (`allowed`, `limited`, `invalid`, `forged` or `unavailable`), and never the key or its hash. The outcome `limited` covers a refusal by either limit. A failed key lookup logs only its error code, since the database error's message carries the query's parameters. The existing request log works the caller out from raw headers when the response closes, apart from `forward()`, so it cannot see which key was used. Per-key and per-account usage metrics come from this line. The usage bar on the self-service panel and the admin page reads dfo-apis's count instead, which leaves refused calls out.
 - `/openapi.json` declares the key schemes. `publicOpenApi` in `src/lib/proxy/openapi.ts` adds the `ApiKeyBearer` and `ApiKeyHeader` security schemes and, when the upstream document sets none, a root `security` whose empty entry marks a key as optional. The API docs explain keys on the page `build/keys-and-limits`, including the daily quota and its 00:00 UTC reset. The SDK quickstart in the docs repository says no key is needed and points key holders to that page.
 
 ## Build
@@ -242,7 +243,7 @@ Postgres holds the keys because the limiter already counts there, key volume is 
 
 ### The proxy check
 
-On `/mcp` and the Studio the proxy strips any `dfo_` value and reads nothing from it, so the steps below do not run. `/mcp` counts the call against the address, and the Studio counts it as any anonymous site call ([The visitor tier][]). On the API (`/api/v1/*`, `/openapi.json`, `/codes`; see [Where keys apply][]), before the rate limit:
+On `/mcp` and the Studio the proxy strips any `dfo_` value and reads nothing from it, so the steps below do not run. `/mcp` counts the call against the address, and the Studio counts it as any anonymous site call ([The visitor tier][]). On the API (`/v2/*`, `/openapi.json`, `/codes`; see [Where keys apply][]), before the rate limit:
 
 1. Read the key header. With no header, carry on as an anonymous caller.
 2. Check the key's signed tag against each server secret. A bad tag gets 401, with no read and no count.

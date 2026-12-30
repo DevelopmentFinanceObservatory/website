@@ -159,27 +159,23 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            "part=null": {
+                "reader": "latest",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            "part=0": {
+                "reader": "latest",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
-            },
-            "versions=true part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -345,31 +341,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+            "part=null": {
+                "reader": "version",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+            "part=0": {
+                "reader": "version",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -537,33 +521,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
+            "part=null": {
                 "reader": "version",
                 "specId": "spec_169304e0963fceebb643825ae25a745c",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=0": {
+            "part=0": {
                 "reader": "version",
                 "specId": "spec_169304e0963fceebb643825ae25a745c",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -737,27 +707,23 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028?format=csv&bundle=true"
+            "part=null": {
+                "reader": "latest",
+                "specId": "spec_8cf3214933343bf6235e098da8c15028",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028?format=csv&bundle=true"
+            "part=0": {
+                "reader": "latest",
+                "specId": "spec_8cf3214933343bf6235e098da8c15028",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028?format=csv&bundle=true"
-            },
-            "versions=true part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028?format=csv&bundle=true"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -931,31 +897,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
+            "part=null": {
+                "reader": "version",
+                "specId": "spec_8cf3214933343bf6235e098da8c15028",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
+            "part=0": {
+                "reader": "version",
+                "specId": "spec_8cf3214933343bf6235e098da8c15028",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -1131,33 +1085,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_8cf3214933343bf6235e098da8c15028/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
+            "part=null": {
                 "reader": "version",
                 "specId": "spec_8cf3214933343bf6235e098da8c15028",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=0": {
+            "part=0": {
                 "reader": "version",
                 "specId": "spec_8cf3214933343bf6235e098da8c15028",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -1335,27 +1275,23 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261?format=csv&bundle=true"
+            "part=null": {
+                "reader": "latest",
+                "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261?format=csv&bundle=true"
+            "part=0": {
+                "reader": "latest",
+                "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261?format=csv&bundle=true"
-            },
-            "versions=true part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261?format=csv&bundle=true"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -1533,31 +1469,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
+            "part=null": {
+                "reader": "version",
+                "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
+            "part=0": {
+                "reader": "version",
+                "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -1737,33 +1661,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_a9a3239465e5ea43cfd0fb4f9b2e0261/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
+            "part=null": {
                 "reader": "version",
                 "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=0": {
+            "part=0": {
                 "reader": "version",
                 "specId": "spec_a9a3239465e5ea43cfd0fb4f9b2e0261",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -1941,27 +1851,23 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59?format=csv&bundle=true"
+            "part=null": {
+                "reader": "latest",
+                "specId": "spec_5b64672651da42cf4fd87664c7723c59",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59?format=csv&bundle=true"
+            "part=0": {
+                "reader": "latest",
+                "specId": "spec_5b64672651da42cf4fd87664c7723c59",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59?format=csv&bundle=true"
-            },
-            "versions=true part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59?format=csv&bundle=true"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -2139,31 +2045,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
+            "part=null": {
+                "reader": "version",
+                "specId": "spec_5b64672651da42cf4fd87664c7723c59",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
+            "part=0": {
+                "reader": "version",
+                "specId": "spec_5b64672651da42cf4fd87664c7723c59",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -2343,33 +2237,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_5b64672651da42cf4fd87664c7723c59/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
+            "part=null": {
                 "reader": "version",
                 "specId": "spec_5b64672651da42cf4fd87664c7723c59",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=0": {
+            "part=0": {
                 "reader": "version",
                 "specId": "spec_5b64672651da42cf4fd87664c7723c59",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -2613,27 +2493,23 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc?format=csv&bundle=true"
+            "part=null": {
+                "reader": "latest",
+                "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc?format=csv&bundle=true"
+            "part=0": {
+                "reader": "latest",
+                "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc?format=csv&bundle=true"
-            },
-            "versions=true part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc?format=csv&bundle=true"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -2877,31 +2753,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
+            "part=null": {
+                "reader": "version",
+                "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
+            "part=0": {
+                "reader": "version",
+                "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -3147,33 +3011,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_2d6c84b87a7ea40105fa3380aff345bc/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
+            "part=null": {
                 "reader": "version",
                 "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=0": {
+            "part=0": {
                 "reader": "version",
                 "specId": "spec_2d6c84b87a7ea40105fa3380aff345bc",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -3339,27 +3189,23 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            "part=null": {
+                "reader": "latest",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
+            "part=0": {
+                "reader": "latest",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "rendering": {
+                    "format": "csv",
+                    "bundle": true
+                }
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "live",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
-            },
-            "versions=true part=0": {
-                "reader": "live",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c?format=csv&bundle=true"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -3525,31 +3371,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+            "part=null": {
+                "reader": "version",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
+            "part=0": {
+                "reader": "version",
+                "specId": "spec_169304e0963fceebb643825ae25a745c",
+                "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }
@@ -3717,33 +3551,19 @@
             ]
         },
         "downloads": {
-            "versions=false part=null": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=0": {
-                "reader": "snapshot",
-                "path": "/api/datasets/spec_169304e0963fceebb643825ae25a745c/cv_00000000000000000000000000000000",
-                "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-            },
-            "versions=false part=1": {
-                "reader": "refused",
-                "status": 404
-            },
-            "versions=true part=null": {
+            "part=null": {
                 "reader": "version",
                 "specId": "spec_169304e0963fceebb643825ae25a745c",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=0": {
+            "part=0": {
                 "reader": "version",
                 "specId": "spec_169304e0963fceebb643825ae25a745c",
                 "version": "cv_00000000000000000000000000000000",
                 "artifactDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
             },
-            "versions=true part=1": {
+            "part=1": {
                 "reader": "refused",
                 "status": 404
             }

@@ -1,6 +1,5 @@
 /**
- * A dataset download on the `/v2` version path, taken while
- * V2_VERSIONS_ENABLED is on (versionsSetting.ts). The version request
+ * A dataset download on the `/v2` version path. The version request
  * (route 8, `POST /v2/datasets/{id}/versions` with `{}` and `Prefer: wait`)
  * answers the stored or new version's facts, or 202 with a job. The job is
  * read (route 12, `GET /v2/jobs/{id}`, also with `Prefer: wait`) until it
@@ -16,7 +15,7 @@
 import { apisCall, globalFetch } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 
-import type { OperationProgress } from './operationPoll.ts';
+import type { OperationProgress } from './operationProgress.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
 import { isProblem } from './v2/problem.ts';
 import type { FileDigest, Job, Problem, VersionFacts } from './v2/types.ts';
@@ -65,7 +64,7 @@ export type FileState =
  *  under its `name` in the facts' `files` (`bundle`, or a format), `open`,
  *  the address the browser opens for it, the file's link in the facts
  *  (openableFile), and `keep`, the digest
- *  the pin door keeps the version by (keepDigest). */
+ *  a citation keeps the version by (keepDigest). */
 export type VersionDownload = {
     version: string;
     dataset: string;
@@ -75,8 +74,9 @@ export type VersionDownload = {
     keep: string | null;
 };
 
-/** The digest the pin door keeps a `/v2` version by: `sha256:` and the
- *  SHA-256 of its CSV file, which a snapshot capture keeps it by too. Null when the facts list no CSV digest. */
+/** The digest a citation keeps a `/v2` version by: `sha256:` and the
+ *  SHA-256 of its CSV file, which a
+ *  snapshot capture keeps it by too. Null when the facts list no CSV digest. */
 export const keepDigest = (facts: { files?: Record<string, VersionFile> }): string | null => {
     const sha256 = facts.files?.[BUNDLE_FORMAT]?.sha256;
 

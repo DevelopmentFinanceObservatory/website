@@ -64,8 +64,6 @@ export const sharedComponentCsvHref = (...args: SharedDrawingArgs): string =>
 export const sharedComponentBundleHref = (...args: SharedDrawingArgs): string =>
     sharedComponentHref('download', ...args);
 
-export const componentPagesEnabled = (): boolean => process.env.V2_COMPONENTS_ENABLED === 'true';
-
 export const componentBundleHref = (id: string, revision: number, version?: string): string =>
     `/s/${encodeURIComponent(id)}/download?${new URLSearchParams({
         revision: String(revision),

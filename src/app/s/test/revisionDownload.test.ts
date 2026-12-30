@@ -17,7 +17,6 @@ Object.assign(process.env, {
     TRUSTED_PROXY_HOPS: '0',
     CALLER_HMAC_KEY: 'test-hmac-key',
     DFO_CALLER_PRINCIPAL: 'principal-secret',
-    V2_COMPONENTS_ENABLED: 'true',
 });
 
 registerHooks({
@@ -100,22 +99,14 @@ test("a component's download reads the version of the revision asked for", async
     }
 });
 
-// A stored share's download is read on /v2 once the v2 search is on.
 for (const [mode, read] of [
     ['live', `/v2/datasets/${SPEC}/versions`],
     ['snapshot', `/v2/datasets/${SPEC}/versions/${FIRST}`],
 ] as const) {
     test(`a ${mode} search share's download names the reader to the API`, async (t) => {
         const id = 'OldS1234';
-        const env = {
-            LIVE_REFRESH_PRINCIPAL: 'refresh-secret',
-            V2_VERSIONS_ENABLED: 'true',
-            V2_SEARCH_ENABLED: 'true',
-        };
         const asked: [string, boolean][] = [];
 
-        Object.assign(process.env, env);
-        t.after(() => Object.keys(env).forEach((key) => delete process.env[key]));
         t.mock.method(console, 'error', () => {});
         t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
             const { pathname } = new URL(input);

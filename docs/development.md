@@ -44,17 +44,17 @@ harness refuses, so turn the switch on after the harness that accepts
 A tab opened while the switch was on keeps sending `hold_removals` until it
 reloads.
 
-A live Studio share draws each card from dfo-apis' public slot card route
-(`GET /api/presentation/shares/{id}/slots/{n}`), which checks for newer data
-at most once per 15 minutes and takes no credential.
+A live Studio share draws each card from dfo-apis' first-party slot card route
+(`GET /internal/presentation/shares/{id}/slots/{n}`), which checks for newer
+data at most once per 15 minutes.
 
 ### Reach the dev APIs
 
 The dev apis service (`dfo-dev-apis`) admits only callers that hold
 `roles/run.invoker` on it. The deployed site proves its identity with an ID
-token from the Cloud Run metadata server (`src/lib/apisAuth.ts`); off Cloud
-Run the site sends no token. Local work goes through `gcloud run services
-proxy`, which signs each call with your gcloud login:
+token from the Cloud Run metadata server (`src/lib/apisAuth.ts`). Local work
+goes through `gcloud run services proxy`, which signs each call with your
+gcloud login:
 
 ```bash
 gcloud auth login
@@ -68,6 +68,25 @@ directly or through a group; without it the proxy answers 403. Google does
 not document whether the proxy renews its token after an hour, so if calls
 start answering 401 or 403 later in a session, restart it.
 The scripts below reach the APIs the same way.
+
+The proxy opens the service's door only. The API also asks the site for its own
+proof, a Google ID token of the site's service account in `X-DFO-Service-Token`,
+on every `/internal/*` route: the catalogue, stored shares, saved Studio cards,
+the Graph Explorer and account deletion. Off Cloud Run the site sends that token
+only while `APIS_IMPERSONATE_SERVICE_ACCOUNT` holds the email of a development
+service account you may impersonate. Without it those calls go out with no token
+and the API answers 401, while search, datasets and downloads on `/v2` work. To
+use it:
+
+1. Get `roles/iam.serviceAccountOpenIdTokenCreator` on the account. The API must
+   list the account in `DATASETS_PRINCIPAL_ACCOUNTS` with the site's grants.
+2. Run `gcloud auth application-default login`. The site reads those
+   credentials and asks the IAM Credentials API for the token
+   (`src/lib/googleImpersonation.ts`).
+3. Set `APIS_ID_TOKEN_AUDIENCE` to the service's own Cloud Run origin, since
+   `SEARCH_API_BASE` is the local proxy.
+
+A local API that takes no proof answers 401 on those routes too.
 
 ### Run the whole stack
 
@@ -246,9 +265,10 @@ node scripts/backfill-card-refs.ts --write      # write matched cards
 
 It reads the database from `DATABASE_URL`, or from the `WEBSITE_DB_*`
 variables the runtime uses for Cloud SQL, and component revisions from
-`SEARCH_API_BASE`. Node does not load `.env.local`, so set them on the
-command line. Against dev, start the proxy from
-[Reach the dev APIs](#reach-the-dev-apis) and pass
+`SEARCH_API_BASE`. The API gives a stored card's revisions to the site's service
+account alone, so a local run also needs the impersonation settings in
+[Reach the dev APIs](#reach-the-dev-apis). Node does not load `.env.local`, so set them on the
+command line. Against dev, start the proxy from that section and pass
 `SEARCH_API_BASE=http://localhost:8083`.
 
 A card's `id` is its component id. The script reads every revision of that
@@ -308,7 +328,7 @@ Withdrawing an artifact (Delete in its Edit dialog) first takes its share down i
 
 ### Library share check
 
-`db/check-library-shares.ts` (`node dist/check-library-shares.cjs` in the image, a daily Cloud Run Job) proves that every published Library artifact reads and draws as its page draws it. It lists the `library_artifact` rows with no `withdrawn_at` and reads each one's share from dfo-apis (`GET /api/presentation/shares/{id}`) with the runtime service account's ID token. The share's mode must be the artifact's. For each card the page shows from a slot (`shownPageCards` in `src/lib/studio/slotCards.ts`: the payload's held data cards among those the share shows through `shownCardsOf` in `src/lib/chat/canvas.ts`, the rule EmbedView and the Library page apply, which is every card its canvas shows and only the first for a card share, or every filled slot when the payload has none) it reads and draws the slot's card (`GET .../slots/{n}`) through the page's own read, `slotTargetOf` and `readSlotTarget` in `src/lib/share/cardLoad.ts`, uncached, which refuses a snapshot slot's answer on another frame or of another card. Then it reads each such slot's JSON rows (`GET .../slots/{n}/data`). A card the canvas hides, such as an older live card the latest turn replaced, holds no slot and is not read. It checks four artifacts at a time, each making its reads in turn. Each artifact's line names it by `artifact` (its id) and `slug`, with `result` (`ok`, `failed` or `unfinished`). No line carries a share id. Each failed read is one JSON log line with `event` `library_share_check_failed`, severity `ERROR`, and the read's `read` (`share`, `card` or `data`), `slot`, `widget`, `class`, `status`, dfo-apis' `code` and `retryable`. The classes are `share_gone` (the share answers 404, so the page shows nothing), `empty_slot` (the page draws a card from a slot that holds none, or names no slot), `undrawable` (a slot's card resolves nothing the page can draw), `frame_unavailable` (a slot's card or rows answer 404 `frame_unavailable`), `no_rows` (a live slot answers 200 with no rows; a snapshot keeps the rows it was published with), `refused` (any other refusal, a data card whose slot records no frame, a snapshot slot that answers another frame or card than its record pins, a share whose mode is not the artifact's, with code `mode_mismatch`, or an answer that arrives but cannot be read) and `transient` (a 5xx, a 429, a timeout, or an answer that never came or stopped before its end). The class names the fault, and `retryable` decides whether the read is made again: a read that met no answer, a 429, a 5xx with no problem document, or a refusal dfo-apis marks `retryable` (a `frame_unavailable` whose frame is expired or pending, a `service_unavailable`). An artifact whose failures are all final is logged as it finishes, as is one that reads (`library_share_check_ok`). After 30 seconds the run makes each retryable read again, alone, and logs its artifact. The run stops 57 minutes after the command starts (`RUN_DEADLINE_MS`), three minutes under the Job's 3600 s task timeout, which leaves time for the container's start, the log lines and the pool's close. The deadline aborts every read in flight and the wait before the second reads, and no read starts after it. Each artifact without a verdict by then logs a line for each failure its reads met before the deadline, then one `library_share_check_failed` line with class `unfinished`, code `run_deadline` and `read` null. A read the deadline cuts off is left out, and a second read it cuts off leaves the first one's failure. Opening the pool and listing the artifacts spend the same deadline, so a database that never answers ends the run with a `check_failed` line of code `run_deadline`. A share whose payload holds malformed canvas fields reads as a save without them, as the viewers read it, and a payload the check still cannot read fails that artifact alone, as `refused` with code `payload_invalid`. The run's last line, `library_share_check_summary`, counts the artifacts, the unfinished ones, the failures by class, the reads made again, and the requests, response bytes and milliseconds the run took. A run that cannot run at all, for want of a setting or the database, logs one `library_share_check_failed` line with class `check_failed` and the error's code. The job exits 1 when any artifact fails after the second read, any is unfinished, or the run cannot run, and 0 otherwise, including when no artifact is published. A log-based metric on `jsonPayload.event="library_share_check_failed"` is the alert hook, so keep that name unchanged. Run it locally with `DATABASE_URL` and `SEARCH_API_BASE` set, after `pnpm build:check-library-shares`.
+`db/check-library-shares.ts` (`node dist/check-library-shares.cjs` in the image, a daily Cloud Run Job) proves that every published Library artifact reads and draws as its page draws it. It lists the `library_artifact` rows with no `withdrawn_at` and reads each one's share from dfo-apis (`GET /internal/presentation/shares/{id}`) with the runtime service account's ID token. The share's mode must be the artifact's. For each card the page shows from a slot (`shownPageCards` in `src/lib/studio/slotCards.ts`: the payload's held data cards among those the share shows through `shownCardsOf` in `src/lib/chat/canvas.ts`, the rule EmbedView and the Library page apply, which is every card its canvas shows and only the first for a card share, or every filled slot when the payload has none) it reads and draws the slot's card (`GET .../slots/{n}`) through the page's own read, `slotTargetOf` and `readSlotTarget` in `src/lib/share/cardLoad.ts`, uncached, which refuses a snapshot slot's answer on another frame or of another card. Then it reads each such slot's JSON rows (`GET .../slots/{n}/data`). A card the canvas hides, such as an older live card the latest turn replaced, holds no slot and is not read. It checks four artifacts at a time, each making its reads in turn. Each artifact's line names it by `artifact` (its id) and `slug`, with `result` (`ok`, `failed` or `unfinished`). No line carries a share id. Each failed read is one JSON log line with `event` `library_share_check_failed`, severity `ERROR`, and the read's `read` (`share`, `card` or `data`), `slot`, `widget`, `class`, `status`, dfo-apis' `code` and `retryable`. The classes are `share_gone` (the share answers 404, so the page shows nothing), `empty_slot` (the page draws a card from a slot that holds none, or names no slot), `undrawable` (a slot's card resolves nothing the page can draw), `frame_unavailable` (a slot's card or rows answer 404 `frame_unavailable`), `no_rows` (a live slot answers 200 with no rows; a snapshot keeps the rows it was published with), `refused` (any other refusal, a data card whose slot records no frame, a snapshot slot that answers another frame or card than its record pins, a share whose mode is not the artifact's, with code `mode_mismatch`, or an answer that arrives but cannot be read) and `transient` (a 5xx, a 429, a timeout, or an answer that never came or stopped before its end). The class names the fault, and `retryable` decides whether the read is made again: a read that met no answer, a 429, a 5xx with no problem document, or a refusal dfo-apis marks `retryable` (a `frame_unavailable` whose frame is expired or pending, a `service_unavailable`). An artifact whose failures are all final is logged as it finishes, as is one that reads (`library_share_check_ok`). After 30 seconds the run makes each retryable read again, alone, and logs its artifact. The run stops 57 minutes after the command starts (`RUN_DEADLINE_MS`), three minutes under the Job's 3600 s task timeout, which leaves time for the container's start, the log lines and the pool's close. The deadline aborts every read in flight and the wait before the second reads, and no read starts after it. Each artifact without a verdict by then logs a line for each failure its reads met before the deadline, then one `library_share_check_failed` line with class `unfinished`, code `run_deadline` and `read` null. A read the deadline cuts off is left out, and a second read it cuts off leaves the first one's failure. Opening the pool and listing the artifacts spend the same deadline, so a database that never answers ends the run with a `check_failed` line of code `run_deadline`. A share whose payload holds malformed canvas fields reads as a save without them, as the viewers read it, and a payload the check still cannot read fails that artifact alone, as `refused` with code `payload_invalid`. The run's last line, `library_share_check_summary`, counts the artifacts, the unfinished ones, the failures by class, the reads made again, and the requests, response bytes and milliseconds the run took. A run that cannot run at all, for want of a setting or the database, logs one `library_share_check_failed` line with class `check_failed` and the error's code. The job exits 1 when any artifact fails after the second read, any is unfinished, or the run cannot run, and 0 otherwise, including when no artifact is published. A log-based metric on `jsonPayload.event="library_share_check_failed"` is the alert hook, so keep that name unchanged. Run it locally with `DATABASE_URL`, `SEARCH_API_BASE` and the impersonation settings in [Reach the dev APIs](#reach-the-dev-apis), after `pnpm build:check-library-shares`.
 
 ### Card citation backfill
 
@@ -317,7 +337,7 @@ Withdrawing an artifact (Delete in its Edit dialog) first takes its share down i
 Run it dry first, which logs what a write would do and writes nothing, then with `--write`:
 
 - On Cloud Run, as an execution of the Library share check Job, whose command is `node`, with its arguments overridden: `gcloud run jobs execute <library share check job> --region northamerica-northeast1 --wait --args=dist/backfill-card-cites.cjs`, then again with `--args=dist/backfill-card-cites.cjs,--write`. The Job holds the database settings and the service account that dfo-apis accepts.
-- Locally, with `DATABASE_URL` and a `SEARCH_API_BASE` that reaches dfo-apis through an authenticated proxy: `pnpm build:backfill-card-cites`, then `node dist/backfill-card-cites.cjs` and `node dist/backfill-card-cites.cjs --write`.
+- Locally, with `DATABASE_URL`, a `SEARCH_API_BASE` that reaches dfo-apis through an authenticated proxy, and the impersonation settings in [Reach the dev APIs](#reach-the-dev-apis): `pnpm build:backfill-card-cites`, then `node dist/backfill-card-cites.cjs` and `node dist/backfill-card-cites.cjs --write`.
 
 ### Identity reference collector
 
@@ -421,7 +441,7 @@ uv run dfo-docs-publish --site-out <corpus dir> --bucket /tmp/docs-bucket
 DOCS_BUCKET=file:///tmp/docs-bucket just start
 ```
 
-`pnpm test:docs` checks a running site against the URL list of the fixture corpus, `src/lib/docs/test/fixtures/corpus-urls.json`, so the site under test serves that corpus through `DOCS_CORPUS_DIR`, as CI's "Docs URLs" step does. With `DOCS_E2E_BUCKET_DIR` set to the directory the site reads, it also publishes a new version there, checks that the site serves it within a check interval, checks that a corrupt version after it is refused, then puts the pointer back and removes the versions it wrote.
+`pnpm test:docs` checks a running site against the URL list of the fixture corpus, `src/lib/docs/test/fixtures/corpus-urls.json`, so the site under test serves that corpus through `DOCS_CORPUS_DIR`, as `node e2e/docs/local.ts` does: it starts the production build on that corpus and a throwaway database, runs the test, and is CI's "Docs URLs" step. With `DOCS_E2E_BUCKET_DIR` set to the directory the site reads, it also publishes a new version there, checks that the site serves it within a check interval, checks that a corrupt version after it is refused, then puts the pointer back and removes the versions it wrote.
 
 ## Docs layout
 
@@ -429,7 +449,7 @@ The docs pages render in the Fumadocs docs layout (`DocsShell` in `src/component
 
 The area tabs come from the `tabs` list in the corpus's root `meta.json` (`{ "title", "icon", "paths" }` rows, docs corpus contract "Tabs"). A page belongs to the tab whose `paths` entry is its longest prefix on path-segment boundaries, and the docs home belongs to none. Each tab that holds a page becomes a root folder of the page tree, so the sidebar shows the tree of the current page's tab, and a tab with no pages is hidden. A corpus with no `tabs` list shows one sidebar over the whole tree and no tab row. `tabbedTree` in `src/lib/docs/layout/tabs.ts` holds the rules. A tab's `icon` names a site icon (`Icon`); a name the site lacks shows no icon.
 
-The API reference at `/docs/reference/api`, built from dfo-apis's OpenAPI document (`src/lib/docs/reference`), is served only while `DOCS_API_REFERENCE` is `on` (`apiReferenceServed` in `src/lib/docs/reference/reference.ts`). Otherwise its pages and twins answer 404, it leaves the Reference tab, docs search, the sitemap and llms.txt, the Try-it proxy at `/api/docs/playground` answers 404, and the site never reads the OpenAPI document.
+The API reference at `/docs/reference/api`, built from dfo-apis's `/v2` contract (`GET /v2/openapi.json`, `src/lib/docs/reference`), is served only while `DOCS_API_REFERENCE` is `on` (`apiReferenceServed` in `src/lib/docs/reference/reference.ts`). Otherwise its pages and twins answer 404, it leaves the Reference tab, docs search, the sitemap and llms.txt, the Try-it proxy at `/api/docs/playground` answers 404, and the site never reads the OpenAPI document. The address of a v1 operation's page redirects to the `/v2` operation that does its work (`movedOperation` in `src/lib/docs/reference/reference.ts`), and one with no successor answers 404.
 
 The Technical blog, the corpus's `tech-blog` folder, is served once the corpus holds a finished essay: a page with `template: essay` and no `status: draft` (`essaysPublished` in `src/lib/docs/source/essays.ts`). Until then `openDocsCorpus` leaves the folder out, so its tab is hidden and its pages, twins and RSS feed answer 404. Publishing the first finished essay brings the blog in with that corpus version.
 
@@ -489,7 +509,7 @@ The index lives in memory, one per corpus object (`src/lib/docs/search/`). The f
 
 `pnpm test:studio-replay` plays every recorded Studio conversation in `e2e/studio-replay/fixtures/` to its end on both layouts, `?studio=classic` and `?studio=prompt`, against the production build. It starts the standalone server on a free localhost port with a made-up environment that reaches nothing, opens each conversation in headless Chromium, and answers every request the page makes from the recording, so no model, harness or search service runs. A run fails on a console error, a page error, a request no route answers, a request the recording did not expect, or a page that does not show what the recording says. The page must show the plan or question at each pause, and at the end as many cards as the last canvas holds and the start of the last reply. `pnpm test` leaves it out. CI's `replay` job runs it after its build.
 
-The same run plays the chart on the Prompt layout at a phone's width and with reduced motion, card changes through the page's own controls (`e2e/studio-replay/regressions.ts`), with the harness's answers built from the recorded cards (`changes.ts`), and placeholders for coming cards (`placeholders.ts`), from recordings with the contract's `coming`, `placeholder_id` and `expected_cards` members added (`coming.ts`). `cardSources.ts` checks that number, chart, and table cards show long source names in full at 1440 and 390 px. A reply shown twice, a placeholder left at the end of a turn, and a second turn or answer request while a stream is open also fail it. Two of them need a signed-in reader, since only an account's page saves its conversation and reads the harness's state. For those, `account.ts` creates a database of the run's own on the Postgres that `pnpm test` uses (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`), migrates it, adds a test account with one session, and drops it at the end. The account, its session token and the site's auth secret are made per run and appear in no output. Without a reachable Postgres those two fail and name the variables to set. With `STUDIO_REPLAY_NO_DB=1` they are reported as skipped instead.
+The same run plays the chart on the Prompt layout at a phone's width and with reduced motion, card changes through the page's own controls (`e2e/studio-replay/regressions.ts`), with the harness's answers built from the recorded cards (`changes.ts`), and placeholders for coming cards (`placeholders.ts`), from recordings with the contract's `coming`, `placeholder_id` and `expected_cards` members added (`coming.ts`). `cardSources.ts` checks that number, chart, and table cards show long source names in full at 1440 and 390 px. A reply shown twice, a placeholder left at the end of a turn, and a second turn or answer request while a stream is open also fail it. The server starts only on a migrated database, and two of the runs need a signed-in reader, since only an account's page saves its conversation and reads the harness's state. `account.ts` creates a database of the run's own on the Postgres that `pnpm test` uses (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`), migrates it, adds a test account with one session, and drops it at the end. The account, its session token and the site's auth secret are made per run and appear in no output. Without a reachable Postgres the run fails and names the variables to set. A signed-out page carries the cookie of a verified guest.
 
 `routes.test.ts` in the same directory asks the built site for the Studio card, share and guest addresses over a stub dfo-apis, and checks the handler that answers each once the rewrites in `next.config.ts` and `src/proxy.ts` have run.
 
@@ -549,23 +569,22 @@ Three files are copied from the apis repository and formatted with Prettier:
     - _Parallax and scroll work_: `useScrollFrame(callback)` (rAF-throttled scroll and resize, disabled by passing `null`), progress formulas in `utils/scroll.ts` (`centeredProgress`, `travelProgress`, `enterProgress`), `usePrefersReducedMotion()` for gating, and `useInView(ref)` for visibility flags. The header hides on scroll down and returns on scroll up (direction tracking in `Header.tsx`, same scroll frame as its theme probe).
 - Safe areas: the viewport is `viewport-fit: cover`. The page paints under the notch and home-indicator bands, and the fixed pieces (header, footer, Studio, drawers) pad by `env(safe-area-inset-*)` themselves.
 
-## Component switches
+## The v2 API
 
-`.env.example` describes each `V2_*` switch. All are off when unset, and these depend on each other:
+The site reads dfo-apis through `/v2`, the citation links `/v/{cv}` and `/v/{cv}/data`, and the first-party `/internal/*` routes. It has no setting that turns a part of this off.
 
-- `V2_VERSIONS_ENABLED` opens the `/v2` gateway and the citation links `/v/{cv}` and `/v/{cv}/data`. Creating a component through it (`POST /v2/components`) needs an identity, so the call answers `401` unless `V2_VISITOR_TOKENS_ENABLED` is on too. It also needs an `Idempotency-Key` header, which the gateway passes through unchanged.
-- `V2_VISITOR_TOKENS_ENABLED` needs `V2_COMPONENT_ACCOUNTS_ENABLED`, and through it a migrated database. With the first on and the second off, the server logs the error, answers every request with 500 and fails its startup probe: a token lets an account create components, which its deletion must remove. The same goes for `API_KEY_INTROSPECTION_ACCOUNTS` and `API_KEY_INTROSPECTION_AUDIENCE` set together, since an account can create components with a key sent straight to the API.
-- `V2_API_KEYS_UPSTREAM_ENABLED` needs `V2_COMPONENT_ACCOUNTS_ENABLED` for the same reason, since an account can create components with its key, and the server refuses to start in the same way. It makes the API the one counter of keyed `/v2` calls. The site counts keyed `/api/v1` calls itself against the same limits, so turn it on once v1 is gone: with both, an account gets each limit twice, and the usage shown leaves its v1 calls out. A usage reset clears both counts.
-- `V2_COMPONENT_SHARE_WRITES_ENABLED` covers creation only. With it off, owners can edit and withdraw their component pages while `V2_COMPONENTS_ENABLED` and `V2_VISITOR_TOKENS_ENABLED` are on. A live share and a Library publish send the canvas's `layout` with the page, so turn it on only where the API's `POST /v2/components` takes that member. An API without it refuses the page with `request_invalid`, and no link is made.
-- `V2_COMPONENT_ACCOUNTS_ENABLED` moves a guest's pages to the account that signs in. The sign-in records the move in `guest_move` before it clears the guest's cookie, and the row goes once the API confirms the move. A move that fails, or that waits because the setting is off, is made at the account's next session read with the setting on, in any browser. An account deletion makes the pending moves first, and answers 503 and keeps the account when one fails. Turning it off does not undo it: a server that starts with it on first records that in `component_accounts_served`, and from then on every account deletion asks the API to delete the account's components, because they stay public after the setting is off. If the API refuses, the account is kept. The database holds the same rule for every way a `user` row can be deleted: from that first start, the `user_components_deleted` trigger refuses the delete until `components_deleted_at` says that the API confirmed. The API call needs the identity of a Cloud Run service, so a local database that has once run with the setting on cannot delete an account until `just db-reset`.
+- **The site's proof.** Every `/internal/*` call carries a Google ID token of the site's service account in `X-DFO-Service-Token` (`src/lib/apisAuth.ts`). dfo-apis must read that proof (`DATASETS_PRINCIPAL_SOURCE=account`) and give the account the `refresh` and `component_accounts` grants in `DATASETS_PRINCIPAL_ACCOUNTS`. A visitor's `/v2` call goes without the token, so it cannot gain those grants, except at the API's public address (`APIS_PUBLIC_ADDRESS`), where dfo-apis counts the call as the caller it names.
+- **Visitor tokens.** `DFO_TOKEN_SIGNING_KEY` and `DFO_TOKEN_ISSUER` sign the token that names a signed-in user or a guest on a `/v2` call. A production server refuses to start without them. Creating a component (`POST /v2/components`) needs an identity and an `Idempotency-Key` header, which the gateway passes through unchanged. A guest registers through `POST /api/guest`, which needs the two Turnstile keys and `CALLER_HMAC_KEY`. Without them Studio asks a signed-out visitor to sign in.
+- **API keys.** dfo-apis counts keyed `/v2` calls, one total for each account, and the account panel and the admin page read the usage from it (`src/lib/apiKeys/usage.ts`). The site counts the few keyed calls it answers elsewhere (`/openapi.json`, `/codes` and Studio card files) on its own counters. A usage reset clears both.
+- **Accounts and their components.** A sign-in moves a guest's pages to the account. It records the move in `guest_move` before it clears the guest's cookie, and the row goes once the API confirms the move. A move that fails is made at the account's next session read, in any browser. An account deletion makes the pending moves first, then asks the API to delete the account's components, because they are public. If either call fails, the deletion answers 503 and the account is kept. The database holds the same rule for every way a `user` row can be deleted: a server records its first start in `component_accounts_served`, and from then on the `user_components_deleted` trigger refuses the delete until `components_deleted_at` says that the API confirmed. A production server that cannot write that row refuses to start. In a local database that a server has once started on, an account can be deleted only while the API accepts the site's proof.
 
 ## Going back from v2
 
-This build has no v1 search page and no `/api/v1` mirror, so its `V2_*` switches cannot return readers to v1. With `V2_SEARCH_ENABLED` off, `/data` answers 404 for a new search. Going back means serving the website's previous image, which holds the v1 search and the same v2 readers, beside an API image that has the `/api` routes. The database needs no change.
+Going back means serving the website's previous image with the settings it ran with, beside an API image that has the `/api` routes. This build has no v1 search page. The database needs no change.
 
-1. Restore an API image that has the `/api` routes, if the serving one lacks them, with its v2 settings on, `DFO_V2_IDENTITY` and `DFO_V2_MOUNT_COMPONENTS` included. "Switch the readers back to v1" in dfo-apis' `deploy/README.md` gives the checks. Such an image gives out version 1 definitions on `/api` and version 2 on `/v2`.
+1. Restore an API image that has the `/api` routes, with its v2 settings on, `DFO_V2_IDENTITY` and `DFO_V2_MOUNT_COMPONENTS` included. "Switch the readers back to v1" in dfo-apis' `deploy/README.md` gives the checks. Such an image gives out version 1 definitions on `/api` and version 2 on `/v2`.
 2. To take the assistant back too, follow the rollback section of its own deployment guide. `STUDIO_PROMPT_ENABLED` can stay on if the older assistant accepts `hold_removals`.
-3. On the website, turn off `V2_SEARCH_ENABLED`, `V2_STUDIO_SEED_ENABLED`, `V2_GRAPH_ENABLED`, `V2_DOWNLOAD_CITATIONS_ENABLED`, `V2_COMPONENT_SHARE_WRITES_ENABLED` and `V2_COMPONENT_SHARE_REDIRECTS_ENABLED`, and serve the previous image. Do both in one revision, because this build has no search with them off. Keep `V2_COMPONENTS_ENABLED`, `V2_COMPONENT_ACCOUNTS_ENABLED`, `V2_VISITOR_TOKENS_ENABLED` and `V2_VERSIONS_ENABLED` on: they serve the component pages, their files, the citation links and account deletion.
+3. On the website, restore that image's `V2_*` settings and its `LIVE_REFRESH_PRINCIPAL` secret in the same revision that serves it, so keep a record of them until going back is ruled out. That image proves itself with the secret, so the API must accept it (`DATASETS_PRINCIPAL_SOURCE=secret`), which the restored API image does. That image's own copy of this section names the settings that return its readers to v1. Keep on the ones that serve component pages, their files, the citation links and account deletion.
 4. Keep later deploys off the restored image. A push to the environment's branch deploys that branch's commit.
 
 Conversations, datasets, shares, component pages with their embeds and files, and `/v/{cv}` links survive and open, and data made on v2 goes on refreshing. These things stop until this build serves again:
@@ -574,38 +593,23 @@ Conversations, datasets, shares, component pages with their embeds and files, an
 - With the older assistant, a canvas that holds a card made on v2 cannot get a new live link, and such a card cannot get a new link of its own. A snapshot link to the whole canvas works.
 - With the older assistant, a card made on v2 has no menu to change its unit.
 
-To return, restore the v2 assistant, then serve this build with the six switches on. An image older than the v2 release is no way back: it cannot read component pages, and "Account deletion and older images" in `deploy/README.md` says what it does to an account deletion.
+To return, restore the v2 assistant, then serve this build. An image older than the v2 release is no way back: it cannot read component pages, and "Account deletion and older images" in `deploy/README.md` says what it does to an account deletion.
 
 ## Legacy API retirement
 
-`V1_ROUTE_NOTICES` maps each route group to an explicit UTC `deprecated_at`
-and an optional `sunset_at`. Outside callers get 30 days of notice before
-the switch to v2, and every `/api/v1` route group ends at the switch.
-Review 30 days of website traffic for each group. Record a week of zero
-first-party calls and verify the replacement before adding the group to
-`V1_ROUTE_RETIREMENTS`. The site has
-no mirror of these groups, so a route whose group is not in the list
-answers `404 not_found`.
+The site mirrors no v1 route. The route table in `src/lib/proxy/route-tombstones.json` comes from the API client contract, and each address in it answers a plain read that has a successor with a 308 to it, and anything else with `410 route_removed` and a `next` request for the replacement (`src/lib/proxy/retiredRoutes.ts`). Dataset and version reads return new response shapes. Any other `/api/v1` address answers `404 not_found`. The `/api/v1` catch-all (`src/app/api/v1/[[...path]]/route.ts`) and its `/api/presentation` counterpart keep those answers. `src/lib/proxy/test/tombstones.test.ts` covers them, and `e2e/studio-replay/oldLinks.test.ts` opens old links and shares on the built site.
 
-The route table in `src/lib/proxy/route-tombstones.json` comes from the API
-client contract. Each retired route returns `410 route_removed` with a
-`next` request for the replacement. Dataset and version reads return new
-response shapes. The indicator table also requires the v2 download checks.
-With `V2_GRAPH_ENABLED`, Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge. The bridge uses the refresh grant in `LIVE_REFRESH_PRINCIPAL`. The retirement handler keeps the replacement links of the retired Graph operations.
+`V1_ROUTE_NOTICES` maps a route group to an explicit UTC `deprecated_at` and an optional `sunset_at`, which its answers carry as headers.
+
+Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge, which carries the site's proof.
 
 Old search links and shares have these entry points:
 
-- With `V2_SEARCH_ENABLED` and `V2_VERSIONS_ENABLED`, the v2 viewer (`src/components/organisms/DataSearch/v2/`) opens old shares and dataset links, and edited permalinks go through the site's `/api/search-restore` route. The site has no v1 editor: with version reads off `/data` answers 404, and with only Search off it opens v2 shares and v2 dataset links alone (`src/lib/search/searchPage.ts`).
-- `src/app/api/legacy-search/` forwards the v1 reads that `legacySearchTarget` (`src/lib/search/legacySearchPath.ts`) lists, for the site's own pages. It answers 404 once Search and version reads are both enabled.
+- The v2 viewer (`src/components/organisms/DataSearch/v2/`) opens old shares and dataset links, and edited permalinks go through the site's `/api/search-restore` route.
 - `src/lib/search/storedSearchShare.ts` reads the legacy share store while any of its share links are in use. A new share of a v1 answer is refused with `410 route_removed`.
+- `POST /api/download-pin` takes a request that names its file by a `/v2` digest. One without it, from a page loaded before `/v2` downloads, answers `410 route_removed`.
+- An old `/s/{id}/download/preparing` address returns to the share.
 
-V2 Search reads catalogue counts and examples through the private Search API. The site uses the refresh grant in `LIVE_REFRESH_PRINCIPAL` for catalogue and edited-link restore calls. The browser sends neither proof. The reply checker uses the full pinned `runtime-openapi.strict.json` document. The search answer fixtures in `src/lib/search/v2/test/fixtures/generated/` are the site's own files, and `fixtures.test.ts` checks each one against the same document.
+Search reads catalogue counts and examples through the private Search API, with the site's proof. The browser never holds it. The reply checker uses the full pinned `runtime-openapi.strict.json` document. The search answer fixtures in `src/lib/search/v2/test/fixtures/generated/` are the site's own files, and `fixtures.test.ts` checks each one against the same document.
 
-With version or component reads enabled, the website uses the refresh grant for share creation, reads, history, downloads, snapshots, and deletion. The owner token is a separate credential. A service refusal leaves it intact. Both modes use the same stored records, so existing links and retries survive a rollback. Deploy the API operations before the website. Exact files require the original version and digest. A missing or withdrawn file cannot be replaced with a fresh build.
-
-The `/api/v1` catch-all (`src/app/api/v1/[[...path]]/route.ts`) and its `/api/presentation` counterpart keep retired addresses on their problem responses and replacement links. `src/lib/proxy/test/tombstones.test.ts` covers them, and `e2e/studio-replay/oldLinks.test.ts` opens old links and shares on the built site.
-
-An archived link with the old website Cloud Run origin can meet ingress
-restrictions at that host. For a link whose original website origin is
-verified, keep its path and query and use `https://developmentfinance.org`
-to reach the compatibility response.
+The website uses its proof for share creation, reads, history, downloads, snapshots, and deletion. The owner token is a separate credential. A service refusal leaves it intact. Exact files require the original version and digest. A missing or withdrawn file cannot be replaced with a fresh build.

@@ -63,9 +63,15 @@ test('API key service', async (t) => {
     let cap = 3;
     let defaultDaily = 1000;
     let mintable = true;
-    // What dfo-apis answers while keys are counted there.
-    let apis: (path: string, body: { accounts: string[]; keys: string[] }) => Response = () =>
-        assert.fail('dfo-apis was asked while the site counts the calls');
+    // What dfo-apis answers a read of the counts or a reset with.
+    let apis: (path: string, body: { accounts: string[]; keys: string[] }) => Response = (
+        _path,
+        { accounts, keys },
+    ) =>
+        Response.json({
+            accounts: Object.fromEntries(accounts.map((id) => [id, 0])),
+            keys: Object.fromEntries(keys.map((id) => [id, 0])),
+        });
     const service = createKeyService({
         auth,
         db,
@@ -74,7 +80,8 @@ test('API key service', async (t) => {
         defaultRateLimit: () => 600,
         canMint: () => mintable,
         usage: () =>
-            keyUsage(db, () =>
+            keyUsage(
+                db,
                 upstreamUsage({
                     base: 'https://apis.test',
                     fetchImpl: async (input, init) =>
@@ -537,116 +544,74 @@ test('API key service', async (t) => {
     });
 
     await t.test(
-        "usedToday is the account's count today only, and a reset clears it and its keys' caps",
-        async () => {
-            const joe = await account('joe@j.example');
-            const made = await service.createOwn(joe, 'counted');
+        "usage is the count of dfo-apis, and a reset clears it and the site's own",
+        async (t) => {
+            const uma = await account('uma@u.example');
+            const made = await service.createOwn(uma, 'upstream');
 
             assert.ok(made.ok);
             assert.equal(await service.adminSetKeyDailyLimit('ops@example.org', made.id, 50), true);
 
-            const usedToday = async () => (await service.accountQuota(joe)).usedToday;
-            const capUsed = async () =>
-                (await service.listOwn(await as(joe))).find((k) => k.id === made.id)!.capUsedToday;
-            const set = (key: string, windowStart: string, n: number) =>
-                pool.query(
-                    `insert into limit_counter (key, window_start, count)
-                     values ($1, ${windowStart}, $2)
-                     on conflict (key) do update set window_start = excluded.window_start, count = excluded.count`,
-                    [key, n],
-                );
-            const today = "date_bin('86400 s', now(), timestamptz 'epoch')";
+            const siteCount = async () =>
+                (
+                    await pool.query(
+                        'select coalesce(sum(count), 0)::int as n from limit_counter where key = any($1)',
+                        [[`apiday:user:${uma}`, `apiday:key:${made.id}`]],
+                    )
+                ).rows[0].n;
+            const shown = async () => [
+                (await service.accountQuota(uma)).usedToday,
+                (await service.adminUserKeys(uma))[0]!.capUsedToday,
+            ];
+            const before = apis;
+            const failed = t.mock.method(console, 'error', () => {});
 
-            assert.equal(await usedToday(), 0);
+            t.after(() => {
+                apis = before;
+            });
 
-            await set(`apiday:user:${joe}`, today, 7);
-            await set(`apiday:key:${made.id}`, today, 3);
-            assert.equal(await usedToday(), 7);
-            assert.equal(await capUsed(), 3);
+            // The keyed calls the site counts itself, such as one to /codes.
+            await pool.query(
+                `insert into limit_counter (key, window_start, count)
+             select unnest($1::text[]), date_bin('86400 s', now(), timestamptz 'epoch'), 5`,
+                [[`apiday:user:${uma}`, `apiday:key:${made.id}`]],
+            );
 
-            // Deleting the key and making another leaves the account's count.
-            const other = await service.createOwn(joe, 'second');
+            apis = (_path, { accounts, keys }) =>
+                Response.json({
+                    accounts: Object.fromEntries(accounts.map((id) => [id, 12])),
+                    keys: Object.fromEntries(keys.map((id) => [id, 3])),
+                });
+            assert.deepEqual(await shown(), [12, 3]);
 
-            assert.ok(other.ok);
-            assert.equal(await usedToday(), 7);
+            apis = () => new Response(null, { status: 503 });
+            assert.deepEqual(await shown(), [null, null]);
 
-            assert.equal(await service.adminResetUsage('ops@example.org', joe), 'reset');
-            assert.equal(await usedToday(), 0);
-            assert.equal(await capUsed(), 0);
+            const logged = lines.length;
+
+            assert.equal(await service.adminResetUsage('ops@example.org', uma), 'failed');
+            assert.equal(await siteCount(), 10);
+            assert.equal(lines.length, logged);
+            assert.equal(failed.mock.callCount(), 1);
+
+            const resets: unknown[] = [];
+
+            apis = (path, body) => {
+                resets.push([path, body]);
+
+                return new Response(null, { status: 204 });
+            };
+            assert.equal(await service.adminResetUsage('ops@example.org', uma), 'reset');
+            assert.deepEqual(resets, [
+                ['/internal/accounts/reset-key-usage', { accounts: [uma], keys: [made.id] }],
+            ]);
+            assert.equal(await siteCount(), 0);
             assert.equal(
                 await service.adminResetUsage('ops@example.org', 'no-such-account'),
                 'no_such_account',
             );
-
-            await set(`apiday:user:${joe}`, `${today} - interval '1 day'`, 900);
-            assert.equal(await usedToday(), 0);
         },
     );
-
-    await t.test('with keys counted upstream, usage is the count of dfo-apis', async (t) => {
-        const uma = await account('uma@u.example');
-        const made = await service.createOwn(uma, 'upstream');
-
-        assert.ok(made.ok);
-        assert.equal(await service.adminSetKeyDailyLimit('ops@example.org', made.id, 50), true);
-
-        const siteCount = async () =>
-            (
-                await pool.query(
-                    'select coalesce(sum(count), 0)::int as n from limit_counter where key = any($1)',
-                    [[`apiday:user:${uma}`, `apiday:key:${made.id}`]],
-                )
-            ).rows[0].n;
-        const shown = async () => [
-            (await service.accountQuota(uma)).usedToday,
-            (await service.adminUserKeys(uma))[0]!.capUsedToday,
-        ];
-        const before = apis;
-        const failed = t.mock.method(console, 'error', () => {});
-
-        t.after(() => {
-            delete process.env.V2_API_KEYS_UPSTREAM_ENABLED;
-            apis = before;
-        });
-        process.env.V2_API_KEYS_UPSTREAM_ENABLED = 'true';
-
-        // The calls to /api/v1, which the site counts itself.
-        await pool.query(
-            `insert into limit_counter (key, window_start, count)
-             select unnest($1::text[]), date_bin('86400 s', now(), timestamptz 'epoch'), 5`,
-            [[`apiday:user:${uma}`, `apiday:key:${made.id}`]],
-        );
-
-        apis = (_path, { accounts, keys }) =>
-            Response.json({
-                accounts: Object.fromEntries(accounts.map((id) => [id, 12])),
-                keys: Object.fromEntries(keys.map((id) => [id, 3])),
-            });
-        assert.deepEqual(await shown(), [12, 3]);
-
-        apis = () => new Response(null, { status: 503 });
-        assert.deepEqual(await shown(), [null, null]);
-
-        const logged = lines.length;
-
-        assert.equal(await service.adminResetUsage('ops@example.org', uma), 'failed');
-        assert.equal(await siteCount(), 10);
-        assert.equal(lines.length, logged);
-        assert.equal(failed.mock.callCount(), 1);
-
-        const resets: unknown[] = [];
-
-        apis = (path, body) => {
-            resets.push([path, body]);
-
-            return new Response(null, { status: 204 });
-        };
-        assert.equal(await service.adminResetUsage('ops@example.org', uma), 'reset');
-        assert.deepEqual(resets, [
-            ['/internal/accounts/reset-key-usage', { accounts: [uma], keys: [made.id] }],
-        ]);
-        assert.equal(await siteCount(), 0);
-    });
 
     await t.test(
         'admin: users, newest first, with a search, a page and their key counts',

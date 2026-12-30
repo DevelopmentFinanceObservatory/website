@@ -1,11 +1,11 @@
 /**
  * The Sources pages' data, straight from the graph API.
  *
- * The catalogue (`GET /api/graph/sources`) is the list: each publisher, the
- * Data Commons that serves it, and the Datasets admitted under it. Every
- * Dataset is a card, and its catalogue row carries what the card shows, so
- * the index page makes one read. The documentation door
- * (`GET /api/graph/documentation/{dcid}`) fills the detail page. Nothing is
+ * The source nodes (`GET /v2/graph/node?kind=source`, walked page by page)
+ * are the list: each publisher, the Data Commons that serves it, and the
+ * Datasets admitted under it. Every Dataset is a card, and its catalogue row
+ * carries what the card shows. A node's detail (`GET /v2/graph/node/detail`)
+ * holds its documentation, which fills the detail page. Nothing is
  * curated on our side. The catalogue is the platform's own reviewed registry,
  * and whichever Datasets it admits are the ones the page shows.
  *
@@ -25,11 +25,10 @@ import { apisFetch } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import { boundedLookup } from '../events/boundedLookup.ts';
 import { sourceOriginLine } from '../dataCommons.ts';
-import { GRAPH_NODES_PATH, graphNodeDetailPath, graphV2Enabled } from '../graph/v2Paths.ts';
+import { GRAPH_NODES_PATH, graphNodeDetailPath } from '../graph/v2Paths.ts';
 import { searchApiBase } from '../searchApi.ts';
 import type {
     DatasetEntry,
-    SourceCatalogue,
     SourceCatalogueEntry,
     SourceDocumentation,
     VersionHistoryEntry,
@@ -115,7 +114,7 @@ export type ChangeKind = VersionHistoryEntry['changes'][number]['kind'];
  *  Markdown note. */
 export type SourceRelease = VersionHistoryEntry;
 
-/** The documentation door's answer: ten members, every one always present
+/** A source's documentation: ten members, every one always present
  *  (absent data is null / [], never ""), plus `gaps` naming what is empty.
  *  `methodology.description`, each of `data_notes`, each step's
  *  `description` and each change's `note` are CommonMark Markdown; every
@@ -158,10 +157,9 @@ class GraphAnswer extends Error {
  * request dedupe, which would otherwise replay the first 503 to the retry.
  */
 const fetchGraphRead = async (path: string): Promise<unknown> => {
-    const route = path.startsWith('/') ? path : `/api/graph/${path}`;
-    const res = await apisCall(apisFetch, `${searchApiBase()}${route}`, {
+    const res = await apisCall(apisFetch, `${searchApiBase()}${path}`, {
         cache: 'no-store',
-        ...(route.startsWith('/v2/') && { redirect: 'error' }),
+        redirect: 'error',
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });
 
@@ -173,7 +171,7 @@ const fetchGraphRead = async (path: string): Promise<unknown> => {
 
     const body: unknown = await res.json();
 
-    if (route.startsWith('/v2/') && res.headers.get('cache-control')?.includes('no-store')) {
+    if (res.headers.get('cache-control')?.includes('no-store')) {
         throw new UncacheableGraphBody(body);
     }
 
@@ -293,7 +291,7 @@ const readSourceEntry = (value: unknown): SourceCatalogueEntry => {
 };
 
 // Cache the completed walk. A cached page cursor could name a release the API has replaced.
-const readV2Catalogue = unstable_cache(
+const readSourceEntries = unstable_cache(
     async (): Promise<SourceCatalogueEntry[]> => {
         const entries: SourceCatalogueEntry[] = [];
         const tokens = new Set<string>();
@@ -331,9 +329,7 @@ const readV2Catalogue = unstable_cache(
 );
 
 const readCatalogue = async (): Promise<Catalogue> => {
-    const entries = graphV2Enabled()
-        ? await readV2Catalogue()
-        : ((await readGraph<SourceCatalogue>('sources', { retries: 1 }))?.sources ?? []);
+    const entries = await readSourceEntries();
     const datasetRefs = new Map<string, string>();
 
     for (const dataset of entries.flatMap((entry) => entry.datasets)) {
@@ -377,8 +373,8 @@ export const loadSources = async (): Promise<SourceCard[]> => (await loadCatalog
 
 /**
  * The catalogue Dataset whose page documents `dcid`: the Dataset itself, or
- * the Dataset holding it when it is one of its Provenances. The
- * documentation door answers a Provenance with its Dataset's document, so
+ * the Dataset holding it when it is one of its Provenances. The graph
+ * answers a Provenance with its Dataset's documentation, so
  * both addresses show one page, and this is its canonical reference, the
  * one the sitemap lists. It reads the catalogue `loadSources` shares and
  * waits DATASET_REF_DEADLINE_MS for it. A ref the catalogue does not hold
@@ -395,20 +391,10 @@ export const loadDatasetRef = cache(async (dcid: string): Promise<string | null>
     ),
 );
 
-// A segment that would change where the request goes once it sits in the URL
-// path: empty, a dot segment, or one holding a query, fragment, escape or
-// backslash character.
+// A dcid no graph node can have, which reaches the page from its URL: an empty
+// or dot segment, or one holding a query, fragment, escape or backslash
+// character.
 const UNSAFE_SEGMENT = /^\.{0,2}$|[?#%\\]/;
-
-/** The documentation path for a dcid, each segment percent-encoded; null
- *  when a segment could redirect the read to another API path. */
-const documentationPath = (dcid: string): string | null => {
-    const segments = cleanDcid(dcid).split('/');
-
-    return segments.some((segment) => UNSAFE_SEGMENT.test(segment))
-        ? null
-        : `documentation/${segments.map(encodeURIComponent).join('/')}`;
-};
 
 /** One source's documentation, for the detail page; null when the graph
  *  holds no such source or the dcid is not a well-formed path. Memoised per
@@ -416,31 +402,24 @@ const documentationPath = (dcid: string): string | null => {
  *  hourly cache stores only a 200 answer, so without this a 404 or a failure
  *  is read twice. */
 export const loadSourceDoc = cache(async (dcid: string): Promise<SourceDoc | null> => {
-    const path = documentationPath(dcid);
+    const id = cleanDcid(dcid);
 
-    if (!path) {
+    if (id.split('/').some((segment) => UNSAFE_SEGMENT.test(segment))) {
         return null;
     }
 
-    // `document_errors` is the one member an older or rolled-back API (or a
-    // cached answer from before it existed) leaves out; the page reads its length.
-    let doc: (Omit<SourceDoc, 'document_errors'> & Partial<SourceDoc>) | null;
+    const detail = asRecord(await readGraph<unknown>(graphNodeDetailPath(id)));
+    const documentation = asRecord(detail?.documentation);
 
-    if (graphV2Enabled()) {
-        const detail = asRecord(await readGraph<unknown>(graphNodeDetailPath(cleanDcid(dcid))));
-        const documentation = asRecord(detail?.documentation);
-
-        if (detail?.id === cleanDcid(dcid) && documentation && asRecord(documentation.details)) {
-            // /v2 names the licence member `licence`; the page reads the documentation door's name.
-            const { licence, ...documented } = documentation;
-
-            doc = { ...documented, license: licence } as SourceDoc;
-        } else {
-            doc = null;
-        }
-    } else {
-        doc = await readGraph<Omit<SourceDoc, 'document_errors'> & Partial<SourceDoc>>(path);
+    if (detail?.id !== id || !documentation || !asRecord(documentation.details)) {
+        return null;
     }
 
-    return doc && { ...doc, document_errors: doc.document_errors ?? [] };
+    // /v2 names the licence member `licence`; the page reads `license`.
+    const { licence, ...documented } = documentation;
+    // An older answer in the cache may lack `document_errors`, whose length the page reads.
+    const doc = { ...documented, license: licence } as Omit<SourceDoc, 'document_errors'> &
+        Partial<SourceDoc>;
+
+    return { ...doc, document_errors: doc.document_errors ?? [] };
 });

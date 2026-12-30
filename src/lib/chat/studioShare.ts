@@ -28,7 +28,6 @@ import {
     COMPONENT_PAGE_OVERRIDES,
     componentPageDraft,
     CardsRefusedError,
-    componentShareWritesEnabled,
     nativeCards,
     PageLimitsError,
 } from '@/lib/components/sharePages';
@@ -265,7 +264,7 @@ export const buildStudioShare = async (
     }
 
     const hasNative = share.cards.some(({ component_id: id }) => COMPONENT_ID.test(id));
-    const native = componentShareWritesEnabled() && nativeCards(share.cards);
+    const native = nativeCards(share.cards);
 
     if (hasNative && (share.kind === 'conversation' || !native)) {
         if (share.latest || share.kind === 'card') {

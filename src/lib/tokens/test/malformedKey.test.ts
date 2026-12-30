@@ -24,10 +24,6 @@ Object.assign(process.env, {
     TRUSTED_PROXY_HOPS: '0',
     CALLER_HMAC_KEY: 'test-hmac-key',
     DFO_TOKEN_ISSUER: 'https://site.test',
-    V2_VISITOR_TOKENS_ENABLED: 'true',
-    V2_COMPONENTS_ENABLED: 'true',
-    V2_COMPONENT_SHARE_WRITES_ENABLED: 'true',
-    V2_DOWNLOAD_CITATIONS_ENABLED: 'true',
 });
 
 const STANDINS: Record<string, string> = {

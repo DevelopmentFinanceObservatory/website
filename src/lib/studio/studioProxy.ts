@@ -9,7 +9,8 @@ import { clientIp, countAnonymous, forward, STUDIO_API_BASE } from '@/lib/proxy/
 import { STUDIO_HEADERS } from '@/lib/proxy/headers';
 import { notFoundProblem, problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { studioIdentity } from '@/lib/proxy/studioIdentity';
-import { guestStudioEnabled, verifiedStudioGuest } from '@/lib/studio/guestAccess';
+import { verifiedStudioGuest } from '@/lib/studio/guestAccess';
+import { visitorTokensConfigured } from '@/lib/tokens/sign';
 import {
     checkStudioOwner,
     maxStudioBodyBytes,
@@ -245,7 +246,7 @@ export const studioProxy =
                 admit: () =>
                     admitOwner(async () => {
                         if (
-                            guestStudioEnabled() &&
+                            visitorTokensConfigured() &&
                             !(await readUserId()) &&
                             !verifiedStudioGuest(req.headers)
                         ) {

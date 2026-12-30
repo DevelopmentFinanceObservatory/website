@@ -9,7 +9,15 @@ type TokenContext =
     | { tier: 'first-party'; sub: string; scopes: readonly Scope[] };
 type Signer = { key: KeyObject; kid: string; issuer: string; audience: string };
 
-export const visitorTokensEnabled = (): boolean => process.env.V2_VISITOR_TOKENS_ENABLED === 'true';
+/** Whether this server can sign visitor tokens. `register()` (src/instrumentation.ts) refuses a
+ *  production start without the key and issuer, so only a local server can lack them, and its calls
+ *  then carry no token. */
+export const visitorTokensConfigured = (): boolean =>
+    Boolean(process.env.DFO_TOKEN_SIGNING_KEY && process.env.DFO_TOKEN_ISSUER?.trim());
+
+export const TOKENS_UNCONFIGURED =
+    'DFO_TOKEN_SIGNING_KEY or DFO_TOKEN_ISSUER is unset, so no visitor token can be signed and ' +
+    'signed-in and guest calls to the API go out without one.';
 
 const validKid = /^[!-~]{1,128}$/;
 const guestId = /^guest_[A-Za-z2-7]{26}$/;

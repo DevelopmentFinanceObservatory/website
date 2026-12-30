@@ -42,7 +42,7 @@ for (const status of [503, 429]) {
             () => answer(200, { content_version: 'cv_1' }),
         );
 
-        const res = await fetchImpl('https://api/api/datasets/spec_1/cv_1');
+        const res = await fetchImpl('https://api/read');
 
         assert.equal(res.status, 200);
         assert.deepEqual(await res.json(), { content_version: 'cv_1' });
@@ -57,7 +57,7 @@ test('a Retry-After in seconds sets the wait', async () => {
         () => answer(200, {}),
     );
 
-    await fetchImpl('https://api/api/datasets/spec_1/cv_1');
+    await fetchImpl('https://api/read');
 
     assert.deepEqual(waits, [2000]);
 });
@@ -81,7 +81,7 @@ for (const [name, refusal] of [
     test(`${name} goes back at once`, async () => {
         const { calls, waits, fetchImpl } = scripted(refusal, () => answer(200, {}));
 
-        const res = await fetchImpl('https://api/api/datasets/spec_1/cv_1');
+        const res = await fetchImpl('https://api/read');
 
         assert.equal(res.status, refusal().status);
         assert.equal(calls.length, 1);
@@ -92,7 +92,7 @@ for (const [name, refusal] of [
 test('retries stop after MAX_RETRIES and the last refusal returns', async () => {
     const { calls, waits, fetchImpl } = scripted(() => answer(503, BUSY));
 
-    const res = await fetchImpl('https://api/api/datasets/spec_1/cv_1');
+    const res = await fetchImpl('https://api/read');
 
     assert.equal(res.status, 503);
     assert.deepEqual(await res.json(), BUSY);
@@ -100,23 +100,20 @@ test('retries stop after MAX_RETRIES and the last refusal returns', async () => 
     assert.deepEqual(waits, [500, 1000, 2000]);
 });
 
-for (const [path, retried] of [
-    ['/api/datasets', true],
-    ['https://api/api/datasets/spec_1/members', true],
-    ['https://api/api/datasets/spec_1/options', true],
-    ['https://api/api/datasets/spec_1/cv_1/pin', true],
-    ['https://api/api/datasets/register', false],
-    ['https://api/api/datasets/frames/publish', false],
+for (const [method, sends] of [
+    ['GET', 2],
+    ['HEAD', 2],
+    ['POST', 1],
 ] as const) {
-    test(`a POST to ${path} is ${retried ? '' : 'not '}retried`, async () => {
+    test(`a ${method} is sent ${sends === 1 ? 'once' : 'again'} on a retryable refusal`, async () => {
         const { calls, fetchImpl } = scripted(
             () => answer(503, BUSY),
             () => answer(200, {}),
         );
 
-        await fetchImpl(path, { method: 'POST', body: '{}' });
+        await fetchImpl('https://api/read', { method });
 
-        assert.equal(calls.length, retried ? 2 : 1);
+        assert.equal(calls.length, sends);
     });
 }
 
@@ -130,8 +127,7 @@ test("the call's own abort ends the wait", async () => {
         },
     });
 
-    await assert.rejects(
-        fetchImpl('https://api/api/datasets/spec_1/cv_1', { signal: controller.signal }),
-        { name: 'AbortError' },
-    );
+    await assert.rejects(fetchImpl('https://api/read', { signal: controller.signal }), {
+        name: 'AbortError',
+    });
 });

@@ -30,7 +30,7 @@ These stories set the UX for API keys and quotas, and each acceptance criterion 
 - **Per-minute limit.** The number of API calls an account may make per 60-second window, shared by all of the account's keys. Empty on the account means the keyed default (`RATE_LIMIT_KEYED`, 600). See [Limits][design-limits].
 - **Daily quota.** The number of API calls an account may make per day, counted from 00:00 UTC and shared by all of the account's keys. Empty on the account means the deployment default (`API_KEY_DAILY_LIMIT`, 10,000). See [Limits][design-limits].
 - **Daily cap.** An optional lower number of API calls one key may make per day, set by an admin. Empty on the key means it has none, and spends only the account's quota.
-- **Surface.** API (`/api/v1/*`, `/openapi.json`, `/codes`) or MCP (`/mcp`). Keys apply to the API, the Datasets API included. A key sent to `/mcp` or the Studio is stripped and ignored, and the call is anonymous.
+- **Surface.** API (`/v2/*`, `/openapi.json`, `/codes`) or MCP (`/mcp`). Keys apply to the API. A key sent to `/mcp` or the Studio is stripped and ignored, and the call is anonymous.
 - **Key.** A `dfo_k_…` secret in the client contract's key format, shown once at creation.
 - **Usage bar.** An account's API calls since 00:00 UTC against its daily quota, shown as a bar and a count such as "4,000 of 10,000". A call the quota refuses is included. A key with a daily cap shows a bar of its own against the cap.
 - **Panel.** The right-side drawer that the account menu's "API keys" item opens on whatever page the user is on. It is the same drawer as the Studio's Customize panel.
@@ -263,7 +263,7 @@ Deliberately not part of this work. Some are listed in the design's [Future Feat
 5. **Detailed usage monitoring.** No graph of how much of the quota an account used over time, with a time-range selector (hour, day, week) and marks where limits were hit. Today's count against the daily quota is in scope (U1); history over days is not. This can be built later, on whatever store U11 settles on.
 6. **Outreach to current users.** No flow to find current anonymous callers and encourage them onto keys. Keys are for prospective partners who want or need higher access, offered as we talk to them. No current caller is near a level we'd consider unsustainable, so nobody needs to be moved yet.
 7. **Disabling a key.** Keys are created and deleted, nothing in between. A user who wants a key off deletes it and makes a new one later (U8).
-8. **Keys on MCP and the Studio.** Keys apply to the API, the Datasets API included. A key sent to `/mcp` or the Studio is ignored and the call is anonymous, with no per-key or per-account allowance there. Signed-in MCP access, using OAuth, is a separate future feature ([design: Future Features][design-future]).
+8. **Keys on MCP and the Studio.** Keys apply to the API. A key sent to `/mcp` or the Studio is ignored and the call is anonymous, with no per-key or per-account allowance there. Signed-in MCP access, using OAuth, is a separate future feature ([design: Future Features][design-future]).
 9. **Rotating a key.** There is no rotate action, in the panel or on the admin page. A user rotates a key by creating a new one and deleting the old one. The daily quota is the account's, so the new key goes on from the account's count for the day ([design: Limits][design-limits]).
 
 ## Open questions

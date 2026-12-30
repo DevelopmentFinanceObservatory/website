@@ -15,10 +15,9 @@
 import { unstable_cache } from 'next/cache.js';
 
 import { apisCall } from '../apis/call.ts';
-import { apisFetch, apisFirstPartyFetch } from '../apisAuth.ts';
+import { apisFirstPartyFetch } from '../apisAuth.ts';
 import { searchApiBase } from '../searchApi.ts';
 
-import { searchV2Enabled } from './searchV2Setting.ts';
 import { parseCatalogue, type SearchCatalogue } from './catalogue.ts';
 
 const REVALIDATE_SECONDS = 300;
@@ -28,23 +27,20 @@ const READ_TIMEOUT_MS = 3000;
 
 const FAILURE_TTL_MS = 60_000;
 
-const CATALOGUE_PATH = '/api/search/catalogue';
-const PRIVATE_CATALOGUE_PATH = '/internal/search/catalogue';
-type CataloguePath = typeof CATALOGUE_PATH | typeof PRIVATE_CATALOGUE_PATH;
+const CATALOGUE_PATH = '/internal/search/catalogue';
 
-const failedAt = new Map<CataloguePath, number>();
+let failedAt: number | null = null;
 
 /**
- * The endpoint's body, cached for REVALIDATE_SECONDS under its path. Only a
+ * The endpoint's body, cached for REVALIDATE_SECONDS. Only a
  * 200 body is stored. Any other answer throws, and a throw leaves the cache
  * untouched. The cache sits around the call because Next's fetch cache keys
  * on the request headers, and the apis token (apisAuth.ts) changes at every
  * refresh. The fetch itself is `no-store`.
  */
 const cachedCatalogueRead = unstable_cache(
-    async (path: CataloguePath): Promise<unknown> => {
-        const fetcher = path === PRIVATE_CATALOGUE_PATH ? apisFirstPartyFetch : apisFetch;
-        const res = await apisCall(fetcher, `${searchApiBase()}${path}`, {
+    async (): Promise<unknown> => {
+        const res = await apisCall(apisFirstPartyFetch, `${searchApiBase()}${CATALOGUE_PATH}`, {
             cache: 'no-store',
             signal: AbortSignal.timeout(READ_TIMEOUT_MS),
         });
@@ -59,9 +55,9 @@ const cachedCatalogueRead = unstable_cache(
     { revalidate: REVALIDATE_SECONDS },
 );
 
-const readCatalogue = async (path: CataloguePath): Promise<SearchCatalogue | null> => {
+const readCatalogue = async (): Promise<SearchCatalogue | null> => {
     try {
-        const catalogue = parseCatalogue(await cachedCatalogueRead(path));
+        const catalogue = parseCatalogue(await cachedCatalogueRead());
 
         if (!catalogue) {
             console.warn('search catalogue: the API answered with a body that is not a catalogue');
@@ -77,17 +73,13 @@ const readCatalogue = async (path: CataloguePath): Promise<SearchCatalogue | nul
 
 /** The whole catalogue, or null when the API does not serve one. */
 export const loadSearchCatalogue = async (): Promise<SearchCatalogue | null> => {
-    const path = searchV2Enabled() ? PRIVATE_CATALOGUE_PATH : CATALOGUE_PATH;
-    const failure = failedAt.get(path);
-
-    if (failure !== undefined && Date.now() - failure < FAILURE_TTL_MS) {
+    if (failedAt !== null && Date.now() - failedAt < FAILURE_TTL_MS) {
         return null;
     }
 
-    const catalogue = await readCatalogue(path);
+    const catalogue = await readCatalogue();
 
-    if (catalogue) failedAt.delete(path);
-    else failedAt.set(path, Date.now());
+    failedAt = catalogue ? null : Date.now();
 
     return catalogue;
 };

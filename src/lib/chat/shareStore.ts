@@ -28,16 +28,10 @@ import {
     mutatePage,
     resolveComponentAlias,
 } from '@/lib/components/client';
-import {
-    COMPONENT_ID,
-    componentPagesEnabled,
-    shareCodeOf,
-    shareUnder,
-} from '@/lib/components/paths';
+import { COMPONENT_ID, shareCodeOf, shareUnder } from '@/lib/components/paths';
 import { everyCardWithdrawn, readSharedComponent } from '@/lib/components/shareChart';
 import {
     asSharesError,
-    componentShareWritesEnabled,
     createComponentShare,
     type MadeShare,
     nativeCards,
@@ -89,7 +83,7 @@ export const getShareForPage = (id: string): Promise<ShareRecord | null> =>
     });
 
 const readShared = async (id: string, deadlineMs?: number) => {
-    if (!componentPagesEnabled() || !COMPONENT_ID.test(id)) return null;
+    if (!COMPONENT_ID.test(id)) return null;
 
     const signal = deadlineMs === undefined ? undefined : AbortSignal.timeout(deadlineMs);
     const backend = { ...sharesBackendFor(await headers()), signal };
@@ -107,8 +101,6 @@ export const getComponentShare = cache(async (id: string) => {
 /** The id of the component page that has `code`, or null. A page's code is as long as a v1 share's id,
  *  so a reader asks this for an id that no share has. A failed read throws. */
 export const pageIdOfCode = async (incoming: Headers, code: string): Promise<string | null> => {
-    if (!componentPagesEnabled()) return null;
-
     const backend = sharesBackendFor(incoming);
 
     try {
@@ -206,7 +198,7 @@ export const makeShare = async (
 ): Promise<MadeShare> => {
     const backend = sharesBackendFor(incoming);
 
-    if (!componentShareWritesEnabled() || !nativeCards(body.cards)) {
+    if (!nativeCards(body.cards)) {
         return createOwnedShare({ db, backend }, userId, body);
     }
 
@@ -234,9 +226,7 @@ export const keepShareForCleanup = (row: {
 
 /** Switch the caller's live share to snapshot, or take it down. A write
  *  that is done, or that finds the share already gone, expires the share's
- *  cached entries (`shareCacheTag`) on this instance. A component page takes
- *  its owner's writes while component pages are served, whether or not new
- *  ones can be made (`componentShareWritesEnabled`). */
+ *  cached entries (`shareCacheTag`) on this instance. */
 export const writeOwnShare = async (
     incoming: Headers,
     write: { shareId: string; userId: string; action: 'snapshot' | 'delete' },
@@ -244,7 +234,7 @@ export const writeOwnShare = async (
     const backend = sharesBackendFor(incoming);
     const expire = (id: string) => revalidateTag(shareCacheTag(id), { expire: 0 });
 
-    if (componentPagesEnabled() && COMPONENT_ID.test(write.shareId)) {
+    if (COMPONENT_ID.test(write.shareId)) {
         const token = visitorToken(incoming, write.userId);
 
         if (!token) return 'not_found';

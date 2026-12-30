@@ -5,11 +5,7 @@ import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
 import { buildStudioShare, readShareJson, studioShareRefusal } from '@/lib/chat/studioShare';
 import { readComponent } from '@/lib/components/client';
 import { COMPONENT_ID } from '@/lib/components/paths';
-import {
-    componentShareWritesEnabled,
-    createComponentShare,
-    nativeCards,
-} from '@/lib/components/sharePages';
+import { createComponentShare, nativeCards } from '@/lib/components/sharePages';
 import { mintLibraryToken } from '@/lib/tokens/sign';
 import { anonymousWho } from '@/lib/events/internalEng';
 import { track } from '@/lib/events/track';
@@ -301,7 +297,15 @@ const withShareCleanup = async <Row>(
 const periodLookup =
     (shares: SharesBackend, refs: (signal: AbortSignal) => Promise<CardRefs>): PeriodLookup =>
     async (signal) =>
-        allPeriodsFixed({ apisBase: shares.base, fetch: shares.fetch, signal }, await refs(signal));
+        allPeriodsFixed(
+            {
+                apisBase: shares.base,
+                fetch: shares.fetch,
+                firstPartyFetch: shares.firstPartyFetch,
+                signal,
+            },
+            await refs(signal),
+        );
 
 const WITHDRAWAL_RETRY = {
     unsettled:
@@ -448,7 +452,7 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
         created = await createIfCardsMatch(shownIds, cardIds, async () => {
             const backend = deps.shares(request.headers);
 
-            if (componentShareWritesEnabled() && nativeCards(share.cards)) {
+            if (nativeCards(share.cards)) {
                 const page = await createComponentShare(
                     backend,
                     share,

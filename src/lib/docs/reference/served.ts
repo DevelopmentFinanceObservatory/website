@@ -13,9 +13,9 @@ import {
 } from './reference';
 
 /**
- * The API reference the docs serve, built from dfo-apis's OpenAPI document
- * as the site publishes it at /openapi.json (publicOpenApi), read in process
- * from SEARCH_API_BASE. A built reference is fresh for FRESH_MS, the
+ * The API reference the docs serve, built from dfo-apis's `/v2` contract
+ * (`GET /v2/openapi.json`) as the site publishes it at /openapi.json
+ * (publicOpenApi), read in process from SEARCH_API_BASE. A built reference is fresh for FRESH_MS, the
  * document's own max-age; after that it still answers while a new one is
  * read, so the pages follow a dfo-apis deploy within about five minutes. A
  * read that fails keeps the last reference built, and the next read waits
@@ -46,7 +46,7 @@ const HELD = Symbol.for('dfo.docs.apiReference');
 const held = ((globalThis as { [HELD]?: Held })[HELD] ??= { builtAt: 0, failedAt: 0 });
 
 const read = async (): Promise<ApiReference> => {
-    const response = await apisFetch(`${searchApiBase()}/openapi.json`, {
+    const response = await apisFetch(`${searchApiBase()}/v2/openapi.json`, {
         cache: 'no-store',
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });

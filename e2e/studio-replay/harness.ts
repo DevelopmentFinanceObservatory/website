@@ -1,6 +1,6 @@
 /**
  * A stand-in for the Studio harness that plays one recorded scenario. The
- * page's /api/studio/* and /api/presentation/components/* requests reach
+ * page's /api/studio/* requests reach
  * it through Playwright's `route.continue({ url })`, which keeps a
  * server-sent event stream flowing frame by frame (`route.fulfill` can only
  * send a whole body).

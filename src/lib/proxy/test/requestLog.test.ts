@@ -334,28 +334,7 @@ test('logAccount: a signed-in resolve or share names the caller and account dige
     const unkeyed = accountFor({}, () => {});
     const userHash = exportDigest('user-1', 'export-key');
     const signedIn = async () => 'user-1';
-    const cases: [
-        string,
-        '/api/v1/search/resolve' | '/api/share',
-        () => Promise<string | null>,
-        typeof keyed,
-        unknown[],
-    ][] = [
-        [
-            'signed-in resolve',
-            '/api/v1/search/resolve',
-            signedIn,
-            keyed,
-            [
-                {
-                    severity: 'INFO',
-                    message: 'account',
-                    caller,
-                    user_hash: userHash,
-                    path: '/api/v1/search/resolve',
-                },
-            ],
-        ],
+    const cases: [string, '/api/share', () => Promise<string | null>, typeof keyed, unknown[]][] = [
         [
             'signed-in share',
             '/api/share',
@@ -371,11 +350,11 @@ test('logAccount: a signed-in resolve or share names the caller and account dige
                 },
             ],
         ],
-        ['guest', '/api/v1/search/resolve', async () => null, keyed, []],
+        ['guest', '/api/share', async () => null, keyed, []],
         ['unset key', '/api/share', signedIn, unkeyed, []],
         [
             'session read rejects',
-            '/api/v1/search/resolve',
+            '/api/share',
             () => Promise.reject(new Error('session=s3cret')),
             keyed,
             [],

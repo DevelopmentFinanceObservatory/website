@@ -7,7 +7,7 @@
  */
 
 import { type DatasetFormat } from './searchClient.ts';
-import { type OperationProgress, operationProgressText } from './operationPoll.ts';
+import { type OperationProgress, operationProgressText } from './operationProgress.ts';
 
 export type DownloadChoices = {
     format: DatasetFormat;

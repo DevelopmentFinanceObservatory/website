@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { COMPONENT_BASE, componentJson, problemReply } from '../../test/contractBodies.ts';
+import {
+    COMPONENT_BASE,
+    componentJson,
+    problemReply,
+    storeFetches,
+} from '../../test/contractBodies.ts';
 import { takeDownShare, withdraw, type WithdrawDeps, type WithdrawOutcome } from '../withdraw.ts';
 
 const SHARE = { slug: 'health-oda', shareId: 'Share001', shareWriteToken: 'shw_1' };
@@ -164,7 +169,7 @@ test("a page whose data dfo-apis withdrew is taken down by the admin's withdrawa
             'a share withdrawn whole',
             { shareId: 'Share001', writeToken: 'shw_1' },
             () => problemReply(404, 'frame_unavailable'),
-            ['DELETE /api/presentation/shares/Share001'],
+            ['DELETE /internal/presentation/shares/Share001'],
         ],
         [
             'a page of withdrawn cards',
@@ -183,7 +188,7 @@ test("a page whose data dfo-apis withdrew is taken down by the admin's withdrawa
         const backend = {
             base: 'https://apis.example',
             nameCaller: () => {},
-            fetch: async (input: string | URL | Request, init?: RequestInit) => {
+            ...storeFetches(async (input: string | URL | Request, init?: RequestInit) => {
                 const method = init?.method ?? 'GET';
 
                 asked.push(`${method} ${new URL(String(input)).pathname}`);
@@ -191,7 +196,7 @@ test("a page whose data dfo-apis withdrew is taken down by the admin's withdrawa
                 if (method !== 'DELETE') return read();
 
                 return share.shareId === page ? served() : new Response(null, { status: 204 });
-            },
+            }),
         };
 
         const { deps, cleanup, row } = fakes({});

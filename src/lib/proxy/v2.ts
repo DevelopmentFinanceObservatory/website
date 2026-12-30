@@ -2,30 +2,24 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 
-import { keysCountedUpstream } from '@/lib/apiKeys/usage';
-import { graphV2Enabled } from '@/lib/graph/v2Paths';
-import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchApiBase } from '@/lib/searchApi';
-import { visitorTokensEnabled } from '@/lib/tokens/sign';
 import { visitorToken } from '@/lib/tokens/visitor';
 
 import { countedBucket } from './caller';
 import { countAnonymous, forward, sessionId, type ForwardOptions } from './forward';
 import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
-import { v2DotSegmentProblem, v2NotFoundProblem, v2ProblemOf } from './problem';
+import { v2DotSegmentProblem, v2ProblemOf } from './problem';
 import type { Surface } from './rateLimit';
 import { forwardablePath } from './surfaces';
 
 /**
  * The `/v2/*` gateway: dfo-apis's `/v2` routes mirrored 1:1 under the site's
- * own `/v2/*` (src/app/v2), while V2_VERSIONS_ENABLED is on
- * (src/lib/search/versionsSetting). The API names its own paths as `/v2/...`
+ * own `/v2/*` (src/app/v2). The API names its own paths as `/v2/...`
  * (a job's `Location`, a version's `href`, a file's `href`), so each opens on
- * the site as the API wrote it. Off, every `/v2/*` path answers the 404
- * problem document of an unknown path and nothing is forwarded.
+ * the site as the API wrote it.
  *
- * Each call goes through forward() with the key check, caller naming and
- * caching rule an /api/v1 call has (src/lib/proxy/forward), and no allowance
+ * Each call goes through forward() with its key check, caller naming and
+ * caching rule (src/lib/proxy/forward), and no allowance
  * of the site's: dfo-apis counts every `/v2` caller the site names
  * (`upstreamCounts`), so its 429s and `X-RateLimit-*` headers come back as it
  * sent them. A key is checked on the surface its route group names, `datasets`
@@ -44,12 +38,10 @@ import { forwardablePath } from './surfaces';
  * of a 415 `unsupported_media_type`, and the `Deprecation` and `Sunset` notice
  * of a changing operation. `WWW-Authenticate`, `Server-Timing` and
  * `x-dfo-trace-id` come back on every route (./headers). The caller's
- * `X-API-Key` and `Authorization` never go up: a key is checked here and the
- * call goes on with the site's token for its account, so dfo-apis's 400 for
- * an `X-API-Key` or a repeated `Authorization` never meets a gateway call.
- * While V2_API_KEYS_UPSTREAM_ENABLED is on, the key itself goes up as the
- * bearer of a `/v2` or citation call, and dfo-apis applies and counts the
- * account's limits and the key's cap in place of this site. A file's 302 to signed storage
+ * `X-API-Key` and `Authorization` never go up as sent, so dfo-apis's 400 for
+ * an `X-API-Key` or a repeated `Authorization` never meets a gateway call: a
+ * key is checked here and goes up as the bearer of a `/v2` or citation call,
+ * and dfo-apis applies and counts the account's limits and the key's cap. A file's 302 to signed storage
  * goes back as dfo-apis sent it, `no-store`, so the browser fetches the bytes
  * itself.
  * `POST /v2/search/resolve` with `Accept: text/event-stream` answers an
@@ -70,7 +62,7 @@ import { forwardablePath } from './surfaces';
  * x-dfo-caller digest every `/v2` call carries folds the address to the same
  * block (countedBucket in ./caller, which a Studio visitor's key uses
  * too), so a client counts alike whether it calls dfo-apis directly, through
- * the site or through Studio. /api/v1 calls fold by /64.
+ * the site or through Studio. The site's own counts fold by /64.
  */
 export const V2_HEADERS: HeaderPass = {
     request: [
@@ -161,8 +153,8 @@ const forwardGateway = (
         timeouts: V2_TIMEOUTS,
         unreachable: 'The API is unreachable.',
         upstreamCounts: true,
-        visitorToken: visitorTokensEnabled() ? visitorToken : undefined,
-        passKey: !options.firstParty && keysCountedUpstream(),
+        visitorToken,
+        passKey: !options.firstParty,
         // A call with no cookie is a guest, and reads no session.
         sessionUser: req.headers.has('cookie')
             ? () => gatewayDeps.sessionUser(req.headers)
@@ -191,10 +183,6 @@ export const forwardSearchCatalogue = (req: NextRequest): Promise<Response> =>
 
 /** Forwards `req`, whose path below `/v2` is `segments`, to dfo-apis's `/v2`. */
 export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promise<Response> => {
-    if (!versionsEnabled() && !(segments[0] === 'graph' && graphV2Enabled())) {
-        return v2NotFoundProblem(req.nextUrl.pathname);
-    }
-
     const rest = forwardablePath(segments);
 
     if (rest === undefined) {
@@ -215,16 +203,12 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
  * Forwards `req` to a version's citation link on dfo-apis, `/v/{cv}` with `segments` below `/v`,
  * the address a version's `cite_as` prints. dfo-apis answers a browser the version's landing page
  * and any other client a 303 to a `/v2` path, which opens on the site. It is a `/v2` read under
- * another prefix, so it keeps the gateway's switch, headers and counts.
+ * another prefix, so it keeps the gateway's headers and counts.
  */
 export const forwardCitation = (
     req: NextRequest,
     segments: readonly string[],
 ): Promise<Response> => {
-    if (!versionsEnabled()) {
-        return v2NotFoundProblem(req.nextUrl.pathname);
-    }
-
     const rest = forwardablePath(segments);
 
     return rest === undefined

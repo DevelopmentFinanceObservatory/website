@@ -185,8 +185,8 @@ export const shareCleanup = pgTable('share_cleanup', {
 });
 
 /**
- * One row once any server of this database has started with
- * V2_COMPONENT_ACCOUNTS_ENABLED on, and none before. Its accounts may own
+ * One row once any server that hands accounts components has started on this
+ * database (src/instrumentation.ts), and none before. Its accounts may own
  * components in dfo-apis from then on, so every account deletion asks
  * dfo-apis to delete them (`deleteAccountComponents`), and the
  * `user_components_deleted` trigger (migration 0036) refuses to delete a

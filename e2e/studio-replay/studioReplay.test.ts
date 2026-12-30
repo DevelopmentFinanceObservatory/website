@@ -59,31 +59,26 @@ const test = (name: string, ...rest: [Body] | [TestOptions, Body]) => {
 
 let site: Awaited<ReturnType<typeof startSite>>;
 let browser: Browser;
-// The signed-in reader, or why there is none.
-let reader: Reader | Error;
+// The signed-in reader, whose database the site runs on.
+let reader: Reader;
 
 before(async () => {
     // A refused connection to every address of the host is an
     // AggregateError with no message of its own.
-    reader = await makeReader().catch(
-        (error: unknown) =>
-            new Error(
-                error instanceof AggregateError
-                    ? error.errors.map((one: Error) => one.message).join('; ')
-                    : String(error),
-            ),
-    );
-    site = await startSite(reader instanceof Error ? undefined : reader);
+    reader = await makeReader().catch((error: unknown) => {
+        throw new Error(
+            `The site needs Postgres at ${postgresAt()} (PGHOST, PGPORT, PGUSER, PGPASSWORD)`,
+            { cause: error },
+        );
+    });
+    site = await startSite(reader);
     browser = await chromium.launch({ headless: true });
 });
 
 after(async () => {
     await browser?.close();
     await site?.stop();
-
-    if (reader && !(reader instanceof Error)) {
-        await reader.close();
-    }
+    await reader?.close();
 });
 
 for (const layout of LAYOUTS) {
@@ -184,26 +179,14 @@ test('a session rename ends on Tab, Enter and Escape with focus where the reader
 });
 
 for (const regression of [...REGRESSIONS, ...PLACEHOLDERS, ...CARD_SOURCES]) {
-    test(`${regression.name} on ${regression.layout}`, { timeout: 60_000 }, async (t) => {
-        if (regression.signedIn && reader instanceof Error) {
-            if (process.env.STUDIO_REPLAY_NO_DB === '1') {
-                t.skip(`no Postgres at ${postgresAt()}, and STUDIO_REPLAY_NO_DB=1`);
-
-                return;
-            }
-
-            throw new Error(
-                `This regression signs a reader in, which needs Postgres at ${postgresAt()} (PGHOST, PGPORT, PGUSER, PGPASSWORD), or STUDIO_REPLAY_NO_DB=1 to skip it: ${reader.message}`,
-            );
-        }
-
+    test(`${regression.name} on ${regression.layout}`, { timeout: 60_000 }, async () => {
         const session = await openStudio(
             browser,
             site.url,
             regression.scenario(),
             regression.layout,
             {
-                ...(regression.signedIn && !(reader instanceof Error) && { cookie: reader.cookie }),
+                ...(regression.signedIn && { cookie: reader.cookie }),
                 reducedMotion: regression.reducedMotion,
                 viewport: regression.viewport,
             },

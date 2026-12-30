@@ -12,7 +12,6 @@ import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
 import { createSearchVersionShare } from '@/lib/search/createVersionShare';
-import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { isVersionShareBody, readVersionShareRequest } from '@/lib/search/versionShare';
 
 // Whether asking again can succeed after a failed dataset read: the
@@ -29,8 +28,7 @@ const isRetryable = (error: Error & { retryable?: unknown }): boolean =>
 // page is public, so an account is optional here. A signed-in sharer's
 // write token is kept. A guest's share stays as made.
 // A v2 answer's share (`identity_version: 2`, versionShare.ts) names each
-// part's dataset and the `cv_` its chart was drawn from, and is taken only
-// while V2_SEARCH_ENABLED is on. dfo-apis composes its payload from them.
+// part's dataset and the `cv_` its chart was drawn from. dfo-apis composes its payload from them.
 // A body without that member comes from a page loaded before the v2 search,
 // and answers 410 `route_removed`.
 const shareSearch = async (body: unknown, headers: Headers) => {
@@ -41,10 +39,6 @@ const shareSearch = async (body: unknown, headers: Headers) => {
             detail: 'The legacy search editor no longer creates shares.',
             retryable: false,
         });
-    }
-
-    if (!searchV2Enabled()) {
-        return requestInvalidProblem('The v2 search is not open on this site.');
     }
 
     const request = readVersionShareRequest(body);

@@ -2,7 +2,6 @@ import type { NextRequest } from 'next/server';
 
 import { REFUSAL_MESSAGES } from '@/lib/auth/reader';
 import { readerDecision } from '@/lib/auth/requireReader';
-import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { requestSurface } from '@/lib/proxy/caller';
 import { countAnonymous, forward } from '@/lib/proxy/forward';
 import { CONDITIONAL_CORS_HEADERS } from '@/lib/proxy/headers';
@@ -61,18 +60,15 @@ const proxy = async (request: NextRequest, { params }: Context): Promise<Respons
         });
     }
 
-    const firstParty = graphV2Enabled();
-    const prefix = firstParty ? '/internal/graph' : '/api/graph';
-    const upstream =
-        node && firstParty
-            ? `/schema/node?${new URLSearchParams({ id: decodeURIComponent(rest.slice(NODE_PATH.length)) })}`
-            : `${rest}${request.nextUrl.search}`;
+    const upstream = node
+        ? `/schema/node?${new URLSearchParams({ id: decodeURIComponent(rest.slice(NODE_PATH.length)) })}`
+        : `${rest}${request.nextUrl.search}`;
 
     const response = await forward(request, {
         counted: await countAnonymous(request, 'api', { daily: true }),
         surface: 'api',
-        target: `${searchApiBase()}${prefix}${upstream}`,
-        firstParty,
+        target: `${searchApiBase()}/internal/graph${upstream}`,
+        firstParty: true,
         pass: CONDITIONAL_CORS_HEADERS,
         unreachable: 'The Graph API is unreachable.',
         rewrite: async (response) => {

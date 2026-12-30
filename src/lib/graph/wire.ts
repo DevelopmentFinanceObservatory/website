@@ -24,10 +24,6 @@ export type SourceCatalogueEntry = {
     exclusions: object[];
 };
 
-export type SourceCatalogue = {
-    sources: SourceCatalogueEntry[];
-};
-
 type UsageEntry = {
     documentation_url: string | null;
     code: string | null;

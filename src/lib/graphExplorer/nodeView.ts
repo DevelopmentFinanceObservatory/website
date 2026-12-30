@@ -1,6 +1,6 @@
 /**
  * The model for one centred term the DFO document does not declare, built
- * from the node view GET /api/graph/schema/node/{dcid} answers and the full
+ * from the node view GET /internal/graph/schema/node/{dcid} answers and the full
  * model.
  *
  * Nodes merge only here, into a model scoped to one centre. The centre comes

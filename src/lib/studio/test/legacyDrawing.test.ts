@@ -8,6 +8,7 @@ import type { AdmissionPlan } from '../../proxy/limitCounter.ts';
 import { readLegacyDrawing } from '../../components/legacyDrawing.ts';
 import { readPeriodMode } from '../liveBackend.ts';
 import { apisReplies, problemReply } from '../../test/contractBodies.ts';
+import { SERVICE_TOKEN, setEnv, withMetadata } from '../../test/siteProof.ts';
 
 const APIS = 'https://apis.example.org';
 const ID = 'cmp_00000000000000000000000002';
@@ -103,8 +104,6 @@ test('a protected period read never falls back when the saved revision is missin
     const calls: string[] = [];
     const ref = { component_id: ID, revision: 3 };
     let answer = () => Response.json(DRAWING);
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    t.after(() => delete process.env.V2_COMPONENTS_ENABLED);
     t.mock.method(console, 'error', () => {});
 
     const backend = {
@@ -133,26 +132,7 @@ const context = { params: Promise.resolve({ id: ID, revision: '3' }) };
 const internal = `/internal/presentation/components/${ID}/legacy`;
 
 const setStudioRoute = async (t: TestContext) => {
-    const env = new Map(
-        [
-            'SEARCH_API_BASE',
-            'V2_COMPONENTS_ENABLED',
-            'LIVE_REFRESH_PRINCIPAL',
-            'K_SERVICE',
-            'CLOUD_RUN_JOB',
-        ].map((name) => [name, process.env[name]]),
-    );
-    process.env.SEARCH_API_BASE = APIS;
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    process.env.LIVE_REFRESH_PRINCIPAL = 'studio-proof';
-    delete process.env.K_SERVICE;
-    delete process.env.CLOUD_RUN_JOB;
-    t.after(() => {
-        for (const [name, value] of env) {
-            if (value === undefined) delete process.env[name];
-            else process.env[name] = value;
-        }
-    });
+    setEnv(t, { SEARCH_API_BASE: APIS, K_SERVICE: 'website', CLOUD_RUN_JOB: undefined });
     const { accessDeps } = await import('../../proxy/forward.ts');
     t.mock.method(accessDeps, 'visitorLimits', () => false);
     t.mock.method(accessDeps, 'admit', async (plan: AdmissionPlan) => ({
@@ -172,7 +152,7 @@ const setStudioRoute = async (t: TestContext) => {
         });
 };
 
-test('Studio reads only the protected exact drawing with components enabled', async (t) => {
+test('Studio reads only the protected exact drawing', async (t) => {
     const request = await setStudioRoute(t);
     const { GET } = await import('../../../app/api/v1/studio/components/[id]/route.ts');
     t.mock.method(console, 'error', () => {});
@@ -181,20 +161,22 @@ test('Studio reads only the protected exact drawing with components enabled', as
     t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (input: string, options?: RequestInit) => {
-            const path = new URL(input);
-            assert.equal(path.origin, APIS);
-            assert.equal(path.pathname, internal);
-            assert.equal(path.search, '?revision=3');
-            assert.equal(options?.redirect, 'manual');
-            const headers = new Headers(options?.headers);
-            assert.equal(headers.get('x-dfo-principal'), 'studio-proof');
-            for (const name of ['authorization', 'cookie', 'x-dfo-service-token']) {
-                assert.equal(headers.has(name), false);
-            }
-            paths.push(path.pathname);
-            return answer();
-        }),
+        withMetadata(
+            apisReplies(async (input: string | URL | Request, options?: RequestInit) => {
+                const path = new URL(String(input));
+                assert.equal(path.origin, APIS);
+                assert.equal(path.pathname, internal);
+                assert.equal(path.search, '?revision=3');
+                assert.equal(options?.redirect, 'manual');
+                const headers = new Headers(options?.headers);
+                assert.equal(headers.get('x-dfo-service-token'), SERVICE_TOKEN);
+                for (const name of ['authorization', 'cookie', 'x-dfo-principal']) {
+                    assert.equal(headers.has(name), false);
+                }
+                paths.push(path.pathname);
+                return answer();
+            }),
+        ),
     );
 
     const opened = await GET(request(`${studioPath}?revision=3`), context);
@@ -217,7 +199,7 @@ test('Studio reads only the protected exact drawing with components enabled', as
     assert.deepEqual(paths, Array(3).fill(internal));
 });
 
-test('Studio streams each protected legacy export and keeps the rollback route', async (t) => {
+test('Studio streams each protected legacy export', async (t) => {
     const request = await setStudioRoute(t);
     const { GET } =
         await import('../../../app/api/v1/studio/components/[id]/revisions/[revision]/data/route.ts');
@@ -233,31 +215,29 @@ test('Studio streams each protected legacy export and keeps the rollback route',
     t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (input: string, options?: RequestInit) => {
-            const path = new URL(input);
-            const headers = new Headers(options?.headers);
-            assert.equal(path.origin, APIS);
-            calls.push(path.pathname + path.search);
-            if (path.pathname === '/api/presentation/components/' + ID + '/revisions/3/data') {
-                assert.equal(headers.has('x-dfo-principal'), false);
-            } else {
+        withMetadata(
+            apisReplies(async (input: string | URL | Request, options?: RequestInit) => {
+                const path = new URL(String(input));
+                const headers = new Headers(options?.headers);
+                assert.equal(path.origin, APIS);
+                calls.push(path.pathname + path.search);
                 assert.equal(path.pathname, `${internal}/data`);
-                assert.equal(headers.get('x-dfo-principal'), 'studio-proof');
+                assert.equal(headers.get('x-dfo-service-token'), SERVICE_TOKEN);
                 assert.equal(headers.has('authorization'), false);
                 assert.equal(headers.has('cookie'), false);
                 assert.equal(path.searchParams.get('revision'), '3');
-            }
-            if (refusal) return problemReply(404, 'not_found');
+                if (refusal) return problemReply(404, 'not_found');
 
-            const bundled = path.searchParams.get('bundle') === 'true';
-            const format = path.searchParams.get('format') as keyof typeof types;
-            return new Response(bytes, {
-                headers: {
-                    'content-type': bundled ? 'application/zip' : types[format],
-                    'content-disposition': `attachment; filename="saved.${bundled ? 'zip' : format}"`,
-                },
-            });
-        }),
+                const bundled = path.searchParams.get('bundle') === 'true';
+                const format = path.searchParams.get('format') as keyof typeof types;
+                return new Response(bytes, {
+                    headers: {
+                        'content-type': bundled ? 'application/zip' : types[format],
+                        'content-disposition': `attachment; filename="saved.${bundled ? 'zip' : format}"`,
+                    },
+                });
+            }),
+        ),
     );
 
     for (const [format, bundle] of [
@@ -289,16 +269,10 @@ test('Studio streams each protected legacy export and keeps the rollback route',
     assert.equal(missing.status, 404);
     assert.equal((await missing.json()).code, 'not_found');
 
-    process.env.V2_COMPONENTS_ENABLED = 'false';
-    refusal = false;
-    const rollback = await GET(request(`${downloadPath}?format=csv&bundle=false`), context);
-    assert.equal(rollback.status, 200);
-    assert.deepEqual(new Uint8Array(await rollback.arrayBuffer()), bytes);
     assert.deepEqual(calls, [
         `${internal}/data?revision=3&format=csv&bundle=true`,
         `${internal}/data?revision=3&format=xlsx&bundle=false`,
         `${internal}/data?revision=3&format=parquet&bundle=false`,
         `${internal}/data?revision=3&format=csv&bundle=false`,
-        `/api/presentation/components/${ID}/revisions/3/data?format=csv&bundle=false`,
     ]);
 });

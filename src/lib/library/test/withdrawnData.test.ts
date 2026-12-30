@@ -40,8 +40,6 @@ registerHooks({
 
 process.env.SEARCH_API_BASE = 'http://apis.test';
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
-process.env.LIVE_REFRESH_PRINCIPAL = 'test-principal';
-process.env.V2_COMPONENTS_ENABLED = 'true';
 
 const { artifactData, artifactMetadata } = await import('../withdrawnData.ts');
 

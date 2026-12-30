@@ -2,16 +2,12 @@
  * Today's call counts of accounts and their keys, for the account panel and
  * the operator's page.
  *
- * One service counts a keyed call. Off V2_API_KEYS_UPSTREAM_ENABLED it is
- * this site, in `limit_counter` (src/lib/proxy/access). On, the `/v2` gateway
- * hands the key to dfo-apis, which applies the account's limits and the key's
- * cap itself, so its counts are the ones to show. This site keeps counting
- * the `/api/v1` calls either way, against the same limits, so the setting goes
- * on where v1 is gone, and a reset clears both counts.
- *
- * The two treat a refused call differently. Here a call refused by the
- * account's quota is in the account's count, and one refused by a key's cap is
- * in the key's. dfo-apis counts a call it refuses in neither.
+ * dfo-apis counts a keyed `/v2` call: the gateway hands it the key, and it
+ * applies the account's limits and the key's cap itself, so its counts are the
+ * ones to show. It counts a call it refuses in neither. This site holds the
+ * few keyed calls it counts itself (`/openapi.json`, `/codes`, and a
+ * Studio card's data, src/lib/proxy/access) to the same limits on counters of
+ * its own, which are not shown and which a reset clears as well.
  */
 import { inArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -20,7 +16,7 @@ import { limitCounter } from '../../../db/schema.ts';
 import { apisCall } from '../apis/call.ts';
 import { apisServiceFetch, type Fetch } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
-import { accountDailyCounterKey, dailyUsage, keyDailyCounterKey } from '../proxy/limitCounter.ts';
+import { accountDailyCounterKey, keyDailyCounterKey } from '../proxy/limitCounter.ts';
 import { searchApiBase } from '../searchApi.ts';
 import { userSubject } from '../tokens/subject.ts';
 
@@ -42,37 +38,6 @@ export type KeyUsage = {
 const COUNTS_PATH = '/internal/accounts/key-usage';
 const RESET_PATH = '/internal/accounts/reset-key-usage';
 const TIMEOUT_MS = 3_000;
-
-/** Whether the `/v2` gateway hands a key to dfo-apis, which then counts its calls. */
-export const keysCountedUpstream = (): boolean =>
-    process.env.V2_API_KEYS_UPSTREAM_ENABLED === 'true';
-
-/** The counts this site keeps. */
-export const localUsage = (db: Pick<NodePgDatabase, 'select' | 'delete'>): KeyUsage => ({
-    async read({ accounts = [], keys = [] }) {
-        const used = await dailyUsage(db, [
-            ...accounts.map(accountDailyCounterKey),
-            ...keys.map(keyDailyCounterKey),
-        ]);
-
-        return {
-            accounts: new Map(
-                accounts.map((id) => [id, used.get(accountDailyCounterKey(id)) ?? 0]),
-            ),
-            keys: new Map(keys.map((id) => [id, used.get(keyDailyCounterKey(id)) ?? 0])),
-        };
-    },
-    async reset({ accounts = [], keys = [] }) {
-        await db
-            .delete(limitCounter)
-            .where(
-                inArray(limitCounter.key, [
-                    ...accounts.map(accountDailyCounterKey),
-                    ...keys.map(keyDailyCounterKey),
-                ]),
-            );
-    },
-});
 
 const countOf = (counts: unknown, id: string): number => {
     const count = asRecord(counts)?.[id];
@@ -141,26 +106,22 @@ export const upstreamUsage = ({
     };
 };
 
-/** The counts to show and reset under the setting as it stands. */
+/** The counts to show, and the reset of every count that holds a caller. */
 export const keyUsage = (
-    db: Parameters<typeof localUsage>[0],
-    upstream: () => KeyUsage = upstreamUsage,
-): KeyUsage => {
-    const local = localUsage(db);
+    db: Pick<NodePgDatabase, 'delete'>,
+    { read, reset }: KeyUsage = upstreamUsage(),
+): KeyUsage => ({
+    read,
+    // dfo-apis first: it is the one more likely to fail, and then neither
+    // count has changed.
+    async reset(asked) {
+        await reset(asked);
 
-    if (!keysCountedUpstream()) {
-        return local;
-    }
+        const counters = [
+            ...(asked.accounts ?? []).map(accountDailyCounterKey),
+            ...(asked.keys ?? []).map(keyDailyCounterKey),
+        ];
 
-    const { read, reset } = upstream();
-
-    return {
-        read,
-        // dfo-apis first: it is the one more likely to fail, and then neither
-        // count has changed.
-        async reset(asked) {
-            await reset(asked);
-            await local.reset(asked);
-        },
-    };
-};
+        await db.delete(limitCounter).where(inArray(limitCounter.key, counters));
+    },
+});

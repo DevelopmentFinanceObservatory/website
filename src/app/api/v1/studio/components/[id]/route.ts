@@ -6,13 +6,11 @@ import {
     COMPONENT_ID,
     LEGACY_CARD_ID,
     componentDrawingPath,
-    componentPagesEnabled,
     legacyDrawingPath,
     savedRevision,
 } from '@/lib/components/paths';
-import { forward } from '@/lib/proxy/forward';
 import { dotSegmentProblem, notFoundProblem, requestInvalidProblem } from '@/lib/proxy/problem';
-import { forwardablePath } from '@/lib/proxy/surfaces';
+import { isForwardablePath } from '@/lib/proxy/surfaces';
 import { searchApiBase } from '@/lib/searchApi';
 import { forwardSavedCard } from '@/lib/studio/savedCardProxy';
 import { visitorToken } from '@/lib/tokens/visitor';
@@ -20,22 +18,11 @@ import { visitorToken } from '@/lib/tokens/visitor';
 // A revision notification can omit the drawing. Studio reads the exact saved revision here.
 export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
     const { id } = await params;
-    const rest = forwardablePath([id]);
 
-    if (rest === undefined) return dotSegmentProblem();
+    if (!isForwardablePath([id])) return dotSegmentProblem();
 
     const base = searchApiBase();
     const canonical = COMPONENT_ID.test(id);
-
-    if (!componentPagesEnabled()) {
-        if (canonical) return notFoundProblem(req.nextUrl.pathname);
-
-        return forward(req, {
-            surface: 'api',
-            target: `${base}/api/presentation/components${rest}${req.nextUrl.search}`,
-            unreachable: 'The Presentation API is unreachable.',
-        });
-    }
 
     if (!canonical && !LEGACY_CARD_ID.test(id)) return notFoundProblem(req.nextUrl.pathname);
 

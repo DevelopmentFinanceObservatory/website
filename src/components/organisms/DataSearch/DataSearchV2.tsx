@@ -89,15 +89,11 @@ const DataSearchV2 = ({
     guest,
     guestPrompts,
     studioRouting,
-    studioSeed,
-    startNewOnServer = false,
 }: {
     catalogue: SearchCatalogue | null;
     guest: boolean;
     guestPrompts: number;
     studioRouting: boolean;
-    studioSeed: boolean;
-    startNewOnServer?: boolean;
 }) => {
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -108,7 +104,6 @@ const DataSearchV2 = ({
     );
     const search = useDataSearchV2({
         studioRouting,
-        studioSeed,
         guestOutOfPrompts: guestOutOfPrompts({
             guest,
             used: guestUsed,
@@ -204,18 +199,12 @@ const DataSearchV2 = ({
     );
 
     const startNew = useCallback(() => {
-        // A saved v2 link opens while Search is off, when bare /data answers 404.
-        if (startNewOnServer) {
-            window.location.replace('/data');
-            return;
-        }
-
         search.reset();
         startedRef.current = null;
         setDraft('');
         setPromptEpoch((epoch) => epoch + 1);
         window.history.replaceState(null, '', '/data');
-    }, [search, startNewOnServer]);
+    }, [search]);
     const startNewRef = useRef(startNew);
     useEffect(() => {
         startNewRef.current = startNew;
@@ -280,7 +269,7 @@ const DataSearchV2 = ({
         search.parts.length > 0 &&
         search.parts.every(({ part }) => isWithdrawn(part));
     const studioCard = studioOffered && !allWithdrawn;
-    const onStudio = studioOffered || !studioSeed ? undefined : search.studioClick;
+    const onStudio = studioOffered ? undefined : search.studioClick;
     const severalParts = search.parts.length > 1;
     const savedAnswerNotices = [...savedEditNotices(search.answer?.warnings)].filter(
         ([index]) =>
@@ -372,13 +361,12 @@ const DataSearchV2 = ({
                                 <SearchAnswer
                                     answer={{ kind: 'catalogue', scope: { place: null } }}
                                     catalogue={catalogue}
-                                    apiVersion={2}
                                     onRun={(text) => submit(text, 'example')}
                                     onStartNew={startNew}
                                     onShowCatalogue={() =>
                                         submit(STARTING_POINT_QUERY, 'catalogue')
                                     }
-                                    onStudio={studioSeed ? search.studioClick : undefined}
+                                    onStudio={search.studioClick}
                                 />
                             </div>
                         </div>

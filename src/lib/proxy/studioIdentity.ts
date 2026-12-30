@@ -1,4 +1,4 @@
-import { visitorTokensEnabled } from '@/lib/tokens/sign';
+import { visitorTokensConfigured } from '@/lib/tokens/sign';
 import { visitorToken } from '@/lib/tokens/visitor';
 
 import { accountFor } from './account';
@@ -92,7 +92,7 @@ export const studioIdentity = (
             return (user === null ? undefined : callerOf(user)) ?? countedCaller(incoming);
         },
         account: async () => accountOf(await userId()),
-        ...(visitorTokensEnabled() && {
+        ...(visitorTokensConfigured() && {
             studioVisitorToken: async () => visitorToken(incoming, await userId()),
             studioAddress: () => countedCaller(incoming),
         }),

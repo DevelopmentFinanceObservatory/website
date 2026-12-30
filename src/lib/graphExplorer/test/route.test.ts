@@ -6,6 +6,7 @@ import test, { type TestContext } from 'node:test';
 
 import { problemBody } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
+import { SERVICE_TOKEN, setEnv, withMetadata } from '../../test/siteProof.ts';
 import { schemaBody } from './fixtures.ts';
 import { asRecord } from '../../asRecord.ts';
 import type { ReaderUser } from '../../auth/reader.ts';
@@ -32,7 +33,6 @@ const { GET, POST } = await import('../../../app/api/graph-explorer/[...path]/ro
 const { accessDeps } = await import('../../proxy/forward.ts');
 
 const UPSTREAM = 'https://apis.test';
-const PROOF = 'website-test-proof';
 const request = (path: string, init?: ConstructorParameters<typeof NextRequest>[1]) => {
     const headers = new Headers(init?.headers);
 
@@ -44,27 +44,7 @@ const context = (...path: string[]) => ({ params: Promise.resolve({ path }) });
 
 const setGuard = (t: TestContext) => {
     reader.user = { email: 'explorer@team.test', emailVerified: true };
-    const settings = new Map(
-        [
-            'V2_GRAPH_ENABLED',
-            'SEARCH_API_BASE',
-            'LIVE_REFRESH_PRINCIPAL',
-            'K_SERVICE',
-            'CLOUD_RUN_JOB',
-        ].map((name) => [name, process.env[name]]),
-    );
-
-    process.env.SEARCH_API_BASE = UPSTREAM;
-    process.env.LIVE_REFRESH_PRINCIPAL = PROOF;
-    delete process.env.K_SERVICE;
-    delete process.env.CLOUD_RUN_JOB;
-
-    t.after(() => {
-        for (const [name, value] of settings) {
-            if (value === undefined) delete process.env[name];
-            else process.env[name] = value;
-        }
-    });
+    setEnv(t, { SEARCH_API_BASE: UPSTREAM, K_SERVICE: 'website', CLOUD_RUN_JOB: undefined });
     t.mock.method(accessDeps, 'visitorLimits', () => false);
     t.mock.method(accessDeps, 'admit', async (plan: AdmissionPlan) => ({
         refusedBy: null,
@@ -74,41 +54,38 @@ const setGuard = (t: TestContext) => {
     }));
 };
 
-test('a schema read uses the rollback or private route and relays the exact conditional reply', async (t) => {
+test('a schema read uses the private route and relays the exact conditional reply', async (t) => {
     setGuard(t);
-    const calls: { url: string; tag: string | null; principal: string | null }[] = [];
+    const calls: { url: string; tag: string | null; proof: string | null }[] = [];
     const body = '{"generation": "graph-current", "nodes": []}\n';
     const tag = '"graph-current"';
 
-    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-        const headers = new Headers(init.headers);
-        calls.push({
-            url,
-            tag: headers.get('If-None-Match'),
-            principal: headers.get('x-dfo-principal'),
-        });
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (url, init = {}) => {
+            const headers = new Headers(init.headers);
+            calls.push({
+                url: String(url),
+                tag: headers.get('If-None-Match'),
+                proof: headers.get('x-dfo-service-token'),
+            });
 
-        return headers.has('If-None-Match')
-            ? new Response(null, {
-                  status: 304,
-                  headers: { ETag: tag, 'Cache-Control': 'no-store' },
-              })
-            : new Response(body, {
-                  headers: {
-                      'Content-Type': 'application/json',
-                      ETag: tag,
-                      'Cache-Control': 'no-store',
-                  },
-              });
-    });
+            return headers.has('If-None-Match')
+                ? new Response(null, {
+                      status: 304,
+                      headers: { ETag: tag, 'Cache-Control': 'no-store' },
+                  })
+                : new Response(body, {
+                      headers: {
+                          'Content-Type': 'application/json',
+                          ETag: tag,
+                          'Cache-Control': 'no-store',
+                      },
+                  });
+        }),
+    );
 
-    process.env.V2_GRAPH_ENABLED = 'false';
-    const rollback = await GET(request('/schema'), context('schema'));
-    assert.equal(rollback.status, 200);
-    assert.equal(rollback.headers.get('etag'), tag);
-    assert.equal(await rollback.text(), body);
-
-    process.env.V2_GRAPH_ENABLED = 'true';
     const native = await GET(request('/schema'), context('schema'));
     assert.equal(native.status, 200);
     assert.equal(await native.text(), body);
@@ -121,29 +98,33 @@ test('a schema read uses the rollback or private route and relays the exact cond
     assert.equal(current.headers.get('cache-control'), 'private, no-store');
     assert.equal(await current.text(), '');
     assert.deepEqual(calls, [
-        { url: `${UPSTREAM}/api/graph/schema`, tag: null, principal: null },
-        { url: `${UPSTREAM}/internal/graph/schema`, tag: null, principal: PROOF },
-        { url: `${UPSTREAM}/internal/graph/schema`, tag, principal: PROOF },
+        { url: `${UPSTREAM}/internal/graph/schema`, tag: null, proof: SERVICE_TOKEN },
+        { url: `${UPSTREAM}/internal/graph/schema`, tag, proof: SERVICE_TOKEN },
     ]);
 });
 
 test('the node id and search query each reach only their own upstream parameter', async (t) => {
     setGuard(t);
-    process.env.V2_GRAPH_ENABLED = 'true';
     const calls: string[] = [];
 
-    t.mock.method(globalThis, 'fetch', async (url: string) => {
-        calls.push(url);
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (input) => {
+            const url = String(input);
 
-        const nodes = asRecord(schemaBody())?.nodes;
-        assert.ok(Array.isArray(nodes));
-        const centre = { ...nodes[0], ref: 'country/KEN' };
-        const document = new URL(url).pathname.endsWith('/search')
-            ? { query: 'Kenya aid', hits: [], unavailable: [] }
-            : { generation: 'graph-current', centre, nodes: [], capped: [] };
+            calls.push(url);
 
-        return Response.json(document, { headers: { 'Cache-Control': 'no-store' } });
-    });
+            const nodes = asRecord(schemaBody())?.nodes;
+            assert.ok(Array.isArray(nodes));
+            const centre = { ...nodes[0], ref: 'country/KEN' };
+            const document = new URL(url).pathname.endsWith('/search')
+                ? { query: 'Kenya aid', hits: [], unavailable: [] }
+                : { generation: 'graph-current', centre, nodes: [], capped: [] };
+
+            return Response.json(document, { headers: { 'Cache-Control': 'no-store' } });
+        }),
+    );
 
     const node = context('schema', 'node', 'country', 'KEN');
 
@@ -158,18 +139,14 @@ test('the node id and search query each reach only their own upstream parameter'
         200,
     );
 
-    process.env.V2_GRAPH_ENABLED = 'false';
-    assert.equal((await GET(request('/schema/node/country/KEN'), node)).status, 200);
     assert.deepEqual(calls, [
         `${UPSTREAM}/internal/graph/schema/node?id=country%2FKEN`,
         `${UPSTREAM}/internal/graph/schema/search?${query}`,
-        `${UPSTREAM}/api/graph/schema/node/country/KEN`,
     ]);
 });
 
 test('a schema check streams the same input and refusal without browser credentials', async (t) => {
     setGuard(t);
-    process.env.V2_GRAPH_ENABLED = 'true';
     const body = '{"rows":[{"invalid":"column"}]}\n';
     const refused =
         JSON.stringify(
@@ -183,29 +160,34 @@ test('a schema check streams the same input and refusal without browser credenti
         'X-Api-Key',
         'x-dfo-principal',
         'x-dfo-service-token',
-        'x-serverless-authorization',
     ];
-    const fetch = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-        assert.equal(url, `${UPSTREAM}/internal/graph/schema/check`);
-        assert.equal(init.method, 'POST');
-        assert.equal(init.redirect, 'manual');
-        assert.equal(await new Response(init.body).text(), body);
+    let checks = 0;
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (url, init = {}) => {
+            checks += 1;
+            assert.equal(url, `${UPSTREAM}/internal/graph/schema/check`);
+            assert.equal(init.method, 'POST');
+            assert.equal(init.redirect, 'manual');
+            assert.equal(await new Response(init.body).text(), body);
 
-        const headers = new Headers(init.headers);
-        assert.equal(headers.get('x-dfo-principal'), PROOF);
-        for (const name of credentials.filter((name) => name !== 'x-dfo-principal')) {
-            assert.equal(headers.has(name), false, name);
-        }
+            const headers = new Headers(init.headers);
+            assert.equal(headers.get('x-dfo-service-token'), SERVICE_TOKEN);
+            for (const name of credentials.filter((name) => name !== 'x-dfo-service-token')) {
+                assert.equal(headers.has(name), false, name);
+            }
 
-        return new Response(refused, {
-            status: 400,
-            headers: {
-                'Content-Type': 'application/problem+json',
-                'Retry-After': '1',
-                'Cache-Control': 'no-store',
-            },
-        });
-    });
+            return new Response(refused, {
+                status: 400,
+                headers: {
+                    'Content-Type': 'application/problem+json',
+                    'Retry-After': '1',
+                    'Cache-Control': 'no-store',
+                },
+            });
+        }),
+    );
 
     const response = await POST(
         request('/schema/check', {
@@ -219,7 +201,7 @@ test('a schema check streams the same input and refusal without browser credenti
         context('schema', 'check'),
     );
 
-    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(checks, 1);
     assert.equal(response.status, 400);
     assert.equal(response.headers.get('content-type'), 'application/problem+json');
     assert.equal(response.headers.get('retry-after'), '1');
@@ -228,11 +210,17 @@ test('a schema check streams the same input and refusal without browser credenti
 
 test('the bridge refuses unknown paths, traversal, redirects and non-site requests', async (t) => {
     setGuard(t);
-    process.env.V2_GRAPH_ENABLED = 'true';
-    const fetch = t.mock.method(globalThis, 'fetch', async () =>
-        contractExempt(
-            new Response(null, { status: 302, headers: { Location: 'https://other.test/path' } }),
-            'An upstream redirect is refused by the website bridge.',
+    const fetch = t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async () =>
+            contractExempt(
+                new Response(null, {
+                    status: 302,
+                    headers: { Location: 'https://other.test/path' },
+                }),
+                'An upstream redirect is refused by the website bridge.',
+            ),
         ),
     );
 
@@ -264,15 +252,10 @@ test('the bridge refuses unknown paths, traversal, redirects and non-site reques
     );
     assert.equal(fetch.mock.callCount(), 0);
 
-    for (const enabled of ['true', 'false']) {
-        process.env.V2_GRAPH_ENABLED = enabled;
-        const response = await GET(request('/schema'), context('schema'));
+    const response = await GET(request('/schema'), context('schema'));
 
-        assert.equal(response.status, 502);
-        assert.equal(response.headers.get('location'), null);
-    }
-
-    assert.equal(fetch.mock.callCount(), 2);
+    assert.equal(response.status, 502);
+    assert.equal(response.headers.get('location'), null);
 });
 
 test('the bridge uses the Explorer reader gate and never calls the API on a refusal', async (t) => {
@@ -283,21 +266,18 @@ test('the bridge uses the Explorer reader gate and never calls the API on a refu
         async () => new Response(null, { status: 200 }),
     );
 
-    for (const enabled of ['true', 'false']) {
-        process.env.V2_GRAPH_ENABLED = enabled;
-        for (const [user, status, code] of [
-            [null, 401, 'unauthorized'],
-            [{ email: 'explorer@team.test', emailVerified: false }, 403, 'forbidden'],
-            [{ email: 'explorer@elsewhere.test', emailVerified: true }, 403, 'forbidden'],
-        ] as const) {
-            reader.user = user;
-            const response = await GET(request('/schema'), context('schema'));
+    for (const [user, status, code] of [
+        [null, 401, 'unauthorized'],
+        [{ email: 'explorer@team.test', emailVerified: false }, 403, 'forbidden'],
+        [{ email: 'explorer@elsewhere.test', emailVerified: true }, 403, 'forbidden'],
+    ] as const) {
+        reader.user = user;
+        const response = await GET(request('/schema'), context('schema'));
 
-            assert.equal(response.status, status);
-            assert.equal(response.headers.get('location'), null);
-            assert.equal(response.headers.get('cache-control'), 'private, no-store');
-            assert.equal((await response.json()).code, code);
-        }
+        assert.equal(response.status, status);
+        assert.equal(response.headers.get('location'), null);
+        assert.equal(response.headers.get('cache-control'), 'private, no-store');
+        assert.equal((await response.json()).code, code);
     }
 
     assert.equal(fetch.mock.callCount(), 0);

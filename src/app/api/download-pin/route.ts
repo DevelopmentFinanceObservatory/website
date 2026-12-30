@@ -6,51 +6,37 @@ import { clientIp } from '@/lib/proxy/forward';
 import { problem, rateLimitedProblem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { rateHeaders } from '@/lib/proxy/rateHeaders';
 import { hit } from '@/lib/proxy/rateLimit';
-import { getUser } from '@/lib/auth/session';
 import {
     citeDownloadedVersion,
-    keepDownloadedVersion,
     MAX_DOWNLOAD_PIN_BODY,
     parseDownloadPin,
-    pinVersionFrame,
     VERSION_NOT_KEPT,
 } from '@/lib/search/snapshot';
-import { needsPin, pinVersionOnce } from '@/lib/search/versionPin';
 import { endCallerOf } from '@/lib/search/versionShare';
 import { isWithdrawal, VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { searchApiBase } from '@/lib/searchApi';
 import { mintDownloadCitationToken } from '@/lib/tokens/sign';
 
-// Bounds the poll of an over-budget mint; each upstream call carries
-// its own timeout (see lib/search/snapshot).
-const CAPTURE_POLL_DEADLINE_MS = 50_000;
-
-// POST /api/download-pin { specId, contentVersion, definition } → 204
-// The search page and the share download page post here after a download's mint
-// returns, and wait for the answer before they report the download finished:
-// they retry a 5xx up to three times, treat a 4xx as final, and give up after
-// a minute (pinDownloadedVersion in lib/search/searchClient). The route pins one artifact per version: the first the
-// version lists, minted when it lists none. That keeps the version link in
-// the bundle opening and the version's rows readable. The pin needs the
-// site's own principal, so it runs here, once per version per instance
-// (pinVersionOnce). Without DFO_PRINCIPAL there is nothing to pin with,
-// quietly. Every call counts against the pin allowance
-// before its body is read. A body over MAX_DOWNLOAD_PIN_BODY bytes is refused
-// 413 as soon as the count passes it, chunked or not, and a malformed one
-// fails parseDownloadPin. A pin the door refuses, or cannot take right now, is
-// logged with the door's detail and left unpinned for a later download to
-// retry. A `/v2` bundle download posts `keep`, its version's CSV digest: the
-// route keeps that version on the pin door as a snapshot share does
-// (keepDownloadedVersion), naming the end caller as the `/v2` gateway would,
-// and answers 409 `version_not_kept` when dfo-apis keeps no v2 version
-// (DFO_V2_KEEPING off). A withdrawn version, replaced or not, answers 410
-// `version_withdrawn`, whose detail is the sentence the reader sees. With V2_DOWNLOAD_CITATIONS_ENABLED, a v2 download
-// cites through /v2/components using the website's own subject. Every refusal
-// is a problem document (src/lib/proxy/problem). Every
-// answer names the address's count in x-dfo-limit-tier, which the request log
+// POST /api/download-pin { specId, contentVersion, keep } → 204
+// A page loaded before a deployment posts here once a bundle's download is
+// ready: it retries a 5xx up to three times and treats a 4xx as final. `keep`
+// is the version's CSV digest (keepDigest in lib/search/versionRequest). The route cites the version through /v2/components with
+// the website's own subject (citeDownloadedVersion), naming the end caller as
+// the `/v2` gateway would, so the version link in the bundle keeps opening.
+// A body without `keep` comes from a page loaded before `/v2` downloads and
+// names no file to cite: 410 `route_removed`. Every call counts against the pin
+// allowance before its body is read. A body over MAX_DOWNLOAD_PIN_BODY bytes is
+// refused 413 as soon as the count passes it, chunked or not, and a malformed
+// one fails parseDownloadPin. A citation the API refuses, or cannot take right
+// away, is logged with its detail and left for a later download to retry. A
+// version the API does not hold under that digest answers 409
+// `version_not_kept`, and a withdrawn version, replaced or not, 410
+// `version_withdrawn`, whose detail is the sentence the reader sees. Every
+// refusal is a problem document (src/lib/proxy/problem). Every answer names the
+// address's count in x-dfo-limit-tier, which the request log
 // (src/lib/proxy/requestLog) reads and removes.
 export const POST = async (req: NextRequest) => {
-    // A pin can mint, so it has its own small allowance.
+    // A citation writes to the API, so it has its own small allowance.
     const verdict = await hit('pin', clientIp(req));
     const response = verdict.allowed
         ? await pin(req)
@@ -92,50 +78,28 @@ const pin = async (req: NextRequest): Promise<Response> => {
     }
 
     const { keep } = body;
-    const cite = keep !== null && process.env.V2_DOWNLOAD_CITATIONS_ENABLED === 'true';
 
-    if (!cite && !needsPin(body)) {
-        return new Response(null, { status: 204 });
+    if (keep === null) {
+        return problem({
+            status: 410,
+            code: 'route_removed',
+            detail: 'Reload the page to download this version.',
+            retryable: false,
+        });
     }
 
     // Outside the try, so a missing SEARCH_API_BASE is a 500 rather than a 502.
     const base = searchApiBase();
 
     try {
-        if (cite) {
-            await citeDownloadedVersion({
-                base,
-                specId: body.specId,
-                contentVersion: body.contentVersion,
-                artifactDigest: keep,
-                nameCaller: endCallerOf(req.headers, null),
-                mintToken: mintDownloadCitationToken,
-            });
-
-            return new Response(null, { status: 204 });
-        }
-
-        const userId = keep ? ((await getUser())?.id ?? null) : null;
-
-        await pinVersionOnce(body, (principal) =>
-            keep
-                ? keepDownloadedVersion({
-                      base,
-                      specId: body.specId,
-                      contentVersion: body.contentVersion,
-                      artifactDigest: keep,
-                      principal,
-                      nameCaller: endCallerOf(req.headers, userId),
-                  })
-                : pinVersionFrame({
-                      base,
-                      specId: body.specId,
-                      contentVersion: body.contentVersion,
-                      definition: body.definition,
-                      principal,
-                      pollDeadlineMs: CAPTURE_POLL_DEADLINE_MS,
-                  }),
-        );
+        await citeDownloadedVersion({
+            base,
+            specId: body.specId,
+            contentVersion: body.contentVersion,
+            artifactDigest: keep,
+            nameCaller: endCallerOf(req.headers, null),
+            mintToken: mintDownloadCitationToken,
+        });
 
         return new Response(null, { status: 204 });
     } catch (error) {
@@ -162,7 +126,7 @@ const pin = async (req: NextRequest): Promise<Response> => {
             return problem({
                 status: 409,
                 code: VERSION_NOT_KEPT,
-                detail: 'The API keeps no v2 version, so the version link in the file may expire.',
+                detail: 'The API does not hold this version, so the version link in the file may expire.',
                 retryable: false,
             });
         }
@@ -171,8 +135,7 @@ const pin = async (req: NextRequest): Promise<Response> => {
             status: 502,
             code: 'pin_refused',
             detail: 'The version could not be pinned. A retry or a later download tries again.',
-            // pinVersionOnce forgets a failed version, so the next call pins it
-            // afresh, and the door's refusal that caused this can be transient.
+            // The API's refusal that caused this can be transient.
             retryable: true,
         });
     }

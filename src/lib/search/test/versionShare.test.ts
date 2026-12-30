@@ -13,7 +13,7 @@ import { selectShareDownload } from '../shareDownload.ts';
 import { searchShareOf } from '../searchSharePayload.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
 import { CV, DIGEST, record, SHARE_ID, SPEC } from './fixtures/storedShare.ts';
-import { apisReplies, storedVersionReply } from '../../test/contractBodies.ts';
+import { apisReplies, storedVersionReply, storeFetches } from '../../test/contractBodies.ts';
 
 // The caller settings caller.ts reads at import, which versionShare.ts imports.
 process.env.DFO_CALLER_PRINCIPAL = 'principal-secret';
@@ -83,7 +83,8 @@ const depsOver = (
         fetchImpl,
         nameCaller,
         deadlineMs: 1_000,
-        makeShare: (body) => createShare({ base: BASE, fetch: fetchImpl, nameCaller }, body),
+        makeShare: (body) =>
+            createShare({ base: BASE, ...storeFetches(fetchImpl), nameCaller }, body),
     });
 };
 
@@ -142,7 +143,7 @@ for (const mode of ['live', 'snapshot'] as const) {
         assert.equal(sent.filter(({ url }) => url.includes('/api/search/resolve')).length, 0);
         assert.deepEqual(
             sent.map(({ method, url }) => `${method} ${url}`),
-            [`POST ${BASE}/api/presentation/shares`],
+            [`POST ${BASE}/internal/presentation/shares`],
         );
 
         const body = { ...(sent[0]!.body as Record<string, unknown>) };
@@ -222,9 +223,9 @@ for (const [mode, refusal] of [
         assert.deepEqual(
             sent.map(({ method, url }) => `${method} ${url}`),
             [
-                `POST ${BASE}/api/presentation/shares`,
+                `POST ${BASE}/internal/presentation/shares`,
                 `POST ${BASE}/v2/datasets/${SPEC}/versions`,
-                `POST ${BASE}/api/presentation/shares`,
+                `POST ${BASE}/internal/presentation/shares`,
             ],
         );
         // Each part takes the version and the id of the dataset ref the facts name.

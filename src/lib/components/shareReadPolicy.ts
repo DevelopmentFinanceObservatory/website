@@ -1,5 +1,4 @@
 import {
-    protectedShareReadsEnabled,
     readShare,
     type ShareRecord,
     SharesError,
@@ -168,14 +167,12 @@ const aliasOf = (backend: SharesBackend, id: string): Promise<{ id: string } | n
  *  An id that is a v1 share's too serves the page once the page replaces the share, the files that the
  *  page's own links name (`page_revision`), and the other files once a page that states the code is edited.
  *  Null leaves the request as it is. A fresh alias response can suppress a legacy drawing that the
- *  site still has cached. `redirects` moves a page that its component page replaces, whose drawings
- *  `drawingFetch` reads (`legacyShareRedirect`). */
+ *  site still has cached. A page that its component page replaces moves to it, and `drawingFetch`
+ *  reads the drawings that decide it (`legacyShareRedirect`). */
 export async function legacyShareReadPolicy(
     backend: SharesBackend,
     request: Request,
     url: Pick<URL, 'href' | 'pathname' | 'search'>,
-    checkAlias: boolean,
-    redirects: boolean,
     drawingFetch: SharesBackend['fetch'],
 ): Promise<Response | { serve: string } | null> {
     const pathname = url.pathname.replace(/\/$/, '');
@@ -188,16 +185,14 @@ export async function legacyShareReadPolicy(
     const probe = { ...backend, signal: AbortSignal.any([deadline, request.signal]) };
 
     try {
-        const alias = checkAlias ? await aliasOf(probe, legacy.id) : null;
+        const alias = await aliasOf(probe, legacy.id);
 
         if (alias && !legacy.page && query.has('page_revision')) {
             return { serve: shareUnder(pathname, alias.id) };
         }
 
         const share =
-            legacy.page &&
-            protectedShareReadsEnabled() &&
-            !(alias && owners.get(ownerKey(legacy.id, alias.id)) === 'page')
+            legacy.page && !(alias && owners.get(ownerKey(legacy.id, alias.id)) === 'page')
                 ? await readShare(probe, legacy.id)
                 : null;
 
@@ -217,13 +212,7 @@ export async function legacyShareReadPolicy(
             if (owner === 'page' || edited) return { serve: shareUnder(pathname, alias.id) };
         }
 
-        if (
-            alias &&
-            share &&
-            redirects &&
-            url.search === '' &&
-            pathname.endsWith(`/${legacy.id}`)
-        ) {
+        if (alias && share && url.search === '' && pathname.endsWith(`/${legacy.id}`)) {
             const location = await legacyShareRedirect(
                 backend,
                 drawingFetch,

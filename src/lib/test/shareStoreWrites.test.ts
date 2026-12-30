@@ -1,8 +1,5 @@
-/**
- * The component switches on the share store: V2_COMPONENT_SHARE_WRITES_ENABLED
- * gates making a page, and an owner's writes to a page they have follow
- * V2_COMPONENTS_ENABLED.
- */
+/** The share store's writes: a page made of components, a share made on the shares door, and an
+ *  owner's writes to either. */
 import './serverModules.ts';
 
 import assert from 'node:assert/strict';
@@ -18,6 +15,7 @@ import {
     problemReply,
 } from './contractBodies.ts';
 import { fakeClock } from './fakeClock.ts';
+import { SERVICE_TOKEN, setEnv, withMetadata } from './siteProof.ts';
 import type { SharesError } from '../chat/apisShares.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { StudioShareRequest } from '../chat/shareMode.ts';
@@ -28,7 +26,6 @@ import { readShareAnswer } from '../studio/shareDialog.ts';
 const PAGE = 'comp_00000000000000000000000001';
 const APIS = 'http://apis.test';
 const STORED_SHARES = '/internal/presentation/shares';
-const PUBLIC_SHARES = '/api/presentation/shares';
 const CREATE = `POST ${STORED_SHARES}`;
 
 const storedShareCreated = (writeToken: string) =>
@@ -64,10 +61,7 @@ process.env.DFO_TOKEN_SIGNING_KEY = JSON.stringify({
     ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }),
     kid: 'website-test',
 });
-process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
-process.env.LIVE_REFRESH_PRINCIPAL = 'test-principal';
-delete process.env.V2_COMPONENT_SHARE_WRITES_ENABLED;
 
 const {
     getLibraryComponent,
@@ -83,29 +77,14 @@ const { makeStudioShare } = await import('../chat/makeStudioShare.ts');
 const { publish } = await import('../library/admin.ts');
 const { GUEST_COOKIE, issueGuestCookie } = await import('../tokens/guest.ts');
 
-test('an owner withdraws and fixes a component page while new pages are paused', async (t) => {
+test('an owner withdraws and fixes a component page', async (t) => {
     const calls: string[] = [];
-    const versions = process.env.V2_VERSIONS_ENABLED;
-    process.env.V2_VERSIONS_ENABLED = 'false';
-    t.after(() => {
-        if (versions === undefined) delete process.env.V2_VERSIONS_ENABLED;
-        else process.env.V2_VERSIONS_ENABLED = versions;
-        delete process.env.V2_COMPONENTS_ENABLED;
-    });
 
     t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
         const { pathname } = new URL(input);
         const method = init?.method ?? 'GET';
 
         calls.push(`${method} ${pathname}`);
-
-        if (method === 'POST' && [STORED_SHARES, PUBLIC_SHARES].includes(pathname)) {
-            assert.equal(
-                new Headers(init?.headers).get('x-dfo-principal'),
-                pathname === STORED_SHARES ? 'test-principal' : null,
-            );
-            return storedShareCreated(JSON.parse(String(init?.body)).write_token);
-        }
 
         return componentJson({
             ...COMPONENT_BASE,
@@ -117,40 +96,19 @@ test('an owner withdraws and fixes a component page while new pages are paused',
         });
     });
 
-    const write = (action: 'snapshot' | 'delete') =>
-        writeOwnShare(new Headers(), { shareId: PAGE, userId: 'owner', action });
-
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-
     for (const [action, call] of [
         ['snapshot', `POST /v2/components/${PAGE}/fix`],
         ['delete', `DELETE /v2/components/${PAGE}`],
     ] as const) {
-        assert.equal(await write(action), 'done');
+        assert.equal(
+            await writeOwnShare(new Headers(), { shareId: PAGE, userId: 'owner', action }),
+            'done',
+        );
         assert.ok(calls.splice(0).includes(call), action);
     }
-
-    const create = () =>
-        makeShare(new Headers(), null, {
-            kind: 'canvas',
-            latest: true,
-            title: 'T',
-            cards: [{ component_id: PAGE, revision: 1 }],
-            payload: {},
-        });
-    assert.deepEqual(await create(), { id: 'Ab3dEf7h' });
-    assert.deepEqual(calls.splice(0), [CREATE]);
-
-    delete process.env.V2_COMPONENTS_ENABLED;
-    assert.equal(await write('delete'), 'not_found');
-    assert.deepEqual(calls, []);
-    assert.deepEqual(await create(), { id: 'Ab3dEf7h' });
-    assert.deepEqual(calls, [`POST ${PUBLIC_SHARES}`]);
 });
 
 test("a change made during an owner's write can be outlived by a second try", async (t) => {
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    t.after(() => delete process.env.V2_COMPONENTS_ENABLED);
     t.mock.method(globalThis, 'fetch', async (_input: string | URL, init?: RequestInit) =>
         init?.method === 'POST'
             ? problemReply(
@@ -217,15 +175,6 @@ test('a retried submit makes one page, and two shares of the same cards make two
               );
     });
 
-    Object.assign(process.env, {
-        V2_COMPONENTS_ENABLED: 'true',
-        V2_COMPONENT_SHARE_WRITES_ENABLED: 'true',
-    });
-    t.after(() => {
-        delete process.env.V2_COMPONENTS_ENABLED;
-        delete process.env.V2_COMPONENT_SHARE_WRITES_ENABLED;
-    });
-
     const guest = {
         cookie: `${GUEST_COOKIE}=${issueGuestCookie('test-hmac-key')}`,
         'x-forwarded-for': '203.0.113.7',
@@ -276,10 +225,6 @@ test("a file asked for by a page's code is found after its proxy check failed", 
 
     let share = () => problemReply(404, 'not_found');
 
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    t.after(() => {
-        delete process.env.V2_COMPONENTS_ENABLED;
-    });
     t.mock.method(
         globalThis,
         'fetch',
@@ -340,7 +285,7 @@ test("a file asked for by a page's code is found after its proxy check failed", 
     assert.equal(failed.mock.callCount(), 1);
 });
 
-const V1 = 'cmp_1';
+const V1 = 'cmp_10000000';
 const V2 = 'comp_0000000000000000000000000A';
 const chartOf = (id: string, component_id: string) => ({
     kind: 'chart',
@@ -442,11 +387,11 @@ const sharesDoor = (
 ) => {
     const calls: string[] = [];
 
-    t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
-        const request = `${init?.method ?? 'GET'} ${new URL(input).pathname}`;
+    const answer = async (input: string | URL | Request, init?: RequestInit) => {
+        const request = `${init?.method ?? 'GET'} ${new URL(String(input)).pathname}`;
         calls.push(request);
         assert.equal(request, CREATE);
-        assert.equal(new Headers(init?.headers).get('x-dfo-principal'), 'test-principal');
+        assert.equal(new Headers(init?.headers).get('x-dfo-service-token'), SERVICE_TOKEN);
 
         const sent = JSON.parse(String(init?.body));
         if (!issuesOf) return storedShareCreated(sent.write_token);
@@ -460,17 +405,10 @@ const sharesDoor = (
             cause: 'frame_unavailable',
             params: { frame_reason: 'revoked', ...(issues?.length && { share_issues: issues }) },
         });
-    });
-    Object.assign(process.env, {
-        ADMIN_EMAILS: 'a@one.org',
-        V2_COMPONENTS_ENABLED: 'true',
-        V2_COMPONENT_SHARE_WRITES_ENABLED: 'true',
-    });
-    t.after(() => {
-        delete process.env.ADMIN_EMAILS;
-        delete process.env.V2_COMPONENTS_ENABLED;
-        delete process.env.V2_COMPONENT_SHARE_WRITES_ENABLED;
-    });
+    };
+
+    t.mock.method(globalThis, 'fetch', withMetadata(answer));
+    setEnv(t, { ADMIN_EMAILS: 'a@one.org', K_SERVICE: 'website' });
 
     return calls;
 };
@@ -580,14 +518,6 @@ test('a Library publish of v1 and v2 cards, which have no slots in common, sends
 
 test("a Library page waits for its component's own read, and its preview for no longer than it says", async (t) => {
     t.mock.method(console, 'error', () => {});
-
-    const components = process.env.V2_COMPONENTS_ENABLED;
-
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    t.after(() => {
-        if (components === undefined) delete process.env.V2_COMPONENTS_ENABLED;
-        else process.env.V2_COMPONENTS_ENABLED = components;
-    });
 
     const clock = fakeClock(t);
 

@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 import { chromium, type Browser, type Route } from 'playwright-core';
 
 const ROOT = join(import.meta.dirname, '../..');
-export const ORIGIN = 'https://legacy-link.test';
+const ORIGIN = 'https://legacy-link.test';
 const FIRST_SHARD = /^(?:1\/\d+)?$/.test(process.env.STUDIO_REPLAY_SHARD ?? '');
 export const replay = { skip: !FIRST_SHARD && 'the first shard runs it' };
 export type Handler = (route: Route) => Promise<void>;
@@ -72,7 +72,7 @@ export const createSearchReplay = (contents: string, forbidLegacy: boolean) => {
         t: TestContext,
         params: URLSearchParams,
         handlers: Record<string, Handler>,
-        { fileUrl, mainAttributes = '' }: { fileUrl?: string; mainAttributes?: string } = {},
+        { fileUrl }: { fileUrl?: string } = {},
     ) => {
         const page = await browser.newPage();
         page.setDefaultTimeout(5000);
@@ -86,7 +86,7 @@ export const createSearchReplay = (contents: string, forbidLegacy: boolean) => {
             if (origin === ORIGIN && pathname === '/data') {
                 return route.fulfill({
                     contentType: 'text/html',
-                    body: `<!doctype html><main ${mainAttributes}></main>`,
+                    body: '<!doctype html><main></main>',
                 });
             }
             if (origin === ORIGIN && pathname === '/api/events')

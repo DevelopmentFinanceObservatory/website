@@ -47,9 +47,10 @@ import {
     type Validated,
     validationAllowsWrite,
 } from '../src/lib/studio/cardRefMatch.ts';
-import { apisSiteFetch } from '../src/lib/apisAuth.ts';
+import { apisFirstPartyFetch } from '../src/lib/apisAuth.ts';
+import { ComponentError } from '../src/lib/components/client.ts';
 import { readLegacyDrawing } from '../src/lib/components/legacyDrawing.ts';
-import { COMPONENT_ID, componentPagesEnabled } from '../src/lib/components/paths.ts';
+import { COMPONENT_ID } from '../src/lib/components/paths.ts';
 import { searchApiBase } from '../src/lib/searchApi.ts';
 
 const TABLES: CardTable[] = ['share', 'conversation'];
@@ -62,65 +63,35 @@ const USAGE = `usage: node scripts/backfill-card-refs.ts [--validate | --write [
                          validation finds no wrong match over ${MIN_VALIDATED} or more cards
   --override-validation  with --write, write even when validation refuses`;
 
-/** Reads component revisions from the Presentation API, each one once. */
+/** Reads component revisions from their saved drawings, each one once. */
 const componentReader = (base: string): ReadComponent => {
     const reads = new Map<string, Promise<ComponentRead | null>>();
 
-    const fetchRead = async (url: URL): Promise<ComponentRead | null> => {
-        const res = await apisSiteFetch(url, { signal: AbortSignal.timeout(30_000) });
-
-        if (res.status === 404) {
-            return null;
-        }
-
-        const read = res.ok ? asComponentRead(await res.json()) : undefined;
-
-        if (!read) {
-            throw new Error(
-                `component read failed with status ${res.status}: ${url.pathname}${url.search}`,
-            );
-        }
-
-        return read;
-    };
-
     return (componentId, revision) => {
-        const url = new URL(
-            `/api/presentation/components/${encodeURIComponent(componentId)}`,
-            base,
-        );
-
-        if (revision !== undefined) {
-            url.searchParams.set('revision', String(revision));
-        }
-
-        const cached = reads.get(url.href);
+        const key = `${componentId}@${revision ?? ''}`;
+        const cached = reads.get(key);
 
         if (cached) {
             return cached;
         }
 
-        const read = (async () => {
-            if (componentPagesEnabled()) {
-                const projected = await readLegacyDrawing(
-                    { base, fetch: apisSiteFetch },
-                    componentId,
-                    revision,
-                );
-                const exact = asComponentRead(projected);
+        const read = readLegacyDrawing({ base, fetch: apisFirstPartyFetch }, componentId, revision)
+            .then((drawing) => {
+                const exact = asComponentRead(drawing);
 
-                if (exact) return exact;
-                if (COMPONENT_ID.test(componentId)) return null;
-            }
+                if (exact || COMPONENT_ID.test(componentId)) return exact ?? null;
 
-            return fetchRead(url);
-        })().catch((error: unknown) => {
-            console.warn(error instanceof Error ? error.message : String(error));
+                throw new Error(`the drawing of ${key} is not a component read`);
+            })
+            .catch((error: unknown) => {
+                if (error instanceof ComponentError && error.status === 404) return null;
 
-            throw error;
-        });
+                console.warn(error instanceof Error ? error.message : String(error));
 
-        reads.set(url.href, read);
+                throw error;
+            });
+
+        reads.set(key, read);
 
         return read;
     };

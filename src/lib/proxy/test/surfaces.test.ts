@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { setEnv } from '../../test/siteProof.ts';
 import { forwardablePath, isForwardablePath } from '../surfaces.ts';
 
 test('isForwardablePath: a decoded segment that would climb out of its surface is refused', () => {
@@ -28,11 +29,11 @@ test('isForwardablePath: a decoded segment that would climb out of its surface i
 
 test('forwardablePath: encodes each decoded segment so it stays one segment below its surface', () => {
     const upstream = (segments: string[]) =>
-        new URL(`https://apis.test/api/datasets${forwardablePath(segments) ?? ''}`);
+        new URL(`https://apis.test/v2/datasets${forwardablePath(segments) ?? ''}`);
 
-    // /api/v1/datasets/%252e%252e/skills/x reaches the route as `%2e%2e`,
+    // /v2/datasets/%252e%252e/skills/x reaches the route as `%2e%2e`,
     // which fetch would read as `..` if spliced in raw.
-    assert.equal(upstream(['%2e%2e', 'skills', 'x']).pathname, '/api/datasets/%252e%252e/skills/x');
+    assert.equal(upstream(['%2e%2e', 'skills', 'x']).pathname, '/v2/datasets/%252e%252e/skills/x');
 
     for (const segment of ['spec?admin=1', 'spec#frag']) {
         const url = upstream([segment, 'cv_1']);
@@ -63,7 +64,6 @@ test('every forwarding route with a dynamic segment refuses or encodes it before
 
     for (const required of [
         join('graph-explorer', '[...path]', 'route.ts'),
-        join('legacy-search', '[...path]', 'route.ts'),
         SAVED_DRAWING,
         join('v1', 'studio', 'components', '[id]', 'revisions', '[revision]', 'data', 'route.ts'),
     ]) {
@@ -94,15 +94,7 @@ test('every forwarding route with a dynamic segment refuses or encodes it before
 });
 
 test('the saved drawing route rejects unsafe ids and revisions before either upstream', async (t) => {
-    const components = process.env.V2_COMPONENTS_ENABLED;
-    const api = process.env.SEARCH_API_BASE;
-    process.env.SEARCH_API_BASE = 'https://apis.test';
-    t.after(() => {
-        if (components === undefined) delete process.env.V2_COMPONENTS_ENABLED;
-        else process.env.V2_COMPONENTS_ENABLED = components;
-        if (api === undefined) delete process.env.SEARCH_API_BASE;
-        else process.env.SEARCH_API_BASE = api;
-    });
+    setEnv(t, { SEARCH_API_BASE: 'https://apis.test' });
 
     const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail('forwarded invalid input'));
     const { NextRequest } = await import('next/server.js');
@@ -112,12 +104,9 @@ test('the saved drawing route rejects unsafe ids and revisions before either ups
             params: Promise.resolve({ id }),
         });
 
-    for (const enabled of ['false', 'true']) {
-        process.env.V2_COMPONENTS_ENABLED = enabled;
-        for (const id of ['..', 'a/b', 'a\\b']) {
-            const reply = await request(id, 'revision=1');
-            assert.deepEqual([reply.status, (await reply.json()).code], [400, 'request_invalid']);
-        }
+    for (const id of ['..', 'a/b', 'a\\b']) {
+        const reply = await request(id, 'revision=1');
+        assert.deepEqual([reply.status, (await reply.json()).code], [400, 'request_invalid']);
     }
 
     const validId = 'cmp_00000000000000000000000001';

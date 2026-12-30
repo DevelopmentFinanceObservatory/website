@@ -46,7 +46,6 @@ const { NextRequest } = await import('next/server.js');
 const { POST } = await import('../route.ts');
 
 test('bundle pin cites with the website credential, after matching the stored digest', async (t) => {
-    delete process.env.DFO_PRINCIPAL;
     const calls: string[] = [];
     let createStatus = 201;
     let gone: 'version_withdrawn' | 'version_replaced' | null = null;
@@ -145,11 +144,6 @@ test('bundle pin cites with the website credential, after matching the stored di
             }),
         );
 
-    delete process.env.V2_DOWNLOAD_CITATIONS_ENABLED;
-    assert.equal((await pin()).status, 204);
-    assert.deepEqual(calls, []);
-
-    process.env.V2_DOWNLOAD_CITATIONS_ENABLED = 'true';
     assert.equal((await pin('03'.repeat(32))).status, 409);
     assert.deepEqual(calls.splice(0), [FACTS]);
 
@@ -198,4 +192,18 @@ test('bundle pin cites with the website credential, after matching the stored di
             ['version_withdrawn', detail, false],
         );
     }
+});
+
+test('a pin that names no file, from a page loaded before /v2 downloads, answers a removal', async (t) => {
+    const sent = t.mock.method(globalThis, 'fetch', () => assert.fail('the API was called'));
+    const refused = await POST(
+        new NextRequest('https://site.test/api/download-pin', {
+            method: 'POST',
+            body: JSON.stringify({ specId: DATASET, contentVersion: VERSION, definition: null }),
+        }),
+    );
+
+    assert.equal(refused.status, 410);
+    assert.equal((await refused.json()).code, 'route_removed');
+    assert.equal(sent.mock.callCount(), 0);
 });

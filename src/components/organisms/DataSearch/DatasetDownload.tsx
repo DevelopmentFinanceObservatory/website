@@ -10,7 +10,7 @@ import {
     downloadButtonLabel,
     type EnrichmentGroup,
 } from '@/lib/search/downloadOptions';
-import type { OperationProgress } from '@/lib/search/operationPoll';
+import type { OperationProgress } from '@/lib/search/operationProgress';
 import type { DATASET_FORMATS, DatasetFormat } from '@/lib/search/searchClient';
 
 /** What the sheet and its dialog read: Search's useDatasetDownload and a

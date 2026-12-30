@@ -229,7 +229,7 @@ for (const [count, shown] of [
     });
 }
 
-test('place catalogue reads use the selected search version, including refusals', async (t) => {
+test('a place catalogue is read from the site, and a refusal reads as none', async (t) => {
     const { fetchPlaceCatalogue } = await import('../placeCatalogue.ts');
     const requests: string[] = [];
     let status = 200;
@@ -260,18 +260,13 @@ test('place catalogue reads use the selected search version, including refusals'
     });
 
     assert.deepEqual(
-        await fetchPlaceCatalogue('country/KEN', 1),
-        parsePlaceCatalogue(placeCatalogueKenyaBody),
-    );
-    assert.deepEqual(
-        await fetchPlaceCatalogue('country/KEN', 2),
+        await fetchPlaceCatalogue('country/KEN'),
         parsePlaceCatalogue(placeCatalogueKenyaBody),
     );
 
     status = 503;
-    assert.equal(await fetchPlaceCatalogue('country/KEN', 2), null);
+    assert.equal(await fetchPlaceCatalogue('country/KEN'), null);
     assert.deepEqual(requests, [
-        '/api/legacy-search/search/catalogue?place=country%2FKEN',
         '/api/search-catalogue?place=country%2FKEN',
         '/api/search-catalogue?place=country%2FKEN',
     ]);

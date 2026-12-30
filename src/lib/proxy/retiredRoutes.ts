@@ -1,7 +1,7 @@
-import { datasetReadAllowOrigin, datasetReadPreflight } from './datasetReads.ts';
+import { datasetReadAllowOrigin, datasetReadPreflight } from './datasetCors.ts';
 import { PUBLIC_GRAPH_PATHS } from './headers.ts';
 import { legacyRoute } from './legacyRoutes.ts';
-import { notFoundProblem, problem } from './problem.ts';
+import { problem } from './problem.ts';
 
 type LegacyRequest = {
     method: string;
@@ -9,43 +9,9 @@ type LegacyRequest = {
     nextUrl: { pathname: string; search: string };
 };
 
-const enabledGroups = (setting: string): ReadonlySet<string> => {
-    try {
-        const value: unknown = JSON.parse(setting);
-
-        return new Set(
-            Array.isArray(value) ? value.filter((group) => typeof group === 'string') : [],
-        );
-    } catch {
-        return new Set();
-    }
-};
-
-export const legacyDatasetsRetired = (): boolean => {
-    const setting = process.env.V1_ROUTE_RETIREMENTS;
-
-    return Boolean(setting && enabledGroups(setting).has('datasets'));
-};
-
-const keepGraphPath = (path: string): boolean => {
-    const rest = path.replace(/^\/api\/(?:v1\/)?graph\//, '');
-
-    if (/^schema\/node\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(rest)) return true;
-
-    return /^schema(?:\/(?:terms(?:\/un_system)?|usage(?:\/(?:base|un_system))?|check|search))?$/.test(
-        rest,
-    );
-};
-
+/** The answer of an address the v1 API served (route-tombstones.json): 308 to its successor
+ *  for a plain read with one, and otherwise 410 `route_removed`. Null for any other address. */
 export function retiredRoute(req: LegacyRequest): Response | null {
-    const setting = process.env.V1_ROUTE_RETIREMENTS;
-
-    if (!setting) return null;
-
-    const retired = enabledGroups(setting);
-
-    if (retired.size === 0) return null;
-
     const { pathname, search } = req.nextUrl;
     const asked = req.headers.get('access-control-request-method');
     const preflight =
@@ -55,18 +21,9 @@ export function retiredRoute(req: LegacyRequest): Response | null {
     const method = preflight ? asked : req.method;
     const target = legacyRoute(method, pathname);
 
-    if (target === null) {
-        return req.method !== 'OPTIONS' &&
-            retired.has('graph') &&
-            /^\/api\/(?:v1\/)?graph(?:\/|$)/.test(pathname) &&
-            !keepGraphPath(pathname)
-            ? notFoundProblem(pathname)
-            : null;
-    }
+    if (target === null) return null;
 
     const { row, captures } = target;
-
-    if (!retired.has(row.group)) return null;
 
     const reads = method === 'GET' || method === 'HEAD';
     const graphPath = pathname.replace(/^\/api\/(?:v1\/)?graph/, '');

@@ -1,6 +1,6 @@
 /**
- * `requestVersionFile` (versionRequest.ts), the download path while
- * V2_VERSIONS_ENABLED is on, driven through the site's own `/v2/*` gateway
+ * `requestVersionFile` (versionRequest.ts), the download path,
+ * driven through the site's own `/v2/*` gateway
  * against a mock dfo-apis: the version request (route 8) with `Prefer: wait`,
  * its 202 and the job read (route 12) until it is done, the version's facts
  * (route 10), and the file href (route 11) answering 302 to storage. A version
@@ -168,7 +168,6 @@ test.after(() => {
 });
 
 process.env.SEARCH_API_BASE = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
-process.env.V2_VERSIONS_ENABLED = 'true';
 
 accessDeps.visitorLimits = () => false;
 accessDeps.admit = async () => ({

@@ -70,7 +70,7 @@ test('legacy notices keep refusal status and body, and omit invalid configured d
         if (saved === undefined) delete process.env.V1_ROUTE_NOTICES;
         else process.env.V1_ROUTE_NOTICES = saved;
     });
-    const route = legacyApi(() => new Response('unavailable', { status: 503 }));
+    const route = legacyApi(() => assert.fail('a retired address reached its handler'));
     const request = req('/api/v1/presentation/shares/abc/slots/0/data');
 
     process.env.V1_ROUTE_NOTICES = JSON.stringify({
@@ -81,7 +81,7 @@ test('legacy notices keep refusal status and body, and omit invalid configured d
     process.env.V1_ROUTE_NOTICES = JSON.stringify({ 'share-slots': sample });
     const refused = await route(request);
 
-    assert.equal(refused.status, 503);
-    assert.equal(await refused.text(), 'unavailable');
+    assert.equal(refused.status, 410);
+    assert.equal((await refused.json()).code, 'route_removed');
     assert.equal(refused.headers.get('deprecation'), '@1798761600');
 });

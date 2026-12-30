@@ -1,4 +1,4 @@
-import { inArray, sql, type SQL } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { limitCounter } from '../../../db/schema.ts';
@@ -425,7 +425,7 @@ export const refundReservation = async (db: CounterDb, receipt: Reservation): Pr
 
 /**
  * Delete the counters whose window has ended. Nothing reads an ended window:
- * a count, a refund and dailyUsage each read the current one.
+ * a count and a refund each read the current one.
  *
  * A revision that does not write `expires_at` leaves the column's default,
  * `infinity`, on the rows it inserts, and leaves it unchanged, at or before
@@ -443,34 +443,4 @@ export const pruneCounters = async (db: CounterDb): Promise<void> => {
                     and (${limitCounter.expiresAt} = 'infinity'
                         or ${limitCounter.expiresAt} <= ${limitCounter.windowStart}))`,
     );
-};
-
-/**
- * The current UTC day's count of each daily counter in `counterKeys`
- * (accountDailyCounterKey, keyDailyCounterKey), refused calls included, by
- * counter key. A counter that does not exist, or is from an earlier day, is 0.
- */
-export const dailyUsage = async (
-    db: Pick<NodePgDatabase, 'select'>,
-    counterKeys: string[],
-): Promise<Map<string, number>> => {
-    const used = new Map(counterKeys.map((key) => [key, 0]));
-
-    if (counterKeys.length === 0) {
-        return used;
-    }
-
-    const rows = await db
-        .select({ key: limitCounter.key, count: limitCounter.count })
-        .from(limitCounter)
-        .where(
-            sql`${inArray(limitCounter.key, counterKeys)}
-                and ${limitCounter.windowStart} >= date_bin(make_interval(secs => ${DAY_S}), now(), timestamptz 'epoch')`,
-        );
-
-    for (const { key, count } of rows) {
-        used.set(key, count);
-    }
-
-    return used;
 };

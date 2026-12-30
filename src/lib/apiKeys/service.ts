@@ -124,8 +124,8 @@ export type OwnKey = {
 
 /** An account's daily API quota, which every one of its keys spends. */
 export type AccountQuota = {
-    // The account's calls per rate-limit window on each of the API and the
-    // Datasets API: its own, else the deployment default.
+    // The account's API calls per rate-limit window, every route in one total:
+    // its own, else the deployment default.
     rateLimit: number;
     // The account's API calls per UTC day: its own, else the deployment default.
     dailyLimit: number;

@@ -46,6 +46,7 @@ const STUBS: Record<string, string> = {
         export const sharesBackendFor = () => ({
             base: '${BASE}',
             fetch: (...args) => globalThis.searchVersionShareTest.fetch(...args),
+            firstPartyFetch: (...args) => globalThis.searchVersionShareTest.fetch(...args),
             nameCaller: () => {},
         });`,
     '@/lib/searchApi': `export const searchApiBase = () => '${BASE}';`,
@@ -109,7 +110,7 @@ const db = {
     }),
 };
 
-test("a signed-in user's v2 share is created on the shares door as their account", async () => {
+test("a signed-in user's share is created on the shares door as their account", async () => {
     const sent: Sent[] = [];
 
     harness.db = db;
@@ -139,7 +140,7 @@ test("a signed-in user's v2 share is created on the shares door as their account
     assert.deepEqual(created, { id: 'Ab12Cd34' });
     assert.deepEqual(
         sent.map(({ method, url }) => `${method} ${url}`),
-        [`POST ${BASE}/api/presentation/shares`],
+        [`POST ${BASE}/internal/presentation/shares`],
     );
 
     const [create] = sent;

@@ -3,6 +3,7 @@ import { docsRoute, logDocsRead } from '@/lib/docs/llms/log';
 import {
     apiReferenceServed,
     indexTwin,
+    movedOperation,
     operationAt,
     operationTwin,
     referenceSlugs,
@@ -53,6 +54,17 @@ export const GET = docsRoute(
                 return markdown(
                     operation ? operationTwin(reference.document, operation) : indexTwin(reference),
                 );
+            }
+
+            const successor = movedOperation(operationSlugs);
+
+            if (successor) {
+                logDocsRead(request, 308);
+
+                return new Response(null, {
+                    status: 308,
+                    headers: { Location: `${successor}.md` },
+                });
             }
         }
 

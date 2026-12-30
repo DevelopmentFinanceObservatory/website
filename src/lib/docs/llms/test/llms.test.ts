@@ -14,6 +14,8 @@ import test from 'node:test';
 
 import '../../../test/serverModules.ts';
 
+import { CACHE } from '../../../test/contractBodies.ts';
+
 process.env.DOCS_CORPUS_DIR = path.join(import.meta.dirname, '../../test/fixtures/corpus');
 
 const { LLMS_PREFACE } = await import('../preface');
@@ -178,7 +180,7 @@ test('an external package keeps its nav position', async (t) => {
 });
 
 test('/llms.txt, /llms-full.txt and the twins list the API reference while the new docs are on', async (t) => {
-    // dfo-apis, serving the fixture document at /openapi.json.
+    // dfo-apis, serving the fixture document at /v2/openapi.json.
     const fixture = readFileSync(
         path.join(import.meta.dirname, '../../test/fixtures/openapi.json'),
         'utf8',
@@ -186,8 +188,9 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
     let reads = 0;
     const apis = createServer((req, res) => {
         reads += 1;
-        res.writeHead(req.url === '/openapi.json' ? 200 : 404, {
+        res.writeHead(req.url === '/v2/openapi.json' ? 200 : 404, {
             'content-type': 'application/json',
+            'cache-control': CACHE.short,
         }).end(fixture);
     });
 
@@ -216,7 +219,7 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
         ].map((match) => `${match[2]} ${match[3]} ${match[1]}`);
     const operationTwin = (slug: string[]) =>
         twin.GET(request(`/docs/${slug.join('/')}.md`), { params: Promise.resolve({ slug }) });
-    const slug = ['reference', 'api', 'datasets', 'get-definition'];
+    const slug = ['reference', 'api', 'datasets', 'get-dataset'];
     const fullText = async () => (await full.GET(request('/llms-full.txt'))).text();
 
     // Not served, and the API's document never read, while DOCS_API_REFERENCE
@@ -264,25 +267,30 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
     held.failedAt = 0;
     process.env.SEARCH_API_BASE = apisBase;
     assert.deepEqual((await apiEntries()).sort(), [
-        'DELETE /api/v1/datasets/{id} /docs/reference/api/datasets/delete-definition.md',
-        'GET /api/v1/datasets/{id} /docs/reference/api/datasets/get-definition.md',
-        'GET /api/v1/datasets/{id}/versions /docs/reference/api/datasets/list-versions.md',
-        'GET /codes/{code} /docs/reference/api/codes/get-code.md',
-        'POST /api/v1/search/resolve /docs/reference/api/search/resolve.md',
+        'DELETE /v2/datasets/{id} /docs/reference/api/datasets/delete-dataset.md',
+        'GET /v/{cv} /docs/reference/api/versions/get-citation.md',
+        'GET /v2/datasets/{id} /docs/reference/api/datasets/get-dataset.md',
+        'GET /v2/datasets/{id}/versions /docs/reference/api/versions/list-versions.md',
+        'POST /v2/search/resolve /docs/reference/api/answers/resolve-question.md',
     ]);
 
     const fullApi = (await fullText()).split(/^# API reference$/m)[1] ?? '';
 
     assert.match(
         fullApi,
-        /^## Get Definition\n\n`GET \/api\/v1\/datasets\/\{id\}`\n\nParameters and schemas: https:\/\/[^/]+\/docs\/reference\/api\/datasets\/get-definition\.md$/m,
+        /^## Get definition\n\n`GET \/v2\/datasets\/\{id\}`\n\nParameters and schemas: https:\/\/[^/]+\/docs\/reference\/api\/datasets\/get-dataset\.md$/m,
     );
     assert.equal((await operationTwin(['reference', 'api', 'datasets', 'no-such'])).status, 404);
     assert.match(await (await operationTwin(['reference', 'api'])).text(), /^# API reference\n/);
+
+    const moved = await operationTwin(['reference', 'api', 'datasets', 'get-definition']);
+
+    assert.equal(moved.status, 308);
+    assert.equal(moved.headers.get('location'), '/docs/reference/api/datasets/get-dataset.md');
 
     const response = await operationTwin(slug);
 
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type') ?? '', /^text\/markdown\b/);
-    assert.match(await response.text(), /^# Get Definition\n\n`GET \/api\/v1\/datasets\/\{id\}`/);
+    assert.match(await response.text(), /^# Get definition\n\n`GET \/v2\/datasets\/\{id\}`/);
 });

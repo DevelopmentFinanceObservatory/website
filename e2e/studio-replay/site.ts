@@ -4,15 +4,19 @@
  * src/instrumentation.ts's production checks and reaches nothing: the search
  * API address points at a closed localhost port, the docs corpus is the
  * fixture corpus (DOCS_CORPUS_DIR), the database is the reader's throwaway
- * one (account.ts) or a closed port, keys and visitor limits are off, and no
- * other variable (Sentry, analytics, the Studio harness) is set. The
+ * one (account.ts), the caller key and the visitor token key are
+ * made up, keys and
+ * visitor limits are off, and no other variable (Sentry, analytics, the Studio harness) is set. The
  * standalone directory holds no env file, so the server reads none.
  */
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
+
+import { METADATA_IDENTITY_URL } from '../../src/lib/googleIdToken.ts';
+import { SERVICE_TOKEN } from '../../src/lib/test/siteProof.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const BUILD = path.join(ROOT, '.next');
@@ -51,12 +55,39 @@ const linkAssets = () => {
     }
 };
 
+/** The key the site signs guest cookies and caller digests with. */
+export const CALLER_KEY = 'e2e-caller-key';
+
+/** A key the site signs visitor tokens with, for this run alone. */
+const signingKey = (): string =>
+    JSON.stringify({
+        ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }),
+        kid: 'e2e',
+    });
+
+/** Settings of a site that runs as a Cloud Run service. A preload answers its
+ *  metadata server with SERVICE_TOKEN, and sends each URL of `moved` to the
+ *  address it maps to. */
+export const serviceSettings = (moved: Record<string, string> = {}): Record<string, string> => {
+    const preload = `const send = globalThis.fetch;
+        const moved = ${JSON.stringify(moved)};
+        globalThis.fetch = async (url, init) =>
+            String(url).startsWith(${JSON.stringify(METADATA_IDENTITY_URL)})
+                ? new Response(${JSON.stringify(SERVICE_TOKEN)})
+                : send(moved[String(url)] ?? url, init);`;
+
+    return {
+        K_SERVICE: 'website',
+        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}`,
+    };
+};
+
 /** Resolves with the site's origin and a `stop` once /studio answers 200.
- *  With `database`, the site signs readers in against that database's
- *  sessions, signed with its `secret` (account.ts). `settings` adds to the
- *  environment or replaces parts of it. */
+ *  The site signs readers in against `database`'s sessions, signed with its
+ *  `secret` (account.ts). `settings` adds to the environment or replaces
+ *  parts of it. */
 export const startSite = async (
-    database?: {
+    database: {
         databaseUrl: string;
         secret: string;
     },
@@ -80,9 +111,12 @@ export const startSite = async (
             PORT: String(port),
             SEARCH_API_BASE: NOWHERE,
             DOCS_CORPUS_DIR,
-            DATABASE_URL: database?.databaseUrl ?? 'postgresql://replay:replay@127.0.0.1:9/replay',
-            BETTER_AUTH_SECRET: database?.secret ?? randomBytes(32).toString('base64'),
+            DATABASE_URL: database.databaseUrl,
+            BETTER_AUTH_SECRET: database.secret,
             BETTER_AUTH_URL: url,
+            CALLER_HMAC_KEY: CALLER_KEY,
+            DFO_TOKEN_ISSUER: url,
+            DFO_TOKEN_SIGNING_KEY: signingKey(),
             API_KEYS_ENABLED: 'false',
             VISITOR_LIMITS_ENABLED: 'false',
             STUDIO_PROMPT_ENABLED: 'true',
