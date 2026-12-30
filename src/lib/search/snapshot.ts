@@ -80,14 +80,12 @@ export const renderingArtifact = <
     );
 
 /** The pin was refused for good or cannot be attempted, so the snapshot would
- *  expire with the working tier. POST /api/share answers this code as the
- *  `platform_code` of its `platform_refused` problem. */
+ *  expire with the working tier. */
 export const PIN_REFUSED = 'pin_refused';
 
 /** The pin did not happen for a reason a later try can outlive
  *  (refusalRetryable): the door's daily allowance is spent, it is busy or at
- *  fault, or it cannot be reached. POST /api/share answers this code as
- *  the `platform_code` of its `platform_refused` problem. */
+ *  fault, or it cannot be reached. */
 export const PIN_UNAVAILABLE = 'pin_unavailable';
 
 /** The first artifact the manifest lists with a digest, or undefined. */

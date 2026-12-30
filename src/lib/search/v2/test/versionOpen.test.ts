@@ -547,7 +547,6 @@ test("postVersionShare names dfo-apis' refusal code and cause from every share r
             body,
             answering(502, {
                 code: 'platform_refused',
-                platform_code: 'too_many_rows',
                 upstream_code: 'too_many_rows',
             }),
         ),

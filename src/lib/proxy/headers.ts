@@ -90,24 +90,10 @@ export const CONDITIONAL_CORS_HEADERS: HeaderPass = {
 };
 
 /**
- * The Graph API paths below /api/graph that any origin may read. The list
- * mirrors the `public_paths` dfo-apis declares for its variables door
- * (src/graph_api/doors/variables.py in dfo-apis). dfo-apis answers CORS on
- * these paths itself; the Graph route marks a GET or HEAD of one as a public
- * read (ForwardOptions.publicRead in ./forward), so the proxy's own 429 and
- * 502 answers carry PUBLIC_READ_CORS.
+ * The retired Graph paths below /api/graph that any origin could read, so
+ * their retirement answers carry CORS (retiredRoute in ./retiredRoutes).
  */
 export const PUBLIC_GRAPH_PATHS: ReadonlySet<string> = new Set(['/variables', '/variables/table']);
-
-/**
- * The CORS headers on the proxy's own answer to a public read, so a page on
- * another origin reads its status, its problem document, the Retry-After of
- * a 429 and the trace id.
- */
-export const PUBLIC_READ_CORS: Readonly<Record<string, string>> = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Expose-Headers': 'Retry-After, X-DFO-Trace-Id',
-};
 
 /**
  * The Studio harness's routes pass one response header beyond the defaults,

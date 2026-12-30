@@ -75,9 +75,6 @@ jobs:
             - name: Typecheck
               run: pnpm typecheck
 
-            - name: Verify the v1 removal manifest
-              run: pnpm test:v1-removal
-
     test:
         if: github.event.pull_request.draft != true
         runs-on: ubuntu-latest
@@ -122,9 +119,7 @@ jobs:
                   PGUSER: postgres
                   PGPASSWORD: postgres
                   DFO_V2_REPLY_CHECK: enforce
-              run: |
-                  pnpm test
-                  pnpm test:v1-removal --tests
+              run: pnpm test
 
     # Each shard builds the site itself, which takes about as long as
     # passing .next between jobs would, and keeps the standalone server's
@@ -202,15 +197,6 @@ jobs:
             # build it pins, with the system libraries it needs.
             - name: Install headless Chromium
               run: pnpm exec playwright-core install --with-deps --only-shell chromium
-
-            - name: Browse the website after removing v1
-              if: matrix.shard == 1
-              env:
-                  PGHOST: localhost
-                  PGPORT: 5432
-                  PGUSER: postgres
-                  PGPASSWORD: postgres
-              run: pnpm test:v1-removal --browser
 
             - name: Studio replay
               env:

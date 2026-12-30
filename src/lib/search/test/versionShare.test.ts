@@ -326,7 +326,6 @@ for (const mode of ['live', 'snapshot'] as const) {
         assert.equal(share.identityVersion, 2);
         assert.equal(share.refs[0]?.specId, SPEC);
         assert.equal(share.refs[0]?.version, mode === 'snapshot' ? CV : undefined);
-        assert.partialDeepStrictEqual(share.v1Refs?.[0], v1Form);
         // The step 4 reader knows only `parts`: the same version, in v1 form.
         assert.partialDeepStrictEqual(step4.searchShareOf(record(mode))?.refs[0], v1Form);
         assert.equal(selectShareDownload({ share, query: new URLSearchParams() }).kind, mode);

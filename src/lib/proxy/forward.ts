@@ -33,7 +33,6 @@ import {
     clientResponseHeaders,
     dropEncodedLength,
     pick,
-    PUBLIC_READ_CORS,
     upstreamRequestHeaders,
     type HeaderPass,
 } from './headers';
@@ -284,11 +283,6 @@ export type ForwardOptions = {
     // Runs after the rate limit and before the upstream call; a Response it
     // returns is the answer instead (the Studio's prompt allowance).
     admit?: () => Promise<Response | null>;
-    // Whether the call is a read any origin may make (the Graph route's GET or
-    // HEAD of a PUBLIC_GRAPH_PATHS path): the proxy's own answers to it, a
-    // refusal or an unreachable upstream, carry PUBLIC_READ_CORS. The
-    // upstream's answers carry the CORS headers it sends.
-    publicRead?: boolean;
     // Runs before the upstream call, with the headers that call goes with, so a
     // read it makes names the same caller. A Response it returns is relayed as
     // the upstream's own, in place of the call, and a throw answers as an
@@ -508,21 +502,6 @@ const withTier = (refusal: Response, { tier }: Access): Response => {
     });
 };
 
-/** `answer`, which the proxy made itself, with PUBLIC_READ_CORS added. */
-const withPublicCors = (answer: Response): Response => {
-    const headers = new Headers(answer.headers);
-
-    for (const [name, value] of Object.entries(PUBLIC_READ_CORS)) {
-        headers.set(name, value);
-    }
-
-    return new Response(answer.body, {
-        status: answer.status,
-        statusText: answer.statusText,
-        headers,
-    });
-};
-
 const KEYED_CACHE = 'private, no-store';
 const CREDENTIAL_VARY = ['Authorization', 'X-API-Key'];
 
@@ -597,11 +576,8 @@ export const cacheForCaller = (request: Headers, response: Headers): boolean => 
  */
 export const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
     // An answer the proxy makes itself, rather than relays.
-    const own = async (made: Response): Promise<Response> => {
-        const answer = options.ownAnswer ? await options.ownAnswer(made) : made;
-
-        return options.publicRead ? withPublicCors(answer) : answer;
-    };
+    const own = async (made: Response): Promise<Response> =>
+        options.ownAnswer ? await options.ownAnswer(made) : made;
     // A CORS preflight (an OPTIONS that carries both Origin and
     // Access-Control-Request-Method) spends the 'preflight' allowance, so it
     // cannot spend the last call of the allowance of the read it clears, and it

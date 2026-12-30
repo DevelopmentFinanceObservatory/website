@@ -10,7 +10,7 @@
 
 import { asRecord } from '../asRecord.ts';
 import { readBoundedText } from '../proxy/boundedBody.ts';
-import { isAssumptions } from './searchShareRequest.ts';
+import { isAssumptions } from './assumptions.ts';
 import type { DatasetIdentityEntry, DatasetParsedEntry } from './types';
 
 const PREFIX_DEFLATE = 'd.';

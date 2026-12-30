@@ -16,7 +16,7 @@ import { gzipSync } from 'node:zlib';
 import type { NextRequest } from 'next/server';
 
 const { accessDeps, forward } = await import('../forward.ts');
-const { CONDITIONAL_CORS_HEADERS, PUBLIC_GRAPH_PATHS } = await import('../headers.ts');
+const { CONDITIONAL_CORS_HEADERS } = await import('../headers.ts');
 const { NextRequest: NextRequestClass } = await import('next/server.js');
 
 // Over 1 KiB of JSON, so an encoder that skips small bodies would still act on it.
@@ -357,7 +357,6 @@ const graphForward = (path: string, req: NextRequest) =>
         surface: 'api',
         target: `${base}/api/graph${path}${req.nextUrl.search}`,
         pass: CONDITIONAL_CORS_HEADERS,
-        publicRead: (req.method === 'GET' || req.method === 'HEAD') && PUBLIC_GRAPH_PATHS.has(path),
         unreachable: 'The Graph API is unreachable.',
     });
 
@@ -370,11 +369,11 @@ const graphCall = (
         new NextRequestClass(`http://site.test/api/v1/graph${path}`, { method, headers }),
     );
 
-const graphRefused = async (path: string, method = 'GET'): Promise<Response> => {
+const graphRefused = async (path: string): Promise<Response> => {
     apiRefused = true;
 
     try {
-        return await graphCall(path, { method });
+        return await graphCall(path);
     } finally {
         apiRefused = false;
     }
@@ -490,7 +489,7 @@ test('forward: a Graph CORS preflight sent with a body reaches upstream with no 
     assert.equal(receivedBody, '');
 });
 
-test("forward: the proxy's own 429 and 502 to a public Graph read carry CORS", async (t) => {
+test("forward: the proxy's own 429 and 502 carry the trace id", async (t) => {
     t.mock.method(console, 'error', () => {});
 
     const refused = await graphRefused('/variables');
@@ -501,21 +500,10 @@ test("forward: the proxy's own 429 and 502 to a public Graph read carry CORS", a
         [failed, 502],
     ] as const) {
         assert.equal(res.status, status);
-        assert.equal(res.headers.get('access-control-allow-origin'), '*');
-        assert.equal(
-            res.headers.get('access-control-expose-headers'),
-            'Retry-After, X-DFO-Trace-Id',
-        );
         assert.equal((await res.json()).trace_id, res.headers.get('x-dfo-trace-id'));
     }
 
     assert.equal(refused.headers.get('retry-after'), '30');
-
-    // A path dfo-apis keeps private, or a write, gets no CORS from the proxy.
-    for (const res of [await graphRefused('/gzip'), await graphRefused('/variables', 'POST')]) {
-        assert.equal(res.status, 429);
-        assert.equal(res.headers.get('access-control-allow-origin'), null);
-    }
 });
 
 test('forward: a first-party read that fails logs its status and code, and an unset proof is a 502', async (t) => {

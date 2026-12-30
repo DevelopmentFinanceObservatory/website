@@ -62,9 +62,8 @@ const refsOf = (parts: unknown): SearchShareRef[] | null => {
 /** A search share as the search page and its download read it, or null for
  *  a share of another kind or a payload that is not a search's. A v2
  *  answer's payload, marked `identity_version: 2` (versionShare.ts), reads
- *  with `identityVersion: 2`, so each reader takes it by its format: its
- *  `refs` are its `version_parts`, and its `parts`, the v1 snapshot form of
- *  the same versions, are `v1Refs`. */
+ *  with `identityVersion: 2`, so each reader takes it by its format, and its
+ *  `refs` are its `version_parts`. */
 export const searchShareOf = (record: ShareRecord): SearchShare | null => {
     const payload = asRecord(record.payload);
 
@@ -88,6 +87,6 @@ export const searchShareOf = (record: ShareRecord): SearchShare | null => {
         createdAt: record.createdAt,
         refs,
         ...(withdrawn?.length && { withdrawnParts: withdrawn }),
-        ...(v2 ? { identityVersion: 2 as const, v1Refs: parts } : {}),
+        ...(v2 ? { identityVersion: 2 as const } : {}),
     };
 };

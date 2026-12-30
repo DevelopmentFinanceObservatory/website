@@ -1,7 +1,7 @@
-/** The page a `/data` URL needs. The site has no v1 page, so `v1` answers 404.
- * With version reads enabled, the v2 viewer opens v2 links even while v2 Search
- * is off, and v2 Search also opens older links. */
-export type SearchPage = 'v1' | 'v2';
+/** The page a `/data` URL needs, or null when the URL answers 404. With version
+ * reads enabled, the v2 viewer opens v2 links even while v2 Search is off, and
+ * v2 Search also opens older links. */
+export type SearchPage = 'v2' | null;
 
 /** The query parameter a dataset link (`?spec=`) the v2 page writes carries,
  *  `2`, naming the format it was written in. A dataset link without it was
@@ -33,4 +33,4 @@ export const searchPageFor = ({
 }): SearchPage =>
     versions && (searchV2 || shareFormat === 2 || (shareFormat === null && linkFormat === 2))
         ? 'v2'
-        : 'v1';
+        : null;

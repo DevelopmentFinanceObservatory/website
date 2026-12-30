@@ -1,40 +1,36 @@
+/**
+ * One reader's journey over the production build with every v2 switch on and
+ * every v1 route group retired: search, edited and saved links, a stored
+ * share and its file, a share made and withdrawn, a legacy card's rows and
+ * the Graph bridge. The stub dfo-apis serves the v2 and internal routes
+ * alone, so any call to a public v1 route fails the test.
+ */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import test from 'node:test';
 
 import { chromium } from 'playwright-core';
 
-import { makeReader } from '../e2e/studio-replay/account.ts';
-import { startSite } from '../e2e/studio-replay/site.ts';
-import { apisCall } from '../src/lib/apis/call.ts';
-import { schemaBody } from '../src/lib/graphExplorer/test/fixtures.ts';
+import { makeReader } from './account.ts';
+import { startSite } from './site.ts';
+import { apisCall } from '../../src/lib/apis/call.ts';
+import { schemaBody } from '../../src/lib/graphExplorer/test/fixtures.ts';
 import {
     placeCatalogueKenyaBody,
     wholeCatalogueBody,
-} from '../src/lib/search/test/fixtures/catalogue-bodies.ts';
-import { encodePermalinkState } from '../src/lib/search/test/fixtures/permalink.ts';
+} from '../../src/lib/search/test/fixtures/catalogue-bodies.ts';
+import { encodePermalinkState } from '../../src/lib/search/test/fixtures/permalink.ts';
 import {
     answerTranscript,
     generatedAnswer,
     streamFixtures,
-} from '../src/lib/search/v2/test/fixtures/streams.ts';
-import { CACHE, problemBody, versionFacts } from '../src/lib/test/contractBodies.ts';
-import { checkedServer } from '../src/lib/test/contractReplies.ts';
+} from '../../src/lib/search/v2/test/fixtures/streams.ts';
+import { CACHE, problemBody, versionFacts } from '../../src/lib/test/contractBodies.ts';
+import { checkedServer } from '../../src/lib/test/contractReplies.ts';
 
-const manifest = new URL('../v1-folders.txt', import.meta.url);
-const removed = readFileSync(manifest, 'utf8')
-    .split(/\r?\n/)
-    .filter((line) => line && !line.startsWith('#'));
-assert.ok(removed.length);
-for (const folder of removed) {
-    assert.ok(
-        !existsSync(new URL(`../${folder}`, import.meta.url)),
-        `The build still contains ${folder}`,
-    );
-}
+const FIRST_SHARD = /^(?:1\/\d+)?$/.test(process.env.STUDIO_REPLAY_SHARD ?? '');
 
 const dataset = `spec_${'a'.repeat(32)}`;
 const version = `cv_${'b'.repeat(32)}`;
@@ -43,7 +39,7 @@ const share = 'OldS1234';
 const guestShare = 'Guest123';
 const ownerShare = 'Owner123';
 const card = 'cmp_00000000000000000000000002';
-const proof = 'stripped-site-refresh';
+const proof = 'old-links-refresh';
 const factsPath = `/v2/datasets/${dataset}/versions/${version}`;
 const dataPath = `${factsPath}/data?format=csv`;
 const signedUrl = 'https://storage.googleapis.com/published/saved.csv';
@@ -106,8 +102,8 @@ const storedShare = {
 };
 
 test(
-    'the stripped website serves native search, old links, Studio export, and Graph without public v1 requests',
-    { timeout: 100_000 },
+    'the built site serves search, old links, Studio export, and Graph without a public v1 request',
+    { timeout: 100_000, skip: !FIRST_SHARD && 'the first shard runs it' },
     async (t) => {
         const calls: string[] = [];
         const unexpected: string[] = [];
@@ -257,8 +253,8 @@ test(
         const site = await startSite(reader, {
             SEARCH_API_BASE: `http://127.0.0.1:${address.port}`,
             LIVE_REFRESH_PRINCIPAL: proof,
-            DFO_CALLER_PRINCIPAL: 'stripped-site-caller',
-            CALLER_HMAC_KEY: 'stripped-site-test-key',
+            DFO_CALLER_PRINCIPAL: 'old-links-caller',
+            CALLER_HMAC_KEY: 'old-links-test-key',
             V2_VERSIONS_ENABLED: 'true',
             V2_SEARCH_ENABLED: 'true',
             V2_COMPONENTS_ENABLED: 'true',

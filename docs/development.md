@@ -560,47 +560,20 @@ Three files are copied from the apis repository and formatted with Prettier:
 
 ## Going back from v2
 
-To take v2 away from readers, keep this website's v2 image and turn switches off. The image keeps serving the pages made on v2 with either assistant, and the database needs no change. The image that `main` builds is the last resort, because it cannot read component pages and cannot delete an account.
+This build has no v1 search page and no `/api/v1` mirror, so its `V2_*` switches cannot return readers to v1. With `V2_SEARCH_ENABLED` off, `/data` answers 404 for a new search. Going back means serving the website's previous image, which holds the v1 search and the same v2 readers, beside an API image that has the `/api` routes. The database needs no change.
 
-### With the v2 image
+1. Restore an API image that has the `/api` routes, if the serving one lacks them, with its v2 settings on, `DFO_V2_IDENTITY` and `DFO_V2_MOUNT_COMPONENTS` included. "Switch the readers back to v1" in dfo-apis' `deploy/README.md` gives the checks. Such an image gives out version 1 definitions on `/api` and version 2 on `/v2`.
+2. To take the assistant back too, follow the rollback section of its own deployment guide. `STUDIO_PROMPT_ENABLED` can stay on if the older assistant accepts `hold_removals`.
+3. On the website, turn off `V2_SEARCH_ENABLED`, `V2_STUDIO_SEED_ENABLED`, `V2_GRAPH_ENABLED`, `V2_DOWNLOAD_CITATIONS_ENABLED`, `V2_COMPONENT_SHARE_WRITES_ENABLED` and `V2_COMPONENT_SHARE_REDIRECTS_ENABLED`, and serve the previous image. Do both in one revision, because this build has no search with them off. Keep `V2_COMPONENTS_ENABLED`, `V2_COMPONENT_ACCOUNTS_ENABLED`, `V2_VISITOR_TOKENS_ENABLED` and `V2_VERSIONS_ENABLED` on: they serve the component pages, their files, the citation links and account deletion.
+4. Keep later deploys off the restored image. A push to the environment's branch deploys that branch's commit.
 
-The API needs no change. It gives out version 1 definitions on `/api`, which the assistant that predates v2 reads, and version 2 on `/v2`, which the v2 assistant reads, whatever `DFO_V2_IDENTITY` says. Leave that setting on: the v2 assistant needs it for search and new cards until it is replaced. This holds for an API image that gives each surface its own version, which "The identity version 2 setting" in dfo-apis' `deploy/README.md` says how to check. If only the website goes back and the v2 assistant stays, do step 1 alone. To take both back, go in this order:
+Conversations, datasets, shares, component pages with their embeds and files, and `/v/{cv}` links survive and open, and data made on v2 goes on refreshing. These things stop until this build serves again:
 
-1. On the website, turn off `V2_SEARCH_ENABLED`, `V2_STUDIO_SEED_ENABLED`, `V2_GRAPH_ENABLED`, `V2_DOWNLOAD_CITATIONS_ENABLED`, `V2_COMPONENT_SHARE_WRITES_ENABLED` and `V2_COMPONENT_SHARE_REDIRECTS_ENABLED`. Keep `V2_COMPONENTS_ENABLED`, `V2_COMPONENT_ACCOUNTS_ENABLED`, `V2_VISITOR_TOKENS_ENABLED` and `V2_VERSIONS_ENABLED` on: they serve the component pages, their files, the citation links and account deletion.
-2. Leave the API, its worker and its jobs on the v2 image with `DFO_V2_IDENTITY` and the other v2 settings as they are, since the four website switches that stay on read `/v2`.
-3. Roll the assistant back, by the rollback section of its own deployment guide. `STUDIO_PROMPT_ENABLED` can stay on if the older assistant accepts `hold_removals`.
-
-Search, downloads, Studio for guests and accounts, sign-in with a conversation in progress, and new shares work in this state. Component pages, their embeds and files, `/v/{cv}` links and conversations that the v2 assistant wrote open. Data from v2 goes on refreshing. These things stop:
-
-- A canvas that holds a card made with the v2 assistant cannot get a new live link, and such a card cannot get a new link of its own, live or snapshot. The share dialog says "This cannot be shared as it stands." A snapshot link to the whole canvas works.
-- A card made with the v2 assistant has no menu to change its unit. A page open since before the assistant went back still shows the menu, and Studio answers a pick with "This card's unit cannot change."
 - Studio and the Library make no new component pages. Owners can edit and withdraw the ones they have.
+- With the older assistant, a canvas that holds a card made on v2 cannot get a new live link, and such a card cannot get a new link of its own. A snapshot link to the whole canvas works.
+- With the older assistant, a card made on v2 has no menu to change its unit.
 
-To return to v2, go through the steps in reverse: the v2 assistant, then the six website switches. Conversations, datasets and shares made in between stay.
-
-### With the image from `main`
-
-Use this only if the v2 image cannot serve. Component pages, their embeds and files, and the `/v/{cv}` citation links answer `404` until the v2 image returns. A Get Data link or search share made on v2 shows no data, because `/api` does not serve version 2 definitions. Other shares open. The link of a share whose component page was edited on v2 shows the share as it was before the edit.
-
-1. Keep the API on its v2 image with its v2 settings as they are, `DFO_V2_MOUNT_COMPONENTS` and `DFO_V2_IDENTITY` on, and roll the assistant back as above. This image searches and builds every download through `/api`, at version 1. The components stay stored, and the API can still delete an account's components.
-2. Freeze pushes to this repository's `main`. The next push deploys over the rollback.
-3. Take "Delete account" off the account page, or complete each deletion by hand. The `user_components_deleted` trigger refuses to delete a `user` row until the API confirms that the account's components are gone, and this image never asks the API. The attempt answers 500 after the account's share links and sessions are gone, and the account stays. Find those accounts:
-
-   ```sql
-   SELECT id, deleting_at FROM "user" WHERE deleting_at IS NOT NULL AND components_deleted_at IS NULL;
-   ```
-
-   For each one, call the API's `POST /internal/components/delete-account` as the website's service account. After the API confirms, record it, and the deletion then succeeds. Leave the trigger in place, since without it the account goes and its components stay public.
-
-   ```sql
-   UPDATE "user" SET components_deleted_at = now() WHERE id = '<user id>';
-   ```
-
-4. Ask Library admins to delete nothing published on v2. The deletion answers `204` and withdraws the Library item, but the component page behind it stays public. Find the items deleted anyway, and withdraw their pages once the v2 image is back:
-
-   ```sql
-   SELECT slug, share_id, published_by FROM library_artifact WHERE withdrawn_at IS NOT NULL AND share_id LIKE 'comp\_%';
-   ```
+To return, restore the v2 assistant, then serve this build with the six switches on. An image older than the v2 release is no way back: it cannot read component pages, and "Account deletion and older images" in `deploy/README.md` says what it does to an account deletion.
 
 ## Legacy API retirement
 
@@ -629,7 +602,7 @@ V2 Search reads catalogue counts and examples through the private Search API. Th
 
 With version or component reads enabled, the website uses the refresh grant for share creation, reads, history, downloads, snapshots, and deletion. The owner token is a separate credential. A service refusal leaves it intact. Both modes use the same stored records, so existing links and retries survive a rollback. Deploy the API operations before the website. Exact files require the original version and digest. A missing or withdrawn file cannot be replaced with a fresh build.
 
-The `/api/v1` catch-all keeps retired addresses on their problem responses and replacement links. `v1-folders.txt` lists the removed v1 files and folders. `pnpm test:v1-removal` works in a disposable copy: it fails when a listed path is back, checks TypeScript, imports the source modules, and tests the retired handlers. `pnpm test:v1-removal --tests` runs the shared suite there and needs the test database, and `pnpm test:v1-removal --browser` checks the built site in Chromium.
+The `/api/v1` catch-all (`src/app/api/v1/[[...path]]/route.ts`) and its `/api/presentation` counterpart keep retired addresses on their problem responses and replacement links. `src/lib/proxy/test/tombstones.test.ts` covers them, and `e2e/studio-replay/oldLinks.test.ts` opens old links and shares on the built site.
 
 An archived link with the old website Cloud Run origin can meet ingress
 restrictions at that host. For a link whose original website origin is

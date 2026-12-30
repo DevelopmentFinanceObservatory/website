@@ -15,8 +15,7 @@ import { requestVersionFacts } from './versionRequest.ts';
  * each dataset's definition and version, keeps a snapshot's versions, and
  * writes the payload: `version_parts`, which the v2 page and the share
  * download read, and `parts`, the v1 snapshot form of the same versions,
- * which the v1 page reads with V2_VERSIONS_ENABLED off and a release from
- * before v2 shares reads as its own (searchShareOf in searchSharePayload.ts).
+ * which a release from before v2 shares reads as its own.
  *
  * A snapshot part sent without a version refuses 409 `version_required`, and
  * a live part whose dataset has no version yet, as a fresh answer's has none,

@@ -20,10 +20,10 @@ The README says which parts of the site need a reachable `apis` or `ai` service.
 
 ```bash
 just db-up    # local Postgres 18 on port 5433, or checks the one PG* points at
-just check    # lint, typecheck, test, build
+just check    # what CI runs, one step after another
 ```
 
-`just check` runs what the `ci` workflow runs (ESLint, Stylelint, `tsc`, the tests and the build), apart from the migration and event export bundle builds and their smoke tests. Run `just format` to apply Prettier and Stylelint fixes.
+`just check` runs what the `ci` workflow runs: the contract copies check, ESLint, Stylelint, `tsc`, the tests, the build, the Studio replay, the migration and event export bundle builds with their smoke tests, and the workflow linters. CI also compares the contract copies with the API's repository and checks the docs URLs against the built site. Run `just format` to apply Prettier and Stylelint fixes.
 
 A pull request needs:
 

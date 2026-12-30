@@ -72,13 +72,12 @@ const failureText = (failure: RunFailure | null): string =>
         : 'The search could not be completed. Try again.';
 
 /**
- * The search page on the v2 answer (route 4), chosen by data/page.tsx while
- * V2_SEARCH_ENABLED is on. It takes DataSearch's props and markup: the idle
- * prompt, the interpretation skeleton while the parts stream, each part
- * with its menus, preview and Why rows, the callouts and candidate cards,
- * a declined answer's callout, and the failed state. The Studio route
- * offers Studio or moves to it as DataSearch does, with the trace id of
- * route 4's `accepted` event. Every data read is on the `/v2` version path
+ * The search page (`/data`), which asks the API's v2 answer (route 4). It
+ * shows the idle prompt, the interpretation skeleton while the parts stream,
+ * each part with its menus and preview, the callouts and candidate cards, a
+ * declined answer's callout, and the failed state. The Studio route offers
+ * Studio or moves to it, with the trace id of route 4's `accepted` event.
+ * Every data read is on the `/v2` version path
  * (src/lib/search/v2/versionOpen): a definite part downloads its dataset's
  * latest version's files and copies its permalink (PartVersionActions), the
  * answer shares its parts' datasets and versions, and a share, a version
@@ -98,7 +97,6 @@ const DataSearchV2 = ({
     guestPrompts: number;
     studioRouting: boolean;
     studioSeed: boolean;
-    versions?: boolean;
     startNewOnServer?: boolean;
 }) => {
     const router = useRouter();
@@ -206,7 +204,7 @@ const DataSearchV2 = ({
     );
 
     const startNew = useCallback(() => {
-        // The saved link can use v2 even while bare /data serves the v1 editor.
+        // A saved v2 link opens while Search is off, when bare /data answers 404.
         if (startNewOnServer) {
             window.location.replace('/data');
             return;
