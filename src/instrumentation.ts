@@ -66,6 +66,17 @@ export async function register(): Promise<void> {
         console.warn(error instanceof Error ? error.message : String(error));
     }
 
+    const { apisAddressProblem } = await import('./lib/proxy/apisAddress');
+    const addressProblem = apisAddressProblem(process.env);
+
+    if (addressProblem) {
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error(addressProblem);
+        }
+
+        console.warn(addressProblem);
+    }
+
     const { DOCS_UNCONFIGURED, docsCorpusSetting } = await import('./lib/docs/source/setting');
 
     if (!docsCorpusSetting()) {

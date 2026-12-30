@@ -266,6 +266,7 @@ for (const [code, message] of [
                 sha256: CSV_SHA,
             },
         };
+        const callers: (string | null)[] = [];
 
         await assert.rejects(
             citeDownloadedVersion({
@@ -274,15 +275,19 @@ for (const [code, message] of [
                 contentVersion: V2_CV,
                 artifactDigest: `sha256:${CSV_SHA}`,
                 mintToken: () => 'token',
-                fetchImpl: apisReplies((async (_url: URL, init: RequestInit) =>
-                    init.method === 'POST'
+                nameCaller: (headers) => headers.set('x-dfo-caller', 'ip:reader'),
+                fetchImpl: apisReplies((async (_url: URL, init: RequestInit) => {
+                    callers.push(new Headers(init.headers).get('x-dfo-caller'));
+
+                    return init.method === 'POST'
                         ? problemReply(410, code)
-                        : Response.json(
-                              versionFacts({ id: V2_CV, dataset: V2_SPEC, files }),
-                          )) as unknown as typeof fetch),
+                        : Response.json(versionFacts({ id: V2_CV, dataset: V2_SPEC, files }));
+                }) as unknown as typeof fetch),
             }),
             { code: 'version_withdrawn', message },
         );
+        // The version's facts, then its citation.
+        assert.deepEqual(callers, ['ip:reader', 'ip:reader']);
     });
 }
 

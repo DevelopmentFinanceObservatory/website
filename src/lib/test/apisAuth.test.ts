@@ -20,6 +20,7 @@ import { contractExempt } from './contractReplies.ts';
 
 const APIS = 'https://apis.example.org';
 const STUDIO = 'https://ai.example.org';
+const missing = () => problemReply(404, 'not_found');
 const ON_CLOUD_RUN = { K_SERVICE: 'dfo-dev-website-staging', SEARCH_API_BASE: `${APIS}/` };
 const T0 = 1_800_000_000_000;
 const HOUR_MS = 3_600_000;
@@ -239,9 +240,194 @@ test('direct workload calls send service identity without legacy credentials and
     assert.equal(sent.length, 1);
 });
 
-const LEGACY = `${APIS}/internal/presentation/components/comp_1/legacy?revision=1`;
-const missing = () => problemReply(404, 'not_found');
+const PRINCIPAL = 'x-dfo-caller-principal';
 
+test('at the public address a call proves the service only where dfo-apis cannot take it for the site', async () => {
+    const { apisFetch, sent } = stubbed({
+        env: { ...ON_CLOUD_RUN, APIS_PUBLIC_ADDRESS: 'true' },
+        respond: () => contractExempt(new Response(), 'only the request is read'),
+    });
+    const named = { [PRINCIPAL]: 'secret', 'x-dfo-caller': 'ip:1' };
+
+    for (const [path, headers, proves] of [
+        ['/v2/search/resolve', named, true],
+        ['/v2', named, true],
+        ['/v/cv_1', named, true],
+        // dfo-apis refuses a principal with no caller.
+        ['/v2', { [PRINCIPAL]: 'secret' }, true],
+        ['/v2/components', { authorization: 'Bearer visitor' }, true],
+        ['/v2', {}, false],
+        ['/v/cv_1', {}, false],
+        // A caller without the principal names nobody to dfo-apis.
+        ['/v2', { 'x-dfo-caller': 'ip:1' }, false],
+        ['/v2', { [PRINCIPAL]: '' }, false],
+        ['/openapi.json', {}, true],
+        ['/codes/request_invalid', {}, true],
+        ['/api/datasets/spec/hash/pin', named, false],
+        ['/v2x', named, false],
+        ['/codesx', named, false],
+    ] as [string, Record<string, string>, boolean][]) {
+        await apisFetch(`${APIS}${path}`, {
+            headers: { ...headers, [SERVICE_TOKEN_HEADER]: 'visitor' },
+        });
+
+        const { headers: carried } = sent.at(-1)!;
+
+        assert.equal(
+            carried.get(SERVICE_TOKEN_HEADER),
+            proves ? carried.get(APIS_AUTH_HEADER)?.slice(7) : null,
+            `${path} ${JSON.stringify(headers)}`,
+        );
+    }
+});
+
+test('a redirect keeps the service token on public paths, and the caller on the apis origin', async () => {
+    const hops: Record<string, string> = {
+        '/v/cv_1': '/v2/datasets/spec_1',
+        '/v2/datasets/spec_1': '/api/datasets/spec_1',
+        '/api/datasets/spec_1': `${STUDIO}/elsewhere`,
+        '/openapi.json': '/v2',
+    };
+    const { apisFetch, sent } = stubbed({
+        env: { ...ON_CLOUD_RUN, APIS_PUBLIC_ADDRESS: 'true' },
+        respond: (url) => {
+            const next = hops[new URL(url).pathname];
+
+            return contractExempt(
+                next ? redirectTo(next) : new Response(),
+                'only the request is read',
+            );
+        },
+    });
+    const carried = () =>
+        sent
+            .splice(0)
+            .map(({ headers }) => [
+                headers.has(SERVICE_TOKEN_HEADER),
+                headers.has(PRINCIPAL),
+                headers.has('x-dfo-caller'),
+            ]);
+
+    await apisFetch(`${APIS}/v/cv_1`, {
+        headers: { [PRINCIPAL]: 'secret', 'x-dfo-caller': 'ip:1' },
+    });
+    assert.deepEqual(carried(), [
+        [true, true, true],
+        [true, true, true],
+        [false, true, true],
+        [false, false, false],
+    ]);
+
+    // The token of a path that needs no caller does not reach /v2 unnamed.
+    await apisFetch(`${APIS}/openapi.json`);
+    assert.deepEqual(carried(), [
+        [true, false, false],
+        [false, false, false],
+    ]);
+});
+
+test("the site's own work proves the service on /v2 unnamed, and else goes out as any call", async () => {
+    const hops: Record<string, string> = {
+        '/v/cv_1': '/v2/datasets/spec_1',
+        '/v2/datasets/spec_1': '/api/datasets/spec_1',
+        '/api/datasets/spec_1': `${STUDIO}/elsewhere`,
+    };
+    const respond = (url: string) => {
+        const next = hops[new URL(url).pathname];
+
+        return contractExempt(next ? redirectTo(next) : new Response(), 'only the request is read');
+    };
+    const proofs = async (env: Record<string, string>) => {
+        const { apisFetch, mints, sent } = stubbed({ env, respond });
+
+        await apisFetch(`${APIS}/v/cv_1`, undefined, 'siteWork');
+
+        return { minted: mints.length, sent: sent.map((s) => s.headers.has(SERVICE_TOKEN_HEADER)) };
+    };
+
+    assert.deepEqual(await proofs({ ...ON_CLOUD_RUN, APIS_PUBLIC_ADDRESS: 'true' }), {
+        minted: 1,
+        sent: [true, true, false, false],
+    });
+    // The private address takes no such token, and off Cloud Run there is none.
+    assert.deepEqual(await proofs(ON_CLOUD_RUN), {
+        minted: 1,
+        sent: [false, false, false, false],
+    });
+    // Off Cloud Run fetch itself follows redirects.
+    assert.deepEqual(await proofs({ SEARCH_API_BASE: APIS, APIS_PUBLIC_ADDRESS: 'true' }), {
+        minted: 0,
+        sent: [false],
+    });
+});
+
+test("only the site's own Jobs declare their calls the site's work", () => {
+    const root = new URL('../../../', import.meta.url);
+    const files = globSync('{src,db,scripts}/**/*.{ts,tsx}', {
+        cwd: root,
+        exclude: (name) => name === 'test',
+    });
+
+    assert.deepEqual(
+        files
+            .filter((file) => readFileSync(new URL(file, root), 'utf8').includes('apisSiteFetch'))
+            .toSorted(),
+        [
+            'db/backfill-card-cites.ts',
+            'db/check-library-shares.ts',
+            'scripts/backfill-card-refs.ts',
+            'src/lib/apisAuth.ts',
+        ],
+    );
+});
+
+test('the token names APIS_ID_TOKEN_AUDIENCE and goes to the SEARCH_API_BASE origin alone', async () => {
+    const audience = 'https://apis-run.example.org';
+    const { apisFetch, mints, sent } = stubbed({
+        env: { ...ON_CLOUD_RUN, APIS_PUBLIC_ADDRESS: 'true', APIS_ID_TOKEN_AUDIENCE: audience },
+        respond: () => contractExempt(new Response(), 'only the request is read'),
+    });
+
+    const named = { headers: { [PRINCIPAL]: 'secret' } };
+
+    await apisFetch(`${APIS}/v2`, named);
+    await apisFetch(`${audience}/v2`, named);
+
+    assert.deepEqual(
+        mints.map(({ url }) => new URL(url).searchParams.get('audience')),
+        [audience],
+    );
+    assert.deepEqual(
+        sent.map(({ headers }) => [
+            headers.has(APIS_AUTH_HEADER),
+            headers.has(SERVICE_TOKEN_HEADER),
+        ]),
+        [
+            [true, true],
+            [false, false],
+        ],
+    );
+});
+
+test('the Access service token goes to the apis origin alone', async () => {
+    const access = { 'cf-access-client-id': 'id', 'cf-access-client-secret': 'secret' };
+    const { apisFetch, sent } = stubbed({
+        env: { ...ON_CLOUD_RUN, APIS_ACCESS_CLIENT_ID: 'id', APIS_ACCESS_CLIENT_SECRET: 'secret' },
+        respond: (url) =>
+            new URL(url).origin === new URL(APIS).origin
+                ? redirectTo(`${STUDIO}/elsewhere`, 307)
+                : new Response(),
+    });
+
+    await apisFetch(`${APIS}/api/graph/node`);
+
+    for (const [name, value] of Object.entries(access)) {
+        assert.equal(sent[0]!.headers.get(name), value);
+        assert.equal(sent[1]!.headers.get(name), null);
+    }
+});
+
+const LEGACY = `${APIS}/internal/presentation/components/comp_1/legacy?revision=1`;
 test('a first-party read sends the live-refresh principal and the service token, to the apis origin alone', async () => {
     const { apisFetch, sent } = stubbed({
         env: { ...ON_CLOUD_RUN, LIVE_REFRESH_PRINCIPAL: ' refresh-secret ' },

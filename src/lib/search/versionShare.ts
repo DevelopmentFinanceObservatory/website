@@ -1,4 +1,4 @@
-import { apisCall } from '../apis/call.ts';
+import { namingCaller } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
 import { accountCaller, countedBucket, setApisCaller } from '../proxy/caller.ts';
@@ -225,13 +225,7 @@ export const versionShareDeps = ({
         requestVersionFacts(dataset, {
             base,
             deadlineMs,
-            fetchImpl: (url, init) => {
-                const headers = new Headers(init?.headers);
-
-                nameCaller(headers);
-
-                return apisCall(fetchImpl, url, { ...init, headers });
-            },
+            fetchImpl: namingCaller(fetchImpl, nameCaller),
         }),
     makeShare,
 });

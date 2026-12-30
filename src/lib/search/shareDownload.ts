@@ -38,7 +38,8 @@
 
 import type { OperationResource, ProblemDetails } from './v1Wire.ts';
 
-import { apisCall } from '../apis/call.ts';
+import { apisCall, namingCaller } from '../apis/call.ts';
+import { asRecord } from '../asRecord.ts';
 
 import { datasetsFetch } from './datasetsFetch.ts';
 import { DEFAULT_DOWNLOAD_CHOICES } from './downloadOptions.ts';
@@ -501,12 +502,19 @@ const NOT_PREPARED = 'The dataset could not be prepared. Open the share to downl
 /** What the route answers: a redirect, or a plain-text reply. */
 export type DownloadAnswer =
     | { kind: 'redirect'; status: 302 | 303; location: string }
-    | ({
+    | {
           kind: 'reply';
           status: number;
           text: string;
           retryAfter?: string;
-      } & Partial<VersionReplacement>);
+          code?: VersionReplacement['code'] | CallerRefusalCode;
+          /** dfo-apis' own narrower reason for `code`. */
+          cause?: string;
+          next?: VersionReplacement['next'];
+      };
+
+/** A refusal of who asks rather than of what they ask for (callerRefusal). */
+type CallerRefusalCode = 'rate_limited' | 'allowance_exhausted' | 'unauthenticated';
 
 const reply = (status: number, text: string, retryAfter?: string): DownloadAnswer => ({
     kind: 'reply',
@@ -570,6 +578,45 @@ const withTimeout = (signal: AbortSignal | undefined, ms: number): AbortSignal =
 
 const busy = (retryAfter: string | null = null): DownloadAnswer =>
     reply(503, 'The Datasets API is busy. Try again shortly.', retryAfter ?? BUSY_RETRY_AFTER_S);
+
+const OVER_ANONYMOUS_CAP = 'build_over_anonymous_cap';
+
+/** The answer to a `/v2` refusal of the visitor the read names: a 429 of their
+ *  minute or daily allowance, with its `Retry-After`, or the 401 of a build too
+ *  large for a visitor who is not signed in. Null for any other, a 401 of the
+ *  site's own credentials included. */
+const callerRefusal = (
+    status: number,
+    body: unknown,
+    retryAfterHeader?: string | null,
+): DownloadAnswer | null => {
+    const { code, cause, retry_after: wait } = asRecord(body) ?? {};
+
+    if (status === 401 && cause === OVER_ANONYMOUS_CAP) {
+        return {
+            kind: 'reply',
+            status,
+            text: 'This file is too large to build without signing in. Sign in, then open this link again.',
+            code: 'unauthenticated',
+            cause,
+        };
+    }
+
+    if (status !== 429) return null;
+
+    const daily = code === 'allowance_exhausted';
+    const retryAfter = retryAfterHeader ?? (typeof wait === 'number' ? String(wait) : undefined);
+
+    return {
+        kind: 'reply',
+        status,
+        text: daily
+            ? 'The daily download allowance is used up. Try again tomorrow.'
+            : 'Too many requests. Try again shortly.',
+        code: daily ? 'allowance_exhausted' : 'rate_limited',
+        ...(retryAfter && { retryAfter }),
+    };
+};
 
 /** Pins the version a live link served, given its manifest and the digest
  *  of the file served. The route awaits it and logs a failure, except that
@@ -814,13 +861,21 @@ const NO_VERSION = 'No such version.';
 // request, as a share's capture does.
 const LATEST_VERSION_DEADLINE_MS = 50_000;
 
+type CallerFetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+// `fetchImpl` with every call named by `nameCaller`, or as it is without one.
+const callerFetch = (
+    fetchImpl: typeof fetch,
+    nameCaller: ((headers: Headers) => void) | undefined,
+): CallerFetch => (nameCaller ? namingCaller(fetchImpl, nameCaller) : fetchImpl);
+
 type VersionRead = (path: string, init?: RequestInit) => Promise<Response | null>;
 
 const versionReader =
     (
         base: string,
         signal: AbortSignal | undefined,
-        fetchImpl: typeof fetch,
+        fetchImpl: CallerFetch,
         log: (message: string, fields: Record<string, unknown>) => void,
     ): VersionRead =>
     (path, init = {}) =>
@@ -867,6 +922,16 @@ const serveFileLink = async ({
         return isWithdrawnVersion(body) ? withdrawn : reply(404, NO_VERSION);
     }
 
+    const refused =
+        dataRes &&
+        callerRefusal(
+            dataRes.status,
+            await dataRes.json().catch(() => null),
+            dataRes.headers.get('Retry-After'),
+        );
+
+    if (refused) return refused;
+
     log('the file link failed', { status: dataRes?.status ?? 'unreachable' });
 
     return reply(502, NOT_PREPARED);
@@ -902,8 +967,8 @@ const citeBundleBeforeRedirect = async (
  * contains that version's CSV, README, sources, and citation. A snapshot with a
  * captured digest takes the bundle when its CSV matches, or the exact artifact
  * from the facts or archive. A fixed version without a digest uses its own CSV
- * when there is no bundle. A pending bundle keeps its wait, and a refused download
- * keeps its failure.
+ * when there is no bundle. A pending bundle keeps its wait, a refused download
+ * keeps its failure, and a refusal of the visitor passes on (callerRefusal).
  */
 export const serveVersionDownload = async ({
     base,
@@ -914,6 +979,7 @@ export const serveVersionDownload = async ({
     archivedVersionFile,
     signal,
     cite,
+    nameCaller,
     fetchImpl = datasetsFetch,
 }: {
     base: string;
@@ -927,11 +993,13 @@ export const serveVersionDownload = async ({
     archivedVersionFile?: (target: HistoricalVersion, signal?: AbortSignal) => Promise<FileResult>;
     signal?: AbortSignal;
     cite?: CiteBundle;
+    /** Names the end caller on every read (endCallerOf in versionShare.ts). */
+    nameCaller?: (headers: Headers) => void;
     fetchImpl?: typeof fetch;
 }): Promise<DownloadAnswer> => {
     const log = (message: string, fields: Record<string, unknown>) =>
         console.error(`share-download: ${message}`, { spec: specId, cv: version, ...fields });
-    const read = versionReader(base, signal, fetchImpl, log);
+    const read = versionReader(base, signal, callerFetch(fetchImpl, nameCaller), log);
     const target = { specId, contentVersion: version };
     const fromArchive = (result: FileResult): DownloadAnswer =>
         'url' in result
@@ -975,6 +1043,17 @@ export const serveVersionDownload = async ({
         }
         return reply(404, NO_VERSION);
     }
+
+    const refused =
+        factsRes &&
+        !factsRes.ok &&
+        callerRefusal(
+            factsRes.status,
+            await factsRes.json().catch(() => null),
+            factsRes.headers.get('Retry-After'),
+        );
+
+    if (refused) return refused;
 
     const facts = factsRes?.ok
         ? ((await factsRes.json().catch(() => null)) as Pick<
@@ -1054,7 +1133,7 @@ export const serveVersionDownload = async ({
  * its route 11 302 as a 302. A file not written yet answers 503 with its
  * wait, and one the version cannot make 422. A refusal of route 8 answers as
  * the definition door's does, except that no 400 or 422 of it sends the reader
- * to the share. A file the version cannot make does, and so does a request
+ * to the share, and a refusal of the visitor passes on (callerRefusal). A file the version cannot make does, and so does a request
  * that got no answer or failed in any other way (NOT_PREPARED). The read holds a slot of `gate`, the cap the
  * definition door's waits share (serveLiveDownload), and a full gate answers
  * 503 at once.
@@ -1066,6 +1145,7 @@ export const serveLatestVersionDownload = async ({
     signal,
     gate,
     cite,
+    nameCaller,
     fetchImpl = datasetsFetch,
     deadlineMs = LATEST_VERSION_DEADLINE_MS,
 }: {
@@ -1075,6 +1155,8 @@ export const serveLatestVersionDownload = async ({
     signal?: AbortSignal;
     gate: WaitGate;
     cite?: CiteBundle;
+    /** Names the end caller on every read (endCallerOf in versionShare.ts). */
+    nameCaller?: (headers: Headers) => void;
     fetchImpl?: typeof fetch;
     deadlineMs?: number;
 }): Promise<DownloadAnswer> => {
@@ -1091,7 +1173,7 @@ export const serveLatestVersionDownload = async ({
             rendering,
             signal,
             cite,
-            fetchImpl,
+            fetchImpl: callerFetch(fetchImpl, nameCaller),
             deadlineMs,
         });
     } finally {
@@ -1113,7 +1195,7 @@ const serveLatestVersion = async ({
     rendering: FileRendering;
     signal: AbortSignal | undefined;
     cite?: CiteBundle;
-    fetchImpl: typeof fetch;
+    fetchImpl: CallerFetch;
     deadlineMs: number;
 }): Promise<DownloadAnswer> => {
     const log = (message: string, fields: Record<string, unknown>) =>
@@ -1139,7 +1221,15 @@ const serveLatestVersion = async ({
             return reply(404, 'The Datasets API does not serve this dataset.');
         }
 
-        if (refused.status === 429 || refused.status === 503) {
+        const limited = callerRefusal(
+            refused.status,
+            refused.problem ?? { code: refused.code },
+            refused.retryAfter,
+        );
+
+        if (limited) return limited;
+
+        if (refused.status === 503) {
             return busy();
         }
 

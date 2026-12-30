@@ -319,9 +319,11 @@ export type ForwardOptions = {
 // address instead.
 const SESSION_TIMEOUT_MS = 1_000;
 
-/** The account caller of the signed-in user `sessionUser` reads, or
- *  undefined for a guest, a read that fails and a read past the timeout. */
-const sessionId = async (sessionUser: () => Promise<string | null>): Promise<string | null> => {
+/** The signed-in user's id `sessionUser` reads, or null for a guest, a read
+ *  that fails and a read past the timeout. */
+export const sessionId = async (
+    sessionUser: () => Promise<string | null>,
+): Promise<string | null> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     try {

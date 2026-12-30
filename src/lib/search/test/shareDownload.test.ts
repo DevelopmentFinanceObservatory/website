@@ -963,6 +963,109 @@ test('with the v2 search on, a live link reads the latest version and answers it
     ]);
 });
 
+test('the version readers name the end caller on every read', async () => {
+    const callers: (string | null)[] = [];
+    const files = {
+        csv: V2_CSV,
+        bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
+    };
+    const optionsOver = (fetchImpl: typeof fetch) => ({
+        base: 'https://api',
+        nameCaller: (headers: Headers) => headers.set('x-dfo-caller', 'ip:reader'),
+        fetchImpl: ((url, init) => {
+            callers.push(new Headers(init?.headers).get('x-dfo-caller'));
+
+            return fetchImpl(url, init);
+        }) as typeof fetch,
+    });
+
+    await serveLatestVersionDownload({
+        ...optionsOver(latestPath(files).fetchImpl),
+        specId: 'spec_old',
+        rendering: { format: 'csv', bundle: true },
+        gate: createWaitGate(MAX_UPSTREAM_WAITS),
+    });
+    assert.deepEqual(callers.splice(0), ['ip:reader', 'ip:reader']);
+
+    await serveVersionDownload({
+        ...optionsOver(versionPath({ files }).fetchImpl),
+        specId: V2_SPEC,
+        version: V2_CV,
+    });
+    assert.deepEqual(callers, ['ip:reader', 'ip:reader']);
+});
+
+test('a refusal of the visitor passes on from every version read, with its wait', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const files = { bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' } };
+    const latest = (fetchImpl: typeof fetch) =>
+        serveLatestVersionDownload({
+            base: 'https://api',
+            specId: 'spec_old',
+            rendering: { format: 'csv', bundle: true },
+            gate: createWaitGate(MAX_UPSTREAM_WAITS),
+            fetchImpl,
+        });
+    const version = (fetchImpl: typeof fetch) =>
+        serveVersionDownload({ base: 'https://api', specId: V2_SPEC, version: V2_CV, fetchImpl });
+    const refuseFirst = (reply: () => Response) =>
+        (async () =>
+            contractExempt(
+                reply(),
+                'every read is given every refusal, declared there or not',
+            )) as typeof fetch;
+    // The version read answers, and the file link refuses.
+    const refuseFile =
+        (stored: typeof fetch, reply: () => Response): typeof fetch =>
+        async (input, init) =>
+            String(input).includes('/data?')
+                ? contractExempt(
+                      reply(),
+                      'every read is given every refusal, declared there or not',
+                  )
+                : stored(input, init);
+    const reads: [string, (reply: () => Response) => ReturnType<typeof latest>][] = [
+        ['latest version', (reply) => latest(refuseFirst(reply))],
+        ['latest file', (reply) => latest(refuseFile(latestPath(files).fetchImpl, reply))],
+        ['version facts', (reply) => version(refuseFirst(reply))],
+        ['version file', (reply) => version(refuseFile(versionPath({ files }).fetchImpl, reply))],
+    ];
+
+    for (const [name, read] of reads) {
+        for (const [reply, expected] of [
+            [
+                () => problemReply(429, 'rate_limited', {}, { 'Retry-After': '17' }),
+                { status: 429, code: 'rate_limited', retryAfter: '17' },
+            ],
+            [
+                () => problemReply(429, 'allowance_exhausted', {}, { 'Retry-After': '40000' }),
+                { status: 429, code: 'allowance_exhausted', retryAfter: '40000' },
+            ],
+            // A limit in front of dfo-apis sends no problem document.
+            [
+                () => new Response('slow down', { status: 429, headers: { 'Retry-After': '10' } }),
+                { status: 429, code: 'rate_limited', retryAfter: '10' },
+            ],
+            [
+                () => problemReply(401, 'unauthenticated', { cause: 'build_over_anonymous_cap' }),
+                { status: 401, code: 'unauthenticated', cause: 'build_over_anonymous_cap' },
+            ],
+        ] as const) {
+            const answer = await read(reply);
+
+            assert.ok(answer.kind === 'reply', name);
+            assert.deepEqual(answer, { kind: 'reply', text: answer.text, ...expected }, name);
+        }
+
+        assert.equal(logged.mock.callCount(), 0, name);
+
+        // A 401 of the site's own credentials is no refusal of the visitor.
+        const own = await read(() => problemReply(401, 'unauthenticated'));
+        assert.equal(own.kind === 'reply' && own.status, 502, name);
+        logged.mock.resetCalls();
+    }
+});
+
 test('a live link whose dataset route 8 does not know answers 404', async () => {
     const fetchImpl = apisReplies((async () =>
         problemReply(404, 'dataset_unknown')) as unknown as typeof fetch);
