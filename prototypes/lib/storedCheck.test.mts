@@ -33,7 +33,7 @@ const serviceAt = (
         inputs: { [DERIVED]: { aid: { specId: SPEC, contentVersion: input } } },
         ...(answer && { answer }),
     });
-    const client = new Client({ apiKey: false, dataApi: 'v2', fetch, maxRetries: 0 });
+    const client = new Client({ apiKey: false, fetch, maxRetries: 0 });
 
     return { asked, client };
 };

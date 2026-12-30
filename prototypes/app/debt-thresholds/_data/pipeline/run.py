@@ -147,7 +147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         today = date.fromisoformat(retrieved[:10])
 
         with (
-            dfo.Client(timeout=900.0, max_retries=MAX_RETRIES, data_api="v2") as dfo_client,
+            dfo.Client(timeout=900.0, max_retries=MAX_RETRIES) as dfo_client,
             httpx.Client() as client,
         ):
             reads = Reads(dfo_client, refs=refs)

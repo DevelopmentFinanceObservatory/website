@@ -85,9 +85,8 @@ def test_prints_the_2025_view_and_the_versions_read(build, capsys) -> None:
     assert out["view"]["vintage"]["capacityAsOf"] == reference["views"]["2025"]["read"]
     # It reads the net transfers, for the build to check their version.
     assert build.state["transfers"] == 1
-    # The build reads anonymously, on v2.
+    # The build reads anonymously.
     assert build.state["clients"][0]["api_key"] is False
-    assert build.state["clients"][0]["data_api"] == "v2"
     # It names itself, so DFO's analytics counts its reads as the build's.
     assert build.state["clients"][0]["headers"] == {"User-Agent": stored.BUILD_USER_AGENT}
     assert stored.BUILD_USER_AGENT == "dfo-prototypes-build/1"

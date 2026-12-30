@@ -7,7 +7,7 @@
 # # Resolve every package, pandas, numpy and pyarrow included, as PyPI held them
 # # on this day, so a later release of any of them cannot change how the frames read.
 # # Move the day forward when the SDK wheel moves.
-# exclude-newer = "2026-11-23T00:00:00Z"
+# exclude-newer = "2026-12-30T00:00:00Z"
 # [tool.uv.sources]
 # development-finance = { path = "../../../vendor/development_finance-0.12.0-py3-none-any.whl" }
 # ///

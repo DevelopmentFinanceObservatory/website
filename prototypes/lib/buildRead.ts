@@ -19,6 +19,7 @@
 // also records the version read of every base dataset behind the figures, so a check in the browser
 // can tell whether DFO has stored newer data since the build.
 import { Client } from '@developmentfinance/client';
+import { DfoError } from '@developmentfinance/client/errors';
 import type { StoredVersionsJson } from '@developmentfinance/client/types';
 
 import {
@@ -30,7 +31,7 @@ import {
     readSources,
     type SourcesRead,
 } from './liveRead.ts';
-import { ATTEMPT_TIMEOUT_MS, createPacer, type Lane, READ_CONCURRENCY } from './pacing.ts';
+import { ATTEMPT_TIMEOUT_MS, createPacer, type Lane, pause, READ_CONCURRENCY } from './pacing.ts';
 import {
     checkOneVersionPerSpec,
     type SourceVersions,
@@ -45,6 +46,17 @@ export const BUILD_TIMEOUT_MS = 10 * 60_000;
  *  dataset builds a minute, so a build that meets many datasets due for one is refused and waits
  *  for the next minute more than once. */
 export const BUILD_RETRIES = 8;
+
+/** How many times the build takes a read that fails with an error the client marks retryable. The
+ *  client sends a refused request again itself, but not one whose build job failed, as when DFO is
+ *  at its limit of builds, and one such failure would cancel the deploy. The Python half of the
+ *  build reads by the same rule (`Reads.fetch` in
+ *  app/debt-thresholds/_data/pipeline/sources/reads.py). */
+export const READ_ATTEMPTS = 4;
+
+/** The wait before the second attempt of a read, in milliseconds. Each later wait is twice the one
+ *  before it, and none is shorter than the wait DFO asks for. */
+export const FIRST_WAIT_MS = 10_000;
 
 export { checkOneVersionPerSpec, type SourceVersions, type StoredVersion } from './versions.ts';
 
@@ -72,7 +84,7 @@ const buildPacer = createPacer({ limit: READ_CONCURRENCY });
 /** The build's lane, which every page's reads run in. */
 export const buildLane: Lane = buildPacer;
 
-/** An anonymous client on the production API's v2 that sends BUILD_USER_AGENT and waits for the
+/** An anonymous client on the production API that sends BUILD_USER_AGENT and waits for the
  *  allowance, as every client the build creates does (`fetch` stands in for the build pacer's, as
  *  a test does). */
 export const createBuildClient = ({
@@ -80,7 +92,6 @@ export const createBuildClient = ({
 }: { fetch?: typeof globalThis.fetch } = {}): Client =>
     new Client({
         apiKey: false,
-        dataApi: 'v2',
         headers: { 'User-Agent': BUILD_USER_AGENT },
         attemptTimeout: ATTEMPT_TIMEOUT_MS,
         maxRetries: BUILD_RETRIES,
@@ -104,7 +115,41 @@ export type BuildReadOptions = {
     timeout?: number;
     /** Stands in for the clock. */
     now?: () => number;
+    /** Stands in for the wait between two attempts of a read. */
+    sleep?: (ms: number) => Promise<void>;
 };
+
+/** `client` with a `fetch` that takes a read again, READ_ATTEMPTS times in all, when it fails with
+ *  an error the client marks retryable. The attempts and the waits between them share the `timeout`
+ *  of the call, and a wait that would pass it rejects with the read's error. */
+const readingAgain = (
+    client: Fetcher,
+    { now, sleep }: Required<Pick<BuildReadOptions, 'now' | 'sleep'>>,
+): Fetcher => ({
+    request: (...args) => client.request(...args),
+    fetch: async (dataset, { timeout = BUILD_TIMEOUT_MS, ...options }) => {
+        const deadline = now() + timeout;
+
+        for (let attempt = 1; ; attempt += 1) {
+            try {
+                return await client.fetch(dataset, { ...options, timeout: deadline - now() });
+            } catch (error) {
+                if (!(error instanceof DfoError && error.retryable) || attempt === READ_ATTEMPTS) {
+                    throw error;
+                }
+
+                const wait = Math.max(FIRST_WAIT_MS * 2 ** (attempt - 1), error.retryAfterMs ?? 0);
+
+                if (now() + wait >= deadline) {
+                    throw error;
+                }
+
+                console.info(`${dataset}: ${error.code}; reading again in ${wait / 1000} s.`);
+                await sleep(wait);
+            }
+        }
+    },
+});
 
 /**
  * Runs `readOnce` with the time it may take, and stamps its result. A page whose reads run
@@ -132,19 +177,18 @@ export const stamped = async <K extends string, T>(
  *  definition asks for, with the counts DFO states, such as the `present` and `expected`
  *  combinations of a step. */
 const logExpected = <K extends string>(page: string, reads: SourcesRead<K>['reads']) => {
-    for (const [key, { data, facts }] of Object.entries<SourcesRead<K>['reads'][K]>(reads)) {
+    for (const [key, { data }] of Object.entries<SourcesRead<K>['reads'][K]>(reads)) {
         const coverage = data.warnings.filter(({ code }) => code === COVERAGE_CODE);
 
-        for (const { code, message } of [...leftOutWarnings(data), ...coverage]) {
-            const params = facts?.warnings[code] ?? {};
-
-            console.info(`${page}: ${key}: ${code} ${JSON.stringify(params)}: ${message}`);
+        for (const { code, message, params } of [...leftOutWarnings(data), ...coverage]) {
+            console.info(`${page}: ${key}: ${code} ${JSON.stringify(params ?? {})}: ${message}`);
         }
     }
 };
 
 /**
- * Reads `sources` at DFO's latest versions and derives the page's figures. When the reads took one
+ * Reads `sources` at DFO's latest versions and derives the page's figures. A read that fails with
+ * an error the client marks retryable is taken again (READ_ATTEMPTS). When the reads took one
  * dataset at two versions, as when DFO stored a new one between two of them, it reads every source
  * once more, before the derivation sees rows of two releases.
  *
@@ -155,12 +199,19 @@ export const readNewest = <K extends string, T>(
     page: string,
     sources: Record<K, LiveSource>,
     derive: Derive<K, T>,
-    { client = buildClient(), lane = buildLane, ...options }: BuildReadOptions = {},
+    {
+        client = buildClient(),
+        lane = buildLane,
+        now = Date.now,
+        sleep = (ms) => pause(ms, undefined),
+        timeout: limit,
+    }: BuildReadOptions = {},
 ): Promise<BuildRead<K, T>> =>
     stamped(
         page,
         async (timeout) => {
-            const readOnce = () => readSources(sources, { client, timeout, lane });
+            const again = readingAgain(client, { now, sleep });
+            const readOnce = () => readSources(sources, { client: again, timeout, lane });
             let read = await readOnce();
             let versions = versionsRead(sources, read.reads);
 
@@ -175,7 +226,7 @@ export const readNewest = <K extends string, T>(
 
             return { value: derive(read.rows, read.reads), sources: versions };
         },
-        options,
+        { timeout: limit, now },
     );
 
 /** A build read with the version of every base dataset it took, which the page compares with a
@@ -185,7 +236,7 @@ export type CheckedRead<K extends string, T> = BuildRead<K, T> & {
     stored: StoredVersionsJson;
 };
 
-/** The versions of `sources` as `StoredVersions.toJSON()` writes a check of v2: one head per
+/** The versions of `sources` as `StoredVersions.toJSON()` writes a check: one head per
  *  dataset, sorted by id. */
 const storedJson = (sources: SourceVersions): StoredVersionsJson => {
     const heads = new Map(

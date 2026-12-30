@@ -51,7 +51,7 @@ export type Definition = {
 };
 
 /** A monetary series and the dataset of its figures at current prices, which an edit converts. */
-export type LiveSeries = { key: SeriesKey; dataset: string };
+export type LiveSeries = { key: SeriesKey; dataset: `spec_${string}` };
 
 /** A first and a last year. */
 export type Years = { from: number; to: number };

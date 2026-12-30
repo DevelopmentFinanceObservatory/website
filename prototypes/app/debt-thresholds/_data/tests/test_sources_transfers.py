@@ -6,9 +6,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from dfo.errors import NotFoundError, ServerError
 
 from pipeline.errors import DataError
-from pipeline.sources.reads import Reads
+from pipeline.sources import reads as reads_module
+from pipeline.sources.reads import READ_ATTEMPTS, Reads
 from pipeline.sources.transfers import KEY, read_net_transfers
 
 REFS = json.loads((Path(__file__).parent.parent / "refs.json").read_text())["data"]
@@ -67,3 +69,50 @@ def test_coverage_below_the_definition_is_logged_and_read(
 def test_a_read_refs_json_lacks_is_refused() -> None:
     with pytest.raises(DataError, match="no read 'transfers'"):
         read_net_transfers(reads=Reads(client([]), refs={}))
+
+
+BUSY = ServerError("busy", code="service_unavailable", retryable=True, retry_after=1.0)
+MISSING = NotFoundError("missing", code="not_found", retryable=False)
+
+
+@pytest.mark.parametrize(
+    ("failures", "within", "waits", "raised"),
+    [
+        ([BUSY, BUSY], 600.0, [10.0, 20.0], None),
+        ([BUSY] * READ_ATTEMPTS, 600.0, [10.0, 20.0, 40.0], ServerError),
+        # The second wait would pass the time the attempts share.
+        ([BUSY] * READ_ATTEMPTS, 25.0, [10.0], ServerError),
+        ([MISSING], 600.0, [], NotFoundError),
+        # The data step sets no time, so it takes each read once.
+        ([BUSY], None, [], ServerError),
+    ],
+)
+def test_a_read_that_can_succeed_later_is_taken_again_inside_its_time(
+    monkeypatch: pytest.MonkeyPatch,
+    failures: list[Exception],
+    within: float | None,
+    waits: list[float],
+    raised: type[Exception] | None,
+) -> None:
+    slept: list[float] = []
+    timeouts: list[float | None] = []
+    monkeypatch.setattr(reads_module, "sleep", slept.append)
+    monkeypatch.setattr(reads_module, "monotonic", lambda: sum(slept))
+    left = list(failures)
+    served = client([])
+
+    def fetch(dataset: str, *, timeout: float | None = None) -> SimpleNamespace:
+        timeouts.append(timeout)
+        if left:
+            raise left.pop(0)
+        return served.fetch(dataset)
+
+    reads = Reads(SimpleNamespace(fetch=fetch), refs=REFS, retry_within=within)
+    if raised is None:
+        assert read_net_transfers(reads=reads) == [{"value": 1.0}]
+    else:
+        with pytest.raises(raised):
+            read_net_transfers(reads=reads)
+    assert slept == waits
+    if within is not None:
+        assert timeouts == [within - sum(waits[:taken]) for taken in range(len(waits) + 1)]

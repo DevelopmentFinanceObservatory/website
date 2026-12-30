@@ -27,7 +27,7 @@ REFS = Path(__file__).with_name("refs.json")
 data = {}
 
 # Without a key the client calls the API anonymously, under a per-IP quota.
-with dfo.Client(data_api="v2") as client:
+with dfo.Client() as client:
     for key, question in QUESTIONS.items():
         answer = client.search(question)
         print(answer)

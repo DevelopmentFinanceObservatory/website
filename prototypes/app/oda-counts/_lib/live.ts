@@ -4,7 +4,7 @@
 // latest version the page then reads, so one fetch of a unit serves every donor.
 import type { Client } from '@developmentfinance/client';
 import { RateLimitError } from '@developmentfinance/client/errors';
-import type { Row } from '@developmentfinance/client/types';
+import type { DatasetIdFetchOptions, Row } from '@developmentfinance/client/types';
 
 import { isDatasetId } from '#lib/liveRead.ts';
 import type { Lane, Pacer } from '#lib/pacing.ts';
@@ -81,38 +81,31 @@ export const basisKey = (unit: Unit): string =>
         ? `${unit.currency} current`
         : `${unit.currency} constant ${unit.baseYear}`;
 
-/** The edit of a series' dataset that states `unit`, over the years DFO can convert when some of
+/** The options of a fetch of series `key` in `unit`, over the years DFO can convert when some of
  *  the series' years have no exchange rate, since DFO refuses a unit over a year without one. */
-export const unitEdit = ({ key, dataset }: LiveSeries, unit: Unit, offer: Offer) => {
-    const window = offer.currencies.find(({ code }) => code === unit.currency)?.windows[
-        unit.prices
-    ]?.[key];
+export const unitOptions = (
+    key: SeriesKey,
+    { currency, prices, baseYear }: Unit,
+    offer: Offer,
+): DatasetIdFetchOptions => {
+    const years = offer.currencies.find(({ code }) => code === currency)?.windows[prices]?.[key];
 
     return {
-        base: dataset,
-        set: {
-            unit:
-                unit.prices === 'current'
-                    ? { currency: unit.currency, prices: unit.prices }
-                    : {
-                          currency: unit.currency,
-                          prices: unit.prices,
-                          base_year: unit.baseYear,
-                      },
-            ...(window && { window: { kind: 'range', ...window } }),
-        },
+        currency,
+        priceBasis: prices,
+        ...(prices === 'constant' && { baseYear }),
+        ...(years && { window: [years.from, years.to] }),
     };
 };
 
 /**
  * Why the page refused DFO's figures in a unit:
  *
- * - `dataset`: the edit's answer names no dataset.
  * - `unit`: a row is in another unit than the one asked for.
  * - `empty`: the version holds no figure.
  * - `two_values`: two rows hold a figure for one donor in one year.
  */
-export type RefusalCode = 'dataset' | 'unit' | 'empty' | 'two_values';
+export type RefusalCode = 'unit' | 'empty' | 'two_values';
 
 /** Figures the page will not show, with the reason as `code`. */
 export class ConversionRefusalError extends Error {
@@ -194,19 +187,19 @@ export const seriesFromRows = (
 };
 
 /** The part of a client a conversion uses. */
-export type Converter = Pick<Client, 'fetch' | 'request'>;
+export type Converter = Pick<Client, 'fetch'>;
 
 /** Every series in one unit, for every donor. */
 export type UnitFigures = Record<SeriesKey, SeriesByDonor>;
 
 /**
- * Fetches every series in `unit`, for every donor: the edit that names each series' dataset in the
- * unit, then that dataset's latest version, sent together, each series through `lane`. DFO builds a
- * version the first time anyone asks for one. A series may take `timeoutMs` from the moment it
- * leaves the lane's queue. Rejects with the first error, as the client raises it (`RateLimitError`
- * when DFO refused the address), or as `seriesFromRows` refuses the rows. That first failure, or an
- * abort of `signal`, aborts the other series and takes those still queued out of the lane, so no
- * request goes out after it.
+ * Fetches every series in `unit`, for every donor, together, each series through `lane`. The client
+ * posts the edit that states each series' dataset in the unit, then reads the latest version of the
+ * dataset DFO answers. DFO builds a version the first time anyone asks for one. A series may take
+ * `timeoutMs` from the moment it leaves the lane's queue. Rejects with the first error, as the
+ * client raises it (`RateLimitError` when DFO refused the address), or as `seriesFromRows` refuses
+ * the rows. That first failure, or an abort of `signal`, aborts the other series and takes those
+ * still queued out of the lane, so no request goes out after it.
  */
 export const fetchUnit = async ({
     client,
@@ -250,20 +243,10 @@ export const fetchUnit = async ({
         pick.signal.addEventListener('abort', abortRequest, { once: true });
 
         try {
-            const response = await client.request('POST', '/datasets', {
-                json: unitEdit(one, unit, offer),
+            const data = await client.fetch(one.dataset, {
+                ...unitOptions(one.key, unit, offer),
                 signal: request.signal,
             });
-            const body: unknown = response.json();
-
-            if (!isRecord(body) || !isDatasetId(body.id)) {
-                throw new ConversionRefusalError(
-                    'dataset',
-                    `DFO answered ${response.status} to the edit of ${one.key}, naming no dataset.`,
-                );
-            }
-
-            const data = await client.fetch(body.id, { signal: request.signal });
 
             return [one.key, seriesFromRows(await data.toRows(), one.key, years, unit)];
         } catch (error) {
@@ -370,12 +353,12 @@ export const DAC_CURRENCIES: readonly string[] = [
 
 /** Each monetary series and its current-price dataset, whose edits hold the series in any unit,
  *  from `refs` (refs.json's `data`).
- *  @throws When refs.json lacks a series. */
+ *  @throws When refs.json holds no dataset's id for a series. */
 export const seriesFromRefs = (refs: Readonly<Record<string, { dataset: string }>>): LiveSeries[] =>
     MONETARY.map((key) => {
         const dataset = refs[`${key}/current`]?.dataset;
 
-        if (dataset === undefined) {
+        if (!isDatasetId(dataset)) {
             throw new Error(`refs.json holds no ${key}/current`);
         }
 

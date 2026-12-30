@@ -66,13 +66,11 @@ export type LiveSource = {
 export const isDatasetId = (value: unknown): value is `spec_${string}` =>
     typeof value === 'string' && value.startsWith('spec_');
 
-/** What DFO states of a version, as far as the pages use it: the `cv_` id of each input a derived
- *  version read, by input name, when its data were built, and the params of its warnings by code,
- *  such as how many combinations a step had. */
+/** What DFO states of a version that a Dataset leaves out, as far as the pages use it: the `cv_` id
+ *  of each input a derived version read, by input name, and when its data were built. */
 export type VersionFacts = {
     inputs: Readonly<Record<string, string>>;
     dataBuiltAt: string | null;
-    warnings: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 };
 
 /** A dataset read, with its version's facts when the source is derived or asks for them. */
@@ -93,12 +91,16 @@ export class RowsLeftOutError extends Error {
     }
 }
 
-/** The warnings of `data` that say rows were left out. */
-export const leftOutWarnings = (data: Dataset): { code: LeftOutCode; message: string }[] =>
-    data.warnings.flatMap(({ code, message }) => {
-        const known = LEFT_OUT_CODES.find((each) => each === code);
+/** A warning of a version, with the counts and labels its message states, such as how many
+ *  combinations a step had. */
+export type VersionWarning = Dataset['warnings'][number];
 
-        return known === undefined ? [] : [{ code: known, message }];
+/** The warnings of `data` that say rows were left out. */
+export const leftOutWarnings = (data: Dataset): (VersionWarning & { code: LeftOutCode })[] =>
+    data.warnings.flatMap((warning) => {
+        const code = LEFT_OUT_CODES.find((each) => each === warning.code);
+
+        return code === undefined ? [] : [{ ...warning, code }];
     });
 
 /** One read of a page's sources: each one's rows, and what the read holds beside them. */
@@ -106,9 +108,6 @@ export type SourcesRead<K extends string> = {
     rows: Record<K, Row[]>;
     reads: Record<K, ReadDataset>;
 };
-
-/** The part of a client a read uses. */
-export type Fetcher = Pick<Client, 'fetch' | 'request'>;
 
 /** A page's derivation: its figures from each read's rows. `reads` carries what a read holds
  *  beside its rows, such as its sources. */
@@ -118,6 +117,11 @@ export type Derive<K extends string, T> = (
 ) => T;
 
 type CallOptions = { signal?: AbortSignal; timeout?: number };
+
+/** The part of a client a read uses. */
+export type Fetcher = Pick<Client, 'request'> & {
+    fetch: (dataset: `spec_${string}`, options: CallOptions) => Promise<Dataset>;
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -170,13 +174,6 @@ const readFacts = async (
     return {
         inputs: isTextRecord(facts.inputs) ? facts.inputs : {},
         dataBuiltAt: typeof facts.data_built_at === 'string' ? facts.data_built_at : null,
-        warnings: Object.fromEntries(
-            (Array.isArray(facts.warnings) ? facts.warnings : []).flatMap((warning: unknown) =>
-                isRecord(warning) && typeof warning.code === 'string'
-                    ? [[warning.code, isRecord(warning.params) ? warning.params : {}]]
-                    : [],
-            ),
-        ),
     };
 };
 

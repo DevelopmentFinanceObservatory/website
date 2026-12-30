@@ -41,7 +41,6 @@ const served = (warnings: Parameters<typeof createService>[0]['warnings'] = {}) 
     });
     const client = new Client({
         apiKey: false,
-        dataApi: 'v2',
         fetch: service.fetch,
         maxRetries: 0,
     });
@@ -150,18 +149,12 @@ test('a read that fails rejects with that error', async () => {
 });
 
 test('a version that lacks rows is refused, unless its source expects the warning', async () => {
-    const counts = { step: 'total', input: 'aid', present: 40, expected: 100 };
     const { client } = served({
         [BASE]: [
             { code: 'coverage_below_scope', severity: 'warn', detail: 'No data for 2 places.' },
         ],
         [DERIVED]: [
-            {
-                code: 'combinations_missing',
-                severity: 'warn',
-                detail: '40 of 100.',
-                params: counts,
-            },
+            { code: 'combinations_missing', severity: 'warn', detail: '40 of 100.' },
             { code: 'deflator_missing_omitted', severity: 'warn', detail: '1 entity.' },
         ],
     });
@@ -178,9 +171,7 @@ test('a version that lacks rows is refused, unless its source expects the warnin
             assert.deepEqual(error.codes, ['deflator_missing_omitted']) === undefined,
     );
 
-    const { reads } = await total('combinations_missing', 'deflator_missing_omitted');
-
-    assert.deepEqual(reads.total.facts?.warnings.combinations_missing, counts);
+    await assert.doesNotReject(total('combinations_missing', 'deflator_missing_omitted'));
 });
 
 test('an id that is no dataset is refused before any request', async () => {

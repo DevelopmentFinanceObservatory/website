@@ -13,7 +13,7 @@ import { type Ref, versionOf } from '#lib/liveRead.ts';
 const QUESTIONS = { series: 'OECD headline ODA by provider' };
 
 // Without a key the client calls the API anonymously, under a per-IP quota.
-const client = new Client({ dataApi: 'v2' });
+const client = new Client();
 const data: Record<string, Ref> = {};
 
 for (const [key, question] of Object.entries(QUESTIONS)) {

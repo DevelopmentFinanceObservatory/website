@@ -145,7 +145,7 @@ export type Pacer = Lane & {
 };
 
 /** Waits `ms`, or rejects with `signal`'s reason once it aborts. */
-const pause = (ms: number, signal: AbortSignal | null | undefined): Promise<void> =>
+export const pause = (ms: number, signal: AbortSignal | null | undefined): Promise<void> =>
     new Promise((resolve, reject) => {
         if (signal?.aborted) {
             reject(signal.reason);
@@ -248,12 +248,11 @@ export const pickLane = createLane(PICK_CONCURRENCY);
 
 let client: Client | undefined;
 
-/** The page's anonymous client on the production API's v2, whose requests go through `pacer`'s
+/** The page's anonymous client on the production API, whose requests go through `pacer`'s
  *  `fetch`. DFO serves these reads to DFO pages with no key. Built on first use. */
 export const liveClient = (): Client => {
     client ??= new Client({
         apiKey: false,
-        dataApi: 'v2',
         attemptTimeout: ATTEMPT_TIMEOUT_MS,
         fetch: pacer.fetch,
     });

@@ -89,9 +89,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             attempt_timeout=ATTEMPT_TIMEOUT_S,
             max_retries=MAX_RETRIES,
             headers={"User-Agent": BUILD_USER_AGENT},
-            data_api="v2",
         ) as client:
-            reads = Reads(client, refs=refs)
+            reads = Reads(client, refs=refs, retry_within=CALL_TIMEOUT_S)
             release = ids_release(client)
             archived, current = views(date.fromisoformat(snapshot["read"]), current_ids=release)
             weo = read_weo_file(data / f"weo-{current.base}.json", current)

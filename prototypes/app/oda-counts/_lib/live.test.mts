@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { Client } from '@developmentfinance/client';
 import { RateLimitError } from '@developmentfinance/client/errors';
-import type { Row } from '@developmentfinance/client/types';
+import type { DatasetIdFetchOptions, Row } from '@developmentfinance/client/types';
 
 import { createLane, createPacer } from '#lib/pacing.ts';
 
@@ -30,7 +30,7 @@ import {
     seriesFromRefs,
     seriesFromRows,
     type Unit,
-    unitEdit,
+    unitOptions,
     unitPhrase,
     validBaseYear,
     wasLimited,
@@ -51,16 +51,10 @@ const EUR_2023: Unit = { currency: 'EUR', prices: 'constant', baseYear: 2023 };
 
 const CURRENT: Unit = { ...EUR_2023, prices: 'current' };
 
-test('unitEdit sets the unit on a series, over the years DFO converts where a rate is missing', () => {
-    const [gross] = live.series;
-
-    assert.ok(gross);
-    assert.deepEqual(unitEdit(gross, EUR_2023, offer), {
-        base: gross.dataset,
-        set: { unit: { currency: 'EUR', prices: 'constant', base_year: 2023 } },
-    });
-    assert.deepEqual(unitEdit(gross, CURRENT, offer).set, {
-        unit: { currency: 'EUR', prices: 'current' },
+test('unitOptions asks for the unit, over the years DFO converts where a rate is missing', () => {
+    assert.deepEqual(unitOptions('gross', CURRENT, offer), {
+        currency: 'EUR',
+        priceBasis: 'current',
     });
 
     const cut: Offer = {
@@ -70,11 +64,8 @@ test('unitEdit sets the unit on a series, over the years DFO converts where a ra
         })),
     };
 
-    assert.deepEqual(unitEdit(gross, CURRENT, cut).set, {
-        unit: { currency: 'EUR', prices: 'current' },
-        window: { kind: 'range', from: 2016, to: 2024 },
-    });
-    assert.equal('window' in unitEdit(gross, EUR_2023, cut).set, false);
+    assert.deepEqual(unitOptions('gross', CURRENT, cut).window, [2016, 2024]);
+    assert.equal('window' in unitOptions('gross', EUR_2023, cut), false);
 });
 
 const EUR_CELL = '{"base_year":2023,"currency":"EUR","prices":"constant"}';
@@ -126,27 +117,24 @@ test('seriesFromRows refuses another unit, no figure, and two figures for one ye
     }
 });
 
-type Edit = ReturnType<typeof unitEdit>;
-
 /**
  * The page's client on a stand-in network that answers each edit with a dataset, or `refusal`,
  * through a pacer whose `fetch` the client uses.
  */
 const editsOver = (refusal: () => Response) => {
-    const sent: { url: string; body: Edit }[] = [];
+    const sent: { url: string; body: unknown }[] = [];
     const pacer = createPacer({
         limit: 4,
         fetch: async (input, init) => {
             const request = new Request(input, init);
 
-            sent.push({ url: request.url, body: (await request.json()) as Edit });
+            sent.push({ url: request.url, body: await request.json() });
 
             return refusal();
         },
     });
     const client = new Client({
         apiKey: false,
-        dataApi: 'v2',
         fetch: pacer.fetch,
         maxRetries: 0,
     });
@@ -194,7 +182,10 @@ test("fetchUnit rejects a 429 as the client's RateLimitError, with the allowance
     assert.deepEqual(sent, [
         {
             url: 'https://developmentfinance.org/v2/datasets',
-            body: unitEdit(live.series[0]!, EUR_2023, offer),
+            body: {
+                base: live.series[0]!.dataset,
+                set: { unit: { currency: 'EUR', prices: 'constant', base_year: 2023 } },
+            },
         },
     ]);
 });
@@ -233,22 +224,19 @@ test('a failed pick is put down to the limits only on a refusal or a wait for th
     assert.equal(wasLimited(heldPick, { allowance: () => null }), false);
 });
 
-/** A converter that names a dataset for each edit after `ms` and serves ROWS for it, or fails
- *  the `failAt`th edit it is sent. */
+/** A converter that serves ROWS for each fetch after `ms`, or fails the `failAt`th. */
 const timedConverter = ({ ms = 1, failAt }: { ms?: number; failAt?: number } = {}) => {
     const signals: AbortSignal[] = [];
-    const edits: Edit[] = [];
-    const fetched: string[] = [];
+    const fetched: { dataset: string; options: DatasetIdFetchOptions }[] = [];
     let running = 0;
     let most = 0;
     const client = {
-        request: async (
-            _method: string,
-            _path: string,
-            { json, signal }: { json: Edit; signal: AbortSignal },
+        fetch: async (
+            dataset: string,
+            { signal, ...options }: DatasetIdFetchOptions & { signal: AbortSignal },
         ) => {
             signals.push(signal);
-            edits.push(json);
+            fetched.push({ dataset, options });
             running += 1;
             most = Math.max(most, running);
             const index = signals.length;
@@ -268,32 +256,26 @@ const timedConverter = ({ ms = 1, failAt }: { ms?: number; failAt?: number } = {
                 throw new Error('connection reset');
             }
 
-            return { status: 201, json: () => ({ id: `${json.base} in euros` }) };
-        },
-        fetch: async (id: string) => {
-            fetched.push(id);
-
             return { toRows: async () => ROWS };
         },
-    } as unknown as Converter; // the part of a response and a dataset fetchUnit reads
+    } as unknown as Converter; // the part of a dataset fetchUnit reads
 
-    return { client, signals, edits, fetched, most: () => most };
+    return { client, signals, fetched, most: () => most };
 };
 
 const KEYS = live.series.map(({ key }) => key);
 
-test("fetchUnit reads every donor's figures from the dataset each edit names, within the lane", async () => {
-    const { client, edits, fetched, most } = timedConverter();
+test("fetchUnit reads every donor's figures of each series in the unit, within the lane", async () => {
+    const { client, fetched, most } = timedConverter();
     const figures = await fetchUnit({ ...FRANCE_EUR, client, lane: createLane(3) });
 
     assert.equal(most(), 3);
     assert.deepEqual(
-        edits,
-        live.series.map((one) => unitEdit(one, EUR_2023, offer)),
-    );
-    assert.deepEqual(
-        fetched.toSorted(),
-        live.series.map(({ dataset }) => `${dataset} in euros`).toSorted(),
+        fetched,
+        live.series.map(({ key, dataset }) => ({
+            dataset,
+            options: unitOptions(key, EUR_2023, offer),
+        })),
     );
     assert.deepEqual(Object.keys(figures), KEYS);
 
@@ -302,17 +284,6 @@ test("fetchUnit reads every donor's figures from the dataset each edit names, wi
     assert.ok(KEYS.every((key) => finland[key].join() === ',5,,'));
     // A donor DFO serves no row for is blank.
     assert.deepEqual(basisOf(figures, 'country/ESP', YEARS).gross, [null, null, null, null]);
-});
-
-test('fetchUnit refuses an answer that names no dataset', async () => {
-    const client = {
-        request: async () => ({ status: 302, json: () => ({}) }),
-    } as unknown as Converter; // the part of a response fetchUnit reads
-
-    await assert.rejects(
-        fetchUnit({ ...FRANCE_EUR, client, lane: createLane(4) }),
-        refused('dataset'),
-    );
 });
 
 test('fetchUnit sends none of its queued series after one fails, and aborts those in flight', async () => {

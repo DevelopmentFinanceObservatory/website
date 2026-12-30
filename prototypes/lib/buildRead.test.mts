@@ -4,6 +4,7 @@ import path from 'node:path';
 import test, { mock } from 'node:test';
 
 import { StoredVersions } from '@developmentfinance/client';
+import { NotFoundError, ServerError } from '@developmentfinance/client/errors';
 import type { Row } from '@developmentfinance/client/types';
 
 import {
@@ -12,6 +13,7 @@ import {
     checkOneVersionPerSpec,
     createBuildClient,
     readChecked,
+    READ_ATTEMPTS,
     readNewest,
     stamped,
 } from './buildRead.ts';
@@ -200,6 +202,84 @@ test('fails the build when the read again still rests on one dataset at two vers
 
         await assert.rejects(readNewest('p', sources, valueOf, { client, lane }));
         assert.equal(versionRequests(asked), 4);
+    });
+});
+
+/** A build read of one dataset whose first `failures.length` fetches fail with them, on a clock
+ *  that only the waits and `took`, the time a fetch takes, move. */
+const failingRead = async (
+    failures: readonly Error[],
+    { timeout = BUILD_TIMEOUT_MS, took = 0 },
+) => {
+    const { client, lane } = served();
+    const [waits, timeouts]: number[][] = [[], []];
+    let clock = 0;
+    const read = readNewest('p', { aid: sources.aid }, valueOf, {
+        client: {
+            request: client.request.bind(client),
+            fetch: async (dataset, options) => {
+                const failure = failures[timeouts.length];
+
+                timeouts.push(options.timeout ?? 0);
+                clock += took;
+
+                if (failure !== undefined) {
+                    throw failure;
+                }
+
+                return client.fetch(dataset, options);
+            },
+        },
+        lane,
+        timeout,
+        now: () => clock,
+        sleep: async (ms) => {
+            waits.push(ms);
+            clock += ms;
+        },
+    });
+    const [result] = await Promise.allSettled([read]);
+
+    return {
+        waits,
+        timeouts,
+        outcome: result.status === 'fulfilled' ? result.value.value : result.reason.cause,
+    };
+};
+
+test('takes a read that can succeed later again, with growing waits inside its timeout', async () => {
+    const busy = (retryAfterMs: number | null = 1000) =>
+        new ServerError({
+            code: 'network_error',
+            status: 503,
+            retryable: true,
+            retryAfterMs,
+        });
+    const missing = new NotFoundError({ code: null, status: 404 });
+
+    await quietly(async () => {
+        assert.deepEqual(await failingRead([busy(), busy(45_000)], { took: 1000 }), {
+            waits: [10_000, 45_000],
+            timeouts: [600_000, 589_000, 543_000],
+            outcome: [200],
+        });
+
+        const down = Array.from({ length: READ_ATTEMPTS }, () => busy());
+        const given = await failingRead(down, {});
+
+        assert.deepEqual(given.waits, [10_000, 20_000, 40_000]);
+        assert.equal(given.outcome, down.at(-1));
+
+        // The second wait would pass the read's own timeout.
+        const short = await failingRead(down, { timeout: 25_000 });
+
+        assert.deepEqual(short.waits, [10_000]);
+        assert.equal(short.outcome, down[1]);
+
+        const refused = await failingRead([missing], {});
+
+        assert.deepEqual(refused.waits, []);
+        assert.equal(refused.outcome, missing);
     });
 });
 
