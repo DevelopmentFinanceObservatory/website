@@ -35,11 +35,13 @@ const api = (resource, ...options) =>
         { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] },
     );
 
+// The file comes as a base64 blob, because `gh api` replaces the escaped control
+// characters in a JSON body, which the contract's patterns hold.
 const readUpstream = ([path, ...others], ref) => {
     try {
-        return JSON.parse(
-            api(`contents/${path}?ref=${ref}`, '-H', 'Accept: application/vnd.github.raw+json'),
-        );
+        const { sha } = JSON.parse(api(`contents/${path}?ref=${ref}`));
+        const { content } = JSON.parse(api(`git/blobs/${sha}`));
+        return JSON.parse(Buffer.from(content, 'base64').toString('utf8'));
     } catch (error) {
         if (others.length > 0 && String(error.stderr).includes('HTTP 404')) {
             return readUpstream(others, ref);
