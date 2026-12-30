@@ -15,6 +15,7 @@ from pipeline.countries import ISO3
 from pipeline.errors import DataError
 
 DATA = Paths.default().out
+VERSIONS = [{"specId": "spec_1", "contentVersion": "cv_1"}]
 
 
 @pytest.fixture
@@ -23,19 +24,19 @@ def build(monkeypatch) -> SimpleNamespace:
 
     `state["missing"]` sets the countries lacking a core series, `state["raise"]`
     a refusal of the DFO reads, `state["releases"]` the IDS release each lookup
-    answers in turn, and `state["transfers"]` the members whose net transfers
-    the run read.
+    answers in turn, and `state["transfers"]` how often the run read the net
+    transfers.
     """
     state: dict = {
         "missing": [],
         "raise": None,
         "clients": [],
         "releases": ["November 2026", "November 2026"],
-        "transfers": None,
+        "transfers": 0,
     }
 
-    def read_net_transfers(iso3s, *, reads):
-        state["transfers"] = list(iso3s)
+    def read_net_transfers(*, reads):
+        state["transfers"] += 1
         return []
 
     def client(**options: object):
@@ -45,8 +46,7 @@ def build(monkeypatch) -> SimpleNamespace:
     def fetch_dfo(view, *, reads, ledger):
         if state["raise"]:
             raise DataError(state["raise"])
-        assert reads.mode is stored.Mode.STORED
-        reads.sources["service"] = {"versions": [], "freshness": "current"}
+        reads.sources["service"] = VERSIONS
         return {}, {}
 
     def assemble_view(view, panel, **_: object) -> Assembled:
@@ -79,12 +79,12 @@ def test_prints_the_2025_view_and_the_versions_read(build, capsys) -> None:
     assert out["view"]["vintage"]["ids"] == "November 2026"
     assert [country["iso3"] for country in out["view"]["countries"]] == list(ISO3)
     assert out["defaultYear"] == 2025
-    assert out["sources"] == {"service": {"versions": [], "freshness": "current"}}
+    assert out["sources"] == {"service": VERSIONS}
     # The capacity vintage is the day reference.json records for the view, not the build day.
     reference = json.loads((DATA / "reference.json").read_text())["data"]
     assert out["view"]["vintage"]["capacityAsOf"] == reference["views"]["2025"]["read"]
-    # It reads the 75 members' net transfers, for the build to check their version.
-    assert len(build.state["transfers"]) == 75
+    # It reads the net transfers, for the build to check their version.
+    assert build.state["transfers"] == 1
     # The build reads anonymously.
     assert build.state["clients"][0]["api_key"] is False
     # It names itself, so DFO's analytics counts its reads as the build's.
@@ -119,7 +119,7 @@ def test_an_ids_release_that_changes_while_the_run_reads_exits_1(build, capsys) 
 def test_a_missing_committed_file_exits_1_before_any_read(
     build, capsys, monkeypatch, tmp_path: Path
 ) -> None:
-    for name in ("refs.json", "reference.json", "groups.csv", "weo-2025.json"):
+    for name in ("refs.json", "reference.json", "weo-2025.json"):
         shutil.copy(DATA / name, tmp_path / name)
     monkeypatch.setattr(stored, "Paths", SimpleNamespace(default=lambda: Paths(tmp_path, tmp_path)))
     assert build.main([]) == 1

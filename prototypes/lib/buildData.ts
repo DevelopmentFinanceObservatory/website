@@ -1,5 +1,5 @@
 // The files the build's reads leave for `next build`. `pnpm read` (scripts/read.mts) runs every
-// build-read page's `build` (./buildRead.ts) in one process through one set of lanes and writes
+// build-read page's `build` (./buildRead.ts) in one process through one lane and writes
 // each result to .build-data/<page>.json, which git ignores. A page's server components read
 // their file through `readBuilt`. Under `next build` a missing file fails the build. Under
 // `next dev` it runs the page's `build` once per process and writes the file, so `pnpm dev`
@@ -8,9 +8,8 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { ANALYSIS_CONCURRENCY, READ_CONCURRENCY, type ReadLanes } from './liveRead.ts';
-import { type BuildPage, buildLanes } from './buildRead.ts';
-import { createLane } from './pacing.ts';
+import { type BuildPage, buildLane } from './buildRead.ts';
+import type { Lane } from './pacing.ts';
 
 /** The directory under `prototypes/` the build's reads write to. */
 export const BUILD_DATA_DIR = '.build-data';
@@ -52,8 +51,8 @@ const writeBuilt = <T>(dir: string, page: string, data: T): T => {
 export type ReadPagesOptions = {
     /** Where the files go. */
     dir: string;
-    /** The lanes every page's reads share. */
-    lanes?: ReadLanes;
+    /** The lane every page's reads share, the build's unless given. */
+    lane?: Lane;
     /** Stands in for the clock that times each page. */
     now?: () => number;
 };
@@ -62,8 +61,8 @@ export type ReadPagesOptions = {
 export type PageTiming = { page: string; ms: number };
 
 /**
- * Runs every page's `build` at once through one set of lanes, so the gateway's allowances hold
- * across pages, and writes each result to `dir`. Clears `dir` first, so no file outlives a
+ * Runs every page's `build` at once through one lane, so the bound on reads in flight
+ * holds across pages, and writes each result to `dir`. Clears `dir` first, so no file outlives a
  * failed read.
  *
  * @throws An error naming each page that failed, whose cause is the failure, or an
@@ -71,11 +70,7 @@ export type PageTiming = { page: string; ms: number };
  */
 export const readPages = async (
     pages: readonly BuildPage<unknown>[],
-    {
-        dir,
-        lanes = { reads: createLane(READ_CONCURRENCY), recipes: createLane(ANALYSIS_CONCURRENCY) },
-        now = Date.now,
-    }: ReadPagesOptions,
+    { dir, lane = buildLane, now = Date.now }: ReadPagesOptions,
 ): Promise<PageTiming[]> => {
     rmSync(dir, { recursive: true, force: true });
 
@@ -83,7 +78,7 @@ export const readPages = async (
         pages.map(async ({ name, build }) => {
             const started = now();
 
-            writeBuilt(dir, name, await build({ lanes }));
+            writeBuilt(dir, name, await build({ lane }));
 
             return { page: name, ms: now() - started };
         }),
@@ -157,7 +152,7 @@ export const readBuilt = async <T>(
         }
 
         const read = page
-            .build({ lanes: buildLanes })
+            .build({ lane: buildLane })
             .then((data) => writeBuilt(dir, page.name, data));
 
         building.set(page.name, read);

@@ -1,23 +1,23 @@
 // How a built page learns, in the browser, whether DFO has stored newer data than its build
-// read. The build records DFO's stored versions of every spec its reads took (`readChecked`,
-// ./buildRead.ts). After paint the page asks DFO for the same specs' stored versions in one GET
-// (`client.storedVersions`), which edge caches may answer for up to five minutes. When no spec
-// changed, the page reads nothing. When any did, it reads every source again at DFO's newest
-// stored versions (`readStored`, ./liveRead.ts) and derives its figures as the build does, since
-// each page derives its figures from all its sources together, and shows them in place of the
-// built ones. Reads that took one spec at two versions, as when DFO stored a version between two
-// of them, mix two releases and are refused, as the build refuses them (`checkOneVersionPerSpec`,
-// ./versions.ts). Any failure, a figure check the new rows break included, leaves the built
-// figures.
+// read. The build records the version it took of every base dataset behind its figures
+// (`readChecked`, ./buildRead.ts). After paint the page asks DFO for the same datasets' latest
+// versions (`client.storedVersions`), one GET per dataset, which DFO does not count against the
+// address and edge caches may answer for a minute. When none changed, the page reads nothing. When
+// any did, it reads every source again (`readSources`, ./liveRead.ts) and derives its figures as
+// the build does, since each page derives its figures from all its sources together, and shows
+// them in place of the built ones. Reads that took one dataset at two versions, as when DFO stored
+// a version between two of them, mix two releases and are refused, as the build refuses them
+// (`checkOneVersionPerSpec`, ./versions.ts). Any failure, a figure check the new rows break
+// included, leaves the built figures.
 //
 // The check and the reads go through the page's anonymous client and pacer (./pacing.ts), as
 // every other browser read does. The page's root carries the outcome as `data-stored-check`.
-import { type Client, type Dataset, type Spec, StoredVersions } from '@developmentfinance/client';
+import { type Client, type Spec, StoredVersions } from '@developmentfinance/client';
 import type { StoredVersionsJson } from '@developmentfinance/client/types';
 
-import { type Derive, type LiveSource, readStored, STORED_TIMEOUT_MS } from './liveRead.ts';
+import { type Derive, type LiveSource, readSources, STORED_TIMEOUT_MS } from './liveRead.ts';
 import { type Lane, liveClient, pacer } from './pacing.ts';
-import { checkOneVersionPerSpec, datasetVersionsOf } from './versions.ts';
+import { checkOneVersionPerSpec, versionsRead } from './versions.ts';
 
 /** A page root's `data-stored-check`: `checking` until DFO answers, `unchanged` when DFO
  *  stores nothing newer than the build read, `refreshed` when the page shows figures read
@@ -69,18 +69,17 @@ export const retrievedParts = (retrieved: string): { day: string; time: string }
 };
 
 /** The part of a client the check uses. */
-export type StoredChecker = Pick<Client, 'fetch' | 'storedVersions'>;
+export type StoredChecker = Pick<Client, 'fetch' | 'request' | 'storedVersions'>;
 
-/** The specs a check names, as specs. A spec target needs only its id, and the client sends
- *  the ids sorted, so the request matches the one every other reader of the page sends. */
+/** The datasets a check names, as the client takes them. A target needs only its id. */
 const specsOf = (built: StoredVersions): Spec[] =>
     Object.keys(built.heads).map((spec_id) => ({ spec_id, definition: {} }));
 
 /**
- * Checks DFO's stored versions of the specs `stored` names and, when any changed, reads every
+ * Checks DFO's latest versions of the datasets `stored` names and, when any changed, reads every
  * source of `load()` again and derives the page's figures. Resolves `failed`, logging only to
  * `console.debug`, when the check, the load, a read or the derivation fails, the reads took one
- * spec at two versions, or `signal` aborts.
+ * dataset at two versions, or `signal` aborts.
  * `client`, `lane` and `now` stand in for the page's client, pacer and clock, as a test does.
  */
 export const refreshIfNewer = async <K extends string, T>({
@@ -110,21 +109,13 @@ export const refreshIfNewer = async <K extends string, T>({
         }
 
         const { sources, derive } = await load();
-        const read = await readStored(sources, derive, { client, signal });
+        const { rows, reads } = await readSources(sources, { client, signal });
 
-        checkOneVersionPerSpec(
-            'the page',
-            Object.fromEntries(
-                Object.entries<Dataset>(read.datasets).map(([key, dataset]) => [
-                    key,
-                    { versions: datasetVersionsOf(dataset), freshness: dataset.freshness },
-                ]),
-            ),
-        );
+        checkOneVersionPerSpec('the page', versionsRead(sources, reads));
 
         return {
             status: 'refreshed',
-            value: read.value,
+            value: derive(rows, reads),
             retrieved: new Date(now()).toISOString(),
         };
     } catch (error) {

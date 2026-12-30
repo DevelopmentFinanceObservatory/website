@@ -22,7 +22,7 @@ export type Country = {
     globalFundMulti: number[];
 };
 
-/** A country's UNAIDS figures, from the UNAIDS reads in _data/live-refs.json. */
+/** A country's UNAIDS figures, from the UNAIDS datasets in _data/refs.json. */
 export type UnaidsFigures = {
     /** UNAIDS estimate of people living with HIV in the last year; null where none is held */
     plhiv: number | null;

@@ -56,7 +56,7 @@ def outside_provenance(
 
     `outside` names each source, from the `preloads` the file was built on, which
     `pnpm check:data` requires of every committed data file a build-read page
-    keeps beside its refs. `retrieved` is the UTC stamp of the run that pinned the refs.
+    keeps beside its refs. `retrieved` is the UTC stamp of the run that read the reference data.
     """
     return {
         **base_provenance(sdk_version=sdk_version, query=query, retrieved=retrieved),

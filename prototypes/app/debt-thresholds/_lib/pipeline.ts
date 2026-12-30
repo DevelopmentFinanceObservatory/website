@@ -1,17 +1,17 @@
 // The page's 2025 view, made at build time by the Python pipeline the data step runs
 // (_data/pipeline), so the page shows what the step would compute, with no port to TypeScript.
-// `runPipeline` starts `_data/build.py` with `uv run --script` (uv installs the SDK its PEP 723
-// header pins) and reads the JSON it prints: the view, the year the page opens on, and each DFO
-// read's versions and freshness (`pipeline.stored`). The child sends one request at a time, so it
-// holds one slot of the build's reads lane while it runs. It takes no slot of the recipes lane,
-// which would hold back the other pages' recipes for the whole run, so one of its recipes can
-// run beside their two. Runs on the server only.
+// `runPipeline` starts `_data/build.py` with `uv run --script` (uv installs the SDK wheel its PEP
+// 723 header names) and reads the JSON it prints: the view, the year the page opens on, and the
+// version each DFO read took (`pipeline.stored`). The child sends one request at a time, so it
+// holds one slot of the build's lane while it runs. Its requests count against the same allowance
+// as the other pages' and pass no pacer, so its client waits and sends a refused one again. Runs
+// on the server only.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 
 import type { ViewData } from '../_data/types.ts';
 
-import type { BuildSource, SourcedRead } from '#lib/buildRead.ts';
+import type { SourcedRead, StoredVersion } from '#lib/buildRead.ts';
 import type { Lane } from '#lib/pacing.ts';
 
 /** The entry point the build runs, under the build's working directory, `prototypes/`. */
@@ -26,7 +26,7 @@ export const PIPELINE_SCRIPT = path.join(
 /** How many lines of the child's log an error carries. */
 const LOG_TAIL = 20;
 
-/** What the pipeline makes of DFO's newest stored data. */
+/** What the pipeline makes of the latest data DFO holds. */
 export type BuiltThresholds = {
     /** The 2025 view. */
     view: ViewData;
@@ -35,7 +35,7 @@ export type BuiltThresholds = {
 };
 
 /** What `_data/build.py` prints. */
-type Printed = BuiltThresholds & { sources: Record<string, BuildSource> };
+type Printed = BuiltThresholds & { sources: Record<string, StoredVersion[]> };
 
 /** How long a stopped child's process group has after SIGTERM before SIGKILL. */
 export const KILL_GRACE_MS = 5_000;
@@ -128,6 +128,17 @@ export const spawnChild: Spawn = (command, args, { timeout, signal, grace = KILL
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** Whether `value` is the versions of one read, which the build compares with its own reads. */
+const isVersions = (value: unknown): value is StoredVersion[] =>
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+        (one) =>
+            isRecord(one) &&
+            typeof one.specId === 'string' &&
+            typeof one.contentVersion === 'string',
+    );
+
 /**
  * The view, the year and the sources in the child's stdout.
  *
@@ -148,7 +159,8 @@ export const parsePrinted = (stdout: string): Printed => {
         !Array.isArray(printed.view.countries) ||
         typeof printed.defaultYear !== 'number' ||
         !isRecord(printed.sources) ||
-        Object.keys(printed.sources).length === 0
+        Object.keys(printed.sources).length === 0 ||
+        !Object.values(printed.sources).every(isVersions)
     ) {
         throw new Error('build.py printed JSON without a view, a default year and its sources.');
     }
@@ -162,8 +174,8 @@ export type RunPipelineOptions = {
     timeout: number;
     /** Stops the child when it aborts, as when the page's other read fails. */
     signal?: AbortSignal;
-    /** The build's reads lane, one slot of which the child holds. */
-    reads?: Lane;
+    /** The build's lane, one slot of which the child holds. */
+    lane?: Lane;
     /** Stands in for starting the child, as a test does. */
     run?: Spawn;
 };
@@ -177,14 +189,14 @@ export type RunPipelineOptions = {
 export const runPipeline = async ({
     timeout,
     signal,
-    reads,
+    lane,
     run = spawnChild,
 }: RunPipelineOptions): Promise<SourcedRead<string, BuiltThresholds>> => {
     const task = () => run('uv', ['run', '--script', PIPELINE_SCRIPT], { timeout, signal });
     let child: Ended;
 
     try {
-        child = await (reads === undefined ? task() : reads.run(task));
+        child = await (lane === undefined ? task() : lane.run(task));
     } catch (error) {
         throw new Error(
             'Could not start uv, which runs the 2025 view. Install uv (https://docs.astral.sh/uv/).',

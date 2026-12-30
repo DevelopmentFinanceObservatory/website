@@ -14,7 +14,6 @@ from pipeline.countries import COUNTRIES, ISO3
 from pipeline.errors import DataError
 from pipeline.panel import Series
 from pipeline.provenance import Ledger
-from pipeline.sources.pinned import Mode
 
 if TYPE_CHECKING:
     import httpx
@@ -50,7 +49,7 @@ def view_snapshots(
     both: Sequence[View],
     committed: Mapping[str, Snapshot],
     *,
-    mode: Mode,
+    refresh: bool,
     client: httpx.Client,
     today: date,
 ) -> dict[str, Snapshot]:
@@ -63,9 +62,9 @@ def view_snapshots(
     snapshots: dict[str, Snapshot] = {}
     for view in both:
         base = str(view.base)
-        if base in committed and (mode is Mode.PLAIN or view.archived):
+        if base in committed and (view.archived or not refresh):
             snapshots[base] = committed[base]
-        elif mode is Mode.PLAIN:
+        elif not refresh:
             raise DataError(f"reference.json has no {base} view; run with --refresh.")
         else:
             snapshots[base] = read_reference(view, client=client, today=today)

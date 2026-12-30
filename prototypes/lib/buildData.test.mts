@@ -68,13 +68,13 @@ test('readPages refuses data JSON cannot carry', async () => {
     );
 });
 
-test("readPages runs every page's reads through one set of lanes", async () => {
+test("readPages runs every page's reads through one lane", async () => {
     const limit = 2;
     const seen = { now: 0, most: 0 };
     const page = (name: string): BuildPage<number> => ({
         name,
         build: async (options) => {
-            const lane = options?.lanes?.reads;
+            const lane = options?.lane;
 
             assert.ok(lane);
 
@@ -95,7 +95,7 @@ test("readPages runs every page's reads through one set of lanes", async () => {
 
     await readPages([page('a'), page('b')], {
         dir: scratch(),
-        lanes: { reads: createLane(limit), recipes: createLane(1) },
+        lane: createLane(limit),
     });
 
     assert.equal(seen.most, limit);

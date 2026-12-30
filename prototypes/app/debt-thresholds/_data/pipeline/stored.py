@@ -1,14 +1,14 @@
-"""The page's build of the 2025 view, from DFO's newest stored data.
+"""The page's build of the 2025 view, from the latest data DFO holds.
 
 The prototypes build (`pnpm read`) runs `build.py` as a child process of the
-page's `_lib/build.ts`. `main` reads every DFO read refs.json holds at the
-version DFO stores as the newest of its spec (`Mode.STORED`), one request at a
-time, so the child holds one of the build's read slots. It reads nothing else
+page's `_lib/build.ts`. `main` reads every dataset refs.json names at its latest
+version (`pipeline.sources.reads`), one request at a time, so the child holds one
+slot of the build's lane. It reads nothing else
 over the network: the WEO series, the US rate, IDA status and capacities come
 from the files the data step committed (weo-2025.json, reference.json,
 capacity.csv), and it makes no FRED, World Bank or IMF request.
 
-It also reads the `transfers` ref, which the page's build reads itself, so the
+It also reads the `transfers` dataset, which the page's build reads itself, so the
 build can check that the net transfers come from the IDS release the 2025 view
 names. The view's capacity vintage is the day reference.json records for it.
 
@@ -17,9 +17,7 @@ It prints one JSON object on stdout:
 - `view`: the 2025 view, as `pipeline.build.view_data` shapes it.
 - `defaultYear`: 2025, or 2024 when more than `MAX_MISSING` countries lack a
   core series in 2025, so the page opens on the committed 2024 view.
-- `sources`: by read key, the dataset versions read (`specId`, `contentVersion`)
-  and DFO's freshness, combined over the key's reads by `worst_freshness`. A
-  spec read at two versions in one run makes each key that read it `pending`.
+- `sources`: by read key, the dataset versions read (`specId`, `contentVersion`).
 
 Its log goes to stderr. A failed read or a refused check (`DataError`), such as
 a release whose actuals no longer end in 2025, a missing committed file, or an
@@ -43,17 +41,20 @@ from pipeline.coverage import listed
 from pipeline.errors import DataError
 from pipeline.provenance import Ledger
 from pipeline.sources.dfo_api import fetch_dfo, ids_release
-from pipeline.sources.pinned import Mode, Reads
+from pipeline.sources.reads import Reads
 from pipeline.sources.reference import load_capacity, snapshot_values
 from pipeline.sources.transfers import read_net_transfers
 from pipeline.sources.weo import read_weo_file
-from pipeline.transfers import parse_groups
 
 log = logging.getLogger("pipeline")
 
-# How long each DFO call may take, retries and a cold build included, as the
-# build's own reads may (BUILD_TIMEOUT_MS in lib/buildRead.ts).
-CALL_TIMEOUT_S = 300.0
+# How long each DFO call may take, retries and a dataset's build included, how long
+# one attempt may, and how often a refused request is sent again, as the build's own
+# reads do (BUILD_TIMEOUT_MS and BUILD_RETRIES in lib/buildRead.ts, ATTEMPT_TIMEOUT_MS
+# in lib/pacing.ts).
+CALL_TIMEOUT_S = 600.0
+ATTEMPT_TIMEOUT_S = 120.0
+MAX_RETRIES = 8
 
 # The User-Agent of every client the build creates, so DFO's analytics counts the
 # build's reads as internal traffic (BUILD_USER_AGENT in lib/buildRead.ts).
@@ -61,9 +62,9 @@ BUILD_USER_AGENT = "dfo-prototypes-build/1"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Build the 2025 view from DFO's newest stored data and print it; return the exit code."""
+    """Build the 2025 view from the latest data DFO holds and print it; return the exit code."""
     parser = argparse.ArgumentParser(
-        description="Build the debt-thresholds 2025 view from DFO's newest stored data."
+        description="Build the debt-thresholds 2025 view from the latest data DFO holds."
     )
     parser.parse_args(argv)
 
@@ -75,10 +76,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     data = Paths.default().out
     try:
-        committed = read_data(data / "refs.json")
+        refs = read_data(data / "refs.json")
         reference = read_data(data / "reference.json")
         capacity_csv = committed_file(data / "capacity.csv")
-        members = parse_groups(committed_file(data / "groups.csv").read_text().splitlines())
         snapshot = reference["views"].get(str(CURRENT_BASE))
         if snapshot is None:
             raise DataError(f"reference.json has no {CURRENT_BASE} view; run the data step.")
@@ -86,16 +86,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         with dfo.Client(
             api_key=False,
             timeout=CALL_TIMEOUT_S,
-            max_retries=3,
+            attempt_timeout=ATTEMPT_TIMEOUT_S,
+            max_retries=MAX_RETRIES,
             headers={"User-Agent": BUILD_USER_AGENT},
         ) as client:
-            reads = Reads(client, mode=Mode.STORED, committed=committed)
+            reads = Reads(client, refs=refs, retry_within=CALL_TIMEOUT_S)
             release = ids_release(client)
             archived, current = views(date.fromisoformat(snapshot["read"]), current_ids=release)
             weo = read_weo_file(data / f"weo-{current.base}.json", current)
             ledger = Ledger()
             panel, creditor_sums = fetch_dfo(current, reads=reads, ledger=ledger)
-            read_net_transfers([member["iso3"] for member in members], reads=reads)
+            read_net_transfers(reads=reads)
             # The view names the release DFO held before its reads; one that changed
             # while they ran may name other data than they read.
             after = ids_release(client)

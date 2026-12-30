@@ -1,103 +1,53 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 
-import { DatasetRef, StoredVersions } from '@developmentfinance/client';
+import { Client } from '@developmentfinance/client';
 
-import type { LiveSource } from './liveRead.ts';
 import { createLane } from './pacing.ts';
-import { refreshIfNewer, retrievedParts, settledState, type StoredChecker } from './storedCheck.ts';
+import { refreshIfNewer, retrievedParts, settledState } from './storedCheck.ts';
+import { type Asked, createService, refusal, specId, versionId } from './testService.mts';
 
-const SPEC = `spec_${'a'.repeat(32)}`;
-const OTHER = `spec_${'e'.repeat(32)}`;
-const VERSION = `cv_${'b'.repeat(32)}`;
-const NEWER = `cv_${'d'.repeat(32)}`;
+const [SPEC, OTHER, DERIVED] = [specId('a'), specId('b'), specId('c')];
+const [VERSION, NEWER, CALCULATED] = [versionId('d'), versionId('e'), versionId('f')];
 
-const refJson = {
-    format_version: 1,
-    members: [
-        {
-            parts: [],
-            sentence: 'Germany ODA to Kenya',
-            spec: { spec_id: SPEC, definition: { schema_version: 1, spec_id: SPEC, identity: {} } },
-            content_version: VERSION,
-            artifact: {
-                digest: `sha256:${'c'.repeat(64)}`,
-                rendering: { format: 'parquet', bundle: false },
-            },
-        },
-    ],
-};
-
-/** The build's check: SPEC and OTHER at VERSION. */
+/** The versions the build read: SPEC and OTHER at VERSION. */
 const BUILT = {
-    format_version: 1 as const,
+    format_version: 2 as const,
     heads: [
         { spec_id: SPEC, content_version: VERSION },
         { spec_id: OTHER, content_version: VERSION },
     ],
 };
 
-/** A check whose SPEC holds `version`. */
-const checkWith = (version: string | null) =>
-    StoredVersions.fromJSON({
-        ...BUILT,
-        heads: [
-            { spec_id: SPEC, content_version: version },
-            { spec_id: OTHER, content_version: VERSION },
-        ],
-    });
-
-/** A ref of SPEC at `version`, as a read returns it. */
-const refAt = (version: string) =>
-    DatasetRef.fromJSON({
-        ...refJson,
-        members: [{ ...refJson.members[0]!, content_version: version }],
-    });
-
-/** A stand-in client whose check answers `check`, or throws it when it is an Error, and whose
- *  reads answer one row holding `value`, or throw `value` when it is an Error. The nth read
- *  takes SPEC at `versions[n]`, VERSION once they run out. */
-const stubClient = (
-    check: StoredVersions | Error,
-    value: number | Error = 7,
-    versions: readonly string[] = [],
+/** A client on a stand-in service that holds SPEC at `version` and OTHER at VERSION, with a
+ *  dataset derived from SPEC whose version read SPEC at `input`. */
+const serviceAt = (
+    version: string,
+    {
+        input = version,
+        answer,
+    }: { input?: string; answer?: (asked: Asked) => Response | undefined } = {},
 ) => {
-    const checked: unknown[][] = [];
-    const fetched: unknown[] = [];
-    const options: { latest?: unknown }[] = [];
-    const client = {
-        storedVersions: async (targets: unknown[]) => {
-            checked.push(targets);
+    const { asked, fetch } = createService({
+        latest: { [SPEC]: version, [OTHER]: VERSION, [DERIVED]: CALCULATED },
+        inputs: { [DERIVED]: { aid: { specId: SPEC, contentVersion: input } } },
+        ...(answer && { answer }),
+    });
+    const client = new Client({ apiKey: false, fetch, maxRetries: 0 });
 
-            if (check instanceof Error) {
-                throw check;
-            }
-
-            return check;
-        },
-        fetch: async (target: unknown, given: { latest?: unknown }) => {
-            fetched.push(target);
-            options.push(given);
-
-            if (value instanceof Error) {
-                throw value;
-            }
-
-            return {
-                ref: refAt(versions[fetched.length - 1] ?? VERSION),
-                freshness: 'current',
-                toRows: async () => [{ time_period: 2024, value }],
-            };
-        },
-    };
-
-    // The stand-in implements only `storedVersions` and `fetch`, and returns dataset stubs.
-    return { checked, fetched, options, client: client as unknown as StoredChecker };
+    return { asked, client };
 };
 
-const sources: Record<'a' | 'b', LiveSource> = { a: { ref: refJson }, b: { ref: refJson } };
-const sum = (rows: Record<'a' | 'b', { value?: unknown }[]>) =>
-    Number(rows.a[0]?.value) + Number(rows.b[0]?.value);
+const isRead = ({ route }: Asked) => route.startsWith('POST ');
+
+const sources = {
+    a: { dataset: SPEC },
+    b: { dataset: OTHER },
+    c: { dataset: DERIVED, inputs: { aid: SPEC } },
+};
+/** The 2024 values of the reads, 200 each, added up. */
+const sum = (rows: Record<'a' | 'b' | 'c', { value?: unknown }[]>) =>
+    Number(rows.a[1]?.value) + Number(rows.b[1]?.value) + Number(rows.c[1]?.value);
 
 /** A load that counts its calls. */
 const counted = (derive = sum) => {
@@ -126,23 +76,22 @@ const quietly = async (body: () => Promise<void>): Promise<number> => {
     }
 };
 
-test('reads nothing when DFO stores the versions the build recorded', async () => {
-    const { checked, fetched, client } = stubClient(checkWith(VERSION));
+test('asks for each dataset once and reads nothing when DFO stores the versions the build read', async () => {
+    const { asked, client } = serviceAt(VERSION);
     const { calls, load } = counted();
 
     const result = await refreshIfNewer({ stored: BUILT, load, client, lane: createLane(4) });
 
     assert.deepEqual(result, { status: 'unchanged' });
-    assert.equal(fetched.length, 0);
+    assert.deepEqual(asked.map(({ route }) => route).toSorted(), [
+        `GET /v2/datasets/${SPEC}`,
+        `GET /v2/datasets/${OTHER}`,
+    ]);
     assert.equal(calls.count, 0);
-    assert.deepEqual(
-        (checked[0] as { spec_id: string }[]).map(({ spec_id }) => spec_id),
-        [SPEC, OTHER],
-    );
 });
 
-test('reads every source again and derives the figures when a spec changed', async () => {
-    const { checked, fetched, options, client } = stubClient(checkWith(NEWER), 5);
+test('reads every source again and derives the figures when a dataset has a newer version', async () => {
+    const { asked, client } = serviceAt(NEWER);
     const { calls, load } = counted();
 
     const result = await refreshIfNewer({
@@ -155,89 +104,56 @@ test('reads every source again and derives the figures when a spec changed', asy
 
     assert.deepEqual(result, {
         status: 'refreshed',
-        value: 10,
+        value: 600,
         retrieved: '2026-11-24T09:41:30.000Z',
     });
-    assert.equal(checked.length, 1);
-    assert.equal(fetched.length, 2);
-    assert.deepEqual(
-        options.map(({ latest }) => latest),
-        ['stored', 'stored'],
-    );
+    assert.equal(asked.filter(isRead).length, 3);
     assert.equal(calls.count, 1);
 });
 
-test('reads nothing when a spec held no stored version at the build and holds none now', async () => {
-    const none = {
-        ...BUILT,
-        heads: [
-            { spec_id: SPEC, content_version: null },
-            { spec_id: OTHER, content_version: VERSION },
-        ],
-    };
-    const { fetched, client } = stubClient(checkWith(null));
-    const { calls, load } = counted();
-
-    const result = await refreshIfNewer({ stored: none, load, client, lane: createLane(4) });
-
-    assert.deepEqual(result, { status: 'unchanged' });
-    assert.equal(fetched.length, 0);
-    assert.equal(calls.count, 0);
-});
-
-test('fails, keeping the built figures, when the reads again took one spec at two versions', async () => {
-    const { client } = stubClient(checkWith(NEWER), 5, [VERSION, NEWER]);
-    let result: unknown;
-
-    const logged = await quietly(async () => {
-        result = await refreshIfNewer({
-            stored: BUILT,
-            load: counted().load,
-            client,
-            lane: createLane(4),
-        });
-    });
-
-    assert.deepEqual(result, { status: 'failed' });
-    assert.equal(logged, 1);
-});
-
-for (const [label, make] of [
-    ['the check fails', () => stubClient(new Error('network')).client],
-    ['a read again fails', () => stubClient(checkWith(NEWER), new Error('503')).client],
-] as const) {
+for (const [label, make, derive] of [
+    [
+        'the reads again rest on one dataset at two versions',
+        () => serviceAt(NEWER, { input: VERSION }),
+    ],
+    ['the check fails', () => serviceAt(NEWER, { answer: () => refusal('internal', 500, 1) })],
+    [
+        'a read again fails',
+        () =>
+            serviceAt(NEWER, {
+                answer: (asked) => (isRead(asked) ? refusal('rate_limited', 429, 1) : undefined),
+            }),
+    ],
+    [
+        'the rows read again break a figure check',
+        () => serviceAt(NEWER),
+        () => {
+            throw new Error('contexts_without_aid');
+        },
+    ],
+] as [string, () => ReturnType<typeof serviceAt>, (() => never)?][]) {
     test(`fails, keeping the built figures, when ${label}`, async () => {
         let result: unknown;
+        const { calls, load } = counted(derive);
+        const { client, asked } = make();
         const logged = await quietly(async () => {
             result = await refreshIfNewer({
                 stored: BUILT,
-                load: counted().load,
-                client: make(),
+                load,
+                client,
                 lane: createLane(4),
             });
         });
 
         assert.deepEqual(result, { status: 'failed' });
         assert.equal(logged, 1);
+        // Only a failed check stops before the page's sources load.
+        assert.equal(calls.count, asked.some(isRead) ? 1 : 0);
     });
 }
 
-test('fails, keeping the built figures, when the rows read again break a figure check', async () => {
-    const { client } = stubClient(checkWith(null));
-    const { load } = counted(() => {
-        throw new Error('contexts_without_aid');
-    });
-    let result: unknown;
-
-    await quietly(async () => {
-        result = await refreshIfNewer({ stored: BUILT, load, client, lane: createLane(4) });
-    });
-
-    assert.deepEqual(result, { status: 'failed' });
-});
-
-test('fails, reading nothing, when the page aborts the check', async () => {
-    const { checked, fetched, client } = stubClient(checkWith(NEWER));
+test('fails, asking nothing, when the page aborts the check', async () => {
+    const { asked, client } = serviceAt(NEWER);
     let result: unknown;
 
     await quietly(async () => {
@@ -251,8 +167,7 @@ test('fails, reading nothing, when the page aborts the check', async () => {
     });
 
     assert.deepEqual(result, { status: 'failed' });
-    assert.equal(checked.length, 0);
-    assert.equal(fetched.length, 0);
+    assert.equal(asked.length, 0);
 });
 
 test('a refreshed page shows the read again and its time; any other outcome the build and its', () => {

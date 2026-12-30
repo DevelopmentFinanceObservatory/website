@@ -1,6 +1,5 @@
 'use client';
 
-import { RateLimitError } from '@developmentfinance/client/errors';
 import type { StoredVersionsJson } from '@developmentfinance/client/types';
 import {
     createContext,
@@ -13,7 +12,7 @@ import {
     type ReactNode,
 } from 'react';
 
-import { liveClient, pacer, pickLane } from '#lib/pacing.ts';
+import { pacer, pickClient, pickLane } from '#lib/pacing.ts';
 import { StoredCheckContext, useStoredCheck } from '#lib/useStoredCheck.ts';
 
 import type { CountsData, Donor, LiveData, Offer, Prices, SeriesKey } from '../_data/types.ts';
@@ -22,43 +21,29 @@ import { DEFAULT_DONOR, findDonor } from '../_lib/counts.ts';
 import { loadRefresh } from '../_lib/refresh.ts';
 import {
     basisKey,
+    basisOf as donorBasisOf,
     builtUnit,
-    fetchBasis as fetchLiveBasis,
+    fetchUnit,
     isBuilt,
     liveDonor,
-    resolveRequests,
     resumePick,
+    wasLimited,
     withPrices,
     type LiveBasis,
-    type Resolver,
     type Shown,
     type Unit,
+    type UnitFigures,
 } from '../_lib/live.ts';
 
-/** How long one resolve request may take, from when it leaves the pick lane's queue, before the
- *  page gives up on it. */
-const REQUEST_TIMEOUT_MS = 30_000;
-
 /**
- * Entries per request for the basis a reader waits for. Nine one-entry requests sent
- * together answer in about 2.3 s cold, against 3.3 s for one six-entry and one three-entry
- * request. They run in the page's pick lane (lib/pacing.ts), apart from the stored reads, so
- * all nine go out together. The other basis loads afterwards at the most entries a request
- * takes, so a pick costs 11 requests. The website's gateway allows each address 120 requests a
- * minute on its `api` allowance, which Search resolve requests count against; the page's stored
- * reads count against the separate `datasets` allowance. That leaves room for 10 picks a minute.
- * Once the pacer reports fewer `api` requests left than a one-entry pick costs, picks take the
- * most entries a request holds (two requests for each basis).
+ * How long one series of a pick may take, from when it leaves the pick lane's queue, before the
+ * page gives up on it. DFO builds each series' version the first time anyone asks for a unit, so
+ * a unit no reader has picked takes nine builds, of which it allows an address 10 a minute. Every
+ * later reader of the unit gets the stored versions.
  */
-const PICKED_PER_REQUEST = 1;
+const REQUEST_TIMEOUT_MS = 60_000;
 
-let resolver: Resolver | undefined;
-
-/** The page's client with no retries, so a refused or failed resolve request fails its pick at
- *  once and spends one request of the allowance. */
-const resolverClient = (): Resolver => (resolver ??= liveClient().withOptions({ maxRetries: 0 }));
-
-/** Why the last pick could not be fetched: the gateway's allowance was spent, or anything else. */
+/** Why the last pick could not be fetched: the address's allowance was spent, or anything else. */
 export type Failure = 'rate_limited' | 'error';
 
 type LiveUnits = {
@@ -118,22 +103,21 @@ const isAbort = (error: unknown): boolean =>
     error instanceof DOMException && error.name === 'AbortError';
 
 /**
- * Holds the donor and the unit the page shows, and fetches a donor's figures from Search
- * in any unit the built figures do not hold. A pick shows at once when its figures are at
- * hand. Otherwise the previous figures stay on screen while the picked price basis loads
- * in one-entry requests through the page's pick lane (see PICKED_PER_REQUEST), after which the
- * other basis of the same currency loads in the background, so switching prices never
- * waits. A pick drawn before its other basis is in becomes the pair's `lead`: the axes
- * hold to it, and move once when the other basis lands only if a figure would fall off
- * them. Figures are cached per donor and unit for the session. A newer pick aborts every
- * request it does not need. A failed pick returns to the figures on screen, or to the new
- * donor in US dollars, and sets `failed`, which says whether the gateway refused it for
- * the address's `api` allowance (see PICKED_PER_REQUEST). A request the provider aborted
- * itself sets nothing.
+ * Holds the donor and the unit the page shows, and fetches every donor's figures from DFO in any
+ * unit the built figures do not hold. A pick shows at once when its figures are at hand.
+ * Otherwise the previous figures stay on screen while the picked unit loads through the page's
+ * pick lane. The other price basis of the same currency loads when the reader picks it, since each
+ * basis can take nine of the ten builds DFO allows an address a minute. A pick drawn before its
+ * other basis is in becomes the pair's `lead`: the axes hold to it, and move once when the other
+ * basis lands only if a figure would fall off them. Figures are cached per unit for the session,
+ * so a change of donor in one unit never waits. A newer pick aborts every request it does not
+ * need. A failed pick returns to the figures on screen, or to the new donor in US dollars, and
+ * sets `failed`, which says whether DFO's limits stopped it. A request the provider aborted itself
+ * sets nothing.
  *
  * The figures in US dollars are the build's `counts`, read at `retrieved`, until a check after
- * paint finds DFO has stored newer data than `stored`, the build's check, and the read again
- * succeeds (lib/storedCheck.ts). When the counts change, before the browser paints them, the
+ * paint finds DFO has stored newer data than `stored`, the versions the build read, and the read
+ * again succeeds (lib/storedCheck.ts). When the counts change, before the browser paints them, the
  * provider drops every conversion and lead fetched for the old counts and aborts the requests
  * in flight, then resumes the reader's pick on the new counts (`resumePick`). Everything else on
  * the page, such as the year shown, stays.
@@ -156,16 +140,16 @@ export const LiveUnitsProvider = ({
     const start: Shown = { donorId: DEFAULT_DONOR, unit: builtUnit(data) };
     const [picked, setPicked] = useState<Shown>(start);
     const [shown, setShown] = useState<Shown>(start);
-    const [cache, setCache] = useState<ReadonlyMap<string, LiveBasis>>(new Map());
+    const [cache, setCache] = useState<ReadonlyMap<string, UnitFigures>>(new Map());
     // The lead basis of each pair drawn before its other basis was in, by `pairKey`.
     const [leads, setLeads] = useState<ReadonlyMap<string, Prices>>(new Map());
     const [failed, setFailed] = useState<Failure | null>(null);
     // Requests in flight, by the cache key they fill.
     const inflight = useRef(
-        new Map<string, { promise: Promise<LiveBasis>; controller: AbortController }>(),
+        new Map<string, { promise: Promise<UnitFigures>; controller: AbortController }>(),
     );
     // Mirrors `cache` for the async code, which must not read a stale render's copy.
-    const cached = useRef(new Map<string, LiveBasis>());
+    const cached = useRef(new Map<string, UnitFigures>());
     const latest = useRef(start);
     // The figures on screen, for the async code.
     const onScreen = useRef(start);
@@ -184,15 +168,11 @@ export const LiveUnitsProvider = ({
         return donor;
     };
 
-    const available = (donorId: string, unit: Unit): boolean =>
-        isBuilt(unit, data) || cached.current.has(basisKey(donorId, unit));
+    const available = (unit: Unit): boolean =>
+        isBuilt(unit, data) || cached.current.has(basisKey(unit));
 
-    const fetchBasis = (
-        donorId: string,
-        unit: Unit,
-        perRequest: number,
-    ): { promise: Promise<LiveBasis>; signal: AbortSignal } => {
-        const key = basisKey(donorId, unit);
+    const fetchPick = (unit: Unit): { promise: Promise<UnitFigures>; signal: AbortSignal } => {
+        const key = basisKey(unit);
         const running = inflight.current.get(key);
 
         if (running !== undefined) {
@@ -202,24 +182,22 @@ export const LiveUnitsProvider = ({
         // A newer pick that does not need this basis aborts it, as a change of counts does.
         const controller = new AbortController();
         const made = generation.current;
-        const promise: Promise<LiveBasis> = fetchLiveBasis({
-            client: resolverClient(),
+        const promise: Promise<UnitFigures> = fetchUnit({
+            client: pickClient(),
             lane: pickLane,
             live,
-            donorId,
             unit,
-            perRequest,
             years: data.years,
             timeoutMs: REQUEST_TIMEOUT_MS,
             signal: controller.signal,
         })
-            .then((basis) => {
+            .then((figures) => {
                 if (generation.current === made) {
-                    cached.current.set(key, basis);
+                    cached.current.set(key, figures);
                     setCache(new Map(cached.current));
                 }
 
-                return basis;
+                return figures;
             })
             .finally(() => {
                 // An aborted request settles after a newer one for the same key may have
@@ -234,36 +212,14 @@ export const LiveUnitsProvider = ({
         return { promise, signal: controller.signal };
     };
 
-    /** Entries per request for `target`'s basis: one, unless the allowance the gateway last
-     *  reported for `api` cannot pay for a one-entry pick and its sibling. */
-    const pickedPerRequest = (target: Shown): number => {
-        const left = pacer.allowance('api');
-        const cost =
-            resolveRequests(live, target.donorId, target.unit, PICKED_PER_REQUEST).length +
-            resolveRequests(live, target.donorId, target.unit).length;
-
-        return left !== null && left.remaining < cost ? live.maxEntries : PICKED_PER_REQUEST;
-    };
-
     /** The other price basis of `target`'s currency. */
     const siblingOf = (target: Shown): Unit =>
         withPrices(target.unit, target.unit.prices === 'current' ? 'constant' : 'current');
 
-    /** Loads the other price basis of the shown unit's currency, quietly. */
-    const prefetchSibling = (target: Shown) => {
-        const sibling = siblingOf(target);
-
-        if (!available(target.donorId, sibling)) {
-            fetchBasis(target.donorId, sibling, live.maxEntries).promise.catch(() => {
-                // A sibling that fails loads again when the reader picks it.
-            });
-        }
-    };
-
     const show = (target: Shown) => {
         const pair = pairKey(target);
 
-        if (!available(target.donorId, siblingOf(target))) {
+        if (!available(siblingOf(target))) {
             setLeads((current) =>
                 current.has(pair) ? current : new Map(current).set(pair, target.unit.prices),
             );
@@ -275,26 +231,20 @@ export const LiveUnitsProvider = ({
 
     /** Shows `target`, at once when its figures are at hand, else once they are fetched. */
     const request = (target: Shown) => {
-        if (available(target.donorId, target.unit)) {
+        if (available(target.unit)) {
             show(target);
-            prefetchSibling(target);
 
             return;
         }
 
         const made = generation.current;
-        const { promise, signal } = fetchBasis(
-            target.donorId,
-            target.unit,
-            pickedPerRequest(target),
-        );
+        const { promise, signal } = fetchPick(target.unit);
         const current = () => generation.current === made && sameShown(latest.current, target);
 
         promise.then(
             () => {
                 if (current()) {
                     show(target);
-                    prefetchSibling(target);
                 }
             },
             (error: unknown) => {
@@ -321,7 +271,7 @@ export const LiveUnitsProvider = ({
                 latest.current = fallback;
                 setPicked(fallback);
                 show(fallback);
-                setFailed(error instanceof RateLimitError ? 'rate_limited' : 'error');
+                setFailed(wasLimited(error, pacer) ? 'rate_limited' : 'error');
             },
         );
     };
@@ -331,15 +281,11 @@ export const LiveUnitsProvider = ({
         setPicked(target);
         setFailed(null);
 
-        // Keep only the requests the target needs: its basis and the other basis of its pair.
-        const keep = new Set(
-            (['current', 'constant'] as const).map((prices) =>
-                basisKey(target.donorId, withPrices(target.unit, prices)),
-            ),
-        );
+        // Keep only the request the target needs.
+        const needed = basisKey(target.unit);
 
         for (const [key, { controller }] of inflight.current) {
-            if (!keep.has(key)) {
+            if (key !== needed) {
                 controller.abort();
                 inflight.current.delete(key);
             }
@@ -398,9 +344,13 @@ export const LiveUnitsProvider = ({
     const basisOf = (prices: Prices): LiveBasis | undefined => {
         const unit = withPrices(shown.unit, prices);
 
-        return isBuilt(unit, data)
-            ? builtBasis(donor, prices)
-            : cache.get(basisKey(shown.donorId, unit));
+        if (isBuilt(unit, data)) {
+            return builtBasis(donor, prices);
+        }
+
+        const figures = cache.get(basisKey(unit));
+
+        return figures && donorBasisOf(figures, shown.donorId, data.years);
     };
     const view = isBuilt(withPrices(shown.unit, 'constant'), data)
         ? donor

@@ -1,5 +1,5 @@
 // Test data for _lib's tests: seven donors' figures as DFO's DAC1 reads gave them in November
-// 2026, the page's definitions, and the currencies Search converted the series to. The tests
+// 2026, the page's definitions, and the currencies DFO converted the series to. The tests
 // check the page's arithmetic and wording on them. The page reads every figure at build
 // (_lib/build.ts).
 import type { CountsData, Definition, Offer } from '../_data/types.ts';
@@ -193,135 +193,118 @@ export const DEFINITIONS: Definition[] = [
 
 // prettier-ignore
 export const OFFER: Offer = {
-    "defaultBaseYear": 2024,
     "currencies": [
         {
             "code": "AUD",
             "noun": "Australian dollars",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1960,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1960, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "CAD",
             "noun": "Canadian dollars",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1960,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1960, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "CHF",
             "noun": "Swiss francs",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1960,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1960, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "CZK",
             "noun": "Czech korunas",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1998,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1998, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "DKK",
             "noun": "Danish kroner",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1960,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1960, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "EUR",
             "noun": "euros",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1973,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1973, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "GBP",
             "noun": "British pounds",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1960,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1960, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "HUF",
             "noun": "Hungarian forints",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 2003,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 2003, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "ISK",
             "noun": "Icelandic krónur",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1997,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1997, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "JPY",
             "noun": "Japanese yen",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1960,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1960, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "KRW",
             "noun": "South Korean won",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1987,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1987, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "NOK",
             "noun": "Norwegian kroner",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1960,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1960, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "NZD",
             "noun": "New Zealand dollars",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1961,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1961, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "PLN",
             "noun": "Polish zlotys",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1998,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1998, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "SEK",
             "noun": "Swedish kronor",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1960,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1960, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         },
         {
             "code": "USD",
             "noun": "US dollars",
-            "current_years": { "start_year": 2015, "end_year": 2025 },
-            "constant_years": { "start_year": 2015, "end_year": 2025 },
-            "base_year_min": 1960,
-            "base_year_max": 2025
+            "current": true,
+            "baseYears": { "min": 1960, "max": 2025 },
+            "windows": { "current": {}, "constant": {} }
         }
     ]
 };

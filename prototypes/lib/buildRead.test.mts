@@ -3,401 +3,302 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test, { mock } from 'node:test';
 
-import { DatasetRef, recipe, StoredVersions } from '@developmentfinance/client';
+import { StoredVersions } from '@developmentfinance/client';
+import { NotFoundError, ServerError } from '@developmentfinance/client/errors';
+import type { Row } from '@developmentfinance/client/types';
 
 import {
     BUILD_TIMEOUT_MS,
-    CHECK_TIMEOUT_MS,
-    CHECKED_READS,
-    type Checker,
     BUILD_USER_AGENT,
     checkOneVersionPerSpec,
     createBuildClient,
-    pendingBoundOf,
-    PENDING_RETRY_MS,
     readChecked,
-    readSettled,
+    READ_ATTEMPTS,
+    readNewest,
+    stamped,
 } from './buildRead.ts';
-import { ANALYSIS_CONCURRENCY, type Fetcher, READ_CONCURRENCY } from './liveRead.ts';
+import { type Derive, versionOf } from './liveRead.ts';
 import { createLane, liveClient } from './pacing.ts';
+import { type Asked, createService, refusal, specId, versionId } from './testService.mts';
 
-const SPEC = `spec_${'a'.repeat(32)}`;
-const ROOT = `spec_${'e'.repeat(32)}`;
-const VERSION = `cv_${'b'.repeat(32)}`;
-const ROOT_VERSION = `cv_${'f'.repeat(32)}`;
+const [BASE, DERIVED] = [specId('a'), specId('b')];
+const [FIRST, SECOND, CALCULATED] = [versionId('c'), versionId('d'), versionId('e')];
 
-const refJson = {
-    format_version: 1,
-    members: [
-        {
-            parts: [],
-            sentence: 'Germany ODA to Kenya',
-            spec: { spec_id: SPEC, definition: { schema_version: 1, spec_id: SPEC, identity: {} } },
-            content_version: VERSION,
-            artifact: {
-                digest: `sha256:${'c'.repeat(64)}`,
-                rendering: { format: 'parquet', bundle: false },
-            },
-        },
-    ],
-};
-const ref = DatasetRef.fromJSON(refJson);
-
-type Freshness = 'current' | 'pending' | 'stale' | null;
-
-/** A dataset stub of the ref's member, whose one row holds `value`. */
-const dataset = (value: number, freshness: Freshness = 'current') => ({
-    ref,
-    freshness,
-    toRows: async () => [{ time_period: 2024, value }],
-});
-
-/** A dataset stub of a derived member whose recipe ran on ROOT, read twice. */
-const derived = (value: number, freshness: Freshness = 'current') => ({
-    ref: {
-        members: [
-            {
-                spec: { spec_id: 'ops_1', recipe: { normal_form_hash: 'n', replay_key: 'r' } },
-                contentVersion: 'ocv_1',
-                outputDigest: 'out_1',
-                roots: [
-                    { specId: ROOT, contentVersion: ROOT_VERSION, rendering: {} },
-                    { specId: ROOT, contentVersion: ROOT_VERSION, rendering: {}, groupby: {} },
-                ],
-            },
-        ],
-    },
-    freshness,
-    toRows: async () => [{ time_period: '2024', value }],
-});
-
-/** A stand-in client whose fetches answer in turn from `answers`, a dataset stub or an error. */
-const stubClient = (...answers: unknown[]) => {
-    const calls: { latest?: unknown; timeout?: number }[] = [];
-    const client = {
-        fetch: async (_target: unknown, options: { latest?: unknown; timeout?: number }) => {
-            calls.push(options);
-            const answer = answers[calls.length - 1];
-
-            if (answer instanceof Error) {
-                throw answer;
-            }
-
-            return answer;
-        },
-    };
-
-    // The stand-in implements only `fetch`, and returns dataset stubs.
-    return { calls, client: client as unknown as Fetcher };
+const sources = {
+    aid: { dataset: BASE },
+    total: { dataset: DERIVED, inputs: { aid: BASE } },
 };
 
-/** A clock the stand-in sleep moves forward, and the waits it was asked for. */
-const fakeTime = () => {
-    let at = 0;
-    const slept: number[] = [];
+const valueOf = (rows: Record<string, Row[]>) =>
+    Object.values(rows).map((read) => read.at(-1)?.value);
 
-    return {
-        slept,
-        now: () => at,
-        sleep: async (ms: number) => {
-            slept.push(ms);
-            at += ms;
-        },
-    };
-};
-
-const valueOf = (rows: Record<string, { value?: unknown }[]>) =>
-    Object.values(rows).map((read) => read[0]?.value);
-
-/** The bound the scheduled build sets, ten minutes. */
-const PENDING_BOUND_MS = 600_000;
-
-const freshLanes = () => ({
-    reads: createLane(READ_CONCURRENCY),
-    recipes: createLane(ANALYSIS_CONCURRENCY),
-});
-
-test("reads at DFO's newest stored versions with the build's time limit, and records what it read", async () => {
-    const { calls, client } = stubClient(derived(3), dataset(2));
-    const time = fakeTime();
-
-    const read = await readSettled(
-        'p',
-        { a: { ref: refJson }, b: { recipe: recipe(ref) } },
-        valueOf,
-        { client, lanes: freshLanes(), ...time },
-    );
-
-    assert.deepEqual(read.value, [2, 3]);
-    assert.equal(read.retrieved, '1970-01-01T00:00:00.000Z');
-    assert.deepEqual(read.sources, {
-        a: { versions: [{ specId: SPEC, contentVersion: VERSION }], freshness: 'current' },
-        b: { versions: [{ specId: ROOT, contentVersion: ROOT_VERSION }], freshness: 'current' },
+/** The build's client on a stand-in service that holds the base dataset at FIRST and one derived
+ *  from it, whose version read the base dataset at `input`. */
+const served = ({
+    input = FIRST,
+    ...options
+}: { input?: string } & Pick<Parameters<typeof createService>[0], 'answer' | 'warnings'> = {}) => {
+    const { asked, fetch, latest } = createService({
+        latest: { [BASE]: FIRST, [DERIVED]: CALCULATED },
+        inputs: { [DERIVED]: { aid: { specId: BASE, contentVersion: input } } },
+        ...options,
     });
-    assert.deepEqual(
-        calls.map(({ latest, timeout }) => [latest, timeout]),
-        [
-            ['stored', BUILD_TIMEOUT_MS],
-            ['stored', BUILD_TIMEOUT_MS],
-        ],
-    );
-    assert.deepEqual(time.slept, []);
+
+    return { asked, latest, client: createBuildClient({ fetch }), lane: createLane(1) };
+};
+
+/** Runs `body` with console.info stubbed. */
+const quietly = async (body: () => Promise<void>) => {
+    const info = mock.method(console, 'info', () => {});
+
+    try {
+        await body();
+    } finally {
+        info.mock.restore();
+    }
+};
+
+const versionRequests = (asked: readonly Asked[]) =>
+    asked.filter(({ route }) => route.startsWith('POST ')).length;
+
+test('reads the latest versions, stamps the read and records the base version behind each source', async () => {
+    const { asked, client, lane } = served();
+    const read = await readNewest('p', sources, valueOf, { client, lane, now: () => 0 });
+
+    assert.deepEqual(read, {
+        value: [200, 200],
+        retrieved: '1970-01-01T00:00:00.000Z',
+        sources: {
+            aid: [{ specId: BASE, contentVersion: FIRST }],
+            total: [{ specId: BASE, contentVersion: FIRST }],
+        },
+    });
+    assert.equal(versionRequests(asked), 2);
 });
 
-for (const [label, client, derive] of [
-    ['a read fails', stubClient(new Error('analysis refused')).client, valueOf],
+test('a refused version request is sent again after the wait DFO names', async () => {
+    let refusals = 2;
+    const { asked, client, lane } = served({
+        answer: ({ route }) =>
+            route.startsWith('POST ') && refusals-- > 0
+                ? refusal('rate_limited', 429, 0)
+                : undefined,
+    });
+
+    const read = await readNewest('p', { aid: sources.aid }, valueOf, { client, lane });
+
+    assert.deepEqual(read.value, [200]);
+    assert.equal(versionRequests(asked), 3);
+});
+
+for (const [label, answer, derive] of [
+    ['a read fails', () => refusal('dataset_unknown', 404, 0), valueOf],
     [
         'the derivation refuses the rows',
-        stubClient(dataset(2)).client,
+        () => undefined,
         () => {
             throw new Error('62 contexts expected');
         },
     ],
 ] as const) {
     test(`throws, naming the page, when ${label}`, async () => {
+        const { client, lane } = served({ answer });
+
         await assert.rejects(
-            readSettled('fragility-finance', { a: { ref: refJson } }, derive, {
-                client,
-                lanes: freshLanes(),
-                ...fakeTime(),
-            }),
+            readNewest('fragility-finance', sources, derive, { client, lane }),
             (error: Error) =>
-                /fragility-finance/.test(error.message) &&
-                error.cause instanceof Error &&
-                /analysis refused|62 contexts/.test(error.cause.message),
+                /fragility-finance/.test(error.message) && error.cause instanceof Error,
         );
     });
 }
 
-test('reads again while a dataset is pending, and takes the first read with none pending', async () => {
-    const { calls, client } = stubClient(dataset(1, 'pending'), dataset(2, 'pending'), dataset(3));
-    const time = fakeTime();
+test('each read may take the build time limit', async () => {
+    let given = 0;
 
-    const read = await readSettled('p', { a: { ref: refJson } }, valueOf, {
-        client,
-        lanes: freshLanes(),
-        pendingBound: PENDING_BOUND_MS,
-        ...time,
+    await stamped('p', async (timeout) => {
+        given = timeout;
+
+        return { value: 1, sources: {} };
     });
 
-    assert.deepEqual(read.value, [3]);
-    assert.equal(read.sources.a.freshness, 'current');
-    assert.equal(calls.length, 3);
-    assert.deepEqual(time.slept, [PENDING_RETRY_MS, PENDING_RETRY_MS]);
-    assert.equal(read.retrieved, new Date(2 * PENDING_RETRY_MS).toISOString());
+    assert.equal(given, BUILD_TIMEOUT_MS);
 });
 
-test('stops reading again at the bound and takes the pending read it has', async () => {
-    const warn = mock.method(console, 'warn', () => {});
-    const log = mock.method(console, 'log', () => {});
-    const actions = process.env.GITHUB_ACTIONS;
+test('reads every source once more when DFO stored a version between two reads', async () => {
+    await quietly(async () => {
+        // The derived version read the base dataset at SECOND, stored after the first read.
+        const { asked, client, lane, latest } = served({
+            input: SECOND,
+            answer: ({ route }) => {
+                if (route === `POST /v2/datasets/${DERIVED}/versions`) {
+                    latest[BASE] = SECOND;
+                }
 
-    process.env.GITHUB_ACTIONS = 'true';
-
-    try {
-        const pending = Array.from({ length: 100 }, (_, index) => dataset(index, 'pending'));
-        const { calls, client } = stubClient(...pending);
-        const time = fakeTime();
-
-        const read = await readSettled('p', { a: { ref: refJson } }, valueOf, {
-            client,
-            lanes: freshLanes(),
-            pendingBound: PENDING_BOUND_MS,
-            ...time,
+                return undefined;
+            },
         });
-        // A read again starts only with at least PENDING_RETRY_MS left to the bound.
-        const reads = PENDING_BOUND_MS / PENDING_RETRY_MS;
 
-        assert.equal(calls.length, reads);
-        assert.deepEqual(read.value, [reads - 1]);
-        assert.equal(read.sources.a.freshness, 'pending');
-        assert.ok(time.now() <= PENDING_BOUND_MS);
-        assert.equal(warn.mock.callCount(), 1);
-        assert.deepEqual(
-            log.mock.calls.map(({ arguments: [line] }) => String(line).split(' ')[0]),
-            ['::warning::p:'],
+        // A derivation that refuses rows of two releases sees only the second read's.
+        const derive: Derive<'aid' | 'total', string> = (_rows, reads) => {
+            const { contentVersion } = versionOf(reads.aid.data);
+
+            assert.equal(contentVersion, reads.total.facts?.inputs.aid);
+
+            return contentVersion;
+        };
+        const read = await readNewest('p', sources, derive, { client, lane });
+
+        assert.equal(read.value, SECOND);
+        assert.equal(read.sources.aid[0]?.contentVersion, SECOND);
+        assert.equal(versionRequests(asked), 4);
+    });
+});
+
+test('logs an expected warning of rows left out, and any of low coverage, with what DFO states', async () => {
+    const info = mock.method(console, 'info', () => {});
+    const { client, lane } = served({
+        warnings: {
+            [DERIVED]: [
+                {
+                    code: 'combinations_missing',
+                    severity: 'warn',
+                    detail: 'Few combinations.',
+                    params: { step: 'total', input: 'aid', present: 40, expected: 100 },
+                },
+                {
+                    code: 'coverage_below_scope',
+                    severity: 'warn',
+                    detail: 'Figures left out.',
+                    params: { reasons: ['figures_known_wrong'], count: 1 },
+                },
+            ],
+        },
+    });
+
+    try {
+        await readNewest(
+            'p',
+            { ...sources, total: { ...sources.total, expects: ['combinations_missing'] } },
+            valueOf,
+            { client, lane },
         );
-        assert.match(String(log.mock.calls[0]?.arguments[0]), /\ba still pending\b/);
+        assert.equal(info.mock.callCount(), 2);
+        assert.match(
+            String(info.mock.calls[0]?.arguments),
+            /total.*combinations_missing.*"present":40,"expected":100/,
+        );
+        assert.match(
+            String(info.mock.calls[1]?.arguments),
+            /total.*coverage_below_scope.*figures_known_wrong/,
+        );
     } finally {
-        if (actions === undefined) {
-            delete process.env.GITHUB_ACTIONS;
-        } else {
-            process.env.GITHUB_ACTIONS = actions;
-        }
-
-        warn.mock.restore();
-        log.mock.restore();
+        info.mock.restore();
     }
 });
 
-/** Runs `body` with console.warn and console.log stubbed and GITHUB_ACTIONS set, and returns
- *  the warning lines it printed. */
-const withWarnings = async (body: () => Promise<void>): Promise<string[]> => {
-    const warn = mock.method(console, 'warn', () => {});
-    const log = mock.method(console, 'log', () => {});
-    const actions = process.env.GITHUB_ACTIONS;
+test('fails the build when the read again still rests on one dataset at two versions', async () => {
+    await quietly(async () => {
+        const { asked, client, lane } = served({ input: SECOND });
 
-    process.env.GITHUB_ACTIONS = 'true';
+        await assert.rejects(readNewest('p', sources, valueOf, { client, lane }));
+        assert.equal(versionRequests(asked), 4);
+    });
+});
 
-    try {
-        await body();
+/** A build read of one dataset whose first `failures.length` fetches fail with them, on a clock
+ *  that only the waits and `took`, the time a fetch takes, move. */
+const failingRead = async (
+    failures: readonly Error[],
+    { timeout = BUILD_TIMEOUT_MS, took = 0 },
+) => {
+    const { client, lane } = served();
+    const [waits, timeouts]: number[][] = [[], []];
+    let clock = 0;
+    const read = readNewest('p', { aid: sources.aid }, valueOf, {
+        client: {
+            request: client.request.bind(client),
+            fetch: async (dataset, options) => {
+                const failure = failures[timeouts.length];
 
-        return log.mock.calls.map(({ arguments: [line] }) => String(line));
-    } finally {
-        if (actions === undefined) {
-            delete process.env.GITHUB_ACTIONS;
-        } else {
-            process.env.GITHUB_ACTIONS = actions;
-        }
+                timeouts.push(options.timeout ?? 0);
+                clock += took;
 
-        warn.mock.restore();
-        log.mock.restore();
-    }
+                if (failure !== undefined) {
+                    throw failure;
+                }
+
+                return client.fetch(dataset, options);
+            },
+        },
+        lane,
+        timeout,
+        now: () => clock,
+        sleep: async (ms) => {
+            waits.push(ms);
+            clock += ms;
+        },
+    });
+    const [result] = await Promise.allSettled([read]);
+
+    return {
+        waits,
+        timeouts,
+        outcome: result.status === 'fulfilled' ? result.value.value : result.reason.cause,
+    };
 };
 
-test('a read again late in the bound gets only the time left, and one that times out leaves the last complete read', async () => {
-    const time = fakeTime();
-    const timeouts: number[] = [];
-    // The first read takes 520 s and finds the dataset pending. The read again starts at 550 s
-    // and runs to its timeout.
-    const client = {
-        fetch: async (_target: unknown, { timeout = 0 }: { timeout?: number }) => {
-            timeouts.push(timeout);
-
-            if (timeouts.length === 1) {
-                await time.sleep(520_000);
-
-                return dataset(1, 'pending');
-            }
-
-            await time.sleep(timeout);
-            throw new Error('timed out');
-        },
-    } as unknown as Fetcher;
-    let read: Awaited<ReturnType<typeof readSettled<'a', unknown[]>>> | undefined;
-
-    const lines = await withWarnings(async () => {
-        read = await readSettled('p', { a: { ref: refJson } }, valueOf, {
-            client,
-            lanes: freshLanes(),
-            pendingBound: PENDING_BOUND_MS,
-            ...time,
+test('takes a read that can succeed later again, with growing waits inside its timeout', async () => {
+    const busy = (retryAfterMs: number | null = 1000) =>
+        new ServerError({
+            code: 'network_error',
+            status: 503,
+            retryable: true,
+            retryAfterMs,
         });
-    });
+    const missing = new NotFoundError({ code: null, status: 404 });
 
-    assert.deepEqual(timeouts, [BUILD_TIMEOUT_MS, PENDING_BOUND_MS - 550_000]);
-    assert.ok(time.now() <= PENDING_BOUND_MS + PENDING_RETRY_MS);
-    assert.deepEqual(read?.value, [1]);
-    assert.equal(read?.sources.a.freshness, 'pending');
-    assert.equal(read?.retrieved, new Date(520_000).toISOString());
-    assert.equal(lines.length, 1);
-    assert.match(
-        lines[0] ?? '',
-        /^::warning::p: a still pending .*read again failed \(timed out\)/,
-    );
-});
-
-test('a read again that fails leaves the last complete read, with a warning', async () => {
-    const { calls, client } = stubClient(dataset(1, 'pending'), new Error('503'), dataset(3));
-    const time = fakeTime();
-    let read: Awaited<ReturnType<typeof readSettled<'a', unknown[]>>> | undefined;
-
-    const lines = await withWarnings(async () => {
-        read = await readSettled('p', { a: { ref: refJson } }, valueOf, {
-            client,
-            lanes: freshLanes(),
-            pendingBound: PENDING_BOUND_MS,
-            ...time,
-        });
-    });
-
-    assert.equal(calls.length, 2);
-    assert.deepEqual(read?.value, [1]);
-    assert.equal(read?.sources.a.freshness, 'pending');
-    assert.equal(read?.retrieved, new Date(0).toISOString());
-    assert.equal(lines.length, 1);
-    assert.match(lines[0] ?? '', /^::warning::p: a still pending .*read again failed \(503\)/);
-});
-
-test('runs at most ANALYSIS_CONCURRENCY recipes and READ_CONCURRENCY reads at once', async () => {
-    const seen = { recipes: 0, reads: 0, mostRecipes: 0, mostReads: 0 };
-    const client = {
-        fetch: async (target: unknown) => {
-            const isRecipe = !(target instanceof DatasetRef);
-
-            seen.reads += 1;
-            seen.mostReads = Math.max(seen.mostReads, seen.reads);
-
-            if (isRecipe) {
-                seen.recipes += 1;
-                seen.mostRecipes = Math.max(seen.mostRecipes, seen.recipes);
-            }
-
-            await new Promise((resolve) => setTimeout(resolve, 2));
-            seen.reads -= 1;
-
-            if (isRecipe) {
-                seen.recipes -= 1;
-            }
-
-            return dataset(1);
-        },
-    } as unknown as Fetcher;
-    const count = READ_CONCURRENCY * 2;
-    const sources = Object.fromEntries([
-        ...Array.from({ length: count }, (_, index) => [`r${index}`, { recipe: recipe(ref) }]),
-        ...Array.from({ length: count }, (_, index) => [`d${index}`, { ref: refJson }]),
-    ]);
-
-    await readSettled('p', sources, valueOf, { client, lanes: freshLanes(), ...fakeTime() });
-
-    assert.equal(seen.mostRecipes, ANALYSIS_CONCURRENCY);
-    assert.equal(seen.mostReads, READ_CONCURRENCY);
-});
-
-test('the pending bound comes from BUILD_PENDING_BOUND_S, 0 when unset', () => {
-    assert.equal(pendingBoundOf({}), 0);
-    assert.equal(pendingBoundOf({ BUILD_PENDING_BOUND_S: '' }), 0);
-    assert.equal(pendingBoundOf({ BUILD_PENDING_BOUND_S: '600' }), 600_000);
-    assert.throws(() => pendingBoundOf({ BUILD_PENDING_BOUND_S: '10m' }), /whole number/);
-});
-
-test('with no bound set, a pending read is taken at once', async () => {
-    const warn = mock.method(console, 'warn', () => {});
-    // Keeps the warning annotation out of a test run in GitHub Actions.
-    const log = mock.method(console, 'log', () => {});
-    const set = process.env.BUILD_PENDING_BOUND_S;
-
-    delete process.env.BUILD_PENDING_BOUND_S;
-
-    try {
-        const { calls, client } = stubClient(dataset(1, 'pending'), dataset(2));
-        const time = fakeTime();
-
-        const read = await readSettled('p', { a: { ref: refJson } }, valueOf, {
-            client,
-            lanes: freshLanes(),
-            ...time,
+    await quietly(async () => {
+        assert.deepEqual(await failingRead([busy(), busy(45_000)], { took: 1000 }), {
+            waits: [10_000, 45_000],
+            timeouts: [600_000, 589_000, 543_000],
+            outcome: [200],
         });
 
-        assert.deepEqual(read.value, [1]);
-        assert.equal(calls.length, 1);
-        assert.deepEqual(time.slept, []);
-    } finally {
-        if (set !== undefined) {
-            process.env.BUILD_PENDING_BOUND_S = set;
-        }
+        const down = Array.from({ length: READ_ATTEMPTS }, () => busy());
+        const given = await failingRead(down, {});
 
-        warn.mock.restore();
-        log.mock.restore();
-    }
+        assert.deepEqual(given.waits, [10_000, 20_000, 40_000]);
+        assert.equal(given.outcome, down.at(-1));
+
+        // The second wait would pass the read's own timeout.
+        const short = await failingRead(down, { timeout: 25_000 });
+
+        assert.deepEqual(short.waits, [10_000]);
+        assert.equal(short.outcome, down[1]);
+
+        const refused = await failingRead([missing], {});
+
+        assert.deepEqual(refused.waits, []);
+        assert.equal(refused.outcome, missing);
+    });
 });
 
-test('checkOneVersionPerSpec refuses reads that took one spec at two versions, naming both', () => {
-    const source = (specId: string, contentVersion: string) => ({
-        versions: [{ specId, contentVersion }],
-        freshness: 'current' as const,
+test('records the versions read as a check of them, each base dataset once', async () => {
+    const { client, lane } = served();
+    const { stored } = await readChecked('p', sources, valueOf, { client, lane });
+
+    assert.deepEqual(stored, {
+        format_version: 2,
+        heads: [{ spec_id: BASE, content_version: FIRST }],
     });
+    // The client reads it back, as the page does.
+    assert.deepEqual(StoredVersions.fromJSON(stored).toJSON(), stored);
+});
+
+test('checkOneVersionPerSpec refuses reads that took one dataset at two versions, naming both', () => {
+    const source = (dataset: string, contentVersion: string) => [
+        { specId: dataset, contentVersion },
+    ];
 
     checkOneVersionPerSpec('page', { a: source('s1', 'cv1') }, { b: source('s1', 'cv1') });
     assert.throws(
@@ -407,147 +308,7 @@ test('checkOneVersionPerSpec refuses reads that took one spec at two versions, n
                 { a: source('s1', 'cv2'), b: source('s2', 'cv1') },
                 { c: source('s1', 'cv1') },
             ),
-        /page took one spec at two versions.*s1 at cv1 and cv2\./,
-    );
-});
-
-/** A stored-versions check naming SPEC and ROOT at the versions given. */
-const heads = (spec: string | null, root: string | null) =>
-    StoredVersions.fromJSON({
-        format_version: 1,
-        heads: [
-            { spec_id: SPEC, content_version: spec },
-            { spec_id: ROOT, content_version: root },
-        ].toSorted((a, b) => a.spec_id.localeCompare(b.spec_id)),
-    });
-
-const NEWER = `cv_${'d'.repeat(32)}`;
-
-/** A stand-in client whose reads answer from `answers` in turn, as `stubClient`'s do, and
- *  whose checks answer from `checks` in turn, the last one again once they run out. */
-const checkingClient = (answers: unknown[], checks: StoredVersions[]) => {
-    const { calls, client } = stubClient(...answers);
-    const checked: { targets: readonly unknown[]; timeout?: number }[] = [];
-    const checking = {
-        fetch: client.fetch,
-        storedVersions: async (targets: readonly unknown[], { timeout }: { timeout?: number }) => {
-            checked.push({ targets, timeout });
-
-            return checks[checked.length - 1] ?? checks.at(-1)!;
-        },
-    };
-
-    // The stand-in implements only `fetch` and `storedVersions`.
-    return { calls, checked, client: checking as unknown as Checker };
-};
-
-const checkedSources = { a: { ref: refJson }, b: { recipe: recipe(ref) } };
-
-test('records the stored-versions check taken before the reads and after, when the two agree', async () => {
-    const { calls, checked, client } = checkingClient(
-        [derived(1), dataset(0)],
-        [heads(VERSION, ROOT_VERSION)],
-    );
-
-    const read = await readChecked('p', checkedSources, valueOf, {
-        client,
-        lanes: freshLanes(),
-        ...fakeTime(),
-    });
-
-    assert.deepEqual(read.stored, heads(VERSION, ROOT_VERSION).toJSON());
-    assert.deepEqual(read.value, [0, 1]);
-    assert.equal(calls.length, 2);
-    assert.equal(checked.length, 2);
-    assert.equal(checked[0]?.timeout, CHECK_TIMEOUT_MS);
-    assert.ok(checked[0]?.targets[0] instanceof DatasetRef);
-    assert.equal(checked[0]?.targets.length, 2);
-});
-
-test('reads again when the check moved during the reads, and records the check that held', async () => {
-    const info = mock.method(console, 'info', () => {});
-
-    try {
-        const { calls, checked, client } = checkingClient(
-            [dataset(1), dataset(2)],
-            [heads(VERSION, ROOT_VERSION), heads(NEWER, ROOT_VERSION)],
-        );
-
-        const read = await readChecked('p', { a: { ref: refJson } }, valueOf, {
-            client,
-            lanes: freshLanes(),
-            pendingBound: 0,
-            ...fakeTime(),
-        });
-
-        assert.deepEqual(read.value, [2]);
-        assert.equal(calls.length, 2);
-        assert.equal(checked.length, 3);
-        assert.deepEqual(read.stored, heads(NEWER, ROOT_VERSION).toJSON());
-        assert.match(String(info.mock.calls[0]?.arguments[0]), new RegExp(SPEC));
-    } finally {
-        info.mock.restore();
-    }
-});
-
-for (const [label, pendingBound, reads] of [
-    ['with no pending bound, after one read again', 0, 2],
-    ['within the pending bound, after CHECKED_READS reads', PENDING_BOUND_MS, CHECKED_READS],
-] as const) {
-    test(`takes the last read and records the check before it when the check moves during every read: ${label}`, async () => {
-        const info = mock.method(console, 'info', () => {});
-
-        try {
-            const checks = Array.from({ length: 10 }, (_, index) =>
-                heads(index % 2 === 0 ? VERSION : NEWER, ROOT_VERSION),
-            );
-            const { calls, client } = checkingClient(
-                Array.from({ length: 10 }, (_, index) => dataset(index)),
-                checks,
-            );
-            let read: Awaited<ReturnType<typeof readChecked<'a', unknown[]>>> | undefined;
-
-            const lines = await withWarnings(async () => {
-                read = await readChecked('fragility-finance', { a: { ref: refJson } }, valueOf, {
-                    client,
-                    lanes: freshLanes(),
-                    pendingBound,
-                    ...fakeTime(),
-                });
-            });
-
-            assert.equal(calls.length, reads);
-            assert.deepEqual(read?.value, [reads - 1]);
-            // The check taken before the last read: the older heads, so a visitor's check differs.
-            assert.deepEqual(read?.stored, checks[reads - 1]?.toJSON());
-            assert.equal(lines.length, 1);
-            assert.match(lines[0] ?? '', /^::warning::fragility-finance: /);
-            assert.ok(lines[0]?.includes(SPEC));
-        } finally {
-            info.mock.restore();
-        }
-    });
-}
-
-test('fails the build, naming the page, when the check fails', async () => {
-    const { client } = checkingClient([], []);
-    const failing = {
-        ...client,
-        storedVersions: async () => {
-            throw new Error('503');
-        },
-    } as unknown as Checker;
-
-    await assert.rejects(
-        readChecked('p', checkedSources, valueOf, {
-            client: failing,
-            lanes: freshLanes(),
-            ...fakeTime(),
-        }),
-        (error: Error) =>
-            /stored-versions check of p/.test(error.message) &&
-            error.cause instanceof Error &&
-            error.cause.message === '503',
+        /page took one dataset at two versions.*s1 at cv1 and cv2\./,
     );
 });
 
@@ -564,14 +325,6 @@ test('every client the build creates sends the build User-Agent', async () => {
         .catch(() => undefined);
 
     assert.equal(BUILD_USER_AGENT, 'dfo-prototypes-build/1');
-    assert.equal(sent, BUILD_USER_AGENT);
-
-    // The stored-versions check `readChecked` takes before and after the reads, too.
-    sent = null;
-    await createBuildClient({ fetch })
-        .storedVersions([{ spec_id: SPEC, definition: {} }], { timeout: 1000 })
-        .catch(() => undefined);
-
     assert.equal(sent, BUILD_USER_AGENT);
 
     // A page's build reads create their client only through createBuildClient.

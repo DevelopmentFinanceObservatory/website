@@ -1,6 +1,6 @@
 # Prototypes
 
-A static Next.js app served at `developmentfinance.org/prototypes`. Each prototype is one MDX page with its own React components. A page reads its figures from DFO when the app builds, through the DFO SDK, and the repository keeps only the queries it asks and the inputs that come from outside DFO. The app imports the site's fonts, styles and components from `../src`, builds to static files, and deploys to a Cloudflare Worker from the `prototypes` branch, rebuilt every day, so a prototype ships without a website release.
+A static Next.js app served at `developmentfinance.org/prototypes`. Each prototype is one MDX page with its own React components. A page reads its figures from DFO when the app builds, through the DFO SDK, and the repository keeps only the datasets it reads and the inputs that come from outside DFO. The app imports the site's fonts, styles and components from `../src`, builds to static files, and deploys to a Cloudflare Worker from the `prototypes` branch, rebuilt every day, so a prototype ships without a website release.
 
 ## Set up
 
@@ -24,7 +24,7 @@ pnpm read                                             # reads DFO into .build-da
 pnpm dev
 ```
 
-`pnpm new` copies `template/` to `app/<slug>/`, writes the slug wherever the template says `__SLUG__` (the page, its build read's name and `refs.json`), and adds an entry dated today to the top of `registry.ts`. Write the entry's `summary` there. The index lists the registry entry and the page's metadata reads it, so each title and summary lives in one place. A slug is lowercase letters, digits and dashes. The new page builds as it stands: it reads the committed ref in `refs.json` and charts one provider's ODA. `pnpm read` finds its `_lib/build.ts` by its path, so nothing else needs registering. To have `pnpm check:live` check it after a deploy, add its slug to `PAGES` in `scripts/check-live.mts`.
+`pnpm new` copies `template/` to `app/<slug>/`, writes the slug wherever the template says `__SLUG__` (the page, its build read's name and `refs.json`), and adds an entry dated today to the top of `registry.ts`. Write the entry's `summary` there. The index lists the registry entry and the page's metadata reads it, so each title and summary lives in one place. A slug is lowercase letters, digits and dashes. The new page builds as it stands: it reads the committed dataset in `refs.json` and charts one provider's ODA. `pnpm read` finds its `_lib/build.ts` by its path, so nothing else needs registering. To have `pnpm check:live` check it after a deploy, add its slug to `PAGES` in `scripts/check-live.mts`.
 
 ```text
 app/debt-diagnostic/
@@ -40,7 +40,7 @@ Folders starting with `_` become no route. `template/` sits outside `app/`, so i
 
 ## Read DFO at build
 
-A page's figures come from the build. Its `_lib/build.ts` default-exports a `BuildPage` (`lib/buildRead.ts`) named after the page's directory, whose `build` does all the page's DFO work, mostly through `readSettled(page, sources, derive)`. That runs each source at DFO's newest stored version through `readStored` (`lib/liveRead.ts`), with no fallback, and hands the rows and datasets to `derive`. A source is `{ ref }`, a ref from the page's `_data/`, or `{ recipe }`, an analysis recipe. `pnpm read` (`scripts/read.mts`) imports every `app/*/_lib/build.ts`, runs each page's `build` in one Node process through one set of lanes, and writes each result to `.build-data/<page>.json` (`lib/buildData.ts`), which git ignores. `pnpm build` runs it before `next build`, so a failed read or a derivation that refuses its rows stops the build, naming the page, and production keeps the last good deploy.
+A page's figures come from the build. Its `_lib/build.ts` default-exports a `BuildPage` (`lib/buildRead.ts`) named after the page's directory, whose `build` does all the page's DFO work, mostly through `readNewest(page, sources, derive)`. That reads each source at DFO's latest version through `readSources` (`lib/liveRead.ts`), with no fallback, and hands the rows and datasets to `derive`. A source is a dataset of the page's `_data/refs.json`, which `sourceOf(refs.data, key)` looks up. `pnpm read` (`scripts/read.mts`) imports every `app/*/_lib/build.ts`, runs each page's `build` in one Node process through one lane, and writes each result to `.build-data/<page>.json` (`lib/buildData.ts`), which git ignores. `pnpm build` runs it before `next build`, so a failed read or a derivation that refuses its rows stops the build, naming the page, and production keeps the last good deploy.
 
 The page's server components read the file through `readBuilt(page)`, and client components take what they need as props:
 
@@ -57,35 +57,53 @@ export const BuiltSeries = async () => {
 };
 ```
 
-Under `next build` a missing file is an error naming `pnpm read`. Under `next dev` a missing file runs the page's `build` once and writes it, so delete `.build-data/` or run `pnpm read` for newer figures. The result carries `value`, `retrieved` (UTC, for the page to print) and, per source, the spec ids and content versions read (a recipe's resolved roots) with their `freshness`. The part of the page the build's figures fill carries `data-read-tier="built"` and `data-read-live="built"`, which `pnpm check:live` reads.
+Under `next build` a missing file is an error naming `pnpm read`. Under `next dev` a missing file runs the page's `build` once and writes it, so delete `.build-data/` or run `pnpm read` for newer figures. The result carries `value`, `retrieved` (UTC, for the page to print) and, per source, the ids and versions of the datasets read (the inputs' for a derived dataset). The part of the page the build's figures fill carries `data-read-tier="built"` and `data-read-live="built"`, which `pnpm check:live` reads.
 
-Each read may take 5 minutes, since the build is often the first reader after DFO takes in new data and meets cold computes. While any dataset's `freshness` is `pending`, DFO is checking its sources for newer data; the build reads again every 30 seconds, for at most `BUILD_PENDING_BOUND_S` seconds, then takes what it has. Unset, the bound is 0, so a local build, a push and a pull request take what DFO serves at once, and the daily build waits up to 600 seconds. Build reads use their own anonymous client on the production API and one set of lanes across every page, at most four reads and two recipes at once (`READ_CONCURRENCY`, `ANALYSIS_CONCURRENCY`), so a build from a shared runner address stays inside the gateway's allowances.
+A read asks DFO for the dataset's latest version (`POST /v2/datasets/{id}/versions`), then takes that version's rows. DFO builds a version that is due before it answers, so a read never returns figures DFO holds to be out of date, and each read may take 10 minutes (`BUILD_TIMEOUT_MS`), since the build is often the first reader after DFO takes in new data. A read that fails with an error the client marks retryable, such as `service_unavailable` from a build job that failed while DFO was busy, is taken again within those 10 minutes, up to 4 times in all (`READ_ATTEMPTS`). When DFO stores a newer version between two reads of one dataset, the page reads every source once more before it derives a figure, and a dataset at two versions after that stops the build.
 
-Every page reads this way. A build-read page commits no DFO figures. Its `_data/` holds the refs it reads and the inputs from outside DFO, such as `fragility-finance`'s `fragility-2026.tsv`. A JSON file there other than `refs.json` and `live-refs.json` names the sources outside DFO it comes from in `provenance.outside`, and `pnpm check:data` refuses one that does not (`build_page_not_outside`). Quotes and figures from outside DFO, such as `hiv-financing`'s KFF and UNAIDS quotes, stay in the page's code.
+A version's warnings can say that DFO left out rows, such as the figures of a provider without a deflator. A read refuses such a version (`LEFT_OUT_CODES`, `lib/liveRead.ts`) unless its source names the warning in `expects`, and the build logs each expected one with the counts DFO states.
+
+DFO counts an anonymous address's requests: 60 version requests and lists of a dataset's options (`GET /v2/datasets/{id}/options`) a minute together, of which 10 version requests may start a build, and 20 stored definitions a minute. An options answer from an edge cache counts nothing. Reading a dataset, a version, its rows or a graph node is free. DFO refuses an anonymous caller a build of more than about 300,000 rows or 150 requests to its sources with 401 `unauthenticated` and the cause `build_over_anonymous_cap`. A page that needs more splits the dataset, by recipient for example. Build reads use their own anonymous client on the production API, one lane of four reads at once across every page (`READ_CONCURRENCY`), and a pacer (`lib/pacing.ts`) that holds a request once DFO reports the minute's allowance spent.
+
+Every page reads this way. A build-read page commits no DFO figures. Its `_data/` holds the datasets it reads and the inputs from outside DFO, such as `fragility-finance`'s `fragility-2026.tsv`. A JSON file there other than `refs.json` names the sources outside DFO it comes from in `provenance.outside`, and `pnpm check:data` refuses one that does not (`build_page_not_outside`). Quotes and figures from outside DFO, such as `hiv-financing`'s KFF and UNAIDS quotes, stay in the page's code.
 
 ### Run a Python pipeline at build
 
-`debt-thresholds` computes its 2025 view with the Python pipeline its data step runs, so the page shows what the step computes with no port to TypeScript. Its `build` starts `_data/build.py` with `uv run --script` (`_lib/pipeline.ts`), which reads every ref in `refs.json` at DFO's newest stored version, one request at a time, and prints the view and each read's versions and freshness as JSON. The child holds one slot of the build's reads lane while it runs, so the build's bound of four reads at once holds. It takes no slot of the recipes lane, which would halve the other pages' recipes for the whole run, so one of its 13 recipes (the China cuts of the by-creditor reads) can run beside the TypeScript pages' two. `settle` (`lib/buildRead.ts`) runs it again while a read is `pending`, as `readSettled` does. It reads nothing else over the network: the WEO series, US rate, IDA status and capacities come from files the data step committed (`weo-2025.json`, `reference.json`, `capacity.csv`). A failed read, a refused check or a child that exits non-zero fails the build, naming the page, with the end of the child's log.
+`debt-thresholds` computes its 2025 view with the Python pipeline its data step runs, so the page shows what the step computes with no port to TypeScript. Its `build` starts `_data/build.py` with `uv run --script` (`_lib/pipeline.ts`), which reads every dataset in `refs.json` at its latest version, one request at a time, and prints the view and the version of each read as JSON. The child holds one slot of the build's lane while it runs, so the build's bound of four reads at once holds. Its requests pass no pacer, so its client waits and sends a refused request again, up to 8 times. It reads nothing else over the network: the WEO series, US rate, IDA status and capacities come from files the data step committed (`weo-2025.json`, `reference.json`, `capacity.csv`). A failed read, a refused check or a child that exits non-zero fails the build, naming the page, with the end of the child's log.
 
-The 2024 view comes from outside DFO, from the World Bank's IDS bulk files as the Internet Archive saved them and IMF WEO October 2025 through bblocks, so the data step commits it as `thresholds-2024.json`, and the page puts it together with the built 2025 view (`_lib/views.ts`). The page's net transfers are a TypeScript `readSettled` of the `transfers` ref, joined to the 75 countries in `groups.csv`.
+The 2024 view comes from outside DFO, from the World Bank's IDS bulk files as the Internet Archive saved them and IMF WEO October 2025 through bblocks, so the data step commits it as `thresholds-2024.json`, and the page puts it together with the built 2025 view (`_lib/views.ts`). The page's net transfers are a TypeScript `readNewest` of the `transfers` dataset, joined to the 75 countries in `groups.csv`.
 
-## Write the refs step
+## Register a dataset
 
-`_data/refs.json` is the page's query config, the reads its build makes. A ref names a dataset's spec, its window and the version a step read, so a page reads the same question on every build. The build reads each ref's newest stored version, so the version in the file marks when the step last ran; the step pins it so the ref stays fetchable. `data.ref.toJSON()` (TypeScript) and `data.ref.to_json()` (Python) write a ref, and `DatasetRef.fromJSON` and `DatasetRef.from_json` read it back. Run a page's step with:
+`_data/refs.json` is the page's query config, the datasets its build reads. A dataset is an immutable definition, and its `spec_` id is the hash of that definition, so a page asks the same question on every build and only the version of the answer moves. A new page's refs step asks DFO its questions and writes the dataset each answer names:
 
 ```sh
-pnpm data debt-diagnostic              # fetch each committed ref's newest version, pin it, rewrite refs.json
-pnpm data debt-diagnostic --search     # ask the step's QUERY instead, pin the answer and write it
+pnpm data debt-diagnostic        # ask the step's QUESTIONS and rewrite refs.json
 ```
 
-This runs `_data/fetch.mts` with Node, or `_data/fetch.py` with `uv run`. Without a key both SDKs call the API anonymously, under a per-IP quota, which is enough for one step. Each new pin counts against a daily allowance. `#lib/*` maps to `lib/*` (the `imports` field in `package.json`), so the same import works from `template/` and from `app/<slug>/`. Node files here end in `.mts` because the package has no `"type"` field, and a `.ts` file run by Node would load with a warning.
+This runs `_data/fetch.mts` with Node, or `_data/fetch.py` with `uv run`. Without a key both SDKs call the API anonymously, under a per-IP quota, which is enough for one step. Asking a question stores its definition with DFO. To change a dataset, such as its years, its places or the steps of a derived one, post the edit to `POST /v2/datasets` as `{ "base": "<id>", "set": { ... } }`, then write the id and definition it answers into `refs.json`.
+
+DFO keeps a definition for 12 months after its last use. `pnpm register` stores every definition in `refs.json` files with DFO again, so a build can read a dataset DFO does not hold:
+
+```sh
+pnpm register                    # every page
+pnpm register debt-diagnostic    # one page
+```
+
+It posts each definition with its id, a derived dataset's inputs before it, and DFO refuses one that does not hash to its id. Running it again changes nothing. Run it when a build's read answers `not_found`.
+
+`#lib/*` maps to `lib/*` (the `imports` field in `package.json`), so the same import works from `template/` and from `app/<slug>/`. Node files here end in `.mts` because the package has no `"type"` field, and a `.ts` file run by Node would load with a warning.
+
+`debt-thresholds`' step (`pnpm data debt-thresholds`) writes the page's inputs from outside DFO and leaves `refs.json` alone. `--refresh` reads the US rate and IDA status again, and `--out <dir>` writes a trial run into another folder.
 
 In Python, the script carries its own dependencies as PEP 723 inline metadata, and uv installs them in a cached environment:
 
 ```python
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["development-finance==0.6.0"]
+# dependencies = ["development-finance"]
+# [tool.uv.sources]
+# development-finance = { path = "../../../vendor/development_finance-0.12.0-py3-none-any.whl" }
 # ///
 ```
 
@@ -96,7 +114,7 @@ Every JSON file under `app/*/_data/` has this shape:
 ```json
 {
     "provenance": {
-        "sdk": "development-finance==0.6.0",
+        "sdk": "development-finance==0.12.0",
         "query": "debt-diagnostic reads",
         "retrieved": "2026-11-19T09:30:00.000Z"
     },
@@ -106,31 +124,27 @@ Every JSON file under `app/*/_data/` has this shape:
 
 `sdk`, `query` and `retrieved` are required, and a build-read page's data from outside DFO adds `outside`, the list of its sources. `writeDataFile` (`lib/dataFile.mts`) stamps the SDK version from the installed client and the time in UTC, and a Python step writes the same fields by hand. `pnpm check:data` fails on a data file without the three required fields, and CI runs it.
 
-`refs.json`'s `data` maps each read key to the ref and the dataset's provenance:
+`refs.json`'s `data` maps each read key to its dataset's id and definition:
 
 ```json
 {
     "germany-kenya": {
-        "ref": { "format_version": 1, "members": [] },
-        "provenance": { "...": "data.provenance.to_json()" }
+        "dataset": "spec_...",
+        "question": "ODA from Germany to Kenya",
+        "definition": { "identity_version": 2 }
     }
 }
 ```
 
-`live-refs.json` maps each key to a ref object alone; `hiv-financing` and `oda-counts` build from it. `debt-thresholds`' `refs.json` entries also carry `reading`, Search's answer to the series code the last search asked. `pnpm check:data` requires each entry of `refs.json` to have a `ref` object (with `format_version`) that lists at least one member, and a `provenance` object whose members are listed and all pinned. It requires each entry of `live-refs.json` to be a ref object with members, each of whose content versions is pinned in the same directory's `refs.json`. Each problem prints with a code such as `live_member_unpinned`.
+`question`, `code` (a source's series code) and `sentence` (DFO's wording of the dataset) are optional and say what the definition reads. A derived dataset's definition names its input datasets by id in `inputs`, and its steps in `steps`. `pnpm check:data` requires each entry to have a well-formed id and a version 2 definition that hashes to that id, as DFO derives it, and the file to hold every input a definition names. Each problem prints with a code such as `input_missing`.
 
-## Read in the browser
+## Check for newer data in the browser
 
-No page reads its figures in the browser. `readLive` (`lib/liveRead.ts`) stays for a page that does: it reads the sources at DFO's newest stored versions with an anonymous client on the production API, four at a time (`READ_CONCURRENCY`) and at most two recipes at a time (`ANALYSIS_CONCURRENCY`). When any stored read fails, takes longer than 10 seconds, or gives rows the derivation refuses, it warns in the console and falls back to one of two tiers, which the page names:
+`oda-counts`, `fragility-finance` and `hiv-financing` show the build's figures first, then ask DFO after paint whether it stores a newer version of any base dataset the build read (`refreshIfNewer`, `lib/storedCheck.ts`), one free, edge-cached request per dataset. When one changed, the page reads every source again at its latest version and swaps the figures in. A check or a read that fails or takes longer than 10 seconds leaves the built figures on the page. The page puts the outcome on the root of the part it derives as `data-stored-check`: `checking`, then `unchanged`, `refreshed` or `failed`.
 
-- `committed`: figures the page committed, with no request. The page renders them first and swaps in the stored figures when they arrive. A page with a recipe falls back here, because a pinned analysis posts to the same server and fails the same way.
-- `pinned`: every ref's pinned version, the rows the step read. A page whose committed JSON leaves the figures out falls back here and shows a loading state until they arrive.
+`oda-counts` also converts in the browser when a reader picks another currency or base year. It posts an edit of each series' unit to `POST /v2/datasets`, then reads the dataset the answer names. Nine series make nine definitions, so DFO's 20 a minute for an address allows about two picks a minute of units the page does not hold yet. The browser client shares the pacer's rules (`pacer`, `lib/pacing.ts`), and a pick DFO refuses for its allowance says so on the page.
 
-`tier` on `readLive`'s result says which tier the figures came from: `stored`, `pinned` or `committed`. The page puts it on the root of the part it derives as `data-read-tier`, with `loading` before it has figures and `failed` when every tier failed (`tierAttribute`), and puts its read switch on the same root as `data-read-live`, so `pnpm check:live` can assert that the section reads `stored`. Each dataset's `freshness` says whether DFO has confirmed a stored version against its sources (`current`), is checking (`pending`) or could not check (`stale`), and is null after a pinned fallback.
-
-Each stored read is two GETs: the spec's newest stored version, then its file. Each stored recipe is two requests: the analysis POST, then its file. The website's gateway counts each request that reaches it against an allowance per address (`src/lib/proxy/rateLimit.ts`): `datasets`, 300 a minute, for every path below `/api/v1/datasets/`, and `api`, 120 a minute, for every other `/api` route, Search resolve among them. The pacer in `lib/pacing.ts` keeps one reading per allowance. A file the edge cache serves does not reach the gateway. `oda-counts` posts to the site's same-origin Search API from the browser when a reader picks another currency or base year, on the `api` allowance; `pnpm dev` rewrites `/api/v1` to developmentfinance.org for that.
-
-`readLive` raises before any request for a ref it cannot read or a recipe with a `pinned` fallback, raises the pinned read's error or the derivation's error on the pinned rows when that fallback fails too, and raises on an aborted signal without falling back. The page owns its hook and its loading and error states.
+The pages call `https://developmentfinance.org/v2` from every host. Any origin may read datasets there, while DFO refuses a `POST` from another origin. Under `pnpm dev`, `pnpm preview` and a workers.dev preview, a pick therefore says the figures could not be converted, and a page that finds newer data keeps its built figures. Check both on the deployed site.
 
 ## Write the page
 
@@ -175,11 +189,11 @@ pnpm preview --port 8798   # when 8787 is taken
 
 - A push to `prototypes` that touches `prototypes/`, `src/`, the root manifest or the workflow deploys to `developmentfinance.org/prototypes` with `wrangler deploy`, then checks that `/prototypes/` serves this app, that the site root still serves the website, and that each page in `scripts/check-live.mts` serves this run's build on its expected tier. There is no approval step.
 - A ready pull request into `prototypes` that touches the same paths builds the app and runs the checks. When the secrets are set it uploads a preview version under the alias `pr-<number>` and writes its workers.dev URL to the job summary. Draft pull requests skip.
-- `.github/workflows/prototypes-daily.yml` dispatches the deploy on `prototypes` at 05:17 UTC every day with a 600-second pending bound, so the pages carry DFO's newest stored data. A failed read fails the build without deploying, and the last deploy stays live. GitHub mails a failed scheduled run to whoever last edited its schedule.
+- `.github/workflows/prototypes-daily.yml` dispatches the deploy on `prototypes` at 05:17 UTC every day, so the pages carry DFO's latest data. A failed read fails the build without deploying, and the last deploy stays live. GitHub mails a failed scheduled run to whoever last edited its schedule.
 - `.github/workflows/prototypes-sync.yml` merges every push to dev into `prototypes`, keeping `prototypes/` as `prototypes` has it, and dispatches the deploy, so the build uses dev's `src/`. A rerun dispatches the deploy again unless one of the head is queued, running or succeeded. When the merge conflicts outside `prototypes/`, or changes a workflow file, which the workflow's token may not push, it opens a pull request from `sync/dev-into-prototypes` into `prototypes` for a person to finish. Merge that pull request with "Create a merge commit": it makes dev's commits ancestors of `prototypes`, so later syncs merge from a current base and meet fewer of the same conflicts.
 
 The daily and sync workflows run from dev, since GitHub runs schedules and dispatches only from workflow files on the default branch, and dev holds `deploy-prototypes.yml` identical to the copy on `prototypes`. The deploy workflow reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from GitHub environments. The deploy job runs in `prototypes`, limited to the `prototypes` branch, with a token that has Workers Scripts edit on the account and Workers Routes edit and Zone read on `developmentfinance.org`. The preview job runs in `prototypes-preview` with a token that has Workers Scripts edit only. A Cloudflare token cannot be limited to preview uploads, so the preview token can also deploy the Worker. An environment without its own secrets reads the repository-level ones. Without any, previews are skipped and a deploy fails naming the missing secret. `wrangler.jsonc` holds the Worker's name, route and assets settings.
 
 ## SDK versions
 
-Prototypes use `@developmentfinance/client@0.7.0` from npm, pinned exactly in `package.json`, for the build's reads, the browser reads and the TypeScript steps, and `development-finance` from PyPI, pinned exactly in each Python step's PEP 723 header: 0.6.0 for `fragility-finance`, `hiv-financing`, the template and `debt-thresholds`' build (`_data/build.py`), 0.4.2 for `oda-counts` and `debt-thresholds`' data step. The build needs 0.6.0, the first release that reads a ref and a recipe at `latest="stored"`; the data step stays on 0.4.2, the release its committed files name. The pin gives a reader the release a prototype used. Client 0.5.0 is the first npm release with `latest: "stored"`, which the build's reads and the browser reads use, 0.6.0 the first that reads a recipe at `latest: "stored"`, and 0.7.0 the first that reads one in two requests. PyPI 0.4.2 is the first release with `data.provenance`, pinned refs through `client.fetch(ref)` and `dfo.analysis`. The website vendors client 0.1.0 as a tarball in `vendor/`, with `check:client-provenance` recording which sdk commit built it. The two do not meet, because the prototypes build and steps run in Node outside the website's bundle and `prototypes/node_modules` holds 0.7.0 for everything under `prototypes/`. A step moves to a newer release by raising its header and running again.
+Prototypes use one release of both SDKs, 0.12.0, whose clients read `/v2`: `@developmentfinance/client` for the build's reads, the browser reads and the TypeScript steps, and `development-finance` for the Python ones. `vendor/` holds both packages, `package.json` names the npm one by its path, and each Python step's PEP 723 header names the wheel in `[tool.uv.sources]`. `vendor/development-finance.provenance.json` records the sdk commit that built them and the apis commit whose contract they follow. The website vendors its own client in the root `vendor/`. The two do not meet, because the prototypes build and steps run in Node outside the website's bundle and `prototypes/node_modules` holds this one for everything under `prototypes/`. To move to another release, replace both files, the paths that name them and the provenance record, and move `exclude-newer` in `debt-thresholds`' `_data/build.py` forward.

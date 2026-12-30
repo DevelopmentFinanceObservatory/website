@@ -1,9 +1,8 @@
 // Everything the page shows from DFO, as the build reads it before `next build`
 // (lib/buildData.ts): the OECD's classification from _data/fragility-2026.tsv, the reads of
-// refs.json at DFO's newest stored versions (lib/buildRead.ts) and the figures derived from
-// them, with DFO's stored versions of every spec the reads took, checked before the reads and
-// after (`readChecked`). A failed read, a refused derivation, a check that moved on every read or
-// a broken check fails the build.
+// refs.json at DFO's latest versions (lib/buildRead.ts) and the figures derived from them, with
+// the versions recorded for the browser's check (`readChecked`). A failed read, a refused
+// derivation or a broken structural check fails the build.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -24,8 +23,8 @@ const CLASSIFICATION = path.join(
     'fragility-2026.tsv',
 );
 
-/** The page's build-time read: its figures, when they were read, the versions read and DFO's
- *  stored versions. */
+/** The page's build-time read: its figures, when they were read, the versions read and the
+ *  versions the browser checks. */
 export const fragilityBuild: BuildPage<CheckedRead<string, Figures>> = {
     name: 'fragility-finance',
     build: (options) => {

@@ -87,7 +87,7 @@ writeFileSync(REGISTRY, updated);
 
 console.log(`Created app/${slug}/ and its entry in registry.ts.
 Next:
-  1. Write the summary in registry.ts, the reads in app/${slug}/_data/refs.json (pnpm data ${slug} --search
-     asks the question in app/${slug}/_data/fetch.${python ? 'py' : 'mts'}) and the figures in app/${slug}/_lib/build.ts.
+  1. Write the summary in registry.ts, the reads in app/${slug}/_data/refs.json (pnpm data ${slug} asks
+     DFO the questions in app/${slug}/_data/fetch.${python ? 'py' : 'mts'}) and the figures in app/${slug}/_lib/build.ts.
   2. pnpm read             reads DFO into .build-data/${slug}.json; pnpm build runs it first.
   3. pnpm dev              then open http://localhost:3000/prototypes/${slug}/`);

@@ -1,7 +1,7 @@
-"""Net transfers on external debt: the series the page builds from the transfers ref.
+"""Net transfers on external debt: the series the page builds from the transfers dataset.
 
-The page's build reads the net-transfers rows from the `transfers` ref in
-refs.json, at DFO's newest stored version, and builds each country's series with
+The page's build reads the net-transfers rows of the `transfers` dataset in
+refs.json, at its latest version, and builds each country's series with
 ports of `values_by_country`, `last_actual_year` and `transfers_by_country`,
 taking the 75 countries and their FDL groups from groups.csv. `parity_fixture`
 writes real rows and this module's output for them, which the page's port is
@@ -15,10 +15,7 @@ from typing import TypedDict
 
 from pipeline.errors import DataError
 
-INDICATOR = "DT.NTR.DECT.CD"
 FIRST_YEAR = 2010
-# The read's years. A ref keeps its window, so a release past 2031 takes a new search.
-WINDOW = (FIRST_YEAR, 2031)
 # Countries whose rows the parity fixture keeps, with every year the read holds. The
 # read has no rows for South Sudan, so its series is all null.
 FIXTURE_ISO3 = ("BTN", "KEN", "IND", "SOM", "ZWE", "LBN", "SSD")
@@ -60,6 +57,7 @@ def values_by_country(rows: Sequence[Mapping[str, object]]) -> Values:
     """Return each country's value by year from `FIRST_YEAR` on, skipping empty values.
 
     The result is a `defaultdict`, so a country without values reads as empty.
+    Raises `DataError` on two values for one country and year.
     """
     values: Values = defaultdict(dict)
     for row in rows:
@@ -67,6 +65,8 @@ def values_by_country(rows: Sequence[Mapping[str, object]]) -> Values:
         value = row["value"]
         if year >= FIRST_YEAR and value is not None:
             iso3 = str(row["financingRecipient"]).removeprefix("country/")
+            if year in values[iso3]:
+                raise DataError(f"The fetch returned two values for {iso3} in {year}.")
             values[iso3][year] = float(str(value))
     if not values:
         raise DataError("The fetch returned no values from 2010 on.")

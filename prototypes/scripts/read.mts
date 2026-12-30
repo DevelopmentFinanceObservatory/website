@@ -1,8 +1,6 @@
-// `pnpm read`: every build-read page's DFO reads, in one process through one set of lanes, each
+// `pnpm read`: every build-read page's DFO reads, in one process through one lane, each
 // page's result written to .build-data/<page>.json (lib/buildData.ts). `pnpm build` runs it
 // before `next build`; a failed read stops the build there, naming the page and the cause.
-// BUILD_PENDING_BOUND_S bounds how long a read waits while DFO's freshness is `pending`
-// (lib/buildRead.ts): unset, the build takes what DFO serves.
 //
 // A page is build-read when it has `_lib/build.ts`, whose default export is its `BuildPage`,
 // named after the page's directory. A page with no such file reads nothing here.

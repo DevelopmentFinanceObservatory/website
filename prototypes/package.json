@@ -17,6 +17,7 @@
         "typecheck": "node ../node_modules/typescript/bin/tsc --noEmit",
         "new": "node scripts/new.mts",
         "data": "node scripts/data.mts",
+        "register": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/register.mts",
         "check:deps": "node scripts/check-deps.mts",
         "check:data": "node scripts/check-data.mts",
         "check:dist": "node scripts/check-dist.mts",
@@ -24,7 +25,7 @@
         "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/*.test.mts lib/*.test.mts app/*/_lib/*.test.mts"
     },
     "devDependencies": {
-        "@developmentfinance/client": "0.8.0",
+        "@developmentfinance/client": "file:vendor/developmentfinance-client-0.12.0.tgz",
         "@mdx-js/loader": "3.1.1",
         "@next/mdx": "16.4.5",
         "@types/mdx": "2.0.14",

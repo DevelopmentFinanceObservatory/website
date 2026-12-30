@@ -24,11 +24,11 @@ const BASE_YEAR = 2024;
 // prettier-ignore
 const PROVIDERS: { id: string; label: string; kind: string; gross: Record<number, number> }[] = [
     // Grant equivalents in 2024, 0.9 of gross, are France's known $15.444bn.
-    { id: 'country/FRA', label: 'France', kind: 'official', gross: { 2017: 13_000, 2018: 15_000, 2024: 17_160, 2025: 17_500 } },
-    { id: 'country/DEU', label: 'Germany', kind: 'official', gross: { 2017: 25_000, 2018: 26_000, 2024: 30_000 } },
-    { id: 'country/ITA', label: 'Italy', kind: 'official', gross: { 2017: 6_000, 2018: 5_000, 2024: 6_500 } },
-    { id: 'country/GBR', label: 'United Kingdom', kind: 'official', gross: { 2017: 18_000, 2018: 19_000, 2024: 18_000 } },
-    { id: 'EuropeanUnionInstitutions', label: 'EU institutions', kind: 'official', gross: { 2017: 16_000, 2018: 16_500, 2024: 20_000, 2025: 21_000 } },
+    { id: 'country/FRA', label: 'France', kind: 'party', gross: { 2017: 13_000, 2018: 15_000, 2024: 17_160, 2025: 17_500 } },
+    { id: 'country/DEU', label: 'Germany', kind: 'party', gross: { 2017: 25_000, 2018: 26_000, 2024: 30_000 } },
+    { id: 'country/ITA', label: 'Italy', kind: 'party', gross: { 2017: 6_000, 2018: 5_000, 2024: 6_500 } },
+    { id: 'country/GBR', label: 'United Kingdom', kind: 'party', gross: { 2017: 18_000, 2018: 19_000, 2024: 18_000 } },
+    { id: 'EuropeanUnionInstitutions', label: 'EU institutions', kind: 'party', gross: { 2017: 16_000, 2018: 16_500, 2024: 20_000, 2025: 21_000 } },
     { id: 'DACMultilaterals', label: 'DAC multilaterals', kind: 'total', gross: { 2017: 16_000, 2018: 16_500, 2024: 20_000, 2025: 21_000 } },
     { id: 'DACCountriesTotal', label: 'DAC countries', kind: 'total', gross: { 2017: 160_000, 2018: 165_000, 2024: 230_000, 2025: 200_000 } },
     { id: 'DACNonDACCountries', label: 'DAC non-DAC countries', kind: 'total', gross: { 2017: 9_000, 2018: 9_500, 2024: 11_000 } },
@@ -55,6 +55,12 @@ const valueOf = (key: SeriesKey, prices: string, year: number, gross: number): n
     return gross * 1e6 * share * deflator;
 };
 
+/** DFO's label for a figure in US dollars as the OECD published it, by price basis. */
+const UNIT_LABEL: Record<string, string> = {
+    current: 'Current US dollars',
+    constant: `Constant ${BASE_YEAR} US dollars`,
+};
+
 /** Every read's rows, with the columns the derivation reads. */
 const fixtureRows = (): Record<ReadKey, Row[]> =>
     recordOf(READ_KEYS, (read) => {
@@ -62,12 +68,14 @@ const fixtureRows = (): Record<ReadKey, Row[]> =>
 
         return PROVIDERS.flatMap(({ id, label, kind, gross }) =>
             Object.entries(gross).map(([year, value]): Row => ({
+                stat_var: `ODA_${key}`,
                 financingProvider: id,
                 financingProvider_label: label,
-                financingProvider_kind: kind,
-                time_period: Number(year),
+                financingProvider_party_kind: kind,
+                time_period: year,
                 value: key === 'odaGni' ? 0.5 : valueOf(key, prices, Number(year), value),
-                price_basis: key === 'odaGni' ? null : prices,
+                unit: key === 'odaGni' ? 'Percent' : 'USD',
+                unit_label: key === 'odaGni' ? 'Percent' : UNIT_LABEL[prices],
             })),
         );
     });
@@ -80,7 +88,7 @@ const scope = { years: YEARS, baseYear: BASE_YEAR, members: ONE_MEMBER };
 /** The first row of `key` for `provider` in `year`. */
 const rowOf = (rows: Record<ReadKey, Row[]>, key: ReadKey, provider: string, year: number) => {
     const row = rows[key].find(
-        (each) => each.financingProvider === provider && each.time_period === year,
+        (each) => each.financingProvider === provider && Number(each.time_period) === year,
     );
 
     assert.ok(row, `${key} holds ${provider} in ${year}`);
@@ -189,13 +197,14 @@ test('rows that break a rule the figures rest on are refused', async (t) => {
             },
         ],
         [
-            'a second row for a provider and year',
-            (rows) => rows['net/constant'].push({ ...rows['net/constant'][0]! }),
+            'a second row for a provider and year, here of another variable',
+            (rows) =>
+                rows['net/constant'].push({ ...rows['net/constant'][0]!, stat_var: 'ODA_other' }),
         ],
         [
             'a price basis other than the read’s',
             (rows) => {
-                rows['gross/constant'][0]!.price_basis = 'current';
+                rows['gross/constant'][0]!.unit_label = UNIT_LABEL.current!;
             },
         ],
         [
@@ -203,7 +212,7 @@ test('rows that break a rule the figures rest on are refused', async (t) => {
             (rows) => {
                 for (const row of rows['gross/current']) {
                     if (row.financingProvider === 'DACCountriesTotal') {
-                        row.financingProvider_kind = 'official';
+                        row.financingProvider_party_kind = 'party';
                     }
                 }
             },
@@ -248,6 +257,14 @@ test('rows that break a rule the figures rest on are refused', async (t) => {
                 row.value = Number(row.value) * 1.01;
             },
         ],
+        [
+            'a provider with no deflator but Taiwan',
+            (rows) => {
+                rows['headline/constant'] = rows['headline/constant'].filter(
+                    (row) => row !== rowOf(rows, 'headline/constant', 'country/DEU', 2018),
+                );
+            },
+        ],
     ];
 
     for (const [label, breakRows] of cases) {
@@ -267,6 +284,18 @@ test('rows that break a rule the figures rest on are refused', async (t) => {
             }),
         );
     });
+});
+
+test('grant equivalents of Taiwan pass without a value in constant prices', () => {
+    const rows = fixtureRows();
+
+    rows['grantEquivalent/current'].push({
+        ...rowOf(rows, 'grantEquivalent/current', 'country/DEU', 2018),
+        financingProvider: 'country/TWN',
+        financingProvider_label: 'Taiwan',
+    });
+
+    assert.doesNotThrow(() => countsFromRows(rows, scope));
 });
 
 test('a revised preliminary year passes, since only closed years are known', () => {

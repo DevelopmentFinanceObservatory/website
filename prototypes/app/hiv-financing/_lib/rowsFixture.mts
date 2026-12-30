@@ -1,19 +1,15 @@
-// Rows shared by the aid and figures tests, in the columns DFO's answers carry: two recipient
+// Rows shared by the aid and figures tests, in the columns DFO's versions carry: two recipient
 // countries over YEARS, Kenya and Côte d'Ivoire (whose label NAME_OVERRIDES replaces), with
-// United States, Global Fund and United Kingdom aid, one ODA lender, and money for a region.
-// They pass every AidCheck, and AID_DATA is what `aidFromRows` gives for them. Money is in
-// constant 2024 US dollars.
+// United States, Global Fund and United Kingdom aid, one ODA lender, and money for a region. As in
+// a DFO version, a cell has a row for each statistical variable: the lender gives Kenya a grant
+// and a loan, and the United States and the Global Fund give in two modalities. They pass every
+// AidCheck, and AID_DATA is what `aidFromRows` gives for them. Money is in constant 2024 US
+// dollars.
 import type { HivData, ProviderSeries } from '../_data/types.ts';
 
-import { type AidKey, type AidRow, PRICE_BASE, YEARS } from './aid.ts';
+import { type AidKey, type AidRead, type AidRow, aidTables, PRICE_BASE, YEARS } from './aid.ts';
 
-const UNIT = JSON.stringify({
-    base_year: PRICE_BASE,
-    currency: 'USD',
-    deflation_basis: 'donor',
-    prices: 'constant',
-});
-const GF_UNIT = { currency: 'USD', price_basis: 'constant', base_year: PRICE_BASE };
+const UNIT = JSON.stringify({ base_year: PRICE_BASE, currency: 'USD', prices: 'constant' });
 const US = 'country/USA';
 const GF = 'GlobalFund';
 const GBR = 'country/GBR';
@@ -24,71 +20,109 @@ const REGION = 'DACAfricaUnallocated';
 /** The Global Fund recorded its multi-disease grants under 12250 before this year. */
 const SWITCH = 2020;
 
+const LABELS: Record<string, string> = {
+    [US]: 'United States',
+    [GF]: 'Global Fund',
+    [GBR]: 'United Kingdom',
+    [IDA]: 'International Development Association',
+    [KEN]: 'Kenya',
+    [CIV]: "Cote d'Ivoire",
+    [REGION]: 'Africa, regional',
+};
+
 const every = (value: number) => YEARS.map(() => value);
 const split = (before: number, from: number) =>
     YEARS.map((year) => (year < SWITCH ? before : from));
 
-/** A recipe's rows: one per member and year, or per year for a total (`member` null). */
-const recipeRows = (column: string | null, values: Record<string, readonly number[]>): AidRow[] =>
-    Object.entries(values).flatMap(([member, series]) =>
-        YEARS.map((year, index) => ({
-            ...(column === null ? {} : { [column]: member }),
-            time_period: String(year),
-            value: series[index],
-            unit: UNIT,
-        })),
-    );
+const GRANT = 'CRSTypeOfFinance110';
+const LOAN = 'CRSTypeOfFinance421';
+const [PROJECT, CORE] = ['CRSCooperationModalityC01', 'CRSCooperationModalityB03'];
 
-/** A Global Fund read's rows, one per recipient and year. */
-const gfRows = (values: Record<string, readonly number[]>): AidRow[] =>
-    Object.entries(values).flatMap(([recipient, series]) =>
+type Flow = [
+    provider: string,
+    recipient: string,
+    values: (number | null)[],
+    finance?: string,
+    modality?: string,
+];
+
+/** A read's rows of one CRS purpose, one per provider, recipient, variable and year. */
+const readRows = (purpose: number, flows: Flow[]): AidRow[] =>
+    flows.flatMap(([provider, recipient, values, finance = GRANT, modality = PROJECT]) =>
         YEARS.map((year, index) => ({
+            stat_var: `Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_${finance}_${modality}_CRSPurposeCode${purpose}_Nominal`,
+            financingProvider: provider,
+            financingProvider_label: LABELS[provider],
+            financingProvider_party_kind: 'party',
             financingRecipient: recipient,
-            financingProvider: GF,
-            time_period: year,
-            value: series[index],
-            ...GF_UNIT,
+            financingRecipient_label: LABELS[recipient],
+            financingRecipient_party_kind: recipient === REGION ? 'residual' : 'party',
+            time_period: String(year),
+            value: values[index],
+            unit: UNIT,
+            unit_label: `Constant ${PRICE_BASE} US dollars`,
+            measurementMethod: null,
+            provenance: 'provenance/OECDCreditorReportingSystem',
+            status: null,
         })),
     );
 
-const provider = 'financingProvider';
-const recipient = 'financingRecipient';
+/** The rows of `aid/by-finance`, as DFO sums those of the aid read: one per provider, recipient,
+ *  type of finance and year. */
+export const byFinance = (aid: readonly AidRow[]): AidRow[] => {
+    const sums = new Map<string, Record<string, unknown> & { value: number }>();
 
-/** The aid read's rows, one per provider and recipient, with their labels. */
-export const AID_READ_ROWS: AidRow[] = [
-    [US, 'United States', KEN, 'Kenya'],
-    [GF, 'Global Fund', KEN, 'Kenya'],
-    [GBR, 'United Kingdom', KEN, 'Kenya'],
-    [IDA, 'International Development Association', KEN, 'Kenya'],
-    [US, 'United States', CIV, "Cote d'Ivoire"],
-    [GF, 'Global Fund', CIV, "Cote d'Ivoire"],
-    [US, 'United States', REGION, 'Africa, regional'],
-].map(([code, label, place, placeLabel]) => ({
-    [provider]: code,
-    [`${provider}_label`]: label,
-    [recipient]: place,
-    [`${recipient}_label`]: placeLabel,
-    time_period: 2024,
-    value: 1,
-}));
+    for (const { stat_var, value, ...cell } of aid) {
+        if (value === null) {
+            continue;
+        }
 
-/** The rows of each aid recipe and Global Fund read. */
-export const aidRows = (): Record<AidKey, AidRow[]> => ({
-    allocatedByProvider: recipeRows(provider, {
-        [US]: every(80e6),
-        [GF]: every(55e6),
-        [GBR]: every(3e6),
-    }),
-    unallocatedByProvider: recipeRows(provider, { [US]: every(5e6), [GBR]: every(1e6) }),
-    allocatedByRecipient: recipeRows(recipient, { [KEN]: every(93e6), [CIV]: every(45e6) }),
-    usByRecipient: recipeRows(recipient, { [KEN]: every(60e6), [CIV]: every(20e6) }),
-    globalFundByRecipient: recipeRows(recipient, { [KEN]: every(30e6), [CIV]: every(25e6) }),
-    loans: [{ [provider]: IDA, time_period: '2015/2024', value: 4e6, unit: UNIT }],
-    gf12250Total: recipeRows(null, { '': split(40e6, 1e6) }),
-    gf12110Total: recipeRows(null, { '': split(2e6, 30e6) }),
-    'gf-12250': gfRows({ [KEN]: split(40e6, 1e6), [REGION]: every(5e6) }),
-    'gf-12110': gfRows({ [KEN]: split(2e6, 30e6) }),
+        const row = {
+            ...cell,
+            stat_var_crsTypeOfFinance: /CRSTypeOfFinance\d+/.exec(String(stat_var))?.[0],
+        };
+        const key = JSON.stringify(row);
+
+        sums.set(key, { ...row, value: (sums.get(key)?.value ?? 0) + Number(value) });
+    }
+
+    return [...sums.values()];
+};
+
+/** The aid read's rows. */
+export const AID_READ_ROWS: AidRow[] = readRows(13040, [
+    [US, KEN, every(45e6)],
+    [US, KEN, every(15e6), GRANT, CORE],
+    [GF, KEN, every(30e6)],
+    [GBR, KEN, every(3e6)],
+    [IDA, KEN, every(0.1e6)],
+    [IDA, KEN, every(0.3e6), LOAN],
+    [US, CIV, every(20e6)],
+    [GF, CIV, every(25e6)],
+    [GBR, CIV, YEARS.map(() => null)],
+    [US, REGION, every(5e6)],
+    [GBR, REGION, every(1e6)],
+    [IDA, REGION, every(0.1e6), LOAN],
+]);
+
+/** The rows of each aid read. */
+export const aidReads = (): Record<AidRead, AidRow[]> => ({
+    aid: [...AID_READ_ROWS],
+    'aid/by-finance': byFinance(AID_READ_ROWS),
+    'gf-12250': readRows(12250, [
+        [GF, KEN, split(25e6, 0.6e6)],
+        [GF, KEN, split(15e6, 0.4e6), GRANT, CORE],
+        [GF, REGION, every(5e6)],
+    ]),
+    'gf-12110': readRows(12110, [
+        [GF, KEN, split(1.5e6, 20e6)],
+        [GF, KEN, split(0.5e6, 10e6), GRANT, CORE],
+    ]),
 });
+
+/** The page's tables of those reads. */
+export const aidRows = (): Record<AidKey, AidRow[]> =>
+    aidTables(aidReads(), { priceBase: PRICE_BASE });
 
 const series = (us: number[], globalFund: number[], other: number[]): ProviderSeries => ({
     us,
@@ -101,17 +135,17 @@ const series = (us: number[], globalFund: number[], other: number[]): ProviderSe
 export const AID_DATA: HivData = {
     years: [...YEARS],
     priceBase: PRICE_BASE,
-    allocated: series(every(80e6), every(55e6), every(3e6)),
-    unallocated: series(every(5e6), every(0), every(1e6)),
+    allocated: series(every(80e6), every(55e6), every(3.4e6)),
+    unallocated: series(every(5e6), every(0), every(1.1e6)),
     globalFundMulti: split(42e6, 31e6),
     otherProviders: [{ name: 'United Kingdom', first: 3e6, last: 3e6 }],
-    loans: { total: 4e6, lenders: [{ name: 'International Development Association', value: 4e6 }] },
+    loans: { total: 3e6, lenders: [{ name: 'International Development Association', value: 3e6 }] },
     recipients: 2,
     countries: [
         {
             iso3: 'KEN',
             name: 'Kenya',
-            aid: series(every(60e6), every(30e6), every(3e6)),
+            aid: series(every(60e6), every(30e6), every(3.4e6)),
             globalFundMulti: split(42e6, 31e6),
         },
         {

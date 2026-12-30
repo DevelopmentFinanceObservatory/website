@@ -124,6 +124,12 @@ const synthetic = [
     row('AAA', 2012, 7),
 ];
 
+test('two values for one country and year are refused', () => {
+    assert.throws(() => valuesByCountry([row('AAA', '2010', 1), row('AAA', '2010', 2)]), /AAA/);
+    // A row without a value holds none.
+    assert.doesNotThrow(() => valuesByCountry([row('AAA', '2010', 1), row('AAA', '2010', null)]));
+});
+
 test('the port skips early years and nulls and stops where under half report', () => {
     const built = transfersByCountry(
         synthetic,
@@ -204,12 +210,10 @@ test('parseGroups skips comments and refuses an unknown group or a broken line',
     assert.throws(() => parseGroups('iso3,group\n'), /not iso3,name,group/);
 });
 
-/** The definition of a spec that binds `destinations` and leaves `openRoles` open. */
-const definition = (destinations: string[], openRoles: string[] = []) => ({
-    identity: {
-        entities: { destination: destinations.map((iso3) => `country/${iso3}`) },
-        open_roles: openRoles,
-    },
+/** The definition of a dataset that binds `recipients` and leaves `openRoles` open. */
+const definition = (recipients: string[], openRoles: string[] = []) => ({
+    roles: { recipient: recipients.map((iso3) => `country/${iso3}`) },
+    open_roles: openRoles,
 });
 
 /** Every rule `transfersFromRead` finds broken, or none. */
@@ -233,16 +237,16 @@ test('transfersFromRead refuses a member outside the ref, one without values, or
     const [noData] = NO_DATA_ISO3;
 
     assert.ok(noData !== undefined);
-    // Every member is a destination and has values, or is listed as having none.
+    // Every member is a recipient and has values, or is listed as having none.
     assert.deepEqual(brokenChecks(['AAA', 'CCC', noData], definition(['AAA', 'CCC', noData])), []);
     assert.deepEqual(brokenChecks(['AAA', 'EEE'], definition(['AAA'])), [
         'member_not_in_ref',
         'member_without_values',
     ]);
-    assert.deepEqual(brokenChecks(['AAA'], definition(['AAA'], ['origin'])), ['spec_roles']);
+    assert.deepEqual(brokenChecks(['AAA'], definition(['AAA'], ['provider'])), ['spec_roles']);
     assert.deepEqual(
         brokenChecks(['AAA'], {
-            identity: { entities: { destination: ['country/AAA'], origin: ['x'] } },
+            roles: { recipient: ['country/AAA'], provider: ['x'] },
         }),
         ['spec_roles'],
     );

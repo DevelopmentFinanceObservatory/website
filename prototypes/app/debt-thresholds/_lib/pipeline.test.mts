@@ -9,7 +9,7 @@ const printed = {
     view: { year: 2025, vintage: {}, countries: [] },
     defaultYear: 2025,
     sources: {
-        service: { versions: [{ specId: 's', contentVersion: 'cv' }], freshness: 'pending' },
+        service: [{ specId: 's', contentVersion: 'cv' }],
     },
 };
 
@@ -37,14 +37,14 @@ test('runPipeline runs build.py under uv and returns the view with the versions 
     });
 });
 
-test('runPipeline holds one slot of the reads lane while the child runs', async () => {
-    const reads = createLane(1);
+test('runPipeline holds one slot of the lane while the child runs', async () => {
+    const lane = createLane(1);
     let release = () => {};
-    const held = reads.run(() => new Promise<void>((resolve) => (release = resolve)));
+    const held = lane.run(() => new Promise<void>((resolve) => (release = resolve)));
     let ran = false;
     const run = runPipeline({
         timeout: 1000,
-        reads,
+        lane,
         run: async (...args) => {
             ran = true;
 
@@ -101,6 +101,11 @@ test('runPipeline fails with the end of the log when the child fails or is stopp
 test('parsePrinted refuses output that is not the view, the year and the sources', () => {
     assert.throws(() => parsePrinted('Traceback'), /no JSON/);
     assert.throws(() => parsePrinted(JSON.stringify({ ...printed, sources: {} })), /sources/);
+    // A read that names no version cannot be compared with the build's own.
+    assert.throws(
+        () => parsePrinted(JSON.stringify({ ...printed, sources: { service: [{ specId: 's' }] } })),
+        /sources/,
+    );
     assert.throws(() => parsePrinted(JSON.stringify({ view: printed.view })), /default year/);
 });
 

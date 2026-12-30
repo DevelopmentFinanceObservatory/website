@@ -1,50 +1,45 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["development-finance==0.6.0"]
+# dependencies = ["development-finance"]
+# [tool.uv.sources]
+# development-finance = { path = "../../../vendor/development_finance-0.12.0-py3-none-any.whl" }
 # ///
 """The refs step in Python, run by hand with `pnpm data <slug>`.
 
-It rewrites refs.json, the reads the page's build makes (../_lib/build.ts), which git keeps as
-the page's query config. The figures come from the build, which reads each ref at DFO's newest
-stored version.
-
-    pnpm data <slug>             fetch each committed ref's newest version, pin it, rewrite
-    pnpm data <slug> --search    ask QUERY, pin the answer and write it as the `series` read
-
-`pnpm check:data` requires every ref's versions to be pinned, so the step pins what it writes.
-Each new pin counts against a daily allowance.
+It asks DFO each of QUESTIONS and writes the dataset each answer names, with its definition, to
+refs.json, which git keeps as the page's query config and the page's build reads
+(../_lib/build.ts). Asking stores the definition with DFO. A definition never changes, so the step
+runs again only for another question. A definition edited or written by hand goes to DFO with
+`pnpm register <slug>`.
 """
 
 import json
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 import dfo
 
-# `deriveSeries` (../_lib/build.ts) takes rows by `financingProvider`, which this answer has.
-QUERY = "OECD headline ODA by provider"
+# The question behind each read. `deriveSeries` (../_lib/build.ts) takes rows by
+# `financingProvider`, which this answer has.
+QUESTIONS = {"series": "OECD headline ODA by provider"}
 REFS = Path(__file__).with_name("refs.json")
 
-# Without a key the client calls the API anonymously, under a per-IP quota.
-if "--search" in sys.argv[1:]:
-    answer = dfo.search(QUERY)
-    print(answer)
-    fetched = {"series": answer.fetch()}
-else:
-    committed = json.loads(REFS.read_text())["data"]
-    fetched = {
-        key: dfo.fetch(dfo.DatasetRef.from_json(json.dumps(entry["ref"])), latest=True)
-        for key, entry in committed.items()
-    }
-
 data = {}
-for key, dataset in fetched.items():
-    pinned = dfo.pin(dataset)
-    data[key] = {
-        "ref": json.loads(pinned.ref.to_json()),
-        "provenance": json.loads(pinned.provenance.to_json()),
-    }
+
+# Without a key the client calls the API anonymously, under a per-IP quota.
+with dfo.Client() as client:
+    for key, question in QUESTIONS.items():
+        answer = client.search(question)
+        print(answer)
+        dataset = answer.fetch()
+        [member] = dataset.ref.members
+        stored = client.request("GET", f"/datasets/{member.dataset}").json()
+        data[key] = {
+            "dataset": member.dataset,
+            "question": question,
+            "sentence": dataset.sentence,
+            "definition": stored["definition"],
+        }
 
 # ISO 8601 in UTC with a Z, as the TypeScript step writes it.
 retrieved = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")

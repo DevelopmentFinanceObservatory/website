@@ -1,51 +1,45 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { Client } from '@developmentfinance/client';
 import { RateLimitError } from '@developmentfinance/client/errors';
-import type { ObservationPoint, SpecObservations } from '@developmentfinance/client/wire';
+import type { DatasetIdFetchOptions, Row } from '@developmentfinance/client/types';
 
 import { createLane, createPacer } from '#lib/pacing.ts';
 
-import type { Donor, LiveData, SeriesKey } from '../_data/types.ts';
+import refs from '../_data/refs.json' with { type: 'json' };
+import type { Donor, LiveData, Offer } from '../_data/types.ts';
 
 import { findDonor } from './counts.ts';
 import {
     basisKey,
+    basisOf,
+    ConversionRefusalError,
+    type Converter,
     currencyMatches,
     DAC_CURRENCIES,
-    fetchBasis,
-    identitiesFromRefs,
+    fetchUnit,
     isBuilt,
     liveDonor,
     maskTo,
-    MAX_ENTRIES,
-    offerFromResponses,
-    offerRequests,
+    offerFromOptions,
     pickCurrency,
     priceBases,
-    resolveRequests,
+    type RefusalCode,
     resumePick,
-    SearchRefusalError,
-    seriesFromResponse,
+    seriesFromRefs,
+    seriesFromRows,
+    type Unit,
+    unitOptions,
     unitPhrase,
     validBaseYear,
-    type Unit,
+    wasLimited,
 } from './live.ts';
 import { COUNTS, OFFER } from './testFixture.ts';
 
-const liveRefs = JSON.parse(
-    readFileSync(new URL('../_data/live-refs.json', import.meta.url), 'utf8'),
-) as { data: Record<string, unknown> };
-
 const counts = COUNTS;
 const offer = OFFER;
-const live: LiveData = {
-    maxEntries: MAX_ENTRIES,
-    identities: identitiesFromRefs(liveRefs.data),
-    offer,
-};
+const live: LiveData = { series: seriesFromRefs(refs.data), offer };
 
 const france = (): Donor => {
     const donor = findDonor(counts, 'country/FRA');
@@ -55,344 +49,257 @@ const france = (): Donor => {
 
 const EUR_2023: Unit = { currency: 'EUR', prices: 'constant', baseYear: 2023 };
 
-type Entry = {
-    entry_kind: string;
-    variable_text: string;
-    identity: { entities: unknown; facets: Record<string, unknown> };
-};
-type Body = {
-    input: { kind: string; entries: Entry[] };
-    response_options: Record<string, boolean>;
-};
+const CURRENT: Unit = { ...EUR_2023, prices: 'current' };
 
-test('resolveRequests binds the donor and the unit on every series, six entries a request', () => {
-    const requests = resolveRequests(live, 'country/FRA', EUR_2023);
-
-    assert.deepEqual(
-        requests.map(({ keys }) => keys.length),
-        [6, 3],
-    );
-    assert.deepEqual(
-        requests.flatMap(({ keys }) => keys),
-        live.identities.map(({ key }) => key),
-    );
-
-    for (const { body } of requests) {
-        const { input, response_options } = body as Body;
-
-        assert.equal(input.kind, 'dataset_resubmit');
-        assert.equal(response_options.include_observations, true);
-
-        for (const entry of input.entries) {
-            assert.equal(entry.entry_kind, 'identity');
-            assert.deepEqual(entry.identity.entities, { origin: ['country/FRA'] });
-            assert.deepEqual(entry.identity.facets.unit, {
-                state: 'value',
-                request: { currency: 'EUR', prices: 'constant', base_year: 2023 },
-            });
-            assert.ok(entry.identity.facets.provenance, 'keeps the provenance facet');
-        }
-    }
-
-    // One entry a request for the basis a reader waits for, and never more than Search takes.
-    assert.deepEqual(
-        resolveRequests(live, 'country/FRA', EUR_2023, 1).flatMap(({ keys }) => keys),
-        live.identities.map(({ key }) => key),
-    );
-    assert.equal(resolveRequests(live, 'country/FRA', EUR_2023, 1).length, 9);
-    assert.equal(resolveRequests(live, 'country/FRA', EUR_2023, 50).length, 2);
-
-    const [current] = resolveRequests(live, 'DACCountriesTotal', {
-        ...EUR_2023,
-        prices: 'current',
+test('unitOptions asks for the unit, over the years DFO converts where a rate is missing', () => {
+    assert.deepEqual(unitOptions('gross', CURRENT, offer), {
+        currency: 'EUR',
+        priceBasis: 'current',
     });
-    const [entry] = (current?.body as Body).input.entries;
 
-    assert.deepEqual(entry?.identity.facets.unit, {
-        state: 'value',
-        request: { currency: 'EUR', prices: 'current' },
-    });
-    assert.deepEqual(entry?.identity.entities, { origin: ['DACCountriesTotal'] });
+    const cut: Offer = {
+        currencies: offer.currencies.map((currency) => ({
+            ...currency,
+            windows: { current: { gross: { from: 2016, to: 2024 } }, constant: {} },
+        })),
+    };
+
+    assert.deepEqual(unitOptions('gross', CURRENT, cut).window, [2016, 2024]);
+    assert.equal('window' in unitOptions('gross', EUR_2023, cut), false);
 });
 
-const points = (values: Record<string, number>): ObservationPoint[] =>
-    Object.entries(values).map(([date, value]) => ({ date, value }));
+const EUR_CELL = '{"base_year":2023,"currency":"EUR","prices":"constant"}';
 
-/** One of a part's series, as Search's SpecObservations holds it. */
-const series = (values: Record<string, number>): SpecObservations['series'][number] => ({
-    stat_var: { ref: 'dcid:ODA' },
-    entities: [{ role: 'origin', ref: 'dcid:country/FRA' }],
-    points: points(values),
-    total_obs: Object.keys(values).length,
-});
-
-/** Observations as Search's SpecObservations holds them: the gross headline's two series. */
-const observed = (over: Partial<SpecObservations> = {}): SpecObservations => ({
-    series: [
-        series({ 2016: 9_506_000_000, 2017: 10_097_000_000 }),
-        series({ 2018: 11_733_000_000, 1999: 1 }),
-    ],
-    total_obs: 4,
-    truncated: false,
+/** One of France's rows in constant 2023 euros, as a version serves it. */
+const row = (year: number, value: number | null, over: Partial<Row> = {}): Row => ({
+    financingProvider: 'country/FRA',
+    time_period: String(year),
+    value,
+    unit: EUR_CELL,
+    unit_label: 'Constant 2023 euros',
     ...over,
 });
 
-/** A definite part in `currency`, its observations in its `spec.resolved` as Search's JSON
- *  response holds them, unless `observations` is null. */
-const part = (currency = 'EUR', observations: SpecObservations | null = observed()) => ({
-    status: 'definite',
-    spec: {
-        spec_id: 'spec_a',
-        resolved: {
-            facets: { unit: { currency } },
-            ...(observations === null ? {} : { observations }),
-        },
-    },
-});
+const ROWS = [
+    row(2016, 9_506_000_000),
+    row(2017, 10_097_000_000),
+    row(2018, 11_733_000_000),
+    row(1999, 1),
+    row(2016, 5_000_000, { financingProvider: 'country/FIN' }),
+];
 
-/** A resolve response for gross (with two series, as the headline arrives) and refugee costs. */
-const response = (first: unknown = part()) => ({
-    kind: 'resolution',
-    parts: [first, { status: 'no_data' }],
-});
+const YEARS = [2015, 2016, 2017, 2018];
 
-test('seriesFromResponse reads each part by year in millions, joining split series', () => {
-    const series = seriesFromResponse(
-        response(),
-        ['gross', 'refugeeCosts'],
-        [2015, 2016, 2017, 2018],
-        'EUR',
-    );
-
-    assert.deepEqual(series, {
-        gross: [null, 9506, 10097, 11733],
-        refugeeCosts: [null, null, null, null],
-    });
-});
-
-/** A check that a call threw a SearchRefusalError with `code`. */
-const refused = (code: SearchRefusalError['code']) => (error: unknown) =>
-    error instanceof SearchRefusalError && error.code === code;
-
-test('seriesFromResponse refuses another currency, a missing part, and missing, omitted, empty, truncated or doubled observations', () => {
-    const years = [2016, 2017];
-    const keys: SeriesKey[] = ['gross', 'refugeeCosts'];
-    const refuses = (body: unknown, code: SearchRefusalError['code'], asked = keys) =>
-        assert.throws(() => seriesFromResponse(body, asked, years, 'EUR'), refused(code));
-
-    refuses(response(part('USD')), 'currency');
-    refuses(response(), 'part_count', ['gross']);
-    refuses(response({ status: 'choice' }), 'not_definite');
-    refuses(response(part('EUR', null)), 'no_observations');
-    refuses(
-        response(
-            part(
-                'EUR',
-                observed({
-                    series: [],
-                    total_obs: 0,
-                    omitted: {
-                        reason: 'observations_no_points',
-                        message: 'No points in the requested years.',
-                    },
-                }),
-            ),
-        ),
-        'omitted',
-    );
-    refuses(response(part('EUR', observed({ series: [], total_obs: 0 }))), 'empty');
-    refuses(response(part('EUR', observed({ truncated: true }))), 'truncated');
-    refuses(
-        response(part('EUR', observed({ series: [series({ 2016: 1 }), series({ 2016: 2 })] }))),
-        'two_values',
+test("seriesFromRows reads every donor's figures by year in millions", () => {
+    assert.deepEqual(
+        [...seriesFromRows(ROWS, 'gross', YEARS, EUR_2023)],
+        [
+            ['country/FRA', [null, 9506, 10097, 11733]],
+            ['country/FIN', [null, 5, null, null]],
+        ],
     );
 });
 
-type Sent = { method: string; url: URL; accept: string | null; body: Body };
+/** A check that a call threw a ConversionRefusalError with `code`. */
+const refused = (code: RefusalCode) => (error: unknown) =>
+    error instanceof ConversionRefusalError && error.code === code;
+
+test('seriesFromRows refuses another unit, no figure, and two figures for one year', () => {
+    for (const [rows, code] of [
+        [[row(2016, 1, { unit: 'USD', unit_label: 'Current US dollars' })], 'unit'],
+        [[row(2016, 1, { unit: EUR_CELL.replace('2023', '2022') })], 'unit'],
+        [[row(2016, 1, { unit: '{"currency":"EUR","prices":"current"}' })], 'unit'],
+        [[], 'empty'],
+        [[row(2016, null)], 'empty'],
+        [[row(2016, 1), row(2016, 1)], 'two_values'],
+    ] as const) {
+        assert.throws(() => seriesFromRows(rows, 'gross', YEARS, EUR_2023), refused(code), code);
+    }
+});
 
 /**
- * The page's client on a stand-in network that answers each resolve body with a part per
- * entry, or `refusal`, through a pacer bounded at `limit` whose `fetch` the client uses. A GET
- * below /api/v1/datasets/ answers with 2 left of the `datasets` allowance and is not recorded.
+ * The page's client on a stand-in network that answers each edit with a dataset, or `refusal`,
+ * through a pacer whose `fetch` the client uses.
  */
-const resolveOver = ({ limit = 4, refusal }: { limit?: number; refusal?: Response } = {}) => {
-    const sent: Sent[] = [];
-    let running = 0;
-    let most = 0;
+const editsOver = (refusal: () => Response) => {
+    const sent: { url: string; body: unknown }[] = [];
     const pacer = createPacer({
-        limit,
+        limit: 4,
         fetch: async (input, init) => {
             const request = new Request(input, init);
 
-            if (request.method === 'GET') {
-                return Response.json(
-                    {},
-                    { headers: { 'x-ratelimit-remaining': '2', 'x-ratelimit-reset': '30' } },
-                );
-            }
+            sent.push({ url: request.url, body: await request.json() });
 
-            sent.push({
-                method: request.method,
-                url: new URL(request.url),
-                accept: request.headers.get('accept'),
-                body: (await request.json()) as Body,
-            });
-            running += 1;
-            most = Math.max(most, running);
-            await new Promise((resolve) => setTimeout(resolve, 1));
-            running -= 1;
-
-            if (refusal) {
-                return refusal;
-            }
-
-            const { entries } = sent.at(-1)!.body.input;
-
-            return Response.json(
-                { kind: 'resolution', parts: entries.map(() => part()) },
-                { headers: { 'x-ratelimit-remaining': '80', 'x-ratelimit-reset': '30' } },
-            );
+            return refusal();
         },
     });
-    const client = new Client({ apiKey: false, fetch: pacer.fetch, maxRetries: 0 });
+    const client = new Client({
+        apiKey: false,
+        fetch: pacer.fetch,
+        maxRetries: 0,
+    });
 
-    return { client, pacer, sent, most: () => most };
+    return { client, pacer, sent };
 };
 
 const FRANCE_EUR = {
     live,
     timeoutMs: 30_000,
-    donorId: 'country/FRA',
     unit: EUR_2023,
-    years: [2016, 2017, 2018],
+    years: YEARS,
     signal: new AbortController().signal,
 };
 
-test('fetchBasis posts each one-entry resolve body through the client, within the pacer bound', async () => {
-    const { client, pacer, sent, most } = resolveOver({ limit: 3 });
-
-    // A stored read's GET, nearly spent on `datasets`, which Search's allowance does not share.
-    await pacer.fetch('https://developmentfinance.org/api/v1/datasets/ds_x/versions/latest');
-
-    const basis = await fetchBasis({ ...FRANCE_EUR, client, lane: pacer, perRequest: 1 });
-
-    const requests = resolveRequests(live, 'country/FRA', EUR_2023, 1);
-
-    assert.equal(sent.length, requests.length);
-    assert.equal(most(), 3);
-    assert.ok(
-        sent.every(
-            ({ method, url, accept }) =>
-                method === 'POST' &&
-                url.href === 'https://developmentfinance.org/api/v1/search/resolve' &&
-                accept === 'application/json',
+test("fetchUnit rejects a 429 as the client's RateLimitError, with the allowance it reports", async () => {
+    const { client, pacer, sent } = editsOver(() =>
+        Response.json(
+            {
+                type: 'about:blank',
+                title: 'Too many requests',
+                status: 429,
+                code: 'rate_limited',
+                detail: 'Too many requests.',
+                retryable: true,
+            },
+            {
+                status: 429,
+                headers: {
+                    'content-type': 'application/problem+json',
+                    'retry-after': '12',
+                    'x-ratelimit-remaining': '0',
+                    'x-ratelimit-reset': '12',
+                },
+            },
         ),
     );
-    assert.deepEqual(
-        sent.map(({ body }) => body),
-        requests.map(({ body }) => body),
-    );
-    assert.deepEqual(
-        Object.keys(basis),
-        live.identities.map(({ key }) => key),
-    );
-    assert.ok(Object.values(basis).every((values) => values.join() === '9506,10097,11733'));
-    assert.equal(pacer.allowance('api')?.remaining, 80);
-    assert.equal(pacer.allowance('datasets')?.remaining, 2);
-});
 
-test("fetchBasis rejects a gateway 429 as the client's RateLimitError, with the allowance it reports", async () => {
-    const refusal = Response.json(
-        { code: 'rate_limited', detail: 'Too many requests.', retryable: true },
+    await assert.rejects(
+        fetchUnit({ ...FRANCE_EUR, client, lane: createLane(1) }),
+        (error) => error instanceof RateLimitError && wasLimited(error, pacer),
+    );
+    assert.equal(pacer.allowance('write')?.remaining, 0);
+    // The first refusal stops the pick, so the other eight series are never sent.
+    assert.deepEqual(sent, [
         {
-            status: 429,
-            headers: {
-                'retry-after': '12',
-                'x-ratelimit-remaining': '0',
-                'x-ratelimit-reset': '12',
+            url: 'https://developmentfinance.org/v2/datasets',
+            body: {
+                base: live.series[0]!.dataset,
+                set: { unit: { currency: 'EUR', prices: 'constant', base_year: 2023 } },
             },
         },
-    );
-    const { client, pacer, sent } = resolveOver({ refusal });
-
-    await assert.rejects(
-        fetchBasis({ ...FRANCE_EUR, client, lane: pacer, perRequest: live.maxEntries }),
-        RateLimitError,
-    );
-    assert.equal(pacer.allowance('api')?.remaining, 0);
-    // No retry: each request went out once.
-    assert.equal(sent.length, resolveRequests(live, 'country/FRA', EUR_2023).length);
+    ]);
 });
 
-test('fetchBasis rejects a redirect the client returns', async () => {
-    const redirect = {
-        request: async () => ({ status: 302, json: () => ({}) }),
-    };
-
-    await assert.rejects(
-        fetchBasis({
-            ...FRANCE_EUR,
-            client: redirect,
-            lane: createLane(4),
-            perRequest: 1,
-        }),
-        refused('status'),
+test('a failed pick is put down to the limits only on a refusal or a wait for the next minute', async () => {
+    const { client, pacer, sent } = editsOver(() =>
+        Response.json({}, { headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '30' } }),
     );
+
+    // An answer that says the allowance is spent, so the pacer holds the pick past its time.
+    await pacer.fetch('https://developmentfinance.org/v2/datasets', { method: 'POST', body: '{}' });
+
+    const heldPick = await fetchUnit({
+        ...FRANCE_EUR,
+        timeoutMs: 5,
+        client,
+        lane: createLane(1),
+    }).then(
+        () => assert.fail('the pick succeeds'),
+        (error: unknown) => error,
+    );
+
+    assert.equal(sent.length, 1);
+    assert.equal(wasLimited(heldPick, pacer), true);
+
+    // The same allowance, spent, beside failures it did not cause.
+    for (const error of [
+        new ConversionRefusalError('two_values', 'two values'),
+        new TypeError('fetch failed'),
+        new DOMException('superseded', 'AbortError'),
+    ]) {
+        assert.equal(wasLimited(error, pacer), false, error.name);
+    }
+
+    // A slow build with allowance left.
+    assert.equal(wasLimited(heldPick, { allowance: () => null }), false);
 });
 
-/** A resolver that answers each request after `ms`, or fails the `failAt`th request it sends. */
-const timedResolver = ({ ms = 1, failAt }: { ms?: number; failAt?: number } = {}) => {
-    const sent: AbortSignal[] = [];
+/** A converter that serves ROWS for each fetch after `ms`, or fails the `failAt`th. */
+const timedConverter = ({ ms = 1, failAt }: { ms?: number; failAt?: number } = {}) => {
+    const signals: AbortSignal[] = [];
+    const fetched: { dataset: string; options: DatasetIdFetchOptions }[] = [];
+    let running = 0;
+    let most = 0;
+    const client = {
+        fetch: async (
+            dataset: string,
+            { signal, ...options }: DatasetIdFetchOptions & { signal: AbortSignal },
+        ) => {
+            signals.push(signal);
+            fetched.push({ dataset, options });
+            running += 1;
+            most = Math.max(most, running);
+            const index = signals.length;
 
-    return {
-        sent,
-        client: {
-            request: async (
-                _method: 'POST',
-                _path: string,
-                { json, signal }: { json: unknown; signal: AbortSignal },
-            ) => {
-                sent.push(signal);
-                const index = sent.length;
+            await new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(resolve, ms);
 
-                await new Promise<void>((resolve, reject) => {
-                    const timer = setTimeout(resolve, ms);
-
-                    signal.addEventListener('abort', () => {
-                        clearTimeout(timer);
-                        reject(signal.reason);
-                    });
+                signal.addEventListener('abort', () => {
+                    clearTimeout(timer);
+                    reject(signal.reason);
                 });
+            }).finally(() => {
+                running -= 1;
+            });
 
-                if (index === failAt) {
-                    throw new Error('connection reset');
-                }
+            if (index === failAt) {
+                throw new Error('connection reset');
+            }
 
-                const { entries } = (json as Body).input;
-
-                return {
-                    status: 200,
-                    json: () => ({ kind: 'resolution', parts: entries.map(() => part()) }),
-                };
-            },
+            return { toRows: async () => ROWS };
         },
-    };
+    } as unknown as Converter; // the part of a dataset fetchUnit reads
+
+    return { client, signals, fetched, most: () => most };
 };
 
-test('fetchBasis sends none of its queued requests after one fails, and aborts those in flight', async () => {
-    const { client, sent } = timedResolver({ ms: 5, failAt: 1 });
+const KEYS = live.series.map(({ key }) => key);
 
-    await assert.rejects(
-        fetchBasis({ ...FRANCE_EUR, client, lane: createLane(2), perRequest: 1 }),
-        /connection reset/,
+test("fetchUnit reads every donor's figures of each series in the unit, within the lane", async () => {
+    const { client, fetched, most } = timedConverter();
+    const figures = await fetchUnit({ ...FRANCE_EUR, client, lane: createLane(3) });
+
+    assert.equal(most(), 3);
+    assert.deepEqual(
+        fetched,
+        live.series.map(({ key, dataset }) => ({
+            dataset,
+            options: unitOptions(key, EUR_2023, offer),
+        })),
     );
-    // Nine requests, two at a time. The first fails, the second is aborted, and the queued
-    // seven are not sent.
-    assert.equal(sent.length, 2);
-    assert.ok(sent.every((signal) => signal.aborted));
+    assert.deepEqual(Object.keys(figures), KEYS);
+
+    const finland = basisOf(figures, 'country/FIN', YEARS);
+
+    assert.ok(KEYS.every((key) => finland[key].join() === ',5,,'));
+    // A donor DFO serves no row for is blank.
+    assert.deepEqual(basisOf(figures, 'country/ESP', YEARS).gross, [null, null, null, null]);
 });
 
-test("fetchBasis times each request from when it leaves the lane's queue", async () => {
+test('fetchUnit sends none of its queued series after one fails, and aborts those in flight', async () => {
+    const { client, signals } = timedConverter({ ms: 5, failAt: 1 });
+
+    await assert.rejects(
+        fetchUnit({ ...FRANCE_EUR, client, lane: createLane(2) }),
+        /connection reset/,
+    );
+    // Nine series, two at a time. The first fails, the second is aborted, and the queued
+    // seven are not sent.
+    assert.equal(signals.length, 2);
+    assert.ok(signals.every((signal) => signal.aborted));
+});
+
+test("fetchUnit times each series from when it leaves the lane's queue", async () => {
     const lane = createLane(1);
     let release = () => {};
     const held = lane.run(
@@ -401,31 +308,26 @@ test("fetchBasis times each request from when it leaves the lane's queue", async
                 release = resolve;
             }),
     );
-    const { client } = timedResolver({ ms: 1 });
-    const fetched = fetchBasis({ ...FRANCE_EUR, client, lane, perRequest: 6, timeoutMs: 20 });
+    const { client } = timedConverter({ ms: 1 });
+    const fetched = fetchUnit({ ...FRANCE_EUR, client, lane, timeoutMs: 20 });
 
-    // Queued for longer than the timeout, each request still has its whole 20 ms.
+    // Queued for longer than the timeout, each series still has its whole 20 ms.
     await new Promise((resolve) => setTimeout(resolve, 40));
     release();
     await held;
 
-    const basis = await fetched;
+    assert.deepEqual(Object.keys(await fetched), KEYS);
 
-    assert.deepEqual(
-        Object.keys(basis),
-        live.identities.map(({ key }) => key),
-    );
-
-    // A request that outlasts its own timeout fails the pick.
-    const slow = timedResolver({ ms: 50 });
+    // A series that outlasts its own timeout fails the pick.
+    const slow = timedConverter({ ms: 50 });
 
     await assert.rejects(
-        fetchBasis({ ...FRANCE_EUR, client: slow.client, lane, perRequest: 6, timeoutMs: 10 }),
+        fetchUnit({ ...FRANCE_EUR, client: slow.client, lane, timeoutMs: 10 }),
         (error) => error instanceof DOMException && error.name === 'TimeoutError',
     );
 });
 
-test('fetchBasis takes an aborted pick out of the queue at once', async () => {
+test('fetchUnit takes an aborted pick out of the queue at once', async () => {
     const lane = createLane(1);
     let release = () => {};
     const held = lane.run(
@@ -434,15 +336,9 @@ test('fetchBasis takes an aborted pick out of the queue at once', async () => {
                 release = resolve;
             }),
     );
-    const { client, sent } = timedResolver();
+    const { client, signals } = timedConverter();
     const controller = new AbortController();
-    const fetched = fetchBasis({
-        ...FRANCE_EUR,
-        client,
-        lane,
-        perRequest: 1,
-        signal: controller.signal,
-    });
+    const fetched = fetchUnit({ ...FRANCE_EUR, client, lane, signal: controller.signal });
     const reason = new Error('superseded');
 
     controller.abort(reason);
@@ -450,7 +346,7 @@ test('fetchBasis takes an aborted pick out of the queue at once', async () => {
 
     release();
     await held;
-    assert.equal(sent.length, 0);
+    assert.equal(signals.length, 0);
 });
 
 test('maskTo and liveDonor keep every null the built figures hold, at each price basis', () => {
@@ -486,14 +382,11 @@ test('isBuilt and basisKey tell built units from live ones', () => {
     assert.equal(isBuilt(usd('constant', counts.baseYear), counts), true);
     assert.equal(isBuilt(usd('constant', 2010), counts), false);
     assert.equal(isBuilt(EUR_2023, counts), false);
-    assert.equal(basisKey('country/FRA', EUR_2023), 'country/FRA EUR constant 2023');
-    assert.equal(
-        basisKey('country/FRA', { ...EUR_2023, prices: 'current' }),
-        'country/FRA EUR current',
-    );
+    assert.equal(basisKey(EUR_2023), 'EUR constant 2023');
+    assert.equal(basisKey(CURRENT), 'EUR current');
 });
 
-test('the picker offers each currency at the bases and base years Search converts it at', () => {
+test('the picker offers each currency at the bases and base years DFO converts it at', () => {
     assert.deepEqual(priceBases(offer, 'EUR'), {
         current: true,
         baseYears: { min: 1973, max: 2025 },
@@ -525,7 +418,7 @@ test('the picker offers each currency at the bases and base years Search convert
 
     const constantOnly = {
         ...offer,
-        currencies: [...offer.currencies, { ...krona, code: 'XCO', current_years: null }],
+        currencies: [...offer.currencies, { ...krona, code: 'XCO', current: false }],
     };
 
     assert.equal(priceBases(constantOnly, 'XCO').current, false);
@@ -555,91 +448,91 @@ test('currencyMatches finds a currency by name or code, by name', () => {
     );
 });
 
-test('identitiesFromRefs takes each monetary series from its current-price ref, provider open', () => {
-    assert.deepEqual(
-        live.identities.map(({ key }) => key),
-        [
-            'gross',
-            'net',
-            'grantEquivalent',
-            'commitments',
-            'headline',
-            'bilateral',
-            'multilateral',
-            'refugeeCosts',
-            'grossNonGrants',
-        ],
-    );
-
-    const [gross] = live.identities;
-
-    assert.equal(gross?.sentence, 'Gross ODA disbursements by provider');
-    assert.deepEqual(gross?.identity.entities, {});
-    assert.equal('open_roles' in (gross?.identity ?? {}), false);
-    assert.deepEqual(gross?.identity.facets, {
-        provenance: { ref: 'provenance/OECDDAC1', state: 'value' },
-    });
-    assert.throws(() => identitiesFromRefs({ ...liveRefs.data, 'net/current': undefined }));
+test('seriesFromRefs takes each monetary series from its current-price dataset', () => {
+    assert.deepEqual(KEYS, [
+        'gross',
+        'net',
+        'grantEquivalent',
+        'commitments',
+        'headline',
+        'bilateral',
+        'multilateral',
+        'refugeeCosts',
+        'grossNonGrants',
+    ]);
+    assert.equal(live.series[0]?.dataset, refs.data['gross/current'].dataset);
+    assert.throws(() => seriesFromRefs({}));
 });
 
-test('offerRequests asks for every series with the provider open and no observations', () => {
-    const requests = offerRequests(live.identities);
-
-    assert.deepEqual(
-        requests.map(({ keys }) => keys.length),
-        [6, 3],
-    );
-
-    for (const { body } of requests) {
-        const { input, response_options } = body as Body;
-
-        assert.equal(response_options.include_observations, false);
-
-        for (const { identity } of input.entries) {
-            assert.deepEqual((identity as { open_roles?: unknown }).open_roles, ['origin']);
-            assert.deepEqual(identity.entities, {});
-            assert.equal(identity.facets.unit, undefined);
-        }
-    }
+/** A currency option as `GET /v2/datasets/{id}/options?axis=currency` lists it. */
+const option = (
+    code: string,
+    {
+        years = { from: 1973, to: 2025 },
+        current = {},
+    }: { years?: { from: number; to: number }; current?: Record<string, unknown> | null } = {},
+) => ({
+    kind: 'currency',
+    id: code,
+    label: `${code} noun`,
+    ...(current && {
+        current: { coverage: { from: 2015, to: 2024 }, active: false, ...current },
+    }),
+    constant: {
+        coverage: { from: 2015, to: 2025 },
+        base_years: [years],
+        base_year: 2024,
+        active: false,
+    },
+    edits: [],
 });
 
-test('offerFromResponses keeps the DAC currencies of the offer every series shares', () => {
-    const extra = { ...OFFER.currencies[0]!, code: 'BRL', noun: 'Brazilian reais' };
-    const conversion = {
-        default_base_year: OFFER.defaultBaseYear,
-        currencies: [...OFFER.currencies, extra],
-    };
-    const answer = (
-        keys: SeriesKey[],
-        unitConversion: unknown = conversion,
-        status = 'definite',
-    ) => ({
-        keys,
-        body: {
-            parts: keys.map(() => ({
-                status,
-                spec: { resolved: { unit_conversion: unitConversion } },
-            })),
+test('offerFromOptions keeps the DAC currencies at the bases and years every series shares', () => {
+    const others = DAC_CURRENCIES.filter((code) => code !== 'EUR').map((code) => option(code));
+    const { currencies } = offerFromOptions([
+        {
+            key: 'gross',
+            items: [
+                ...others,
+                option('EUR', { current: { years_without_rate: [{ from: 2025, to: 2025 }] } }),
+                option('BRL'),
+            ],
         },
-    });
+        { key: 'net', items: [...others, option('EUR', { years: { from: 1990, to: 2020 } })] },
+    ]);
 
-    assert.deepEqual(offerFromResponses([answer(['gross', 'net']), answer(['headline'])]), OFFER);
-    assert.equal(OFFER.currencies.length, DAC_CURRENCIES.length);
+    assert.equal(currencies.length, DAC_CURRENCIES.length);
+    assert.deepEqual(
+        currencies.find(({ code }) => code === 'EUR'),
+        {
+            code: 'EUR',
+            noun: 'EUR noun',
+            current: true,
+            baseYears: { min: 1990, max: 2020 },
+            windows: { current: { gross: { from: 2015, to: 2024 } }, constant: {} },
+        },
+    );
 
-    const without = (code: string) => ({
-        ...conversion,
-        currencies: conversion.currencies.filter((currency) => currency.code !== code),
-    });
+    // One series that lacks a basis takes it from the offer.
+    const noCurrent = offerFromOptions([
+        { key: 'gross', items: [...others, option('EUR')] },
+        { key: 'net', items: [...others, option('EUR', { current: null })] },
+    ]);
 
-    for (const [label, answers] of [
-        ['offers that differ', [answer(['gross']), answer(['net'], without('BRL'))]],
-        ['a DAC currency missing', [answer(['gross'], without('ISK'))]],
-        ['a part that is not definite', [answer(['gross'], conversion, 'ambiguous')]],
-        ['a part with no conversion', [answer(['gross'], null)]],
-        ['no answer', []],
-    ] as const) {
-        assert.throws(() => offerFromResponses(answers), Error, label);
-    }
+    assert.equal(priceBases(noCurrent, 'EUR').current, false);
+});
+
+test('offerFromOptions refuses a DAC currency missing, an item that is no currency, and no series', () => {
+    const items = DAC_CURRENCIES.map((code) => option(code));
+
+    assert.throws(() =>
+        offerFromOptions([
+            { key: 'gross', items },
+            { key: 'net', items: items.slice(1) },
+        ]),
+    );
+    assert.throws(() => offerFromOptions([{ key: 'gross', items: [...items, { id: 1 }] }]));
+    assert.throws(() => offerFromOptions([]));
 });
 
 test('when the counts change, a pick they hold shows at once and any other is fetched again from the built currency', () => {

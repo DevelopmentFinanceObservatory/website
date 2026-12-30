@@ -1,5 +1,7 @@
 // The rules `pnpm check:data` applies to one parsed data file, apart from the
 // file walk so a test can feed each rule a bad value.
+import { createHash } from 'node:crypto';
+
 const SDK = /^(?:@developmentfinance\/client@|development-finance==)\d+\.\d+\.\d+\S*$/;
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
@@ -11,143 +13,92 @@ export type Problem = { code: string; message: string };
 
 const problem = (code: string, message: string): Problem => ({ code, message });
 
-/** A DatasetRef as `to_json()` writes it, which always carries its format version. */
-const isRef = (value: unknown): value is Record<string, unknown> =>
-    isRecord(value) && Number.isInteger(value.format_version);
+const DATASET_ID = /^spec_[0-9a-f]{32}$/;
 
-const membersOf = (value: unknown): Record<string, unknown>[] =>
-    isRecord(value) && Array.isArray(value.members) ? value.members.filter(isRecord) : [];
+/** A definition as DFO's v2 stores it, which always carries its identity version. */
+const isDefinition = (value: unknown): value is Record<string, unknown> =>
+    isRecord(value) && value.identity_version === 2;
 
-/**
- * The content versions a `refs.json` data map pins: the members its
- * provenance lists as pinned. A live ref may only name one of these.
- */
-export const pinnedVersions = (refsData: unknown): Set<string> => {
-    const versions = new Set<string>();
+/** `value` as JSON with the keys of every object sorted and no spaces, the bytes DFO hashes. */
+const canonicalJson = (value: unknown): string =>
+    JSON.stringify(value, (_key, held: unknown) =>
+        isRecord(held)
+            ? Object.fromEntries(Object.entries(held).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+            : held,
+    );
 
-    for (const entry of isRecord(refsData) ? Object.values(refsData) : []) {
-        const provenance = isRecord(entry) ? entry.provenance : undefined;
-
-        for (const member of membersOf(provenance)) {
-            if (member.pinned === true && typeof member.content_version === 'string') {
-                versions.add(member.content_version);
-            }
-        }
-    }
-
-    return versions;
-};
-
-/** A ref names at least one member, as the browser needs to read it. */
-const memberProblems = (where: string, ref: Record<string, unknown>): Problem[] =>
-    membersOf(ref).length === 0
-        ? [problem('ref_no_members', `${where} must list at least one member`)]
-        : [];
+/** The id of the dataset `definition` defines, as DFO derives it. */
+export const datasetIdOf = (definition: Readonly<Record<string, unknown>>): string =>
+    `spec_${createHash('sha256').update(canonicalJson(definition)).digest('hex').slice(0, 32)}`;
 
 /**
- * What is wrong with the `data` of a refs file, empty when it is sound.
- * `refs.json` maps each read key to `{ ref, provenance }`, and `live-refs.json`
- * maps each key to a ref the browser fetches. `pinned` holds the content
- * versions the directory's `refs.json` pins, which every live member must be in.
+ * What is wrong with the `data` of refs.json, empty when it is sound. It maps each read key to
+ * `{ dataset, definition }`, where the definition hashes to the dataset's id, and holds every dataset a derived definition names as an input, so
+ * `pnpm register` can store them all.
  */
-const refProblems = (name: string, data: unknown, pinned: ReadonlySet<string>): Problem[] => {
+const refProblems = (data: unknown): Problem[] => {
     if (!isRecord(data) || Object.keys(data).length === 0) {
-        return [problem('data_not_map', '"data" must map each read key to its ref')];
+        return [problem('data_not_map', '"data" must map each read key to its dataset')];
     }
 
-    const found: Problem[] = [];
+    const held = new Set(
+        Object.values(data).map((entry) => (isRecord(entry) ? entry.dataset : undefined)),
+    );
 
-    for (const [key, entry] of Object.entries(data)) {
-        if (name === 'live-refs.json') {
-            if (!isRef(entry)) {
+    return Object.entries(data).flatMap(([key, entry]) => {
+        const found: Problem[] = [];
+        const { dataset, definition } = isRecord(entry) ? entry : {};
+
+        if (typeof dataset !== 'string' || !DATASET_ID.test(dataset)) {
+            found.push(problem('dataset_invalid', `data.${key}.dataset must be a spec_ id`));
+        }
+
+        if (!isDefinition(definition)) {
+            found.push(
+                problem(
+                    'definition_invalid',
+                    `data.${key}.definition must be the dataset's definition, with identity_version 2`,
+                ),
+            );
+
+            return found;
+        }
+
+        if (found.length === 0 && datasetIdOf(definition) !== dataset) {
+            found.push(
+                problem(
+                    'dataset_mismatch',
+                    `data.${key}.definition defines ${datasetIdOf(definition)}, not ${String(dataset)}`,
+                ),
+            );
+        }
+
+        for (const input of isRecord(definition.inputs) ? Object.values(definition.inputs) : []) {
+            if (!held.has(input)) {
                 found.push(
                     problem(
-                        'ref_invalid',
-                        `data.${key} must be a ref object (with format_version)`,
-                    ),
-                );
-                continue;
-            }
-
-            found.push(...memberProblems(`data.${key}`, entry));
-
-            for (const member of membersOf(entry)) {
-                const version = member.content_version;
-
-                if (typeof version !== 'string' || !pinned.has(version)) {
-                    found.push(
-                        problem(
-                            'live_member_unpinned',
-                            `data.${key} names content version ${String(version)}, which refs.json does not pin`,
-                        ),
-                    );
-                }
-            }
-            continue;
-        }
-
-        const ref = isRecord(entry) ? entry.ref : undefined;
-        const provenance = isRecord(entry) ? entry.provenance : undefined;
-
-        if (isRef(ref)) {
-            found.push(...memberProblems(`data.${key}.ref`, ref));
-        } else {
-            found.push(
-                problem(
-                    'ref_invalid',
-                    `data.${key}.ref must be a ref object (with format_version)`,
-                ),
-            );
-        }
-
-        if (!isRecord(provenance)) {
-            found.push(
-                problem(
-                    'provenance_invalid',
-                    `data.${key}.provenance must be the dataset's provenance object`,
-                ),
-            );
-            continue;
-        }
-
-        const members = membersOf(provenance);
-
-        if (members.length === 0) {
-            found.push(
-                problem(
-                    'provenance_no_members',
-                    `data.${key}.provenance must list at least one member`,
-                ),
-            );
-        }
-
-        for (const member of members) {
-            if (member.pinned !== true) {
-                found.push(
-                    problem(
-                        'provenance_member_unpinned',
-                        `data.${key}.provenance has a member that is not pinned (${String(member.content_version)})`,
+                        'input_missing',
+                        `data.${key} reads ${String(input)}, which no entry of the file defines`,
                     ),
                 );
             }
         }
-    }
 
-    return found;
+        return found;
+    });
 };
 
-/** The query config of a page that reads DFO at build time (`_lib/build.ts`): the reads its
- *  build makes. */
-const REFS_FILES: ReadonlySet<string> = new Set(['refs.json', 'live-refs.json']);
+/** The query config of a page: the datasets its build reads. */
+const REFS_FILE = 'refs.json';
 
 /**
  * What is wrong with a data file named `name` under a page that reads DFO at build time, empty
  * when it is sound. The page's figures from DFO come from the build's reads, so the repository
- * holds only its refs files and data from outside DFO, which says so: its `provenance.outside`
+ * holds only its refs.json and data from outside DFO, which says so: its `provenance.outside`
  * names each source it comes from, as a list of non-empty strings.
  */
 export const buildPageProblems = (name: string, value: unknown): Problem[] => {
-    if (REFS_FILES.has(name)) {
+    if (name === REFS_FILE) {
         return [];
     }
 
@@ -161,22 +112,16 @@ export const buildPageProblems = (name: string, value: unknown): Problem[] => {
         : [
               problem(
                   'build_page_not_outside',
-                  `the page reads DFO at build time (_lib/build.ts), so a data file other than ${[...REFS_FILES].join(' and ')} must hold data from outside DFO and name its sources in provenance.outside`,
+                  `the page reads DFO at build time (_lib/build.ts), so a data file other than ${REFS_FILE} must hold data from outside DFO and name its sources in provenance.outside`,
               ),
           ];
 };
 
 /**
- * What is wrong with one parsed file, empty when it is a valid envelope.
- * `name` is the file's base name, which selects the extra rules for
- * `refs.json` and `live-refs.json`. `pinned` is `pinnedVersions` of the
- * same directory's `refs.json`, used for `live-refs.json`.
+ * What is wrong with one parsed file, empty when it is a valid envelope. `name` is the file's base
+ * name, which selects the extra rules for `refs.json`.
  */
-export const problems = (
-    value: unknown,
-    name = '',
-    pinned: ReadonlySet<string> = new Set(),
-): Problem[] => {
+export const problems = (value: unknown, name = ''): Problem[] => {
     if (!isRecord(value)) {
         return [problem('not_object', 'is not a JSON object')];
     }
@@ -222,8 +167,8 @@ export const problems = (
         );
     }
 
-    if (name === 'refs.json' || name === 'live-refs.json') {
-        found.push(...refProblems(name, value.data, pinned));
+    if (name === REFS_FILE) {
+        found.push(...refProblems(value.data));
     }
 
     return found;
