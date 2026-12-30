@@ -4,6 +4,14 @@ const LEGACY_SHARE_ID = /^[A-Za-z0-9]{8}$/;
 
 export const componentPath = (id: string): string => `/v2/components/${encodeURIComponent(id)}`;
 
+/** The 8 characters an address can name a page by, in place of its id. A v1 share's id is as long. */
+export const shareCodeOf = (value: unknown): string | null =>
+    typeof value === 'string' && LEGACY_SHARE_ID.test(value) ? value : null;
+
+/** Share path `pathname`, a page's or one of its files', with `id` in place of the id it has. */
+export const shareUnder = (pathname: string, id: string): string =>
+    pathname.replace(/^(\/(?:s|embed|api\/share)\/)[^/]+/, `$1${id}`);
+
 export const legacyComponentId = (id: string): boolean =>
     LEGACY_CARD_ID.test(id) || LEGACY_SHARE_ID.test(id);
 
@@ -32,7 +40,7 @@ export const componentCsvHref = (id: string, revision?: number): string =>
     })}`;
 
 type SharedDrawingArgs = [
-    page: { id: string; revision: number },
+    page: { id: string; shareCode?: string | null; revision: number },
     item: { id: string; revision: number },
     version: string,
     slot?: number,
@@ -42,7 +50,7 @@ const sharedComponentHref = (
     file: 'data.csv' | 'download',
     ...[page, item, version, slot]: SharedDrawingArgs
 ): string =>
-    `/s/${encodeURIComponent(page.id)}/${file}?${new URLSearchParams({
+    `/s/${encodeURIComponent(page.shareCode ?? page.id)}/${file}?${new URLSearchParams({
         page_revision: String(page.revision),
         component_id: item.id,
         revision: String(item.revision),

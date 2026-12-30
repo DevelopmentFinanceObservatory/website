@@ -7,6 +7,7 @@ import { sharesRefusal } from '@/lib/chat/shareRefusal';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
 import { getShare, makeShare, slotDepsFor } from '@/lib/chat/shareStore';
 import { buildStudioShare, readShareJson, studioShareRefusal } from '@/lib/chat/studioShare';
+import type { MadeShare } from '@/lib/components/sharePages';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
@@ -164,6 +165,8 @@ const snapshotServedAt = async (id: string): Promise<string | null> => {
 // A snapshot's answer adds `servedAt`, the moment it was made, which the
 // card's citation gives as "snapshot of" where the day its data was read is
 // not known (`snapshotServedAt`).
+// The answer adds `shareCode` when the share's address shows a code in place of
+// its `id`, which every write to the share takes.
 // Every refusal is a problem document (src/lib/proxy/problem).
 export const POST = async (request: NextRequest) => {
     const body: unknown = await readShareJson(request.body);
@@ -189,7 +192,7 @@ export const POST = async (request: NextRequest) => {
     }
 
     const user = await getUser();
-    let created: { id: string };
+    let created: MadeShare;
 
     try {
         created = await makeStudioShare(read, share, (body) =>
@@ -220,6 +223,7 @@ export const POST = async (request: NextRequest) => {
 
     return NextResponse.json({
         id: created.id,
+        ...(created.shareCode && { shareCode: created.shareCode }),
         title: share.title,
         ...(servedAt ? { servedAt } : {}),
     });

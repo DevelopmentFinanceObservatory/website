@@ -1,22 +1,43 @@
 /**
  * Guest moves through the site's own Better Auth settings (../auth.ts), its
- * hook included, on an in-memory database and one browser's cookies, against
- * a stubbed dfo-apis: whose account each guest's pages reach when a move
- * fails and several people share the browser.
+ * hook included, as the runtime role on a migrated database, against a stubbed
+ * dfo-apis: whose account each guest's pages reach when a move fails and
+ * several people share a browser, and what an account deletion does with a
+ * move that is pending.
  */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import { betterAuth } from 'better-auth';
-import { memoryAdapter } from 'better-auth/adapters/memory';
+
+import { applyMigrations } from '../../../../db/apply-migrations.ts';
+import { createTestDatabase } from '../../../../db/test/harness.ts';
 
 const BASE = 'http://localhost:3000';
 const APIS = 'http://apis.test';
 
+const database = await createTestDatabase();
+
+await applyMigrations(database.migratorPool(), {
+    migrationsFolder: path.resolve(import.meta.dirname, '../../../../db/migrations'),
+    runtimeDbUser: database.runtimeUser,
+    migratorDbUser: database.migratorUser,
+});
+
+const { host, port } = database.runtimePool().options;
+const admin = database.adminPool();
+
+// The modules below read these when they load.
+for (const name of Object.keys(process.env)) {
+    if (/^(WEBSITE_|V2_|CLOUD_RUN_JOB$)/.test(name)) delete process.env[name];
+}
+
 Object.assign(process.env, {
+    DATABASE_URL: `postgres://${database.runtimeUser}:${database.runtimePassword}@${host}:${port}/${database.databaseName}`,
     CALLER_HMAC_KEY: 'test-hmac-key',
     SEARCH_API_BASE: APIS,
     // The account operations take the workload's own identity, which only a
@@ -59,36 +80,40 @@ registerHooks({
 });
 
 const { auth: site } = await import('../auth.ts');
+const { closePools } = await import('../../db/index.ts');
 const { GUEST_COOKIE, guestSubject, issueGuestCookie } = await import('../../tokens/guest.ts');
 
 const idToken = `h.${btoa(JSON.stringify({ exp: 4_000_000_000 }))}.s`;
 
+test.after(async () => {
+    await closePools();
+    await database.teardown();
+});
+
+/** The guests with a move pending, in order. */
+const pendingMoves = async (): Promise<string[]> =>
+    (await admin.query<{ guest: string }>('select guest from guest_move order by guest')).rows.map(
+        ({ guest }) => guest,
+    );
+
 type SignInPath = 'email' | 'github';
 
-const setup = (t: TestContext) => {
+const setup = async (t: TestContext) => {
     t.mock.method(console, 'warn', () => {});
+    t.mock.method(console, 'error', () => {});
     outside.events.length = 0;
+    await admin.query('truncate "user", verification cascade');
 
-    const tables = {
-        user: [] as { id: string; email: string }[],
-        session: [],
-        account: [],
-        verification: [],
-        apikey: [],
-    };
-    const auth = betterAuth({
-        ...site.options,
-        database: memoryAdapter(tables),
-        rateLimit: { enabled: false },
-    });
+    const auth = betterAuth({ ...site.options, rateLimit: { enabled: false } });
 
-    // The API's answer to a move, the moves it was asked for, and the
-    // account it gave each guest's pages to.
+    // The API's answer to a move, the calls it was sent, the account it gave
+    // each guest's pages to, and the accounts it deleted, with their pages.
     const api = {
         status: 200,
         code: 'forbidden',
         asked: [] as string[],
         owners: new Map<string, string>(),
+        deleted: [] as string[],
     };
     // Who GitHub says is signing in.
     let email = '';
@@ -113,88 +138,109 @@ const setup = (t: TestContext) => {
                 return new Response(idToken);
         }
 
-        assert.equal(url.pathname, '/internal/components/move-guest');
-
         const { user, guest } = JSON.parse(String(init?.body));
 
+        if (url.pathname === '/internal/components/delete-account') {
+            api.asked.push('delete-account');
+            api.deleted.push(user);
+
+            for (const [subject, owner] of api.owners) {
+                if (owner === user) api.owners.delete(subject);
+            }
+
+            return Response.json({ withdrawn: 1, cancelled: 0 });
+        }
+
+        assert.equal(url.pathname, '/internal/components/move-guest');
         api.asked.push(guest);
         if (api.status === 200 && !api.owners.has(guest)) api.owners.set(guest, user);
 
         return Response.json({ code: api.code }, { status: api.status });
     });
 
-    const jar = new Map<string, string>();
-    const call = async (path: string, body?: object, status = 200) => {
-        const response = await auth.handler(
-            new Request(`${BASE}/api/auth${path}`, {
-                method: body ? 'POST' : 'GET',
-                headers: {
-                    origin: BASE,
-                    'content-type': 'application/json',
-                    'x-captcha-response': 'test-captcha',
-                    'x-dfo-client-ip': '203.0.113.7',
-                    cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; '),
-                },
-                body: body && JSON.stringify(body),
-            }),
-        );
+    /** One browser, with cookies of its own. */
+    const browser = () => {
+        const jar = new Map<string, string>();
+        const call = async (path: string, body?: object, status = 200) => {
+            const response = await auth.handler(
+                new Request(`${BASE}/api/auth${path}`, {
+                    method: body ? 'POST' : 'GET',
+                    headers: {
+                        origin: BASE,
+                        'content-type': 'application/json',
+                        'x-captcha-response': 'test-captcha',
+                        'x-dfo-client-ip': '203.0.113.7',
+                        cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; '),
+                    },
+                    body: body && JSON.stringify(body),
+                }),
+            );
 
-        assert.equal(response.status, status, path);
+            assert.equal(response.status, status, path);
 
-        for (const line of response.headers.getSetCookie()) {
-            const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
+            for (const line of response.headers.getSetCookie()) {
+                const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
 
-            if (/max-age=0/i.test(line)) jar.delete(name!);
-            else jar.set(name!, value!);
-        }
-
-        return status === 200 ? response.json() : null;
-    };
-
-    return {
-        api,
-        jar,
-        /** Signs a person up, or in when they have an account, and answers their id. */
-        signIn: async (name: string, path: SignInPath = 'email'): Promise<string> => {
-            email = `${name}@one.test`;
-
-            if (path === 'email') {
-                await call('/email-otp/send-verification-otp', { email, type: 'sign-in' });
-                const otp = outside.mail.at(-1)!.subject.slice(0, 6);
-
-                await call('/sign-in/email-otp', { email, otp });
-            } else {
-                const { url } = await call('/sign-in/social', { provider: path });
-                const state = new URL(url).searchParams.get('state')!;
-
-                await call(
-                    `/callback/${path}?${new URLSearchParams({ code: 'c', state })}`,
-                    undefined,
-                    302,
-                );
+                if (/max-age=0/i.test(line)) jar.delete(name!);
+                else jar.set(name!, value!);
             }
 
-            return tables.user.find((user) => user.email === email)!.id;
-        },
-        signOut: () => call('/sign-out', {}),
-        readSession: () => call('/get-session'),
-        /** Registers a guest on the browser and answers its subject. */
-        guest: (): string => {
-            const cookie = issueGuestCookie('test-hmac-key');
+            const text = await response.text();
 
-            jar.set(GUEST_COOKIE, cookie);
+            return text && status !== 302 ? JSON.parse(text) : null;
+        };
 
-            return guestSubject(new Headers({ cookie: `${GUEST_COOKIE}=${cookie}` }))!;
-        },
+        return {
+            jar,
+            /** Signs a person up, or in when they have an account, and answers their id. */
+            signIn: async (name: string, path: SignInPath = 'email'): Promise<string> => {
+                email = `${name}@one.test`;
+
+                if (path === 'email') {
+                    await call('/email-otp/send-verification-otp', { email, type: 'sign-in' });
+                    const otp = outside.mail.at(-1)!.subject.slice(0, 6);
+
+                    await call('/sign-in/email-otp', { email, otp });
+                } else {
+                    const { url } = await call('/sign-in/social', { provider: path });
+                    const state = new URL(url).searchParams.get('state')!;
+
+                    await call(
+                        `/callback/${path}?${new URLSearchParams({ code: 'c', state })}`,
+                        undefined,
+                        302,
+                    );
+                }
+
+                const { rows } = await admin.query('select id from "user" where email = $1', [
+                    email,
+                ]);
+
+                return rows[0].id;
+            },
+            signOut: () => call('/sign-out', {}),
+            readSession: () => call('/get-session'),
+            deleteAccount: (status = 200) => call('/delete-user', {}, status),
+            /** Registers a guest on the browser and answers its subject. */
+            guest: (): string => {
+                const cookie = issueGuestCookie('test-hmac-key');
+
+                jar.set(GUEST_COOKIE, cookie);
+
+                return guestSubject(new Headers({ cookie: `${GUEST_COOKIE}=${cookie}` }))!;
+            },
+        };
     };
+
+    return { api, browser, ...browser() };
 };
 
-const pendingCookies = (jar: Map<string, string>) =>
-    [...jar.keys()].filter((name) => name.startsWith('dfo_guest_move'));
+const accounts = async (): Promise<number> =>
+    (await admin.query('select 1 from "user" where deleting_at is null')).rowCount!;
 
 for (const path of ['email', 'github'] as const) {
     test(`a sign-in through ${path} moves the guest and clears its cookie`, async (t) => {
-        const { api, jar, guest, signIn } = setup(t);
+        const { api, jar, guest, signIn } = await setup(t);
         const subject = guest();
         const user = await signIn('u', path);
 
@@ -208,7 +254,7 @@ for (const path of ['email', 'github'] as const) {
 }
 
 test('a later guest never reaches the next person after an earlier move failed', async (t) => {
-    const { api, jar, guest, signIn, signOut } = setup(t);
+    const { api, jar, guest, signIn, signOut } = await setup(t);
     const first = guest();
 
     api.status = 503;
@@ -238,11 +284,11 @@ test('a later guest never reaches the next person after an earlier move failed',
             ].sort() as [string, string][],
         ),
     );
-    assert.deepEqual(pendingCookies(jar), []);
+    assert.deepEqual(await pendingMoves(), []);
 });
 
 test("another person's sign-in keeps a pending move and moves only their own guest", async (t) => {
-    const { api, jar, guest, signIn, signOut, readSession } = setup(t);
+    const { api, guest, signIn, signOut, readSession } = await setup(t);
     const first = guest();
 
     api.status = 503;
@@ -255,16 +301,16 @@ test("another person's sign-in keeps a pending move and moves only their own gue
     const visitor = await signIn('v');
     await readSession();
     assert.deepEqual([...api.owners], [[other, visitor]]);
-    assert.equal(pendingCookies(jar).length, 1);
+    assert.equal((await pendingMoves()).length, 1);
     await signOut();
 
     await signIn('u');
     assert.equal(api.owners.get(first), user);
-    assert.deepEqual(pendingCookies(jar), []);
+    assert.deepEqual(await pendingMoves(), []);
 });
 
 test('a pending move outlasts every refusal, with one attempt a session read', async (t) => {
-    const { api, jar, guest, signIn, readSession } = setup(t);
+    const { api, guest, signIn, readSession } = await setup(t);
     const subject = guest();
 
     api.status = 403;
@@ -275,17 +321,23 @@ test('a pending move outlasts every refusal, with one attempt a session read', a
         api.asked.length = 0;
         await readSession();
         assert.deepEqual(api.asked, [subject], String(status));
-        assert.equal(pendingCookies(jar).length, 1, String(status));
+        assert.equal((await pendingMoves()).length, 1, String(status));
     }
 
     api.status = 200;
     await readSession();
     assert.deepEqual([...api.owners], [[subject, user]]);
-    assert.deepEqual(pendingCookies(jar), []);
+    assert.deepEqual(await pendingMoves(), []);
+
+    // A move whose row outlived the API's answer is asked for again.
+    await admin.query('insert into guest_move (guest, user_id) values ($1, $2)', [subject, user]);
+    await readSession();
+    assert.deepEqual([...api.owners], [[subject, user]]);
+    assert.deepEqual(await pendingMoves(), []);
 });
 
 test('a move ends early only when the API says the pair is inactive for good', async (t) => {
-    const { api, jar, guest, signIn, readSession } = setup(t);
+    const { api, guest, signIn, readSession } = await setup(t);
 
     guest();
     api.status = 403;
@@ -298,37 +350,14 @@ test('a move ends early only when the API says the pair is inactive for good', a
     ] as const) {
         Object.assign(api, { status, code });
         await readSession();
-        assert.equal(pendingCookies(jar).length, kept, `${status} ${code}`);
+        assert.equal((await pendingMoves()).length, kept, `${status} ${code}`);
     }
 
     assert.deepEqual([...api.owners], []);
 });
 
-test('a browser keeps the newest 20 pending moves, whoever they belong to', async (t) => {
-    const { api, jar, guest, signIn, signOut } = setup(t);
-    const start = Date.now();
-    const subjects: string[] = [];
-
-    t.mock.timers.enable({ apis: ['Date'], now: start });
-    // Refused at once, where a 503 is tried again after a wait.
-    api.status = 404;
-
-    for (let index = 0; index < 22; index++) {
-        t.mock.timers.setTime(start + index * 60_000);
-        subjects.push(guest());
-        await signIn(`u${index % 2}`);
-        await signOut();
-        assert.ok(pendingCookies(jar).length <= 20);
-    }
-
-    assert.deepEqual(
-        new Set(pendingCookies(jar)),
-        new Set(subjects.slice(2).map((subject) => `dfo_guest_move_${subject}`)),
-    );
-});
-
 test('a guest who signs in while account operations are off is moved once they are on', async (t) => {
-    const { api, jar, guest, signIn, readSession } = setup(t);
+    const { api, jar, guest, signIn, readSession } = await setup(t);
 
     process.env.V2_COMPONENT_ACCOUNTS_ENABLED = 'false';
     t.after(() => {
@@ -347,39 +376,90 @@ test('a guest who signs in while account operations are off is moved once they a
     assert.deepEqual([...api.owners], [[subject, user]]);
 });
 
-test('a pair is read only from its own signed cookie, until it expires', async (t) => {
-    const { api, jar, guest, signIn, signOut, readSession } = setup(t);
-
-    guest();
-    api.status = 503;
-    await signIn('u');
-    api.asked.length = 0;
-
-    const [name] = pendingCookies(jar);
-    const value = jar.get(name!)!;
-
-    jar.delete(name!);
-    jar.set(`dfo_guest_move_guest_${'a'.repeat(26)}`, value);
-    jar.set(`dfo_guest_move_guest_${'b'.repeat(26)}`, value.replace(/.{10}$/, 'AAAAAAAAA%3D'));
-    await readSession();
-    assert.deepEqual(api.asked, []);
-
-    jar.set(name!, value);
-    await readSession();
-    assert.equal(api.asked.length, 1);
-
-    api.asked.length = 0;
-    await signOut();
-    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31 * 24 * 60 * 60 * 1000 });
-    await signIn('u');
-    assert.deepEqual(api.asked, []);
-});
-
-test('a browser with no guest gets no move cookie', async (t) => {
-    const { api, jar, signIn, readSession } = setup(t);
+test('a browser with no guest records no move', async (t) => {
+    const { api, jar, signIn, readSession } = await setup(t);
 
     await signIn('u');
     await readSession();
     assert.deepEqual(api.asked, []);
     assert.deepEqual([...jar.keys()], ['better-auth.session_token']);
+});
+
+test('a deletion from another browser first makes the move that was pending', async (t) => {
+    const { api, browser, guest, signIn } = await setup(t);
+    const subject = guest();
+
+    api.status = 503;
+    const user = await signIn('u');
+    const other = browser();
+
+    await other.signIn('u');
+    api.asked.length = 0;
+
+    // The move cannot be made, so nothing is deleted.
+    assert.equal((await other.deleteAccount(503)).code, 'SHARES_NOT_REMOVED');
+    assert.deepEqual([...new Set(api.asked)], [subject]);
+    assert.deepEqual(await pendingMoves(), [subject]);
+    assert.equal(await accounts(), 1);
+
+    // A repeat finishes, and the guest's pages go with the account.
+    api.status = 200;
+    api.asked.length = 0;
+    await other.deleteAccount();
+    assert.deepEqual(api.asked, [subject, 'delete-account']);
+    assert.deepEqual(api.deleted, [user]);
+    assert.deepEqual([...api.owners], []);
+    assert.deepEqual(await pendingMoves(), []);
+    assert.equal(await accounts(), 0);
+});
+
+test('a deletion settles more pending moves than one pass asks for', async (t) => {
+    const { api, signIn, deleteAccount } = await setup(t);
+    const user = await signIn('u');
+
+    await admin.query(
+        `insert into guest_move (guest, user_id) select 'guest_' || n, $1 from generate_series(1, 45) n`,
+        [user],
+    );
+    await deleteAccount();
+    assert.equal(new Set(api.asked).size, 46);
+    assert.equal(api.asked.at(-1), 'delete-account');
+});
+
+test('an account being deleted takes no guest, and the browser keeps it', async (t) => {
+    const { api, jar, guest, signIn, signOut } = await setup(t);
+    const user = await signIn('u');
+
+    await signOut();
+
+    const subject = guest();
+
+    for (const column of ['deleting_at', 'components_deleted_at']) {
+        await admin.query(`update "user" set ${column} = now()`);
+        await signIn('u');
+        assert.deepEqual(await pendingMoves(), [], column);
+        assert.deepEqual(api.asked, [], column);
+        assert.ok(jar.has(GUEST_COOKIE), column);
+        await signOut();
+        await admin.query(`update "user" set ${column} = null`);
+    }
+
+    await signIn('u');
+    assert.deepEqual([...api.owners], [[subject, user]]);
+    assert.equal(jar.has(GUEST_COOKIE), false);
+});
+
+test('a sign-in that cannot record the move leaves the guest on the browser', async (t) => {
+    const { jar, guest, signIn } = await setup(t);
+
+    guest();
+    await admin.query('alter table guest_move rename to hidden');
+
+    try {
+        await assert.rejects(signIn('u'));
+    } finally {
+        await admin.query('alter table hidden rename to guest_move');
+    }
+
+    assert.deepEqual([...jar.keys()], [GUEST_COOKIE]);
 });

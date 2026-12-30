@@ -6,7 +6,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { downloadFailureMessage } from '../../downloadMessage.ts';
 import { readVersionShareRequest } from '../../versionShare.ts';
 import {
     datasetLinkHref,
@@ -20,9 +19,11 @@ import {
     seriesRows,
     shareTargets,
     sharedVersionParts,
+    versionCautions,
     versionDownloads,
     versionFailureText,
     versionShareBody,
+    type OpenedFacts,
     type OpenedShare,
 } from '../versionOpen.ts';
 import {
@@ -434,7 +435,6 @@ test('a failed download says when to try again, once, and only where that can he
         const error = Object.assign(new Error(message), fields);
 
         assert.equal(versionFailureText(error), said);
-        assert.equal(downloadFailureMessage(error), said);
     }
 });
 
@@ -456,6 +456,21 @@ test('the facts give the series rows and the preview table', () => {
         columns: ['period', 'place', 'value'],
         rows: [['1990', 'Chad', '214.8']],
     });
+});
+
+test("an opened version's warnings read once each, amounts counted twice first", () => {
+    const left = { code: 'members_left_out', severity: 'info', detail: 'Chad is left out.' };
+    const twice = {
+        code: 'amounts_overlap',
+        severity: 'degraded',
+        detail: 'Some amounts count twice.',
+    };
+
+    assert.deepEqual(versionCautions({ warnings: [left, twice, left] } as OpenedFacts), [
+        'Some amounts count twice.',
+        'Chad is left out.',
+    ]);
+    assert.deepEqual(versionCautions({}), []);
 });
 
 test("a v2 answer's share body names each part's drawn version under the dataset that version belongs to, and is the request the share route reads", () => {

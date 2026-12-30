@@ -70,7 +70,7 @@ const FILL_DEADLINE_MS = CARD_READ_DEADLINE_MS;
  *  (`cited`, `citedShareOf` in src/lib/library/citableAddress.ts). */
 export type EmbedFallbackDeps = SlotDeps & {
     component: (id: string) => Promise<Component | null>;
-    cited: (shareId: string) => Promise<CitedShare>;
+    cited: (shareId: string, address?: string) => Promise<CitedShare>;
     waitUntil?: (pending: Promise<unknown>) => void;
 };
 
@@ -345,9 +345,13 @@ export const embedFallbackResponse = async (
 
     try {
         if (COMPONENT_ID.test(id)) {
-            const [component, cited] = await Promise.all([deps.component(id), deps.cited(id)]);
+            const component = await deps.component(id);
 
-            return component ? answer(componentEmbedText(component, cited.citeAs)) : noSuchShare();
+            if (!component) return noSuchShare();
+
+            const { citeAs } = await deps.cited(id, component.shareCode ?? id);
+
+            return answer(componentEmbedText(component, citeAs));
         }
 
         record = SHARE_ID.test(id) ? await readShare(deps.shares, id) : null;

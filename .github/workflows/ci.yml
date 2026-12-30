@@ -20,7 +20,7 @@ on:
     # A stacked PR targets the branch below it.
     # `ready_for_review` starts the run when a draft is marked ready.
     pull_request:
-        branches: [main, dev, v2, 'fix/**', 'feat/**', 'refactor/**', 'cc/**']
+        branches: [main, dev, v2, v2-both, 'fix/**', 'feat/**', 'refactor/**', 'cc/**']
         types: [opened, synchronize, reopened, ready_for_review, edited]
     workflow_call: {}
 

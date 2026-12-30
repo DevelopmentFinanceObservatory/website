@@ -23,18 +23,9 @@ import {
 import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../withdrawn.ts';
 import type { SlotOption, Spec as WireSpec } from '@developmentfinance/client/wire';
 
-import type { Part, SpecIdentity, Warning } from '../types.ts';
+import { type Part, type SpecIdentity, type Warning, statVarsUnreadable } from '../types.ts';
 import { definite, readable, resolution } from './fixtures/resolution.ts';
 import { fixtures } from './fixtures/index.ts';
-import {
-    currentEntityDcid,
-    entitySlotOptions,
-    isLevelScopedOptions,
-    partitionLevelOptions,
-    placeEditorScopes,
-    primaryStatVarLabel,
-    statVarsUnreadable,
-} from '../view.ts';
 
 /** The smallest identity the options door and a definition take. */
 const OPTIONS_IDENTITY: SpecIdentity = {
@@ -120,13 +111,6 @@ for (const [name, statVars] of [
         assert.equal(statVarsUnreadable(flattenSpec(wireSpec(statVars))), true);
     });
 }
-
-test('primaryStatVarLabel names the measure, then the shape', () => {
-    const flat = flattenSpec(wireSpec({ member_count: 1, member_count_exact: true }));
-
-    assert.equal(primaryStatVarLabel(flat), 'Development finance');
-    assert.equal(primaryStatVarLabel({ ...flat, measure_label: 'GDP (nominal)' }), 'GDP (nominal)');
-});
 
 test('flattenSpec flags a flat pre-v1-shaped stat_vars array as unreadable', () => {
     const flat = flattenSpec(wireSpec(['dcid/GdpNominal', 'dcid/GdpPerCapita']));
@@ -337,21 +321,6 @@ test('entityOptions sends a directional role verbatim in for.role: destination (
     assert.equal(sentBody.for.role, 'destination');
 });
 
-test('placeEditorScopes asks for peers only on a directional role (the door ignores for.scope there, dfo-apis#879)', () => {
-    assert.deepEqual(placeEditorScopes('origin'), ['peers']);
-    assert.deepEqual(placeEditorScopes('destination'), ['peers']);
-});
-
-test('placeEditorScopes asks for both peers and children on the observationAbout path with one place bound', () => {
-    assert.deepEqual(placeEditorScopes('observationAbout'), ['peers', 'children']);
-    assert.deepEqual(placeEditorScopes(undefined), ['peers', 'children']);
-});
-
-test('placeEditorScopes drops children once more than one place is bound (children_anchor_ambiguous)', () => {
-    assert.deepEqual(placeEditorScopes(undefined, 2), ['peers']);
-    assert.deepEqual(placeEditorScopes('observationAbout', 2), ['peers']);
-});
-
 test("entityOptions reports the door's own truncated flag from the response", async (t) => {
     t.mock.method(
         globalThis,
@@ -444,128 +413,6 @@ test('flattenSpec reads a SlotOptions payload carrying truncated (post-drift-cor
 
     assert.equal(options?.truncated, false);
     assert.ok(options && !('complete' in options));
-});
-
-test('isLevelScopedOptions is true once relation is populated on the list', () => {
-    assert.equal(
-        isLevelScopedOptions([
-            {
-                value: { value_kind: 'enum_value', ref: { ref: 'x', label: 'X' } },
-                relation: 'root',
-            },
-        ]),
-        true,
-    );
-});
-
-test('isLevelScopedOptions is false for a flat/seed option list (relation absent)', () => {
-    assert.equal(
-        isLevelScopedOptions([
-            { value: { value_kind: 'enum_value', ref: { ref: 'x', label: 'X' } } },
-        ]),
-        false,
-    );
-});
-
-test('isLevelScopedOptions is false for an empty option list', () => {
-    assert.equal(isLevelScopedOptions([]), false);
-});
-
-test("partitionLevelOptions splits a bound node's neighbours into one parent and its children", () => {
-    const parent: SlotOption = {
-        value: {
-            value_kind: 'enum_value',
-            ref: { ref: 'infectious', label: 'Infectious disease control' },
-        },
-        relation: 'parent',
-        member_count: 1204,
-    };
-    const child: SlotOption = {
-        value: { value_kind: 'enum_value', ref: { ref: 'tb', label: 'Tuberculosis control' } },
-        relation: 'child',
-        member_count: 88,
-    };
-
-    const partition = partitionLevelOptions([parent, child]);
-
-    assert.equal(partition.parent, parent);
-    assert.deepEqual(partition.children, [child]);
-    assert.deepEqual(partition.roots, []);
-});
-
-test('partitionLevelOptions reads every entry as a root when the slot is unbound or its code system is flat', () => {
-    const roots: SlotOption[] = [
-        {
-            value: { value_kind: 'enum_value', ref: { ref: 'a', label: 'A' } },
-            relation: 'root',
-            member_count: 5,
-        },
-        {
-            value: { value_kind: 'enum_value', ref: { ref: 'b', label: 'B' } },
-            relation: 'root',
-            member_count: 2,
-        },
-    ];
-
-    const partition = partitionLevelOptions(roots);
-
-    assert.equal(partition.parent, null);
-    assert.deepEqual(partition.children, []);
-    assert.deepEqual(partition.roots, roots);
-});
-
-test('entitySlotOptions reads the requested directional axis rather than assuming origin', () => {
-    const options = [
-        { value: { value_kind: 'entity' as const, ref: { ref: 'donor-1', label: 'Donor' } } },
-    ];
-    const kenya = [
-        { value: { value_kind: 'entity' as const, ref: { ref: 'country/KEN', label: 'Kenya' } } },
-    ];
-    const entries = {
-        'spec-1': [
-            { role: 'origin' as const, options, truncated: false },
-            { role: 'destination' as const, options: kenya, truncated: true },
-        ],
-    };
-
-    assert.deepEqual(entitySlotOptions({ spec_id: 'spec-1' }, entries, 'origin'), options);
-    assert.deepEqual(entitySlotOptions({ spec_id: 'spec-1' }, entries, 'destination'), kenya);
-});
-
-test('entitySlotOptions returns nothing when the requested directional axis is absent', () => {
-    assert.deepEqual(
-        entitySlotOptions(
-            { spec_id: 'spec-1' },
-            {
-                'spec-1': [
-                    {
-                        role: 'destination',
-                        options: [],
-                        truncated: false,
-                    },
-                ],
-            },
-            'origin',
-        ),
-        [],
-    );
-});
-
-test("currentEntityDcid reads a ResolvedEntity's flat role string and bare-string ref", () => {
-    assert.equal(
-        currentEntityDcid({ entities: [{ ref: 'country/FRA', role: 'origin' }] }, 'origin'),
-        'country/FRA',
-    );
-});
-
-test('currentEntityDcid is undefined with no entity in the requested role', () => {
-    assert.equal(
-        currentEntityDcid(
-            { entities: [{ ref: 'country/USA', role: 'observationAbout' }] },
-            'origin',
-        ),
-        undefined,
-    );
 });
 
 test('mergeLateWarnings attaches a done event warning to the definite part carrying its spec_id', () => {

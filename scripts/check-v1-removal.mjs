@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
     cpSync,
+    existsSync,
     linkSync,
     lstatSync,
     mkdirSync,
@@ -16,6 +17,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+
+import { build } from 'esbuild';
 
 const root = resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
@@ -111,6 +114,34 @@ const linkDependencies = (source, target) => {
     }
 };
 
+// The source modules Next's entry points load, type-only imports left out. A module that
+// only removed code loads still compiles, so tsc cannot show that the list misses it.
+const reached = async (directory) => {
+    const special =
+        /^src\/(?:proxy|instrumentation|app\/(?:.*\/)?(?:page|layout|route|template|default|loading|error|global-error|not-found|sitemap|robots|manifest|opengraph-image|icon))\.tsx?$/;
+    const { metafile } = await build({
+        absWorkingDir: directory,
+        entryPoints: [
+            ...readdirSync(join(directory, 'src'), { recursive: true })
+                .map((name) => `src/${name}`)
+                .filter((name) => special.test(name)),
+            'instrumentation-client.ts',
+            'sentry.server.config.ts',
+            'sentry.edge.config.ts',
+        ],
+        bundle: true,
+        write: false,
+        metafile: true,
+        outdir: 'out',
+        platform: 'node',
+        format: 'esm',
+        packages: 'external',
+        loader: { '.css': 'empty', '.scss': 'empty', '.svg': 'empty' },
+        logLevel: 'error',
+    });
+    return Object.keys(metafile.inputs).filter((name) => name.startsWith('src/'));
+};
+
 try {
     for (const name of paths) {
         const target = join(copy, name);
@@ -121,7 +152,14 @@ try {
     else symlinkSync(join(root, 'node_modules'), join(copy, 'node_modules'), 'dir');
     if (!retired) {
         probe('baseline');
+        const before = await reached(copy);
         strip(copy);
+        const after = new Set(await reached(copy));
+        assert.deepEqual(
+            before.filter((name) => !after.has(name) && existsSync(join(copy, name))),
+            [],
+            'Only v1 loads these modules, so v1-folders.txt must name them',
+        );
     }
     if (mode === '--tests') {
         execFileSync('pnpm', ['test'], { cwd: copy, stdio: 'inherit' });

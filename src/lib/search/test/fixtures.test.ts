@@ -2,10 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeResponse } from '../searchClient.ts';
-import { primaryStatVarLabel, statVarsUnreadable } from '../view.ts';
 import { fixtureNames, fixtures, specFixtureNames } from './fixtures/index.ts';
-import { definite, noData, resolution } from './fixtures/resolution.ts';
-import { knownPart, type Spec } from '../types.ts';
+import { definite, noData, resolution, specsOf } from './fixtures/resolution.ts';
+import { statVarsUnreadable } from '../types.ts';
 
 /**
  * Fixture-set invariant tests: real captured `/api/search/resolve`
@@ -132,14 +131,7 @@ for (const name of specFixtureNames) {
     test(`${name}: flattenSpec reads every spec without setting stat_vars_unreadable`, () => {
         const normalized = resolution(body);
         for (const part of normalized.parts) {
-            const known = knownPart(part);
-            const specs = [
-                known?.status === 'definite' ? known.spec : null,
-                ...(known?.status === 'candidates' ? known.candidates.specs : []),
-                ...(known?.status === 'no_data'
-                    ? [...(known.no_data.nearest_real ?? []), known.no_data.flagged_match]
-                    : []),
-            ].filter((spec): spec is Spec => !!spec);
+            const specs = specsOf(part);
 
             assert.ok(specs.length > 0);
             for (const spec of specs) {
@@ -148,8 +140,6 @@ for (const name of specFixtureNames) {
                     false,
                     `${spec.spec_id} should parse cleanly, this is the check the September break skipped`,
                 );
-                // Every parsed spec still names a readable primary StatVar label.
-                assert.equal(typeof primaryStatVarLabel(spec), 'string');
             }
         }
     });

@@ -319,7 +319,9 @@ export const CITE_REFUSAL_TEXT = {
 /** The citation's snapshot link from the share made for it. */
 export const citeLinkOf = (mint: ShareMint): CiteLink => {
     if ('id' in mint) {
-        return mint.servedAt ? { id: mint.id, servedAt: mint.servedAt } : { id: mint.id };
+        const id = mint.shareCode ?? mint.id;
+
+        return mint.servedAt ? { id, servedAt: mint.servedAt } : { id };
     }
 
     switch (mint.refusal.code) {

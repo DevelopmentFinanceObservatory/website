@@ -503,7 +503,7 @@ const LegacyPanel = ({
     </div>
 );
 
-/** The snapshot share a card is cited from: its id, and when the card's
+/** The snapshot share a card is cited from: what its address names it by, and when the card's
  *  slot began to show the data it shows, an ISO timestamp. */
 export type CitedSnapshot = { id: string; servedAt?: string };
 

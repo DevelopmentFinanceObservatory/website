@@ -3,7 +3,6 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 
 import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
-import { GraphInfoProvider } from '@/components/organisms/DataSearch/GraphInfo';
 import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
 import { graphV2Enabled } from '@/lib/graph/v2Paths';
@@ -65,6 +64,7 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
     ]);
     const Search = page === 'v2' ? DataSearchV2 : await legacySearch.loadEditor();
     if (!Search) notFound();
+    const GraphNotes = graphV2Enabled() ? await legacySearch.loadGraphNotes() : null;
     const guestVerificationRequired =
         page !== 'v2' && guest && Boolean(studioGuestChallenge(await headers()));
     const search = (
@@ -80,11 +80,7 @@ const DataPage = async ({ searchParams }: DataPageProps) => {
         />
     );
 
-    return (
-        <main>
-            {graphV2Enabled() ? <GraphInfoProvider v2>{search}</GraphInfoProvider> : search}
-        </main>
-    );
+    return <main>{GraphNotes ? <GraphNotes v2>{search}</GraphNotes> : search}</main>;
 };
 
 export default DataPage;

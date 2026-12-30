@@ -225,6 +225,7 @@ const UNREAD_COLUMNS: readonly (readonly [table: string, columns: string, reason
     ['feedback', 'message', TYPED],
     ['feedback', 'email user_agent', PERSON],
     ['feedback', 'page', 'the address, query included, a person sent feedback from'],
+    ['guest_move', 'guest user_id', PERSON],
     ['library_artifact', 'id slug publish_key share_id kind mode replaced_by', OWN],
     ['library_artifact', 'share_write_token', SECRET],
     ['library_artifact', 'published_by', PERSON],

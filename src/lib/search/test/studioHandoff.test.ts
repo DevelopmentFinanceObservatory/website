@@ -31,8 +31,7 @@ import {
 import { searchSharePart } from '../searchShareRequest.ts';
 import type { AnswerStep, Part as PartV2 } from '../v2/types.ts';
 import { sharedVersionParts } from '../v2/versionOpen.ts';
-import { observationCount, withdrawnNotes } from '../view.ts';
-import { isWithdrawn, previewPart, servedParts, WITHDRAWN_TEXT } from '../withdrawn.ts';
+import { isWithdrawn, previewPart, servedParts } from '../withdrawn.ts';
 import { datasetRef } from '../../test/contractBodies.ts';
 import { readable } from './fixtures/resolution.ts';
 import { hydratedParts, wireSpecOf } from './fixtures/studio-handoff.ts';
@@ -521,8 +520,10 @@ test("a snapshot's captured rows show after the latest data was withdrawn, and o
         const preview = previewPart(saved);
 
         assert.equal(preview.spec.observations, captured);
-        assert.equal(observationCount(preview.spec), 7);
+        // The latest version's coverage would miscount the captured rows.
+        assert.equal(preview.spec.coverage, undefined);
         assert.equal(isWithdrawn(preview), false);
+        assert.equal(isWithdrawn(previewPart(gone as DefiniteHydratedPart)), true);
         // Until they land they are pending, which is not a withdrawal either.
         assert.equal(previewPart({ ...saved, captured: null }).spec.observations, null);
 
@@ -531,10 +532,6 @@ test("a snapshot's captured rows show after the latest data was withdrawn, and o
             servedParts([saved, kept]).map((part) => searchSharePart(part).specId),
             ['spec_kept'],
         );
-        // Without them the part has its withdrawn line.
-        assert.deepEqual(withdrawnNotes([previewPart(gone as DefiniteHydratedPart)]), [
-            WITHDRAWN_TEXT,
-        ]);
     }
 });
 

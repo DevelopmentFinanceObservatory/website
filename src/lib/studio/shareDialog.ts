@@ -10,7 +10,7 @@ import {
     PAGE_LIMITS_CODE,
     readLimits,
 } from '../components/pageLimits.ts';
-import { COMPONENT_ID } from '../components/paths.ts';
+import { COMPONENT_ID, shareCodeOf } from '../components/paths.ts';
 import {
     CARDS_REFUSED_CODE,
     DATA_WITHDRAWN_CODE,
@@ -55,10 +55,12 @@ export type ShareRefusal =
     | { code: 'idempotency_key_reused' }
     | { code: 'failed' };
 
-/** What `POST /api/share` came to: the share's id, with the moment a
+/** What `POST /api/share` came to: the share's id, with what its address
+ *  shows in place of the id (`shareCode`) when that is another, and the moment a
  *  snapshot's data dates from (`servedAt`, ISO) when the site gives one, or
  *  the refusal. */
-export type ShareAnswer = { id: string; servedAt?: string } | { refusal: ShareRefusal };
+export type ShareAnswer =
+    { id: string; shareCode?: string; servedAt?: string } | { refusal: ShareRefusal };
 
 /** A made share with the data cards it holds, or the refusal with the cards
  *  the share would have held. */
@@ -75,6 +77,7 @@ export type Withdrawal =
 /**
  * One link of the dialog. A key with no entry is being made. `ready`: the
  * link to copy, in the mode it has now. `withdrawn`: no link, and why.
+ * `removed`: its owner took the link down in this opening.
  * `failed`: the share was not made and a second try may make it. `limited`:
  * this network has made today's shares (dfo-apis' share allowance).
  * `refused`: the share cannot be made as it stands, because it is too large,
@@ -83,8 +86,9 @@ export type Withdrawal =
  * names none.
  */
 export type ShareLink =
-    | { status: 'ready'; id: string; mode: ShareMode }
+    | { status: 'ready'; id: string; shareCode?: string; mode: ShareMode }
     | { status: 'withdrawn'; withdrawal: Withdrawal }
+    | { status: 'removed' }
     | { status: 'failed' }
     | { status: 'limited' }
     | { status: 'refused'; reason: 'too_large' | 'withdrawn' | 'empty' | 'refused' }
@@ -132,7 +136,13 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
             return FAILED;
         }
 
-        return typeof servedAt === 'string' && servedAt ? { id, servedAt } : { id };
+        const shareCode = shareCodeOf(body.shareCode);
+
+        return {
+            id,
+            ...(shareCode && { shareCode }),
+            ...(typeof servedAt === 'string' && servedAt && { servedAt }),
+        };
     }
 
     // Every refusal is a problem document; its `code` says which.
@@ -278,6 +288,29 @@ export const snapshotShare = async (
     }
 };
 
+/** Takes down the caller's own share (`DELETE /api/share/[id]`). A share that
+ *  is already gone is `done`, as after a try whose answer was lost. `refused`
+ *  is any other answer that says a retry will not help, and `failed` a fault a
+ *  second try can outlive. */
+export const removeShare = async (
+    fetcher: typeof fetch,
+    id: string,
+): Promise<'done' | 'refused' | 'failed'> => {
+    try {
+        const response = await fetcher(shareUrl(id), { method: 'DELETE' });
+
+        if (response.ok) return 'done';
+
+        const body = asRecord(await response.json().catch(() => null));
+
+        if (response.status === 404 && body?.code === 'not_found') return 'done';
+
+        return body?.retryable === false ? 'refused' : 'failed';
+    } catch {
+        return 'failed';
+    }
+};
+
 export type ShareLinkDeps = {
     createShare: (
         kind: StudioShareKind,
@@ -354,7 +387,9 @@ export const openShareLink = async (
         return;
     }
 
-    report({ status: 'ready', id: mint.id, mode });
+    const { id, shareCode } = mint;
+
+    report({ status: 'ready', id, ...(shareCode && { shareCode }), mode });
 };
 
 // What a component page keeps of the canvas. A live page keeps its layout. A snapshot page is a

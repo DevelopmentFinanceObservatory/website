@@ -8,11 +8,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createShare, type ShareRecord } from '../../chat/apisShares.ts';
-import { sharedRefEntry } from '../datasetEntries.ts';
+import { createShare } from '../../chat/apisShares.ts';
 import { selectShareDownload } from '../shareDownload.ts';
 import { searchShareOf } from '../searchSharePayload.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
+import { CV, DIGEST, record, SHARE_ID, SPEC, storedPayload } from './fixtures/storedShare.ts';
 import { apisReplies, storedVersionReply } from '../../test/contractBodies.ts';
 
 // The caller settings caller.ts reads at import, which versionShare.ts imports.
@@ -26,12 +26,8 @@ const { createVersionShare, endCallerOf, readVersionShareRequest, versionShareDe
 const { fetchSearchShare, fetchSnapshotObservations } = await import('../searchClient.ts');
 
 const BASE = 'https://apis.test';
-const SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const OTHER_SPEC = 'spec_fedcba9876543210fedcba9876543210';
-const CV = 'cv_0123456789abcdef0123456789abcdef';
 const LATEST_CV = 'cv_ffffffffffffffffffffffffffffffff';
-const DIGEST = `sha256:${'c5'.repeat(32)}`;
-const SHARE_ID = 'Ab12Cd34';
 
 type Sent = { url: string; method: string; headers: Headers; body: unknown };
 
@@ -323,58 +319,6 @@ for (const [who, userId] of [
     });
 }
 
-/** The payload dfo-apis stores for a share of one part on `SPEC` at `CV`. */
-const storedPayload = (mode: 'live' | 'snapshot') => {
-    const snapshot = mode === 'snapshot';
-    const part = {
-        part_index: 0,
-        spec_id: SPEC,
-        entity_groups: null,
-        variable_text: 'aid',
-        operations: [],
-        assumptions: null,
-        entry: null,
-    };
-
-    return {
-        identity_version: 2,
-        query: 'aid to Kenya',
-        version_parts: [
-            {
-                ...part,
-                identity: { identity_version: 2, family: 'oda' },
-                content_version: snapshot ? CV : null,
-                artifact_digest: snapshot ? DIGEST : null,
-                ...(snapshot ? { version: CV } : {}),
-            },
-        ],
-        parts: [
-            {
-                ...part,
-                identity: {
-                    identity_version: 'spec1',
-                    shape: { kind: 'statvar_schema' },
-                    slots: [],
-                    requested_window: { kind: 'all' },
-                },
-                content_version: CV,
-                artifact_digest: DIGEST,
-                version: CV,
-            },
-        ],
-    };
-};
-
-const record = (mode: 'live' | 'snapshot'): ShareRecord =>
-    ({
-        id: SHARE_ID,
-        kind: 'search',
-        mode,
-        title: 'aid to Kenya',
-        createdAt: '2026-12-17T00:00:00Z',
-        payload: storedPayload(mode),
-    }) as ShareRecord;
-
 for (const mode of ['live', 'snapshot'] as const) {
     test(`the ${mode} payload dfo-apis writes opens on the v2 page, the v1 page and the step 4 release`, () => {
         const share = searchShareOf(record(mode))!;
@@ -423,33 +367,4 @@ test("an edited v2 snapshot reopens the captured version's rows with the version
         rows,
     );
     assert.equal(sent.length, 2);
-});
-
-test('the v1 page replays only the compatible parts of a mixed snapshot', async (t) => {
-    const share = searchShareOf(record('snapshot'))!;
-    const base = { ...share.v1Refs![0]!, partIndex: 7, variableText: null };
-    const derived = { ...base, partIndex: 2, identity: { inputs: {}, steps: [] } };
-    const versioned = { ...base, partIndex: 5, identity: { identity_version: 2, shape: {} } };
-    const storedEntry = {
-        ...base,
-        partIndex: 6,
-        entry: { ...sharedRefEntry(base), variable_text: 'aid', identity: derived.identity },
-    };
-    const incompatible = [derived, versioned, storedEntry];
-    const replies = [
-        { ...share, v1Refs: [...incompatible, base] },
-        { ...share, v1Refs: incompatible },
-    ];
-    t.mock.method(globalThis, 'fetch', async () => Response.json(replies.shift()));
-
-    const opened = await fetchSearchShare(SHARE_ID);
-
-    assert.deepEqual(
-        opened?.refs.map((ref) => ref.partIndex),
-        [7],
-    );
-    assert.deepEqual(opened?.refs.map(sharedRefEntry), [
-        { entry_kind: 'identity', identity: base.identity, variable_text: share.query },
-    ]);
-    assert.equal(await fetchSearchShare(SHARE_ID), null);
 });

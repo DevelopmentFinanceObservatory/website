@@ -10,7 +10,9 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
 import {
+    apisReplies,
     CACHE,
+    codedPageJson,
     COMPONENT_BASE,
     componentJson,
     datasetRef,
@@ -68,8 +70,15 @@ process.env.CALLER_HMAC_KEY = 'test-hmac-key';
 process.env.LIVE_REFRESH_PRINCIPAL = 'test-principal';
 delete process.env.V2_COMPONENT_SHARE_WRITES_ENABLED;
 
-const { getLibraryComponent, makeShare, sharesBackendFor, slotDepsFor, writeOwnShare } =
-    await import('../chat/shareStore.ts');
+const {
+    getLibraryComponent,
+    makeShare,
+    orFileOfCode,
+    sharesBackendFor,
+    slotDepsFor,
+    writeOwnShare,
+} = await import('../chat/shareStore.ts');
+const { NextRequest } = await import('next/server.js');
 const { buildStudioShare, studioShareRefusal } = await import('../chat/studioShare.ts');
 const { makeStudioShare } = await import('../chat/makeStudioShare.ts');
 const { publish } = await import('../library/admin.ts');
@@ -193,8 +202,15 @@ test('a retried submit makes one page, and two shares of the same cards make two
 
         return loseAnswer
             ? problemReply(503, 'service_unavailable')
-            : componentJson(
-                  { ...COMPONENT_BASE, id, kind: 'page', items: [card], live: false },
+            : codedPageJson(
+                  {
+                      ...COMPONENT_BASE,
+                      id,
+                      kind: 'page',
+                      items: [card],
+                      live: false,
+                      share_code: 'Code1234',
+                  },
                   {
                       status: earlier ? 200 : 201,
                       headers: { location: `/v2/components/${id}` },
@@ -237,6 +253,7 @@ test('a retried submit makes one page, and two shares of the same cards make two
 
     assert.deepEqual(await submit('first-share-key'), first);
     assert.equal(pages.size, 1);
+    assert.deepEqual(first, { id: first.id, shareCode: 'Code1234' });
 
     const second = await submit('second-share-key');
 
@@ -249,6 +266,79 @@ test('a retried submit makes one page, and two shares of the same cards make two
     await submit();
     await submit();
     assert.equal(pages.size, 5);
+});
+
+test("a file asked for by a page's code is found after its proxy check failed", async (t) => {
+    const CODE = 'Code1234';
+    const file = `/s/${CODE}/data.csv`;
+    const failed = t.mock.method(console, 'error', () => {});
+    let alias = () =>
+        new Response(null, { status: 308, headers: { Location: `/v2/components/${PAGE}` } });
+
+    let share = () => problemReply(404, 'not_found');
+
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    t.after(() => {
+        delete process.env.V2_COMPONENTS_ENABLED;
+    });
+    t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (input: string | URL) => {
+            const { pathname } = new URL(input);
+
+            if (pathname.includes('/shares/')) return share();
+
+            return pathname.endsWith(CODE)
+                ? alias()
+                : codedPageJson({
+                      ...COMPONENT_BASE,
+                      id: PAGE,
+                      kind: 'page',
+                      items: [],
+                      live: true,
+                      share_code: CODE,
+                  });
+        }),
+    );
+
+    const answered = async (status: number, query = '?slot=1') => {
+        const request = new NextRequest(`https://site.test${file}${query}`);
+        const { status: got, headers } = await orFileOfCode(
+            request,
+            CODE,
+            new Response(null, { status }),
+        );
+
+        return [got, headers.get('location')];
+    };
+
+    assert.deepEqual(await answered(200), [200, null]);
+    assert.deepEqual(await answered(404), [307, `/s/${PAGE}/data.csv?slot=1`]);
+
+    // A share under the id keeps its own refusals, and the files of the page made from it are the page's.
+    share = () =>
+        Response.json({
+            id: CODE,
+            title: null,
+            kind: 'canvas',
+            mode: 'snapshot',
+            created_at: COMPONENT_BASE.created_at,
+            revision: 1,
+            payload: null,
+            slots: [],
+        });
+    assert.deepEqual(await answered(404), [404, null]);
+    assert.deepEqual(await answered(404, '?page_revision=1'), [
+        307,
+        `/s/${PAGE}/data.csv?page_revision=1`,
+    ]);
+    share = () => problemReply(404, 'not_found');
+    alias = () => problemReply(404, 'not_found');
+    assert.deepEqual(await answered(404), [404, null]);
+    alias = () => problemReply(503, 'service_unavailable');
+    assert.deepEqual(await answered(404), [503, null]);
+    assert.equal(failed.mock.callCount(), 1);
 });
 
 const V1 = 'cmp_1';
