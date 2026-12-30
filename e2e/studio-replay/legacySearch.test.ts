@@ -4,10 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import test from 'node:test';
 
-import { encodePermalinkState } from '../../src/lib/search/permalink.ts';
 import { placeCatalogueKenyaBody } from '../../src/lib/search/test/fixtures/catalogue-bodies.ts';
-import { definiteSingle } from '../../src/lib/search/test/fixtures/definite-single.ts';
-import { definite, resolution } from '../../src/lib/search/test/fixtures/resolution.ts';
+import { encodePermalinkState } from '../../src/lib/search/test/fixtures/permalink.ts';
 import {
     answerTranscript,
     generatedAnswer,
@@ -16,8 +14,20 @@ import {
 import { versionFacts } from '../../src/lib/test/contractBodies.ts';
 import { ORIGIN, replay, createSearchReplay, type Handler } from './legacySearchReplay.ts';
 
-const reading = definite(resolution(definiteSingle).parts[0]);
-const spec = reading.spec.spec_id;
+const spec = 'spec_169304e0963fceebb643825ae25a745c';
+// What a stored share_ref holds of the part, which the reader passes over for a version.
+const identity = {
+    identity_version: 'spec1',
+    shape: {
+        kind: 'statvar_schema',
+        population_type: 'Person',
+        measured_property: 'count',
+        stat_type: 'measuredValue',
+    },
+    slots: [],
+    entities: { observationAbout: ['country/KEN'] },
+    requested_window: { kind: 'range', start_year: 2020, end_year: 2020 },
+};
 const share = 'OldS1234';
 const query = 'Population of Kenya in 2020';
 
@@ -48,7 +58,7 @@ const snapshotShare =
                         partIndex: 0,
                         variableText: 'population',
                         specId: spec,
-                        identity: reading.spec.identity,
+                        identity,
                         contentVersion,
                         operations: [],
                         entityGroups: null,
@@ -65,7 +75,7 @@ test(
         const restored = streamFixtures.declined;
         assert.ok(restored.ends.kind === 'answer');
         const { question } = restored.ends.answer;
-        const encoded = await encodePermalinkState({
+        const encoded = encodePermalinkState({
             query: question,
             edits: [
                 {
@@ -334,7 +344,7 @@ test('native old edited link displays its restored answer without v1', replay, a
     const restored = streamFixtures.keepAlive;
     assert.equal(restored.ends.kind, 'answer');
     if (restored.ends.kind !== 'answer') throw new Error('answer missing');
-    const encoded = await encodePermalinkState({
+    const encoded = encodePermalinkState({
         query: restored.ends.answer.question,
         edits: [
             {
@@ -375,7 +385,7 @@ test('a restored link shows each stale edit beside its part or question', replay
     });
     const [part, ...parts] = answer.parts;
     assert.ok(part);
-    const encoded = await encodePermalinkState({
+    const encoded = encodePermalinkState({
         query: answer.question,
         edits: [
             {

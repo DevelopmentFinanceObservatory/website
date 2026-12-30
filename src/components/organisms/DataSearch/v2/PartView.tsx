@@ -833,8 +833,7 @@ const CatalogueCallout = ({
     );
 };
 
-/** A no_data, unsupported or declined refusal's callout, with SearchCards'
- *  markup. */
+/** A no_data, unsupported or declined refusal's callout. */
 export const RefusalCallout = ({
     callout,
     onAct,

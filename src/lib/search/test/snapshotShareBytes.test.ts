@@ -18,16 +18,9 @@ import {
     sharedSnapshotFile,
     versionSnapshot,
 } from '../shareDownload.ts';
-import { searchShareOf, searchSharePayload } from '../searchSharePayload.ts';
-import type { SearchSharePart } from '../searchShareRequest.ts';
-import { captureShareSnapshot } from '../snapshot.ts';
+import { searchShareOf } from '../searchSharePayload.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
-import {
-    apisReplies,
-    problemReply,
-    storedVersionReply,
-    versionFacts,
-} from '../../test/contractBodies.ts';
+import { apisReplies, problemReply, versionFacts } from '../../test/contractBodies.ts';
 
 const BASE = 'https://api.test';
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
@@ -106,16 +99,8 @@ const fakeApi = () => {
             status,
             headers: { 'content-type': 'application/json' },
         });
-    const fetchImpl = apisReplies((async (url: string, init: RequestInit = {}) => {
+    const fetchImpl = apisReplies((async (url: string) => {
         const path = url.slice(BASE.length);
-
-        if (init.method === 'POST' && path === `/v2/datasets/${SPEC}/versions`) {
-            return storedVersionReply(facts());
-        }
-
-        if (init.method === 'POST' && path === `/api/datasets/${SPEC}/${CV}/pin`) {
-            return json({});
-        }
 
         if (path === VERSION) {
             return json(versionFacts(facts()));
@@ -151,15 +136,6 @@ const fakeApi = () => {
     };
 };
 
-const PART: SearchSharePart = {
-    partIndex: 0,
-    variableText: 'aid to Kenya',
-    specId: SPEC,
-    identity: {},
-    operations: [],
-    definition: {},
-};
-
 const record = (payload: unknown): ShareRecord => ({
     id: 'abc',
     kind: 'search',
@@ -171,22 +147,28 @@ const record = (payload: unknown): ShareRecord => ({
     createdAt: '2026-12-15T00:00:00Z',
 });
 
-/** Saves the share as POST /api/share does, returning its stored payload. */
-const save = async (api: ReturnType<typeof fakeApi>) => {
-    const captured = await captureShareSnapshot({
-        versions: true,
-        base: BASE,
-        specId: SPEC,
-        definition: {},
-        principal: 'test-principal',
-        pollDeadlineMs: 1000,
-        fetchImpl: api.fetchImpl,
-    });
+/** The payload POST /api/share stored for a one-part snapshot of the file
+ *  `artifact_digest` names; `version` is set on a capture from the /v2 path. */
+const saved = (artifact_digest: string, version?: string) => ({
+    query: 'aid to Kenya',
+    parts: [
+        {
+            part_index: 0,
+            spec_id: SPEC,
+            identity: {},
+            entity_groups: null,
+            variable_text: 'aid to Kenya',
+            content_version: CV,
+            artifact_digest,
+            operations: [],
+            assumptions: null,
+            entry: null,
+            ...(version && { version }),
+        },
+    ],
+});
 
-    return JSON.parse(
-        JSON.stringify(searchSharePayload('aid to Kenya', [{ part: PART, captured }])),
-    );
-};
+const CSV_DIGEST = `sha256:${sha256(BYTES.csv!)}`;
 
 /** Reopens the stored `payload` and downloads it as the download route
  *  does with the setting `versions`, returning the bytes served. */
@@ -241,10 +223,7 @@ const withoutVersion = (payload: { parts: Record<string, unknown>[] }) => ({
 
 test('a /v2 snapshot share serves its zip, and its stored CSV bytes through the v1 door', async () => {
     const api = fakeApi();
-    const payload = await save(api);
-
-    assert.equal(payload.parts[0].artifact_digest, `sha256:${sha256(BYTES.csv!)}`);
-    assert.equal(payload.parts[0].version, CV);
+    const payload = saved(CSV_DIGEST, CV);
 
     for (const bundle of ['pending', 'stored'] as const) {
         api.setBundle(bundle);
@@ -269,12 +248,7 @@ test('a row saved on the v1 path reads the v1 door by its digest with the settin
     api.setBundle('stored');
 
     const bundleDigest = `sha256:${sha256(BYTES.bundle!)}`;
-    const payload = searchSharePayload('aid to Kenya', [
-        {
-            part: PART,
-            captured: { specId: SPEC, contentVersion: CV, artifactDigest: bundleDigest },
-        },
-    ]);
+    const payload = saved(bundleDigest);
     const { bytes, digest } = await download(api, payload, true);
 
     assert.equal(digest, bundleDigest);
@@ -283,7 +257,7 @@ test('a row saved on the v1 path reads the v1 door by its digest with the settin
 
 test('a sparse v2 snapshot serves the same edited part through either reader', async () => {
     const api = fakeApi();
-    const captured = (await save(api)).parts[0];
+    const [captured] = saved(CSV_DIGEST, CV).parts;
     const edited = { ...captured, part_index: 7 };
     const other = { ...captured, part_index: 2, spec_id: 'spec_fedcba9876543210fedcba9876543210' };
     const stored = {
@@ -304,7 +278,7 @@ test('a sparse v2 snapshot serves the same edited part through either reader', a
 
 test('a derived snapshot downloads by its version when the v1 parts omit it', async () => {
     const api = fakeApi();
-    const captured = (await save(api)).parts[0];
+    const [captured] = saved(CSV_DIGEST, CV).parts;
 
     api.setBundle('stored');
 

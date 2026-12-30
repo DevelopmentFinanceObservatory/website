@@ -369,9 +369,9 @@ export const definiteDatasets = (parts: readonly Part[]): SpecId[] => [
 
 /**
  * What the page does with a run's Studio route: move the reader to Studio on
- * `auto`, unless a guest has no free prompt left (`out_of_prompts`, as on
- * v1: src/lib/search/studioRoute.ts), and offer it on any other mode. Read
- * from `interpretation`, so it holds before any part arrives.
+ * `auto`, unless a guest has no free prompt left (`out_of_prompts`), and
+ * offer it on any other mode. Read from `interpretation`, so it holds before
+ * any part arrives.
  */
 export const routeMoveV2 = (
     route: Route | null,

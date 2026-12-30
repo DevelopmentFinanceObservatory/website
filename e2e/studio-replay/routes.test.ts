@@ -372,34 +372,25 @@ test(
     'with the component switches off, a saved card and its file come from the v1 API',
     routes,
     async () => {
-        for (const [studio, proxied, upstream] of [
-            [
-                `/api/studio/components/${V1_CARD}?revision=3`,
-                `/api/presentation/components/${V1_CARD}?revision=3`,
-                `GET /api/presentation/components/${V1_CARD}?revision=3`,
-            ],
-            [
-                `/api/studio/components/${V1_CARD}/revisions/3/data?format=csv&bundle=false`,
-                `/api/presentation/components/${V1_CARD}/revisions/3/data?format=csv&bundle=false`,
-                `GET /api/presentation/components/${V1_CARD}/revisions/3/data?format=csv&bundle=false`,
-            ],
-        ] as const) {
-            const expected = await ask(off.url, proxied);
-            const answer = await ask(off.url, studio);
+        const file = `${V1_CARD}/revisions/3/data?format=csv&bundle=false`;
+        const card = await ask(off.url, `/api/studio/components/${V1_CARD}?revision=3`);
 
-            assert.deepEqual(seen, [upstream]);
-            assert.equal(answer.status, 200, studio);
-            assert.equal(answer.body, expected.body);
+        assert.deepEqual(seen, [`GET /api/presentation/components/${V1_CARD}?revision=3`]);
+        assert.equal(card.status, 200);
+        assert.deepEqual(JSON.parse(card.body), { component_id: V1_CARD, revision: 3 });
+        assert.match(card.headers['content-type'] ?? '', /^application\/json/);
+        assert.equal(card.headers['cache-control'], 'no-cache');
 
-            for (const name of [
-                'content-type',
-                'content-disposition',
-                'cache-control',
-                'set-cookie',
-            ]) {
-                assert.deepEqual(answer.headers[name], expected.headers[name], `${studio} ${name}`);
-            }
-        }
+        const rows = await ask(off.url, `/api/studio/components/${file}`);
+
+        assert.deepEqual(seen, [`GET /api/presentation/components/${file}`]);
+        assert.equal(rows.status, 200);
+        assert.equal(rows.body, 'year,value\n2020,1\n');
+        assert.match(rows.headers['content-type'] ?? '', /^text\/csv/);
+        assert.equal(rows.headers['content-disposition'], 'attachment; filename="card.csv"');
+        assert.equal(rows.headers['cache-control'], CACHE.noStore);
+
+        for (const answer of [card, rows]) assert.equal(answer.headers['set-cookie'], undefined);
 
         assert.equal(
             (await ask(off.url, `/api/studio/components/${V2_CARD}?revision=3`)).status,

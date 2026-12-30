@@ -568,12 +568,8 @@ span.slotMarked {
     padding: rem(10);
 }
 
-// SplitMenuBody (SlotMenu and OptionSubmenu): the scroll region
-// (.slotMenuScroll), which takes the body's padding and scrolls on its own,
-// over the foot (.slotMenuFoot), where a multi-select's Apply lands
-// (MultiSelectApplyButton portals into it) so the button never covers a
-// row. The foot is empty in every other menu, and then not drawn. The box
-// itself does not scroll, so it reserves no scrollbar gutter.
+// SlotMenu's body: a box that does not scroll, so it reserves no scrollbar
+// gutter, round the scroll region (.slotMenuScroll) that takes its padding.
 .slotMenuSplit {
     @include menu-body-box;
 
@@ -591,18 +587,8 @@ span.slotMarked {
     padding: rem(10);
 }
 
-.slotMenuFoot {
-    flex-shrink: 0;
-    padding: rem(6) rem(10) rem(10);
-
-    &:empty {
-        display: none;
-    }
-}
-
 // A list's filter box and its count (OptionFilterBar), pinned to the top of
-// its menu's scroll region (.slotMenuScroll in SlotMenu and OptionSubmenu,
-// .slotMenuBody elsewhere) so the filter stays in reach down a long list.
+// its menu's scroll region (.slotMenuScroll) so the filter stays in reach down a long list.
 // The background matches the menu so scrolling rows don't show through, and
 // the shadow paints the body's top padding, which a browser may leave open
 // above the pinned bar.
@@ -740,42 +726,6 @@ span.slotMarked {
         display: block;
         width: rem(10);
         height: auto;
-    }
-}
-
-// A level-scoped menu's leaf note: aligned under the option label (past
-// the check gutter and its gap), dimmer than a pickable row since there is
-// nothing to click.
-.levelHint {
-    @include font-size(10px, 1);
-
-    padding: rem(4) rem(20) rem(4) rem(30);
-    font-family: var(--font-dm-mono);
-    color: var(--color-stone);
-    letter-spacing: -0.02em;
-}
-
-// Content-fitted menus (Add Criteria and its submenu): no rem(300) floor,
-// the panel hugs its widest row.
-.fitMenu {
-    width: max-content;
-    min-width: 0;
-}
-
-// Submenus are anchored at the trigger's edge (sideOffset 0), then pushed
-// past the parent panel's padding and scrollbar gutter, by the gaps
-// SlotMenu's subMenuRef measures, to sit 1px off its edge, the same hairline
-// seam as the panels.
-.subMenu {
-    &[data-side="right"] {
-        margin-left: calc(var(--sub-gap-right, #{rem(10)}) + 1px);
-    }
-
-    // Radix anchors a left-side panel's wrapper by its right edge, and the
-    // wrapper takes the panel's margin box, so a right margin moves the
-    // panel left.
-    &[data-side="left"] {
-        margin-right: calc(var(--sub-gap-left, #{rem(10)}) + 1px);
     }
 }
 
@@ -964,8 +914,7 @@ span.slotMarked {
 }
 
 // Its note, and the About line's: the house note face (the Studio card's
-// own source popup), fixed beside the panel (placed by GraphInfo.tsx's
-// useSideNote) and inert, since a press on its mark pins it. One note is
+// own source popup), fixed beside the panel and inert, since a press on its mark pins it. One note is
 // open at a time. It stays within the screen's margins.
 .optionInfoPopup,
 .tokenAboutNote {
@@ -2299,7 +2248,7 @@ span.slotMarked {
 }
 
 // Coverage, then origin. A long publisher wraps to a second line and
-// clamps there (SearchCards puts the full text in the title attribute).
+// clamps there.
 .cardMeta {
     @include font-size(16px, 1.3);
 
@@ -2313,9 +2262,7 @@ span.slotMarked {
     -webkit-line-clamp: 2;
 }
 
-// A card whose spec carries a stat_vars shape the client couldn't parse
-// (searchClient.flattenSpec flags it and logs the raw value) — shown instead
-// of a blank title rather than swallowed.
+// The title of a card whose data the page could not read.
 .cardTitleUnreadable {
     color: var(--color-yellow-stat);
 }
@@ -2601,39 +2548,6 @@ span.slotMarked {
         flex-direction: column;
         gap: rem(10);
         align-items: flex-start;
-    }
-
-    // A phone has no room beside a submenu's trigger, so the panel drops
-    // under the trigger at the screen's width less the 16px collision
-    // padding. Radix still places it beside the trigger, on the side the
-    // data-side attribute names; the offset moves it from there to the
-    // left padding, using the trigger edges SlotMenu's subMenuRef records.
-    .subMenu {
-        --sub-drop: calc(var(--radix-dropdown-menu-trigger-height) + 1px);
-
-        position: relative;
-        top: var(--sub-drop);
-        width: calc(100vw - 32px);
-        max-width: none;
-        max-height: calc(var(--radix-dropdown-menu-content-available-height) - var(--sub-drop));
-
-        // Here, at the desktop rules' specificity, so their gap margin
-        // stays off the phone panel.
-        &[data-side="right"] {
-            left: calc(16px - var(--sub-trigger-right));
-            margin-left: 0;
-        }
-
-        &[data-side="left"] {
-            left: calc(100vw - 16px - var(--sub-trigger-left));
-            margin-right: 0;
-        }
-
-        // Long labels wrap in the narrow panel instead of trimming.
-        .optionLabel {
-            overflow-wrap: anywhere;
-            white-space: normal;
-        }
     }
 
     .idleBottom {

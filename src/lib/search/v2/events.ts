@@ -1,18 +1,14 @@
 /**
- * The search usage events (docs/analytics.md) for a v2 run, with the names
- * and run fields v1 sends (searchEvents.ts): `search.query` or
+ * The search usage events (docs/analytics.md) for a run: `search.query` or
  * `search.empty` when a base run answers, `search.edit` when an action on a
  * part answers, `search.error` when either fails, `search.abandon` when one
  * is left in flight, and `search.studio_handoff`'s answer props.
  *
- * A v2 answer holds fewer of the props v1 describes an answer with. Each
- * definite part gives its dataset id to `specIds`; `measures` holds `-` per
- * entry, since a v2 part names no measure token, and each `resolved` entry
- * is empty, since a v2 part carries none of v1's StatVar, entity and source
- * counts or its hashed identity. `operations` are the verbs of the parts'
- * `steps`. A refused part gives its question as `variableText` and its
- * refusal's code as `reason`, with no entity terms. A settle carries no
- * `engineMs`, `byStep` or `timedOut`, which the v2 stream does not send.
+ * Each definite part gives its dataset id to `specIds`; `measures` holds `-`
+ * per entry, since a part names no measure token, and each `resolved` entry
+ * is empty. `operations` are the verbs of the parts' `steps`. A refused part
+ * gives its question as `variableText` and its refusal's code as `reason`,
+ * with no entity terms.
  *
  * No runtime imports beyond the event limits, so `node --test` imports it
  * directly.
@@ -34,7 +30,7 @@ const clip = (text: string, max: number): string => {
     return /[\uD800-\uDBFF]$/.test(clipped) && text.length > max ? clipped.slice(0, -1) : clipped;
 };
 
-/** What every event of one post carries, as v1's SearchRunProps. */
+/** What every event of one post carries. */
 export type RunPropsV2 = {
     searchId: string;
     post: number;
@@ -141,8 +137,7 @@ export type PostEventNameV2 =
 
 /**
  * The usage events of one post, a base run (`post` 0) or one part action,
- * ending exactly once on the first of `settle`, `fail` or `abandon`, as
- * v1's searchPostTracker. `hide` sends one `hidden` abandon while the post
+ * ending exactly once on the first of `settle`, `fail` or `abandon`. `hide` sends one `hidden` abandon while the post
  * is in flight and marks its later terminal event `hidden: true`.
  */
 export const postTrackerV2 = (

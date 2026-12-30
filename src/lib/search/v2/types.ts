@@ -1131,6 +1131,8 @@ type ComponentBase = {
     /** On a page: one card per item, in item order. */
     layout?: LayoutCard[];
     live?: boolean;
+    /** The short code of a page's website address, `/s/{share_code}`. */
+    share_code?: string;
     revisions: { revision: number; created_at: string; version?: VersionId }[];
     published: boolean;
     listed: boolean;

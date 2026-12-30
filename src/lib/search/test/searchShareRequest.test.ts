@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-    readSearchShareRequest,
-    SEARCH_SHARE_MAX_PARTS,
-    searchSharePart,
-} from '../searchShareRequest.ts';
-import type { HydratedPart, Spec } from '../types.ts';
-import { definite, resolution } from './fixtures/resolution.ts';
-import { fixtures } from './fixtures/index.ts';
+import { readSearchShareRequest, SEARCH_SHARE_MAX_PARTS } from '../searchShareRequest.ts';
 
 const part = (partIndex: number) => ({
     partIndex,
@@ -157,69 +150,20 @@ test('a part whose identity holds entity_groups is refused', () => {
     assert.equal(readSearchShareRequest(withIdentity({ entity_groups: null })), null);
 });
 
-test("a definite part shares its Spec's groups beside the identity, and null when it has none", () => {
-    const response = definite(resolution(fixtures['definite-rank-operation']).parts[0]);
-    const hydrated: HydratedPart = {
-        index: 0,
-        variableText: response.variable_text ?? null,
-        part: response,
-        hydratedSpec: response.spec,
-        observationsPending: false,
-        phase: 'done',
-        editError: null,
-    };
-    const groups = { origin: { ref: 'EuropeanUnion', label: 'EU member states' } };
-    const shared = searchSharePart({
-        ...hydrated,
-        hydratedSpec: { ...hydrated.hydratedSpec!, entity_groups: groups },
-    });
-
-    const spec = response.spec as Spec & { definition: unknown };
-
-    assert.ok(spec.definition && response.operations?.length);
-    assert.deepEqual(shared, {
-        partIndex: 0,
-        variableText: response.variable_text,
-        specId: spec.spec_id,
-        identity: spec.identity,
-        entityGroups: groups,
-        operations: response.operations,
-        assumptions: response.assumptions ?? null,
-        definition: spec.definition,
-        entry: null,
-    });
-    assert.equal(
-        searchSharePart({
-            ...hydrated,
-            hydratedSpec: { ...hydrated.hydratedSpec!, entity_groups: undefined },
-        }).entityGroups,
-        null,
-    );
-    assert.ok(readSearchShareRequest({ mode: 'live', query: 'aid', parts: [shared] }));
-});
-
-test('a definite part shares its own identity entry, which the request reads, and refuses a malformed one', () => {
-    const response = definite(resolution(fixtures['definite-rank-operation']).parts[0]);
+test("a part's identity entry reads as it was sent, and a malformed one is refused", () => {
     const entry = {
         entry_kind: 'identity' as const,
         variable_text: 'aid',
-        identity: response.spec.identity!,
+        identity: { identity_version: 'spec1', shape: { kind: 'statvar_schema' } },
         asked: { window: 'latest', excluded_datasets: ['dataset/IATI'] },
         excluded_sources: ['provenance/IATI'],
     };
-    const shared = searchSharePart({
-        index: 0,
-        variableText: response.variable_text ?? null,
-        part: { ...response, entry },
-        hydratedSpec: response.spec,
-    });
     const withEntry = (value: unknown) => ({
         mode: 'live',
         query: 'aid',
-        parts: [{ ...shared, entry: value }],
+        parts: [{ ...part(0), entry: value }],
     });
 
-    assert.equal(shared.entry, entry);
     assert.deepEqual(readSearchShareRequest(withEntry(entry))?.parts[0].entry, entry);
     assert.ok(readSearchShareRequest(withEntry(null)));
     for (const malformed of [

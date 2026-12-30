@@ -1,7 +1,6 @@
 import { asRecord } from '../asRecord.ts';
 import type { ShareRecord } from '../chat/apisShares.ts';
 import type { SearchShare, SearchShareRef } from './searchShare.ts';
-import type { SearchSharePart } from './searchShareRequest.ts';
 
 /**
  * A search share's payload in dfo-apis: `{query, parts}`, each part under the
@@ -11,53 +10,6 @@ import type { SearchSharePart } from './searchShareRequest.ts';
  *
  * No database or path-alias dependency, so `node --test` imports it.
  */
-
-/** A stored part. `content_version` and `artifact_digest` are a snapshot's
- *  captured file, null for a live share and for a snapshot stored before
- *  digests were kept. `version` is the `/v2` version a snapshot captured,
- *  equal to `content_version`; a part captured on the v1 path has none. */
-type StoredPart = {
-    part_index: number;
-    spec_id: string;
-    identity: unknown;
-    entity_groups: SearchShareRef['entityGroups'];
-    variable_text: string | null;
-    content_version: string | null;
-    artifact_digest: string | null;
-    operations: SearchShareRef['operations'];
-    assumptions: SearchShareRef['assumptions'];
-    entry: SearchShareRef['entry'];
-    version?: string;
-};
-
-export type Captured = {
-    specId: string;
-    contentVersion: string;
-    artifactDigest: string;
-    version?: string;
-};
-
-/** The payload of a search share of `parts` in part order, each with the
- *  file a snapshot captured for it, or null for a live share. */
-export const searchSharePayload = (
-    query: string,
-    parts: { part: SearchSharePart; captured: Captured | null }[],
-): { query: string; parts: StoredPart[] } => ({
-    query,
-    parts: parts.map(({ part, captured }) => ({
-        part_index: part.partIndex,
-        spec_id: captured?.specId ?? part.specId,
-        identity: part.identity,
-        entity_groups: part.entityGroups ?? null,
-        variable_text: part.variableText,
-        content_version: captured?.contentVersion ?? null,
-        artifact_digest: captured?.artifactDigest ?? null,
-        operations: part.operations,
-        assumptions: part.assumptions ?? null,
-        entry: part.entry ?? null,
-        ...(captured?.version ? { version: captured.version } : {}),
-    })),
-});
 
 const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 

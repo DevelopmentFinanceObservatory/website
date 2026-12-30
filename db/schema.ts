@@ -1,4 +1,4 @@
-import type { Assumption, EntityGroup, RequestedOperation } from '@developmentfinance/client/wire';
+import type { Assumption, EntityGroup, RequestedOperation } from '../src/lib/search/v1Wire.ts';
 import { sql } from 'drizzle-orm';
 import {
     bigint,

@@ -2,8 +2,8 @@
  * A v2 answer's search share (versionShare.ts): the request it reads, the
  * one create it sends the shares door as the end caller, the route 8 read
  * and second create a `version_required` refusal asks for, and the payload
- * dfo-apis writes, which the search page, the v1 page and the step 4
- * release read back (searchShareOf, fetchSearchShare).
+ * dfo-apis writes, which the search page and the step 4 release read back
+ * (searchShareOf).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -12,7 +12,7 @@ import { createShare } from '../../chat/apisShares.ts';
 import { selectShareDownload } from '../shareDownload.ts';
 import { searchShareOf } from '../searchSharePayload.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
-import { CV, DIGEST, record, SHARE_ID, SPEC, storedPayload } from './fixtures/storedShare.ts';
+import { CV, DIGEST, record, SHARE_ID, SPEC } from './fixtures/storedShare.ts';
 import { apisReplies, storedVersionReply } from '../../test/contractBodies.ts';
 
 // The caller settings caller.ts reads at import, which versionShare.ts imports.
@@ -23,7 +23,6 @@ const { accountCaller, CALLER_HEADER, CALLER_PRINCIPAL_HEADER } =
     await import('../../proxy/caller.ts');
 const { createVersionShare, endCallerOf, readVersionShareRequest, versionShareDeps } =
     await import('../versionShare.ts');
-const { fetchSearchShare, fetchSnapshotObservations } = await import('../searchClient.ts');
 
 const BASE = 'https://apis.test';
 const OTHER_SPEC = 'spec_fedcba9876543210fedcba9876543210';
@@ -320,7 +319,7 @@ for (const [who, userId] of [
 }
 
 for (const mode of ['live', 'snapshot'] as const) {
-    test(`the ${mode} payload dfo-apis writes opens on the v2 page, the v1 page and the step 4 release`, () => {
+    test(`the ${mode} payload dfo-apis writes opens on the search page and the step 4 release`, () => {
         const share = searchShareOf(record(mode))!;
         const v1Form = { specId: SPEC, contentVersion: CV, version: CV, artifactDigest: DIGEST };
 
@@ -333,38 +332,3 @@ for (const mode of ['live', 'snapshot'] as const) {
         assert.equal(selectShareDownload({ share, query: new URLSearchParams() }).kind, mode);
     });
 }
-
-test("an edited v2 snapshot reopens the captured version's rows with the versions switch off", async (t) => {
-    // The edit drew the part on another dataset, at a version older than its latest.
-    const edited = record('snapshot');
-    const payload = edited.payload as ReturnType<typeof storedPayload>;
-
-    for (const part of [...payload.version_parts, ...payload.parts]) {
-        part.spec_id = OTHER_SPEC;
-    }
-
-    const rows = { observations: [{ entity: 'KEN', date: '2024', value: 1 }] };
-    const { sent, fetchImpl } = countingFetch(({ url }) =>
-        url.startsWith('/api/share/')
-            ? Response.json(searchShareOf(edited))
-            : url === `/api/legacy-search/datasets/${OTHER_SPEC}/${CV}/observations`
-              ? Response.json(rows)
-              : new Response(null, { status: 404 }),
-    );
-
-    t.mock.method(globalThis, 'fetch', apisReplies(fetchImpl));
-
-    // V2_VERSIONS_ENABLED off: the v1 page opens the share (fetchSearchShare).
-    const opened = (await fetchSearchShare(SHARE_ID))!;
-
-    assert.equal(opened.mode, 'snapshot');
-    assert.deepEqual(
-        opened.refs.map(({ specId, contentVersion }) => [specId, contentVersion]),
-        [[OTHER_SPEC, CV]],
-    );
-    assert.deepEqual(
-        await fetchSnapshotObservations(opened.refs[0]!.specId, opened.refs[0]!.contentVersion!),
-        rows,
-    );
-    assert.equal(sent.length, 2);
-});

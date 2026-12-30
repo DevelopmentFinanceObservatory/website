@@ -4,9 +4,7 @@
  * the default options and pins the file they render, the one the share's
  * download link serves. dfo-apis keeps the version's canonical frame for as
  * long as any of its artifacts is pinned, so the version outlives the working
- * tier. The share view reads the frozen observations back from dfo-apis
- * (`GET /api/datasets/{spec_id}/{content_version}/observations`, see
- * `fetchSnapshotObservations` in searchClient.ts).
+ * tier.
  *
  * This module has no DOM, database, or path-alias dependency, so
  * `node --test` imports it directly. `searchShare.ts` captures through it and
@@ -21,7 +19,7 @@ import type {
     MintOptions,
     PinRequest,
     ProblemDetails,
-} from '@developmentfinance/client/wire';
+} from './v1Wire.ts';
 
 import { apisCall } from '../apis/call.ts';
 
@@ -30,7 +28,6 @@ import { operationPath, pollOperation } from './operationPoll.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
 import type { ComponentCreateRequest, VersionFacts } from './v2/types.ts';
 import {
-    isWithdrawal,
     isWithdrawnRefusal,
     isWithdrawnVersion,
     namedWithdrawal,
@@ -38,7 +35,7 @@ import {
     withdrawal,
 } from './withdrawn.ts';
 import { SPEC_SHAPE, VERSION_SHAPE } from './versionLink.ts';
-import { keepDigest, requestVersionFile, type VersionPathError } from './versionRequest.ts';
+import { keepDigest } from './versionRequest.ts';
 
 /** The fields of a Datasets manifest this module reads. */
 export type SnapshotManifest = Pick<Manifest, 'content_version' | 'definition' | 'artifacts'>;
@@ -222,7 +219,7 @@ export const VERSION_NOT_KEPT = 'version_not_kept';
 
 /**
  * Keeps a downloaded `/v2` version on the pin door as a snapshot capture
- * keeps a share's (captureVersion): the `cv_` as the version and its CSV
+ * keeps a share's: the `cv_` as the version and its CSV
  * digest (keepDigest in versionRequest.ts) as the artifact, naming the end
  * caller with `nameCaller`. With `DFO_V2_KEEPING` off dfo-apis takes every
  * pin on its v1 path, which has no record of a `/v2` version and answers
@@ -467,85 +464,6 @@ export type CapturedSnapshot = {
     artifactDigest: string;
     version?: string;
 };
-
-/** The file a `/v2` capture keeps the version by: its CSV. The pin route
- *  takes the SHA-256 of the version's `parquet` or `csv` file, and the v1
- *  version door lists the CSV under that digest, so the old download path
- *  (sharedSnapshotFile) serves a CSV, as for a v1 share. */
-const VERSION_CAPTURE_FILE = { format: 'csv', bundle: false };
-
-type VersionCaptureOptions = Omit<CaptureOptions, 'definition' | 'expectedContentVersion'>;
-
-/**
- * Captures the part on the `/v2` version path: requests its latest version
- * (route 8, following a 202's job to the version's facts, see
- * versionRequest.ts) and keeps it through the pin route with the `cv_` as
- * the version and `sha256:<csv sha256>` as the digest, which dfo-apis
- * takes as a keep of the v2 version. Resolves to the version and digest it
- * kept, which the v1 version and observations doors also read, so a share
- * stored here opens on either path. Throws the problem's code, with its
- * `retryable`, on a refused request or failed build, `PIN_REFUSED` when the
- * facts list no CSV digest, and `PIN_REFUSED` or `PIN_UNAVAILABLE` when the keep cannot be
- * made.
- */
-export const captureVersion = async ({
-    base,
-    specId,
-    principal,
-    pollDeadlineMs,
-    fetchImpl = datasetsFetch,
-}: VersionCaptureOptions): Promise<CapturedSnapshot> => {
-    if (!principal) {
-        throw new Error(PIN_REFUSED, { cause: new Error('DFO_PRINCIPAL is not set') });
-    }
-
-    const requested = await requestVersionFile(specId, VERSION_CAPTURE_FILE, {
-        base,
-        fetchImpl,
-        deadlineMs: pollDeadlineMs,
-        signal: AbortSignal.timeout(MINT_TIMEOUT_MS),
-    }).catch((error: unknown) => {
-        const refused = error as Partial<VersionPathError>;
-
-        throw typeof refused.status === 'number' && !isWithdrawal(error)
-            ? Object.assign(
-                  new Error(refused.code ?? `version ${refused.status}`, { cause: error }),
-                  { retryable: refused.retryable },
-              )
-            : error;
-    });
-    const sha256 = requested.file.sha256;
-
-    if (!requested.version || !sha256) {
-        throw new Error(PIN_REFUSED, { cause: new Error('the version listed no csv sha256') });
-    }
-
-    const captured = {
-        specId: requested.dataset,
-        contentVersion: requested.version,
-        artifactDigest: `sha256:${sha256}`,
-        version: requested.version,
-    };
-
-    await pinArtifact({
-        base,
-        specId: captured.specId,
-        contentVersion: captured.contentVersion,
-        artifactDigest: captured.artifactDigest,
-        principal,
-        fetchImpl,
-    });
-
-    return captured;
-};
-
-/** A snapshot share's capture: on the `/v2` version path when `versions`
- *  (V2_VERSIONS_ENABLED) is on, else the v1 mint and pin. */
-export const captureShareSnapshot = ({
-    versions,
-    ...options
-}: CaptureOptions & { versions: boolean }): Promise<CapturedSnapshot> =>
-    versions ? captureVersion(options) : captureSnapshot(options);
 
 type FramePinOptions = Omit<CaptureOptions, 'principal' | 'expectedContentVersion'> & {
     contentVersion: string;

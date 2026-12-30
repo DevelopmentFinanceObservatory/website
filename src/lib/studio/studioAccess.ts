@@ -66,8 +66,8 @@ const CLAIM_ROUTE = 'turn';
 // route other than `turn`.
 export const MAX_STUDIO_BODY_BYTES = 1_048_576;
 
-// The largest seed the harness takes. A full spec seed (`SpecSeed`, from the
-// search page's `handoffSeeds`) runs to this size; a dataset seed
+// The largest seed the harness takes. A full spec seed (`SpecSeed`)
+// runs to this size; a dataset seed
 // (`handoffSeedsV2`: a dataset id and up to eight steps of 200 characters)
 // needs at most 8 * 200 * 12 bytes.
 const MAX_SEED_BYTES = 1_048_576;

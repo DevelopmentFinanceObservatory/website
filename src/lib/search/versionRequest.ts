@@ -76,8 +76,7 @@ export type VersionDownload = {
 };
 
 /** The digest the pin door keeps a `/v2` version by: `sha256:` and the
- *  SHA-256 of its CSV file, which a snapshot capture keeps it by too
- *  (captureVersion in snapshot.ts). Null when the facts list no CSV digest. */
+ *  SHA-256 of its CSV file, which a snapshot capture keeps it by too. Null when the facts list no CSV digest. */
 export const keepDigest = (facts: { files?: Record<string, VersionFile> }): string | null => {
     const sha256 = facts.files?.[BUNDLE_FORMAT]?.sha256;
 

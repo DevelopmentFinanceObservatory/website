@@ -23,12 +23,10 @@
  * the browser client and the server routes share it.
  */
 
-import type { ProblemDetails } from '@developmentfinance/client/wire';
+import type { ProblemDetails } from './v1Wire.ts';
 
 import { apisCall } from '../apis/call.ts';
 import { apisFetch, type Fetch } from '../apisAuth.ts';
-
-export type { Fetch };
 
 export const MAX_RETRIES = 3;
 export const BASE_DELAY_MS = 500;

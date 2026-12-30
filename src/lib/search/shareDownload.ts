@@ -36,7 +36,7 @@
  * `node --test` imports it directly.
  */
 
-import type { OperationResource, ProblemDetails } from '@developmentfinance/client/wire';
+import type { OperationResource, ProblemDetails } from './v1Wire.ts';
 
 import { apisCall } from '../apis/call.ts';
 

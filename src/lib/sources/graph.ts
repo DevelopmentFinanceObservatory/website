@@ -17,7 +17,6 @@
  * graph is down, the API sees one catalogue read every 15 s per server instance.
  */
 
-import type { ProblemDetails } from '@developmentfinance/client/wire';
 import { unstable_cache } from 'next/cache.js';
 import { cache } from 'react';
 
@@ -30,13 +29,13 @@ import { GRAPH_NODES_PATH, graphNodeDetailPath, graphV2Enabled } from '../graph/
 import { searchApiBase } from '../searchApi.ts';
 import type {
     DatasetEntry,
-    DocumentErrorEntry,
     SourceCatalogue,
     SourceCatalogueEntry,
     SourceDocumentation,
     VersionHistoryEntry,
 } from '../graph/wire.ts';
 import type { DataCommonsRef } from '../search/types.ts';
+import type { ProblemDetails } from '../search/v1Wire.ts';
 
 import { cleanDcid, httpOnly } from './url.ts';
 
@@ -83,8 +82,6 @@ export type SourceChip = {
  *  itself. */
 export type SourceDataset = DatasetEntry;
 
-export type { SourceCatalogueEntry };
-
 export type SourceCard = {
     /** the Dataset's dcid (a provenance's, for one with no Dataset), which
      *  identifies the card and keys the detail page */
@@ -117,11 +114,6 @@ export type ChangeKind = VersionHistoryEntry['changes'][number]['kind'];
 /** One release: its title and date, and its changes, each a kind and a
  *  Markdown note. */
 export type SourceRelease = VersionHistoryEntry;
-
-/** A member of the document the platform could not read: which one, the
- *  line in the stored text when it has one, and why. The page shows one
- *  notice when any exist and does not render the entries. */
-export type DocumentError = DocumentErrorEntry;
 
 /** The documentation door's answer: ten members, every one always present
  *  (absent data is null / [], never ""), plus `gaps` naming what is empty.

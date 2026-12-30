@@ -1,9 +1,9 @@
 /**
- * `GET /api/search/catalogue` bodies, written to the API's `CatalogueResponse`
- * model (dfo-apis `src/search/catalogue/response.py`) and checked against it
- * by scripts/check-search-fixtures.ts. The whole catalogue counts countries,
- * indicators and datasets; one country's counts variables in their place, and either may carry
- * `aid.years: null` when the build holds no CRS rows.
+ * Search catalogue bodies as `GET /api/search/catalogue` serves them.
+ * `/internal/search/catalogue` adds `counts.variables` and `counts.by_origin` to
+ * the whole one. The whole catalogue counts countries, indicators and datasets; one country's
+ * counts variables in their place, and either may carry `aid.years: null` when
+ * the build holds no CRS rows.
  */
 
 const HUMANITARIAN =
@@ -69,10 +69,4 @@ export const placeCatalogueKenyaBody = {
             place: 'country/KEN',
         },
     ],
-};
-
-export const catalogueBodies: Record<string, unknown> = {
-    'catalogue-whole': wholeCatalogueBody,
-    'catalogue-whole-no-aid-years': wholeCatalogueNoAidYearsBody,
-    'catalogue-place-kenya': placeCatalogueKenyaBody,
 };

@@ -222,12 +222,9 @@ test('retired exact links use first-party access and never forward caller creden
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
         requested.push({ url: String(input), headers: new Headers(init?.headers) });
         if (mode === 'replaced') {
-            return contractExempt(
-                problemReply(410, 'version_replaced', {
-                    next: [{ method: 'GET', href: successor }],
-                }),
-                'The saved-file API starts sending version_replaced after this consumer deploys.',
-            );
+            return problemReply(410, 'version_replaced', {
+                next: [{ method: 'GET', href: successor }],
+            });
         }
         if (mode === 'redirect')
             return contractExempt(
@@ -315,10 +312,7 @@ test('a replaced standalone archive download returns its successor as a separate
 
         assert.equal(path, archive);
         assert.equal(new Headers(init?.headers).get('x-dfo-principal'), 'refresh-secret');
-        return contractExempt(
-            problemReply(410, 'version_replaced', { next }),
-            'The saved-file API starts sending version_replaced after this consumer deploys.',
-        );
+        return problemReply(410, 'version_replaced', { next });
     });
 
     const { NextRequest } = await import('next/server.js');
@@ -425,12 +419,9 @@ for (const mode of ['unmapped', 'replaced', 'archived-replaced', 'captured'] as 
             assert.equal(new Headers(init?.headers).get('authorization'), null);
             assert.equal(init?.redirect, 'manual');
             if (mode === 'archived-replaced') {
-                return contractExempt(
-                    problemReply(410, 'version_replaced', {
-                        next: [{ method: 'GET', href: successor }],
-                    }),
-                    'The saved-file API starts sending version_replaced after this consumer deploys.',
-                );
+                return problemReply(410, 'version_replaced', {
+                    next: [{ method: 'GET', href: successor }],
+                });
             }
             return Response.json({ url: signed }, { headers: { 'cache-control': 'no-store' } });
         });

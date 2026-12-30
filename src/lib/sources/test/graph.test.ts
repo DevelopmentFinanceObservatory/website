@@ -10,9 +10,9 @@ import {
     loadSourceDoc,
     loadSources,
     toCard,
-    type SourceCatalogueEntry,
     type SourceDataset,
 } from '../graph.ts';
+import type { SourceCatalogueEntry } from '../../graph/wire.ts';
 import { apisReplies, problemReply } from '../../test/contractBodies.ts';
 import { wholeCatalogueBody } from '../../search/test/fixtures/catalogue-bodies.ts';
 

@@ -14,9 +14,8 @@
  * This module has no DOM/Node dependency, so `node --test` can import it
  * directly. It takes no base URL and reads no env: a caller supplies
  * `fetchImpl`, a thin wrapper that resolves the relative `poll` path
- * against wherever it needs to go (see searchClient.ts's `mintDataset`,
- * which polls through the site's own same-origin proxy). A server-side
- * caller that polls the Datasets API directly (snapshot.ts's
+ * against wherever it needs to go. A caller that polls the Datasets API
+ * directly (snapshot.ts's
  * `captureSnapshot`, shareDownload.ts's `awaitOperation`) ignores that path
  * and fetches `operationPath` of the checked operation id on every poll,
  * because a path a response names is untrusted.
@@ -28,13 +27,13 @@ import type {
     OperationProgress,
     OperationResource,
     ProblemDetails,
-} from '@developmentfinance/client/wire';
+} from './v1Wire.ts';
 
 import { datasetsFetch } from './datasetsFetch.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
 import { namedWithdrawal } from './withdrawn.ts';
 
-export type { OperationEnvelope, OperationProgress };
+export type { OperationProgress };
 
 const rowCount = new Intl.NumberFormat('en-US');
 

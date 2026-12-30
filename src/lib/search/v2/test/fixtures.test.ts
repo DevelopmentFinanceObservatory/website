@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
@@ -114,65 +112,32 @@ import { generatedAnswers } from './fixtureTypes.ts';
 import { type RecordedExchange, recordedExchanges } from './recordedJourney.ts';
 
 /**
- * The generated v2 fixtures (fixtures/generated) against the v2 contract
- * (fixtures/contract-openapi.json, a copy of dfo-apis's
- * `src/dfo_apis/v2/openapi.json`), and the hand-written types in
- * ../types.ts against the same contract. Bodies are validated against the
- * contract's closed form (fixtures/contract-openapi.strict.json, a copy of
- * dfo-apis's `contract/v2/openapi.strict.json` at the same commit), which
- * refuses a member or value the open form would let through.
- *
- * dfo-apis's `scripts/project_consumer_fixtures.py --consumer website`
- * writes the fixtures and their manifest from the v1 fixtures in
- * src/lib/search/test/fixtures; rerun it after a v1 fixture changes. Every
- * manifest row must be valid, every answer must pass the contract's Answer
- * schema here too, and each row's v1 hash must match the v1 fixture it was
- * projected from, so a stale projection fails. The member and value sets
- * below are typed as complete records of the hand types, so tsc fails when
- * a type gains or loses a member, and the tests fail when the contract's
- * set differs.
+ * The v2 answer fixtures (fixtures/generated), the recorded slot journey and
+ * the hand-written types in ../types.ts against the pinned v2 contract
+ * (fixtures/runtime-openapi.strict.json). It is the closed form, which refuses
+ * a member or value the open form would let through. The member and value sets
+ * below are typed as complete records of the hand types, so tsc fails when a
+ * type gains or loses a member, and the tests fail when the contract's set
+ * differs.
  */
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const GENERATED = path.join(HERE, 'fixtures', 'generated');
-const REPO_ROOT = path.resolve(HERE, '../../../../..');
 
 type JsonObject = Record<string, unknown>;
-type ManifestRow = {
-    source: string;
-    pointer: string;
-    v1_sha256?: string;
-    status: string;
-    v2?: string;
-};
-
 const readJson = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'));
 
-const contract = readJson(path.join(HERE, 'fixtures', 'contract-openapi.json')) as {
+const contract = readJson(path.join(HERE, 'fixtures', 'runtime-openapi.strict.json')) as {
     components: { schemas: Record<string, JsonObject> };
     paths: Record<string, Record<string, JsonObject>>;
 };
 const schemas = contract.components.schemas;
-const strictContract = readJson(path.join(HERE, 'fixtures', 'contract-openapi.strict.json')) as {
-    info: JsonObject;
-    components: { schemas: Record<string, JsonObject> };
-};
-const manifest = readJson(path.join(GENERATED, 'manifest.json')) as {
-    consumer: string;
-    contract_sha256: string;
-    apis_commit?: string;
-    outputs?: Record<string, string>;
-    rows: ManifestRow[];
-};
 
-const sha256Of = (file: string): string =>
-    createHash('sha256').update(readFileSync(file)).digest('hex');
-
-// Formats are checked, as the generator checks them; the contract's `x-*`
+// Formats are checked; the contract's `x-*`
 // and `discriminator` keywords are annotations Ajv need not know.
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
-ajv.addSchema(strictContract, 'contract');
+ajv.addSchema(contract, 'contract');
 
 const validator = (name: string) => {
     const validate = ajv.getSchema(`contract#/components/schemas/${name}`);
@@ -183,127 +148,24 @@ const validator = (name: string) => {
 const errorsOf = (validate: ReturnType<typeof validator>): string =>
     (validate.errors ?? []).map((error) => `${error.instancePath} ${error.message}`).join('; ');
 
-test("v2 fixtures: the manifest is the website's, and every row projected to a valid answer", () => {
-    assert.equal(manifest.consumer, 'website');
-    assert.ok(manifest.rows.length > 0);
-
-    for (const row of manifest.rows) {
-        assert.equal(row.status, 'valid', `${row.source} ${row.pointer}`);
-    }
-
-    const files = readdirSync(GENERATED).filter(
-        (name) => name !== 'manifest.json' && name !== 'equality.json',
-    );
-
-    assert.deepEqual(files.toSorted(), manifest.rows.map((row) => row.v2).toSorted());
-});
-
-test('v2 fixtures: every generated file has the bytes the manifest records for it', () => {
-    const files = readdirSync(GENERATED).filter((name) => name !== 'manifest.json');
-
-    assert.deepEqual(Object.keys(manifest.outputs ?? {}).toSorted(), files.toSorted());
-    for (const name of files) {
-        assert.equal(
-            sha256Of(path.join(GENERATED, name)),
-            manifest.outputs?.[name],
-            `${name} changed since it was generated; rerun the generator`,
-        );
-    }
-});
-
-test('v2 fixtures: the contract copy is the one the apis commit the manifest names generated them against', () => {
-    assert.match(manifest.apis_commit ?? '', /^[0-9a-f]{40}$/);
-    assert.equal(
-        sha256Of(path.join(HERE, 'fixtures', 'contract-openapi.json')),
-        manifest.contract_sha256,
-        "contract-openapi.json is not the contract the fixtures were generated against; copy it from the manifest's apis_commit",
-    );
-});
-
-test('v2 fixtures: the closed contract copy is the closed form of the same contract', () => {
-    // The closed form adds an open twin of each schema another one extends.
-    const extended = Object.keys(strictContract.components.schemas).filter((name) =>
-        name.endsWith('Extensible'),
-    );
-
-    for (const name of extended) assert.ok(name.replace(/Extensible$/, '') in schemas, name);
-    assert.deepEqual(
-        Object.keys(strictContract.components.schemas)
-            .filter((name) => !extended.includes(name))
-            .toSorted(),
-        Object.keys(schemas).toSorted(),
-    );
-    assert.equal(
-        strictContract.info.version,
-        (contract as unknown as { info: JsonObject }).info.version,
-    );
-});
-
 test('v2 fixtures: fixtureTypes.ts types every generated answer', () => {
-    assert.deepEqual(
-        Object.keys(generatedAnswers).toSorted(),
-        manifest.rows.map((row) => row.v2).toSorted(),
-    );
+    assert.deepEqual(Object.keys(generatedAnswers).toSorted(), readdirSync(GENERATED).toSorted());
 });
 
 test('v2 fixtures: every answer, and every part as a stream event, passes the contract', () => {
     const answer = validator('Answer');
     const part = validator('Part');
 
-    for (const row of manifest.rows) {
-        const body = readJson(path.join(GENERATED, row.v2 ?? '')) as Answer;
+    for (const name of readdirSync(GENERATED)) {
+        const body = readJson(path.join(GENERATED, name)) as Answer;
 
-        assert.ok(answer(body), `${row.v2}: ${errorsOf(answer)}`);
+        assert.ok(answer(body), `${name}: ${errorsOf(answer)}`);
         for (const each of body.parts) {
-            assert.ok(part(each), `${row.v2} part ${each.index}: ${errorsOf(part)}`);
+            assert.ok(part(each), `${name} part ${each.index}: ${errorsOf(part)}`);
         }
     }
 });
 
-/** JSON with sorted keys at every depth and no spaces, as the manifest's
- *  `v1_sha256` hashes it. */
-const canonical = (value: unknown): string => {
-    if (Array.isArray(value)) {
-        return `[${value.map(canonical).join(',')}]`;
-    }
-    if (value !== null && typeof value === 'object') {
-        const entries = Object.entries(value)
-            .filter(([, member]) => member !== undefined)
-            .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-
-        return `{${entries.map(([key, member]) => `${JSON.stringify(key)}:${canonical(member)}`).join(',')}}`;
-    }
-    return JSON.stringify(value);
-};
-
-const atPointer = (document: unknown, pointer: string): unknown =>
-    pointer
-        .split('/')
-        .slice(1)
-        .map((segment) => segment.replaceAll('~1', '/').replaceAll('~0', '~'))
-        .reduce<unknown>((value, key) => (value as JsonObject | undefined)?.[key], document);
-
-test('v2 fixtures: each row was projected from the v1 fixture as it is now', async () => {
-    const modules = new Map<string, unknown>();
-
-    for (const row of manifest.rows) {
-        if (!modules.has(row.source)) {
-            const url = pathToFileURL(path.join(REPO_ROOT, row.source)).href;
-            modules.set(row.source, { ...(await import(url)) });
-        }
-
-        const envelope = atPointer(modules.get(row.source), row.pointer);
-        const hash = createHash('sha256').update(canonical(envelope), 'utf8').digest('hex');
-
-        assert.equal(
-            hash,
-            row.v1_sha256,
-            `${row.source} ${row.pointer} changed since its projection; rerun the generator`,
-        );
-    }
-});
-
-/** The member names of an object schema. */
 /** The members of an object schema and of the schemas its `allOf` names. */
 const membersOf = (schema: JsonObject): string[] => {
     const parts = ((schema.allOf ?? []) as JsonObject[]).flatMap((part) =>
@@ -1157,6 +1019,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             problems: true,
             layout: true,
             live: true,
+            share_code: true,
             drawn_on: true,
             history: true,
             revisions: true,
@@ -1185,6 +1048,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             items: true,
             layout: true,
             live: true,
+            share_code: true,
             revisions: true,
             published: true,
             listed: true,
@@ -1549,6 +1413,8 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     ],
 ];
 
+// The closed contract lists an open enumeration's values as an `enum`, and says only in its
+// description what a client does with a value it does not know.
 test('v2 types: every enumeration typed open is open in the contract', () => {
     const open: [string, JsonObject][] = [
         ['Answer status', schemaAt('Answer', 'properties', 'status')],
@@ -1560,7 +1426,7 @@ test('v2 types: every enumeration typed open is open in the contract', () => {
     ];
 
     for (const [name, schema] of open) {
-        assert.deepEqual((schema.anyOf as JsonObject[]).at(-1), { type: 'string' }, name);
+        assert.match(schema.description as string, /does not know/, name);
     }
 });
 
@@ -1593,18 +1459,6 @@ test('v2 types: the stream events are the five the contract names, each with its
         ]);
 
     assert.deepEqual(Object.fromEntries(declared), names);
-});
-
-test('recorded slot journey: it was recorded against the contract the generated fixtures pin', () => {
-    const { source } = readJson(
-        path.join(HERE, 'fixtures', 'recorded', 'slot-edit-journey.json'),
-    ) as { source: { contract_sha256?: string } };
-
-    assert.equal(
-        source.contract_sha256,
-        manifest.contract_sha256,
-        'slot-edit-journey.json was recorded against another contract; rerecord it',
-    );
 });
 
 test('recorded slot journey: every request and response passes its contract schema', () => {

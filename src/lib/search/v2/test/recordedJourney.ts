@@ -1,7 +1,6 @@
 /**
  * The slot edit journey recorded from dfo-apis's v2 app
- * (fixtures/recorded/slot-edit-journey.json; its `source` names the apis
- * commit and contract): route 4's health aid answer with a `crsPurpose` slot,
+ * (fixtures/recorded/slot-edit-journey.json): route 4's health aid answer with a `crsPurpose` slot,
  * route 7's options of that slot and of the provider role, route 5's dataset
  * for each item's edit, and route 4's answer for the stored dataset. Typed
  * here so tsc fails when a recorded body does not fit ../types.ts;

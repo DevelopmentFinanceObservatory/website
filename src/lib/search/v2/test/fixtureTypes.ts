@@ -1,9 +1,9 @@
 /**
- * Every generated v2 fixture, typed as the answer it is: tsc fails when a
+ * Every v2 answer fixture (./fixtures/generated), typed as the answer it is: tsc fails when a
  * fixture's members do not fit the hand-written types in ../types.ts.
  * Literal values widen to strings here, since a JSON import types them as
  * strings; fixtures.test.ts checks each value against the contract, and that
- * this list names every generated fixture.
+ * this list names every fixture.
  */
 
 import broadTruncatedBroadTruncated from './fixtures/generated/broad-truncated.broadTruncated.json' with { type: 'json' };
@@ -15,21 +15,6 @@ import definiteExplainOperationDefiniteExplainOperation from './fixtures/generat
 import definiteRankOperationDefiniteRankOperation from './fixtures/generated/definite-rank-operation.definiteRankOperation.json' with { type: 'json' };
 import definiteSingleDefiniteSingle from './fixtures/generated/definite-single.definiteSingle.json' with { type: 'json' };
 import entityAmbiguousEntityAmbiguous from './fixtures/generated/entity-ambiguous.entityAmbiguous.json' with { type: 'json' };
-import indexBroadTruncated from './fixtures/generated/index.broadTruncated.json' with { type: 'json' };
-import indexCatalogueKenya from './fixtures/generated/index.catalogueKenya.json' with { type: 'json' };
-import indexCrsHierarchicalPurpose from './fixtures/generated/index.crsHierarchicalPurpose.json' with { type: 'json' };
-import indexDeclinedOutOfScope from './fixtures/generated/index.declinedOutOfScope.json' with { type: 'json' };
-import indexDefiniteExplainEdited from './fixtures/generated/index.definiteExplainEdited.json' with { type: 'json' };
-import indexDefiniteExplainOperation from './fixtures/generated/index.definiteExplainOperation.json' with { type: 'json' };
-import indexDefiniteRankOperation from './fixtures/generated/index.definiteRankOperation.json' with { type: 'json' };
-import indexDefiniteSingle from './fixtures/generated/index.definiteSingle.json' with { type: 'json' };
-import indexEntityAmbiguous from './fixtures/generated/index.entityAmbiguous.json' with { type: 'json' };
-import indexMethodBound from './fixtures/generated/index.methodBound.json' with { type: 'json' };
-import indexMethodUnbound from './fixtures/generated/index.methodUnbound.json' with { type: 'json' };
-import indexMultiCandidate from './fixtures/generated/index.multiCandidate.json' with { type: 'json' };
-import indexRegionGroup from './fixtures/generated/index.regionGroup.json' with { type: 'json' };
-import indexTwoPartAmbiguous from './fixtures/generated/index.twoPartAmbiguous.json' with { type: 'json' };
-import indexWorldBankAmbiguous from './fixtures/generated/index.worldBankAmbiguous.json' with { type: 'json' };
 import methodBoundMethodBound from './fixtures/generated/method-bound.methodBound.json' with { type: 'json' };
 import methodUnboundMethodUnbound from './fixtures/generated/method-unbound.methodUnbound.json' with { type: 'json' };
 import multiCandidateMultiCandidate from './fixtures/generated/multi-candidate.multiCandidate.json' with { type: 'json' };
@@ -73,21 +58,6 @@ export const generatedAnswers = {
         definiteRankOperationDefiniteRankOperation,
     'definite-single.definiteSingle.json': definiteSingleDefiniteSingle,
     'entity-ambiguous.entityAmbiguous.json': entityAmbiguousEntityAmbiguous,
-    'index.broadTruncated.json': indexBroadTruncated,
-    'index.catalogueKenya.json': indexCatalogueKenya,
-    'index.crsHierarchicalPurpose.json': indexCrsHierarchicalPurpose,
-    'index.declinedOutOfScope.json': indexDeclinedOutOfScope,
-    'index.definiteExplainEdited.json': indexDefiniteExplainEdited,
-    'index.definiteExplainOperation.json': indexDefiniteExplainOperation,
-    'index.definiteRankOperation.json': indexDefiniteRankOperation,
-    'index.definiteSingle.json': indexDefiniteSingle,
-    'index.entityAmbiguous.json': indexEntityAmbiguous,
-    'index.methodBound.json': indexMethodBound,
-    'index.methodUnbound.json': indexMethodUnbound,
-    'index.multiCandidate.json': indexMultiCandidate,
-    'index.regionGroup.json': indexRegionGroup,
-    'index.twoPartAmbiguous.json': indexTwoPartAmbiguous,
-    'index.worldBankAmbiguous.json': indexWorldBankAmbiguous,
     'method-bound.methodBound.json': methodBoundMethodBound,
     'method-unbound.methodUnbound.json': methodUnboundMethodUnbound,
     'multi-candidate.multiCandidate.json': multiCandidateMultiCandidate,

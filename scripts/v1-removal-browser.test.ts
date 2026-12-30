@@ -10,12 +10,12 @@ import { chromium } from 'playwright-core';
 import { makeReader } from '../e2e/studio-replay/account.ts';
 import { startSite } from '../e2e/studio-replay/site.ts';
 import { apisCall } from '../src/lib/apis/call.ts';
-import { encodePermalinkState } from '../src/lib/search/permalink.ts';
 import { schemaBody } from '../src/lib/graphExplorer/test/fixtures.ts';
 import {
     placeCatalogueKenyaBody,
     wholeCatalogueBody,
 } from '../src/lib/search/test/fixtures/catalogue-bodies.ts';
+import { encodePermalinkState } from '../src/lib/search/test/fixtures/permalink.ts';
 import {
     answerTranscript,
     generatedAnswer,
@@ -56,7 +56,7 @@ const question = generatedAnswer('catalogue-kenya.catalogueKenya.json');
 const restored = streamFixtures.declined;
 assert.ok(restored.ends.kind === 'answer');
 const originalQuestion = restored.ends.answer.question;
-const editedLink = await encodePermalinkState({
+const editedLink = encodePermalinkState({
     query: originalQuestion,
     edits: [
         {

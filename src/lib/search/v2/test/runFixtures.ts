@@ -14,7 +14,7 @@ import { generatedAnswers } from './fixtureTypes.ts';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const contract = JSON.parse(
-    readFileSync(path.join(HERE, 'fixtures', 'contract-openapi.json'), 'utf8'),
+    readFileSync(path.join(HERE, 'fixtures', 'runtime-openapi.strict.json'), 'utf8'),
 ) as unknown;
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
