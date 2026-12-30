@@ -36,6 +36,7 @@ const REFUSALS = {
     keys_unavailable:
         'No key can be made while API_KEY_TAG_SECRETS is not set.',
     not_found: 'That key was not found.',
+    failed: "Today's usage could not be reset. Try again.",
 } as const;
 
 const LIMIT_INVALID = 'Enter a positive whole number, or leave it empty for the default.';
@@ -120,8 +121,13 @@ export const adminSetKeyLimit = async (
 export const adminResetUsage = async (userId: unknown): Promise<AdminDoneResult> => {
     const admin = await requireAdmin();
 
-    if (typeof userId !== 'string' || !(await keyService.adminResetUsage(admin.email, userId))) {
-        return { ok: false, error: REFUSALS.no_such_account };
+    const result =
+        typeof userId === 'string'
+            ? await keyService.adminResetUsage(admin.email, userId)
+            : 'no_such_account';
+
+    if (result !== 'reset') {
+        return { ok: false, error: REFUSALS[result] };
     }
 
     revalidatePath(PATH);

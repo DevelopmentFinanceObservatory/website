@@ -56,6 +56,7 @@
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.19.9",
     "html-to-image": "^1.11.13",
     "isbot": "5.2.2",
+    "jose": "^6.2.15",
     "mermaid": "^12.3.0",
     "next": "16.4.5",
     "nodemailer": "^10.1.4",
