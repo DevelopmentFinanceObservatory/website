@@ -259,3 +259,14 @@ export const liveClient = (): Client => {
 
     return client;
 };
+
+let picking: Client | undefined;
+
+/** `liveClient` without retries, for a reader's pick: a refused or failed request fails the pick at
+ *  once and spends one request of the allowance. A version DFO is building needs none, since the
+ *  client polls its job whatever `maxRetries` says. */
+export const pickClient = (): Client => {
+    picking ??= liveClient().withOptions({ maxRetries: 0 });
+
+    return picking;
+};

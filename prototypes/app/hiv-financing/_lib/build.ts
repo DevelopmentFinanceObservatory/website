@@ -16,7 +16,7 @@ export const hivBuild: BuildPage<CheckedRead<HivKey, HivFigures>> = {
         readChecked(
             'hiv-financing',
             hivSources(refs.data),
-            (rows) => hivFromRows(refs.data, rows),
+            (rows, reads) => hivFromRows(refs.data, rows, reads),
             options,
         ),
 };

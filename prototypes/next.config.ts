@@ -25,20 +25,6 @@ const nextConfig: NextConfig = {
         // since next/link would prefix /prototypes to a root-relative path.
         NEXT_PUBLIC_SITE_LINK_ORIGIN: 'https://developmentfinance.org',
     },
-    // The pages read the site's same-origin API in the browser, which the dev server lacks, so
-    // in development those requests go to the live site. The API's paths have no trailing
-    // slash, so the dev server must not add one. A static export takes no rewrites, so the build
-    // leaves this out.
-    ...(process.env.NODE_ENV === 'development' && {
-        skipTrailingSlashRedirect: true,
-        rewrites: async () => [
-            {
-                source: '/v2/:path*',
-                destination: 'https://developmentfinance.org/v2/:path*',
-                basePath: false,
-            },
-        ],
-    }),
     sassOptions: {
         loadPaths: [path.join(repoRoot, 'src/styles')],
     },

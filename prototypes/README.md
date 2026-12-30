@@ -40,7 +40,7 @@ Folders starting with `_` become no route. `template/` sits outside `app/`, so i
 
 ## Read DFO at build
 
-A page's figures come from the build. Its `_lib/build.ts` default-exports a `BuildPage` (`lib/buildRead.ts`) named after the page's directory, whose `build` does all the page's DFO work, mostly through `readNewest(page, sources, derive)`. That reads each source at DFO's latest version through `readStored` (`lib/liveRead.ts`), with no fallback, and hands the rows and datasets to `derive`. A source is a dataset of the page's `_data/refs.json`, which `sourceOf(refs.data, key)` looks up. `pnpm read` (`scripts/read.mts`) imports every `app/*/_lib/build.ts`, runs each page's `build` in one Node process through one lane, and writes each result to `.build-data/<page>.json` (`lib/buildData.ts`), which git ignores. `pnpm build` runs it before `next build`, so a failed read or a derivation that refuses its rows stops the build, naming the page, and production keeps the last good deploy.
+A page's figures come from the build. Its `_lib/build.ts` default-exports a `BuildPage` (`lib/buildRead.ts`) named after the page's directory, whose `build` does all the page's DFO work, mostly through `readNewest(page, sources, derive)`. That reads each source at DFO's latest version through `readSources` (`lib/liveRead.ts`), with no fallback, and hands the rows and datasets to `derive`. A source is a dataset of the page's `_data/refs.json`, which `sourceOf(refs.data, key)` looks up. `pnpm read` (`scripts/read.mts`) imports every `app/*/_lib/build.ts`, runs each page's `build` in one Node process through one lane, and writes each result to `.build-data/<page>.json` (`lib/buildData.ts`), which git ignores. `pnpm build` runs it before `next build`, so a failed read or a derivation that refuses its rows stops the build, naming the page, and production keeps the last good deploy.
 
 The page's server components read the file through `readBuilt(page)`, and client components take what they need as props:
 
@@ -136,13 +136,15 @@ Every JSON file under `app/*/_data/` has this shape:
 }
 ```
 
-`question`, `code` (a source's series code) and `sentence` (DFO's wording of the dataset) are optional and say what the definition reads. A derived dataset's definition names its input datasets by id in `inputs`, and its steps in `steps`. `pnpm check:data` requires each entry to have a well-formed id and a version 2 definition, and the file to hold every input a definition names. Each problem prints with a code such as `input_missing`.
+`question`, `code` (a source's series code) and `sentence` (DFO's wording of the dataset) are optional and say what the definition reads. A derived dataset's definition names its input datasets by id in `inputs`, and its steps in `steps`. `pnpm check:data` requires each entry to have a well-formed id and a version 2 definition that hashes to that id, as DFO derives it, and the file to hold every input a definition names. Each problem prints with a code such as `input_missing`.
 
 ## Check for newer data in the browser
 
 `oda-counts`, `fragility-finance` and `hiv-financing` show the build's figures first, then ask DFO after paint whether it stores a newer version of any base dataset the build read (`refreshIfNewer`, `lib/storedCheck.ts`), one free, edge-cached request per dataset. When one changed, the page reads every source again at its latest version and swaps the figures in. A check or a read that fails or takes longer than 10 seconds leaves the built figures on the page. The page puts the outcome on the root of the part it derives as `data-stored-check`: `checking`, then `unchanged`, `refreshed` or `failed`.
 
-`oda-counts` also converts in the browser when a reader picks another currency or base year. It posts an edit of each series' unit to `POST /v2/datasets`, then reads the dataset the answer names. Nine series make nine definitions, so DFO's 20 a minute for an address allows about two picks a minute of units the page does not hold yet. The browser client shares the pacer's rules (`pacer`, `lib/pacing.ts`), and a pick DFO refuses for its allowance says so on the page. `pnpm dev` rewrites `/v2` to developmentfinance.org for these requests.
+`oda-counts` also converts in the browser when a reader picks another currency or base year. It posts an edit of each series' unit to `POST /v2/datasets`, then reads the dataset the answer names. Nine series make nine definitions, so DFO's 20 a minute for an address allows about two picks a minute of units the page does not hold yet. The browser client shares the pacer's rules (`pacer`, `lib/pacing.ts`), and a pick DFO refuses for its allowance says so on the page.
+
+The pages call `https://developmentfinance.org/v2` from every host. Any origin may read datasets there, while DFO refuses a `POST` from another origin. Under `pnpm dev`, `pnpm preview` and a workers.dev preview, a pick therefore says the figures could not be converted, and a page that finds newer data keeps its built figures. Check both on the deployed site.
 
 ## Write the page
 

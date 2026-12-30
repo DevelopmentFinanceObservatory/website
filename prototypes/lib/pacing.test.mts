@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createLane, createPacer, surfaceOf } from './pacing.ts';
+import { RateLimitError } from '@developmentfinance/client/errors';
+
+import { createLane, createPacer, pickClient, surfaceOf } from './pacing.ts';
+import { refusal, specId } from './testService.mts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 
@@ -233,4 +236,29 @@ test('an aborted request leaves the wait and is not sent', async () => {
         (error) => error === reason,
     );
     assert.equal(sent.length, 2);
+});
+
+test('a refused request of a pick fails at once as a rate limit, and is sent once', async () => {
+    const real = globalThis.fetch;
+    let sent = 0;
+
+    globalThis.fetch = async () => {
+        sent += 1;
+
+        return refusal('rate_limited', 429, 1);
+    };
+
+    try {
+        await assert.rejects(
+            pickClient().request('POST', `/datasets/${specId('a')}/versions`, {
+                json: {},
+                timeout: 5000,
+            }),
+            RateLimitError,
+        );
+    } finally {
+        globalThis.fetch = real;
+    }
+
+    assert.equal(sent, 1);
 });

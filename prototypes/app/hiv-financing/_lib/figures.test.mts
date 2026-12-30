@@ -4,7 +4,7 @@ import test from 'node:test';
 import refs from '../_data/refs.json' with { type: 'json' };
 
 import { AidRowsError, YEARS } from './aid.ts';
-import { hivFromRows, type HivKey, hivSources } from './figures.ts';
+import { hivFromRows, type HivKey, hivSources, type RefusableReads } from './figures.ts';
 import { AID_DATA, AID_READ_ROWS, aidReads, byFinance } from './rowsFixture.mts';
 import { UnaidsRowsError } from './unaids.ts';
 
@@ -45,8 +45,15 @@ const rows = (): Record<HivKey, Record<string, unknown>[]> => ({
     ],
 });
 
+/** The reads as the UN source answers them in full, and with a refusal of some places. */
+const answered: RefusableReads = {
+    plhiv: { data: { warnings: [] } },
+    art: { data: { warnings: [] } },
+};
+const refusal = { data: { warnings: [{ code: 'un_system_unavailable' }] } };
+
 test('the figures are the aid figures, named from the aid read, and UNAIDS for each country', () => {
-    assert.deepStrictEqual(hivFromRows(refs.data, rows()), {
+    assert.deepStrictEqual(hivFromRows(refs.data, rows(), answered), {
         data: AID_DATA,
         unaids: {
             KEN: {
@@ -68,7 +75,7 @@ test('a build read whose labels or figures break a check fails', () => {
         row.financingProvider === 'country/GBR' ? { ...row, financingProvider_label: null } : row,
     );
     assert.throws(
-        () => hivFromRows(refs.data, unlabelled),
+        () => hivFromRows(refs.data, unlabelled, answered),
         (error) => error instanceof AidRowsError && error.code === 'aid_unlabelled',
     );
 
@@ -86,7 +93,7 @@ test('a build read whose labels or figures break a check fails', () => {
     ];
     extra['aid/by-finance'] = byFinance(extra.aid);
     assert.throws(
-        () => hivFromRows(refs.data, extra),
+        () => hivFromRows(refs.data, extra, answered),
         (error) =>
             error instanceof AidRowsError &&
             error.code === 'aid_checks_failed' &&
@@ -100,10 +107,27 @@ test('a country the page keeps that the deaths read does not name fails the buil
     const without = { ...deaths, definition: { ...deaths.definition, roles: { place } } };
 
     assert.throws(
-        () => hivFromRows({ ...refs.data, deaths: without }, rows()),
+        () => hivFromRows({ ...refs.data, deaths: without }, rows(), answered),
         (error) => error instanceof UnaidsRowsError && error.code === 'unaids_place_not_read',
     );
 });
+
+for (const read of ['plhiv', 'art'] as const) {
+    test(`a refusal of places in ${read} fails the build when a country the page keeps has no row`, () => {
+        const reads = { ...answered, [read]: refusal };
+        const without = rows();
+
+        without[read] = without[read].filter((row) => row.observationAbout !== 'country/KEN');
+
+        // Greece and Slovenia have no row here either, and no HIV aid.
+        assert.doesNotThrow(() => hivFromRows(refs.data, rows(), reads));
+        assert.doesNotThrow(() => hivFromRows(refs.data, without, answered));
+        assert.throws(
+            () => hivFromRows(refs.data, without, reads),
+            (error) => error instanceof UnaidsRowsError && error.code === 'unaids_place_refused',
+        );
+    });
+}
 
 test('the build reads every dataset of refs.json, the sums by finance from the aid read', () => {
     const sources = hivSources(refs.data);

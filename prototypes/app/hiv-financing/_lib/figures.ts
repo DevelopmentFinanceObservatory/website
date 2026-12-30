@@ -35,8 +35,9 @@ type Refs = Readonly<Record<string, Ref>>;
 /**
  * The warnings of rows left out the page allows for. DFO's sums by type of finance hold under half
  * of the combinations of provider, recipient and year, since most providers give most recipients
- * nothing. The UN source gives no people living with HIV or treatment coverage for Greece,
- * Slovenia and, on some builds, Western Sahara, none of which receives HIV aid.
+ * nothing. DFO's UN source refuses people living with HIV and treatment coverage for Greece,
+ * Slovenia and, on some builds, Western Sahara, none of which receives HIV aid. `checkRefusals`
+ * fails a build whose refusal may cover a country the page keeps.
  */
 const EXPECTED: Partial<Record<HivKey, readonly LeftOutCode[]>> = {
     'aid/by-finance': ['combinations_missing'],
@@ -47,6 +48,50 @@ const EXPECTED: Partial<Record<HivKey, readonly LeftOutCode[]>> = {
 /** The page's reads of `refs`, refs.json's `data`. */
 export const hivSources = (refs: Refs): Record<HivKey, LiveSource> =>
     recordOf(HIV_KEYS, (key) => sourceOf(refs, key, EXPECTED[key]));
+
+/** The countries with HIV aid that UNAIDS publishes no row for, by read, so their figures are blank
+ *  whether or not the UN source answers. */
+const UNPUBLISHED = {
+    plhiv: ['CHN', 'GNQ', 'KIR', 'MUS', 'NIC', 'TKL', 'TON', 'TUR', 'UKR', 'UZB', 'XKS'],
+    art: ['BLR', 'CHN', 'GNQ', 'KIR', 'MUS', 'NIC', 'TKL', 'TON', 'TUR', 'UKR', 'UZB', 'XKS'],
+} as const;
+
+/** What `hivFromRows` reads of the two reads the UN source may refuse places of. */
+export type RefusableReads = Readonly<
+    Record<keyof typeof UNPUBLISHED, { data: { warnings: readonly { code: string }[] } }>
+>;
+
+/**
+ * Checks that no place the UN source refused is a country of `iso3s`, whose figures would be blank
+ * and whose note would say UNAIDS lacks them. DFO's warning gives a count and names no place, so
+ * where a read carries it, each country without a row must be one UNAIDS publishes none for.
+ *
+ * @throws {UnaidsRowsError} `unaids_place_refused`, naming the other countries without a row.
+ */
+const checkRefusals = (
+    iso3s: readonly string[],
+    rows: Readonly<Record<HivKey, readonly AidRow[]>>,
+    reads: RefusableReads,
+): void => {
+    for (const key of ['plhiv', 'art'] as const) {
+        if (!reads[key].data.warnings.some(({ code }) => code === 'un_system_unavailable')) {
+            continue;
+        }
+
+        const held = new Set(rows[key].map(({ observationAbout }) => observationAbout));
+        const unpublished: readonly string[] = UNPUBLISHED[key];
+        const refused = iso3s.filter(
+            (iso3) => !held.has(`country/${iso3}`) && !unpublished.includes(iso3),
+        );
+
+        if (refused.length > 0) {
+            throw new UnaidsRowsError(
+                'unaids_place_refused',
+                `the UN source refused places of the ${key} read, which has no row for ${refused.join(', ')}`,
+            );
+        }
+    }
+};
 
 /** The places the definition of the deaths read names.
  *  @throws When it names none. */
@@ -69,11 +114,13 @@ const deathsPlaces = ({ deaths }: Refs): ReadonlySet<unknown> => {
  *
  * @throws {AidRowsError} As `aidNames`, `aidTables` and `aidFromRows`.
  * @throws {UnaidsRowsError} As `unaidsByCountry`, or `unaids_place_not_read` when the deaths read
- *   names no such place as a country the page keeps, whose deaths would show as missing.
+ *   names no such place as a country the page keeps, whose deaths would show as missing, or as
+ *   `checkRefusals`.
  */
 export const hivFromRows = (
     refs: Refs,
     rows: Readonly<Record<HivKey, readonly AidRow[]>>,
+    reads: RefusableReads,
 ): HivFigures => {
     const names = aidNames(rows.aid);
     const data = aidFromRows(aidTables(rows, { priceBase: PRICE_BASE }), {
@@ -91,8 +138,12 @@ export const hivFromRows = (
         );
     }
 
+    const iso3s = data.countries.map(({ iso3 }) => iso3);
+
+    checkRefusals(iso3s, rows, reads);
+
     const unaids = unaidsByCountry(
-        data.countries.map(({ iso3 }) => iso3),
+        iso3s,
         { plhiv: rows.plhiv, art: rows.art, deaths: rows.deaths },
         data.years,
     );

@@ -24,9 +24,12 @@ const COUNTRY = 'country/';
 
 /** Why the rows of a read gave no figures: a second row for one place and year, a row whose year
  *  is not a whole number or whose value is neither a number nor null, or a country the page keeps
- *  that the read's definition does not name. */
+ *  that the read's definition does not name or that the UN source may have refused. */
 export type UnaidsRowsErrorCode =
-    'unaids_repeated_year' | 'unaids_unreadable_row' | 'unaids_place_not_read';
+    | 'unaids_repeated_year'
+    | 'unaids_unreadable_row'
+    | 'unaids_place_not_read'
+    | 'unaids_place_refused';
 
 /** The rows of a read break what `unaidsByCountry` assumes. */
 export class UnaidsRowsError extends Error {

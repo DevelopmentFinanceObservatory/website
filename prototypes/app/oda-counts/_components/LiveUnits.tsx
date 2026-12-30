@@ -12,7 +12,7 @@ import {
     type ReactNode,
 } from 'react';
 
-import { liveClient, pacer, pickLane } from '#lib/pacing.ts';
+import { pacer, pickClient, pickLane } from '#lib/pacing.ts';
 import { StoredCheckContext, useStoredCheck } from '#lib/useStoredCheck.ts';
 
 import type { CountsData, Donor, LiveData, Offer, Prices, SeriesKey } from '../_data/types.ts';
@@ -183,7 +183,7 @@ export const LiveUnitsProvider = ({
         const controller = new AbortController();
         const made = generation.current;
         const promise: Promise<UnitFigures> = fetchUnit({
-            client: liveClient(),
+            client: pickClient(),
             lane: pickLane,
             live,
             unit,

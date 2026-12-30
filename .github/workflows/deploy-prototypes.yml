@@ -24,9 +24,7 @@ name: Deploy prototypes
 # ci.yml does.
 #
 # The build reads DFO (prototypes/scripts/read.mts) and fails without
-# deploying when a read fails, so the last deploy stays live. While a dataset's
-# freshness is `pending`, the build reads again for at most the dispatch's
-# pending_bound_s seconds; pushes and pull requests take what DFO serves.
+# deploying when a read fails, so the last deploy stays live.
 #
 # The deploy job runs in the `prototypes` environment and the preview job in
 # `prototypes-preview`. Each reads CLOUDFLARE_API_TOKEN and
@@ -76,8 +74,9 @@ on:
         inputs:
             pending_bound_s:
                 description: >-
-                    Seconds the build reads again while a dataset's freshness is
-                    pending; empty or 0 takes what DFO serves.
+                    Unused. The build ignores it. It is declared because
+                    prototypes-daily.yml passes it, and GitHub refuses a
+                    dispatch with an undeclared input.
                 required: false
                 default: ''
                 type: string
@@ -154,7 +153,6 @@ jobs:
               working-directory: prototypes
               env:
                   DEPLOY_COMMIT: ${{ github.sha }}
-                  BUILD_PENDING_BOUND_S: ${{ inputs.pending_bound_s || '0' }}
 
             - run: pnpm check:dist
               working-directory: prototypes

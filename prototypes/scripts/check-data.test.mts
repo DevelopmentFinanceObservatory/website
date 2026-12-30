@@ -1,20 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildPageProblems, problems } from './check-data-rules.mts';
+import { buildPageProblems, datasetIdOf, problems } from './check-data-rules.mts';
 
 const provenance = {
     sdk: 'development-finance==0.4.2',
     query: 'demo pinned reads',
     retrieved: '2026-11-19T09:30:00.000Z',
 };
-const AID = `spec_${'a'.repeat(32)}`;
-const TOTAL = `spec_${'b'.repeat(32)}`;
-const aid = { dataset: AID, definition: { identity_version: 2, shape: {} } };
-const total = {
-    dataset: TOTAL,
-    definition: { identity_version: 2, inputs: { aid: AID }, steps: [] },
+// hiv-financing's plhiv read, whose id DFO gave.
+const aid = {
+    dataset: 'spec_0913f3ca517c3338a0473cccb89a7857',
+    definition: {
+        window: { from: 2015, kind: 'range', to: 2024 },
+        identity_version: 2,
+        family: '@undata/unaids/SERIES-PLWH|value|measuredValue||',
+        shape: {
+            measure: 'value',
+            population_type: 'undata/unaids/SERIES-PLWH',
+            stat_type: 'measuredValue',
+        },
+    },
 };
+const derived = { identity_version: 2, inputs: { aid: aid.dataset }, steps: [] };
+const total = { dataset: datasetIdOf(derived), definition: derived };
 const codes = (found: { code: string }[]) => found.map((item) => item.code);
 
 test('a plain envelope passes under any file name', () => {
@@ -43,6 +52,11 @@ for (const [label, data, expected] of [
         ['definition_invalid'],
     ],
     ['a bare value', { aid: 'x' }, ['dataset_invalid', 'definition_invalid']],
+    [
+        'a definition edited under its old id',
+        { aid: { ...aid, definition: { ...aid.definition, window: { from: 2016 } } } },
+        ['dataset_mismatch'],
+    ],
     ['an input the file leaves out', { total }, ['input_missing']],
 ] as const) {
     test(`refs.json fails ${label}`, () => {

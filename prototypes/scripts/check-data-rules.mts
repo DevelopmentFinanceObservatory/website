@@ -1,5 +1,7 @@
 // The rules `pnpm check:data` applies to one parsed data file, apart from the
 // file walk so a test can feed each rule a bad value.
+import { createHash } from 'node:crypto';
+
 const SDK = /^(?:@developmentfinance\/client@|development-finance==)\d+\.\d+\.\d+\S*$/;
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
@@ -17,9 +19,21 @@ const DATASET_ID = /^spec_[0-9a-f]{32}$/;
 const isDefinition = (value: unknown): value is Record<string, unknown> =>
     isRecord(value) && value.identity_version === 2;
 
+/** `value` as JSON with the keys of every object sorted and no spaces, the bytes DFO hashes. */
+const canonicalJson = (value: unknown): string =>
+    JSON.stringify(value, (_key, held: unknown) =>
+        isRecord(held)
+            ? Object.fromEntries(Object.entries(held).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+            : held,
+    );
+
+/** The id of the dataset `definition` defines, as DFO derives it. */
+export const datasetIdOf = (definition: Readonly<Record<string, unknown>>): string =>
+    `spec_${createHash('sha256').update(canonicalJson(definition)).digest('hex').slice(0, 32)}`;
+
 /**
  * What is wrong with the `data` of refs.json, empty when it is sound. It maps each read key to
- * `{ dataset, definition }`, and holds every dataset a derived definition names as an input, so
+ * `{ dataset, definition }`, where the definition hashes to the dataset's id, and holds every dataset a derived definition names as an input, so
  * `pnpm register` can store them all.
  */
 const refProblems = (data: unknown): Problem[] => {
@@ -48,6 +62,15 @@ const refProblems = (data: unknown): Problem[] => {
             );
 
             return found;
+        }
+
+        if (found.length === 0 && datasetIdOf(definition) !== dataset) {
+            found.push(
+                problem(
+                    'dataset_mismatch',
+                    `data.${key}.definition defines ${datasetIdOf(definition)}, not ${String(dataset)}`,
+                ),
+            );
         }
 
         for (const input of isRecord(definition.inputs) ? Object.values(definition.inputs) : []) {

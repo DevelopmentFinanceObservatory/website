@@ -205,11 +205,19 @@ const byYear = (
 const differ = (a: number, b: number, relative: number, absolute: number): boolean =>
     Math.abs(a - b) > Math.max(relative * Math.abs(b), absolute);
 
+/** The series whose constant-price reads DFO serves without some rows, for want of a deflator, and
+ *  the one provider it leaves rows out for, Taiwan, whose constant-price figure for 2022 is blank
+ *  on the page. The warning (`deflator_missing_omitted`) names no provider, so `problems` finds any other
+ *  in the rows. */
+const PART_DEFLATED: readonly SeriesKey[] = ['grantEquivalent', 'headline'];
+const WITHOUT_DEFLATOR = 'country/TWN';
+
 /**
  * Every rule the reads break that the page's figures rest on; empty when all hold. Each read
  * serves one member; the known values, group flags, renamed groups and duplicate groups hold; the
  * OECD headline equals net disbursements before 2018 and grant equivalents from 2018, within 0.1%
- * or $10,000; and constant prices equal current prices in the base year, within 0.01% or $10,000.
+ * or $10,000; every value of the PART_DEFLATED series is in constant prices too, save Taiwan's; and
+ * constant prices equal current prices in the base year, within 0.01% or $10,000.
  */
 const problems = (
     read: (key: ReadKey) => Values,
@@ -254,6 +262,19 @@ const problems = (
                     return value === undefined || differ(headline, value, 1e-3, 1e4);
                 })
                 .map(([year]) => `headline ${provider} ${year}: differs from its basis`),
+        ),
+        ...PART_DEFLATED.flatMap((key) =>
+            [...read(`${key}/current`)]
+                .filter(([provider]) => provider !== WITHOUT_DEFLATOR)
+                .flatMap(([provider, byYear]) =>
+                    years
+                        .filter(
+                            (year) =>
+                                byYear.has(year) &&
+                                !read(`${key}/constant`).get(provider)?.has(year),
+                        )
+                        .map((year) => `${key} ${provider} ${year}: no value in constant prices`),
+                ),
         ),
         ...MONETARY.flatMap((key) => {
             const current = read(`${key}/current`);
@@ -359,10 +380,6 @@ export const deriveCounts: Derive<ReadKey, BuiltCounts> = (rows, reads) => ({
     citation: citationLine(reads['gross/current']),
 });
 
-/** The reads of grant equivalents in constant prices, which hold a provider the deflator table
- *  lacks a value for. The page leaves that provider's constant-price figures blank. */
-const WITHOUT_DEFLATOR: readonly ReadKey[] = ['grantEquivalent/constant', 'headline/constant'];
-
 /** The page's 19 DAC1 reads of `refs`, refs.json's `data`, by key. The gross read asks for its
  *  version's facts, from which the citation takes its year. */
 export const countsSources = (refs: Readonly<Record<string, Ref>>): Record<ReadKey, LiveSource> =>
@@ -370,7 +387,9 @@ export const countsSources = (refs: Readonly<Record<string, Ref>>): Record<ReadK
         ...sourceOf(
             refs,
             key,
-            WITHOUT_DEFLATOR.includes(key) ? ['deflator_missing_omitted'] : undefined,
+            PART_DEFLATED.some((series) => key === `${series}/constant`)
+                ? ['deflator_missing_omitted']
+                : undefined,
         ),
         ...(key === 'gross/current' && { facts: true as const }),
     }));

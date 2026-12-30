@@ -12,5 +12,8 @@ export const loadRefresh = async (): Promise<RefreshPlan<HivKey, HivFigures>> =>
         import('./figures.ts'),
     ]);
 
-    return { sources: hivSources(refs.data), derive: (rows) => hivFromRows(refs.data, rows) };
+    return {
+        sources: hivSources(refs.data),
+        derive: (rows, reads) => hivFromRows(refs.data, rows, reads),
+    };
 };

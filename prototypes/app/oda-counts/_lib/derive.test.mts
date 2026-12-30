@@ -257,6 +257,14 @@ test('rows that break a rule the figures rest on are refused', async (t) => {
                 row.value = Number(row.value) * 1.01;
             },
         ],
+        [
+            'a provider with no deflator but Taiwan',
+            (rows) => {
+                rows['headline/constant'] = rows['headline/constant'].filter(
+                    (row) => row !== rowOf(rows, 'headline/constant', 'country/DEU', 2018),
+                );
+            },
+        ],
     ];
 
     for (const [label, breakRows] of cases) {
@@ -276,6 +284,18 @@ test('rows that break a rule the figures rest on are refused', async (t) => {
             }),
         );
     });
+});
+
+test('grant equivalents of Taiwan pass without a value in constant prices', () => {
+    const rows = fixtureRows();
+
+    rows['grantEquivalent/current'].push({
+        ...rowOf(rows, 'grantEquivalent/current', 'country/DEU', 2018),
+        financingProvider: 'country/TWN',
+        financingProvider_label: 'Taiwan',
+    });
+
+    assert.doesNotThrow(() => countsFromRows(rows, scope));
 });
 
 test('a revised preliminary year passes, since only closed years are known', () => {
