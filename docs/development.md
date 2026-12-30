@@ -612,11 +612,11 @@ Use this only if the v2 image cannot serve. Component pages, their embeds and fi
 ## Legacy API retirement
 
 `V1_ROUTE_NOTICES` maps each route group to an explicit UTC `deprecated_at`
-and an optional `sunset_at`. Review 30 days of website traffic for each group.
-Give each `/api/v1` route group 60 days of notice from production
-activation. Record a week of zero first-party calls and verify the
-replacement before adding the group to `V1_ROUTE_RETIREMENTS`. An empty
-list leaves the mirrors in service.
+and an optional `sunset_at`. Outside callers get 30 days of notice before
+the switch to v2, and every `/api/v1` route group ends at the switch.
+Review 30 days of website traffic for each group. Record a week of zero
+first-party calls and verify the replacement before adding the group to
+`V1_ROUTE_RETIREMENTS`. An empty list leaves the mirrors in service.
 
 The route table in `src/lib/proxy/route-tombstones.json` comes from the API
 client contract. Each retired route returns `410 route_removed` with a
