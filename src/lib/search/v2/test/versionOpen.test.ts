@@ -9,7 +9,6 @@ import test from 'node:test';
 import { readVersionShareRequest } from '../../versionShare.ts';
 import {
     datasetLinkHref,
-    factsTable,
     latestFileHref,
     openLinkOf,
     openVersion,
@@ -438,7 +437,7 @@ test('a failed download says when to try again, once, and only where that can he
     }
 });
 
-test('the facts give the series rows and the preview table', () => {
+test('the facts give the series rows', () => {
     assert.deepEqual(
         seriesRows({
             series: [
@@ -452,10 +451,6 @@ test('the facts give the series rows and the preview table', () => {
         }),
         [{ label: 'Chad', unit: 'Years', points: '1990–2023', latest: '103.3 (2023)' }],
     );
-    assert.deepEqual(factsTable({ preview: [{ period: '1990', place: 'Chad', value: 214.8 }] }), {
-        columns: ['period', 'place', 'value'],
-        rows: [['1990', 'Chad', '214.8']],
-    });
 });
 
 test("an opened version's warnings read once each, amounts counted twice first", () => {

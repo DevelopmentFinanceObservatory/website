@@ -533,25 +533,6 @@ export const seriesRows = (facts: Pick<OpenedFacts, 'series'>): SeriesRow[] =>
         latest: pointText(series.latest),
     }));
 
-export type FactsTable = { columns: string[]; rows: string[][] };
-
-const cellText = (value: unknown): string =>
-    value == null
-        ? '—'
-        : typeof value === 'number'
-          ? valueFormat.format(value)
-          : typeof value === 'string'
-            ? value
-            : JSON.stringify(value);
-
-/** The facts' `preview` rows as a table, columns in first-seen order. */
-export const factsTable = (facts: Pick<OpenedFacts, 'preview'>, limit = 10): FactsTable => {
-    const rows = (facts.preview ?? []).slice(0, limit);
-    const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-
-    return { columns, rows: rows.map((row) => columns.map((column) => cellText(row[column]))) };
-};
-
 /** The file a download format names among a version's files. */
 const fileChoice = (format: VersionDownloadLink['format']) => ({
     format,

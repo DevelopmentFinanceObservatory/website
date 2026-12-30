@@ -52,16 +52,6 @@ env:
         echo "ok Created {{ENV_FILE}} from {{ENV_SAMPLE}}."
     fi
 
-# pnpm reuses an installed `file:` package whose name and version are
-# unchanged, so the stale install goes first.
-#
-# Re-lock the vendored API client tarball
-relock-client:
-    rm -rf node_modules/.pnpm/@developmentfinance+client@*
-    pnpm install --lockfile-only --fix-lockfile
-    pnpm install --frozen-lockfile
-    node --input-type=module -e "await import('@developmentfinance/client')"
-
 # ── Development ───────────────────────────────────────
 
 # LAN access (phone/tablet testing) needs DEV_ORIGINS set in {{ENV_FILE}}.
@@ -416,12 +406,13 @@ bundles:
     pnpm build:collect-identity-references
     scripts/check-bundles.sh
 
-# Checks vendor/developmentfinance-client.provenance.json against the commit
-# that vendored the tarball (see "API client package" in docs/development.md).
+# Checks that src/lib/proxy/contract-source.json names a full apis commit. CI
+# also compares the copies with that commit (see "Contract copies" in
+# docs/development.md).
 #
-# Check the vendored API client's provenance
-check-client-provenance:
-    pnpm check:client-provenance
+# Check the apis commit the contract copies name
+check-contract-copies:
+    pnpm check:contract-copies
 
 # Runs actionlint and zizmor at the versions ci.yml pins, over .github.
 # Needs Docker and uv.
@@ -436,7 +427,7 @@ workflow-lint:
 # `just check` skips.
 #
 # Run the CI checks one after another
-check: check-client-provenance lint typecheck test build studio-replay bundles workflow-lint
+check: check-contract-copies lint typecheck test build studio-replay bundles workflow-lint
 
 # ── Container ──────────────────────────────────────────
 

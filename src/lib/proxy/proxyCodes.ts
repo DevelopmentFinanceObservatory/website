@@ -5,10 +5,9 @@
  * answers here before it forwards. The body has the shape of the API's
  * `CodeRegistryEntry` (the served OpenAPI document's `/codes/{code}`).
  *
- * `proxy-codes.json` is the client contract's file of the same name,
- * copied from `contract/client/proxy-codes.json` in apis at the revision
- * in `vendor/developmentfinance-client.provenance.json`. The client ships
- * the statuses. The website also serves the descriptions.
+ * `proxy-codes.json` is the client contract's file of the same name, copied
+ * from apis at the commit in `contract-source.json`. The clients ship the
+ * statuses. The website also serves the descriptions.
  * Kept apart from the route so `node --test` can load it.
  */
 import { TITLES } from './problem.ts';

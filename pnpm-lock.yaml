@@ -26,9 +26,6 @@ importers:
       '@better-auth/api-key':
         specifier: 1.7.7
         version: 1.7.7(@better-auth/core@1.7.7(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0(zod@4.6.7))(jose@6.2.15)(kysely@0.29.8)(nanostores@1.5.5))(@better-auth/utils@0.4.2)(better-auth@1.7.7(@opentelemetry/api@1.9.1)(drizzle-kit@0.31.10)(drizzle-orm@0.45.2(patch_hash=8e90f0355e2c10f17c6c933bf586880975ddb6f9cf07ae41fcd8d129dc0ad8df)(@opentelemetry/api@1.9.1)(@types/pg@8.15.5)(kysely@0.29.8)(pg@8.23.0))(next@16.4.5(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.103.0))(pg@8.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(better-call@1.4.0(zod@4.6.7))
-      '@developmentfinance/client':
-        specifier: file:vendor/developmentfinance-client-0.12.0.tgz
-        version: file:vendor/developmentfinance-client-0.12.0.tgz(apache-arrow@21.2.0)
       '@fontsource/dm-mono':
         specifier: ^5.3.0
         version: 5.3.0
@@ -1048,16 +1045,6 @@ packages:
     engines: {node: '>=20.19.0'}
     peerDependencies:
       postcss-selector-parser: ^7.1.1
-
-  '@developmentfinance/client@file:vendor/developmentfinance-client-0.12.0.tgz':
-    resolution: {integrity: sha512-TUv8QT6iugtUUzSVJ9+8IP202Xrh0/QEQI1/UHF74k68BO7wf2PO122i75E9HQ2JwxYOf3GsVQFiOM6FXVl9aw==, tarball: file:vendor/developmentfinance-client-0.12.0.tgz}
-    version: 0.12.0
-    engines: {node: '>=22.18'}
-    peerDependencies:
-      apache-arrow: ^21.0.0
-    peerDependenciesMeta:
-      apache-arrow:
-        optional: true
 
   '@drizzle-team/brocli@0.10.2':
     resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
@@ -4701,9 +4688,6 @@ packages:
   functions-have-names@1.2.3:
     resolution: {integrity: sha512-xckBUXyTIqT97tq2x2AMb+g163b5JFysYk0x4qxNFwbfQkmNZoiRHb6sPzI9/QV33WeuvVYBUIiD4NzNIyqaRQ==}
 
-  fzstd@0.1.1:
-    resolution: {integrity: sha512-dkuVSOKKwh3eas5VkJy1AW1vFpet8TA/fGmVA5krThl8YcOVE/8ZIoEA1+U1vEn5ckxxhLirSdY837azmbaNHA==}
-
   gaxios@7.3.1:
     resolution: {integrity: sha512-kB3rzJV7d9juLZh8/56QTXCwQfxyhdOMdyYk1HdQKFtF8TJTDTZQJtixWIwXdE9Jji91mC41DUNpjleo4L4eAQ==}
     engines: {node: '>=18'}
@@ -4929,12 +4913,6 @@ packages:
   https-proxy-agent@7.0.6:
     resolution: {integrity: sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==}
     engines: {node: '>= 14'}
-
-  hyparquet-writer@0.18.1:
-    resolution: {integrity: sha512-UG3KALzvWcTD18FH3+mf8BOtPis31zSyeuvMtcr+omc+wZ7+AswCaHO6ugwDo7pMR2odPcTidAwjgm+p3WF1bg==}
-
-  hyparquet@1.33.2:
-    resolution: {integrity: sha512-ShBSTCzDKG+ruyf2LpZ8DkNjYSmMA/VoBiFBQKi3lpQbste0NFGQfrAobgtnqLA+k+WU9dnXYM0wtIxmuid5Cg==}
 
   iconv-lite@0.6.3:
     resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
@@ -7979,14 +7957,6 @@ snapshots:
   '@csstools/selector-specificity@6.0.0(postcss-selector-parser@7.1.7)':
     dependencies:
       postcss-selector-parser: 7.1.7
-
-  '@developmentfinance/client@file:vendor/developmentfinance-client-0.12.0.tgz(apache-arrow@21.2.0)':
-    dependencies:
-      fzstd: 0.1.1
-      hyparquet: 1.33.2
-      hyparquet-writer: 0.18.1
-    optionalDependencies:
-      apache-arrow: 21.2.0
 
   '@drizzle-team/brocli@0.10.2': {}
 
@@ -11537,8 +11507,6 @@ snapshots:
 
   functions-have-names@1.2.3: {}
 
-  fzstd@0.1.1: {}
-
   gaxios@7.3.1:
     dependencies:
       extend: 3.0.2
@@ -11862,12 +11830,6 @@ snapshots:
       debug: 4.4.3
     transitivePeerDependencies:
       - supports-color
-
-  hyparquet-writer@0.18.1:
-    dependencies:
-      hyparquet: 1.33.2
-
-  hyparquet@1.33.2: {}
 
   iconv-lite@0.6.3:
     dependencies:

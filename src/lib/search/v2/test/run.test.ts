@@ -13,7 +13,7 @@ import {
     DatasetsRequestError,
     optionsHref,
     postEdit,
-    readOptions,
+    readOptionsPage,
     readRows,
     rowsHref,
 } from '../datasets.ts';
@@ -22,7 +22,6 @@ import {
     canRetry,
     canRetryPreview,
     datasetRequest,
-    definiteDatasets,
     IDLE_RUN,
     isEdited,
     moveArmed,
@@ -259,9 +258,6 @@ test('a part action shows its part in place of the answer part at its index', ()
 
     state = runReducer(state, { type: 'partAnswered', index: 0, part: described });
     assert.deepEqual(shownParts(state)[0], { index: 0, part: described });
-    assert.deepEqual(definiteDatasets(shownParts(state).map(({ part }) => part)), [
-        described.status === 'definite' ? described.dataset.id : '',
-    ]);
 
     // A late answer for an action no longer loading changes nothing.
     const settled = state;
@@ -348,20 +344,20 @@ for (const [name, body] of [
     test(`datasets: a 2xx body of ${name} is unreadable to every read that expects a page`, async () => {
         await rejectsUnreadable(readRows('spec_a', 'cv_b', { fetchImpl: malformed(body) }));
         await rejectsUnreadable(
-            readOptions('spec_a', 'recipient', undefined, { fetchImpl: malformed(body) }),
+            readOptionsPage('spec_a', 'recipient', undefined, { fetchImpl: malformed(body) }),
         );
     });
 }
 
 test('datasets: an options page with no partial member is unreadable', async () => {
     await rejectsUnreadable(
-        readOptions('spec_a', 'recipient', undefined, { fetchImpl: malformed({ items: [] }) }),
+        readOptionsPage('spec_a', 'recipient', undefined, { fetchImpl: malformed({ items: [] }) }),
     );
 });
 
 test('datasets: an option without an id or label is unreadable', async () => {
     await rejectsUnreadable(
-        readOptions('spec_a', 'recipient', undefined, {
+        readOptionsPage('spec_a', 'recipient', undefined, {
             fetchImpl: malformed({ partial: false, items: [{ label: 'Kenya' }] }),
         }),
     );
@@ -374,16 +370,16 @@ test('datasets: a currency whose price basis has no coverage years or no active 
     });
 
     await rejectsUnreadable(
-        readOptions('spec_a', 'currency', undefined, {
+        readOptionsPage('spec_a', 'currency', undefined, {
             fetchImpl: malformed(currency({ coverage: { from: 2000 } })),
         }),
     );
     await rejectsUnreadable(
-        readOptions('spec_a', 'currency', undefined, {
+        readOptionsPage('spec_a', 'currency', undefined, {
             fetchImpl: malformed(currency({ coverage: { from: 2000, to: 2024 } })),
         }),
     );
-    const page = await readOptions('spec_a', 'currency', undefined, {
+    const { page } = await readOptionsPage('spec_a', 'currency', undefined, {
         fetchImpl: answering(currency({ coverage: { from: 2000, to: 2024 }, active: false })),
     });
     const [euros] = page.items;
@@ -396,7 +392,7 @@ test('datasets: an option whose edits are absent or miss a member is unreadable'
 
     for (const item of [entity, { ...entity, edits: [{ label: 'Kenya', change: 'set' }] }]) {
         await rejectsUnreadable(
-            readOptions('spec_a', 'recipient', undefined, {
+            readOptionsPage('spec_a', 'recipient', undefined, {
                 fetchImpl: malformed({ partial: false, items: [item] }),
             }),
         );

@@ -17,19 +17,17 @@
  * two `x-dfo-*` headers the APIs document as public (x-dfo-trace-id and
  * x-dfo-commit, in the docs corpus's dfo-apis/conventions.md). The rest of
  * `x-dfo-*` names internal identity (x-dfo-principal, x-dfo-caller,
- * x-dfo-write-token), so it stays here, bar the slot data's freshness headers
- * PRESENTATION_HEADERS carries. The content-length is left behind
+ * x-dfo-write-token), so it stays here. The content-length is left behind
  * when the upstream encoded the body, since fetch has decoded it by then, and
  * for the same reason a strong ETag on such a body goes back weak (W/).
  * Matching `mcp-*` by prefix means a protocol header added later needs no
  * change here. Of the `x-dfo-*` names only x-dfo-client goes upstream from the
  * client by default; authorization, x-dfo-caller, x-dfo-caller-principal,
  * x-dfo-surface and x-dfo-account are set by forward.ts. A route can carry
- * more in both directions with a HeaderPass. The Graph API's routes pass
- * CONDITIONAL_CORS_HEADERS (If-None-Match, Origin and the preflight's
+ * more in both directions with a HeaderPass. The Graph Explorer's bridge
+ * passes CONDITIONAL_CORS_HEADERS (If-None-Match, Origin and the preflight's
  * Access-Control-Request-* up; ETag, Vary and dfo-apis's Access-Control-*
- * back), and the Presentation API's routes pass PRESENTATION_HEADERS, which
- * adds the write token and the slot data's freshness headers to that set.
+ * back), and the /v2 gateway passes V2_HEADERS (./v2), which adds to that set.
  */
 const REQUEST_PREFIXES = ['mcp-'];
 const RESPONSE_PREFIXES = ['mcp-'];
@@ -71,7 +69,7 @@ export type HeaderPass = { request: readonly string[]; response: readonly string
  * CORS itself, its preflight included, so the proxy forwards the caller's
  * Origin and Access-Control-Request-* headers and passes back the
  * Access-Control-* headers and the Vary dfo-apis answers.
- * The Graph API's routes pass exactly this; PRESENTATION_HEADERS adds to it.
+ * The Graph Explorer's bridge passes exactly this; V2_HEADERS (./v2) adds to it.
  */
 export const CONDITIONAL_CORS_HEADERS: HeaderPass = {
     request: [
@@ -109,18 +107,6 @@ export const PUBLIC_GRAPH_PATHS: ReadonlySet<string> = new Set(['/variables', '/
 export const PUBLIC_READ_CORS: Readonly<Record<string, string>> = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Expose-Headers': 'Retry-After, X-DFO-Trace-Id',
-};
-
-/**
- * What the Presentation API's card and share routes need beyond the defaults:
- * CONDITIONAL_CORS_HEADERS, for the conditional, cross-origin read of a
- * share's slot data, plus the write token that lets a client revise or delete
- * what it made and the slot data's x-dfo-freshness and x-dfo-checked-at (how
- * current the data is and when dfo-apis last checked it).
- */
-export const PRESENTATION_HEADERS: HeaderPass = {
-    request: ['x-dfo-write-token', ...CONDITIONAL_CORS_HEADERS.request],
-    response: [...CONDITIONAL_CORS_HEADERS.response, 'x-dfo-freshness', 'x-dfo-checked-at'],
 };
 
 /**

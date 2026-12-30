@@ -277,8 +277,8 @@ Changing any of these is fine if the workflows and `deploy/Dockerfile` change in
 - pnpm is the package manager, with a committed `pnpm-lock.yaml` and a `packageManager` field in `package.json`. The pnpm setup in `ci.yml` reads its version from that field and fails without it.
 - TypeScript runs in strict mode on the Next.js App Router.
 - `package.json` defines `lint`, `typecheck`, `test` and `build` scripts, which `ci.yml` runs.
-- `ci.yml` runs on every ready pull request, `deploy.yml` calls it on every push to `dev`, and `deploy-v2.yml` calls it on a push to `v2` unless it already passed on the same tree on the merged pull request (`deploy/README.md`, v2 environment). It runs five jobs in parallel, each on its own checkout and install: `static` (client provenance, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
-- `deploy.yml` deploys to the dev service once `ci` passes, when the push changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `deploy-v2.yml` deploys to the v2 environment once `ci` has passed on the pushed tree, when the client provenance check passes, the commit is still the tip of `v2` and the repository variable `DEPLOY_V2` is `true`.
+- `ci.yml` runs on every ready pull request, `deploy.yml` calls it on every push to `dev`, and `deploy-v2.yml` calls it on a push to `v2` unless it already passed on the same tree on the merged pull request (`deploy/README.md`, v2 environment). It runs five jobs in parallel, each on its own checkout and install: `static` (contract copies, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
+- `deploy.yml` deploys to the dev service once `ci` passes, when the push changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `deploy-v2.yml` deploys to the v2 environment once `ci` has passed on the pushed tree, when the contract copies check passes, the commit is still the tip of `v2` and the repository variable `DEPLOY_V2` is `true`.
 - `next.config.ts` sets `output: 'standalone'`, so `deploy/Dockerfile` can copy the standalone server into the runtime image.
 
 ## Branches and releases
@@ -523,23 +523,16 @@ Parts of the site animate or draw at random: the home page's canvas and Studio's
 
 A capture passes when no more than `--max-pixels <n>` pixels differ outside the masks and the noise (default `0`). `--out <dir>` sets the report directory (default `visual-report`, ignored by git). The directory holds `<route>-<viewport>.base.png`, `.head.png` and `.diff.png` for each capture and a `summary.json` with each capture's differing and noise pixel counts and its result. The command exits 1 when a capture fails, and 2 on bad arguments. The browser installs as for the Studio replay test.
 
-## API client package
+## Contract copies
 
-`@developmentfinance/client`, vendored as `vendor/developmentfinance-client-0.12.0.tgz`, types `/v2` alone. The site imports nothing from it: it declares the v2 bodies it reads in `src/lib/search/v2/types.ts`, which tests check against the API contract in `src/lib/search/v2/test/fixtures/runtime-openapi.strict.json`, a copy of the closed document the sdk commit was generated from (`contract/v2/openapi.strict.json`). Replace that copy whenever the client moves to another apis revision. `src/lib/search/v1Wire.ts` declares the v1 search and dataset bodies that stored shares hold and that old links are read from, `src/lib/graph/wire.ts` the source documents, and `src/lib/search/catalogue.ts` the search catalogue, each with the members the site reads. The tarball is the `typescript/` package of the sdk repository, built and packed. It includes the apis pin in `dist/contract-source`. The package version can match a published release while the vendored build differs, so `vendor/developmentfinance-client.provenance.json` beside it names the sdk commit it was packed from and the apis revision that commit's `contract/SOURCE` pins. To refresh the tarball, pack that package into `vendor/`, update the provenance file, and re-lock:
+The site imports no DFO client package. It declares the bodies it reads: `src/lib/search/v2/types.ts` holds the `/v2` ones, `src/lib/search/v1Wire.ts` the v1 search and dataset bodies that stored shares hold and old links are read from, `src/lib/graph/wire.ts` the source documents, and `src/lib/search/catalogue.ts` the search catalogue.
 
-```sh
-cd <sdk checkout>/typescript
-pnpm install && pnpm run build
-pnpm pack --pack-destination <website checkout>/vendor
-cd <website checkout>
-just relock-client
-```
+Three files are copied from the apis repository and formatted with Prettier:
 
-Write the sdk checkout's `git rev-parse HEAD` as `sdk.commit` and its `contract/SOURCE` as `apis.commit` in the provenance file, both as full hashes. Name the sdk commit in the subject of the commit that vendors the tarball, as the earlier ones do (`chore(deps): vendor the client at sdk 82701c8`), and keep it in the pull request title, since a squash merge takes its subject from there. `pnpm check:client-provenance` checks the repository URLs, the pinned revisions, the package's contract source and the commit subject. Run it after committing. CI uses `--upstream v2` or `--upstream main` to check both revisions against their target branches, the sdk's `contract/SOURCE` and the proxy codes at that revision. After these checks pass, CI builds the pinned SDK commit in a fresh checkout with its frozen lockfile and compares the entire uncompressed tar archive with the vendored package. Merge the API and SDK changes with their history intact before merging the website change. If a squash changes a pin, rebuild and vendor the integrated SDK commit.
+- `src/lib/proxy/proxy-codes.json` and `src/lib/proxy/route-tombstones.json`, from the files of the same names in `contract/client/` or, at a revision without that directory, in `packages/client-contract/src/dfo_client_contract/`. The proxy serves its own codes and retired routes from them.
+- `src/lib/search/v2/test/fixtures/runtime-openapi.strict.json`, from `contract/v2/openapi.strict.json`. Tests check the declared `/v2` types, the fixtures and the replies they serve against it.
 
-A new package version packs under a new file name. Point the `@developmentfinance/client` entry in `package.json` and the provenance file's `package` at it, delete the old tarball, then re-lock. `just relock-client` deletes the client's stale directory under `node_modules/.pnpm` (pnpm keeps an installed `file:` package of the same name and version, so a rebuilt tarball is otherwise ignored), has pnpm re-resolve the client's lockfile entries from the tarball with `pnpm install --lockfile-only --fix-lockfile`, runs `pnpm install --frozen-lockfile`, and imports the client to prove it loads. The re-lock needs the registry. It changes the client's entries and those of any dependency the new tarball adds. pnpm 10.34.9 also fills in deprecation notices and writes `eslint-plugin-import`'s peer suffix in one of two equivalent forms, so a re-lock can touch those few lines too. Commit the tarball and the lockfile together.
-
-The tarball carries the statuses of the codes the proxy raises itself. `src/lib/proxy/proxy-codes.json` holds the full file, copied from the apis repository's `contract/client/proxy-codes.json` and formatted with Prettier. Copy it again when the client contract changes it.
+`src/lib/proxy/contract-source.json` names the apis commit all three come from. To update them, copy the three files from one commit on apis' `v2`, run Prettier on them, and write the commit's full hash there. `just check-contract-copies` checks the hash's form. CI runs `pnpm check:contract-copies --upstream v2`, or `--upstream main` for a pull request into `main`, which reads GitHub through `gh` and fails unless the branch holds the commit, each copy holds the same JSON as its file at that commit, and the proxy codes match the branch's own. A proxy code changed on that branch therefore fails CI here until the copies are updated.
 
 ## Conventions
 
@@ -616,27 +609,27 @@ and an optional `sunset_at`. Outside callers get 30 days of notice before
 the switch to v2, and every `/api/v1` route group ends at the switch.
 Review 30 days of website traffic for each group. Record a week of zero
 first-party calls and verify the replacement before adding the group to
-`V1_ROUTE_RETIREMENTS`. An empty list leaves the mirrors in service.
+`V1_ROUTE_RETIREMENTS`. The site has
+no mirror of these groups, so a route whose group is not in the list
+answers `404 not_found`.
 
 The route table in `src/lib/proxy/route-tombstones.json` comes from the API
 client contract. Each retired route returns `410 route_removed` with a
 `next` request for the replacement. Dataset and version reads return new
 response shapes. The indicator table also requires the v2 download checks.
-With `V2_GRAPH_ENABLED`, Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge. The bridge uses the refresh grant in `LIVE_REFRESH_PRINCIPAL`. The public Graph mirror stays available until deletion. The retirement handler preserves replacement links for retired operations after the mirror is removed.
+With `V2_GRAPH_ENABLED`, Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge. The bridge uses the refresh grant in `LIVE_REFRESH_PRINCIPAL`. The retirement handler keeps the replacement links of the retired Graph operations.
 
-The legacy search surface has three entry points:
+Old search links and shares have these entry points:
 
-- `src/components/organisms/DataSearch/v1/` contains the editable v1 page and its editors. With `V2_SEARCH_ENABLED` and `V2_VERSIONS_ENABLED`, the v2 viewer opens old shares and dataset links. Turning off version reads also rolls Search back to the v1 editor. Edited permalinks use the site's `/api/search-restore` route when v2 is on and the v1 editor when it is off.
-- `src/app/api/legacy-search/` serves rollback search. Its path and method allowlist is separate from the public `src/app/api/v1/` mirrors and their unversioned aliases. The site refuses this route once Search and version reads are both enabled.
-- `src/lib/search/v1/` writes search shares to the legacy share store. `storedSearchShare.ts` reads that store while any of its share links are in use.
+- With `V2_SEARCH_ENABLED` and `V2_VERSIONS_ENABLED`, the v2 viewer (`src/components/organisms/DataSearch/v2/`) opens old shares and dataset links, and edited permalinks go through the site's `/api/search-restore` route. The site has no v1 editor: with version reads off `/data` answers 404, and with only Search off it opens v2 shares and v2 dataset links alone (`src/lib/search/searchPage.ts`).
+- `src/app/api/legacy-search/` forwards the v1 reads that `legacySearchTarget` (`src/lib/search/legacySearchPath.ts`) lists, for the site's own pages. It answers 404 once Search and version reads are both enabled.
+- `src/lib/search/storedSearchShare.ts` reads the legacy share store while any of its share links are in use. A new share of a v1 answer is refused with `410 route_removed`.
 
 V2 Search reads catalogue counts and examples through the private Search API. The site uses the refresh grant in `LIVE_REFRESH_PRINCIPAL` for catalogue and edited-link restore calls. The browser sends neither proof. The reply checker uses the full pinned `runtime-openapi.strict.json` document. The search answer fixtures in `src/lib/search/v2/test/fixtures/generated/` are the site's own files, and `fixtures.test.ts` checks each one against the same document.
 
 With version or component reads enabled, the website uses the refresh grant for share creation, reads, history, downloads, snapshots, and deletion. The owner token is a separate credential. A service refusal leaves it intact. Both modes use the same stored records, so existing links and retries survive a rollback. Deploy the API operations before the website. Exact files require the original version and digest. A missing or withdrawn file cannot be replaced with a fresh build.
 
-The `/api/v1` catch-all stays outside the deletion list so retired addresses keep their problem responses and replacement links. `pnpm test:v1-removal` checks the current routes in a disposable copy, removes the files and folders in `v1-folders.txt`, and switches the two compositions. It fails when a module that only v1 loads is missing from the list, checks TypeScript, imports the source modules, and tests the retired handlers. Use `pnpm test:v1-removal --tests` with the test database for the shared suite and `pnpm test:v1-removal --browser` with Chromium for the built site.
-
-To prepare a deletion PR, run `pnpm test:v1-removal --write` on a clean branch in a separate checkout. It applies the same edits to that checkout. Inspect the diff and run all three checks again. Partial removal fails the manifest check.
+The `/api/v1` catch-all keeps retired addresses on their problem responses and replacement links. `v1-folders.txt` lists the removed v1 files and folders. `pnpm test:v1-removal` works in a disposable copy: it fails when a listed path is back, checks TypeScript, imports the source modules, and tests the retired handlers. `pnpm test:v1-removal --tests` runs the shared suite there and needs the test database, and `pnpm test:v1-removal --browser` checks the built site in Chromium.
 
 An archived link with the old website Cloud Run origin can meet ingress
 restrictions at that host. For a link whose original website origin is

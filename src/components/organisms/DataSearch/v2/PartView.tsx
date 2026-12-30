@@ -982,8 +982,7 @@ const previewFailureText = (failure: RunFailure): string => {
     return 'The rows could not be read.';
 };
 
-/** The first rows of the part's version (route 8, then route 11), with
- *  SearchTable's markup: a control that asks for them, a loading line, the
+/** The first rows of the part's version (route 8, then route 11): a control that asks for them, a loading line, the
  *  failure, with a control that asks again unless the data was withdrawn, or the
  *  table. */
 const PreviewRowsTable = ({
@@ -1027,10 +1026,10 @@ const PreviewRowsTable = ({
     );
 };
 
-// Phone: a little air past the widest cell of each column, as SearchTable.
+// Phone: a little air past the widest cell of each column.
 const PHONE_CELL_PAD = 12;
 
-/** A version's first rows in SearchTable's markup: the sticky head outside
+/** A version's first rows as a table: the sticky head outside
  *  the scroll box, which follows the rows' sideways scroll, and on a phone a
  *  hidden copy of the head inside it, so the measured column template fits
  *  the labels as well as the cells. */

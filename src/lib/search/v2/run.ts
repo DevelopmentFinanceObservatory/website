@@ -362,11 +362,6 @@ export const isEdited = (state: RunState): boolean => Object.keys(state.answered
 export const askChangesPart = (request: AnswerRequest): boolean =>
     request.base !== undefined || request.parts?.length === 1;
 
-/** The datasets of the definite parts among `parts`, each once, in order. */
-export const definiteDatasets = (parts: readonly Part[]): SpecId[] => [
-    ...new Set(parts.flatMap((part) => (part.status === 'definite' ? [part.dataset.id] : []))),
-];
-
 /**
  * What the page does with a run's Studio route: move the reader to Studio on
  * `auto`, unless a guest has no free prompt left (`out_of_prompts`), and

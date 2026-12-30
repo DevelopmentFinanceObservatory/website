@@ -52,36 +52,26 @@ jobs:
       && !(needs.passed_tree.result == 'success' && needs.passed_tree.outputs.passed == 'true')
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
 
-  # The one check in ci.yml that reads more than the tree: the commit history
-  # and the v2 branches of the sdk and apis repositories. It runs on every
-  # push, whether or not ci.yml does.
-  provenance:
+  # The one check in ci.yml that reads more than the tree: the v2 branch of
+  # the apis repository. It runs on every push, whether or not ci.yml does.
+  contract_copies:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      # No pnpm cache: this job installs few packages, and the store it saved
-      # under the lockfile's key would leave ci.yml's jobs without the rest.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-
-      - name: Check client provenance
+      - name: Check contract copies
         env:
           GH_TOKEN: ${{ github.token }}
-        run: pnpm check:client-provenance --upstream v2
+        run: node scripts/check-contract-copies.mjs --upstream v2
 
   # A push that skips CI overtakes an older push still in CI. The older
   # commit stops here, before it joins the deploy queue: there it would
   # replace the newer commit's waiting deploy. A tip that cannot be read
   # fails the job, and nothing deploys.
   tip:
-    needs: [passed_tree, ci, provenance]
+    needs: [passed_tree, ci, contract_copies]
     if: >-
       !cancelled() && vars.DEPLOY_V2 == 'true'
     runs-on: ubuntu-latest
@@ -112,11 +102,11 @@ jobs:
   # earlier answer of `tip`, so the attempts must match: "Re-run all jobs" asks
   # for the tip again.
   deploy:
-    needs: [passed_tree, ci, provenance, tip]
+    needs: [passed_tree, ci, contract_copies, tip]
     if: >-
       !cancelled()
       && vars.DEPLOY_V2 == 'true' && github.ref == 'refs/heads/v2'
-      && needs.provenance.result == 'success'
+      && needs.contract_copies.result == 'success'
       && needs.tip.result == 'success' && needs.tip.outputs.current == 'true'
       && needs.tip.outputs.attempt == github.run_attempt
       && (needs.ci.result == 'success'

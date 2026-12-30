@@ -260,21 +260,13 @@ export const optionsHref = (
 
 type OptionsReadOptions = DatasetsRequestOptions & { currency?: string };
 
-/** Route 7: one page of `axis`'s options of `dataset`, of `currency`'s
- *  base years for `axis=base_year`. */
-export const readOptions = async (
-    dataset: SpecId,
-    axis: string,
-    pageToken: string | undefined,
-    options: OptionsReadOptions = {},
-): Promise<OptionPage> => (await readOptionsPage(dataset, axis, pageToken, options)).page;
-
 /** Route 7's page and whether it is `complete`: false for a page whose body
  *  says `partial: true`, one cut short by a read that did not finish, which
  *  a later read may answer in full, so the page is not kept. */
 export type OptionsRead = { page: OptionPage; complete: boolean };
 
-/** Route 7's page, as readOptions reads it, and whether it is complete. */
+/** Route 7: one page of `axis`'s options of `dataset`, of `currency`'s
+ *  base years for `axis=base_year`, and whether it is complete. */
 export const readOptionsPage = async (
     dataset: SpecId,
     axis: string,
