@@ -206,15 +206,10 @@ const noSleep = async () => {};
 test('a download requests the version, follows its job to the facts, and opens the file link they list', async () => {
     fresh();
 
-    const progress: unknown[] = [];
     const download = await requestVersionFile(
         SPEC,
         { format: 'csv', bundle: false },
-        {
-            fetchImpl: throughGateway,
-            sleep: noSleep,
-            onProgress: (next) => progress.push(next),
-        },
+        { fetchImpl: throughGateway, sleep: noSleep },
     );
 
     assert.deepEqual(download, {
@@ -241,7 +236,6 @@ test('a download requests the version, follows its job to the facts, and opens t
     assert.equal(seen[0]!.headers['content-type'], 'application/json');
     assert.equal(seen[0]!.headers['prefer'], 'wait=25');
     assert.equal(seen[1]!.headers['prefer'], 'wait=25');
-    assert.deepEqual(progress, [{ rows_written: 10, estimate_rows: 40 }]);
 });
 
 test('a stored version opens its file link, which the gateway relays as the 302 to storage', async () => {

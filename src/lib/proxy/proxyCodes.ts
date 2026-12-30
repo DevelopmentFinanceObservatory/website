@@ -3,7 +3,7 @@
  * them. A problem document's `type` for such a code is `/codes/<code>`, and
  * the API's registry does not hold it, so src/app/codes/[code]/route.ts
  * answers here before it forwards. The body has the shape of the API's
- * `CodeRegistryEntry` (the served OpenAPI document's `/codes/{code}`).
+ * code registry entry, which its `/codes/{code}` route answers.
  *
  * `proxy-codes.json` is the client contract's file of the same name, copied
  * from apis at the commit in `contract-source.json`. The clients ship the

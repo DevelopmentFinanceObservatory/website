@@ -21,7 +21,7 @@ import { unstable_cache } from 'next/cache.js';
 import { cache } from 'react';
 
 import { apisCall } from '../apis/call.ts';
-import { apisFetch } from '../apisAuth.ts';
+import { apisSiteFetch } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import { boundedLookup } from '../events/boundedLookup.ts';
 import { sourceOriginLine } from '../dataCommons.ts';
@@ -46,8 +46,9 @@ const REVALIDATE_SECONDS = 3600;
 // read.
 const READ_TIMEOUT_MS = 15_000;
 
-// A 503 or 504 from the API is usually transient: a cold start or a slow
-// upstream. An instant re-read meets the same answer.
+// A 429, 503 or 504 from the API is usually transient: a spent minute's
+// allowance, a cold start or a slow upstream. An instant re-read meets the same
+// answer.
 const RETRY_DELAY_MS = 1000;
 
 const FAILURE_TTL_MS = 15_000;
@@ -121,8 +122,11 @@ export type SourceRelease = VersionHistoryEntry;
  *  other string is plain text. */
 export type SourceDoc = SourceDocumentation;
 
-// A transient upstream or cold-start 503/504 from the API, which the read retries.
-const TRANSIENT_STATUSES = new Set([503, 504]);
+// The answers that say nothing about the node and that a later read can outlive.
+const TRANSIENT_STATUSES = new Set([429, 503, 504]);
+
+// The answers that refuse this site rather than the node.
+const REFUSED_STATUSES = new Set([401, 403]);
 
 class UncacheableGraphBody extends Error {
     readonly body: unknown;
@@ -153,11 +157,12 @@ class GraphAnswer extends Error {
  * The cache sits around the call because Next's fetch cache keys on the
  * request headers, and the apis token (apisAuth.ts) changes at every refresh,
  * which would store a fresh copy of each read per token. The fetch itself is
- * `no-store`. Its timeout signal also opts it out of Next's per-render
+ * `no-store`. It goes out as the site's own work (`apisSiteFetch`), since one
+ * read answers every visitor and names none. Its timeout signal also opts it out of Next's per-render
  * request dedupe, which would otherwise replay the first 503 to the retry.
  */
 const fetchGraphRead = async (path: string): Promise<unknown> => {
-    const res = await apisCall(apisFetch, `${searchApiBase()}${path}`, {
+    const res = await apisCall(apisSiteFetch, `${searchApiBase()}${path}`, {
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
@@ -183,12 +188,12 @@ const cachedGraphRead = unstable_cache(fetchGraphRead, ['sources-graph-read'], {
 });
 
 /**
- * One graph read. A 4xx answer returns null: 404 `node_not_held` is this
+ * One graph read. A 4xx answer other than 429 returns null: 404 `node_not_held` is this
  * deployment not holding the node, 404 `not_found` is a bad dcid (a defect
  * on our side, so it gets a log line), and 400 is a node that is not a
- * source. A 5xx answer or a failed request throws, so a transient failure
- * surfaces as an error and only a true absence renders as a missing source.
- * `retries` re-reads after a 503 or 504, once `RETRY_DELAY_MS` has passed,
+ * source. A 401, 403, 429 or 5xx answer or a failed request throws, so only a
+ * true absence renders as a missing source.
+ * `retries` re-reads after one of TRANSIENT_STATUSES, once `RETRY_DELAY_MS` has passed,
  * before that throw.
  */
 const readGraph = async <T>(
@@ -209,7 +214,11 @@ const readGraph = async <T>(
             return readGraph<T>(path, { retries: retries - 1, cached });
         }
 
-        if (error.status >= 500) {
+        if (
+            error.status >= 500 ||
+            TRANSIENT_STATUSES.has(error.status) ||
+            REFUSED_STATUSES.has(error.status)
+        ) {
             throw new Error(`sources: the graph answered "${path}" with HTTP ${error.status}`);
         }
 

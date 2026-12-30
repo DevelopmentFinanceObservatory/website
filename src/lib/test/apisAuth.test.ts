@@ -322,7 +322,7 @@ test("the site's own work proves the service on /v2 unnamed, and else goes out a
     });
 });
 
-test("only the site's own Jobs declare their calls the site's work", () => {
+test("only the site's own Jobs and shared reads declare their calls the site's work", () => {
     const root = new URL('../../../', import.meta.url);
     const files = globSync('{src,db,scripts}/**/*.{ts,tsx}', {
         cwd: root,
@@ -333,7 +333,13 @@ test("only the site's own Jobs declare their calls the site's work", () => {
         files
             .filter((file) => readFileSync(new URL(file, root), 'utf8').includes('apisSiteFetch'))
             .toSorted(),
-        ['db/backfill-card-cites.ts', 'db/check-library-shares.ts', 'src/lib/apisAuth.ts'],
+        [
+            'db/backfill-card-cites.ts',
+            'db/check-library-shares.ts',
+            'src/lib/apisAuth.ts',
+            'src/lib/docs/reference/served.ts',
+            'src/lib/sources/graph.ts',
+        ],
     );
 });
 

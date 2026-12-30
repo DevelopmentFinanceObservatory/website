@@ -129,16 +129,17 @@ export async function register(): Promise<void> {
     const { checkVisitorKey } = await import('./lib/proxy/visitor');
     checkVisitorKey(process.env.NODE_ENV === 'production');
 
-    const { TOKENS_UNCONFIGURED, visitorTokensConfigured } = await import('./lib/tokens/sign');
+    const { visitorTokensProblem } = await import('./lib/tokens/sign');
+    const tokensProblem = visitorTokensProblem();
 
-    if (!visitorTokensConfigured()) {
+    if (tokensProblem) {
         // dfo-apis knows a signed-in visitor or a guest by the token this
-        // server signs, so without a key none can create or manage a page.
+        // server signs, so without a key that signs none can create or manage a page.
         if (process.env.NODE_ENV === 'production') {
-            throw new Error(TOKENS_UNCONFIGURED);
+            throw new Error(tokensProblem);
         }
 
-        console.warn(TOKENS_UNCONFIGURED);
+        console.warn(tokensProblem);
     }
 
     const { resolveRuntimeConnection, connectCloudSqlRuntime, setCloudSqlRuntimeStream } =

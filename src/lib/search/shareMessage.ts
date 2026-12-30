@@ -20,12 +20,6 @@ export const SNAPSHOT_REFUSALS: Record<string, Sentences> = {
     service_unavailable: {
         retry: "The data platform isn't keeping new permanent copies right now, so a snapshot link can't be made. Share it as live data instead, or try a snapshot later.",
     },
-    over_ceiling: {
-        final: 'This result is too large to capture as a snapshot. Share it as live data instead, or narrow the search first.',
-    },
-    spec_not_exportable: {
-        final: "This result describes a family of series rather than specific ones, so there's nothing to capture yet. Share it as live data instead.",
-    },
     member_not_resolvable: {
         final: "The data platform can't capture this result. Share it as live data instead.",
     },

@@ -221,10 +221,10 @@ test('loadSources reads the catalogue once and makes a card per Dataset in its o
 // test observe the wait, so the second read only happens after the tick.
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-test('loadSources retries the catalogue once after a 503 or 504, once the delay has passed', async (t) => {
+test('loadSources retries the catalogue once after a 429, 503 or 504, once the delay has passed', async (t) => {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
 
-    for (const status of [503, 504]) {
+    for (const status of [429, 503, 504]) {
         nextCache.clear();
 
         const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
@@ -513,10 +513,44 @@ test('loadSourceDoc returns null for a node that is not a source', async (t) => 
     assert.equal(await loadSourceDoc('Country/KEN'), null);
 });
 
-test('loadSourceDoc throws on a 5xx so the page errors rather than rendering a 404', async (t) => {
-    t.mock.method(globalThis, 'fetch', async () => unavailable());
+test('loadSourceDoc throws on a 401, 429 or 5xx so the page errors rather than rendering a 404', async (t) => {
+    for (const [answer, status] of [
+        [unavailable, /HTTP 503/],
+        [() => problemReply(401, 'unauthenticated'), /HTTP 401/],
+        [() => problemReply(429, 'rate_limited'), /HTTP 429/],
+    ] as const) {
+        const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer());
 
-    await assert.rejects(loadSourceDoc(IDS.ref), /HTTP 503/);
+        await assert.rejects(loadSourceDoc(IDS.ref), status);
+        fetchMock.mock.restore();
+    }
+});
+
+test('at the public address the graph reads prove the site, whose allowance they spend', async (t) => {
+    setEnv(t, { K_SERVICE: 'website', APIS_PUBLIC_ADDRESS: 'true' });
+    t.mock.timers.enable({ apis: ['Date'], now });
+
+    const proofs: [string, string | null][] = [];
+
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (url: string, init?: RequestInit) => {
+            const { pathname, searchParams } = new URL(url);
+
+            proofs.push([pathname, new Headers(init?.headers).get('x-dfo-service-token')]);
+
+            return searchParams.has('kind') ? sourcePage([]) : sourceDetail(askedId(url));
+        }),
+    );
+
+    await loadSources();
+    await loadSourceDoc(IDS.ref);
+
+    assert.deepEqual(proofs, [
+        ['/v2/graph/node', SERVICE_TOKEN],
+        ['/v2/graph/node/detail', SERVICE_TOKEN],
+    ]);
 });
 
 test('loadSourceDoc throws when the request itself fails', async (t) => {

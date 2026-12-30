@@ -110,7 +110,10 @@ test('a share of withdrawn data says so, and offers neither a retry nor live dat
         shareFailure('snapshot', shareRefused({ retryable: false }, 'version_withdrawn:revoked')),
         { text: THIS_VERSION_WITHDRAWN, asksRetry: false, offersLive: false },
     );
-    assert.equal(shareFailure('snapshot', shareRefused(null, 'over_ceiling')).offersLive, true);
+    assert.equal(
+        shareFailure('snapshot', shareRefused(null, 'member_not_resolvable')).offersLive,
+        true,
+    );
 });
 
 test("a live share's download link answers 410 with the sentence", async () => {

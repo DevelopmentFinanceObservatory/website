@@ -343,9 +343,10 @@ const fetchWithIdentity = createApisFetch();
 
 export const apisFetch: Fetch = fetchWithIdentity;
 
-/** `apisFetch` for the site's own work, such as a Job's reads. Never for a
- *  request a visitor starts: dfo-apis takes a `/v2` call that names nobody and
- *  carries the token for the site's own, outside any visitor's allowance. */
+/** `apisFetch` for the site's own work: a Job's reads, and a read whose answer
+ *  the server keeps for every visitor. Never for a call made in a visitor's
+ *  name: dfo-apis takes a `/v2` call that names nobody and carries the token for
+ *  the site's own, outside any visitor's allowance. */
 export const apisSiteFetch: Fetch = (input, init) =>
     // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
     fetchWithIdentity(input, init, 'siteWork');

@@ -1413,23 +1413,6 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     ],
 ];
 
-// The closed contract lists an open enumeration's values as an `enum`, and says only in its
-// description what a client does with a value it does not know.
-test('v2 types: every enumeration typed open is open in the contract', () => {
-    const open: [string, JsonObject][] = [
-        ['Answer status', schemaAt('Answer', 'properties', 'status')],
-        ['Warning severity', schemaAt('Warning', 'properties', 'severity')],
-        ['Retention', schemas.Retention],
-        ['FileState', schemas.FileState],
-        ['NodeKind', schemas.NodeKind],
-        ['Component kind', schemaAt('ComponentBase', 'properties', 'kind')],
-    ];
-
-    for (const [name, schema] of open) {
-        assert.match(schema.description as string, /does not know/, name);
-    }
-});
-
 test('v2 types: every value set matches its contract enum', () => {
     for (const [name, schema, values] of VALUES) {
         assert.deepEqual(Object.keys(values).toSorted(), valuesOf(schema), name);

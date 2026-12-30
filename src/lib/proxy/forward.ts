@@ -47,10 +47,10 @@ import {
     hitKey,
     refundDaily,
     ACCOUNT_DAILY_LIMIT,
-    ADDRESS_DAILY_LIMITS,
-    ANONYMOUS_DAILY_LIMITS,
-    BACKSTOP_LIMITS,
-    COOKIELESS_LIMITS,
+    ADDRESS_DAILY_LIMIT,
+    ANONYMOUS_DAILY_LIMIT,
+    BACKSTOP_LIMIT,
+    COOKIELESS_LIMIT,
     KEYED_LIMIT,
     LIMITS,
     type Surface,
@@ -58,39 +58,39 @@ import {
 import { readVisitor, visitorLimitsOn } from './visitor';
 
 /**
- * The platform proxy: the DFO APIs and the MCP servers mirrored 1:1 under
- * the site's own domain, so one public host serves the browser and outside
+ * The platform proxy: the DFO APIs and the MCP servers mirrored 1:1 under the
+ * site's own domain, so one public host serves the browser and outside
  * callers alike (most engine routes ship no CORS headers, and the harness
- * token must not reach a client). An /api/*, /openapi.json or /mcp call, and a
- * /codes call the route forwards, is rate-limited per IP: /mcp on its own
+ * token must not reach a client). An /api/*, /openapi.json or /mcp call, and
+ * a /codes call the route forwards, is rate-limited per IP: /mcp on its own
  * allowance, the rest on 'api' (src/lib/proxy/rateLimit; the X-RateLimit-*
  * headers and x-dfo-limit-tier go out only on a counted call). While visitor
- * limits are on, an anonymous 'api' or 'datasets' call with the site's
- * visitor token is counted per visitor instead (src/lib/proxy/access). Each
- * anonymous 'api' or 'datasets' call is also counted on a daily allowance,
- * the visitor's or the address's cookieless one, and on its address's daily
- * ceiling (src/lib/proxy/rateLimit's ANONYMOUS_DAILY_LIMITS and
- * ADDRESS_DAILY_LIMITS). A call on the 'api' or 'datasets'
- * surface may carry an API key, as `Authorization: Bearer dfo_…` or `X-API-Key: dfo_…`
- * (src/lib/proxy/apiKey), and is then counted against the key's account at
- * the account's limit on that surface and against the account's daily quota,
- * or refused with a 401 when the key is not valid (src/lib/proxy/access). A
- * Datasets API read the edge cache answers never reaches the proxy, so it is
- * neither counted nor checked. A route whose upstream counts its calls (`upstreamCounts`,
- * the `/v2` gateway) has a key checked and counts nothing here. A CORS preflight (an OPTIONS with Origin and
+ * limits are on, an anonymous 'api' call with the site's visitor token is
+ * counted per visitor instead (src/lib/proxy/access). Each anonymous 'api'
+ * call is also counted on a daily allowance, the visitor's or the address's
+ * cookieless one, and on its address's daily ceiling
+ * (src/lib/proxy/rateLimit's ANONYMOUS_DAILY_LIMIT and ADDRESS_DAILY_LIMIT).
+ * A call on the 'api' surface may carry an API key, as `Authorization: Bearer
+ * dfo_…` or `X-API-Key: dfo_…` (src/lib/proxy/apiKey), and is then counted
+ * against the key's account at the account's limit and against the account's
+ * daily quota, or refused with a 401 when the key is not valid
+ * (src/lib/proxy/access). A read the edge cache answers never reaches the
+ * proxy, so it is neither counted nor checked. A route whose upstream counts
+ * its calls (`upstreamCounts`, the `/v2` gateway) has a key checked and
+ * counts nothing here. A CORS preflight (an OPTIONS with Origin and
  * Access-Control-Request-Method) that forward() counts spends the 'preflight'
  * allowance of its address, apart from the call it clears, with no key,
- * visitor or daily count. On /mcp and on the Studio route a key is ignored: the call is anonymous and counted by
- * address. The key is forwarded only as the bearer of a call that sets `passKey`
- * (the `/v2` gateway), whose upstream counts it.
- * dfo-apis gets no caller Authorization at all. A call is forwarded with its
- * method, query, body, content headers, user-agent, x-dfo-client and every
- * mcp-* header (src/lib/proxy/headers), and the upstream's response streamed back: SSE
- * (search resolve, studio turns, MCP) and file downloads both depend on
- * nothing being buffered here. Every body goes back unencoded, as fetch
- * decoded it. Next drops the Content-Encoding and Content-Length of a route
- * handler's Response and does not compress one, so compression for clients
- * comes from Cloudflare in front of production.
+ * visitor or daily count. On /mcp and on the Studio route a key is ignored:
+ * the call is anonymous and counted by address. The key is forwarded only as
+ * the bearer of a call that sets `passKey` (the `/v2` gateway), whose
+ * upstream counts it. dfo-apis gets no caller Authorization at all. A call is
+ * forwarded with its method, query, body, content headers, user-agent,
+ * x-dfo-client and every mcp-* header (src/lib/proxy/headers), and the
+ * upstream's response streamed back: SSE (search resolve, studio turns, MCP)
+ * and file downloads both depend on nothing being buffered here. Every body
+ * goes back unencoded, as fetch decoded it. Next drops the Content-Encoding
+ * and Content-Length of a route handler's Response and does not compress one,
+ * so compression for clients comes from Cloudflare in front of production.
  *
  * An answer to a call that carries an Authorization or X-API-Key header,
  * whatever its value and whatever the status (a 304, 401 or 429 included),
@@ -172,10 +172,10 @@ export const accessDeps: AccessDeps = {
     admit,
     anonymousLimits: {
         address: LIMITS,
-        cookieless: COOKIELESS_LIMITS,
-        backstop: BACKSTOP_LIMITS,
-        daily: ANONYMOUS_DAILY_LIMITS,
-        dailyAddress: ADDRESS_DAILY_LIMITS,
+        cookieless: COOKIELESS_LIMIT,
+        backstop: BACKSTOP_LIMIT,
+        daily: ANONYMOUS_DAILY_LIMIT,
+        dailyAddress: ADDRESS_DAILY_LIMIT,
     },
     visitorLimits: visitorLimitsOn,
     visitor: readVisitor,

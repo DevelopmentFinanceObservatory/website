@@ -38,8 +38,6 @@ export type VersionHistoryEntry = {
     }[];
 };
 
-export type DocumentErrorEntry = object;
-
 export type SourceDocumentation = {
     details: {
         name_of_source: string | null;
@@ -70,5 +68,5 @@ export type SourceDocumentation = {
     transformation_log: { transformation: string; description: string }[];
     version_history: VersionHistoryEntry[];
     gaps: string[];
-    document_errors: DocumentErrorEntry[];
+    document_errors: object[];
 };

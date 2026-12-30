@@ -78,7 +78,7 @@ const isReplayableEditEntryKind = (kind: unknown): kind is PermalinkEdit['entry'
  *  made from and the StatVars it served, which Search refuses. The entry's
  *  `assumptions` survive as stored, [] included, when Search would take them,
  *  and a list it would refuse is dropped. */
-export const replayableEntry = (entry: PermalinkEdit['entry']): PermalinkEdit['entry'] => {
+const replayableEntry = (entry: PermalinkEdit['entry']): PermalinkEdit['entry'] => {
     if (entry.entry_kind !== 'identity') return entry;
 
     const { variable_text, identity, entity_groups, operations, assumptions } = entry;

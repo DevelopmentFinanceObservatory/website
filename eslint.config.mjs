@@ -33,15 +33,9 @@ const eslintConfig = defineConfig([
       "**/test/**",
       // The seam itself.
       "src/lib/apis/call.ts",
-      // dfo-apis' v1 routes, health and OpenAPI document.
+      // dfo-apis' share import route and OpenAPI document.
       "db/share-migrate.ts",
-      "scripts/backfill-card-refs.ts",
-      "scripts/share-migration-round-trip.ts",
-      "src/lib/chat/apisShares.ts",
       "src/lib/docs/reference/served.ts",
-      "src/lib/search/catalogueLoader.ts",
-      "src/lib/search/operationPoll.ts",
-      "src/lib/search/searchClient.ts",
       // The site's own /api routes and pages.
       "src/components/organisms/ApiKeys/accountApi.ts",
       "src/components/organisms/DocsShell/DocsPageActions.tsx",
@@ -63,7 +57,6 @@ const eslintConfig = defineConfig([
       "src/lib/events/posthog.ts",
       "src/lib/feedback/slack.ts",
       "src/lib/googleIdToken.ts",
-      "src/lib/proxy/datasetReads.ts",
       "src/lib/tokens/issue.ts",
     ],
     plugins: { dfo: dfoPlugin },

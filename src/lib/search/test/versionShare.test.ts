@@ -112,6 +112,11 @@ test('a share request names each part by its dataset id and drawn version, and a
         { ...body, mode: 'forever' },
         { ...body, parts: [] },
         { ...body, parts: [body.parts[0], body.parts[0]] },
+        // One part more than a share takes (SEARCH_SHARE_MAX_PARTS).
+        {
+            ...body,
+            parts: Array.from({ length: 7 }, (_, partIndex) => ({ partIndex, dataset: SPEC })),
+        },
         { ...body, parts: [{ partIndex: -1, dataset: SPEC }] },
         { ...body, parts: [{ partIndex: Number.MAX_SAFE_INTEGER + 1, dataset: SPEC }] },
         { ...body, parts: [{ partIndex: 0, dataset: 'ops_1' }] },

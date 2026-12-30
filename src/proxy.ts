@@ -135,7 +135,11 @@ const SHARE_READ = /^\/(?:embed\/|api\/|s\/[^/]+\/data\.csv$)/;
  */
 export const proxy = async (request: NextRequest) => {
     const backend: SharesBackend = {
-        base: searchApiBase(),
+        // Read by a share's path alone, so every other page is served by a
+        // local server without SEARCH_API_BASE, which this throws on.
+        get base() {
+            return searchApiBase();
+        },
         fetch: apisFetch,
         nameCaller: (headers) => setApisCaller(headers, request.headers, 'website'),
         signal: request.signal,

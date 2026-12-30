@@ -15,7 +15,6 @@
 import { apisCall, globalFetch } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 
-import type { OperationProgress } from './operationProgress.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
 import { isProblem } from './v2/problem.ts';
 import type { FileDigest, Job, Problem, VersionFacts } from './v2/types.ts';
@@ -31,8 +30,7 @@ const WAIT = 'wait=25';
  *  finished, so a server that ignores `Prefer` is not read back to back. */
 const JOB_READ_PAUSE_MS = 1000;
 
-/** Longer than the worker's own 30-minute task limit, as for the v1
- *  operation poll (operationPoll.ts). */
+/** Longer than the worker's own 30-minute task limit. */
 const JOB_DEADLINE_MS = 35 * 60 * 1000;
 
 /** One file of a version, as the facts list it: its data link (route 11),
@@ -44,7 +42,7 @@ export type VersionFile = FileDigest;
 /** The format a version's one bundle is built from: the bundle zips this
  *  format's file with the README, sources and citation, so only a download
  *  of this format can arrive as the bundle. */
-export const BUNDLE_FORMAT = 'csv';
+const BUNDLE_FORMAT = 'csv';
 
 /** Which file of a version a download wants: the viewer's format and bundle
  *  choice, or the `sha256:<hex>` digest of a file captured earlier. */
@@ -294,9 +292,6 @@ export type RequestVersionOptions = {
     /** The site's address of `/v2`, '' for the page's own origin. */
     base?: string;
     signal?: AbortSignal;
-    /** Rows written against the estimate, on every read of a running job
-     *  whose estimate is known. */
-    onProgress?: (progress: OperationProgress) => void;
     fetchImpl?: Fetch;
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
@@ -306,15 +301,6 @@ export type RequestVersionOptions = {
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const json = (res: Response): Promise<unknown> => res.json().catch(() => null);
-
-const reportProgress = (job: Job, onProgress: RequestVersionOptions['onProgress']) => {
-    const written = job.progress?.rows_written;
-    const estimated = job.progress?.rows_estimated;
-
-    if (typeof written === 'number' && typeof estimated === 'number') {
-        onProgress?.({ rows_written: written, estimate_rows: estimated });
-    }
-};
 
 /**
  * Requests the latest version of dataset `specId` and resolves to the file
@@ -342,7 +328,6 @@ export async function requestVersionFacts(
     {
         base = '',
         signal,
-        onProgress,
         fetchImpl = globalFetch,
         sleep = defaultSleep,
         now = Date.now,
@@ -419,8 +404,6 @@ export async function requestVersionFacts(
 
     try {
         while (!job.done) {
-            reportProgress(job, onProgress);
-
             const started = now();
             const jobRead = await read(jobHref, {
                 headers: { Prefer: WAIT },

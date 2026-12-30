@@ -934,7 +934,7 @@ export const RefusalCallout = ({
     );
 };
 
-/** A candidates part's readings, with ReadingCards' markup. */
+/** A candidates part's readings, one card each. */
 const CandidateList = ({
     cards,
     total,

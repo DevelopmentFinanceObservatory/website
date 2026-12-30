@@ -14,7 +14,7 @@ import { setEnv } from '../../test/siteProof.ts';
 
 const { studioProxy } = await import('../studioProxy.ts');
 const { accessDeps, STUDIO_API_BASE } = await import('../../proxy/forward.ts');
-const { BACKSTOP_LIMITS, COOKIELESS_LIMITS, LIMITS } = await import('../../proxy/rateLimit.ts');
+const { BACKSTOP_LIMIT, COOKIELESS_LIMIT, LIMITS } = await import('../../proxy/rateLimit.ts');
 const { mintVisitorToken, visitorKey } = await import('../../proxy/visitor.ts');
 
 const handler = studioProxy({
@@ -145,9 +145,9 @@ test('studioProxy: counts per visitor with a valid visitor token, else on the co
     assert.equal(cookieless.headers.get('x-dfo-limit-tier'), 'address');
     assert.deepEqual(log, [
         `visitor:api:${LIMITS.api}`,
-        `backstop:api:${BACKSTOP_LIMITS.api}`,
-        `cookieless:api:${COOKIELESS_LIMITS.api}`,
-        `backstop:api:${BACKSTOP_LIMITS.api}`,
+        `backstop:api:${BACKSTOP_LIMIT}`,
+        `cookieless:api:${COOKIELESS_LIMIT}`,
+        `backstop:api:${BACKSTOP_LIMIT}`,
     ]);
 
     // A refusal is the rate_limited document, with no API key hint: the Studio ignores keys.

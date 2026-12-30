@@ -324,13 +324,20 @@ const WITHDRAWN: DownloadAnswer = reply(410, WITHDRAWN_TEXT);
 /** WITHDRAWN for a link to one stored version. */
 const STORED_WITHDRAWN: DownloadAnswer = reply(410, THIS_VERSION_WITHDRAWN);
 
-/** `answer` once `kept`, the citation of the version it serves, is
- *  done, or `withdrawn` when that is refused because the data was withdrawn:
- *  storage refuses the file then too. */
+type Log = (message: string, fields: Record<string, unknown>) => void;
+
+const notCited = (log: Log, code: string): void => log('the version was not cited', { code });
+
+/** `answer` once `kept`, the citation of the version it serves, has settled, or
+ *  `withdrawn` when that is refused because the data was withdrawn: storage
+ *  refuses the file then too. Any other failure is logged and the file is still
+ *  served. The version link in it may then expire, unless a later download
+ *  cites the version. */
 const onceKept = async (
     kept: Promise<void>,
     answer: DownloadAnswer,
     withdrawn: DownloadAnswer,
+    log: Log,
 ): Promise<DownloadAnswer> => {
     try {
         await kept;
@@ -339,7 +346,11 @@ const onceKept = async (
             return error.message === THIS_VERSION_WITHDRAWN ? STORED_WITHDRAWN : withdrawn;
         }
 
-        throw error;
+        // A code of snapshot.ts, else the error's name: another error's
+        // message can quote a credential.
+        const { message, name } = error instanceof Error ? error : new Error();
+
+        notCited(log, /^[a-z]+(?:_[a-z]+)+$/.test(message) ? message : name);
     }
 
     return answer;
@@ -415,7 +426,7 @@ const versionReader =
         base: string,
         signal: AbortSignal | undefined,
         fetchImpl: CallerFetch,
-        log: (message: string, fields: Record<string, unknown>) => void,
+        log: Log,
     ): VersionRead =>
     (path, init = {}) =>
         apisCall(fetchImpl, `${base}${path}`, {
@@ -439,7 +450,7 @@ const serveFileLink = async ({
     file: VersionFile;
     read: VersionRead;
     withdrawn: DownloadAnswer;
-    log: (message: string, fields: Record<string, unknown>) => void;
+    log: Log;
 }): Promise<DownloadAnswer> => {
     const dataRes = await read(file.href, { redirect: 'manual' });
     const location = dataRes?.headers.get('location');
@@ -476,7 +487,7 @@ const serveFileLink = async ({
     return reply(502, NOT_PREPARED);
 };
 
-/** Keeps the version link printed in a bundle before its file is delivered. */
+/** Cites a bundle's version, so the version link printed in it keeps opening. */
 type CiteBundle = (specId: string, version: string, csvDigest: string) => Promise<void>;
 
 const citeBundleBeforeRedirect = async (
@@ -487,15 +498,18 @@ const citeBundleBeforeRedirect = async (
     specId: string,
     version: string,
     withdrawn: DownloadAnswer,
+    log: Log,
 ): Promise<DownloadAnswer> => {
     if (answer.kind === 'redirect' && format === 'bundle' && cite) {
         const digest = keepDigest(facts);
 
         if (!digest) {
-            return reply(502, NOT_PREPARED);
+            notCited(log, 'no_csv_digest');
+
+            return answer;
         }
 
-        return onceKept(cite(specId, version, digest), answer, withdrawn);
+        return onceKept(cite(specId, version, digest), answer, withdrawn, log);
     }
 
     return answer;
@@ -617,6 +631,7 @@ export const serveVersionDownload = async ({
             specId,
             version,
             STORED_WITHDRAWN,
+            log,
         );
 
     if (artifactDigest) {
@@ -813,6 +828,7 @@ const serveLatestVersion = async ({
         facts.dataset.id,
         facts.id,
         WITHDRAWN,
+        log,
     );
 };
 

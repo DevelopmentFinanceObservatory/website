@@ -56,7 +56,8 @@ type Redirect = (status: 302 | 303, location: string) => Response;
 // read: a snapshot part its version's bundle (serveVersionDownload), and a live
 // part its dataset's latest version (serveLatestVersionDownload), each such
 // read holding a slot of the waits gate. A bundle's version is cited before the
-// redirect, because CPU is throttled once the response is sent. 404 for a
+// redirect, because CPU is throttled once the response is sent, and the file is
+// served without a citation that fails, unless the data was withdrawn. 404 for a
 // missing or non-search share or an unknown part, 400 for a bad query, 429 past
 // the `api` allowance or the visitor's own at dfo-apis, 401 for a build only a
 // signed-in visitor may make, 503 with `Retry-After` when busy, and the API's

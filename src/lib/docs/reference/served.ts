@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { apisFetch } from '@/lib/apisAuth';
+import { apisSiteFetch } from '@/lib/apisAuth';
 import { isDocument, publicOpenApi } from '@/lib/proxy/openapi';
 import { DOCS_PLAYGROUND_PATH } from '@/lib/proxy/playground';
 import { searchApiBase } from '@/lib/searchApi';
@@ -15,7 +15,8 @@ import {
 /**
  * The API reference the docs serve, built from dfo-apis's `/v2` contract
  * (`GET /v2/openapi.json`) as the site publishes it at /openapi.json
- * (publicOpenApi), read in process from SEARCH_API_BASE. A built reference is fresh for FRESH_MS, the
+ * (publicOpenApi), read in process from SEARCH_API_BASE as the site's own work
+ * (apisSiteFetch), since one read serves every visitor. A built reference is fresh for FRESH_MS, the
  * document's own max-age; after that it still answers while a new one is
  * read, so the pages follow a dfo-apis deploy within about five minutes. A
  * read that fails keeps the last reference built, and the next read waits
@@ -46,7 +47,7 @@ const HELD = Symbol.for('dfo.docs.apiReference');
 const held = ((globalThis as { [HELD]?: Held })[HELD] ??= { builtAt: 0, failedAt: 0 });
 
 const read = async (): Promise<ApiReference> => {
-    const response = await apisFetch(`${searchApiBase()}/v2/openapi.json`, {
+    const response = await apisSiteFetch(`${searchApiBase()}/v2/openapi.json`, {
         cache: 'no-store',
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });

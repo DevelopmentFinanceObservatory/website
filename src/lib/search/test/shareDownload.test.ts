@@ -19,6 +19,7 @@ import {
     storedVersionReply,
     versionFacts,
 } from '../../test/contractBodies.ts';
+import { PIN_REFUSED, PIN_UNAVAILABLE } from '../snapshot.ts';
 import { THIS_VERSION_WITHDRAWN, withdrawal } from '../withdrawn.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 
@@ -514,6 +515,57 @@ test('an absent captured file answers 404, and a pending captured file answers 5
         }),
         { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN },
     );
+});
+
+test('a bundle whose citation fails is served, and the log names the failure by code alone', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' };
+    // A CSV being written has no digest, which leaves the citation nothing to name.
+    const undigested = { href: V2_CSV.href, state: 'pending' };
+
+    for (const [error, csv, code] of [
+        [new Error(PIN_REFUSED, { cause: new Error('SECRET') }), V2_CSV, PIN_REFUSED],
+        [new Error(PIN_UNAVAILABLE), V2_CSV, PIN_UNAVAILABLE],
+        [new TypeError('fetch failed SECRET'), V2_CSV, 'TypeError'],
+        [null, undigested, 'no_csv_digest'],
+    ] as const) {
+        const files = { csv, bundle };
+        const cite = async () => {
+            assert.ok(error);
+
+            throw error;
+        };
+        const answers = [
+            await serveVersionDownload({
+                base: 'https://api',
+                specId: V2_SPEC,
+                version: V2_CV,
+                fetchImpl: versionPath({ files }).fetchImpl,
+                cite,
+            }),
+            await serveLatestVersionDownload({
+                base: 'https://api',
+                specId: 'spec_old',
+                rendering: { format: 'csv', bundle: true },
+                gate: createWaitGate(MAX_UPSTREAM_WAITS),
+                fetchImpl: latestPath(files).fetchImpl,
+                cite,
+            }),
+        ];
+
+        for (const answer of answers) {
+            assert.deepEqual(answer, { kind: 'redirect', status: 302, location: STORAGE }, code);
+        }
+
+        assert.deepEqual(
+            logged.mock.calls.map(({ arguments: [, fields] }: { arguments: unknown[] }) => fields),
+            [
+                { spec: V2_SPEC, cv: V2_CV, code },
+                { spec: 'spec_old', code },
+            ],
+        );
+        logged.mock.resetCalls();
+    }
 });
 
 test('a replaced version names its successor without downloading the replacement', async () => {

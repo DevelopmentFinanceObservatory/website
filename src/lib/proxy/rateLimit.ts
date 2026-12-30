@@ -34,11 +34,9 @@ import type { RateVerdict } from './rateHeaders';
  *
  * The window and the allowance per surface are env-tunable:
  *   RATE_LIMIT_WINDOW_S   (default 60)
- *   RATE_LIMIT_API        calls per window per IP on /api/*, /openapi.json
- *                         and /codes (default 120)
- *   RATE_LIMIT_DATASETS   calls per window per IP on the 'datasets' surface
- *                         (default 300), which the /v2 gateway alone names
- *                         and dfo-apis counts in place of this site
+ *   RATE_LIMIT_API        calls per window per IP on /openapi.json, /codes,
+ *                         Studio card files and graph explorer reads
+ *                         (default 120)
  *   RATE_LIMIT_PIN        calls per window per IP on /api/download-pin
  *                         (default 10)
  *   RATE_LIMIT_MCP        requests per window per IP on /mcp (default 300)
@@ -48,39 +46,35 @@ import type { RateVerdict } from './rateHeaders';
  *                         other OPTIONS counts on its own surface.
  *
  * While visitor limits are on (src/lib/proxy/visitor), an anonymous call on
- * the 'api' and 'datasets' surfaces is counted against the visitor at the
- * allowance above when it carries a valid visitor token, and otherwise
- * against its address at a cookieless allowance. Either way it is also
- * counted on its address's backstop (src/lib/proxy/access):
+ * the 'api' surface is counted against the visitor at the allowance above
+ * when it carries a valid visitor token, and otherwise against its address at
+ * a cookieless allowance. Either way it is also counted on its address's
+ * backstop (src/lib/proxy/access):
  *   RATE_LIMIT_API_ANON   calls per window per IP on 'api' with no valid
- *                         visitor token (default 20). 'datasets' stays at
- *                         RATE_LIMIT_DATASETS, since prototype pages and
- *                         embeds never carry the token.
- *   RATE_LIMIT_API_BACKSTOP, RATE_LIMIT_DATASETS_BACKSTOP
+ *                         visitor token (default 20)
+ *   RATE_LIMIT_API_BACKSTOP
  *                         anonymous calls per window per IP, with a visitor
  *                         token or without, whichever visitors they name
- *                         (defaults 240, 500): the most an address gets
+ *                         (default 240): the most an address gets
  *
- * Every anonymous call forward() counts on 'api' and 'datasets' is also
- * counted in a one-day window: against the visitor with a valid visitor
- * token, else against its address's cookieless count, and on its address's
- * daily ceiling either way (src/lib/proxy/access). With visitor limits off,
- * every call is counted as cookieless. One statement takes all of a call's
- * anonymous counts (admit), and an address over its backstop or ceiling
- * refuses the call before any count of its own is written. Studio calls and
- * stored-file downloads skip the daily counts (countAnonymous's `daily`
- * option). For each daily figure, 0 turns that count off:
- *   RATE_LIMIT_ANON_DAILY_API, RATE_LIMIT_ANON_DAILY_DATASETS
+ * Every anonymous call forward() counts on 'api' is also counted in a one-day
+ * window: against the visitor with a valid visitor token, else against its
+ * address's cookieless count, and on its address's daily ceiling either way
+ * (src/lib/proxy/access). With visitor limits off, every call is counted as
+ * cookieless. One statement takes all of a call's anonymous counts (admit),
+ * and an address over its backstop or ceiling refuses the call before any
+ * count of its own is written. Studio calls and stored-file downloads skip
+ * the daily counts (countAnonymous's `daily` option). For each daily figure,
+ * 0 turns that count off:
+ *   RATE_LIMIT_ANON_DAILY_API
  *                         anonymous calls per UTC day per visitor, or per IP
- *                         with no valid visitor token (defaults 1000, 1000)
- *   RATE_LIMIT_ANON_DAILY_ADDRESS_API, RATE_LIMIT_ANON_DAILY_ADDRESS_DATASETS
+ *                         with no valid visitor token (default 1000)
+ *   RATE_LIMIT_ANON_DAILY_ADDRESS_API
  *                         anonymous calls per UTC day per IP, every visitor's
- *                         and the cookieless ones together (defaults 5000,
- *                         5000)
+ *                         and the cookieless ones together (default 5000)
  *
- *   RATE_LIMIT_KEYED      calls per window per account on each of the 'api'
- *                         and 'datasets' surfaces, for an account with no
- *                         limit of its own (default 600)
+ *   RATE_LIMIT_KEYED      calls per window per account on 'api', for an
+ *                         account with no limit of its own (default 600)
  *   API_KEY_DAILY_LIMIT   API calls per UTC day per account, every key's
  *                         calls together, for an account with no quota of
  *                         its own (`user.api_daily_limit`; default 10000).
@@ -100,8 +94,6 @@ const PRUNE_EVERY_MS = 5 * 60 * 1000;
 
 export const LIMITS = {
     api: Number(process.env.RATE_LIMIT_API) || 120,
-    // The /v2 gateway's dataset and job calls, which dfo-apis counts.
-    datasets: Number(process.env.RATE_LIMIT_DATASETS) || 300,
     pin: Number(process.env.RATE_LIMIT_PIN) || 10,
     // Above the /api default on purpose. Claude, ChatGPT and Gemini call from
     // the vendor's own addresses, so one address can carry many users, and a
@@ -119,21 +111,14 @@ export const LIMITS = {
     preflight: Number(process.env.RATE_LIMIT_PREFLIGHT) || 600,
 } as const;
 
-/** An address's calls per window with no valid visitor token, while visitor limits are on. */
-export const COOKIELESS_LIMITS = {
-    api: Number(process.env.RATE_LIMIT_API_ANON) || 20,
-    datasets: LIMITS.datasets,
-} as const;
+/** An address's 'api' calls per window with no valid visitor token, while visitor limits are on. */
+export const COOKIELESS_LIMIT = Number(process.env.RATE_LIMIT_API_ANON) || 20;
 
 /**
- * An address's anonymous calls per window, every visitor's and the cookieless
- * ones together. The datasets figure sits below Cloudflare's 600-a-minute
- * per-address rule on the data API, so a reader meets this 429 first.
+ * An address's anonymous 'api' calls per window, every visitor's and the
+ * cookieless ones together.
  */
-export const BACKSTOP_LIMITS = {
-    api: Number(process.env.RATE_LIMIT_API_BACKSTOP) || 240,
-    datasets: Number(process.env.RATE_LIMIT_DATASETS_BACKSTOP) || 500,
-} as const;
+export const BACKSTOP_LIMIT = Number(process.env.RATE_LIMIT_API_BACKSTOP) || 240;
 
 /**
  * A daily allowance read from the env value `raw`: a whole number of 0 or
@@ -147,22 +132,19 @@ export const dailyAllowance = (raw: string | undefined, fallback: number): numbe
 };
 
 /**
- * A visitor's anonymous calls per UTC day on each surface, or an address's
- * with no valid visitor token; 0 is no cap.
+ * A visitor's anonymous 'api' calls per UTC day, or an address's with no valid
+ * visitor token; 0 is no cap.
  */
-export const ANONYMOUS_DAILY_LIMITS = {
-    api: dailyAllowance(process.env.RATE_LIMIT_ANON_DAILY_API, 1_000),
-    datasets: dailyAllowance(process.env.RATE_LIMIT_ANON_DAILY_DATASETS, 1_000),
-} as const;
+export const ANONYMOUS_DAILY_LIMIT = dailyAllowance(process.env.RATE_LIMIT_ANON_DAILY_API, 1_000);
 
 /**
- * An address's anonymous calls per UTC day on each surface, every visitor's
- * and the cookieless ones together; 0 is no cap.
+ * An address's anonymous 'api' calls per UTC day, every visitor's and the
+ * cookieless ones together; 0 is no cap.
  */
-export const ADDRESS_DAILY_LIMITS = {
-    api: dailyAllowance(process.env.RATE_LIMIT_ANON_DAILY_ADDRESS_API, 5_000),
-    datasets: dailyAllowance(process.env.RATE_LIMIT_ANON_DAILY_ADDRESS_DATASETS, 5_000),
-} as const;
+export const ADDRESS_DAILY_LIMIT = dailyAllowance(
+    process.env.RATE_LIMIT_ANON_DAILY_ADDRESS_API,
+    5_000,
+);
 
 /**
  * An account's calls per window when it sets none of its own

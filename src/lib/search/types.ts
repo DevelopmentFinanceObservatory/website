@@ -12,7 +12,7 @@ import type * as wire from './v1Wire.ts';
 
 /** The closed part of an open wire enum, holding the values this release names and omitting the
  *  `string` tail a newer server may fill. */
-export type Known<T> = T extends string ? (string extends T ? never : T) : T;
+type Known<T> = T extends string ? (string extends T ? never : T) : T;
 
 /** True when `key` is one of `map`'s own keys, which narrows an open wire value to the closed
  *  set a site map covers. */
@@ -31,9 +31,6 @@ export type {
     ResubmitParsedEntry as DatasetParsedEntry,
     RequestedOperation as Operation,
 } from './v1Wire.ts';
-
-/** The flat role a resolved entity plays: the subject role or a flow direction. */
-export type EntityRoleKey = 'observationAbout' | 'origin' | 'destination';
 
 /** Who the data on a provenance comes from: the Observatory, Data Commons by Google, or the UN
  *  System Data Commons. */

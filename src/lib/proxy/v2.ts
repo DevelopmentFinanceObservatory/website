@@ -9,7 +9,6 @@ import { countedBucket } from './caller';
 import { countAnonymous, forward, sessionId, type ForwardOptions } from './forward';
 import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
 import { v2DotSegmentProblem, v2ProblemOf } from './problem';
-import type { Surface } from './rateLimit';
 import { forwardablePath } from './surfaces';
 
 /**
@@ -19,38 +18,37 @@ import { forwardablePath } from './surfaces';
  * the site as the API wrote it.
  *
  * Each call goes through forward() with its key check, caller naming and
- * caching rule (src/lib/proxy/forward), and no allowance
- * of the site's: dfo-apis counts every `/v2` caller the site names
- * (`upstreamCounts`), so its 429s and `X-RateLimit-*` headers come back as it
- * sent them. A key is checked on the surface its route group names, `datasets`
- * for the datasets and jobs routes and `api` for the rest. Beyond the default
- * headers, a call carries CONDITIONAL_CORS_HEADERS each way
- * (src/lib/proxy/headers), since dfo-apis answers CORS on `/v2` itself, and
- * the Origin it reads also decides a `/v2` POST: one off dfo-apis's
- * first-party list is refused 403 (src/dfo_apis/v2/checks.py in dfo-apis), so
- * a cross-origin `/v2` POST stays refused. It also carries up `Prefer` (the
- * wait a version request or job read takes), `If-Match`, the
- * `Idempotency-Key` without which dfo-apis answers a component create 400, and
- * `Content-Encoding`, which that POST check refuses with a 400 unless it is
- * `identity`, and back `Preference-Applied`, `Content-Location`, `Link`, `Cache-Tag` (the version a
- * dataset or version read names, by which the edge purges a withdrawn
+ * caching rule (src/lib/proxy/forward), and no allowance of the site's:
+ * dfo-apis counts every `/v2` caller the site names (`upstreamCounts`), so
+ * its 429s and `X-RateLimit-*` headers come back as it sent them. A key is
+ * checked on the 'api' surface. Beyond the default headers, a call carries
+ * CONDITIONAL_CORS_HEADERS each way (src/lib/proxy/headers), since dfo-apis
+ * answers CORS on `/v2` itself, and the Origin it reads also decides a `/v2`
+ * POST: one off dfo-apis's first-party list is refused 403
+ * (src/dfo_apis/v2/checks.py in dfo-apis), so a cross-origin `/v2` POST stays
+ * refused. It also carries up `Prefer` (the wait a version request or job
+ * read takes), `If-Match`, the `Idempotency-Key` without which dfo-apis
+ * answers a component create 400, and `Content-Encoding`, which that POST
+ * check refuses with a 400 unless it is `identity`, and back
+ * `Preference-Applied`, `Content-Location`, `Link`, `Cache-Tag` (the version
+ * a dataset or version read names, by which the edge purges a withdrawn
  * version), the `X-RateLimit-*` headers, the `Accept-Post` or `Accept-Patch`
- * of a 415 `unsupported_media_type`, and the `Deprecation` and `Sunset` notice
- * of a changing operation. `WWW-Authenticate`, `Server-Timing` and
+ * of a 415 `unsupported_media_type`, and the `Deprecation` and `Sunset`
+ * notice of a changing operation. `WWW-Authenticate`, `Server-Timing` and
  * `x-dfo-trace-id` come back on every route (./headers). The caller's
  * `X-API-Key` and `Authorization` never go up as sent, so dfo-apis's 400 for
  * an `X-API-Key` or a repeated `Authorization` never meets a gateway call: a
  * key is checked here and goes up as the bearer of a `/v2` or citation call,
- * and dfo-apis applies and counts the account's limits and the key's cap. A file's 302 to signed storage
- * goes back as dfo-apis sent it, `no-store`, so the browser fetches the bytes
- * itself.
- * `POST /v2/search/resolve` with `Accept: text/event-stream` answers an
- * event stream, which forward() relays unread, each event as dfo-apis sends
- * it.
+ * and dfo-apis applies and counts the account's limits and the key's cap. A
+ * file's 302 to signed storage goes back as dfo-apis sent it, `no-store`, so
+ * the browser fetches the bytes itself. `POST /v2/search/resolve` with
+ * `Accept: text/event-stream` answers an event stream, which forward() relays
+ * unread, each event as dfo-apis sends it.
  *
- * Every answer the gateway makes itself, a key refusal or an unreachable API, is a problem in the v2 contract's shape (v2ProblemOf in
- * ./problem), the shape dfo-apis's own `/v2` problems take, so a client reads
- * every `/v2` problem by its `code` and `action` alike.
+ * Every answer the gateway makes itself, a key refusal or an unreachable API,
+ * is a problem in the v2 contract's shape (v2ProblemOf in ./problem), the
+ * shape dfo-apis's own `/v2` problems take, so a client reads every `/v2`
+ * problem by its `code` and `action` alike.
  *
  * dfo-apis counts a relayed caller in the tier the site vouches for. The site
  * names one caller in x-dfo-caller: a valid API key's account, else the
@@ -110,12 +108,6 @@ export const V2_TIMEOUTS = {
     streamMs: ROUTE_4_STREAM_MS,
 };
 
-const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
-
-/** The surface a `/v2` path checks a key on, by its first segment. */
-export const v2Surface = (segments: readonly string[]): Surface =>
-    DATASETS_GROUPS.has(segments[0] ?? '') ? 'datasets' : 'api';
-
 /** The signed-in user's id of a call carrying `headers`, null for a guest. */
 const readSessionUser = async (headers: Headers): Promise<string | null> => {
     const { auth } = await import('@/lib/auth/auth');
@@ -136,17 +128,19 @@ export const signedInUser = async (headers: Headers): Promise<string | null> =>
 
 type GatewayOptions = Pick<
     ForwardOptions,
-    'surface' | 'requireVisitor' | 'identityEncoding' | 'firstParty' | 'body' | 'admit'
+    'requireVisitor' | 'identityEncoding' | 'firstParty' | 'body' | 'admit'
 >;
 
 /** Forwards `req` to `path` on dfo-apis as every gateway call goes. */
 const forwardGateway = (
     req: NextRequest,
     path: string,
-    options: GatewayOptions,
+    options: GatewayOptions = {},
 ): Promise<Response> =>
     forward(req, {
         ...options,
+        // A key is checked here, and dfo-apis counts the call.
+        surface: 'api',
         target: `${searchApiBase()}${path}${req.nextUrl.search}`,
         pass: V2_HEADERS,
         callerBucket: countedBucket,
@@ -168,7 +162,6 @@ export const forwardSearchRestore = (
     prepare: () => Promise<string | Response>,
 ): Promise<Response> =>
     forwardGateway(req, '/internal/search/restore', {
-        surface: 'api',
         firstParty: true,
         // Bound work on invalid compressed links before the Search API has a request to count.
         admit: async () => (await countAnonymous(req, 'api', { daily: false })).refusal ?? null,
@@ -177,7 +170,6 @@ export const forwardSearchRestore = (
 
 export const forwardSearchCatalogue = (req: NextRequest): Promise<Response> =>
     forwardGateway(req, '/internal/search/catalogue', {
-        surface: 'api',
         firstParty: true,
     });
 
@@ -190,7 +182,6 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
     }
 
     return forwardGateway(req, `/v2${rest}`, {
-        surface: v2Surface(segments),
         requireVisitor: req.method === 'POST' && segments[0] === 'components',
         identityEncoding:
             segments[0] === 'components' &&
@@ -211,7 +202,5 @@ export const forwardCitation = (
 ): Promise<Response> => {
     const rest = forwardablePath(segments);
 
-    return rest === undefined
-        ? v2DotSegmentProblem()
-        : forwardGateway(req, `/v${rest}`, { surface: 'datasets' });
+    return rest === undefined ? v2DotSegmentProblem() : forwardGateway(req, `/v${rest}`);
 };

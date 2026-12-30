@@ -22,7 +22,7 @@ const ENTRY_FOCUS_EVENT = 'rovingFocusGroup.onEntryFocus';
  *  this to the first entry focus per mount (the keyboard open), since a
  *  scroll's pointer-leave re-fires the same event and would otherwise
  *  re-focus the filter on every step. */
-export const menuEntryFocusRef = (node: HTMLElement | null): (() => void) | undefined => {
+const menuEntryFocusRef = (node: HTMLElement | null): (() => void) | undefined => {
     if (!node) return undefined;
 
     let handled = false;

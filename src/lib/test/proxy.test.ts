@@ -5,6 +5,7 @@
  */
 import './serverModules.ts';
 import { problemReply } from './contractBodies.ts';
+import { setEnv } from './siteProof.ts';
 
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -97,6 +98,17 @@ test('a page load gets a dfo_v cookie that reads back as a visitor', async () =>
     assert.match(cookie, /Path=\//);
     assert.match(cookie, /Max-Age=86400/);
     assert.notEqual(readVisitor(new Headers({ cookie: `dfo_v=${value}` })), null);
+});
+
+test('a page that names no share is served without SEARCH_API_BASE', async (t) => {
+    setEnv(t, { SEARCH_API_BASE: undefined });
+
+    for (const path of ['/', '/about', '/data', '/s/preview']) {
+        const response = await proxy(request(path));
+
+        assert.equal(response.headers.get('x-middleware-next'), '1', path);
+        assert.match(setCookie(response), /dfo_v=/, path);
+    }
 });
 
 test('an RSC navigation or prefetch gets the cookie too', async () => {

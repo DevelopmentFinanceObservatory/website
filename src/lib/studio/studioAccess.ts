@@ -66,16 +66,14 @@ const CLAIM_ROUTE = 'turn';
 // route other than `turn`.
 export const MAX_STUDIO_BODY_BYTES = 1_048_576;
 
-// The largest seed the harness takes. A full spec seed (`SpecSeed`)
-// runs to this size; a dataset seed
+// The harness's cap on one seed. A seed the search page writes
 // (`handoffSeedsV2`: a dataset id and up to eight steps of 200 characters)
 // needs at most 8 * 200 * 12 bytes.
 const MAX_SEED_BYTES = 1_048_576;
 
 // The largest `turn` body: six seeds at their largest beside the message.
 // Equal to the harness's own cap, `MAX_TURN_REQUEST_BYTES` in dfo-ai's
-// services/harness/src/harness/wire/requests.py. It can shrink to
-// 6 * 8 * 200 * 12 + 65_536 once the search page stops sending full spec seeds.
+// services/harness/src/harness/wire/requests.py.
 export const MAX_TURN_BODY_BYTES = 6 * MAX_SEED_BYTES + 65_536;
 
 /** The largest request body the proxy reads on `route`. */

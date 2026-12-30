@@ -1,15 +1,15 @@
 /**
  * `access.ts`: the decision for a call to the platform proxy, with a fake
  * limiter and key verifier so the order of counts and lookups can be seen.
- * An anonymous call is counted by address as before; a call with a key on
- * the API or the Datasets API is checked for its signed tag, then counted against its account and
- * against its own daily quota, and never its address. Only a key with a good
+ * With visitor limits off an anonymous call is counted by address. A call with
+ * a key on 'api' is checked for its signed tag, then counted against its
+ * account and against its own daily quota, and never its address. Only a key with a good
  * tag that the store does not hold is counted against the address. A key on
  * any other surface, /mcp included, is ignored. While visitor limits are on,
- * an anonymous API or Datasets API call is counted per visitor when it
+ * an anonymous 'api' call is counted per visitor when it
  * carries a valid visitor token, and on its address's cookieless count when
  * it does not, and on its address's backstop either way. Every anonymous
- * API or Datasets API call is also counted on its own daily count and its
+ * 'api' call is also counted on its own daily count and its
  * address's daily ceiling, unless the caller or a 0 allowance turns it off.
  * The fake limiter is the in-memory one (admitInMemory), which takes a
  * plan's counts in the order the shared statement does, so the log shows
@@ -56,18 +56,18 @@ const verdict = (limit: number, used: number): RateVerdict => ({
 });
 
 const LIMITS: AnonymousLimits = {
-    address: { api: 120, datasets: 300, pin: 10, mcp: 300, preflight: 600 },
-    cookieless: { api: 60, datasets: 300 },
-    backstop: { api: 240, datasets: 600 },
+    address: { api: 120, pin: 10, mcp: 300, preflight: 600 },
+    cookieless: 60,
+    backstop: 240,
     // Off here, so the per-minute tests see only the per-minute counts; the
     // daily allowance tests turn it on.
-    daily: { api: 0, datasets: 0 },
-    dailyAddress: { api: 0, datasets: 0 },
+    daily: 0,
+    dailyAddress: 0,
 };
 const DAILY_ON: AnonymousLimits = {
     ...LIMITS,
-    daily: { api: 1000, datasets: 1000 },
-    dailyAddress: { api: 5000, datasets: 5000 },
+    daily: 1000,
+    dailyAddress: 5000,
 };
 
 // A world of fakes: `answer` is what the key store says, `cached` whether the
@@ -273,18 +273,6 @@ test('an account with a limit of its own is counted at that limit', async () => 
     await decide(deps, { 'x-api-key': KEY });
 
     assert.deepEqual(calls, ['cache', 'account:api:acct-1:200', 'daily:apiday:user:acct-1:1000']);
-});
-
-test('a key on the datasets surface is counted against the account there', async () => {
-    const { calls, deps } = world({ cached: true });
-    const access = await decide(deps, { 'x-api-key': KEY }, { surface: 'datasets' });
-
-    assert.equal(access.outcome, 'allowed');
-    assert.deepEqual(calls, [
-        'cache',
-        'account:datasets:acct-1:600',
-        'daily:apiday:user:acct-1:1000',
-    ]);
 });
 
 test('a key on mcp or pin is anonymous, counted by address, never looked up', async () => {
@@ -531,17 +519,12 @@ test('a bearer that is not one of our keys is no key: anonymous, no lookup', asy
 });
 
 test("with visitor limits off, an anonymous call is counted by address at today's limits, token or not", async () => {
-    for (const [surface, limit] of [
-        ['api', 120],
-        ['datasets', 300],
-    ] as const) {
-        const { calls, deps } = world({ visitorId: 'v-1' });
-        const access = await decide(deps, {}, { surface });
+    const counted = world({ visitorId: 'v-1' });
+    const access = await decide(counted.deps);
 
-        assert.deepEqual(calls, [`hit:${surface}:203.0.113.7:${limit}`]);
-        assert.equal(access.verdict?.limit, limit);
-        assert.equal(access.tier, 'address');
-    }
+    assert.deepEqual(counted.calls, ['hit:api:203.0.113.7:120']);
+    assert.equal(access.verdict?.limit, 120);
+    assert.equal(access.tier, 'address');
 
     const { deps } = world({ addressUsed: 120 });
     const refused = await decide(deps);
@@ -551,23 +534,18 @@ test("with visitor limits off, an anonymous call is counted by address at today'
 });
 
 test('a call with a valid visitor token reads the address backstop, then counts per visitor, then on the backstop', async () => {
-    for (const [surface, own, backstop] of [
-        ['api', 120, 240],
-        ['datasets', 300, 600],
-    ] as const) {
-        const { calls, deps } = world({ visitorLimits: true, visitorId: 'v-1' });
-        const access = await decide(deps, {}, { surface });
+    const { calls, deps } = world({ visitorLimits: true, visitorId: 'v-1' });
+    const access = await decide(deps);
 
-        assert.deepEqual(calls, [
-            `peek:${surface}:backstop:203.0.113.7:${backstop}`,
-            `hit:${surface}:visitor:v-1:${own}`,
-            `hit:${surface}:backstop:203.0.113.7:${backstop}`,
-        ]);
-        assert.deepEqual(access.identity, { kind: 'anonymous' });
-        assert.equal(access.refusal, undefined);
-        assert.equal(access.verdict?.limit, own);
-        assert.equal(access.tier, 'visitor');
-    }
+    assert.deepEqual(calls, [
+        'peek:api:backstop:203.0.113.7:240',
+        'hit:api:visitor:v-1:120',
+        'hit:api:backstop:203.0.113.7:240',
+    ]);
+    assert.deepEqual(access.identity, { kind: 'anonymous' });
+    assert.equal(access.refusal, undefined);
+    assert.equal(access.verdict?.limit, 120);
+    assert.equal(access.tier, 'visitor');
 });
 
 test('a visitor over its limit is a 429 that spends nothing on the backstop', async () => {
@@ -614,21 +592,16 @@ test('an address past its backstop refuses a visitor before counting it, and nam
 });
 
 test('a call with no valid visitor token is counted on its own cookieless count, then the backstop', async () => {
-    for (const [surface, limit, backstop] of [
-        ['api', 60, 240],
-        ['datasets', 300, 600],
-    ] as const) {
-        const { calls, deps } = world({ visitorLimits: true });
-        const access = await decide(deps, {}, { surface });
+    const { calls, deps } = world({ visitorLimits: true });
+    const access = await decide(deps);
 
-        assert.deepEqual(calls, [
-            `peek:${surface}:backstop:203.0.113.7:${backstop}`,
-            `hit:${surface}:cookieless:203.0.113.7:${limit}`,
-            `hit:${surface}:backstop:203.0.113.7:${backstop}`,
-        ]);
-        assert.equal(access.verdict?.limit, limit);
-        assert.equal(access.tier, 'address');
-    }
+    assert.deepEqual(calls, [
+        'peek:api:backstop:203.0.113.7:240',
+        'hit:api:cookieless:203.0.113.7:60',
+        'hit:api:backstop:203.0.113.7:240',
+    ]);
+    assert.equal(access.verdict?.limit, 60);
+    assert.equal(access.tier, 'address');
 });
 
 test('a cookieless call over its own count spends nothing on the backstop', async () => {
@@ -644,8 +617,8 @@ test('a cookieless call over its own count spends nothing on the backstop', asyn
     assert.equal(access.scope, 'address');
 });
 
-test('a cookieless 429 links the API key docs while keys are on, on api and datasets', async () => {
-    const hint = async (options: { surface?: Surface; keys?: boolean }, backstopUsed = 0) => {
+test('a cookieless 429 links the API key docs while keys are on', async () => {
+    const hint = async (options: { keys?: boolean }, backstopUsed = 0) => {
         const { deps } = world({
             visitorLimits: true,
             cookielessUsed: backstopUsed ? 0 : 300,
@@ -662,7 +635,6 @@ test('a cookieless 429 links the API key docs while keys are on, on api and data
     };
 
     assert.equal(await hint({}), true);
-    assert.equal(await hint({ surface: 'datasets' }), true);
     // The backstop refusing a cookieless call.
     assert.equal(await hint({}, 600), true);
     assert.equal(await hint({ keys: false }), false);
@@ -728,12 +700,11 @@ test('a keyed call is counted as tier key, whatever visitor token it carries', a
 });
 
 test('an anonymous call past its own daily count or its address ceiling is a 429 allowance_exhausted', async () => {
-    for (const [name, setting, headers, surface, own, tier, wording] of [
+    for (const [name, setting, headers, own, tier, wording] of [
         [
             'visitor',
             { visitorLimits: true, visitorId: 'v-1' },
             {},
-            'api',
             'visitor:v-1',
             'visitor',
             'visitor',
@@ -742,7 +713,6 @@ test('an anonymous call past its own daily count or its address ceiling is a 429
             'cookieless',
             { visitorLimits: true },
             {},
-            'datasets',
             'cookieless:203.0.113.7',
             'address',
             'cookieless',
@@ -751,7 +721,6 @@ test('an anonymous call past its own daily count or its address ceiling is a 429
             'visitor limits off',
             { visitorId: 'v-1' },
             {},
-            'api',
             'cookieless:203.0.113.7',
             'address',
             'address',
@@ -760,21 +729,20 @@ test('an anonymous call past its own daily count or its address ceiling is a 429
             'key the store lacks',
             { answer: { kind: 'invalid' } },
             { 'x-api-key': KEY },
-            'api',
             'cookieless:203.0.113.7',
             'address',
             'address',
         ],
     ] as const) {
-        const ownKey = `hit:anonday:${surface}:${own}:1000`;
-        const ceilingKey = `hit:anonday:${surface}:addr:203.0.113.7:5000`;
+        const ownKey = `hit:anonday:api:${own}:1000`;
+        const ceilingKey = `hit:anonday:api:addr:203.0.113.7:5000`;
         const admitted = world({
             ...setting,
             anonymousLimits: DAILY_ON,
             anonymousDailyUsed: 999,
             addressDailyUsed: 4999,
         });
-        const last = await decide(admitted.deps, headers, { surface });
+        const last = await decide(admitted.deps, headers);
 
         // The 1,000th call on its own count, and the 5,000th at the address, are within both.
         assert.ok(admitted.calls.includes(ownKey), name);
@@ -786,7 +754,7 @@ test('an anonymous call past its own daily count or its address ceiling is a 429
             [{ addressDailyUsed: 5000 }, '5000', 'address'],
         ] as const) {
             const spent = world({ ...setting, anonymousLimits: DAILY_ON, ...used });
-            const access = await decide(spent.deps, headers, { surface });
+            const access = await decide(spent.deps, headers);
             const document = await access.refusal!.json();
 
             assert.equal(access.refusal?.status, 429, name);
@@ -831,8 +799,8 @@ const countingDaily = (daily: number, dailyAddress: number) => {
         visitorLimits: true,
         anonymousLimits: {
             ...LIMITS,
-            daily: { api: daily, datasets: daily },
-            dailyAddress: { api: dailyAddress, datasets: dailyAddress },
+            daily,
+            dailyAddress,
         },
     });
     let visitorId: string | null = null;
@@ -904,13 +872,13 @@ test('no daily count runs for a caller that opts out, a 0 allowance, mcp or pin'
         ['daily false', DAILY_ON, { daily: false }, []],
         [
             '0 own allowance',
-            { ...DAILY_ON, daily: { api: 0, datasets: 1000 } },
+            { ...DAILY_ON, daily: 0 },
             {},
             ['hit:anonday:api:addr:203.0.113.7:5000'],
         ],
         [
             '0 ceiling',
-            { ...DAILY_ON, dailyAddress: { api: 0, datasets: 5000 } },
+            { ...DAILY_ON, dailyAddress: 0 },
             {},
             ['hit:anonday:api:cookieless:203.0.113.7:1000'],
         ],

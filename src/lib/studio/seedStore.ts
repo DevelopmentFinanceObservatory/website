@@ -1,6 +1,6 @@
 /**
- * Seeds on their way from the search page to Studio. A seed runs to 420 KB,
- * too large for a URL, so the search page writes the seeds to
+ * Seeds on their way from the search page to Studio. An answer's seeds can be
+ * too large for a URL, so the search page writes them to
  * `sessionStorage` under a random token and puts the token in `/studio`'s
  * `seed` parameter. Studio takes them back once, for the first turn.
  *

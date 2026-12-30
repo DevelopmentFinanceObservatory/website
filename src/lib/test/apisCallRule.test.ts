@@ -57,7 +57,7 @@ test('a module that reads dfo-apis calls no fetch directly', async () => {
         'Math.random() > 1 ? a : b',
     ]);
     // A module the configuration names is outside the rule.
-    assert.deepEqual(await refused(source, 'src/lib/search/searchClient.ts'), []);
+    assert.deepEqual(await refused(source, 'src/lib/docs/reference/served.ts'), []);
 });
 
 test('the rule covers every module of src, db and scripts, components included', async () => {

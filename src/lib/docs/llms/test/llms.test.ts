@@ -14,7 +14,8 @@ import test from 'node:test';
 
 import '../../../test/serverModules.ts';
 
-import { CACHE } from '../../../test/contractBodies.ts';
+import { CACHE, problemReply } from '../../../test/contractBodies.ts';
+import { SERVICE_TOKEN, setEnv, withMetadata } from '../../../test/siteProof.ts';
 
 process.env.DOCS_CORPUS_DIR = path.join(import.meta.dirname, '../../test/fixtures/corpus');
 
@@ -293,4 +294,35 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type') ?? '', /^text\/markdown\b/);
     assert.match(await response.text(), /^# Get definition\n\n`GET \/v2\/datasets\/\{id\}`/);
+});
+
+test('at the public address the read of the API document proves the site', async (t) => {
+    setEnv(t, {
+        SEARCH_API_BASE: 'https://apis.test',
+        DOCS_API_REFERENCE: 'on',
+        K_SERVICE: 'website',
+        APIS_PUBLIC_ADDRESS: 'true',
+    });
+    t.mock.method(console, 'warn', () => {});
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('dfo.docs.apiReference')];
+
+    // A copy of the module that holds no reference yet.
+    const { apiReference } = (await import(
+        // @ts-expect-error -- the query makes Node load the module afresh, and names no file
+        '../../reference/served.ts?unread'
+    )) as typeof import('../../reference/served');
+    const proofs: (string | null)[] = [];
+
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (_url: string, init?: RequestInit) => {
+            proofs.push(new Headers(init?.headers).get('x-dfo-service-token'));
+
+            return problemReply(503, 'service_unavailable');
+        }),
+    );
+    await apiReference();
+
+    assert.deepEqual(proofs, [SERVICE_TOKEN]);
 });

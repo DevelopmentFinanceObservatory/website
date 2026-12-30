@@ -359,8 +359,6 @@ $table-head-cover: rem(48);
 // A part that still needs a decision (candidates), or can't offer one
 // (no_data/unsupported): a dashed underline instead of the solid one, so a
 // phrase asking for attention reads differently from an ordinary edit slot.
-// UnresolvedToken (no_data/unsupported) reuses this on a plain, non-clickable
-// span — no cursor, no hover fill.
 .slotMarked {
     position: relative;
     z-index: 0;
@@ -806,16 +804,6 @@ span.slotMarked {
     margin-top: rem(8);
     font-family: var(--font-outfit);
     color: var(--color-red);
-}
-
-// What a download will hold when the search could not confirm it, under
-// the Download button.
-.downloadNote {
-    @include font-size(11px, 1.3);
-
-    margin-top: rem(8);
-    font-family: var(--font-outfit);
-    color: var(--color-sage);
 }
 
 // The country list inside the default-scope place picker (216 rows), under

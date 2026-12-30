@@ -18,7 +18,7 @@ import type { NextRequest } from 'next/server';
 
 const { downloadAllowance } = await import('../storedFile.ts');
 const { accessDeps } = await import('../../proxy/forward.ts');
-const { BACKSTOP_LIMITS, COOKIELESS_LIMITS, LIMITS } = await import('../../proxy/rateLimit.ts');
+const { BACKSTOP_LIMIT, COOKIELESS_LIMIT, LIMITS } = await import('../../proxy/rateLimit.ts');
 const { mintVisitorToken, visitorKey } = await import('../../proxy/visitor.ts');
 
 test('downloadAllowance: counts per visitor with a valid visitor token, else on the cookieless count', async (t) => {
@@ -91,9 +91,9 @@ test('downloadAllowance: counts per visitor with a valid visitor token, else on 
     assert.equal(cookieless.headers['x-dfo-limit-tier'], 'address');
     assert.deepEqual(log, [
         `visitor:api:${LIMITS.api}`,
-        `backstop:api:${BACKSTOP_LIMITS.api}`,
-        `cookieless:api:${COOKIELESS_LIMITS.api}`,
-        `backstop:api:${BACKSTOP_LIMITS.api}`,
+        `backstop:api:${BACKSTOP_LIMIT}`,
+        `cookieless:api:${COOKIELESS_LIMIT}`,
+        `backstop:api:${BACKSTOP_LIMIT}`,
     ]);
 
     allowed = false;
