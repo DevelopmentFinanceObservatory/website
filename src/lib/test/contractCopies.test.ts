@@ -1,6 +1,7 @@
 /**
  * `scripts/check-contract-copies.mjs` over a tree of its own, with a `gh` that
- * serves the apis files from a directory per ref.
+ * serves the apis files from a directory per ref and, as `gh api` does, replaces
+ * the escaped control characters of a JSON body.
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -18,10 +19,13 @@ const COMMIT = 'a'.repeat(40);
 
 const GH = `#!/usr/bin/env node
 const { readFileSync, existsSync } = require('node:fs');
-const [, , , address] = process.argv;
-const resource = address.replace('repos/DevelopmentFinanceObservatory/apis/', '');
+const resource = process.argv[3].replace('repos/DevelopmentFinanceObservatory/apis/', '');
+const answer = (text) => process.stdout.write(text.replaceAll('\\\\u0000', '^@'));
 if (resource.startsWith('compare/')) {
-    console.log(readFileSync('upstream/status', 'utf8'));
+    answer(readFileSync('upstream/status', 'utf8'));
+} else if (resource.startsWith('git/blobs/')) {
+    const file = Buffer.from(resource.slice('git/blobs/'.length), 'base64url').toString();
+    answer(JSON.stringify({ content: readFileSync(file, 'base64') }));
 } else {
     const [, path, ref] = /^contents\\/(.+)\\?ref=(.+)$/.exec(resource);
     const file = 'upstream/' + ref + '/' + path;
@@ -29,7 +33,12 @@ if (resource.startsWith('compare/')) {
         console.error('gh: Not Found (HTTP 404)');
         process.exit(1);
     }
-    process.stdout.write(readFileSync(file));
+    const raw = process.argv.some((option) => option.includes('raw'));
+    answer(
+        raw
+            ? readFileSync(file, 'utf8')
+            : JSON.stringify({ sha: Buffer.from(file).toString('base64url') }),
+    );
 }
 `;
 
@@ -52,9 +61,9 @@ const checkout = (t: TestContext) => {
         [TOMBSTONES, 'contract/client/route-tombstones.json'],
         [STRICT, 'contract/v2/openapi.strict.json'],
     ] as const) {
-        write(copy, `{ "from": "${path}" }`);
+        write(copy, `{ "from": "${path}", "pattern": "[^\\\\u0000]" }`);
         for (const ref of [COMMIT, 'v2']) {
-            write(`upstream/${ref}/${path}`, `{"from":"${path}"}`);
+            write(`upstream/${ref}/${path}`, `{"from":"${path}","pattern":"[^\\\\u0000]"}`);
         }
     }
 
