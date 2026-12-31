@@ -229,7 +229,7 @@ test("More Info says of a card's data what its slot does, in the words of the pa
 
         assert.equal(
             viewOn(on({ ended: '2027-03-03T09:00:00Z' })).live,
-            'No longer updates · figures as of 3 Mar 2027',
+            'Data through 2022 · no longer updates · last checked 3 Mar 2027',
             name,
         );
 
@@ -273,7 +273,7 @@ test('a stale card says so on its face, unless the canvas says it of every card'
 
     const [march, april] = [{ ended: '2027-03-03T09:00:00Z' }, { ended: '2027-04-05T09:00:00Z' }];
     const lines = ['3 Mar 2027', '5 Apr 2027'].map(
-        (day) => `No longer updates · figures as of ${day}`,
+        (day) => `Data through 2023 · no longer updates · last checked ${day}`,
     );
 
     assert.deepEqual(faces(march, 'current'), [lines[0], null]);

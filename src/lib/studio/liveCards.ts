@@ -312,7 +312,7 @@ const canvasStaleness = (live: Pick<LiveCanvas, 'states' | 'served'>): 'stale' |
         return 'stale';
     }
 
-    return new Set(ended.map(endedText)).size === 1 ? ended[0] : { ended: null };
+    return new Set(ended.map((each) => endedText(each))).size === 1 ? ended[0] : { ended: null };
 };
 
 /** Whether no card a live canvas has drawn is from a slot that is up to date. */
@@ -337,14 +337,17 @@ export const staleText = (through?: string | null): string =>
     through ? `Data through ${through} · may not be the latest` : 'Data may not be the latest';
 
 /** What the live note, a card's face and its More Info say of data that
- *  nothing updates any more. The date is the UTC day the figures were last
- *  checked. */
-export const endedText = ({ ended }: Ended): string => {
+ *  nothing updates any more, which runs `through` the period given, when it
+ *  is known. The date is the UTC day of its last check for newer data. */
+export const endedText = ({ ended }: Ended, through?: string | null): string => {
     const checked = ended ? new Date(ended) : null;
 
-    return checked && !Number.isNaN(checked.getTime())
-        ? `No longer updates · figures as of ${shortDateText(checked)}`
-        : 'No longer updates';
+    return [
+        through ? `Data through ${through} · no longer updates` : 'No longer updates',
+        ...(checked && !Number.isNaN(checked.getTime())
+            ? [`last checked ${shortDateText(checked)}`]
+            : []),
+    ].join(' · ');
 };
 
 // What a later version of a live card would do wrong, by the cause dfo-apis refused it for.
@@ -388,7 +391,7 @@ export const liveNote = (
     const written = live.createdAt ? new Date(live.createdAt) : null;
     const current = through ? `Live data through ${through}` : 'Live data';
     const staleness = canvasStaleness(live);
-    const stale = isEnded(staleness) ? endedText(staleness) : staleText(through);
+    const stale = isEnded(staleness) ? endedText(staleness, through) : staleText(through);
     const data = staleness ? stale : current;
 
     return written && !Number.isNaN(written.getTime())

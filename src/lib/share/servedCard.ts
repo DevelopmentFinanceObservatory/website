@@ -74,6 +74,15 @@ export const freshnessOf = (value: unknown): SlotFreshness | null => {
 export const isEnded = (freshness: SlotFreshness | null): freshness is { ended: string | null } =>
     typeof freshness === 'object' && freshness !== null;
 
+/** Whether every card `loads` drew or valued, at least one, is of a slot nothing updates any more. */
+export const allEnded = (
+    loads: readonly { state: string; freshness?: SlotFreshness | null }[],
+): boolean => {
+    const read = loads.filter(({ state }) => state === 'drawn' || state === 'valued');
+
+    return read.length > 0 && read.every(({ freshness = null }) => isEnded(freshness));
+};
+
 /**
  * The reference of a card drawn at `at` from a read that served `card` on
  * `frame`, or null for a read that names no frame, which no download can

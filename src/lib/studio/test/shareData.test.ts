@@ -1300,6 +1300,11 @@ const creditedTo = (body: ReturnType<typeof slotBody>, label: string) => ({
 });
 
 const drawn = () => Response.json(slotBody(1, DATASET_FRAME));
+const endedSlot = () =>
+    Response.json(
+        { ...slotBody(1, DATASET_FRAME), freshness: 'ended' },
+        { headers: { 'x-dfo-checked-at': '2027-03-03T09:00:00+00:00' } },
+    );
 
 for (const [label, mode, slug, reply, body] of [
     [
@@ -1960,6 +1965,28 @@ test('the Library page builds the embed text the route answers, from its own car
                 links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
                 complete: true,
             },
+        ],
+        [
+            'a live card share nothing updates any more',
+            recordOf({ kind: 'card', mode: 'live' }),
+            endedSlot,
+            citedBy(null),
+            {
+                lines: [SOURCE_LINE],
+                links: [PAGE_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+                complete: true,
+            },
+        ],
+        [
+            'a live canvas with one card nothing updates any more',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : drawn()),
+            citedBy('library-page'),
+            { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
         ],
         [
             'a live canvas whose refused card a stored citation credits',

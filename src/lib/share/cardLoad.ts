@@ -610,9 +610,14 @@ export const cachedCardLoad = async (
 
 /** What a read of a card gives a reader of its info and values alone
  *  (`cachedCardValues`): the card's info and its values, with rows made on
- *  demand, in place of a drawn card. */
+ *  demand, in place of a drawn card, and its frame's freshness. */
 export type ValuesLoad =
-    | { state: 'valued'; info: CardInfo | undefined; values: CardValues }
+    | {
+          state: 'valued';
+          info: CardInfo | undefined;
+          values: CardValues;
+          freshness: SlotFreshness | null;
+      }
     | { state: 'absent'; reason: 'no_data' }
     | FailedLoad;
 
@@ -635,7 +640,9 @@ export const cachedCardValues = async (
 
     const valued = liveCardValuesOf(held, entry.card);
 
-    return valued ? { state: 'valued', ...valued } : { state: 'absent', reason: 'no_data' };
+    return valued
+        ? { state: 'valued', ...valued, freshness: entry.freshness }
+        : { state: 'absent', reason: 'no_data' };
 };
 
 /**

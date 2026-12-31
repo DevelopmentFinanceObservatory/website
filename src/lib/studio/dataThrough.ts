@@ -106,11 +106,13 @@ export const liveDataThrough = (widgets: readonly Widget[], live: LiveCanvas): s
 const staleLineOf = (widget: Widget, live: LiveCanvas): string | null => {
     const freshness = cardFreshnessOf(live, widget.id);
 
+    const through = liveDataThrough([widget], live);
+
     if (isEnded(freshness)) {
-        return endedText(freshness);
+        return endedText(freshness, through);
     }
 
-    return freshness === 'stale' ? staleText(liveDataThrough([widget], live)) : null;
+    return freshness === 'stale' ? staleText(through) : null;
 };
 
 /** What a card of a live canvas says on its face when its data may not be the
