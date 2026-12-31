@@ -829,6 +829,42 @@ test('a chart of ranks is marked as one, and a revision whose payload does not s
     assert.equal(asChart(reviseWidget(amounts, revisedFrame(3, ranks))).ordinal, true);
 });
 
+test('a chart keeps the log scale and the bounds its author fixed, and a revision without them clears them', () => {
+    const axis = (stated: object) =>
+        envelope({
+            type: 'line_chart',
+            title,
+            series: [series('Kenya', [{ period: '2023', value: 40 }])],
+            y_axis: { label: 'ODA', ...stated },
+        });
+    const drawn = asChart(
+        widgetFromComponent(
+            frame('line_chart', axis({ scale: 'log', range: { min: 10, max: null } })),
+        ),
+    );
+
+    assert.deepEqual(drawn.valueAxis, { log: true, min: 10 });
+    assert.equal(
+        'valueAxis' in
+            reviseWidget(
+                drawn,
+                revisedFrame(2, axis({ scale: 'linear', range: { min: null, max: null } })),
+            ),
+        false,
+    );
+
+    const { component } = entityBarChart;
+    const bars = envelope({
+        ...component,
+        value_axis: { scale: 'linear', range: { min: 0, max: 100_000 } },
+    });
+
+    assert.deepEqual(asChart(reviseWidget(drawn, revisedFrame(3, bars))).valueAxis, {
+        min: 0,
+        max: 100_000,
+    });
+});
+
 test('a revised chart takes its unit from the revised frame', () => {
     const drawn = asChart(
         widgetFromComponent({

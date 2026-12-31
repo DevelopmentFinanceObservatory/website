@@ -15,6 +15,7 @@ import { build } from 'esbuild';
 
 import { readSketch } from '../../../components/organisms/Studio/canvas/sketch.ts';
 import type * as ChartSetup from '../../../components/organisms/Studio/canvas/chart/chartSetup.ts';
+import type { ValueAxis } from '../../chat/widgets.ts';
 import { DEFAULT_THEME, deriveTheme } from '../theme.ts';
 
 const REPO = join(import.meta.dirname, '../../../..');
@@ -242,7 +243,10 @@ for (const kind of ['line', 'ranking'] as const) {
 }
 
 // A line through `values`, one a year, on the value axis `ordinal` picks.
-const line = (values: number[], options: { ordinal?: boolean; spark?: boolean }) =>
+const line = (
+    values: number[],
+    options: { ordinal?: boolean; spark?: boolean; valueAxis?: ValueAxis },
+) =>
     new chartjs.Chart(context(240), {
         type: 'line',
         platform: class extends chartjs.BasicPlatform {
@@ -279,6 +283,46 @@ test('a line of ranks has whole ticks from 1 at its top, and a line of amounts r
 
     assert.equal(y!.min, 0);
     assert.equal(y!.getPixelForValue(0), y!.bottom);
+});
+
+test('a line keeps the bounds its author fixed, and a log axis runs between powers of ten', () => {
+    const axis = (values: number[], valueAxis: ValueAxis, spark = false) => {
+        const { y } = line(values, { valueAxis, spark }).scales;
+
+        return { y: y!, ticks: y!.ticks.map(({ value }) => Number(value.toPrecision(3))) };
+    };
+    const fixed = axis([60, 80], { min: 50, max: 100 });
+
+    assert.deepEqual([fixed.y.min, fixed.y.max], [50, 100]);
+    assert.equal(axis([60, 80], { min: 50 }).y.min, 50);
+    assert.equal(axis([60, 80], { max: 100 }).y.min, 0);
+
+    for (const [values, stated, low, high, ticks] of [
+        [[3, 40_000], {}, 1, 100_000, [1, 10, 100, 1000, 10_000, 100_000]],
+        [[0.002, 900_000], {}, 0.001, 1_000_000, [0.001, 0.1, 10, 1000, 100_000]],
+        [[20, 60], {}, 10, 100, [10, 17.8, 31.6, 56.2, 100]],
+        [[10, 10], {}, 1, 100, [1, 10, 100]],
+        [[20, 4000], { min: 5, max: 5000 }, 5, 5000, [10, 100, 1000]],
+    ] as [number[], ValueAxis, number, number, number[]][]) {
+        for (const spark of [false, true]) {
+            const drawn = axis(values, { log: true, ...stated }, spark);
+
+            assert.ok(Math.abs(drawn.y.min / low - 1) < 1e-9, String(values));
+            assert.ok(Math.abs(drawn.y.max / high - 1) < 1e-9, String(values));
+            if (!spark) assert.deepEqual(drawn.ticks, ticks);
+        }
+    }
+
+    assert.deepEqual(
+        axis([0.002, 0.007], { log: true }).y.ticks.map(({ label }) => label),
+        ['0.001', '0.0018', '0.0032', '0.0056', '0.01'],
+    );
+
+    const { y } = axis([1, 10, 100], { log: true });
+
+    assert.match(String((y.options as { title?: { text: string } }).title?.text), /log scale$/);
+
+    assert.ok(Math.abs(y.getPixelForValue(10) - (y.top + y.bottom) / 2) < 1e-6);
 });
 
 test('a sparkline of ranks has the first rank at its top', () => {

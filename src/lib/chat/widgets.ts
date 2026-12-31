@@ -153,6 +153,9 @@ export type KeyNumberWidget = {
     planStep?: PlanStepLink;
 };
 
+/** A bound left out follows the data. */
+export type ValueAxis = { log?: true; min?: number; max?: number };
+
 export type ChartWidget = {
     kind: 'chart';
     id: string;
@@ -167,6 +170,8 @@ export type ChartWidget = {
     /** The values are ranks, 1 being first, as the API states. A line has
      *  rank 1 at the top. */
     ordinal?: true;
+    /** The value axis the card's author fixed. */
+    valueAxis?: ValueAxis;
     ref?: CardRef;
     frame?: FrameRef;
     data?: CardData;
