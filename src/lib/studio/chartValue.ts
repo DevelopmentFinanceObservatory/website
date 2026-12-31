@@ -6,8 +6,7 @@
  * handing it back.
  */
 
-import { formatAxis } from '../chat/widgets.ts';
-import { unitWords } from './statFace.ts';
+import { figureText, unitWords } from './statFace.ts';
 
 /** The options entry that carries the chart's unit ("Percent", "USD"). */
 export const valueUnitOption = (unit: string | undefined): { valueUnit: string | undefined } => ({
@@ -32,7 +31,7 @@ const pointValue = (chart: { options: unknown }, parsed: Point): number =>
  *  once the chart is transposed. A percentage carries its % sign ("5.33%");
  *  any other unit is left to `tooltipUnit`. */
 export const tooltipValue = (chart: { options: unknown }, parsed: Point): string =>
-    formatAxis(pointValue(chart, parsed), (chart.options as { valueUnit?: string }).valueUnit);
+    figureText(pointValue(chart, parsed), (chart.options as { valueUnit?: string }).valueUnit);
 
 /** The chart's unit in words ("US Dollar"), which the tooltip shows once
  *  for all its series, or null for a percentage or a chart with no unit.

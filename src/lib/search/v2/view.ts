@@ -58,7 +58,7 @@ import type {
 } from './types.ts';
 import type { DescriptionUnit } from '../../studio/description.ts';
 import { unitWords } from '../../studio/descriptionBlocks.ts';
-import { shownUnit } from '../../studio/statFace.ts';
+import { figureText, shownUnit, unitWords as unitName } from '../../studio/statFace.ts';
 import { labelsOf, savedEditPart, warningText } from './warnings.ts';
 import type { EditKind } from '../searchEvents.ts';
 import { isWithdrawn, WITHDRAWAL_CHECK_FAILED, WITHDRAWN_CODE } from '../withdrawn.ts';
@@ -154,7 +154,6 @@ export const editKindOf = (action: ViewAction): EditKind => {
 // ---------------------------------------------------------------------------
 
 const countFormat = new Intl.NumberFormat('en-US');
-const valueFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
 /** "1,284 rows", or "up to 1,284 rows" when the count is not exact; null
  *  for an uncounted one. */
@@ -1308,10 +1307,10 @@ export const looseMatch = (part: Part): LooseMatch | null => {
 export type PreviewView = {
     label: string | null;
     period: string | null;
-    /** the value as the engine sent it, US separators, at most two
-     *  decimals; an em dash for no value */
+    /** the value in its unit, at most two decimals; an em dash for no value */
     value: string;
-    /** in words, for the value beside it */
+    /** in words, for the value beside it; null for a percentage, whose value
+     *  has the sign */
     unit: string | null;
 };
 
@@ -1322,8 +1321,9 @@ export const previewView = (preview: PartPreview | undefined): PreviewView | nul
         ? {
               label: preview.label ?? null,
               period: preview.period ?? null,
-              value: preview.value == null ? '—' : valueFormat.format(preview.value),
-              unit: shownUnit(preview.unit, preview.value ?? undefined),
+              value:
+                  preview.value == null ? '—' : figureText(preview.value, preview.unit, 'grouped'),
+              unit: unitName(preview.unit, preview.value ?? undefined),
           }
         : null;
 
@@ -1370,16 +1370,12 @@ const ungroupedFormat = new Intl.NumberFormat('en-US', {
     useGrouping: false,
 });
 
-/** A cell's text: a string as sent, a number in US format with at most two
- *  decimals; null for a value with no text. Only the value column groups its
- *  thousands. */
-const cellText = (value: unknown, key: string): string | null => {
+/** A cell's text: a string as sent, a number that is no figure, such as a
+ *  year, ungrouped; null for a value with no text. */
+const cellText = (value: unknown): string | null => {
     if (typeof value === 'string') return value;
-    if (typeof value === 'number') {
-        return (key === 'value' ? valueFormat : ungroupedFormat).format(value);
-    }
 
-    return null;
+    return typeof value === 'number' ? ungroupedFormat.format(value) : null;
 };
 
 /** A column key as a heading: financingRecipient and time_period read
@@ -1405,14 +1401,14 @@ const LABEL_SUFFIX = '_label';
 /** The text of a row's cell in column `key`. A label column (a role's, or
  *  `stat_var_label`) with no name in it reads the id beside it. */
 const columnText = (row: Record<string, unknown>, key: string): string | null =>
-    cellText(row[key], key) ??
-    (key.endsWith(LABEL_SUFFIX) ? cellText(row[key.slice(0, -LABEL_SUFFIX.length)], key) : null);
+    cellText(row[key]) ??
+    (key.endsWith(LABEL_SUFFIX) ? cellText(row[key.slice(0, -LABEL_SUFFIX.length)]) : null);
 
 /** What a cell names, by which rows are told apart: a label column's id,
  *  since two ids can share one label. */
 const columnIdentity = (row: Record<string, unknown>, key: string): string | null =>
-    (key.endsWith(LABEL_SUFFIX) ? cellText(row[key.slice(0, -LABEL_SUFFIX.length)], key) : null) ??
-    cellText(row[key], key);
+    (key.endsWith(LABEL_SUFFIX) ? cellText(row[key.slice(0, -LABEL_SUFFIX.length)]) : null) ??
+    cellText(row[key]);
 
 /** Reads the text of each of `rows` in column `key`, with the id beside a
  *  name that two ids share. */
@@ -1487,7 +1483,7 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
         page.total?.dimensions?.flatMap(({ name, count }) => (count === 1 ? [name] : [])),
     );
     const present = [...new Set(page.items.flatMap((row) => Object.keys(row)))].filter((key) =>
-        page.items.some((row) => cellText(row[key], key) !== null),
+        page.items.some((row) => cellText(row[key]) !== null),
     );
     const replaced = new Set(
         present
@@ -1515,16 +1511,30 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
         .toSorted((a, b) => rank(a) - rank(b))
         .map((key) => ({ key, label: amountHeading(key) ?? columnLabel(name(key)) }));
 
+    const { amounts_unit: amounts } = page;
+    const amountsUnit = amounts && 'label' in amounts ? amounts.label : null;
+
     const readers = columns.map(({ key }) => {
         if (AMOUNTS.has(key)) {
             return (row: Record<string, unknown>) => {
                 const amount = row[key];
 
-                return typeof amount === 'number' ? valueFormat.format(amount) : '';
+                return typeof amount === 'number' ? figureText(amount, amountsUnit, 'grouped') : '';
             };
         }
 
         const read = columnReader(page.items, key);
+
+        if (key === 'value') {
+            return (row: Record<string, unknown>) =>
+                typeof row.value === 'number'
+                    ? figureText(
+                          row.value,
+                          typeof row.unit === 'string' ? row.unit : null,
+                          'grouped',
+                      )
+                    : read(row);
+        }
 
         return key === 'unit'
             ? (row: Record<string, unknown>) =>

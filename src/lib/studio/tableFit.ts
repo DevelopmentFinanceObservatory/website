@@ -17,8 +17,9 @@
 
 import type { CardData, TableWidget } from '../chat/widgets.ts';
 import { footPx } from './footFit.ts';
-import { shownUnit } from './statFace.ts';
+import { type Figure, shownUnit } from './statFace.ts';
 import {
+    cellText,
     cellValue,
     repeatedNames,
     type TableCell,
@@ -218,7 +219,7 @@ export type TableCells = Pick<TableWidget, 'columns' | 'rows' | 'namesColumn'>;
  *  names (`namesColumn: 0`) under a blank header. Run it on the widget's raw
  *  cells, before `tableView`, so the display rules apply to the axis shown. */
 export const transposed = ({ columns, rows }: TableCells): TableCells => ({
-    columns: ['', ...rows.map((row) => row[0] ?? '—')],
+    columns: ['', ...rows.map((row) => cellText(row[0] ?? '—'))],
     rows: columns.slice(1).map((name, at) => [name, ...rows.map((row) => row[at + 1] ?? '—')]),
     namesColumn: 0,
 });
@@ -253,7 +254,7 @@ export const shouldTranspose = (
     return tableWidthCells({ view: turnedView, transposed: true }) <= TABLE_WIDTH_DEFAULT;
 };
 
-const cellText = (cell: CardData['rows'][number][number]): string =>
+const dataText = (cell: CardData['rows'][number][number]): string =>
     cell == null ? '' : String(cell);
 
 /** The one unit every row of the widget is in, or null. `info.unit` names
@@ -267,7 +268,7 @@ export const tableUnit = ({ info, data }: Pick<TableWidget, 'info' | 'data'>): s
     }
 
     const at = data ? data.columns.findIndex(({ key }) => key === 'unit') : -1;
-    const varies = at >= 0 && new Set(data?.rows.map((row) => cellText(row[at]))).size > 1;
+    const varies = at >= 0 && new Set(data?.rows.map((row) => dataText(row[at]))).size > 1;
 
     return varies ? null : shownUnit(unit);
 };
@@ -279,14 +280,18 @@ const wordedRows = ({
     rows,
     series,
     data,
-}: Pick<TableWidget, 'columns' | 'rows' | 'series' | 'data'>): string[][] => {
+}: Pick<TableWidget, 'columns' | 'rows' | 'series' | 'data'>): (string | Figure)[][] => {
     const label = data?.columns.find(({ key }) => key === 'unit')?.label;
     const at = series || label === undefined ? -1 : columns.lastIndexOf(label);
 
     return at < 0
         ? rows
         : rows.map((row) =>
-              row.with(at, shownUnit(row[at], cellValue(row.at(-1) ?? '') ?? undefined) ?? ''),
+              row.with(
+                  at,
+                  shownUnit(cellText(row[at] ?? ''), cellValue(row.at(-1) ?? '') ?? undefined) ??
+                      '',
+              ),
           );
 };
 
