@@ -2000,6 +2000,21 @@ test('the Library page builds the embed text the route answers, from its own car
             { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
         ],
         [
+            'a live canvas with one card nothing updates any more and one refused',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : refused()),
+            citedBy('library-page', [oecd, oecd]),
+            {
+                lines: ['Sources: World Development Indicators (CC BY 4.0) and OECD CRS.'],
+                links: [LIBRARY_LATEST],
+                complete: true,
+            },
+        ],
+        [
             'a live canvas with one card nothing updates any more and one unread',
             recordOf({
                 mode: 'live',
