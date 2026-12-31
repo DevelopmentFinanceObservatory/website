@@ -11,6 +11,7 @@ import {
     PointElement,
     Scale,
     type ScriptableContext,
+    type Tick,
     Tooltip,
     TooltipModel,
 } from 'chart.js';
@@ -19,7 +20,6 @@ import type { CSSProperties } from 'react';
 import styles from '../cards/ChartCard.module.scss';
 import { readSketch, type SketchEdge } from '../sketch';
 
-import { formatAxis } from '@/lib/chat/widgets';
 import {
     GUTTER_SHARE,
     LABEL_LINE_HEIGHT,
@@ -36,6 +36,7 @@ import {
     valueUnitOption,
 } from '@/lib/studio/chartValue';
 import { legendLabels } from '@/lib/studio/seriesLabels';
+import { figureText, tickText } from '@/lib/studio/statFace';
 import type { SeriesPair, ThemeDerived } from '@/lib/studio/theme';
 
 /**
@@ -786,7 +787,10 @@ export const buildChartOptions = (
                 font: labelFont,
                 // A touch of air between the values and the plot.
                 padding: 6 * scale,
-                callback: (value: number | string) => formatAxis(Number(value), unit),
+                callback: (value: number | string, _: number, [first, second]: Tick[]) =>
+                    first && second
+                        ? tickText(Number(value), unit, second.value - first.value)
+                        : figureText(Number(value), unit),
             },
         },
     };

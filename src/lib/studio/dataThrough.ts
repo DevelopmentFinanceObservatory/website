@@ -7,12 +7,14 @@
 import { cardDescription } from './infoPanel.ts';
 import {
     cardFreshnessOf,
+    endedText,
     isLiveCanvas,
-    isStaleCanvas,
+    noteCovers,
     type LiveCanvas,
     staleText,
 } from './liveCards.ts';
 import { lastPoint } from './period.ts';
+import { isEnded } from '../share/servedCard.ts';
 import type { CardInfo, Widget } from '../chat/widgets.ts';
 
 /** One card's data dates. Either is null when the card does not say. */
@@ -100,24 +102,42 @@ export const liveDataThrough = (widgets: readonly Widget[], live: LiveCanvas): s
             }),
     );
 
+// What is said of a card whose slot is not up to date, or null.
+const staleLineOf = (widget: Widget, live: LiveCanvas): string | null => {
+    const freshness = cardFreshnessOf(live, widget.id);
+
+    const through = liveDataThrough([widget], live);
+
+    if (isEnded(freshness)) {
+        return endedText(freshness, through);
+    }
+
+    return freshness === 'stale' ? staleText(through) : null;
+};
+
 /** What a card of a live canvas says on its face when its data may not be the
- *  latest, or undefined when it is current or the canvas's note says it for
- *  every card. */
-export const faceStaleLine = (widget: Widget, live: LiveCanvas | undefined): string | undefined =>
-    isLiveCanvas(live) && !isStaleCanvas(live) && cardFreshnessOf(live, widget.id) === 'stale'
-        ? staleText(liveDataThrough([widget], live))
+ *  latest or no longer updates, or undefined when it is current or the
+ *  canvas's note says it for every card. */
+export const faceStaleLine = (widget: Widget, live: LiveCanvas | undefined): string | undefined => {
+    const freshness = isLiveCanvas(live) ? cardFreshnessOf(live, widget.id) : null;
+
+    return live && freshness && !noteCovers(live, freshness)
+        ? (staleLineOf(widget, live) ?? undefined)
         : undefined;
+};
 
 /** What a card's More Info says of how current its data is, from the slot a
- *  live canvas draws the card from. A `stale` slot gives the words of the
- *  canvas's note. A `current` one says a card rendered live is live. Any other
+ *  live canvas draws the card from. A `stale` or ended slot gives the words of
+ *  the canvas's note. A `current` one says a card rendered live is live. Any other
  *  card, such as one on a page that does not know its slot's freshness, gives
  *  null. */
 export const slotLineOf = (widget: Widget, live: LiveCanvas | undefined): string | null => {
     const freshness = isLiveCanvas(live) ? cardFreshnessOf(live, widget.id) : null;
 
-    if (live && freshness === 'stale') {
-        return staleText(liveDataThrough([widget], live));
+    const line = live && freshness ? staleLineOf(widget, live) : null;
+
+    if (line) {
+        return line;
     }
 
     return freshness === 'current' &&

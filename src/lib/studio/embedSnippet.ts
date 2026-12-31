@@ -27,9 +27,14 @@ export type EmbedFallback = {
 };
 
 /** The link to the page a share is cited by, at `path`: "Data and sources"
- *  for a snapshot, "Latest data" for a live share. */
-export const embedPageLink = (mode: ShareMode, path: string): EmbedFallback['links'][number] => ({
-    label: mode === 'snapshot' ? 'Data and sources' : 'Latest data',
+ *  for a snapshot and for a live share that has `ended`, "Latest data" for any
+ *  other live share. */
+export const embedPageLink = (
+    mode: ShareMode,
+    path: string,
+    ended = false,
+): EmbedFallback['links'][number] => ({
+    label: mode === 'snapshot' || ended ? 'Data and sources' : 'Latest data',
     href: path,
 });
 

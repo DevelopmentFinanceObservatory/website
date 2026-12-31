@@ -985,6 +985,10 @@ test('a preview words the unit for the value beside it', () => {
     );
     assert.equal(previewView({ period: '1960', value: 60, unit: 'Year' })?.unit, 'Years');
     assert.equal(previewView({ period: '1961', value: 1, unit: 'Year' })?.unit, 'Year');
+
+    const grown = previewView({ period: '1961', value: 11.84, unit: 'RelativeChange' });
+
+    assert.deepEqual([grown?.value, grown?.unit], ['1,184%', null]);
 });
 
 test("a preview table shows a role's label in place of its id, code and party columns", () => {
@@ -1084,5 +1088,18 @@ test('the unit token opens a picker only when the answer states unit scope alter
             ]),
         ),
         true,
+    );
+});
+
+test('a preview table writes each value in the unit of its row', () => {
+    const row = (value: number, unit: string) => ({ period: '2022', value, unit });
+    const { columns, rows } = previewTable({
+        items: [row(11.84, 'RelativeChange'), row(5.333, 'Percent'), row(0.0042, 'USDollar')],
+    });
+    const at = columns.findIndex(({ key }) => key === 'value');
+
+    assert.deepEqual(
+        rows.map((cells) => cells[at]),
+        ['1,184%', '5.33%', '0.0042'],
     );
 });

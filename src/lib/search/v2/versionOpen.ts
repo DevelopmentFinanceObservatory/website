@@ -26,7 +26,7 @@ import { apisCall, globalFetch } from '../../apis/call.ts';
 import { asRecord } from '../../asRecord.ts';
 import { SHARE_ID } from '../../chat/apisShares.ts';
 import type { DescriptionUnit } from '../../studio/description.ts';
-import { shownUnit } from '../../studio/statFace.ts';
+import { figureText, shownUnit } from '../../studio/statFace.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
 import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
@@ -248,6 +248,8 @@ export type FactsFile = Pick<FileDigest, 'href' | 'state' | 'bytes'>;
 export type OpenedFacts = {
     id: string;
     dataset: DatasetRef;
+    /** The short name, and the complete text that no other dataset has. */
+    title?: string;
     sentence?: string;
     built_at?: string;
     series?: Series[];
@@ -505,12 +507,20 @@ export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDown
         return file && href ? [{ format, label, href, pending: !fileReady(file) }] : [];
     });
 
-const valueFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
-
 export type SeriesRow = { label: string; unit: string | null; points: string; latest: string };
 
-const pointText = (point: SeriesPoint | undefined): string =>
-    point ? `${valueFormat.format(point.value)} (${point.period})` : '—';
+const pointText = (point: SeriesPoint | undefined, unit: Series['unit']): string =>
+    point ? `${figureText(point.value, unit, 'grouped')} (${point.period})` : '—';
+
+/** What heads an opened version, and its full description where that says more. A version
+ *  without a title is headed by its sentence. */
+export const versionHeading = ({
+    title,
+    sentence,
+}: Pick<OpenedFacts, 'title' | 'sentence'>): { title?: string; description?: string } =>
+    title && sentence && title !== sentence.replace(/\.$/, '')
+        ? { title, description: sentence }
+        : { title: title || sentence };
 
 /** The sentences of a version's warnings, those about amounts counted twice first. */
 export const versionCautions = (facts: Pick<OpenedFacts, 'warnings'>): string[] => {
@@ -530,27 +540,8 @@ export const seriesRows = (facts: Pick<OpenedFacts, 'series'>): SeriesRow[] =>
         unit: shownUnit(series.unit),
         points:
             series.first && series.latest ? `${series.first.period}–${series.latest.period}` : '—',
-        latest: pointText(series.latest),
+        latest: pointText(series.latest, series.unit),
     }));
-
-export type FactsTable = { columns: string[]; rows: string[][] };
-
-const cellText = (value: unknown): string =>
-    value == null
-        ? '—'
-        : typeof value === 'number'
-          ? valueFormat.format(value)
-          : typeof value === 'string'
-            ? value
-            : JSON.stringify(value);
-
-/** The facts' `preview` rows as a table, columns in first-seen order. */
-export const factsTable = (facts: Pick<OpenedFacts, 'preview'>, limit = 10): FactsTable => {
-    const rows = (facts.preview ?? []).slice(0, limit);
-    const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-
-    return { columns, rows: rows.map((row) => columns.map((column) => cellText(row[column]))) };
-};
 
 /** The file a download format names among a version's files. */
 const fileChoice = (format: VersionDownloadLink['format']) => ({
