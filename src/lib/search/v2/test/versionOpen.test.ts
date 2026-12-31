@@ -22,6 +22,7 @@ import {
     versionCautions,
     versionDownloads,
     versionFailureText,
+    versionHeading,
     versionShareBody,
     type OpenedFacts,
     type OpenedShare,
@@ -471,6 +472,16 @@ test("an opened version's warnings read once each, amounts counted twice first",
         'Chad is left out.',
     ]);
     assert.deepEqual(versionCautions({}), []);
+});
+
+test('an opened version is headed by its title, with the sentence under it where that says more', () => {
+    const title = 'Gross ODA per person to Kenya';
+    const sentence = `${title}, 2015 to 2023. Current US dollars per person.`;
+
+    assert.deepEqual(versionHeading({ title, sentence }), { title, description: sentence });
+    assert.deepEqual(versionHeading({ title, sentence: `${title}.` }), { title });
+    assert.deepEqual(versionHeading({ sentence }), { title: sentence });
+    assert.deepEqual(versionHeading({}), { title: undefined });
 });
 
 test("a v2 answer's share body names each part's drawn version under the dataset that version belongs to, and is the request the share route reads", () => {

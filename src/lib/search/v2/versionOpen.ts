@@ -248,6 +248,8 @@ export type FactsFile = Pick<FileDigest, 'href' | 'state' | 'bytes'>;
 export type OpenedFacts = {
     id: string;
     dataset: DatasetRef;
+    /** The short name, and the complete text that no other dataset has. */
+    title?: string;
     sentence?: string;
     built_at?: string;
     series?: Series[];
@@ -511,6 +513,16 @@ export type SeriesRow = { label: string; unit: string | null; points: string; la
 
 const pointText = (point: SeriesPoint | undefined): string =>
     point ? `${valueFormat.format(point.value)} (${point.period})` : '—';
+
+/** What heads an opened version, and its full description where that says more. A version
+ *  without a title is headed by its sentence. */
+export const versionHeading = ({
+    title,
+    sentence,
+}: Pick<OpenedFacts, 'title' | 'sentence'>): { title?: string; description?: string } =>
+    title && sentence && title !== sentence.replace(/\.$/, '')
+        ? { title, description: sentence }
+        : { title: title || sentence };
 
 /** The sentences of a version's warnings, those about amounts counted twice first. */
 export const versionCautions = (facts: Pick<OpenedFacts, 'warnings'>): string[] => {
