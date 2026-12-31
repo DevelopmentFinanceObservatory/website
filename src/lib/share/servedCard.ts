@@ -74,16 +74,6 @@ export const freshnessOf = (value: unknown): SlotFreshness | null => {
 export const isEnded = (freshness: SlotFreshness | null): freshness is { ended: string | null } =>
     typeof freshness === 'object' && freshness !== null;
 
-/** Whether nothing updates any card of `loads` any more: at least one was drawn, and every
- *  one but a note was and has ended. One not drawn may still update, as the canvas's note has it. */
-export const allEnded = (
-    loads: readonly { state: string; reason?: string; freshness?: SlotFreshness | null }[],
-): boolean => {
-    const data = loads.filter(({ reason }) => reason !== 'note');
-
-    return data.length > 0 && data.every(({ freshness = null }) => isEnded(freshness));
-};
-
 /**
  * The reference of a card drawn at `at` from a read that served `card` on
  * `frame`, or null for a read that names no frame, which no download can

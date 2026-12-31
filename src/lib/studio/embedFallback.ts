@@ -49,9 +49,9 @@ import {
     type EmbedPlan,
     embedPlanOf,
     heldValuesOf,
+    planEnded,
 } from '../share/embedPlan.ts';
 import { type EmbedTextCard, embedTextOf } from '../share/embedText.ts';
-import { allEnded } from '../share/servedCard.ts';
 import { CARD_READ_DEADLINE_MS } from '../share/readBudgets.ts';
 import { storedCreditsOf } from '../share/storedCredits.ts';
 import type { CitedShare } from '../library/citableAddress.ts';
@@ -314,7 +314,7 @@ export const embedTextFor = (
                 : embedCardOf(plan.share.id, card.id, card.target, loads.get(card.id)),
         ),
         cited,
-        allEnded([...loads.values()]),
+        planEnded(plan, loads),
     );
 
 // A read `sharesReadFailure` words, or null for any other error.

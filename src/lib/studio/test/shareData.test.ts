@@ -2015,6 +2015,17 @@ test('the Library page builds the embed text the route answers, from its own car
             },
         ],
         [
+            'a live canvas with one card nothing updates any more and one with no slot',
+            recordOf({
+                mode: 'live',
+                slots: [1],
+                widgets: [slotted('c1', 1), { kind: 'chart', id: 'c2', turn: 1, chartType: 'bar' }],
+            }),
+            endedSlot,
+            citedBy('library-page'),
+            { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
             'a live canvas with one card nothing updates any more and one unread',
             recordOf({
                 mode: 'live',

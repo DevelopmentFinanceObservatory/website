@@ -61,7 +61,7 @@ import {
     type ShareCards,
 } from '../share/cachedReads.ts';
 import { cachedCardLoad, type CardLoad, isReadFailure, loadCards } from '../share/cardLoad.ts';
-import { allEnded } from '../share/servedCard.ts';
+import { planEnded } from '../share/embedPlan.ts';
 import { VERSION_WITHDRAWN } from '../search/withdrawn.ts';
 import { REVALIDATE_SECONDS } from '../share/readBudgets.ts';
 import { formatPeriod } from '../studio/period.ts';
@@ -620,6 +620,9 @@ export const libraryPageData = async (
             isWithdrawnLoad(loads[index] as CardLoad) ? [id] : [],
         );
         const { dataIds, embed } = record;
+        const loadsById = new Map(
+            share.cards.map((card, index) => [card.id, loads[index] as CardLoad]),
+        );
 
         return {
             withdrawn:
@@ -650,15 +653,8 @@ export const libraryPageData = async (
                 }),
                 withdrawn,
             },
-            ended: allEnded(loads as CardLoad[]),
-            embedText:
-                cited &&
-                embed &&
-                embedTextFor(
-                    embed,
-                    new Map(share.cards.map((card, index) => [card.id, loads[index] as CardLoad])),
-                    cited,
-                ),
+            ended: embed !== null && planEnded(embed, loadsById),
+            embedText: cited && embed && embedTextFor(embed, loadsById, cited),
         };
     } catch (error) {
         if (!isReadFailure(error)) {
