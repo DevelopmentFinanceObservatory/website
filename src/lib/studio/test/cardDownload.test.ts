@@ -380,6 +380,44 @@ test('fetchCardData: a file whose body stops before its end throws with no code,
     );
 });
 
+test('fetchCardData: a wait asks less often each time, outlasts a rate limit that resets within it, and ends with one that does not', async (t) => {
+    let clock = 0;
+    const waits: number[] = [];
+    let answers: [status: number, code: string, retryAfter: number][] = [];
+
+    t.mock.method(globalThis, 'fetch', async () => {
+        const [status, code, retryAfter] = answers.shift() ?? [];
+
+        return status
+            ? Response.json({ code }, { status, headers: { 'retry-after': String(retryAfter) } })
+            : new Response('data');
+    });
+
+    const download = () =>
+        fetchCardData(
+            REF,
+            { format: 'csv', bundle: true },
+            {
+                now: () => clock,
+                sleep: async (ms) => {
+                    waits.push(ms);
+                    clock += ms;
+                },
+            },
+        );
+
+    answers = [
+        ...Array.from({ length: 4 }, () => [503, 'file_pending', 3] as [number, string, number]),
+        [429, 'rate_limited', 40],
+    ];
+    assert.equal(await (await download()).blob.text(), 'data');
+    assert.deepEqual(waits, [3_000, 4_000, 8_000, 16_000, 40_000]);
+
+    answers = [[429, 'allowance_exhausted', 40_000]];
+    await assert.rejects(download(), { code: 'allowance_exhausted' });
+    assert.equal(waits.length, 5);
+});
+
 test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as gone anywhere else', async (t) => {
     for (const code of ['frame_expired', 'frame_not_served']) {
         const live = cardDownloadMessage(code, { live: true });

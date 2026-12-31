@@ -1,8 +1,7 @@
 'use client';
 
-import { type MouseEvent, useState } from 'react';
+import { type MouseEvent, useEffect, useRef, useState } from 'react';
 
-import { useLeaveSignal } from '@/hooks/useLeaveSignal';
 import { downloadBlob, followsNatively } from '@/lib/download';
 import type { DatasetFormat } from '@/lib/search/searchClient';
 import { CardDownloadError, cardDownloadMessage, fetchDataFile } from '@/lib/studio/cardDownload';
@@ -15,8 +14,18 @@ export type FileLink = { href: string; name: string; format: DatasetFormat; file
  *  one still being written and says why one is refused. Before the page's scripts load, or without
  *  them, each is a plain link to its file. */
 export const FileLinks = ({ files, of }: { files: FileLink[]; of: string }) => {
-    const [status, setStatus] = useState('');
-    const leaveSignal = useLeaveSignal();
+    // What is said of each file, by its name.
+    const [said, setSaid] = useState<Record<string, string>>({});
+    const preparing = useRef(new Set<string>());
+    const leave = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        leave.current = controller;
+
+        return () => controller.abort();
+    }, []);
 
     const download = async (
         event: MouseEvent,
@@ -26,23 +35,30 @@ export const FileLinks = ({ files, of }: { files: FileLink[]; of: string }) => {
 
         event.preventDefault();
 
-        const signal = leaveSignal();
+        if (preparing.current.has(name)) return;
 
-        setStatus(`Preparing ${name}…`);
+        const signal = leave.current?.signal;
+        const say = (text: string) => setSaid((prev) => ({ ...prev, [name]: text }));
+
+        preparing.current.add(name);
+        say(`Preparing ${name}…`);
 
         try {
             const { blob, fileName } = await fetchDataFile(href, { format, fallbackName, signal });
 
-            if (signal.aborted) return;
+            if (signal?.aborted) return;
 
             downloadBlob(blob, fileName);
-            setStatus('');
+            say('');
         } catch (error) {
-            if (signal.aborted) return;
+            if (signal?.aborted) return;
 
-            setStatus(
-                error instanceof CardDownloadError ? error.message : cardDownloadMessage(null),
-            );
+            const why =
+                error instanceof CardDownloadError ? error.message : cardDownloadMessage(null);
+
+            say(`${name}: ${why}`);
+        } finally {
+            preparing.current.delete(name);
         }
     };
 
@@ -62,9 +78,9 @@ export const FileLinks = ({ files, of }: { files: FileLink[]; of: string }) => {
                     </li>
                 ))}
             </ul>
-            <p role="status" className={styles.fileStatus}>
-                {status}
-            </p>
+            <div role="status" className={styles.fileStatus}>
+                {files.map(({ name }) => said[name] && <p key={name}>{said[name]}</p>)}
+            </div>
         </>
     );
 };

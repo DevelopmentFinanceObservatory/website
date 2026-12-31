@@ -365,6 +365,18 @@ test('a card links each format a Studio card offers, and the bundle', () => {
         ...DATASET_FORMATS.map(({ id, label }) => [`Data (${label})`, id === 'csv' ? null : id]),
         ['Version bundle', null],
     ]);
+    // By the id, since the code answers with a redirect to it.
+    const page = rendered({
+        ...common,
+        id: 'comp_00000000000000000000000008',
+        kind: 'page',
+        live: true,
+        share_code: 'Code1234',
+        items: [drawn('table', [row])],
+    });
+
+    assert.match(page, /\/s\/comp_00000000000000000000000008\/data\.csv/);
+    assert.doesNotMatch(page, /Code1234/);
 });
 
 test('a card whose rows were not all read says so, and shows no table and no CSV link', () => {

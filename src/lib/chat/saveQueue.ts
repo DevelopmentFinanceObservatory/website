@@ -1,0 +1,55 @@
+import type { SavedConversation } from './history.ts';
+import type { SaveOutcome } from './historyClient.ts';
+import { changesOf, type ConversationSave, type SaveChange } from './saveChanges.ts';
+
+type Turn = { saved: SavedConversation; answer: Promise<SaveOutcome> };
+
+/**
+ * Sends one page's saves of one conversation, one at a time, since a save that lands late could
+ * undo a newer one. Those made while one is on its way wait as one, the latest, and share its
+ * outcome. Each names what changed since `stored`, the document the server last took, or is sent
+ * whole while there is none.
+ */
+export const createSaveQueue = (
+    stored: SavedConversation | undefined,
+    push: (save: ConversationSave) => Promise<SaveOutcome>,
+): ((saved: SavedConversation) => Promise<SaveOutcome>) => {
+    let base = stored;
+    // The parts of the saves that failed since, any of which can have landed.
+    let unsure: SaveChange[] = [];
+    let last: Promise<unknown> = Promise.resolve();
+    let waiting: Turn | null = null;
+
+    const send = async (saved: SavedConversation): Promise<SaveOutcome> => {
+        const changed = base && changesOf(base, saved, unsure);
+        const outcome = await push(changed ? { ...saved, changed } : saved);
+
+        if (outcome === 'saved') base = saved;
+
+        unsure = outcome === 'saved' ? [] : (changed ?? []);
+
+        return outcome;
+    };
+
+    return (saved) => {
+        if (waiting) {
+            waiting.saved = saved;
+
+            return waiting.answer;
+        }
+
+        const turn: Turn = {
+            saved,
+            answer: last.then(() => {
+                waiting = null;
+
+                return send(turn.saved);
+            }),
+        };
+
+        waiting = turn;
+        last = turn.answer.catch(() => undefined);
+
+        return turn.answer;
+    };
+};

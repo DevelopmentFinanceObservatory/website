@@ -1,14 +1,35 @@
 import type { SavedConversation } from './history.ts';
 
-/** A part of a saved conversation a page changed: a field, or one entry of a field that holds
- *  entries (ENTRY_FIELDS). */
-export type SaveChange = [field: string, entry?: string];
+/** A part of a saved conversation a page changed: the session (SESSION), one entry of a reader's
+ *  mark (MARKS), or any other field. */
+export type SaveChange = [part: string, entry?: string];
 
 /** A save as the page sends it: the whole document, and which parts of it the page changed. */
 export type ConversationSave = SavedConversation & { changed?: SaveChange[] };
 
-// The fields whose entries stand alone: a map by card id, or a list of cards or card ids.
-const ENTRY_FIELDS: ReadonlySet<string> = new Set([
+/** The most parts one save names. */
+export const MAX_SAVE_CHANGES = 10_000;
+
+// The fields that describe one state of the harness session. Messages of one session beside the id
+// of another count turns the session never held, so they are written together.
+const SESSION = 'session';
+const SESSION_FIELDS: readonly string[] = [
+    'sessionId',
+    'componentRefs',
+    'messages',
+    'widgets',
+    'activity',
+    'turnCount',
+    'canvas',
+    'localIds',
+    'owedRemovals',
+    'graceIds',
+    'graceTurn',
+    'withheld',
+] satisfies (keyof SavedConversation)[];
+
+// The reader's marks, whose entries stand alone: a map by card id, or a list of cards or card ids.
+const MARKS: ReadonlySet<string> = new Set([
     'views',
     'ratios',
     'pitches',
@@ -21,7 +42,6 @@ const ENTRY_FIELDS: ReadonlySet<string> = new Set([
     'textCards',
     'pinnedIds',
     'removedIds',
-    'localIds',
 ] satisfies (keyof SavedConversation)[]);
 
 // What every save sets.
@@ -51,23 +71,32 @@ const entriesOf = (value: unknown): Map<string, unknown> =>
             : Object.entries(value ?? {}),
     );
 
-/** The parts of `next` that differ from `base`. */
-export const changesOf = (base: SavedConversation, next: SavedConversation): SaveChange[] => {
-    const [from, to] = [base, next].map((saved): Record<string, unknown> => ({ ...saved }));
+/** The parts of `next` that differ from `base`, and those of `also`, each once. */
+export const changesOf = (
+    base: SavedConversation,
+    next: SavedConversation,
+    also: readonly SaveChange[] = [],
+): SaveChange[] => {
+    const from: Record<string, unknown> = { ...base };
+    const to: Record<string, unknown> = { ...next };
     const stamp = stampOf(next);
 
-    return [...new Set([...Object.keys(from!), ...Object.keys(to!)])].flatMap(
-        (field): SaveChange[] => {
-            if (field in stamp || same(from![field], to![field])) return [];
-            if (!ENTRY_FIELDS.has(field)) return [[field]];
+    const parts = Object.keys({ ...from, ...to }).flatMap((field): SaveChange[] => {
+        const [held, sent] = [from[field], to[field]];
 
-            const [held, sent] = [entriesOf(from![field]), entriesOf(to![field])];
+        if (field in stamp || same(held, sent)) return [];
+        if (SESSION_FIELDS.includes(field)) return [[SESSION]];
+        // An absent map can mean another thing than an empty one.
+        if (!MARKS.has(field) || !isObject(held) || !isObject(sent)) return [[field]];
 
-            return [...new Set([...held.keys(), ...sent.keys()])]
-                .filter((entry) => !same(held.get(entry), sent.get(entry)))
-                .map((entry) => [field, entry]);
-        },
-    );
+        const [before, after] = [entriesOf(held), entriesOf(sent)];
+
+        return [...new Set([...before.keys(), ...after.keys()])]
+            .filter((entry) => !same(before.get(entry), after.get(entry)))
+            .map((entry) => [field, entry]);
+    });
+
+    return [...new Map([...parts, ...also].map((part) => [JSON.stringify(part), part])).values()];
 };
 
 /** `stored` with the `changed` parts of `sent`, so what another page saved in the others stays. */
@@ -79,33 +108,38 @@ export const withChanges = (
     const from: Record<string, unknown> = { ...sent };
     const merged: SavedConversation & Record<string, unknown> = { ...stored };
 
-    for (const [field, entry] of changed) {
-        if (entry === undefined) {
-            merged[field] = from[field];
-            continue;
+    for (const [part, changes] of Map.groupBy(changed, ([name]) => name)) {
+        const given = from[part];
+
+        if (part === SESSION) {
+            for (const field of SESSION_FIELDS) merged[field] = from[field];
+        } else if (!isObject(given) || changes.some(([, entry]) => entry === undefined)) {
+            merged[part] = given;
+        } else {
+            const [entries, sentEntries] = [entriesOf(merged[part]), entriesOf(given)];
+
+            for (const [, entry] of changes) {
+                if (sentEntries.has(entry!)) entries.set(entry!, sentEntries.get(entry!));
+                else entries.delete(entry!);
+            }
+
+            merged[part] = Array.isArray(given)
+                ? [...entries.values()]
+                : Object.fromEntries(entries);
         }
-
-        const entries = entriesOf(merged[field]);
-        const value = entriesOf(from[field]).get(entry);
-
-        if (value === undefined) entries.delete(entry);
-        else entries.set(entry, value);
-
-        merged[field] = Array.isArray(from[field] ?? merged[field])
-            ? [...entries.values()]
-            : Object.fromEntries(entries);
     }
 
     return { ...merged, ...stampOf(sent) };
 };
 
-/** Whether `changed` is absent or a list of parts. */
+/** Whether `changed` is absent or a list of at most MAX_SAVE_CHANGES parts. */
 export const hasChanges = ({ changed }: { changed?: unknown }): boolean =>
     changed === undefined ||
     (Array.isArray(changed) &&
+        changed.length <= MAX_SAVE_CHANGES &&
         changed.every(
             (part) =>
                 Array.isArray(part) &&
-                (part.length === 1 || (part.length === 2 && ENTRY_FIELDS.has(part[0]))) &&
+                (part.length === 1 || (part.length === 2 && MARKS.has(part[0]))) &&
                 part.every((name) => typeof name === 'string'),
         ));

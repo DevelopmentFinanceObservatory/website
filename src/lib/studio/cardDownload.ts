@@ -304,6 +304,10 @@ export class CardDownloadError extends Error {
     }
 }
 
+// The least time between two asks for a file, doubled after each.
+const FIRST_SPACING_MS = 2_000;
+const LAST_SPACING_MS = 16_000;
+
 export type DataFile = { blob: Blob; fileName: string };
 
 /**
@@ -312,8 +316,9 @@ export type DataFile = { blob: Blob; fileName: string };
  * refusal's body cannot be saved as the file. A body that stops before its
  * end, as a streamed share file does when the connection drops, throws one
  * with no code, the failure a retry can outlive. A file still being written is
- * asked for again when the answer says it will be ready, for FILE_WAIT_MS at
- * most. An abort of `signal` ends that wait, and a file already on its way is
+ * asked for again when the answer says it will be ready, and a call over the
+ * rate limit when the limit resets, each time less often, since each call
+ * counts, for FILE_WAIT_MS at most. An abort of `signal` ends that wait, and a file already on its way is
  * still served.
  */
 export const fetchDataFile = async (
@@ -338,6 +343,7 @@ export const fetchDataFile = async (
     // /s/<id>/download words a refusal as text for any other client.
     const ask = () => fetch(url, { headers: { Accept: 'application/problem+json, */*' } });
     let res = await ask();
+    let spacing = FIRST_SPACING_MS;
 
     while (!res.ok) {
         const body = namedWithdrawal(
@@ -346,8 +352,9 @@ export const fetchDataFile = async (
         const code = typeof body?.['code'] === 'string' ? body['code'] : null;
         const wait = Number(res.headers.get('retry-after')) * 1000;
 
-        if (code === 'file_pending' && wait > 0 && now() + wait <= until) {
-            await sleep(wait, signal);
+        if ((code === 'file_pending' || res.status === 429) && wait > 0 && now() + wait <= until) {
+            await sleep(Math.max(wait, Math.min(spacing, until - now())), signal);
+            spacing = Math.min(spacing * 2, LAST_SPACING_MS);
             res = await ask();
             continue;
         }

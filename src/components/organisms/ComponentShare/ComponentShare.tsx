@@ -161,7 +161,9 @@ const Downloads = ({ component, share, slot, of }: CardProps & { of: string }) =
 
     if (!version) return null;
 
-    const drawing = [share, component, version, slot] as const;
+    // By the page's id, since its code redirects and each hop counts against the reader's allowance.
+    const page = { id: share.id, revision: share.revision };
+    const drawing = [page, component, version, slot] as const;
     const link = (
         name: string,
         href: string,

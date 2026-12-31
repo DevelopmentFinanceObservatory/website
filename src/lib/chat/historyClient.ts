@@ -42,12 +42,16 @@ export const fetchConversation = async (id: string): Promise<SavedConversation |
  *  another tab or on another device, so the site stores it no more. */
 export type SaveOutcome = 'saved' | 'failed' | 'deleted';
 
+// Later saves wait for this one, so one that never answers is given up.
+const SAVE_TIMEOUT_MS = 30_000;
+
 export const pushConversation = async (saved: ConversationSave): Promise<SaveOutcome> => {
     try {
         const res = await fetch(`/api/conversations/${encodeURIComponent(saved.id)}`, {
             method: 'PUT',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(saved),
+            signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
         });
 
         if (res.ok) {
