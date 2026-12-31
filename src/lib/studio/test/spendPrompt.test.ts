@@ -70,6 +70,8 @@ test('admitTurn answers a turn from its allowance', async (t) => {
     });
 });
 
+const STAYED = new AbortController().signal;
+
 test('meterTurn gives a prompt back only for a turn that did not start', async (t) => {
     const receipt = { key: 'studio-user:u1', windowStart: new Date() };
     const spends =
@@ -81,7 +83,12 @@ test('meterTurn gives a prompt back only for a turn that did not start', async (
 
     await t.test('a successful turn refunds nothing', async () => {
         const refunds: unknown[] = [];
-        const response = await meterTurn(spends(), async (p) => void refunds.push(p), answers(200));
+        const response = await meterTurn(
+            spends(),
+            async (p) => void refunds.push(p),
+            STAYED,
+            answers(200),
+        );
 
         assert.equal(response.status, 200);
         assert.deepEqual(refunds, []);
@@ -89,17 +96,54 @@ test('meterTurn gives a prompt back only for a turn that did not start', async (
 
     await t.test('a turn the harness answers with an error refunds once', async () => {
         const refunds: unknown[] = [];
-        const response = await meterTurn(spends(), async (p) => void refunds.push(p), answers(502));
+        const response = await meterTurn(
+            spends(),
+            async (p) => void refunds.push(p),
+            STAYED,
+            answers(502),
+        );
 
         assert.equal(response.status, 502);
         assert.deepEqual(refunds, [receipt]);
     });
+
+    // forward() answers a caller that left with its own 502, whether or not
+    // the harness has the turn.
+    for (const [leaves, refunded] of [
+        ['after its turn was sent', []],
+        ['before its turn was sent', [receipt]],
+    ] as const) {
+        await t.test(`a caller that leaves ${leaves}`, async () => {
+            const refunds: unknown[] = [];
+            const caller = new AbortController();
+            const spend = async () => {
+                if (leaves.startsWith('before')) caller.abort();
+
+                return { receipt, refusal: null };
+            };
+
+            await meterTurn(
+                spend,
+                async (p) => void refunds.push(p),
+                caller.signal,
+                async (admit) => {
+                    await admit();
+                    caller.abort();
+
+                    return new Response(null, { status: 502 });
+                },
+            );
+
+            assert.deepEqual(refunds, refunded);
+        });
+    }
 
     await t.test('a refused spend returns its 429 and refunds nothing', async () => {
         const refunds: unknown[] = [];
         const response = await meterTurn(
             spends(REFUSAL),
             async (p) => void refunds.push(p),
+            STAYED,
             answers(200),
         );
 
@@ -122,6 +166,7 @@ test('meterTurn gives a prompt back only for a turn that did not start', async (
         const response = await meterTurn(
             late,
             async () => void events.push('refunded'),
+            STAYED,
             answers(200),
             10,
         );

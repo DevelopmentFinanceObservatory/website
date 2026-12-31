@@ -42,7 +42,7 @@ import {
     type MadeShare,
     nativeCards,
 } from '@/lib/components/sharePages';
-import { setApisCaller } from '@/lib/proxy/caller';
+import { countedBucket, setApisCaller } from '@/lib/proxy/caller';
 import { failedOperation } from '@/lib/proxy/failedOperation';
 import { problem } from '@/lib/proxy/problem';
 import { shareCacheTag } from '@/lib/share/cardLoad';
@@ -74,7 +74,8 @@ export const sharesBackendFor = (incoming: Headers): SharesBackend => ({
     base: searchApiBase(),
     fetch: apisFetch,
     firstPartyFetch: apisFirstPartyFetch,
-    nameCaller: (outgoing) => setApisCaller(outgoing, incoming, 'website'),
+    nameCaller: (outgoing) =>
+        setApisCaller(outgoing, incoming, 'website', undefined, countedBucket),
 });
 
 /** A share by id, or null. One read per request, however many readers. */

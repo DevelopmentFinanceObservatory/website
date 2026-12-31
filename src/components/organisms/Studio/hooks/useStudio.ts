@@ -28,6 +28,7 @@ import { useConversationSave } from './useConversationSave';
 import { useLandingHistory } from './useLandingHistory';
 import { useLiveCards } from './useLiveCards';
 import { type TidyButton, useTidyButton } from './useTidyButton';
+import { useWithdrawnCards } from './useWithdrawnCards';
 
 import { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
 import { useGridCell } from '@/hooks/useGridCell';
@@ -85,6 +86,7 @@ import { deriveTheme, type ThemeDerived } from '@/lib/studio/theme';
 import { isPrompt, isRefundedPrompt } from '@/lib/studio/transcript';
 import type { StudioVariant } from '@/lib/studio/variant';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
+import { withholdWithdrawn } from '@/lib/studio/withdrawnCards';
 import type { PlaceOption, PromptSource, Seed, UnitChoice } from '@/lib/studio/wire';
 import { uuid } from '@/lib/uuid';
 
@@ -287,6 +289,8 @@ export type StudioModel = {
     /** The cards on the canvas and what a card's controls do. */
     canvas: {
         widgets: Widget[];
+        /** The cards whose data was withdrawn, each with its sentence. */
+        unavailable: Record<string, string>;
         live: ReturnType<typeof useLiveCards>['live'];
         /** How far a live share's data runs (liveDataThrough), for its note. */
         liveDataThrough: ReturnType<typeof liveDataThrough> | undefined;
@@ -470,6 +474,14 @@ export const useStudio = ({
         // on their way, so it asks the harness to hold removals.
         holdRemovals: variant === 'prompt',
     });
+    // Everything drawn reads `withheld`; saves keep the conversation as it is.
+    const [opening, setOpening] = useState<object | null>(null);
+    const withheld = useWithdrawnCards(conversation, opening);
+    const { withdrawn } = withheld;
+    const withhold = useCallback(
+        (saved: SavedConversation) => withholdWithdrawn(saved, withdrawn).shown,
+        [withdrawn],
+    );
     // Guest prompts spent so far (0 on the server and for the hydration pass).
     const guestUsed = useSyncExternalStore(subscribeGuest, readGuestUsed, () => 0);
     const clientRendered = useSyncExternalStore(subscribeNothing, onClient, onServer);
@@ -654,6 +666,7 @@ export const useStudio = ({
         initialOrder: sharedSaved?.order,
         initialPads: sharedSaved?.pads,
         initialMine: sharedSaved?.mine,
+        withhold,
     });
     const { buildSnapshot } = save;
 
@@ -778,6 +791,7 @@ export const useStudio = ({
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);
+        setOpening({});
 
         // The harness's copy of the conversation fills in what the snapshot
         // missed: a pending card, a turn that ended or paused after the page
@@ -892,6 +906,7 @@ export const useStudio = ({
         doc.reset();
         modals.closeAll();
         chat.reset();
+        setOpening(null);
         setMode('start');
     };
     const startNew = (onLeave?: () => void) => {
@@ -924,12 +939,8 @@ export const useStudio = ({
     // refresh answers, and their states. A snapshot's cards its page could
     // not draw are filled the same way. The owner's own widgets pass
     // through untouched.
-    const {
-        canvas: harnessCanvas,
-        pendingCards,
-        widgets: turnWidgets,
-        owedRemovals,
-    } = conversation;
+    const { canvas: harnessCanvas, pendingCards, owedRemovals } = conversation;
+    const { widgets: turnWidgets } = withheld.shown;
     const { visibleWidgets: canvasWidgetsOf } = doc;
     const editedWidgets = useMemo(
         () =>
@@ -1183,7 +1194,7 @@ export const useStudio = ({
                   thinking: true,
                   status: ARRIVAL_STATUS,
               }
-            : chat;
+            : { ...chat, ...withheld.shown };
     const firstPrompt = chat.messages.find((message) => message.role === 'user')?.text ?? query;
     const title = liveTitle(doc.conversationTitle, firstPrompt, shownChat);
     const inWorkspace = mode === 'workspace';
@@ -1269,6 +1280,7 @@ export const useStudio = ({
         },
         canvas: {
             widgets: visibleWidgets,
+            unavailable: withheld.unavailable,
             live: liveCanvas,
             liveDataThrough: liveCanvas ? liveDataThrough(visibleWidgets, liveCanvas) : undefined,
             flyToCardRef,

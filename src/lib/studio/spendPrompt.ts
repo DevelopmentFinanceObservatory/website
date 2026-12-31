@@ -168,6 +168,8 @@ export const admitTurn = async (
  * receives `admit`, which spends the caller's prompt through `spend` and
  * answers as admitTurn does. The prompt comes back, through `refund`, when
  * the response `forward` returns is not ok, since the turn never started.
+ * A caller that left (`left`) once its turn was admitted keeps the charge:
+ * the harness may hold the turn, which the caller can resume.
  * It also comes back when a spend lands after admitTurn gave up on it and
  * refused the turn. A prompt is refunded once. The spend refunds when it
  * finds the turn already answered, and the turn's end refunds when it finds
@@ -177,6 +179,7 @@ export const admitTurn = async (
 export const meterTurn = async <R>(
     spend: () => Promise<{ receipt: R | null; refusal: ToolError | null }>,
     refund: (receipt: R) => Promise<void>,
+    left: AbortSignal,
     forward: (admit: () => Promise<Response | null>) => Promise<Response>,
     timeoutMs: number = ADMIT_TIMEOUT_MS,
 ): Promise<Response> => {
@@ -184,6 +187,7 @@ export const meterTurn = async <R>(
     // answered, so exactly one side gives a prompt back.
     let receipt: R | null = null;
     let answered = false;
+    let sent = false;
 
     const spendAndRecord = async () => {
         const result = await spend();
@@ -199,11 +203,17 @@ export const meterTurn = async <R>(
         return result.refusal;
     };
 
-    const response = await forward(() => admitTurn(spendAndRecord, timeoutMs));
+    const response = await forward(async () => {
+        const refusal = await admitTurn(spendAndRecord, timeoutMs);
+
+        sent = refusal === null && !left.aborted;
+
+        return refusal;
+    });
 
     answered = true;
 
-    if (receipt !== null && !response.ok) {
+    if (receipt !== null && !response.ok && !(sent && left.aborted)) {
         await refund(receipt);
     }
 

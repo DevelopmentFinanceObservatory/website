@@ -19,6 +19,7 @@ export const whiteboardProps = ({
     board,
 }: StudioModel): SharedWhiteboardProps => ({
     widgets: canvas.widgets,
+    unavailable: canvas.unavailable,
     filter: view.cardsTab,
     pinnedIds: doc.pinnedIds,
     onTogglePin: canvas.togglePin,

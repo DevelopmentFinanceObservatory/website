@@ -239,7 +239,7 @@ export const studioProxy =
             return spendPrompt(counterDb, prompter);
         };
 
-        return meterTurn(spend, giveBack, (admitTurn) =>
+        return meterTurn(spend, giveBack, req.signal, (admitTurn) =>
             forward(req, {
                 ...options,
                 admit: () =>

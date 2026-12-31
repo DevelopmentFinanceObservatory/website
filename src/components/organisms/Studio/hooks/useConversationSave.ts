@@ -27,6 +27,8 @@ type UseConversationSaveArgs = {
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
     initialMine?: ReaderMarks;
+    // Leaves withdrawn figures out of a copy that is shared (withholdWithdrawn).
+    withhold: (saved: SavedConversation) => SavedConversation;
 };
 
 // The board a conversation opens with. The canvas reads it once each time
@@ -56,6 +58,7 @@ export const useConversationSave = ({
     initialOrder,
     initialPads,
     initialMine,
+    withhold,
 }: UseConversationSaveArgs) => {
     const conversationIdRef = useRef<string | null>(null);
     const layoutRef = useRef<CardLayout>(initialLayout ?? {});
@@ -269,6 +272,11 @@ export const useConversationSave = ({
     // whole thing, a card's menu for one card). A snapshot keeps the values
     // it was made with. A live canvas or card redraws them when it opens.
     const { addShareMark } = doc;
+    const shareSnapshot = useCallback((): SavedConversation | null => {
+        const saved = buildSnapshot();
+
+        return saved && withhold(saved);
+    }, [buildSnapshot, withhold]);
     const createShare = useCallback(
         async (
             kind: StudioShareKind,
@@ -276,7 +284,7 @@ export const useConversationSave = ({
             mode: ShareMode,
             idempotencyKey: string,
         ): Promise<ShareMint> => {
-            const saved = buildSnapshot();
+            const saved = shareSnapshot();
 
             if (!saved) {
                 return SHARE_FAILED;
@@ -317,7 +325,7 @@ export const useConversationSave = ({
                 return SHARE_FAILED;
             }
         },
-        [buildSnapshot, addShareMark],
+        [shareSnapshot, addShareMark],
     );
 
     // Start tracking a conversation: a fresh id (new prompt) or a saved one.
@@ -346,6 +354,7 @@ export const useConversationSave = ({
         openedPads: opened.pads,
         openedMine: opened.mine,
         buildSnapshot,
+        shareSnapshot,
         flush,
         handleLayoutChange,
         createShare,
