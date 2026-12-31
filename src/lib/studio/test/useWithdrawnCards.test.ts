@@ -102,6 +102,13 @@ test('an answer once hidden stays hidden, and one asked after it shows, at every
 
     // A share made before the check answers waits for it.
     const share = page.result().settled();
+    const recap = await page.result().settled(1);
+
+    assert.deepEqual(answersOf(withholdWithdrawn(first, recap)), [
+        ANSWER_WITHHELD,
+        ANSWER_WITHHELD,
+        'It is 12.',
+    ]);
 
     answer();
 
@@ -131,6 +138,20 @@ test('an answer once hidden stays hidden, and one asked after it shows, at every
         assert.deepEqual(answersOf(later.result().shown), hidden, version);
         later.unmount();
     }
+
+    // The answer to a plan that waited in turn 2 shows.
+    const paused = { ...first, withheld: { turns: [1, 2] } };
+    const carriedOn = open(paused, 2);
+
+    await carriedOn.settle();
+    answer();
+    await carriedOn.settle();
+    assert.deepEqual(answersOf(carriedOn.result().shown), [
+        ANSWER_WITHHELD,
+        'Because of 9.88.',
+        'It is 12.',
+    ]);
+    carriedOn.unmount();
 
     // The card moves to another version before the check answers.
     let held = conversation(OLD, ['It was 9.88.']);

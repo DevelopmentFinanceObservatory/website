@@ -1418,6 +1418,7 @@ export const useChat = (
                 onEnd,
                 onSettled,
                 onUnsent,
+                ready,
                 metered = false,
                 carries = null,
             }: {
@@ -1426,6 +1427,9 @@ export const useChat = (
                 onEnd?: (ending: StreamEnding) => void;
                 onSettled?: () => void;
                 onUnsent?: () => void;
+                // What the request waits for before it goes. A Stop meanwhile
+                // sends nothing.
+                ready?: Promise<unknown> | null;
                 metered?: boolean;
                 carries?: number | null;
             } = {},
@@ -2166,16 +2170,30 @@ export const useChat = (
 
             inFlightRef.current += 1;
             chainRef.current = chainRef.current
-                .then(() => {
+                .then(async () => {
                     if (generationRef.current !== generation || stopped) {
                         return;
                     }
 
-                    sent = true;
-                    admission.start();
                     abortRef.current = controller;
                     haltRef.current = halt;
                     runningRef.current = running;
+
+                    if (ready) {
+                        await Promise.race([
+                            ready.catch(() => {}),
+                            new Promise((resolve) =>
+                                controller.signal.addEventListener('abort', resolve),
+                            ),
+                        ]);
+
+                        if (generationRef.current !== generation || controller.signal.aborted) {
+                            return;
+                        }
+                    }
+
+                    sent = true;
+                    admission.start();
                     stall.beat();
 
                     return start(admission.handlers, controller.signal, control).catch(
@@ -2502,6 +2520,7 @@ export const useChat = (
                 },
                 {
                     metered: true,
+                    ready: recapping,
                     // A held turn the queue never runs is cancelled.
                     ...(adopted && { onUnsent: () => void adopted.cancel() }),
                     // Sent once and never admitted: offered, not sent again.

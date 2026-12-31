@@ -87,7 +87,7 @@ import { deriveTheme, type ThemeDerived } from '@/lib/studio/theme';
 import { isPrompt, isRefundedPrompt } from '@/lib/studio/transcript';
 import type { StudioVariant } from '@/lib/studio/variant';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
-import { NOTHING_WITHHELD, withholdWithdrawn } from '@/lib/studio/withdrawnCards';
+import { NOTHING_WITHHELD, withholdWithdrawn, type Withheld } from '@/lib/studio/withdrawnCards';
 import type { PlaceOption, PromptSource, Seed, UnitChoice } from '@/lib/studio/wire';
 import { uuid } from '@/lib/uuid';
 
@@ -97,6 +97,10 @@ const FILL_SHADES = ['#ffffff', '#eceada', '#dedcc6', '#cfceb6'];
 // Landing → workspace choreography: the landing staggers out first, then the
 // workspace mounts (pattern morphs, chat slides in, bar actions cascade).
 const STAGE_OUT_MS = 560;
+
+// How long the first prompt of a new session waits to learn what its recap may
+// quote.
+const RECAP_WAIT_MS = 5_000;
 // The chat line a turn opens with (useChat's send), shown on a handed-over
 // question until its turn starts.
 const ARRIVAL_STATUS = 'Resolving the question';
@@ -459,10 +463,11 @@ export const useStudio = ({
     // The ids of the cards the canvas shows, as last painted, for a chat
     // that leaves its session before any manifest arrived.
     const shownIdsRef = useRef<string[]>([]);
-    const settledRef = useRef(async () => NOTHING_WITHHELD);
+    const settledRef = useRef<(within?: number) => Promise<Withheld>>(async () => NOTHING_WITHHELD);
     const recapOf = useCallback(
         async (messages: ChatMessage[]) =>
-            withholdWithdrawn({ widgets: [], messages }, await settledRef.current()).messages,
+            withholdWithdrawn({ widgets: [], messages }, await settledRef.current(RECAP_WAIT_MS))
+                .messages,
         [],
     );
     // A card the harness redrew under a new id keeps the old card's settings.
@@ -608,7 +613,23 @@ export const useStudio = ({
         prompt(change.row === 'years' ? 'apply_years' : 'apply_places', undefined, () =>
             conversation.applyChange(change),
         );
-    const chat = { ...conversation, send, applyChoice, applyUnit, applyChange };
+    // The answer to a plan or a question that waited joins the turn that asked.
+    const answered =
+        <Args extends unknown[]>(answer: (...args: Args) => void) =>
+        (...args: Args) => {
+            setAskedFrom((turn) => Math.min(turn, latestTurn(conversation.messages)));
+            answer(...args);
+        };
+    const chat = {
+        ...conversation,
+        send,
+        applyChoice,
+        applyUnit,
+        applyChange,
+        answerClarify: answered(conversation.answerClarify),
+        skipClarify: answered(conversation.skipClarify),
+        respondPlan: answered(conversation.respondPlan),
+    };
 
     // Usage: each card the harness puts on the canvas, once (a reopened or
     // shared conversation's cards were counted when they were made).

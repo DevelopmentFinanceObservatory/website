@@ -12,6 +12,7 @@ import {
     withheldCardIds,
     withholdWithdrawn,
     turnsBehind,
+    withoutTurnsFrom,
     withTurnsBehind,
     type Withheld,
 } from '@/lib/studio/withdrawnCards';
@@ -31,6 +32,8 @@ const checksOf = (opening: Opening | null) => ({
     opening,
     behind: new Map<string, number[]>(),
     found: new Set<string>(),
+    // The addresses that have not answered.
+    open: new Set<string>(),
     pending: Promise.resolve(),
 });
 
@@ -39,7 +42,8 @@ const startOf = (opening: Opening | null): Withheld =>
 
 const withFound = (
     { hrefs, turns }: Withheld,
-    { behind, found }: ReturnType<typeof checksOf>,
+    { behind }: ReturnType<typeof checksOf>,
+    found: Iterable<string>,
 ): Withheld => ({
     hrefs: new Set([...hrefs, ...found]),
     turns: new Set([...turns, ...[...found].flatMap((href) => behind.get(href) ?? [])]),
@@ -50,7 +54,7 @@ const withFound = (
  * cards come from the saved copy and then from the harness's, so each card is
  * checked as it arrives. `opening` is a new object for each conversation
  * reopened, whose cards are checked afresh, and null for a new conversation.
- * `asked` is the first turn asked since, or Infinity before one is.
+ * `asked` is the first turn asked or answered since, or Infinity before one is.
  */
 export const useWithdrawnCards = (
     {
@@ -72,8 +76,12 @@ export const useWithdrawnCards = (
         [state, opening],
     );
     const withheld = useMemo(
-        () => withTurnsBehind({ widgets, messages, activity }, last, askedFrom),
-        [widgets, messages, activity, last, askedFrom],
+        () =>
+            withoutTurnsFrom(
+                withTurnsBehind({ widgets, messages, activity }, last, askedFrom),
+                asked,
+            ),
+        [widgets, messages, activity, last, askedFrom, asked],
     );
 
     // Kept in the render that finds it, so no frame shows an answer again.
@@ -93,17 +101,20 @@ export const useWithdrawnCards = (
 
         if (fresh.length === 0) return;
 
-        fresh.forEach((href) =>
-            check.behind.set(href, turnsBehind({ widgets, messages, activity }, href, askedFrom)),
-        );
+        fresh.forEach((href) => {
+            check.behind.set(href, turnsBehind({ widgets, messages, activity }, href, askedFrom));
+            check.open.add(href);
+        });
 
         const answered = withdrawnData(fresh).then((found) => {
+            fresh.forEach((href) => check.open.delete(href));
+
             if (found.length === 0) return;
 
             found.forEach((href) => check.found.add(href));
             setState((now) =>
                 now.opening === opening
-                    ? { opening, withheld: withFound(now.withheld, check) }
+                    ? { opening, withheld: withFound(now.withheld, check, check.found) }
                     : now,
             );
         });
@@ -111,14 +122,23 @@ export const useWithdrawnCards = (
         check.pending = Promise.all([check.pending, answered]).then(() => undefined);
     }, [widgets, messages, activity, opening, askedFrom]);
 
-    /** What is left out once every check has answered. */
-    const settled = useCallback(async (): Promise<Withheld> => {
-        const check = checks.current;
+    /** What is left out once every check has answered. `within` bounds the wait
+     *  in ms, after which data that has not answered is left out too. */
+    const settled = useCallback(
+        async (within?: number): Promise<Withheld> => {
+            const check = checks.current;
 
-        await check.pending;
+            await (within === undefined
+                ? check.pending
+                : Promise.race([
+                      check.pending,
+                      new Promise((resolve) => setTimeout(resolve, within)),
+                  ]));
 
-        return withFound(withheld, check);
-    }, [withheld]);
+            return withFound(withheld, check, [...check.found, ...check.open]);
+        },
+        [withheld],
+    );
     /** What a save keeps of it (SavedConversation.withheld). */
     const mark = useMemo(
         () =>

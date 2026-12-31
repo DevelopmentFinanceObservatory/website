@@ -509,6 +509,41 @@ test('a conversation reopened without its session sends what the reader typed be
     page.unmount();
 });
 
+test('a prompt stopped while its recap is settled is not sent and is given back', async (t) => {
+    const turns: string[] = [];
+    const page = await reopen(
+        t,
+        {
+            sessionId: null,
+            messages: [
+                { role: 'user', text: 'question', turn: 1 },
+                { role: 'bot', text: 'reply' },
+            ],
+            widgets: [],
+            turnCount: 1,
+        },
+        async (input) => {
+            if (String(input).startsWith('/api/studio/turn')) turns.push(String(input));
+
+            return new Response('{}', { status: 404 });
+        },
+        { recapOf: () => new Promise(() => {}) },
+    );
+
+    page.result().send('and in Kenya?');
+    await page.settle(60);
+    page.result().stop();
+    await page.settle(60);
+
+    assert.deepEqual(turns, []);
+    assert.equal(page.result().thinking, false);
+
+    const prompt = page.result().messages.find((message) => message.text === 'and in Kenya?');
+
+    assert.equal(prompt?.role === 'user' && prompt.refunded, true);
+    page.unmount();
+});
+
 test('a picked example names its source on its own turn request alone, queued or not', async (t) => {
     const bodies: Record<string, unknown>[] = [];
     let endFirst = () => {};

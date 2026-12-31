@@ -27,6 +27,8 @@ export const ANSWER_WITHHELD =
 export const NOTE_WITHHELD = 'This note is hidden because data it used was withdrawn.';
 
 const CHECK_TIMEOUT_MS = 15_000;
+const CHECK_TRIES = 2;
+const RETRY_MS = 1_000;
 
 /** Where the API says whether the data `widget` shows was withdrawn. Cards on
  *  one stored version share an address. A frame from before `cv_` versions has
@@ -49,8 +51,34 @@ export const checkHrefs = (widgets: readonly TurnWidget[]): string[] => [
     ...new Set(widgets.map(checkHref).filter((href) => href !== null)),
 ];
 
+// Whether the data at `href` was withdrawn, or null when no answer says so.
+const isWithdrawn = async (href: string, fetchImpl: Fetch): Promise<boolean | null> => {
+    try {
+        const response = await apisCall(fetchImpl, href, {
+            cache: 'no-cache',
+            signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+        });
+
+        if (response.ok) {
+            await response.body?.cancel();
+
+            return false;
+        }
+
+        if (isWithdrawnVersion(await response.json())) return true;
+
+        console.warn('studio: a saved card was not checked', href, response.status);
+
+        return response.status < 500 && response.status !== 429 ? false : null;
+    } catch (error) {
+        console.warn('studio: a saved card was not checked', href, error);
+
+        return null;
+    }
+};
+
 /** Those of `hrefs` that answer that the data was withdrawn.
- *  A check that fails for another reason leaves its cards as they are. */
+ *  A check that fails twice for another reason leaves its cards as they are. */
 export const withdrawnData = async (
     hrefs: readonly string[],
     fetchImpl: Fetch = globalFetch,
@@ -60,26 +88,14 @@ export const withdrawnData = async (
     const checked = await Promise.all(
         hrefs.map((href) =>
             gate(async () => {
-                try {
-                    const response = await apisCall(fetchImpl, href, {
-                        cache: 'no-cache',
-                        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
-                    });
+                for (let tried = 1; ; tried += 1) {
+                    const gone = await isWithdrawn(href, fetchImpl);
 
-                    if (response.ok) {
-                        await response.body?.cancel();
+                    if (gone !== null) return gone ? [href] : [];
+                    if (tried === CHECK_TRIES) return [];
 
-                        return [];
-                    }
-
-                    if (isWithdrawnVersion(await response.json())) return [href];
-
-                    console.warn('studio: a saved card was not checked', href, response.status);
-                } catch (error) {
-                    console.warn('studio: a saved card was not checked', href, error);
+                    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
                 }
-
-                return [];
             }),
         ),
     );
@@ -196,6 +212,14 @@ export const withTurnsBehind = (
     return found.length === 0
         ? withheld
         : { ...withheld, turns: new Set([...withheld.turns, ...found]) };
+};
+
+/** `withheld` without the turns from `asked` on, whose answers are new: the
+ *  answer to a plan or a question that waited joins the turn that asked. */
+export const withoutTurnsFrom = (withheld: Withheld, asked: number): Withheld => {
+    const turns = [...withheld.turns].filter((turn) => turn < asked);
+
+    return turns.length === withheld.turns.size ? withheld : { ...withheld, turns: new Set(turns) };
 };
 
 // Its suggestions can quote the figure as well.

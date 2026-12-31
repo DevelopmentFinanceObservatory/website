@@ -89,7 +89,12 @@ test('each stored version of a saved conversation is asked for once, and only a 
     );
 
     assert.deepEqual(found.sort(), [OLD_CARD_PATH, versionPath('a'), versionPath('b')].sort());
-    assert.equal(api.asked.length, 7);
+    // One that could not answer is asked again.
+    assert.deepEqual(
+        ['e', 'f'].map((letter) => api.asked.filter((href) => href === versionPath(letter)).length),
+        [2, 2],
+    );
+    assert.equal(api.asked.length, 9);
 });
 
 const quoting = { role: 'bot' as const, text: `Aid was ${FIGURE} in 2023.` };
