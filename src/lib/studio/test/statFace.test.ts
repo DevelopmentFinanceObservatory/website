@@ -396,6 +396,7 @@ test('figureText writes a value in its unit, in each form', () => {
         [-0.05, 'RelativeChange', 'grouped', '-5%'],
         [0.07, 'RelativeChange', 'exact', '7%'],
         [2.2e-16, 'RelativeChange', 'short', '0%'],
+        [0.3 - 0.1 - 0.2, 'Percent', 'grouped', '0%'],
         // Only zero reads 0.
         [0, 'USDollar', 'short', '0'],
         [0.0042, 'USDollar', 'short', '0.0042'],

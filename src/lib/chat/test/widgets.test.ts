@@ -141,7 +141,7 @@ test('tableFromChart holds each value as a figure in the unit of the chart', () 
     const growth: Partial<CardInfo> = { unit: 'RelativeChange' };
 
     for (const grown of [chart('RelativeChange'), chart(undefined, growth as CardInfo)]) {
-        assert.deepEqual(tableFromChart(grown).rows[0], ['2023', { text: '1,184%', value: 11.84 }]);
+        assert.deepEqual(tableFromChart(grown).rows[0], ['2023', { text: '1,184%', value: 1184 }]);
     }
 });
 

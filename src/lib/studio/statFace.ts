@@ -248,10 +248,15 @@ const LETTERS = [
     [1e3, 'K', 1e3 - 0.005],
 ] as const;
 
+// What arithmetic leaves of zero (0.3 - 0.1 - 0.2 is -2.8e-17) is under this.
+const NOISE = 1e-12;
+
+const isZero = (value: number): boolean => Math.abs(value) < NOISE;
+
 // A number at up to `places` decimals. One too small for them keeps two
 // significant digits ("0.0042", "4.2e-7"), so only zero reads 0.
 const decimals = (value: number, places: 1 | 2 = 2): string =>
-    value !== 0 && Math.abs(value) < 10 ** -places
+    !isZero(value) && Math.abs(value) < 10 ** -places
         ? String(Number(value.toPrecision(2)))
         : (places === 1 ? oneDecimal : twoDecimals).format(value);
 
@@ -283,9 +288,9 @@ const exact = (value: number): string => {
 };
 
 // A stored relative change as a per cent. The point moves in the number's text, since
-// 0.07 * 100 is 7.000000000000001. What division leaves of no change is 0.
+// 0.07 * 100 is 7.000000000000001.
 const asPercent = (fraction: number): number => {
-    if (Math.abs(fraction) < 1e-12) {
+    if (isZero(fraction)) {
         return 0;
     }
 
@@ -320,7 +325,8 @@ export const figureText = (
     return percent ? `${text}%` : text;
 };
 
-/** A table cell that holds a figure: its text, and the number it sorts by. */
+/** A table cell that holds a figure: its text, and the number that text
+ *  shows, which it sorts by. */
 export type Figure = { text: string; value: number };
 
 /** A figure as a table cell. */
@@ -328,7 +334,10 @@ export const figureCell = (
     value: number,
     unit: PayloadUnit | null | undefined,
     form: FigureForm = 'cell',
-): Figure => ({ text: figureText(value, unit, form), value });
+): Figure => ({
+    text: figureText(value, unit, form),
+    value: readUnit(unit).relative ? asPercent(value) : value,
+});
 
 // A face number with the typographic minus the change line uses.
 const typographicMinus = (text: string): string => text.replace(/^-/, '−');
@@ -355,7 +364,7 @@ const changeText = (
     const size = Math.abs(value) * (relative ? 1 : unit.scale);
     const step = relative
         ? 0.1
-        : scaled !== 0 && Math.abs(scaled) < 0.01
+        : !isZero(scaled) && Math.abs(scaled) < 0.01
           ? Math.abs(scaled) / 100
           : 0.01;
 

@@ -238,6 +238,19 @@ test('a column of figures aligns its decimals and sorts by the stored values', (
     );
 });
 
+test('growth and percentages in one column sort by what they show', () => {
+    const cells = [figureCell(11.84, 'RelativeChange'), figureCell(50, 'Percent')];
+    const { rows, numeric } = tableView(
+        ['Value'],
+        cells.map((cell) => [cell]),
+    );
+
+    assert.deepEqual(texts(rows, numeric, { column: 0, direction: 'ascending' }), [
+        '50%',
+        '1,184%',
+    ]);
+});
+
 test('cellValue reads the numbers of a table saved with text cells', () => {
     const saved = ['-2.5 B', '-37.0 K', '-0.25', '0', '441.9', '1.0 M', '3.0 T', '—', 'Missing'];
 
