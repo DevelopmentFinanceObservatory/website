@@ -55,6 +55,11 @@ if (phase === 'baseline') {
     const exported = await originalCardRows.GET(request(cardRows), cardCtx);
     assert.equal(exported.status, 200);
     assert.deepEqual(calls.splice(0), [`GET https://apis.test${cardRows}`]);
+    const schema = await graph.GET(request('/api/v1/graph/schema'), {
+        params: Promise.resolve({ path: ['schema'] }),
+    });
+    assert.deepEqual(await schema.json(), graphReply);
+    assert.deepEqual(calls.splice(0), ['GET https://apis.test/api/graph/schema']);
 } else {
     assert.equal(legacySearch.writeShare, null);
     assert.equal(await legacySearch.loadEditor(), null);
@@ -111,15 +116,9 @@ for (const prefix of ['/api/graph', '/api/v1/graph']) {
         });
         const segments = input.nextUrl.pathname.slice(prefix.length + 1).split('/');
         const reply = await graph[method](input, { params: Promise.resolve({ path: segments }) });
-        if (phase === 'baseline') {
-            assert.equal(reply.status, 200, `${phase} ${method} ${prefix}/${path}`);
-            assert.deepEqual(await reply.json(), graphReply);
-            assert.deepEqual(calls.splice(0), [`${method} https://apis.test/api/graph/${path}`]);
-        } else {
-            assert.equal(reply.status, 404, `${phase} ${method} ${prefix}/${path}`);
-            assert.equal((await reply.json()).code, 'not_found');
-            assert.deepEqual(calls, [], `${method} ${prefix}/${path} reached a deleted upstream`);
-        }
+        assert.equal(reply.status, 410, `${phase} ${method} ${prefix}/${path}`);
+        assert.equal((await reply.json()).code, 'route_removed');
+        assert.deepEqual(calls, [], `${method} ${prefix}/${path} reached a retired upstream`);
     }
 
     const reply = await graph.GET(request(`${prefix}/documentation/dc/base/WDI`), {
@@ -146,15 +145,9 @@ const fromPlayground = async (path: string) => {
 };
 const schema = await fromPlayground('/api/v1/graph/schema');
 
-if (phase === 'baseline') {
-    assert.equal(schema.status, 200, 'the served docs playground reads the Graph mirror');
-    assert.deepEqual(await schema.json(), graphReply);
-    assert.deepEqual(calls.splice(0), ['GET https://apis.test/api/graph/schema']);
-} else {
-    assert.equal(schema.status, 404, 'the stripped docs playground refuses an unlisted Graph path');
-    assert.equal((await schema.json()).code, 'not_found');
-    assert.deepEqual(calls, []);
-}
+assert.equal(schema.status, 410);
+assert.equal((await schema.json()).code, 'route_removed');
+assert.deepEqual(calls, []);
 
 const retiredDocs = await fromPlayground('/api/v1/graph/documentation/dc/base/WDI');
 assert.equal(retiredDocs.status, 410);

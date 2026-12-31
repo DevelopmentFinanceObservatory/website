@@ -27,16 +27,6 @@ export const legacyDatasetsRetired = (): boolean => {
     return Boolean(setting && enabledGroups(setting).has('datasets'));
 };
 
-const keepGraphPath = (path: string): boolean => {
-    const rest = path.replace(/^\/api\/(?:v1\/)?graph\//, '');
-
-    if (/^schema\/node\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(rest)) return true;
-
-    return /^schema(?:\/(?:terms(?:\/un_system)?|usage(?:\/(?:base|un_system))?|check|search))?$/.test(
-        rest,
-    );
-};
-
 export function retiredRoute(req: LegacyRequest): Response | null {
     const setting = process.env.V1_ROUTE_RETIREMENTS;
 
@@ -58,8 +48,7 @@ export function retiredRoute(req: LegacyRequest): Response | null {
     if (target === null) {
         return req.method !== 'OPTIONS' &&
             retired.has('graph') &&
-            /^\/api\/(?:v1\/)?graph(?:\/|$)/.test(pathname) &&
-            !keepGraphPath(pathname)
+            /^\/api\/(?:v1\/)?graph(?:\/|$)/.test(pathname)
             ? notFoundProblem(pathname)
             : null;
     }

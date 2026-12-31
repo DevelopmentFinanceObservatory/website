@@ -37,10 +37,12 @@ const NOTE = { ...COMPONENT_BASE, id: COMPONENT, kind: 'note', text: 'Context' }
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
 process.env.DFO_CALLER_PRINCIPAL = 'test-principal';
 process.env.TRUSTED_PROXY_HOPS = '0';
+process.env.EXPORT_ID_HMAC_KEY = 'test-export-key';
 process.env.API_KEY_TAG_SECRETS = SECRET;
 
 const { accessDeps } = await import('../forward.ts');
 const { gatewayDeps, V2_TIMEOUTS } = await import('../v2.ts');
+const { exportDigest } = await import('../account.ts');
 const { problem, v2ProblemOf } = await import('../problem.ts');
 const { resolveStreamV2 } = await import('../../search/v2/stream.ts');
 const { assertSchema } = await import('../../search/v2/test/runFixtures.ts');
@@ -228,12 +230,17 @@ const call = (path: string, headers: Record<string, string> = {}, method = 'POST
 const allowAll = accessDeps.admit;
 // The cookie of each session read the gateway made.
 const sessionReads: (string | null)[] = [];
+// What the gateway left to run after each response.
+const afterResponse: (() => Promise<void>)[] = [];
+
+gatewayDeps.afterResponse = (task) => void afterResponse.push(task);
 
 const fresh = (enabled: string | undefined) => {
     seen.length = 0;
     counted.length = 0;
     accessDeps.admit = allowAll;
     sessionReads.length = 0;
+    afterResponse.length = 0;
     gatewayDeps.sessionUser = async (headers) => {
         sessionReads.push(headers.get('cookie'));
 
@@ -768,6 +775,33 @@ test('/v2: the gateway passes exactly this header table', async () => {
     for (const [name, value] of Object.entries(down)) {
         assert.equal(response.headers.get(name), value, `down: ${name}`);
     }
+});
+
+test('/v2: a signed-in resolve writes one account line after its response, and no other call does', async (t) => {
+    fresh('true');
+    gatewayDeps.sessionUser = async (headers) =>
+        headers.get('cookie') === 'session=signed-in' ? 'user_1' : null;
+    const signedIn = { cookie: 'session=signed-in' };
+
+    await call('/search/resolve', signedIn);
+    await call('/search/resolve', { cookie: 'session=guest' });
+    await call('/search/resolve');
+    await call('/search/resolve', signedIn, 'OPTIONS');
+    await call('/datasets/spec_a/versions', signedIn);
+
+    const lines: unknown[] = [];
+    t.mock.method(console, 'log', (line: string) => lines.push(JSON.parse(line)));
+    await Promise.all(afterResponse.map((task) => task()));
+
+    assert.deepEqual(lines, [
+        {
+            severity: 'INFO',
+            message: 'account',
+            caller: ipDigest('203.0.113.7'),
+            user_hash: exportDigest('user_1', 'test-export-key'),
+            path: '/v2/search/resolve',
+        },
+    ]);
 });
 
 test('/v2: a signed-in browser whose guest allowance is spent is sent on as its account', async () => {
