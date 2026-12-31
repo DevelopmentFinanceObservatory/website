@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { drizzle } from 'drizzle-orm/node-postgres';
 
-import { apisFetch } from '../src/lib/apisAuth.ts';
+import { apisSiteFetch } from '../src/lib/apisAuth.ts';
 import { searchApiBase } from '../src/lib/searchApi.ts';
 import { openPool } from '../scripts/open-pool.ts';
 import { backfillCardCites, readCiteRows } from './card-cite-backfill.ts';
@@ -15,7 +15,7 @@ import { backfillCardCites, readCiteRows } from './card-cite-backfill.ts';
 //
 // It reads the database as the runtime does, through WEBSITE_DB_* over the
 // Cloud SQL connector, or DATABASE_URL locally, and each artifact's share
-// from dfo-apis at SEARCH_API_BASE through `apisFetch`, which adds the
+// from dfo-apis at SEARCH_API_BASE through `apisSiteFetch`, which adds the
 // runtime service account's ID token on Cloud Run. It exits 0 when no
 // artifact was left unnamed for a fault, 1 otherwise, and 2 on a usage
 // error. It reads no share, and exits 1, unless dfo-apis' Presentation API
@@ -56,7 +56,7 @@ const main = async (): Promise<0 | 1 | 2> => {
 
     // The backfill is the site's own, made for no visitor, so it names no
     // caller.
-    const backend = { base: searchApiBase(), fetch: apisFetch, nameCaller: () => {} };
+    const backend = { base: searchApiBase(), fetch: apisSiteFetch, nameCaller: () => {} };
     const { pool, close } = await openPool();
 
     try {

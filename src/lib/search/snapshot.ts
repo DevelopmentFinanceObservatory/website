@@ -244,6 +244,7 @@ export const keepDownloadedVersion = async (options: PinOptions): Promise<void> 
 /**
  * Cite the fixed version a ready v2 bundle was made from. Verify the digest
  * against the version facts before using the website's citation credential.
+ * Both calls name the end caller with `nameCaller`.
  * Facts or a create refused because the version was withdrawn throw its
  * `withdrawal` (downloadWithdrawal).
  * A version whose retention is `permanent` is cited already. Every download
@@ -262,8 +263,12 @@ export const citeDownloadedVersion = async ({
     fetchImpl = datasetsFetch,
 }: Omit<PinOptions, 'principal'> & { mintToken: () => string }): Promise<void> => {
     const path = `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}`;
+    const factsHeaders = new Headers({ accept: 'application/json' });
+
+    nameCaller?.(factsHeaders);
+
     const res = await apisCall(fetchImpl, new URL(path, base), {
-        headers: { accept: 'application/json' },
+        headers: factsHeaders,
         cache: 'no-store',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
     });

@@ -9,7 +9,7 @@ import { visitorTokensEnabled } from '@/lib/tokens/sign';
 import { visitorToken } from '@/lib/tokens/visitor';
 
 import { countedBucket } from './caller';
-import { countAnonymous, forward, type ForwardOptions } from './forward';
+import { countAnonymous, forward, sessionId, type ForwardOptions } from './forward';
 import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
 import { v2DotSegmentProblem, v2NotFoundProblem, v2ProblemOf } from './problem';
 import type { Surface } from './rateLimit';
@@ -133,6 +133,12 @@ export const gatewayDeps = {
     sessionUser: readSessionUser,
     afterResponse: after as (task: () => Promise<void>) => void,
 };
+
+/** The signed-in user's id of a request whose calls to dfo-apis the site makes
+ *  itself, read as the gateway reads it: null for a guest, a request with no
+ *  cookie, and a session that cannot be read in time. */
+export const signedInUser = async (headers: Headers): Promise<string | null> =>
+    headers.has('cookie') ? sessionId(() => gatewayDeps.sessionUser(headers)) : null;
 
 type GatewayOptions = Pick<
     ForwardOptions,

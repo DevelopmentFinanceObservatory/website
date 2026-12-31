@@ -142,8 +142,8 @@ export const fileFor = (
  *  `detail` as the message, read as downloadFailureMessage reads any
  *  Datasets refusal. A refusal the API sent as a problem document carries it
  *  whole as `problem`, with its `action` and `next`. `retryable` says whether
- *  asking again can succeed (refusalRetryable). A file not written yet
- *  also carries `retryAfter`, the seconds to wait as a `Retry-After` value. */
+ *  asking again can succeed (refusalRetryable). A file not written yet, and a
+ *  refusal sent with a `Retry-After`, carry that value as `retryAfter`. */
 export type VersionPathError = Error & {
     status: number;
     code: string | null;
@@ -175,7 +175,8 @@ export const refusalSentence = (error: Error): string => {
     return code === 'allowance_exhausted' ? `${said} Try again tomorrow.` : said;
 };
 
-const refusal = (answer: unknown, status: number): VersionPathError => {
+const refusal = (answer: unknown, status: number, headers?: Headers): VersionPathError => {
+    const retryAfter = headers?.get('Retry-After');
     const body = namedWithdrawal(answer);
     const record = (body ?? {}) as { code?: unknown; detail?: unknown; title?: unknown };
     const message =
@@ -190,6 +191,7 @@ const refusal = (answer: unknown, status: number): VersionPathError => {
         code: typeof record.code === 'string' ? record.code : null,
         retryable: refusalRetryable(body, status),
         ...(isProblem(body) ? { problem: body } : {}),
+        ...(retryAfter ? { retryAfter } : {}),
     });
 };
 
@@ -363,7 +365,7 @@ export async function requestVersionFacts(
 
     if (requested.status !== 202) {
         if (!requested.ok) {
-            throw refusal(body, requested.status);
+            throw refusal(body, requested.status, requested.headers);
         }
 
         if (!isFacts(body)) throw unreadable('The version request', requested.status);
@@ -427,7 +429,7 @@ export async function requestVersionFacts(
             });
 
             if (!jobRead.res.ok) {
-                throw refusal(jobRead.body, jobRead.res.status);
+                throw refusal(jobRead.body, jobRead.res.status, jobRead.res.headers);
             }
 
             if (!isJob(jobRead.body)) throw unreadable('The job read', jobRead.res.status);
@@ -452,7 +454,7 @@ export async function requestVersionFacts(
 
         const { res, body: facts } = await read(result.href);
 
-        if (!res.ok) throw refusal(facts, res.status);
+        if (!res.ok) throw refusal(facts, res.status, res.headers);
         if (!isFacts(facts)) throw unreadable('The version read', res.status);
 
         return facts;

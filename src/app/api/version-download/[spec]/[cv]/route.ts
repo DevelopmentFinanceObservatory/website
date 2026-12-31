@@ -6,6 +6,7 @@ import {
     requestInvalidProblem,
     unreachableProblem,
 } from '@/lib/proxy/problem';
+import { signedInUser } from '@/lib/proxy/v2';
 import {
     downloadAllowance,
     readHistoricalVersionDownload,
@@ -13,6 +14,7 @@ import {
     resolveRetiredArtifact,
 } from '@/lib/search/storedFile';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
+import { endCallerOf } from '@/lib/search/versionShare';
 import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { serveVersionDownload } from '@/lib/search/shareDownload';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
@@ -33,7 +35,9 @@ const withHeaders = (response: Response, headers: Record<string, string>): Respo
 // (src/lib/proxy/problem): 404 when the API serves no such version or the
 // version lists no file to offer; 410 `version_withdrawn` when its data was
 // withdrawn; 429 past the `api` allowance, with the
-// allowance headers and Retry-After; 502 when the version read fails. Every
+// allowance headers and Retry-After, or past the visitor's own at dfo-apis;
+// 401 `unauthenticated` for a build only a signed-in visitor may make; 502 when
+// the version read fails. Every
 // response after the count carries the allowance headers, so the request log
 // records its tier.
 export const GET = async (
@@ -62,6 +66,7 @@ export const GET = async (
             specId: spec,
             version: cv,
             signal: req.signal,
+            nameCaller: endCallerOf(req.headers, await signedInUser(req.headers)),
             archivedVersionFile: readHistoricalVersionDownload,
         });
         if (answer.kind === 'redirect') {
@@ -86,6 +91,26 @@ export const GET = async (
         }
         if (answer.status === 404)
             return withHeaders(missingProblem(answer.text), allowance.headers);
+        if (answer.status === 429)
+            return problem({
+                status: 429,
+                code: answer.code ?? 'rate_limited',
+                detail: answer.text,
+                retryable: answer.code !== 'allowance_exhausted',
+                headers: {
+                    ...allowance.headers,
+                    ...(answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {}),
+                },
+            });
+        if (answer.status === 401)
+            return problem({
+                status: 401,
+                code: answer.code ?? 'unauthenticated',
+                detail: answer.text,
+                retryable: false,
+                headers: allowance.headers,
+                ...(answer.cause && { extra: { cause: answer.cause } }),
+            });
         if (answer.status === 503)
             return problem({
                 status: 503,
