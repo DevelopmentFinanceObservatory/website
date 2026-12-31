@@ -75,16 +75,13 @@ export const isEnded = (freshness: SlotFreshness | null): freshness is { ended: 
     typeof freshness === 'object' && freshness !== null;
 
 /** Whether nothing updates any card of `loads` any more: at least one was drawn, and every
- *  slot was read and has ended, one with nothing to draw too. A note has no slot. */
+ *  one but a note was and has ended. One not drawn may still update, as the canvas's note has it. */
 export const allEnded = (
     loads: readonly { state: string; reason?: string; freshness?: SlotFreshness | null }[],
 ): boolean => {
-    const drawn = ({ state }: { state: string }) => state === 'drawn' || state === 'valued';
+    const data = loads.filter(({ reason }) => reason !== 'note');
 
-    return (
-        loads.some(drawn) &&
-        loads.every(({ reason, freshness = null }) => reason === 'note' || isEnded(freshness))
-    );
+    return data.length > 0 && data.every(({ freshness = null }) => isEnded(freshness));
 };
 
 /**

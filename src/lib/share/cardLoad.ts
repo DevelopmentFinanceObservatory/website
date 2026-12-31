@@ -89,8 +89,7 @@ export type CardLoad =
           freshness: SlotFreshness | null;
           widget: Widget;
       }
-    | { state: 'absent'; reason: 'note'; widget?: Widget }
-    | { state: 'absent'; reason: 'no_data'; freshness?: SlotFreshness | null; widget?: Widget }
+    | { state: 'absent'; reason: 'note' | 'no_data'; widget?: Widget }
     | { state: 'refused'; code: string; status: number | undefined }
     | {
           state: 'unavailable';
@@ -435,7 +434,7 @@ const loadOf = (entry: CardEntry | FailedLoad, target: SlotTarget, held: Widget)
               freshness,
               widget,
           }
-        : { state: 'absent', reason: 'no_data', freshness: entry.freshness };
+        : { state: 'absent', reason: 'no_data' };
 };
 
 /**
@@ -619,7 +618,7 @@ export type ValuesLoad =
           values: CardValues;
           freshness: SlotFreshness | null;
       }
-    | { state: 'absent'; reason: 'no_data'; freshness?: SlotFreshness | null }
+    | { state: 'absent'; reason: 'no_data' }
     | FailedLoad;
 
 /** `cachedCardLoad` of `target` with no pin, through the same entry, giving
@@ -643,7 +642,7 @@ export const cachedCardValues = async (
 
     return valued
         ? { state: 'valued', ...valued, freshness: entry.freshness }
-        : { state: 'absent', reason: 'no_data', freshness: entry.freshness };
+        : { state: 'absent', reason: 'no_data' };
 };
 
 /**
