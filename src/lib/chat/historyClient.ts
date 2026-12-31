@@ -37,7 +37,11 @@ export const fetchConversation = async (id: string): Promise<SavedConversation |
     return body.conversation ?? null;
 };
 
-export const pushConversation = async (saved: SavedConversation): Promise<boolean> => {
+/** What came of a save: `deleted` when the conversation was deleted, in
+ *  another tab or on another device, so the site stores it no more. */
+export type SaveOutcome = 'saved' | 'failed' | 'deleted';
+
+export const pushConversation = async (saved: SavedConversation): Promise<SaveOutcome> => {
     try {
         const res = await fetch(`/api/conversations/${encodeURIComponent(saved.id)}`, {
             method: 'PUT',
@@ -45,15 +49,17 @@ export const pushConversation = async (saved: SavedConversation): Promise<boolea
             body: JSON.stringify(saved),
         });
 
-        if (!res.ok) {
-            console.warn('History save failed', res.status);
+        if (res.ok) {
+            return 'saved';
         }
 
-        return res.ok;
+        console.warn('History save failed', res.status);
+
+        return res.status === 410 ? 'deleted' : 'failed';
     } catch (error) {
         console.warn('History save failed', error);
 
-        return false;
+        return 'failed';
     }
 };
 

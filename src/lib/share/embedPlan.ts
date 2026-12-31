@@ -15,7 +15,8 @@ import type { CardInfo, CardValues, Widget } from '../chat/widgets.ts';
 import { embedCardsOf, isLiveDataCard, type ReadView } from '../studio/liveCards.ts';
 import { shownDataCardIds } from '../studio/slotCards.ts';
 import { type CardStatement, cardStatementOf, hasRows } from './cardFacts.ts';
-import { type SlotTarget, slotTargetOf } from './cardLoad.ts';
+import { type CardLoad, type SlotTarget, slotTargetOf, type ValuesLoad } from './cardLoad.ts';
+import { isEnded } from './servedCard.ts';
 
 /** What the fallback knows of one card the embed draws, by its payload id:
  *  what its info states (`CardStatement`) and whether its values make a
@@ -115,3 +116,22 @@ export const embedPlanOf = (
         return { id, known: (held && drawnOf(record.id, id, held, null)) ?? settled };
     }),
 });
+
+/** Whether nothing updates any more what the embed `plan` names draws, from its cards' `loads`:
+ *  the slot of every data card, at least one, has ended. A card not drawn may still update, as
+ *  the canvas's own note has it. */
+export const planEnded = (
+    { share: { dataIds }, cards }: EmbedPlan,
+    loads: ReadonlyMap<string, CardLoad | ValuesLoad>,
+): boolean => {
+    const data = cards.filter(({ id }) => dataIds.includes(id));
+
+    return (
+        data.length > 0 &&
+        data.every(({ id }) => {
+            const load = loads.get(id);
+
+            return load !== undefined && 'freshness' in load && isEnded(load.freshness);
+        })
+    );
+};

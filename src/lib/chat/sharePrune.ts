@@ -43,6 +43,7 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     titles: true,
     notes: true,
     shareMarks: true,
+    withheld: true,
     saveWriter: false,
     saveSeq: false,
 };
@@ -100,6 +101,7 @@ const onlyCards = (
         activity: [],
         // The marks name the conversation's own share links.
         shareMarks: undefined,
+        withheld: undefined,
         widgets,
         textCards: listOf(saved.textCards).filter((card) => kept.has(card)),
         canvas: null,

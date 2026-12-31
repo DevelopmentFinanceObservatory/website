@@ -20,6 +20,7 @@ import {
     versionCautions,
     versionDownloads,
     versionFailureText,
+    versionHeading,
     type OpenedShare,
     type OpenedVersion,
     type UnopenedVersion,
@@ -97,6 +98,7 @@ const SavedFile = ({ href }: { href: string }) => (
 
 const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
     const { facts } = opened;
+    const { title, description } = versionHeading(facts);
     const series = seriesRows(facts);
     const cautions = versionCautions(facts);
     const savedFile = opened.target.savedFileHref;
@@ -105,7 +107,8 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
     return (
         <div className={styles.results}>
             {opened.target.question && <p className={styles.eyebrow}>{opened.target.question}</p>}
-            {facts.sentence && <p className={styles.resultsTitle}>{facts.sentence}</p>}
+            {title && <p className={styles.resultsTitle}>{title}</p>}
+            {description && <p className={styles.stepsLine}>{description}</p>}
             {opened.target.liveFallback && (
                 <p className={styles.stepsLine}>
                     This older snapshot did not store a version. These figures are live data.

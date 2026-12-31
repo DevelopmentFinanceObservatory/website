@@ -2746,16 +2746,6 @@ export const ambiguousWordingGroup = (
     return entityChoiceGroups(noData).find((group) => group.key === key) ?? null;
 };
 
-// Values render exactly as the engine sent them — US-style separators,
-// capped decimals; the unit (when a facet carries one) is shown alongside,
-// never multiplied or converted.
-const number = new Intl.NumberFormat('en-US', {
-    maximumFractionDigits: 2,
-});
-
-export const formatValue = (value: number | null): string =>
-    value == null ? '—' : number.format(value);
-
 export const formatCount = (value: number | null | undefined): string =>
     value == null ? '—' : new Intl.NumberFormat('en-US').format(value);
 

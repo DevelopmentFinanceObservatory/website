@@ -723,7 +723,8 @@ const PromptStage = () => {
                     shareData={shareData}
                     cardTitleOf={canvas.titleOf}
                     createShare={save.createShare}
-                    buildSnapshot={save.buildSnapshot}
+                    shareSnapshot={save.shareSnapshot}
+                    publicSnapshot={save.publicSnapshot}
                     guest={guest}
                     onClear={clear}
                     onSignIn={putAside}

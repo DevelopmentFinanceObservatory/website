@@ -2,6 +2,7 @@ import { asRecord } from '../asRecord.ts';
 import type { SlotPin } from '../chat/apisShares.ts';
 import {
     freshnessOf,
+    isEnded,
     type PinPolicy,
     type ServedCard,
     servedCardOf,
@@ -219,6 +220,8 @@ export type LiveCanvas = {
     retry: (cardId: string) => void;
 };
 
+type Ended = Extract<SlotFreshness, object>;
+
 /** What one card a canvas fills in the browser is told about itself. Absent
  *  on a text card and on every card a snapshot's page drew. */
 export type CardLive = {
@@ -289,20 +292,64 @@ export const cardFreshnessOf = (
     return (state.outcome === 'page' ? served[cardId]?.freshness : state.freshness) ?? null;
 };
 
-/** Whether every card a live canvas has drawn is from a `stale` slot. Its one
- *  note then says so for them all, and otherwise each stale card says it on
- *  its own face. A failed card draws nothing, and one still loading may prove
- *  current. */
-export const isStaleCanvas = (live: Pick<LiveCanvas, 'states' | 'served'>): boolean => {
-    const shown = Object.keys(live.states).filter((id) => live.states[id].status !== 'error');
+/** What a live canvas's one note says for every card it has drawn, when none
+ *  is from a slot that is up to date: that they no longer update, with
+ *  the date when they share it, or that they may not be the latest. A card the note
+ *  does not cover says it on its own face (`faceStaleLine`). A failed card
+ *  draws nothing, but may still update, and one still loading may prove current. */
+const canvasStaleness = (live: Pick<LiveCanvas, 'states' | 'served'>): 'stale' | Ended | null => {
+    const shown = Object.keys(live.states)
+        .filter((id) => live.states[id].status !== 'error')
+        .map((id) => cardFreshnessOf(live, id));
 
-    return shown.length > 0 && shown.every((id) => cardFreshnessOf(live, id) === 'stale');
+    if (!shown.length || !shown.every((each) => each === 'stale' || isEnded(each))) {
+        return null;
+    }
+
+    const ended = shown.filter(isEnded);
+    const failed = Object.values(live.states).some(({ status }) => status === 'error');
+
+    if (ended.length < shown.length || failed) {
+        return 'stale';
+    }
+
+    return new Set(ended.map((each) => endedText(each))).size === 1 ? ended[0] : { ended: null };
+};
+
+/** Whether no card a live canvas has drawn is from a slot that is up to date. */
+export const isStaleCanvas = (live: Pick<LiveCanvas, 'states' | 'served'>): boolean =>
+    canvasStaleness(live) !== null;
+
+/** Whether the canvas's one note says of `freshness` what the card itself would. */
+export const noteCovers = (
+    live: Pick<LiveCanvas, 'states' | 'served'>,
+    freshness: SlotFreshness,
+): boolean => {
+    const staleness = canvasStaleness(live);
+
+    return isEnded(freshness)
+        ? isEnded(staleness) && endedText(staleness) === endedText(freshness)
+        : staleness !== null;
 };
 
 /** What the live note, a card's face and its More Info say of data from a `stale` slot,
  *  which runs `through` the period given, when it is known. */
 export const staleText = (through?: string | null): string =>
     through ? `Data through ${through} · may not be the latest` : 'Data may not be the latest';
+
+/** What the live note, a card's face and its More Info say of data that
+ *  nothing updates any more, which runs `through` the period given, when it
+ *  is known. The date is the UTC day of its last check for newer data. */
+export const endedText = ({ ended }: Ended, through?: string | null): string => {
+    const checked = ended ? new Date(ended) : null;
+
+    return [
+        through ? `Data through ${through} · no longer updates` : 'No longer updates',
+        ...(checked && !Number.isNaN(checked.getTime())
+            ? [`last checked ${shortDateText(checked)}`]
+            : []),
+    ].join(' · ');
+};
 
 // What a later version of a live card would do wrong, by the cause dfo-apis refused it for.
 const REFUSED_CAUSES: ReadonlyMap<string, string> = new Map([
@@ -332,7 +379,7 @@ export const refusedUpdateText = (
 
 /**
  * The line a live canvas shows once. It says its data is live, or that it
- * may not be the latest when every drawn card is stale (`isStaleCanvas`), how recent
+ * may not be the latest or no longer updates when that is so of every drawn card, how recent
  * it is when `through` is given (`liveDataThrough`: the period every card
  * reaches, or the earliest and latest), and that its titles and notes are as
  * old as the share. The date is the UTC day of `createdAt`, so the server's
@@ -344,7 +391,9 @@ export const liveNote = (
 ): string => {
     const written = live.createdAt ? new Date(live.createdAt) : null;
     const current = through ? `Live data through ${through}` : 'Live data';
-    const data = isStaleCanvas(live) ? staleText(through) : current;
+    const staleness = canvasStaleness(live);
+    const stale = isEnded(staleness) ? endedText(staleness, through) : staleText(through);
+    const data = staleness ? stale : current;
 
     return written && !Number.isNaN(written.getTime())
         ? `${data} · titles and notes written ${shortDateText(written)}`

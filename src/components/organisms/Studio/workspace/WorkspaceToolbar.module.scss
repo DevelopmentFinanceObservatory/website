@@ -146,12 +146,19 @@
     }
 }
 
-// A live share's caption after the title keeps its own type and its whole
-// width, and the title elides first.
+// A live share's caption after the title keeps its own type. The title elides
+// first, down to a few letters, and then the caption wraps on two lines, over
+// LiveNote's own nowrap.
 .titleNote {
     display: flex;
     flex-shrink: 0;
+    max-width: calc(100% - #{rem(96)});
     margin-left: rem(6);
+
+    > [data-live-note] {
+        line-height: 1.15;
+        white-space: normal;
+    }
 }
 
 // The card-type pills at the far right of the row, Tidy canvas before them.

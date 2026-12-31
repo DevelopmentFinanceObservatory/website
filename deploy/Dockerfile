@@ -69,6 +69,10 @@ RUN pnpm run build:migrate-shares
 # bundled the same way and for the same reason.
 RUN pnpm run build:check-library-shares
 
+# The conversation erasure Job's command (db/erase-conversations.ts), bundled
+# the same way and for the same reason.
+RUN pnpm run build:erase-conversations
+
 # The card citation backfill (db/backfill-card-cites.ts), run by hand as an
 # execution of the Library share check Job, bundled the same way and for the
 # same reason.
@@ -127,6 +131,10 @@ COPY --from=builder --chown=app:app /app/dist/migrate-shares.cjs ./dist/migrate-
 # The Library share check Job's `command` override runs this bundle, which
 # reads no file at runtime either.
 COPY --from=builder --chown=app:app /app/dist/check-library-shares.cjs ./dist/check-library-shares.cjs
+
+# The conversation erasure Job's `command` override runs this bundle, which
+# reads no file at runtime either.
+COPY --from=builder --chown=app:app /app/dist/erase-conversations.cjs ./dist/erase-conversations.cjs
 
 # An execution of that Job with its arguments overridden runs the card
 # citation backfill bundle, which reads no file at runtime either.

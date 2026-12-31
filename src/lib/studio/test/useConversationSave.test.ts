@@ -14,6 +14,7 @@ import { build } from 'esbuild';
 
 import type { SavedBoard } from '../../../components/organisms/Studio/canvas/useSlots.ts';
 import type { useConversationSave as UseConversationSave } from '../../../components/organisms/Studio/hooks/useConversationSave.ts';
+import { NOTHING_WITHHELD } from '../withdrawnCards.ts';
 import type { renderHook as RenderHook } from './hookRuntime.ts';
 
 const REPO = join(import.meta.dirname, '../../../..');
@@ -65,7 +66,16 @@ test('a reopened board and its next save hold every part of the board', async (t
         withStreamedReply: () => messages,
     } as unknown as Args['chat'];
     // Read-only, so no save is sent.
-    const args: Args = { chat, doc: { conversationTitle: {} } as Args['doc'], readOnly: true };
+    const args: Args = {
+        chat,
+        doc: { conversationTitle: {} } as Args['doc'],
+        readOnly: true,
+        withdrawn: {
+            settled: async () => NOTHING_WITHHELD,
+            withhold: (saved) => saved,
+            mark: undefined,
+        },
+    };
     const hook = renderHook(() => useConversationSave(args));
     const saved = () => {
         const { layout, order, pads, mine } = hook.result().buildSnapshot()!;
@@ -133,5 +143,16 @@ test('a reopened board and its next save hold every part of the board', async (t
     await share('canvas', 'snapshot');
     await share('conversation', 'snapshot');
     assert.deepEqual(shared, ['canvas', 'conversation']);
+
+    // A save refused because the conversation was deleted says so, until the page opens another.
+    t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 410 }));
+    t.mock.method(console, 'warn', () => {});
+    assert.equal(hook.result().deleted, false);
+    hook.result().flush();
+    await hook.settle();
+    assert.equal(hook.result().deleted, true);
+    hook.result().track('conv-2', {});
+    await hook.settle();
+    assert.equal(hook.result().deleted, false);
     hook.unmount();
 });

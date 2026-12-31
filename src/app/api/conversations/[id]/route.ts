@@ -8,7 +8,12 @@ import {
 } from '@/lib/chat/conversationStore';
 import { isSaveableConversation, MAX_SAVE_WRITER_CHARS } from '@/lib/chat/conversationSave';
 import type { SavedConversation } from '@/lib/chat/history';
-import { missingProblem, requestInvalidProblem, unauthorizedProblem } from '@/lib/proxy/problem';
+import {
+    missingProblem,
+    problem,
+    requestInvalidProblem,
+    unauthorizedProblem,
+} from '@/lib/proxy/problem';
 import { isConversationId, MAX_CONVERSATION_ID_CHARS } from '@/lib/studio/studioAccess';
 
 type Params = { params: Promise<{ id: string }> };
@@ -54,7 +59,14 @@ export const PUT = async (request: Request, { params }: Params) => {
         );
     }
 
-    await upsertConversation(user.id, body);
+    if (!(await upsertConversation(user.id, body))) {
+        return problem({
+            status: 410,
+            code: 'conversation_deleted',
+            detail: 'This conversation was deleted.',
+            retryable: false,
+        });
+    }
 
     return NextResponse.json({ ok: true });
 };

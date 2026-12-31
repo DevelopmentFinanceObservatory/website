@@ -222,7 +222,7 @@ import {
     type StreamRefusal,
 } from '@/lib/studio/studioClient';
 import { createReplyStore, type ReplyStream } from '@/lib/studio/replyStream';
-import { sessionLeftChat, type SessionRecap, sessionRecap } from '@/lib/studio/sessionLeft';
+import { sessionLeftChat, sessionRecap } from '@/lib/studio/sessionLeft';
 import { reviseWidget, widgetFromComponent } from '@/lib/studio/widgets';
 import type {
     ApplyChoiceSuggestion,
@@ -523,6 +523,13 @@ const restoredTurnCount = (saved: number, messages: readonly ChatMessage[]): num
 // can change its unit, years or places, so the offers go, as the chips do.
 // A save is read back as data, so its years and places offers are narrowed
 // as a frame's are (cardChangesOf).
+// The transcript the next turn opens a new session with a recap of, or null
+// when it holds nothing to recap.
+type RecapSource = { messages: ChatMessage[]; refused?: number };
+
+const recapSource = (messages: ChatMessage[], refused?: number): RecapSource | null =>
+    sessionRecap(messages, refused) && { messages, refused };
+
 const restoredWidgets = (saved: ChatSnapshot): TurnWidget[] =>
     saved.sessionId
         ? saved.widgets.map((widget) => {
@@ -560,6 +567,7 @@ export const useChat = (
         shownCards,
         pausesHoldChanges = false,
         holdRemovals = false,
+        recapOf,
     }: {
         onCardReplaced?: (from: string, to: string) => void;
         onTitle?: (title: string, streamed: boolean) => void;
@@ -586,6 +594,9 @@ export const useChat = (
         // one step with the cards on their way. Without it the requests
         // carry no such member.
         holdRemovals?: boolean;
+        // The transcript as a recap of it may quote it, read as the prompt
+        // that carries the recap goes.
+        recapOf?: (messages: ChatMessage[]) => Promise<ChatMessage[]>;
     } = {},
 ) => {
     // What each stream request asks beyond its own members (StreamAsk), read
@@ -801,8 +812,8 @@ export const useChat = (
         widgetsRef.current = widgets;
         setState((prev) => ({ ...prev, widgets }));
     }, []);
-    const recapRef = useRef<SessionRecap | null>(
-        initial && !initial.sessionId ? sessionRecap(initial.messages) : null,
+    const recapRef = useRef<RecapSource | null>(
+        initial && !initial.sessionId ? recapSource(restored) : null,
     );
     // The pending pause's addressing (interrupt_id) with, for elicitations,
     // the normalized clarify that answerClarify() builds its reply and
@@ -1066,7 +1077,7 @@ export const useChat = (
             if (turn === undefined) {
                 sessionRef.current = null;
                 lists.clear();
-                recapRef.current = sessionRecap(messagesRef.current, refused);
+                recapRef.current = recapSource(messagesRef.current, refused);
             }
 
             pendingInterruptRef.current = null;
@@ -1409,6 +1420,7 @@ export const useChat = (
                 onEnd,
                 onSettled,
                 onUnsent,
+                ready,
                 metered = false,
                 carries = null,
             }: {
@@ -1417,6 +1429,9 @@ export const useChat = (
                 onEnd?: (ending: StreamEnding) => void;
                 onSettled?: () => void;
                 onUnsent?: () => void;
+                // What the request waits for before it goes. A Stop meanwhile
+                // sends nothing.
+                ready?: Promise<unknown> | null;
                 metered?: boolean;
                 carries?: number | null;
             } = {},
@@ -2157,16 +2172,30 @@ export const useChat = (
 
             inFlightRef.current += 1;
             chainRef.current = chainRef.current
-                .then(() => {
+                .then(async () => {
                     if (generationRef.current !== generation || stopped) {
                         return;
                     }
 
-                    sent = true;
-                    admission.start();
                     abortRef.current = controller;
                     haltRef.current = halt;
                     runningRef.current = running;
+
+                    if (ready) {
+                        await Promise.race([
+                            ready.catch(() => {}),
+                            new Promise((resolve) =>
+                                controller.signal.addEventListener('abort', resolve),
+                            ),
+                        ]);
+
+                        if (generationRef.current !== generation || controller.signal.aborted) {
+                            return;
+                        }
+                    }
+
+                    sent = true;
+                    admission.start();
                     stall.beat();
 
                     return start(admission.handlers, controller.signal, control)
@@ -2410,7 +2439,12 @@ export const useChat = (
                 },
                 OPENING,
             );
-            const recap = recapRef.current;
+            const quoted = recapRef.current;
+            const recapping =
+                quoted &&
+                Promise.resolve(recapOf?.(quoted.messages) ?? quoted.messages).then((messages) =>
+                    sessionRecap(messages, quoted.refused),
+                );
 
             recapRef.current = null;
 
@@ -2433,8 +2467,14 @@ export const useChat = (
 
             // A question handed over from search carries its seeds, the
             // datasets the user saw there, so the harness starts from them.
-            const run = (handlers: StreamHandlers, signal: AbortSignal, afterTurn?: number) =>
-                runTurn(
+            const run = async (
+                handlers: StreamHandlers,
+                signal: AbortSignal,
+                afterTurn?: number,
+            ) => {
+                const recap = recapping && (await recapping);
+
+                return runTurn(
                     conversation,
                     recap ? `${recap.text}${text}` : text,
                     handlers,
@@ -2447,6 +2487,7 @@ export const useChat = (
                     },
                     askRef.current,
                 );
+            };
 
             const generation = generationRef.current;
             // Whether the harness admitted the new question's turn, or
@@ -2487,8 +2528,14 @@ export const useChat = (
                 },
                 {
                     metered: true,
-                    // A held turn the queue never runs is cancelled.
-                    ...(adopted && { onUnsent: () => void adopted.cancel() }),
+                    ready: recapping,
+                    // A held turn the queue never runs is cancelled, and the
+                    // recap goes with the next prompt.
+                    onUnsent: () => {
+                        void adopted?.cancel();
+
+                        if (generationRef.current === generation) recapRef.current ??= quoted;
+                    },
                     // Sent once and never admitted: offered, not sent again.
                     ...(fromNewQuestion !== undefined && {
                         onSettled: () => {
@@ -2500,7 +2547,7 @@ export const useChat = (
                 },
             );
         },
-        [dropMovedQuestion, holdTurn, offerNewQuestion, startTurn, stream],
+        [dropMovedQuestion, holdTurn, offerNewQuestion, recapOf, startTurn, stream],
     );
 
     // A queued message taken out of the queue. A new question taken out is
@@ -4163,7 +4210,7 @@ export const useChat = (
             askedRef.current.clear();
             cardReadsRef.current.clear();
             canvasEditsRef.current?.reset();
-            recapRef.current = saved.sessionId ? null : sessionRecap(saved.messages);
+            recapRef.current = saved.sessionId ? null : recapSource(restoredMessages(saved));
             // Set at once, since reattach() reads it before the next render.
             messagesRef.current = restoredMessages(saved);
             turnCount.current = restoredTurnCount(saved.turnCount, messagesRef.current);

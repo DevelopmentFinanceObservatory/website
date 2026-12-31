@@ -80,6 +80,15 @@ test('the window, unit and source come from the card info when it has them', () 
     }
 });
 
+test('growth is read as a per cent', () => {
+    const series = [{ label: 'Kenya', values: [0.5, 1, 11.84] }];
+
+    assert.match(
+        chartAlt(chart({ unit: 'RelativeChange', series }), true),
+        /from 50% in \S+ to 1,184% in /,
+    );
+});
+
 test('a length of time is read in the plural', () => {
     assert.match(chartAlt(chart({ unit: 'Year' }), true), /, in years/);
 });

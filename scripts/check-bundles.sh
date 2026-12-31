@@ -55,6 +55,7 @@ check_env migrate WEBSITE_DB_NAME
 check_env export-events EXPORT_BQ_PROJECT
 check_env migrate-shares PRESENTATION_SHARE_IMPORT_PRINCIPAL
 check_env check-library-shares SEARCH_API_BASE
+check_env erase-conversations STUDIO_API_BASE
 
 # check_help <bundle> <option its usage names>
 check_help() {

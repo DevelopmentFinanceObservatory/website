@@ -14,7 +14,7 @@ import {
 import { problemReply } from '../../src/lib/test/contractBodies.ts';
 import { contractExempt } from '../../src/lib/test/contractReplies.ts';
 import { putShareToken, readShareToken } from '../../src/lib/chat/shareTokens.ts';
-import { exportComponentOwners } from '../component-owners.ts';
+import { CollectionRefused, writeShareOwners } from '../identity-references.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import { user } from '../schema.ts';
 import { createTestDatabase } from './harness.ts';
@@ -129,12 +129,15 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                 userId: 'owner',
                 writeToken: 'shw_test',
             });
-            await exportComponentOwners(database.runtimePool(), out);
+            const target = { file: out };
+
+            assert.equal(await writeShareOwners(database.runtimePool(), { target }), 1);
             assert.deepEqual(JSON.parse(await readFile(out, 'utf8')), { OwnTest1: 'owner' });
             assert.equal((await stat(out)).mode & 0o777, 0o600);
-            await assert.rejects(exportComponentOwners(database.runtimePool(), out), {
-                code: 'EEXIST',
-            });
+            await assert.rejects(
+                writeShareOwners(database.runtimePool(), { target }),
+                CollectionRefused,
+            );
         } finally {
             await database
                 .runtimePool()
