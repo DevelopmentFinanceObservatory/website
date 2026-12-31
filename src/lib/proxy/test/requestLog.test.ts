@@ -30,6 +30,11 @@ test('requestLogEntry: kind and prerender for pages, API calls, RSC, prefetch an
         ['/docs/guide.md', {}, 'page', false],
         ['/api/v1/search', {}, 'api', false],
         ['/api', {}, 'api', false],
+        ['/v2', {}, 'api', false],
+        ['/v2/search/resolve', { rsc: '1' }, 'api', false],
+        ['/v/cv_a/data', {}, 'api', false],
+        ['/v2ray', {}, 'page', false],
+        ['/visualise', {}, 'page', false],
         ['/mcp', {}, 'api', false],
         ['/openapi.json', {}, 'api', false],
         ['/codes/rate_limited', {}, 'api', false],
@@ -111,6 +116,9 @@ test('isStaticAsset: framework files, images and fonts, outside the API paths', 
         ['/docs/guide.md', false],
         ['/api/v1/search', false],
         ['/api/v1/presentation/chart.png', false],
+        ['/v2/components/comp_a/image.png', false],
+        ['/v/cv_a.svg', false],
+        ['/v2ray/logo.png', true],
     ];
 
     for (const [path, expected] of cases) {

@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { NextRequest } from 'next/server';
+import { after, type NextRequest } from 'next/server';
 
 import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
@@ -13,6 +13,7 @@ import { countAnonymous, forward, type ForwardOptions } from './forward';
 import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
 import { v2DotSegmentProblem, v2NotFoundProblem, v2ProblemOf } from './problem';
 import type { Surface } from './rateLimit';
+import { logAccount } from './requestLog';
 import { forwardablePath } from './surfaces';
 
 /**
@@ -127,9 +128,10 @@ const readSessionUser = async (headers: Headers): Promise<string | null> => {
     return (await auth.api.getSession({ headers }))?.user.id ?? null;
 };
 
-/** What the gateway reads beyond the call. A test swaps a field for a fake. */
+/** What the gateway reads and schedules beyond the call. A test swaps a field for a fake. */
 export const gatewayDeps = {
     sessionUser: readSessionUser,
+    afterResponse: after as (task: () => Promise<void>) => void,
 };
 
 type GatewayOptions = Pick<
@@ -188,6 +190,16 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
 
     if (rest === undefined) {
         return v2DotSegmentProblem();
+    }
+
+    // The account line (AccountLogEntry in ./requestLog) of a signed-in resolve. It is
+    // written after the stream ends, so it adds nothing to the response.
+    if (req.method === 'POST' && rest === '/search/resolve' && req.headers.has('cookie')) {
+        gatewayDeps.afterResponse(() =>
+            logAccount(req.headers, '/v2/search/resolve', () =>
+                gatewayDeps.sessionUser(req.headers),
+            ),
+        );
     }
 
     return forwardGateway(req, `/v2${rest}`, {
