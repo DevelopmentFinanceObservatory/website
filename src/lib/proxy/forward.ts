@@ -284,6 +284,8 @@ export type ForwardOptions = {
     // Runs after the rate limit and before the upstream call; a Response it
     // returns is the answer instead (the Studio's prompt allowance).
     admit?: () => Promise<Response | null>;
+    // Hears that the upstream call is about to go out.
+    sending?: () => void;
     // Whether the call is a read any origin may make (the Graph route's GET or
     // HEAD of a PUBLIC_GRAPH_PATHS path): the proxy's own answers to it, a
     // refusal or an unreachable upstream, carry PUBLIC_READ_CORS. The
@@ -758,8 +760,12 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     req.signal.addEventListener('abort', leave, { once: true });
 
     try {
+        const answered = await guarded();
+
+        if (!answered && !call.signal.aborted) options.sending?.();
+
         upstream =
-            (await guarded()) ??
+            answered ??
             (await apisCall(options.firstParty ? apisFirstPartyFetch : apisFetch, options.target, {
                 method: req.method,
                 headers,

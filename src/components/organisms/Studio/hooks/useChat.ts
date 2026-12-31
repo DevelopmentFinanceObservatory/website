@@ -222,7 +222,7 @@ import {
     type StreamRefusal,
 } from '@/lib/studio/studioClient';
 import { createReplyStore, type ReplyStream } from '@/lib/studio/replyStream';
-import { sessionLeftChat, type SessionRecap, sessionRecap } from '@/lib/studio/sessionLeft';
+import { sessionLeftChat, sessionRecap } from '@/lib/studio/sessionLeft';
 import { reviseWidget, widgetFromComponent } from '@/lib/studio/widgets';
 import type {
     ApplyChoiceSuggestion,
@@ -523,6 +523,13 @@ const restoredTurnCount = (saved: number, messages: readonly ChatMessage[]): num
 // can change its unit, years or places, so the offers go, as the chips do.
 // A save is read back as data, so its years and places offers are narrowed
 // as a frame's are (cardChangesOf).
+// The transcript the next turn opens a new session with a recap of, or null
+// when it holds nothing to recap.
+type RecapSource = { messages: ChatMessage[]; refused?: number };
+
+const recapSource = (messages: ChatMessage[], refused?: number): RecapSource | null =>
+    sessionRecap(messages, refused) && { messages, refused };
+
 const restoredWidgets = (saved: ChatSnapshot): TurnWidget[] =>
     saved.sessionId
         ? saved.widgets.map((widget) => {
@@ -560,6 +567,7 @@ export const useChat = (
         shownCards,
         pausesHoldChanges = false,
         holdRemovals = false,
+        recapOf,
     }: {
         onCardReplaced?: (from: string, to: string) => void;
         onTitle?: (title: string, streamed: boolean) => void;
@@ -586,6 +594,9 @@ export const useChat = (
         // one step with the cards on their way. Without it the requests
         // carry no such member.
         holdRemovals?: boolean;
+        // The transcript as a recap of it may quote it, read as the prompt
+        // that carries the recap goes.
+        recapOf?: (messages: ChatMessage[]) => ChatMessage[];
     } = {},
 ) => {
     // What each stream request asks beyond its own members (StreamAsk), read
@@ -799,8 +810,8 @@ export const useChat = (
         widgetsRef.current = widgets;
         setState((prev) => ({ ...prev, widgets }));
     }, []);
-    const recapRef = useRef<SessionRecap | null>(
-        initial && !initial.sessionId ? sessionRecap(initial.messages) : null,
+    const recapRef = useRef<RecapSource | null>(
+        initial && !initial.sessionId ? recapSource(initial.messages) : null,
     );
     // The pending pause's addressing (interrupt_id) with, for elicitations,
     // the normalized clarify that answerClarify() builds its reply and
@@ -1064,7 +1075,7 @@ export const useChat = (
             if (turn === undefined) {
                 sessionRef.current = null;
                 lists.clear();
-                recapRef.current = sessionRecap(messagesRef.current, refused);
+                recapRef.current = recapSource(messagesRef.current, refused);
             }
 
             pendingInterruptRef.current = null;
@@ -2402,7 +2413,12 @@ export const useChat = (
                 },
                 OPENING,
             );
-            const recap = recapRef.current;
+            const recap =
+                recapRef.current &&
+                sessionRecap(
+                    recapOf?.(recapRef.current.messages) ?? recapRef.current.messages,
+                    recapRef.current.refused,
+                );
 
             recapRef.current = null;
 
@@ -2492,7 +2508,7 @@ export const useChat = (
                 },
             );
         },
-        [dropMovedQuestion, holdTurn, offerNewQuestion, startTurn, stream],
+        [dropMovedQuestion, holdTurn, offerNewQuestion, recapOf, startTurn, stream],
     );
 
     // A queued message taken out of the queue. A new question taken out is
@@ -4141,7 +4157,7 @@ export const useChat = (
             askedRef.current.clear();
             cardReadsRef.current.clear();
             canvasEditsRef.current?.reset();
-            recapRef.current = saved.sessionId ? null : sessionRecap(saved.messages);
+            recapRef.current = saved.sessionId ? null : recapSource(saved.messages);
             // Set at once, since reattach() reads it before the next render.
             messagesRef.current = restoredMessages(saved);
             turnCount.current = restoredTurnCount(saved.turnCount, messagesRef.current);

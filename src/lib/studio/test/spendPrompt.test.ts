@@ -126,8 +126,9 @@ test('meterTurn gives a prompt back only for a turn that did not start', async (
                 spend,
                 async (p) => void refunds.push(p),
                 caller.signal,
-                async (admit) => {
+                async (admit, sending) => {
                     await admit();
+                    if (!caller.signal.aborted) sending();
                     caller.abort();
 
                     return new Response(null, { status: 502 });

@@ -22,6 +22,9 @@ import { widgetTitle } from './widgetTitle.ts';
 export const ANSWER_WITHHELD =
     'This answer is hidden because data it used was withdrawn. Ask again to use the current data.';
 
+/** What stands in place of a note written in the same turn. */
+export const NOTE_WITHHELD = 'This note is hidden because data it used was withdrawn.';
+
 /** Where the API says whether the data `widget` shows was withdrawn. Cards on
  *  one stored version share an address. A frame from before `cv_` versions has
  *  none of its own, so its card's revision is asked for. */
@@ -78,21 +81,29 @@ export const withdrawnData = async (
     return checked.flat();
 };
 
-/** `widget` with its title and reference and none of its figures. */
-const withheldCard = (widget: Exclude<TurnWidget, { kind: 'text' }>): TurnWidget => {
-    const { madeIn, replaced, changedIn, placeholderId, frame } = widget;
+type DataCard = Exclude<TurnWidget, { kind: 'text' }>;
+
+/** `widget` with its title, reference, periods and series names, and none of
+ *  its figures. The periods and names keep the card's view and its width. */
+const withheldCard = (widget: DataCard): TurnWidget => {
+    const { turn, madeIn, replaced, changedIn, placeholderId, frame } = widget;
     const held = heldDataCard(widget, widget.ref);
+    const kept = { turn, madeIn, replaced, changedIn, placeholderId, frame };
     const name = widgetTitle(widget);
 
+    if (held.kind === 'key_number') return { ...held, ...kept, label: name };
+    if (held.kind !== 'chart' || widget.kind !== 'chart') return { ...held, ...kept, title: name };
+
     return {
-        madeIn,
-        replaced,
-        changedIn,
-        placeholderId,
         ...held,
-        frame,
-        ...(held.kind === 'key_number' ? { label: name } : { title: name }),
-    } as TurnWidget;
+        ...kept,
+        title: name,
+        categories: widget.categories,
+        series: widget.series.map(({ label, values }) => ({
+            label,
+            values: values.map(() => null),
+        })),
+    };
 };
 
 type Shown = {
@@ -101,50 +112,82 @@ type Shown = {
     activity?: ActivityEntry[];
 };
 
-/** `shown` without what came from the `withdrawn` data: its cards keep their
- *  title and reference, and the answers of the turns that drew them or asked
- *  about them read ANSWER_WITHHELD. */
-export const withholdWithdrawn = <T extends Shown>(
-    shown: T,
-    withdrawn: ReadonlySet<string>,
-): { shown: T; cardIds: string[] } => {
-    const gone = shown.widgets.filter((widget) => {
-        const href = checkHref(widget);
+/** What a reopened conversation leaves out: the cards on the data at `hrefs`,
+ *  and what `turns` said. */
+export type Withheld = { hrefs: ReadonlySet<string>; turns: ReadonlySet<number> };
 
-        return href !== null && withdrawn.has(href);
-    });
+export const NOTHING_WITHHELD: Withheld = { hrefs: new Set(), turns: new Set() };
 
-    if (gone.length === 0) return { shown, cardIds: [] };
+const onWithdrawn = (widget: TurnWidget, { hrefs }: Withheld): widget is DataCard => {
+    const href = checkHref(widget);
 
-    const ids = new Set(gone.map((widget) => widget.id));
-    const turns = messageTurns(shown.messages, shown.activity ?? []);
-    const goneTurns = new Set([
-        ...gone.flatMap((widget) => [widget.turn, ...(widget.changedIn ?? [])]),
-        ...shown.messages.flatMap((message, at) =>
-            message.role === 'user' && message.cardId && ids.has(message.cardId) ? [turns[at]] : [],
+    return href !== null && hrefs.has(href);
+};
+
+/** `withheld` with the turns that drew, changed or asked about a card on
+ *  withdrawn data. A turn stays in once found, since a card redrawn on current
+ *  data leaves the old answer behind. Questions from turn `askedFrom` on were
+ *  asked after the conversation reopened, so their answers are new. */
+export const withTurnsBehind = (
+    { widgets, messages, activity }: Shown,
+    withheld: Withheld,
+    askedFrom: number,
+): Withheld => {
+    const gone = widgets.filter((widget) => onWithdrawn(widget, withheld));
+
+    if (gone.length === 0) return withheld;
+
+    const ids = new Set(gone.flatMap(({ id, replaced }) => [id, ...(replaced ?? [])]));
+    const turnAt = messageTurns(messages, activity ?? []);
+    const found = [
+        ...gone.flatMap(({ turn, madeIn, changedIn }) => [turn, madeIn, ...(changedIn ?? [])]),
+        ...messages.map((message, at) =>
+            message.role === 'user' &&
+            message.cardId !== undefined &&
+            ids.has(message.cardId) &&
+            turnAt[at]! < askedFrom
+                ? turnAt[at]
+                : undefined,
         ),
-    ]);
+    ].filter((turn) => turn !== undefined && !withheld.turns.has(turn)) as number[];
+
+    return found.length === 0
+        ? withheld
+        : { ...withheld, turns: new Set([...withheld.turns, ...found]) };
+};
+
+/** `shown` without what `withheld` names. A data card keeps its title and
+ *  reference. An answer, and a note the assistant wrote, give way to a line
+ *  that says why. */
+export const withholdWithdrawn = <T extends Shown>(shown: T, withheld: Withheld): T => {
+    const { turns } = withheld;
+
+    if (withheld.hrefs.size === 0) return shown;
+
+    const turnAt = messageTurns(shown.messages, shown.activity ?? []);
 
     return {
-        cardIds: [...ids],
-        shown: {
-            ...shown,
-            widgets: shown.widgets.map((widget) =>
-                ids.has(widget.id) && widget.kind !== 'text' ? withheldCard(widget) : widget,
-            ),
-            messages: shown.messages.map((message, at) =>
-                message.role === 'bot' && message.text && goneTurns.has(turns[at])
-                    ? { ...message, text: ANSWER_WITHHELD }
-                    : message,
-            ),
-            activity: shown.activity?.map((entry) =>
-                goneTurns.has(entry.turn)
-                    ? {
-                          ...entry,
-                          tools: entry.tools.map((tool) => ({ ...tool, summary: undefined })),
-                      }
-                    : entry,
-            ),
-        },
+        ...shown,
+        widgets: shown.widgets.map((widget) => {
+            if (onWithdrawn(widget, withheld)) return withheldCard(widget);
+
+            return widget.kind === 'text' && turns.has(widget.turn)
+                ? { ...widget, body: NOTE_WITHHELD }
+                : widget;
+        }),
+        messages: shown.messages.map((message, at) =>
+            message.role === 'bot' && message.text && turns.has(turnAt[at]!)
+                ? { ...message, text: ANSWER_WITHHELD }
+                : message,
+        ),
+        activity: shown.activity?.map((entry) =>
+            turns.has(entry.turn)
+                ? { ...entry, tools: entry.tools.map((tool) => ({ ...tool, summary: undefined })) }
+                : entry,
+        ),
     };
 };
+
+/** The ids of the cards of `widgets` on withdrawn data. */
+export const withheldCardIds = (widgets: readonly TurnWidget[], withheld: Withheld): string[] =>
+    widgets.filter((widget) => onWithdrawn(widget, withheld)).map(({ id }) => id);

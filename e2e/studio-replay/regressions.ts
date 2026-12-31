@@ -1146,7 +1146,7 @@ export const REGRESSIONS: Regression[] = [
                     const card = page.locator(`[data-card-id="${CHART}"]`).first();
 
                     await playTurn(session, 1);
-                    assert.notEqual(await card.getByRole('img').count(), 0);
+                    assert.notEqual(await card.locator('canvas').count(), 0);
                     await leaveToSignIn(page, start);
                     await page.route('**/v2/datasets/*/versions/*', (route) =>
                         route.fulfill({ status: 410, json: { code: 'version_withdrawn' } }),
@@ -1155,7 +1155,7 @@ export const REGRESSIONS: Regression[] = [
                     await card
                         .getByText('This version of the data was withdrawn.')
                         .waitFor({ timeout: SHOW_MS });
-                    assert.equal(await card.getByRole('img').count(), 0);
+                    assert.equal(await card.locator('canvas').count(), 0);
                     await visible(page, 'This answer is hidden because data it used was withdrawn.')
                         .first()
                         .waitFor({ timeout: SHOW_MS });
