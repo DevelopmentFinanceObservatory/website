@@ -72,6 +72,9 @@ RUN pnpm run build:backfill-card-cites
 # by hand and bundled the same way.
 RUN pnpm run build:collect-identity-references
 
+# The old shares' erasure (db/erase-old-shares.ts), likewise.
+RUN pnpm run build:erase-old-shares
+
 # node:26-slim
 FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
 
