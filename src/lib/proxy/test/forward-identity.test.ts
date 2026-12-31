@@ -40,6 +40,7 @@ const otherBase = `http://localhost:${(upstream.address() as AddressInfo).port}`
 
 // caller.ts reads its settings at import, so set them before loading it.
 process.env.SEARCH_API_BASE = apisBase;
+process.env.STUDIO_API_BASE = otherBase;
 process.env.DFO_CALLER_PRINCIPAL = 'secret';
 process.env.CALLER_HMAC_KEY = 'test-key';
 process.env.TRUSTED_PROXY_HOPS = '0';
@@ -334,4 +335,23 @@ test('Studio carries the account and a separate proxy-derived address', async (t
     assert.notEqual(sent['x-dfo-studio-address'], FORGED['x-dfo-studio-address']);
     const apis = await received(`${apisBase}/api/datasets`, FORGED, options);
     assert.equal(apis['x-dfo-studio-address'], undefined);
+});
+
+test('/mcp names an address by the block dfo-apis counts it by', async () => {
+    const { NextRequest } = await import('next/server.js');
+    const { POST } = await import('../../../app/mcp/[[...path]]/route.ts');
+    const callerOf = async (address: string) => {
+        const headers = { ...FORGED, 'x-forwarded-for': address };
+        const res = await POST(
+            new NextRequest('http://site.test/mcp', { method: 'POST', headers, body: '{}' }),
+            { params: Promise.resolve({}) },
+        );
+
+        return ((await res.json()) as Record<string, string>)['x-dfo-caller'];
+    };
+
+    const caller = await callerOf('2001:db8:1:201::1');
+    assert.match(caller ?? '', /^ip:[0-9a-f]{32}$/);
+    assert.equal(await callerOf('2001:db8:1:2ff::1'), caller);
+    assert.notEqual(await callerOf('2001:db8:1:301::1'), caller);
 });

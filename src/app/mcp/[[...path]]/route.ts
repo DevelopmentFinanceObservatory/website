@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 
-import { requestCaller } from '@/lib/proxy/caller';
+import { countedCaller } from '@/lib/proxy/caller';
 import { mcpAssetPath } from '@/lib/proxy/mcpAssets';
 import { forward, forwardAsset, STUDIO_API_BASE } from '@/lib/proxy/forward';
 
@@ -15,8 +15,9 @@ import { forward, forwardAsset, STUDIO_API_BASE } from '@/lib/proxy/forward';
 // The harness guards the server with its own MCP_API_TOKEN. When the proxy
 // holds it, it is attached on the caller's behalf (the site is the front
 // door). Otherwise the caller's own Authorization header goes through.
-// The caller is named in x-dfo-caller (src/lib/proxy/caller). Each address is
-// rate-limited (surface 'mcp' in src/lib/proxy/rateLimit).
+// The caller is named in x-dfo-caller by the block dfo-apis counts an address
+// by (countedCaller), since the harness passes the name on to it. Each address
+// is rate-limited (surface 'mcp' in src/lib/proxy/rateLimit).
 //
 // The exception is the static files presentation-mcp's views load
 // (src/lib/proxy/mcpAssets): `/mcp/presentation/theme-<hash>.css`, the
@@ -36,7 +37,7 @@ const proxy = async (req: NextRequest, { params }: { params: Promise<{ path?: st
         surface: 'mcp',
         target: `${STUDIO_API_BASE}/mcp/${req.nextUrl.search}`,
         bearer: MCP_TOKEN,
-        caller: async () => requestCaller(req.headers),
+        caller: async () => countedCaller(req.headers),
         unreachable: 'The MCP servers are unreachable.',
     });
 };
