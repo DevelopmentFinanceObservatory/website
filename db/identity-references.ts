@@ -7,6 +7,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 
 import { asRecord } from '../src/lib/asRecord.ts';
+import { userSubject } from '../src/lib/tokens/subject.ts';
 
 /**
  * The website's part of an identity snapshot (db/collect-identity-references.ts):
@@ -801,13 +802,14 @@ const copyTo = async (scratch: string, file: string): Promise<void> => {
 };
 
 /**
- * Collects the part into a scratch file and then puts it at `target`, so a
+ * Writes with `fill` into a scratch file and then puts that at `target`, so a
  * run that fails leaves nothing there. Refuses a target that exists.
  */
-export const writePart = async (
-    pool: Pool,
-    { release, target, fetchImpl = fetch }: { release: string; target: Target; fetchImpl?: Fetch },
-): Promise<Trailer> => {
+const place = async <T>(
+    target: Target,
+    fetchImpl: Fetch,
+    fill: (append: (text: string) => Promise<void>) => Promise<T>,
+): Promise<T> => {
     if ('file' in target && (await exists(target.file))) {
         throw new CollectionRefused('the output file exists; name a new one');
     }
@@ -816,14 +818,11 @@ export const writePart = async (
     const scratch = path.join(directory, 'part.jsonl');
 
     try {
-        const file = await open(scratch, 'wx');
-        let trailer: Trailer;
+        const file = await open(scratch, 'wx', 0o600);
+        let filled: T;
 
         try {
-            trailer = await collectPart(pool, {
-                release,
-                write: (line) => file.appendFile(`${line}\n`),
-            });
+            filled = await fill((text) => file.appendFile(text));
         } finally {
             await file.close();
         }
@@ -834,17 +833,54 @@ export const writePart = async (
             await upload(scratch, target, fetchImpl);
         }
 
-        return trailer;
+        return filled;
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
 };
 
+/** Collects the part and puts it at `target`. */
+export const writePart = (
+    pool: Pool,
+    { release, target, fetchImpl = fetch }: { release: string; target: Target; fetchImpl?: Fetch },
+): Promise<Trailer> =>
+    place(target, fetchImpl, (append) =>
+        collectPart(pool, { release, write: (line) => append(`${line}\n`) }),
+    );
+
+/**
+ * Writes the owner subject of each share made while signed in, as the JSON
+ * object that dfo-apis' `admin map-components --owner-export` reads, and
+ * returns how many shares it names. The API stores no owner when it makes a
+ * share.
+ */
+export const writeShareOwners = (
+    pool: Pool,
+    { target, fetchImpl = fetch }: { target: Target; fetchImpl?: Fetch },
+): Promise<number> =>
+    place(target, fetchImpl, async (append) => {
+        const { rows } = await pool.query<{ share_id: string; user_id: string }>(
+            'SELECT share_id, user_id FROM share_token ORDER BY share_id',
+        );
+
+        await append(
+            JSON.stringify(
+                Object.fromEntries(rows.map((row) => [row.share_id, userSubject(row.user_id)])),
+            ),
+        );
+
+        return rows.length;
+    });
+
 /** The one line a run ends with. A database or file error can quote a stored
  *  value, a role or a path, so its class, code and code lines stand for it. */
 export const outcomeLine = (
-    outcome: { release: string; trailer: Trailer } | { error: unknown },
+    outcome: { release: string; trailer: Trailer } | { shares: number } | { error: unknown },
 ): Record<string, unknown> => {
+    if ('shares' in outcome) {
+        return { event: 'share_owners_collected', severity: 'INFO', shares: outcome.shares };
+    }
+
     if ('trailer' in outcome) {
         const { trailer } = outcome;
         const usage = trailer.usage_log[USAGE_LOG.name];

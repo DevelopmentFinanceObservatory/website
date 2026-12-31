@@ -34,7 +34,7 @@ import {
     slotTargetOf,
 } from '../share/cardLoad.ts';
 import { EXPORT_DEADLINE_MS, READ_CONCURRENCY, STREAM_CEILING_MS } from '../share/readBudgets.ts';
-import { freshnessOf, type PinPolicy, type ServedCard, servedCardOf } from '../share/servedCard.ts';
+import { type PinPolicy, type ServedCard, servedCardOf } from '../share/servedCard.ts';
 import { withEmbedPins } from './embedHost.ts';
 import { gateOf } from './gate.ts';
 import {
@@ -809,7 +809,7 @@ export const slotRefreshResponse = async (
         const status = sameFrame(stored, drawnFrame(card)) ? 'current' : 'redrawn';
 
         return Response.json(
-            { status, card, frame: served.frame, freshness: freshnessOf(served.body['freshness']) },
+            { status, card, frame: served.frame, freshness: served.freshness },
             { headers },
         );
     };

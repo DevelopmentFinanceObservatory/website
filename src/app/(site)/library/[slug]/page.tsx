@@ -86,7 +86,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
         );
     }
 
-    const { withdrawn, component, charts, drawn, embedText } = await artifactData(
+    const { withdrawn, component, charts, drawn, ended, embedText } = await artifactData(
         found.artifact,
         view === 'open',
         await seenRevisionOf(searchParams),
@@ -132,6 +132,7 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
                 origin={SITE_ORIGIN}
                 citeAs={citeAs}
                 drawn={drawn}
+                ended={ended}
                 accessed={new Date()}
                 replacements={replacements}
                 componentPage={component}

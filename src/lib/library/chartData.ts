@@ -61,6 +61,7 @@ import {
     type ShareCards,
 } from '../share/cachedReads.ts';
 import { cachedCardLoad, type CardLoad, isReadFailure, loadCards } from '../share/cardLoad.ts';
+import { planEnded } from '../share/embedPlan.ts';
 import { VERSION_WITHDRAWN } from '../search/withdrawn.ts';
 import { REVALIDATE_SECONDS } from '../share/readBudgets.ts';
 import { formatPeriod } from '../studio/period.ts';
@@ -439,12 +440,14 @@ export const libraryChartsOf = (
 
 /** What the Library page reads of its artifact (`libraryPageData`): whether
  *  dfo-apis withdrew all the data it shows, what it shows of each data card,
- *  what dfo-apis answered for each, and the text after the share's embed
+ *  what dfo-apis answered for each, whether nothing updates them any more
+ *  (`ended`), and the text after the share's embed
  *  frame, null when the share's read failed or ran late. */
 export type LibraryPageData = {
     withdrawn: boolean;
     charts: LibraryChartData[];
     drawn: DrawnCards;
+    ended?: boolean;
     embedText: EmbedFallback | null;
 };
 
@@ -617,6 +620,9 @@ export const libraryPageData = async (
             isWithdrawnLoad(loads[index] as CardLoad) ? [id] : [],
         );
         const { dataIds, embed } = record;
+        const loadsById = new Map(
+            share.cards.map((card, index) => [card.id, loads[index] as CardLoad]),
+        );
 
         return {
             withdrawn:
@@ -647,14 +653,8 @@ export const libraryPageData = async (
                 }),
                 withdrawn,
             },
-            embedText:
-                cited &&
-                embed &&
-                embedTextFor(
-                    embed,
-                    new Map(share.cards.map((card, index) => [card.id, loads[index] as CardLoad])),
-                    cited,
-                ),
+            ended: embed !== null && planEnded(embed, loadsById),
+            embedText: cited && embed && embedTextFor(embed, loadsById, cited),
         };
     } catch (error) {
         if (!isReadFailure(error)) {
