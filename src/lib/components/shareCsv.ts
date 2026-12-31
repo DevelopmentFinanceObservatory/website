@@ -24,7 +24,7 @@ const rowsCsv = (rows: readonly Record<string, unknown>[]): string => {
     );
 };
 
-export const componentShareCsv = async (
+const shareCsv = async (
     backend: ComponentBackend,
     id: string,
     query: URLSearchParams,
@@ -82,4 +82,16 @@ export const componentShareCsv = async (
             retryable: true,
         });
     }
+};
+
+/** The data of a published share, or the problem in its place, readable from any origin. */
+export const componentShareCsv = async (
+    ...read: Parameters<typeof shareCsv>
+): Promise<Response> => {
+    const answer = await shareCsv(...read);
+
+    answer.headers.set('Access-Control-Allow-Origin', '*');
+    answer.headers.set('Access-Control-Expose-Headers', 'Link, Retry-After');
+
+    return answer;
 };
