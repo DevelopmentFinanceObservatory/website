@@ -81,13 +81,12 @@ export const versionReplacement = (body: unknown): VersionReplacement | null => 
     return { code: VERSION_REPLACED, ...(next.length > 0 && { next }) };
 };
 
-/** Every code the API refuses withdrawn data with: `/v2`'s, then `/api`'s. */
+/** Every code the API refuses withdrawn data with: `/v2`'s, then its data stores'. */
 const WITHDRAWN_REFUSALS: ReadonlySet<unknown> = new Set([VERSION_WITHDRAWN, 'snapshot_revoked']);
 
 /** Whether a refusal's problem body says the data was withdrawn, by its `code`
- *  or its `cause`: a failed `/api` job answers `operation_failed` with the
- *  build's own code in `cause.code`, a `/v2` problem's cause is a code, and
- *  `/api/presentation` (cards, their files and shares) answers
+ *  or its `cause`: a `/v2` problem's cause is a code, a store's is an object
+ *  that holds one, and a card, its files and its shares answer
  *  `frame_unavailable` with cause `revoked`. */
 export const isWithdrawnRefusal = (body: unknown): boolean => {
     const problem = asRecord(body);
@@ -115,10 +114,6 @@ export const namedWithdrawal = <TBody>(body: TBody): TBody =>
               retryable: false,
           }
         : body;
-
-/** isWithdrawnRefusal for a refused `response`, whose body it reads. */
-export const isWithdrawnReply = async (response: Response): Promise<boolean> =>
-    isWithdrawnRefusal(await response.json().catch(() => null));
 
 /** isWithdrawnRefusal for a request that names a stored version, which
  *  `version_replaced` refuses too: that version was withdrawn and has a

@@ -33,11 +33,11 @@
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import { apikey, limitCounter, user } from '../../../db/schema.ts';
+import { apikey, user } from '../../../db/schema.ts';
 import { API_KEY_PREFIX, API_KEY_TAIL_LENGTH } from '../auth/apiKeyOptions.ts';
 import { likeContaining } from '../likePattern.ts';
-import { accountDailyCounterKey, dailyUsage, keyDailyCounterKey } from '../proxy/limitCounter.ts';
 import { parseLabel } from './settings.ts';
+import type { KeyUsage } from './usage.ts';
 
 /** The parts of the Better Auth instance this module uses. */
 export type KeyAuth = {
@@ -73,6 +73,9 @@ type PluginKey = {
 /** The signed-in request a user's own key functions act for. */
 export type Owner = { userId: string; headers: Headers };
 
+/** `failed` leaves the counts to be reset again; the service logged why. */
+export type ResetResult = 'reset' | 'no_such_account' | 'failed';
+
 export type DeleteResult = 'deleted' | 'not_found' | 'signed_out';
 
 export type KeyDb = Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete'>;
@@ -91,6 +94,8 @@ export type KeyServiceOptions = {
      * Read per call, so an operator's change needs no restart.
      */
     canMint: () => boolean;
+    /** Where today's calls are counted; read per call. */
+    usage: () => KeyUsage;
     /** One structured line per mutation. Never receives a key or a hash. */
     log?: (line: Record<string, unknown>) => void;
 };
@@ -110,24 +115,25 @@ export type OwnKey = {
     lastRequest: Date | null;
     // The key's own cap on API calls per UTC day, null when it has none.
     dailyCap: number | null;
-    // API calls counted against the cap in the current UTC day, refused
-    // calls included; null when the key has no cap, as such a key's calls
-    // are counted only against its account.
+    // API calls counted against the cap in the current UTC day (./usage says
+    // which refused calls count); null when the key has no cap, as such a key's
+    // calls are counted only against its account, and when the count cannot be
+    // read.
     capUsedToday: number | null;
 };
 
 /** An account's daily API quota, which every one of its keys spends. */
 export type AccountQuota = {
-    // The account's calls per rate-limit window on each of the API and the
-    // Datasets API: its own, else the deployment default.
+    // The account's API calls per rate-limit window, every route in one total:
+    // its own, else the deployment default.
     rateLimit: number;
     // The account's API calls per UTC day: its own, else the deployment default.
     dailyLimit: number;
     // The account's own daily quota, null when it has none.
     customDailyLimit: number | null;
-    // API calls counted against the account in the current UTC day, refused
-    // calls included.
-    usedToday: number;
+    // API calls counted against the account in the current UTC day (./usage
+    // says which refused calls count), null when the count cannot be read.
+    usedToday: number | null;
 };
 
 /** A key and its account, as an operator sees it. */
@@ -201,6 +207,7 @@ export const createKeyService = ({
     defaultDailyLimit,
     defaultRateLimit,
     canMint,
+    usage,
     log = defaultLog,
 }: KeyServiceOptions) => {
     const mint = async (userId: string, label: string | null) => {
@@ -286,7 +293,7 @@ export const createKeyService = ({
                 .select({ id: apikey.id, custom: apikey.dailyLimit, tail: apikey.tail })
                 .from(apikey)
                 .where(inArray(apikey.id, ids)),
-            dailyUsage(db, ids.map(keyDailyCounterKey)),
+            usage().read({ keys: ids }),
         ]);
         const caps = new Map(limits.map(({ id, custom }) => [id, ownLimit(custom)]));
         const tails = new Map(limits.map(({ id, tail }) => [id, tail]));
@@ -298,21 +305,20 @@ export const createKeyService = ({
                 ...key,
                 tail: tails.get(key.id) ?? null,
                 dailyCap: cap,
-                capUsedToday: cap === null ? null : (used.get(keyDailyCounterKey(key.id)) ?? 0),
+                capUsedToday: cap === null ? null : (used?.keys.get(key.id) ?? null),
             };
         });
     };
 
     // The account's daily quota and today's count of it.
     const quotaOf = async (userId: string): Promise<AccountQuota> => {
-        const counter = accountDailyCounterKey(userId);
         const [[row], used] = await Promise.all([
             db
                 .select({ custom: user.apiDailyLimit, rate: user.apiRateLimit })
                 .from(user)
                 .where(eq(user.id, userId))
                 .limit(1),
-            dailyUsage(db, [counter]),
+            usage().read({ accounts: [userId] }),
         ]);
         const own = ownLimit(row?.custom ?? null);
 
@@ -320,7 +326,7 @@ export const createKeyService = ({
             rateLimit: ownLimit(row?.rate ?? null) ?? defaultRateLimit(),
             dailyLimit: own ?? defaultDailyLimit(),
             customDailyLimit: own,
-            usedToday: used.get(counter) ?? 0,
+            usedToday: used?.accounts.get(userId) ?? null,
         };
     };
 
@@ -633,10 +639,9 @@ export const createKeyService = ({
         /**
          * Sets an account's API call count for the current UTC day back to 0,
          * and the count of each of its keys' caps, so an account that used
-         * its daily quota works again at once. False when there is no such
-         * account.
+         * its daily quota works again at once.
          */
-        async adminResetUsage(actor: string, userId: string): Promise<boolean> {
+        async adminResetUsage(actor: string, userId: string): Promise<ResetResult> {
             const [row] = await db
                 .select({ id: user.id })
                 .from(user)
@@ -644,7 +649,7 @@ export const createKeyService = ({
                 .limit(1);
 
             if (!row) {
-                return false;
+                return 'no_such_account';
             }
 
             const keys = await db
@@ -652,18 +657,17 @@ export const createKeyService = ({
                 .from(apikey)
                 .where(eq(apikey.referenceId, userId));
 
-            await db
-                .delete(limitCounter)
-                .where(
-                    inArray(limitCounter.key, [
-                        accountDailyCounterKey(userId),
-                        ...keys.map(({ id }) => keyDailyCounterKey(id)),
-                    ]),
-                );
+            try {
+                await usage().reset({ accounts: [userId], keys: keys.map(({ id }) => id) });
+            } catch (error) {
+                console.error('api keys: the counts could not be reset', error);
+
+                return 'failed';
+            }
 
             log({ message: 'api key admin', action: 'reset-usage', actor, accountId: userId });
 
-            return true;
+            return 'reset';
         },
 
         /**

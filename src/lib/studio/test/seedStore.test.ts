@@ -34,12 +34,8 @@ class MemoryStorage {
 }
 
 const seed: Seed = {
-    spec: {
-        spec_id: 'spec_a',
-        definition: { schema_version: 1, spec_id: 'spec_a', identity: {} },
-        resolved: { stat_vars: { items: [], member_count: 0, truncated: false } },
-    },
-    operations: [{ verb: 'explain', phrase: 'why did it fall', over: null }],
+    dataset: { id: `spec_${'a'.repeat(32)}` },
+    steps: [{ verb: 'forecast', phrase: 'by 2030', over: null, period: 2030 }],
 };
 
 test('seeds written under a token are read back once', () => {
@@ -51,19 +47,6 @@ test('seeds written under a token are read back once', () => {
     assert.deepEqual(takeSeeds(get, token), [seed]);
     assert.equal(takeSeeds(get, token), null);
     assert.equal(storage.length, 0);
-});
-
-test('a forecast operation keeps its target year through the store', () => {
-    const storage = new MemoryStorage();
-    const get = () => storage;
-    const forecast: Seed = {
-        ...seed,
-        operations: [{ verb: 'forecast', phrase: 'by 2030', over: null, target_year: 2030 }],
-    };
-    const token = writeSeeds(get, [forecast]);
-
-    assert.ok(token);
-    assert.deepEqual(takeSeeds(get, token), [forecast]);
 });
 
 test('no seeds write nothing and give no token', () => {

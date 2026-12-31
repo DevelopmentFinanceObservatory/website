@@ -7,9 +7,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { BackendError, readComponent } from '../liveBackend.ts';
-import { APIS, componentRead } from './fixtures/component-read.ts';
+import { liveFailureKind } from '../liveCards.ts';
+import { APIS, DATASET_FRAME, legacyRead } from './fixtures/component-read.ts';
+import { apisReplies, problemReply } from '../../test/contractBodies.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
 
-const REF = { component_id: 'cmp_data', revision: 3 };
+const REF = { component_id: 'cmp_00000000000000000000000001', revision: 3 };
 
 const backendOver = (answer: () => Response | Promise<Response>) => {
     const calls: string[] = [];
@@ -19,7 +22,14 @@ const backendOver = (answer: () => Response | Promise<Response>) => {
         return answer();
     };
 
-    return { calls, backend: { apisBase: APIS, fetch: fetcher as typeof fetch } };
+    return {
+        calls,
+        backend: {
+            apisBase: APIS,
+            fetch: async () => assert.fail('a public route was read'),
+            firstPartyFetch: apisReplies(fetcher),
+        },
+    };
 };
 
 const failureOf = async (backend: ReturnType<typeof backendOver>['backend'], ref = REF) =>
@@ -35,8 +45,8 @@ const BAD_REFS = [
     { component_id: 'cmp_a?x=1', revision: 1 },
     { component_id: 'cmp_', revision: 1 },
     { component_id: `cmp_${'a'.repeat(65)}`, revision: 1 },
-    { component_id: 'cmp_ok', revision: 0 },
-    { component_id: 'cmp_ok', revision: 1.5 },
+    { component_id: 'cmp_00000000000000000000000001', revision: 0 },
+    { component_id: 'cmp_00000000000000000000000001', revision: 1.5 },
 ];
 
 test('a ref outside the service’s id form is request_invalid and reaches no URL', async () => {
@@ -64,14 +74,22 @@ test('each transport outcome is a back-end error with its own code', async () =>
             () => {
                 throw new DOMException('timed out', 'TimeoutError');
             },
-            'backend_timeout',
+            'backend_unreachable',
         ],
         [
             'a refusal with no readable code',
-            () => Response.json({ code: 'Bad credential x' }, { status: 401 }),
+            () =>
+                contractExempt(
+                    Response.json({ code: 'Bad credential x' }, { status: 401 }),
+                    'a refusal in no shape of the contract',
+                ),
             'backend_refused',
         ],
-        ['a 200 outside the contract', () => new Response('not json'), 'backend_invalid'],
+        [
+            'a 200 outside the contract',
+            () => contractExempt(new Response('not json'), 'a body in no shape of the contract'),
+            'backend_invalid',
+        ],
     ];
 
     for (const [name, answer, code] of cases) {
@@ -79,11 +97,7 @@ test('each transport outcome is a back-end error with its own code', async () =>
 
         assert.ok(failure instanceof BackendError, name);
         assert.equal(failure.code, code, name);
-        assert.equal(
-            failure.retryable,
-            code === 'backend_unreachable' || code === 'backend_timeout',
-            name,
-        );
+        assert.equal(failure.retryable, code === 'backend_unreachable', name);
         assert.ok(!failure.message.includes('Bad credential'), name);
     }
 });
@@ -95,7 +109,12 @@ test('a refusal with no problem body is retryable by its status', async () => {
         [404, false],
     ] as const) {
         const failure = await failureOf(
-            backendOver(() => new Response('No body.', { status })).backend,
+            backendOver(() =>
+                contractExempt(
+                    new Response('No body.', { status }),
+                    'an answer from in front of the API',
+                ),
+            ).backend,
         );
 
         assert.ok(failure instanceof BackendError);
@@ -103,22 +122,37 @@ test('a refusal with no problem body is retryable by its status', async () => {
     }
 });
 
-test('a refusal that says it is retryable is a retryable error', async () => {
-    const { backend } = backendOver(() =>
-        Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
-    );
-    const failure = await failureOf(backend);
+test('a refusal reaches the caller as its code, status and retry alone', async (t) => {
+    t.mock.method(console, 'error', () => {});
 
-    assert.ok(failure instanceof BackendError);
-    assert.equal(failure.code, 'service_unavailable');
-    assert.equal(failure.status, 503);
-    assert.equal(failure.retryable, true);
+    for (const [status, code, retryable, kind] of [
+        [503, 'service_unavailable', true, 'transient'],
+        [404, 'not_found', false, 'permanent'],
+        [410, 'version_withdrawn', false, 'withdrawn'],
+    ] as const) {
+        const { backend } = backendOver(() =>
+            problemReply(status, code, { detail: 'A detail of the API.' }),
+        );
+        const failure = await failureOf(backend);
+
+        assert.ok(failure instanceof BackendError, code);
+        assert.deepEqual(
+            [failure.code, failure.status, failure.retryable],
+            [code, status, retryable],
+        );
+        assert.equal(liveFailureKind(failure), kind, code);
+        assert.ok(!JSON.stringify(failure).includes('A detail of the API.'), code);
+    }
 });
 
 test('a read of a well-formed ref asks the service for that revision', async () => {
-    const { calls, backend } = backendOver(() => Response.json(componentRead('cmp_data', 3, null)));
+    const { calls, backend } = backendOver(() =>
+        Response.json(legacyRead(REF.component_id, 3, DATASET_FRAME)),
+    );
 
     await readComponent(backend, REF);
 
-    assert.deepEqual(calls, [`${APIS}/api/presentation/components/cmp_data?revision=3`]);
+    assert.deepEqual(calls, [
+        `${APIS}/internal/presentation/components/${REF.component_id}/legacy?revision=3`,
+    ]);
 });

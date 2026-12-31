@@ -2,21 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { SearchShareRef } from '../searchShare';
-import { artifact } from './fixtures/dataset-documents.ts';
 import {
-    acceptsHtml,
     createWaitGate,
     MAX_UPSTREAM_WAITS,
-    parsePreparingQuery,
-    preparingDownloadPath,
-    renderedFile,
     selectShareDownload,
     serveLatestVersionDownload,
-    serveLiveDownload,
     serveVersionDownload,
     shareDownloadLinks,
     shareDownloadText,
-    sharedSnapshotFile,
     type ShareDownload,
     shareDownloadReader,
 } from '../shareDownload.ts';
@@ -26,6 +19,7 @@ import {
     storedVersionReply,
     versionFacts,
 } from '../../test/contractBodies.ts';
+import { PIN_REFUSED, PIN_UNAVAILABLE } from '../snapshot.ts';
 import { THIS_VERSION_WITHDRAWN, withdrawal } from '../withdrawn.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 
@@ -63,7 +57,6 @@ test('a single-dataset share needs no part, even when two parts fold onto it', (
             kind: 'live',
             specId: 'spec_a1',
             rendering: CSV_BUNDLE,
-            path: '/api/datasets/spec_a1?format=csv&bundle=true',
         });
     }
 });
@@ -96,7 +89,6 @@ test('a snapshot link reads the stored version and refuses format or bundle', ()
         specId: 'spec_a1',
         contentVersion: 'cv_9f',
         artifactDigest: 'sha256:kept',
-        path: '/api/datasets/spec_a1/cv_9f',
     });
 
     for (const query of ['format=csv', 'bundle=true', 'bundle=false&format=xlsx']) {
@@ -106,16 +98,15 @@ test('a snapshot link reads the stored version and refuses format or bundle', ()
     assert.equal(statusOf(select('snapshot', [ref(0, 'spec_a1')])), 404);
 });
 
-test('a live link passes the chosen format and bundle to the definition door', () => {
+test('a live link keeps the chosen format and bundle', () => {
     assert.deepEqual(live([ref(0, 'spec_a1')], 'bundle=false&format=xlsx'), {
         kind: 'live',
         specId: 'spec_a1',
         rendering: { format: 'xlsx', bundle: false },
-        path: '/api/datasets/spec_a1?format=xlsx&bundle=false',
     });
 });
 
-test('a live link refuses a format or bundle value the door does not take', () => {
+test('a live link refuses a format or bundle value the API does not take', () => {
     for (const query of ['format=json', 'format=', 'bundle=yes']) {
         assert.equal(statusOf(live([ref(0, 'spec_a1')], query)), 400, query);
     }
@@ -165,7 +156,7 @@ test('distinct snapshots of one dataset have explicit links to each saved file',
 
 // On Cloud Run the request's origin is the container's bind address, so a
 // link built from it leads nowhere. Every link the route prints is a path.
-test('the route links to the share, its parts and the preparing page by path alone', () => {
+test('the route links to the share and its parts by path alone', () => {
     const refusal = live([ref(0, 'spec_a1'), ref(1, 'spec_b2')]);
     const links = [
         ...(refusal.kind === 'refused' ? refusal.message : '').matchAll(/^\/\S*/gm),
@@ -173,10 +164,6 @@ test('the route links to the share, its parts and the preparing page by path alo
     ].map(([link]) => link);
 
     assert.deepEqual(links, ['/s/abc/download?part=0', '/s/abc/download?part=1', '/s/a%2Fb']);
-    assert.equal(
-        preparingDownloadPath('abc', 'op_1f', CSV_BUNDLE),
-        '/s/abc/download/preparing?op=op_1f&format=csv&bundle=true',
-    );
 
     for (const text of [
         refusal.kind === 'refused' ? refusal.message : '',
@@ -189,126 +176,6 @@ test('the route links to the share, its parts and the preparing page by path alo
 function statusOf(outcome: ReturnType<typeof selectShareDownload>): number | null {
     return outcome.kind === 'refused' ? outcome.status : null;
 }
-
-// A version manifest lists every rendering stored for the version: here an
-// xlsx bundle and a column-enriched CSV bundle ahead of the plain CSV bundle.
-const versionFiles = [
-    artifact({
-        artifact_digest: 'sha256:stats',
-        url: 'u-stats',
-        rendering: { statistics: 'series' },
-    }),
-    artifact({
-        artifact_digest: 'sha256:xlsx',
-        url: 'u-xlsx',
-        rendering: { format: 'xlsx', bundle: true },
-    }),
-    artifact({
-        artifact_digest: 'sha256:cols',
-        url: 'u-cols',
-        rendering: { format: 'csv', bundle: true, columns: ['country_income'] },
-    }),
-    artifact({ artifact_digest: 'sha256:csv', url: 'u-csv', rendering: CSV_BUNDLE }),
-    artifact({
-        artifact_digest: 'sha256:file',
-        url: 'u-file',
-        rendering: { format: 'csv', bundle: false },
-    }),
-];
-
-const pinnedAs = (artifactDigest: string | null) => ({
-    specId: 'spec_a',
-    contentVersion: 'cv_1',
-    artifactDigest,
-});
-
-test('a snapshot link serves the file its capture pinned, by digest', () => {
-    const manifest = { artifacts: versionFiles };
-
-    assert.deepEqual(sharedSnapshotFile(manifest, pinnedAs('sha256:cols')), {
-        url: 'u-cols',
-        digest: 'sha256:cols',
-    });
-    assert.deepEqual(sharedSnapshotFile(manifest, pinnedAs('sha256:xlsx'))?.url, 'u-xlsx');
-});
-
-test('a v1 link whose digest a /v2 version lists no more serves its plain CSV, and logs it once', (t) => {
-    const warned = t.mock.method(console, 'warn', () => {});
-    const gone = pinnedAs('sha256:gone');
-    const file = { url: 'u-file', digest: 'sha256:file' };
-
-    // The v1 door lists a `/v2` version's CSV in the frame layout.
-    const frame = artifact({
-        artifact_digest: 'sha256:file',
-        url: 'u-file',
-        rendering: { format: 'csv', bundle: false, layout: 'frame' },
-    });
-
-    assert.deepEqual(sharedSnapshotFile({ artifacts: [...versionFiles, frame] }, gone), file);
-    assert.deepEqual(
-        warned.mock.calls.map(({ arguments: [, fields] }) => fields),
-        [{ spec: 'spec_a', cv: 'cv_1', digest: 'sha256:gone' }],
-    );
-
-    // A v1 version's bare CSV names its layout's number and can lack rows. It
-    // serves nothing, and so does a file listed under the digest with no link.
-    const v1 = { ...frame, rendering: { ...frame.rendering, layout: 5 } };
-
-    warned.mock.resetCalls();
-    assert.equal(sharedSnapshotFile({ artifacts: [...versionFiles, v1] }, gone), null);
-    assert.equal(
-        sharedSnapshotFile(
-            {
-                artifacts: [{ ...frame, artifact_digest: 'sha256:gone', url: '' }, frame],
-            },
-            gone,
-        ),
-        null,
-    );
-    assert.equal(warned.mock.callCount(), 0);
-});
-
-test('a snapshot stored without a digest serves the plain CSV bundle its capture minted', () => {
-    assert.deepEqual(sharedSnapshotFile({ artifacts: versionFiles }, pinnedAs(null)), {
-        url: 'u-csv',
-        digest: 'sha256:csv',
-    });
-    assert.equal(sharedSnapshotFile({ artifacts: versionFiles.slice(0, 3) }, pinnedAs(null)), null);
-});
-
-test('a finished operation serves the rendering asked for, not the first bundle listed', () => {
-    const manifest = { artifacts: versionFiles };
-
-    assert.deepEqual(renderedFile(manifest, CSV_BUNDLE), { url: 'u-csv', digest: 'sha256:csv' });
-    assert.deepEqual(renderedFile(manifest, { format: 'csv', bundle: false }), {
-        url: 'u-file',
-        digest: 'sha256:file',
-    });
-    assert.equal(renderedFile(manifest, { format: 'parquet', bundle: true }), null);
-});
-
-test('the preparing page reads its operation and rendering, and refuses a malformed one', () => {
-    const parse = (query: string) => parsePreparingQuery(new URLSearchParams(query));
-
-    assert.deepEqual(parse('op=op_1f&format=xlsx&bundle=false'), {
-        operationId: 'op_1f',
-        rendering: { format: 'xlsx', bundle: false },
-    });
-    assert.deepEqual(parse('op=op_1f')?.rendering, CSV_BUNDLE);
-
-    for (const query of ['op=op_XY', 'format=csv', 'op=op_1f&format=json', 'op=op_1f&bundle=1']) {
-        assert.equal(parse(query), null, query);
-    }
-});
-
-test('a request is a browser when its Accept lists text/html', () => {
-    assert.equal(acceptsHtml('text/html,application/xhtml+xml,*/*;q=0.8'), true);
-    assert.equal(acceptsHtml('application/xhtml+xml, Text/HTML;q=0.9'), true);
-
-    for (const accept of [null, '*/*', 'text/csv', 'text/html;q=0', 'application/json']) {
-        assert.equal(acceptsHtml(accept), false, String(accept));
-    }
-});
 
 test('the wait gate refuses past its cap and frees a slot once released', () => {
     const gate = createWaitGate(MAX_UPSTREAM_WAITS);
@@ -324,199 +191,11 @@ test('the wait gate refuses past its cap and frees a slot once released', () => 
     assert.equal(gate.tryEnter(), null);
 });
 
-const liveTarget = (rendering = CSV_BUNDLE) =>
-    live([ref(0, 'spec_a1')], `format=${rendering.format}&bundle=${rendering.bundle}`) as Extract<
-        ShareDownload,
-        { kind: 'live' }
-    >;
-
 const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), {
         status,
         headers: { 'content-type': 'application/json' },
     });
-
-const submitted = {
-    operation: {
-        operation_id: 'op_1f',
-        status: 'pending',
-        poll: '/api/datasets/operations/op_1f',
-        retry_after_ms: 1000,
-    },
-};
-
-// A Datasets API double: the definition door answers 202, and the
-// operations door answers `pending` polls before the done manifest.
-const asyncApi = ({ pending = 1 } = {}) => {
-    const urls: string[] = [];
-    let polls = 0;
-    const fetchImpl = (async (url: string) => {
-        urls.push(url);
-
-        if (url.startsWith('https://api/api/datasets/operations/')) {
-            polls += 1;
-
-            return polls > pending
-                ? json(200, {
-                      operation: { operation_id: 'op_1f', status: 'done' },
-                      manifest: {
-                          content_version: 'cv_9f',
-                          definition: { spec_id: 'spec_a1' },
-                          artifacts: versionFiles,
-                      },
-                  })
-                : json(200, {
-                      operation: { operation_id: 'op_1f', status: 'running', poll: 'ignored' },
-                  });
-        }
-
-        return json(202, submitted);
-    }) as typeof fetch;
-
-    return { urls, fetchImpl };
-};
-
-const serveLive = ({
-    fetchImpl,
-    html = false,
-    gate = createWaitGate(MAX_UPSTREAM_WAITS),
-    rendering = CSV_BUNDLE,
-    waitMs,
-    now,
-}: {
-    fetchImpl: typeof fetch;
-    html?: boolean;
-    gate?: ReturnType<typeof createWaitGate>;
-    rendering?: { format: string; bundle: boolean };
-    waitMs?: number;
-    now?: () => number;
-}) => {
-    const pinned: string[] = [];
-    const answer = serveLiveDownload({
-        shareId: 'abc',
-        target: liveTarget(rendering),
-        html,
-        base: 'https://api',
-        gate,
-        pin: async ({ digest }) => {
-            pinned.push(digest);
-        },
-        fetchImpl,
-        sleep: async () => {},
-        ...(waitMs ? { waitMs } : {}),
-        ...(now ? { now } : {}),
-    });
-
-    return { answer, pinned };
-};
-
-test('a code client waits on the operation, then gets the file asked for, pinned', async () => {
-    const { urls, fetchImpl } = asyncApi({ pending: 2 });
-    const { answer, pinned } = serveLive({
-        fetchImpl,
-        rendering: { format: 'csv', bundle: false },
-    });
-
-    assert.deepEqual(await answer, { kind: 'redirect', status: 302, location: 'u-file' });
-    assert.deepEqual(pinned, ['sha256:file']);
-    assert.deepEqual(urls, [
-        'https://api/api/datasets/spec_a1?format=csv&bundle=false',
-        ...Array(3).fill('https://api/api/datasets/operations/op_1f'),
-    ]);
-});
-
-test('a browser is sent to the preparing page, which carries the rendering', async () => {
-    const { urls, fetchImpl } = asyncApi();
-    const { answer, pinned } = serveLive({ fetchImpl, html: true });
-
-    assert.deepEqual(await answer, {
-        kind: 'redirect',
-        status: 303,
-        location: '/s/abc/download/preparing?op=op_1f&format=csv&bundle=true',
-    });
-    assert.deepEqual(pinned, []);
-    assert.equal(urls.length, 1);
-});
-
-test('a code client still waiting at the deadline gets 503 with Retry-After', async () => {
-    const { fetchImpl } = asyncApi({ pending: Infinity });
-    let clock = 0;
-    const { answer, pinned } = serveLive({
-        fetchImpl,
-        waitMs: 5_000,
-        now: () => (clock += 1_000),
-    });
-    const outcome = await answer;
-
-    assert.equal(outcome.kind === 'reply' && outcome.status, 503);
-    assert.equal(outcome.kind === 'reply' && outcome.retryAfter, '60');
-    assert.deepEqual(pinned, []);
-});
-
-test('a full gate answers 503 at once, and a finished wait frees its slot', async () => {
-    const gate = createWaitGate(1);
-    let answerDoor!: () => void;
-    const doorAnswered = new Promise<void>((resolve) => {
-        answerDoor = resolve;
-    });
-    const urls: string[] = [];
-    const fetchImpl = (async (url: string) => {
-        urls.push(url);
-        await doorAnswered;
-
-        return json(200, { artifacts: [versionFiles[3]] });
-    }) as typeof fetch;
-
-    const first = serveLive({ fetchImpl, gate });
-    const refused = await serveLive({ fetchImpl, gate }).answer;
-
-    assert.equal(refused.kind === 'reply' && refused.status, 503);
-    assert.equal(refused.kind === 'reply' && refused.retryAfter, '30');
-    assert.equal(urls.length, 1);
-
-    answerDoor();
-
-    assert.deepEqual(await first.answer, { kind: 'redirect', status: 302, location: 'u-csv' });
-    assert.equal((await serveLive({ fetchImpl, gate }).answer).kind, 'redirect');
-});
-
-test('a client that disconnects mid-poll ends its wait quietly and frees its slot', async (t) => {
-    const errors = t.mock.method(console, 'error', () => {});
-    const gate = createWaitGate(1);
-    const client = new AbortController();
-    const pinned: string[] = [];
-    let polls = 0;
-    const fetchImpl = (async (url: string) => {
-        if (!url.includes('/operations/')) {
-            return json(202, submitted);
-        }
-
-        polls += 1;
-        client.abort();
-
-        return json(200, { operation: { operation_id: 'op_1f', status: 'running' } });
-    }) as typeof fetch;
-
-    const answer = await serveLiveDownload({
-        shareId: 'abc',
-        target: liveTarget(),
-        html: false,
-        base: 'https://api',
-        gate,
-        pin: async ({ digest }) => {
-            pinned.push(digest);
-        },
-        signal: client.signal,
-        fetchImpl,
-        sleep: async () => {},
-    });
-
-    assert.equal(answer.kind === 'reply' && answer.status, 499);
-    assert.equal(polls, 1);
-    assert.deepEqual(pinned, []);
-    assert.equal(errors.mock.callCount(), 0);
-    assert.notEqual(gate.tryEnter(), null);
-});
 
 const V2_SPEC = 'spec_0123456789abcdef0123456789abcdef';
 const V2_CV = 'cv_0123456789abcdef0123456789abcdef';
@@ -524,43 +203,17 @@ const V2_VERSION = `/v2/datasets/${V2_SPEC}/versions/${V2_CV}`;
 const CSV_DIGEST = `sha256:${'c5'.repeat(32)}`;
 const STORAGE = 'https://storage.test/bucket/version.csv?sig=1';
 
-// A share part captured with V2_VERSIONS_ENABLED on: its cv_ in `version`
-// beside the content_version and CSV digest the v1 doors read.
+// A v1 share's part captured on the /v2 path: its cv_ in `version` beside its
+// content_version and CSV digest.
 const v2Ref = { ...ref(0, V2_SPEC, V2_CV, CSV_DIGEST), version: V2_CV };
 
-test('a part captured on the /v2 path names its version beside the v1 version door', () => {
+test('a part captured on the /v2 path names its version', () => {
     assert.deepEqual(select('snapshot', [v2Ref]), {
         kind: 'snapshot',
         specId: V2_SPEC,
         contentVersion: V2_CV,
         artifactDigest: CSV_DIGEST,
-        path: `/api/datasets/${V2_SPEC}/${V2_CV}`,
         version: V2_CV,
-    });
-});
-
-test('a share written on the /v2 path reads with the setting off through the v1 door, by digest', () => {
-    // The v1 version door's answer for a v2 version: its parquet and csv
-    // files listed as artifacts under their sha256 digests.
-    const manifest = {
-        content_version: V2_CV,
-        artifacts: [
-            artifact({
-                artifact_digest: `sha256:${'a1'.repeat(32)}`,
-                url: 'u-parquet',
-                rendering: { format: 'parquet', bundle: false, layout: 'frame' },
-            }),
-            artifact({
-                artifact_digest: CSV_DIGEST,
-                url: 'u-csv',
-                rendering: { format: 'csv', bundle: false, layout: 'frame' },
-            }),
-        ],
-    };
-
-    assert.deepEqual(sharedSnapshotFile(manifest, pinnedAs(v2Ref.artifactDigest)), {
-        url: 'u-csv',
-        digest: CSV_DIGEST,
     });
 });
 
@@ -618,64 +271,42 @@ const versionPath = ({
 };
 
 // The reader a download takes follows the format the share was stored in.
-// A v1 share's snapshot reads `/v2` by its digest only when it was captured
-// there and V2_VERSIONS_ENABLED is on; a v2 answer's share always reads `/v2`.
-// No V2_SEARCH_ENABLED reading takes part, since a stored share outlives it.
-const SNAPSHOT: ShareDownload = {
+const SNAPSHOT: Extract<ShareDownload, { kind: 'snapshot' }> = {
     kind: 'snapshot',
     specId: 'spec_a',
     contentVersion: 'cv_1',
     artifactDigest: 'sha256:aa',
-    path: '/api/datasets/spec_a/cv_1',
 };
-const LIVE: ShareDownload = {
+const LIVE: Extract<ShareDownload, { kind: 'live' }> = {
     kind: 'live',
     specId: 'spec_a',
     rendering: { format: 'csv', bundle: true },
-    path: '/api/datasets/spec_a?format=csv&bundle=true',
 };
 const V2_READ = { kind: 'version', specId: 'spec_a', version: 'cv_1', artifactDigest: 'sha256:aa' };
+const LATEST = { kind: 'latest', specId: 'spec_a', rendering: LIVE.rendering };
 
-for (const [name, identityVersion, target, versions, reader] of [
-    ['a v1 live part', undefined, LIVE, true, { kind: 'live' }],
-    ['a v1 capture, versions on', undefined, SNAPSHOT, true, { kind: 'snapshot' }],
+for (const [name, identityVersion, target, reader] of [
+    ['a v1 live part', undefined, LIVE, LATEST],
+    ['a v1 capture', undefined, SNAPSHOT, V2_READ],
+    ['a /v2 capture of a v1 share', undefined, { ...SNAPSHOT, version: 'cv_1' }, V2_READ],
     [
-        'a /v2 capture of a v1 share, versions off',
+        'a v1 capture with no digest',
         undefined,
-        { ...SNAPSHOT, version: 'cv_1' },
-        false,
-        { kind: 'snapshot' },
+        { ...SNAPSHOT, artifactDigest: null },
+        { kind: 'legacy-version', specId: 'spec_a', version: 'cv_1' },
     ],
-    [
-        'a /v2 capture of a v1 share, versions on',
-        undefined,
-        { ...SNAPSHOT, version: 'cv_1' },
-        true,
-        V2_READ,
-    ],
-    [
-        'a v2 live part',
-        2,
-        LIVE,
-        false,
-        { kind: 'latest', specId: 'spec_a', rendering: LIVE.kind === 'live' && LIVE.rendering },
-    ],
-    ['a v2 snapshot, versions off', 2, { ...SNAPSHOT, version: 'cv_1' }, false, V2_READ],
+    ['a v2 live part', 2, LIVE, LATEST],
+    ['a v2 snapshot', 2, { ...SNAPSHOT, version: 'cv_1' }, V2_READ],
     [
         'a v2 snapshot with no digest',
         2,
         { ...SNAPSHOT, version: 'cv_1', artifactDigest: null },
-        true,
         { kind: 'refused', status: 404, message: 'This share stored no file of the dataset.' },
     ],
 ] as const) {
     test(`shareDownloadReader: ${name}`, () => {
         assert.deepEqual(
-            shareDownloadReader({
-                share: identityVersion ? { identityVersion } : {},
-                target: target as Exclude<ShareDownload, { kind: 'refused' }>,
-                versions,
-            }),
+            shareDownloadReader({ share: identityVersion ? { identityVersion } : {}, target }),
             reader,
         );
     });
@@ -745,26 +376,6 @@ test('a download without a digest uses CSV from the verified fixed version when 
             label,
         );
     }
-});
-
-test('only an old share with a fixed version takes the no-digest snapshot reader', () => {
-    const target = { ...SNAPSHOT, artifactDigest: null };
-    const versions = true;
-    assert.deepEqual(shareDownloadReader({ share: {}, target, versions, nativeV2: true }), {
-        kind: 'legacy-version',
-        specId: target.specId,
-        version: target.contentVersion,
-    });
-    assert.deepEqual(shareDownloadReader({ share: {}, target, versions: false }), {
-        kind: 'snapshot',
-    });
-    assert.partialDeepStrictEqual(
-        shareDownloadReader({ share: { identityVersion: 2 }, target, versions }),
-        {
-            kind: 'refused',
-            status: 404,
-        },
-    );
 });
 
 test('a /v2 part serves its version as the zip, and waits for one being written', async () => {
@@ -906,6 +517,57 @@ test('an absent captured file answers 404, and a pending captured file answers 5
     );
 });
 
+test('a bundle whose citation fails is served, and the log names the failure by code alone', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' };
+    // A CSV being written has no digest, which leaves the citation nothing to name.
+    const undigested = { href: V2_CSV.href, state: 'pending' };
+
+    for (const [error, csv, code] of [
+        [new Error(PIN_REFUSED, { cause: new Error('SECRET') }), V2_CSV, PIN_REFUSED],
+        [new Error(PIN_UNAVAILABLE), V2_CSV, PIN_UNAVAILABLE],
+        [new TypeError('fetch failed SECRET'), V2_CSV, 'TypeError'],
+        [null, undigested, 'no_csv_digest'],
+    ] as const) {
+        const files = { csv, bundle };
+        const cite = async () => {
+            assert.ok(error);
+
+            throw error;
+        };
+        const answers = [
+            await serveVersionDownload({
+                base: 'https://api',
+                specId: V2_SPEC,
+                version: V2_CV,
+                fetchImpl: versionPath({ files }).fetchImpl,
+                cite,
+            }),
+            await serveLatestVersionDownload({
+                base: 'https://api',
+                specId: 'spec_old',
+                rendering: { format: 'csv', bundle: true },
+                gate: createWaitGate(MAX_UPSTREAM_WAITS),
+                fetchImpl: latestPath(files).fetchImpl,
+                cite,
+            }),
+        ];
+
+        for (const answer of answers) {
+            assert.deepEqual(answer, { kind: 'redirect', status: 302, location: STORAGE }, code);
+        }
+
+        assert.deepEqual(
+            logged.mock.calls.map(({ arguments: [, fields] }: { arguments: unknown[] }) => fields),
+            [
+                { spec: V2_SPEC, cv: V2_CV, code },
+                { spec: 'spec_old', code },
+            ],
+        );
+        logged.mock.resetCalls();
+    }
+});
+
 test('a replaced version names its successor without downloading the replacement', async () => {
     const next = [{ method: 'GET', href: `/v2/datasets/${V2_SPEC}/versions/cv_${'e'.repeat(32)}` }];
     const calls: string[] = [];
@@ -941,7 +603,7 @@ const latestPath = (files: Record<string, object>) => {
     return { calls, fetchImpl };
 };
 
-test('with the v2 search on, a live link reads the latest version and answers its file 302 to storage', async () => {
+test('a live link reads the latest version and answers its file 302 to storage', async () => {
     const { calls, fetchImpl } = latestPath({
         csv: V2_CSV,
         xlsx: { href: `${V2_VERSION}/data?format=xlsx`, state: 'stored' },
@@ -961,6 +623,109 @@ test('with the v2 search on, a live link reads the latest version and answers it
         { url: 'https://api/v2/datasets/spec_old/versions', method: 'POST', redirect: undefined },
         { url: `https://api${V2_VERSION}/data?format=xlsx`, method: 'GET', redirect: 'manual' },
     ]);
+});
+
+test('the version readers name the end caller on every read', async () => {
+    const callers: (string | null)[] = [];
+    const files = {
+        csv: V2_CSV,
+        bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' },
+    };
+    const optionsOver = (fetchImpl: typeof fetch) => ({
+        base: 'https://api',
+        nameCaller: (headers: Headers) => headers.set('x-dfo-caller', 'ip:reader'),
+        fetchImpl: ((url, init) => {
+            callers.push(new Headers(init?.headers).get('x-dfo-caller'));
+
+            return fetchImpl(url, init);
+        }) as typeof fetch,
+    });
+
+    await serveLatestVersionDownload({
+        ...optionsOver(latestPath(files).fetchImpl),
+        specId: 'spec_old',
+        rendering: { format: 'csv', bundle: true },
+        gate: createWaitGate(MAX_UPSTREAM_WAITS),
+    });
+    assert.deepEqual(callers.splice(0), ['ip:reader', 'ip:reader']);
+
+    await serveVersionDownload({
+        ...optionsOver(versionPath({ files }).fetchImpl),
+        specId: V2_SPEC,
+        version: V2_CV,
+    });
+    assert.deepEqual(callers, ['ip:reader', 'ip:reader']);
+});
+
+test('a refusal of the visitor passes on from every version read, with its wait', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const files = { bundle: { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' } };
+    const latest = (fetchImpl: typeof fetch) =>
+        serveLatestVersionDownload({
+            base: 'https://api',
+            specId: 'spec_old',
+            rendering: { format: 'csv', bundle: true },
+            gate: createWaitGate(MAX_UPSTREAM_WAITS),
+            fetchImpl,
+        });
+    const version = (fetchImpl: typeof fetch) =>
+        serveVersionDownload({ base: 'https://api', specId: V2_SPEC, version: V2_CV, fetchImpl });
+    const refuseFirst = (reply: () => Response) =>
+        (async () =>
+            contractExempt(
+                reply(),
+                'every read is given every refusal, declared there or not',
+            )) as typeof fetch;
+    // The version read answers, and the file link refuses.
+    const refuseFile =
+        (stored: typeof fetch, reply: () => Response): typeof fetch =>
+        async (input, init) =>
+            String(input).includes('/data?')
+                ? contractExempt(
+                      reply(),
+                      'every read is given every refusal, declared there or not',
+                  )
+                : stored(input, init);
+    const reads: [string, (reply: () => Response) => ReturnType<typeof latest>][] = [
+        ['latest version', (reply) => latest(refuseFirst(reply))],
+        ['latest file', (reply) => latest(refuseFile(latestPath(files).fetchImpl, reply))],
+        ['version facts', (reply) => version(refuseFirst(reply))],
+        ['version file', (reply) => version(refuseFile(versionPath({ files }).fetchImpl, reply))],
+    ];
+
+    for (const [name, read] of reads) {
+        for (const [reply, expected] of [
+            [
+                () => problemReply(429, 'rate_limited', {}, { 'Retry-After': '17' }),
+                { status: 429, code: 'rate_limited', retryAfter: '17' },
+            ],
+            [
+                () => problemReply(429, 'allowance_exhausted', {}, { 'Retry-After': '40000' }),
+                { status: 429, code: 'allowance_exhausted', retryAfter: '40000' },
+            ],
+            // A limit in front of dfo-apis sends no problem document.
+            [
+                () => new Response('slow down', { status: 429, headers: { 'Retry-After': '10' } }),
+                { status: 429, code: 'rate_limited', retryAfter: '10' },
+            ],
+            [
+                () => problemReply(401, 'unauthenticated', { cause: 'build_over_anonymous_cap' }),
+                { status: 401, code: 'unauthenticated', cause: 'build_over_anonymous_cap' },
+            ],
+        ] as const) {
+            const answer = await read(reply);
+
+            assert.ok(answer.kind === 'reply', name);
+            assert.deepEqual(answer, { kind: 'reply', text: answer.text, ...expected }, name);
+        }
+
+        assert.equal(logged.mock.callCount(), 0, name);
+
+        // A 401 of the site's own credentials is no refusal of the visitor.
+        const own = await read(() => problemReply(401, 'unauthenticated'));
+        assert.equal(own.kind === 'reply' && own.status, 502, name);
+        logged.mock.resetCalls();
+    }
 });
 
 test('a live link whose dataset route 8 does not know answers 404', async () => {
@@ -1009,17 +774,6 @@ test('a live link sends the reader to the share only where its page can draw the
     }
 
     assert.equal(refused(await latest(latestPath({ csv: V2_CSV }).fetchImpl)), true);
-
-    for (const [code, sent] of [
-        ['excel_limit', true],
-        ['over_ceiling', true],
-        ['excluded_by_registry', false],
-        ['facet_not_available', false],
-    ] as const) {
-        const door = (async () => json(422, { code })) as unknown as typeof fetch;
-
-        assert.equal(refused(await serveLive({ fetchImpl: door }).answer), sent, code);
-    }
 });
 
 test('a live v2 link past the waits cap answers 503 at once, and frees nothing it did not take', async () => {
@@ -1070,17 +824,6 @@ test('a withdrawn share part cannot serve a surviving file in its place', () => 
     assert.deepEqual(
         selectShareDownload({ share: { ...partial, refs: [] }, query: new URLSearchParams() }),
         gone,
-    );
-});
-
-test('native v2 reads legacy snapshots by their stored version and live shares as latest', () => {
-    assert.deepEqual(
-        shareDownloadReader({ share: {}, target: SNAPSHOT, versions: true, nativeV2: true }),
-        V2_READ,
-    );
-    assert.deepEqual(
-        shareDownloadReader({ share: {}, target: LIVE, versions: true, nativeV2: true }),
-        { kind: 'latest', specId: LIVE.specId, rendering: LIVE.rendering },
     );
 });
 

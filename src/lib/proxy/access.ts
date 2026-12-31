@@ -4,19 +4,18 @@
  * call goes upstream. Kept apart from `forward` so `node --test` can drive it
  * with a fake limiter and key verifier.
  *
- * A call is anonymous, counted against its address, or keyed, counted
- * against the account that owns the key: first the account's per-minute
- * limit, then the key's own daily cap when it has one, then the account's
- * daily quota, which every key of the account spends (docs/design/api-keys.md,
- * "The proxy check"). Each count is taken only once the one before admits the
- * call, so a call the key's cap refuses leaves the account's daily quota
- * untouched, and the account's other keys keep it. A call the account's quota
- * refuses gives its hit on the key's cap back, so the key is not spent by
- * calls that never ran. Either call has still spent one on the account's
- * per-minute window. Keys are honoured on the 'api' and
- * 'datasets' surfaces (`honorsKeys`). Every key carries a tag signed by a
- * server secret (src/lib/auth/keyTag), checked first, so a made-up key costs
- * no read and no count:
+ * A call is anonymous, counted against its address, or keyed, counted against
+ * the account that owns the key: first the account's per-minute limit, then
+ * the key's own daily cap when it has one, then the account's daily quota,
+ * which every key of the account spends (docs/design/api-keys.md, "The proxy
+ * check"). Each count is taken only once the one before admits the call, so a
+ * call the key's cap refuses leaves the account's daily quota untouched, and
+ * the account's other keys keep it. A call the account's quota refuses gives
+ * its hit on the key's cap back, so the key is not spent by calls that never
+ * ran. Either call has still spent one on the account's per-minute window.
+ * Keys are honoured on the 'api' surface (`honorsKeys`). Every key carries a
+ * tag signed by a server secret (src/lib/auth/keyTag), checked first, so a
+ * made-up key costs no read and no count:
  *
  *   no key                       anonymous
  *   bad tag                      401, no lookup, no count (outcome `forged`)
@@ -39,8 +38,8 @@
  * anonymous and the key is stripped before the call goes upstream by
  * `forward`.
  *
- * An anonymous call on the 'api' or 'datasets' surface is counted by the
- * site's visitor token while visitor limits are on (src/lib/proxy/visitor):
+ * An anonymous call on the 'api' surface is counted by the site's visitor
+ * token while visitor limits are on (src/lib/proxy/visitor):
  *
  *   valid visitor token          counted against the visitor at the address
  *                                allowance (LIMITS), and on the address's
@@ -56,9 +55,9 @@
  * so readers with tokens do not spend a cookieless caller's allowance, and
  * a cookieless caller reaches its own limit before the backstop. A call
  * whose key the store does not hold, or cannot check, is counted as a
- * cookieless call. With visitor limits off, an anonymous call on 'api' or
- * 'datasets' is counted against its address at LIMITS, with no backstop,
- * and on 'mcp' and 'pin' always, with nothing more.
+ * cookieless call. With visitor limits off, an anonymous call on 'api' is
+ * counted against its address at LIMITS, with no backstop, and on 'mcp' and
+ * 'pin' always, with nothing more.
  *
  * Such a call is also counted in a UTC day: on its own daily count, the
  * visitor's (visitorDailyCounterKey) or else the address's cookieless one
@@ -90,7 +89,6 @@ import {
     anonymousDailyProblem,
     dailyQuotaProblem,
     invalidKeyProblem,
-    problem,
     rateLimitedProblem,
 } from './problem.ts';
 import { readApiKey } from './apiKey.ts';
@@ -129,9 +127,6 @@ export type LimitScope = 'visitor' | 'address' | 'account' | 'key';
 /** The response header that carries a counted call's LimitTier to the request log. */
 export const LIMIT_TIER_HEADER = 'x-dfo-limit-tier';
 
-/** The surfaces a visitor token counts on, the ones a key counts on. */
-export type VisitorSurface = 'api' | 'datasets';
-
 /**
  * The anonymous allowances per window: `address` for an address with
  * visitor limits off (LIMITS, which a visitor also gets), `cookieless` for
@@ -142,10 +137,10 @@ export type VisitorSurface = 'api' | 'datasets';
  */
 export type AnonymousLimits = {
     address: Record<Surface, number>;
-    cookieless: Record<VisitorSurface, number>;
-    backstop: Record<VisitorSurface, number>;
-    daily: Record<VisitorSurface, number>;
-    dailyAddress: Record<VisitorSurface, number>;
+    cookieless: number;
+    backstop: number;
+    daily: number;
+    dailyAddress: number;
 };
 
 export type Identity = { kind: 'anonymous' } | { kind: 'keyed'; keyId: string; accountId: string };
@@ -175,7 +170,7 @@ export type AccessDeps = {
     tagValid: (key: string) => boolean;
     // Count a call from an address against `limit`: 'mcp' and 'pin'.
     hitAddress: (surface: Surface, ip: string, limit: number) => Promise<RateVerdict>;
-    // Count an anonymous call on 'api' or 'datasets' on the counters of
+    // Count an anonymous call on 'api' on the counters of
     // `plan` (admitHit in ./limitCounter).
     admit: (plan: AdmissionPlan) => Promise<Admission>;
     anonymousLimits: AnonymousLimits;
@@ -196,17 +191,9 @@ export type AccessDeps = {
     defaultDailyLimit: number;
 };
 
-// The surfaces a key counts on: the API and the Datasets API's document
-// routes, which the SDKs' dataset reads use. A read the edge cache answers
-// never reaches the proxy, so it is neither counted nor checked.
-const KEYED_SURFACES: ReadonlySet<Surface> = new Set(['api', 'datasets']);
-
-/** Whether a call on `surface` may carry a key: the 'api' and 'datasets' surfaces. */
-export const honorsKeys = (surface: Surface | undefined): boolean =>
-    surface !== undefined && KEYED_SURFACES.has(surface);
-
-const isVisitorSurface = (surface: Surface): surface is VisitorSurface =>
-    KEYED_SURFACES.has(surface);
+/** Whether a call on `surface` may carry a key or a visitor token: 'api' alone. A read the edge
+ *  cache answers never reaches the proxy, so it is neither counted nor checked. */
+export const honorsKeys = (surface: Surface | undefined): surface is 'api' => surface === 'api';
 
 /** The headers a counted call goes out with: the rate headers and the LimitTier. */
 export const limitHeaders = ({ verdict, tier }: Access): Record<string, string> => ({
@@ -329,7 +316,7 @@ export const decideAccess = async (
             return { identity: anonymous };
         }
 
-        if (!isVisitorSurface(surface)) {
+        if (!honorsKeys(surface)) {
             return limited(
                 await deps.hitAddress(surface, ip, deps.anonymousLimits.address[surface]),
                 'address',
@@ -340,8 +327,8 @@ export const decideAccess = async (
         const visitorsOn = deps.visitorLimits();
         const visitorId = visitorsOn && !cookieless ? deps.visitor(headers) : null;
         const tier: LimitTier = visitorId === null ? 'address' : 'visitor';
-        const dayLimit = daily ? limits.daily[surface] : 0;
-        const ceilingLimit = daily ? limits.dailyAddress[surface] : 0;
+        const dayLimit = daily ? limits.daily : 0;
+        const ceilingLimit = daily ? limits.dailyAddress : 0;
         const plan: AdmissionPlan = {
             minute:
                 visitorId !== null
@@ -349,7 +336,7 @@ export const decideAccess = async (
                     : visitorsOn
                       ? {
                             key: cookielessCounterKey(surface, ip),
-                            limit: limits.cookieless[surface],
+                            limit: limits.cookieless,
                         }
                       : { key: addressCounterKey(surface, ip), limit: limits.address[surface] },
         };
@@ -357,7 +344,7 @@ export const decideAccess = async (
         if (visitorsOn) {
             plan.backstop = {
                 key: backstopCounterKey(surface, ip),
-                limit: limits.backstop[surface],
+                limit: limits.backstop,
             };
         }
 
@@ -419,7 +406,7 @@ export const decideAccess = async (
         };
     };
 
-    if (!surface || !keys || !honorsKeys(surface)) {
+    if (!keys || !honorsKeys(surface)) {
         return countAnonymous();
     }
 
@@ -483,17 +470,15 @@ export const identifyCaller = async (
         surface,
         keys,
         headers,
-        keyLimits,
     }: {
         surface: Surface | undefined;
         keys: boolean;
         headers: Headers;
-        keyLimits?: KeyLimits;
     },
 ): Promise<Access> => {
     const anonymous: Identity = { kind: 'anonymous' };
 
-    if (!surface || !keys || !honorsKeys(surface)) {
+    if (!keys || !honorsKeys(surface)) {
         return { identity: anonymous };
     }
 
@@ -519,8 +504,6 @@ export const identifyCaller = async (
         (await deps.verifier.cachedValid(read.key)) ?? (await deps.verifier.verify(read.key));
 
     if (found.kind === 'valid') {
-        if (keyLimits) return countAccount(keyLimits, surface, found);
-
         return {
             identity: { kind: 'keyed', keyId: found.keyId, accountId: found.accountId },
             outcome: 'allowed',
@@ -528,18 +511,7 @@ export const identifyCaller = async (
     }
 
     if (found.kind === 'unavailable') {
-        return {
-            identity: anonymous,
-            outcome: 'unavailable',
-            ...(keyLimits && {
-                refusal: problem({
-                    status: 503,
-                    code: 'service_unavailable',
-                    detail: 'The API key verifier is unavailable.',
-                    retryable: true,
-                }),
-            }),
-        };
+        return { identity: anonymous, outcome: 'unavailable' };
     }
 
     return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };

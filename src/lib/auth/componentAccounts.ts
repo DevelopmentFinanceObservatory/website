@@ -14,9 +14,6 @@ type Operation =
     | { kind: 'delete-account'; userId: string }
     | { kind: 'move-guest'; userId: string; guest: string };
 
-export const componentAccountsEnabled = (): boolean =>
-    process.env.V2_COMPONENT_ACCOUNTS_ENABLED === 'true';
-
 export class ComponentAccountError extends Error {
     readonly status: number | undefined;
     /** The `code` of the API's problem document, when it sent one. */
@@ -89,9 +86,11 @@ export const syncComponentAccount = async (
 };
 
 /**
- * Records that this database is served with component accounts on. Idempotent
- * across servers: the first insert keeps the row. `register()`
- * (src/instrumentation.ts) calls it before the server takes a request.
+ * Records that accounts of this database may own components in dfo-apis, after
+ * which the `user_components_deleted` trigger refuses to delete a `user` row
+ * whose components were not deleted first. Idempotent across servers: the first
+ * insert keeps the row. `register()` (src/instrumentation.ts) calls it before
+ * the server takes a request.
  */
 export const recordComponentAccountsServed = async (db: ServedDb): Promise<void> => {
     await db.insert(componentAccountsServed).values({}).onConflictDoNothing();
@@ -159,10 +158,7 @@ export const settlePendingMoves = async (
 
 /**
  * Withdraws every component `userId` owns in dfo-apis, before the account is
- * deleted. Asks whenever the database has been served with component accounts
- * on, whatever V2_COMPONENT_ACCOUNTS_ENABLED says now, since the components
- * outlive the setting. A database never served with it on has no components
- * to delete, and its dfo-apis may lack the route, so nothing is asked.
+ * deleted.
  * The account's pending guest moves are settled first, because dfo-apis
  * moves nothing to a deleted account and a guest's components would stay
  * public with no owner. The caller fences the account beforehand
@@ -173,12 +169,6 @@ export const settlePendingMoves = async (
  * to delete the `user` row (the `user_components_deleted` trigger).
  */
 export const deleteAccountComponents = async (db: ServedDb, userId: string): Promise<void> => {
-    if (!componentAccountsEnabled()) {
-        const served = await db.select().from(componentAccountsServed).limit(1);
-
-        if (served.length === 0) return;
-    }
-
     let settled: Awaited<ReturnType<typeof settlePendingMoves>>;
 
     // Each pass forgets every move it asked for, or throws.

@@ -137,8 +137,9 @@ export type PostEventNameV2 =
 
 /**
  * The usage events of one post, a base run (`post` 0) or one part action,
- * ending exactly once on the first of `settle`, `fail` or `abandon`. `hide` sends one `hidden` abandon while the post
- * is in flight and marks its later terminal event `hidden: true`.
+ * ending exactly once on the first of `settle`, `fail` or `abandon`. `hide`
+ * sends one `hidden` abandon while the post is in flight and marks its later
+ * terminal event `hidden: true`.
  */
 export const postTrackerV2 = (
     post: {

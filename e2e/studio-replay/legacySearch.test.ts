@@ -12,7 +12,7 @@ import {
     streamFixtures,
 } from '../../src/lib/search/v2/test/fixtures/streams.ts';
 import { versionFacts } from '../../src/lib/test/contractBodies.ts';
-import { ORIGIN, replay, createSearchReplay, type Handler } from './legacySearchReplay.ts';
+import { replay, createSearchReplay, type Handler } from './legacySearchReplay.ts';
 
 const spec = 'spec_169304e0963fceebb643825ae25a745c';
 // What a stored share_ref holds of the part, which the reader passes over for a version.
@@ -35,10 +35,8 @@ const view = createSearchReplay(
     `
     import { createRoot } from 'react-dom/client';
     import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
-    const root = document.querySelector('main');
-    createRoot(root).render(
-        <DataSearchV2 catalogue={null} guest={false} studioRouting={false} studioSeed={false}
-            startNewOnServer={root.hasAttribute('data-search-rollback')} />
+    createRoot(document.querySelector('main')).render(
+        <DataSearchV2 catalogue={null} guest={false} studioRouting={false} />
     );
 `,
     true,
@@ -165,42 +163,6 @@ test(
         );
         await page.getByText('The edited search link is invalid.', { exact: true }).waitFor();
         assert.deepEqual(calls, [`POST ${restore}`]);
-        assert.deepEqual(errors, []);
-    },
-);
-
-test(
-    'Start New from a saved v2 dataset asks the server for bare /data during Search rollback',
-    replay,
-    async (t) => {
-        const version = `cv_${'a1'.repeat(16)}`;
-        const facts = `/v2/datasets/${spec}/versions/${version}`;
-        const { page, calls, errors } = await view(
-            t,
-            new URLSearchParams({ spec, v: version, iv: '2' }),
-            {
-                [facts]: (route) =>
-                    route.fulfill({
-                        json: versionFacts({
-                            dataset: spec,
-                            id: version,
-                            sentence: 'Saved population',
-                        }),
-                    }),
-            },
-            { mainAttributes: 'data-search-rollback' },
-        );
-        await page.getByText('Saved population', { exact: true }).waitFor();
-
-        const [opened] = await Promise.all([
-            page.waitForResponse(
-                (response) =>
-                    response.request().isNavigationRequest() && response.url() === `${ORIGIN}/data`,
-            ),
-            page.getByRole('button', { name: 'Start New' }).click(),
-        ]);
-        assert.equal(opened.status(), 200);
-        assert.deepEqual(calls, [`GET ${facts}`]);
         assert.deepEqual(errors, []);
     },
 );

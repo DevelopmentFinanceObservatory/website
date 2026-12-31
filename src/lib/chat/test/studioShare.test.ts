@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, test } from 'node:test';
+import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 import { build } from 'esbuild';
@@ -24,16 +24,6 @@ const { CardsRefusedError, componentPageDraft, PageLimitsError } =
     await import('../../components/sharePages.ts');
 
 const REPO = join(import.meta.dirname, '../../../..');
-const FLAGS = ['V2_COMPONENTS_ENABLED', 'V2_COMPONENT_SHARE_WRITES_ENABLED'] as const;
-const before = FLAGS.map((name) => process.env[name]);
-
-afterEach(() =>
-    FLAGS.forEach((name, at) => {
-        if (before[at] === undefined) delete process.env[name];
-        else process.env[name] = before[at];
-    }),
-);
-
 const ID = 'comp_00000000000000000000000001';
 const WIDGET = {
     kind: 'chart',
@@ -71,8 +61,6 @@ const deps = {
 };
 
 test('a live share a page cannot hold names the card, and its snapshot stores every card', async () => {
-    for (const name of FLAGS) process.env[name] = 'true';
-
     for (const kind of ['canvas', 'card'] as const) {
         const request = { saved, kind, cardId: 'c1' };
         const live = await buildStudioShare(deps, { ...request, mode: 'live' });
@@ -105,8 +93,6 @@ test('a live share a page cannot hold names the card, and its snapshot stores ev
 });
 
 test('a card stored whole says nothing of an expiry, and keeps its other warnings', async () => {
-    for (const name of FLAGS) process.env[name] = 'true';
-
     const overlap = { code: 'places_or_donors_overlap', severity: 'warn' };
     const notKept = {
         code: 'not_kept',
@@ -136,8 +122,6 @@ test('a card stored whole says nothing of an expiry, and keeps its other warning
 });
 
 test('a line picked for a chart of one point, which Studio draws as bars, is not shared', async () => {
-    for (const name of FLAGS) process.env[name] = 'true';
-
     for (const [years, views] of [
         [['2024'], {}],
         [['2023', '2024'], { c1: 'chart-line' }],
@@ -166,8 +150,6 @@ test('a line picked for a chart of one point, which Studio draws as bars, is not
 });
 
 test("a limit only the component's own text shows names the card live, and stores a snapshot", async () => {
-    for (const name of FLAGS) process.env[name] = 'true';
-
     const plain = { ...saved, theme: undefined };
     const refused = new PageLimitsError([{ cause: 'note_and_text', id: 'c1' }]);
     const made: { kind: string; cards: unknown[] }[] = [];
@@ -206,8 +188,6 @@ test("a limit only the component's own text shows names the card live, and store
 });
 
 test('a snapshot is made of components only when its cards stand in the default column', async () => {
-    for (const name of FLAGS) process.env[name] = 'true';
-
     const rect = { col: 0, row: 0, w: 22, h: 10 };
     const cardsOf = async (board: Partial<SavedConversation>) => {
         const two = {
@@ -277,8 +257,6 @@ const openBoard = async () => {
 };
 
 test('a live share keeps the size of a card, and a snapshot of a size its owner chose is stored whole', async () => {
-    for (const name of FLAGS) process.env[name] = 'true';
-
     const { useSlots, renderHook } = await openBoard();
     const table = {
         ...WIDGET,
@@ -446,49 +424,43 @@ test('a canvas that shows no card is not shared, and its conversation is', async
     const off = { ...saved, theme: undefined, localIds: ['c1'], removedIds: ['c1'] };
     const note = { id: 'note', kind: 'text', body: 'A note' };
 
-    for (const flag of ['true', 'false']) {
-        for (const name of FLAGS) process.env[name] = flag;
+    for (const mode of ['live', 'snapshot'] as const) {
+        const malformed = { ...off, widgets: [null], textCards: {} };
 
-        for (const mode of ['live', 'snapshot'] as const) {
-            const malformed = { ...off, widgets: [null], textCards: {} };
-
-            for (const board of [{ ...off, widgets: [] }, off, malformed]) {
-                const answer = await buildStudioShare(deps, {
-                    saved: board as unknown as SavedConversation,
-                    kind: 'canvas',
-                    mode,
-                });
-
-                assert.ok(answer instanceof Response);
-                assert.equal(answer.status, 400);
-
-                const { code, retryable } = await answer.json();
-
-                assert.deepEqual([code, retryable], ['canvas_empty', false]);
-            }
-
-            const text = await buildStudioShare(deps, {
-                saved: { ...off, textCards: [note] } as unknown as SavedConversation,
+        for (const board of [{ ...off, widgets: [] }, off, malformed]) {
+            const answer = await buildStudioShare(deps, {
+                saved: board as unknown as SavedConversation,
                 kind: 'canvas',
                 mode,
             });
 
-            assert.ok(!(text instanceof Response), `a text card alone, ${mode}`);
+            assert.ok(answer instanceof Response);
+            assert.equal(answer.status, 400);
+
+            const { code, retryable } = await answer.json();
+
+            assert.deepEqual([code, retryable], ['canvas_empty', false]);
         }
 
-        const chat = await buildStudioShare(deps, {
-            saved: { ...off, widgets: [], messages: [{ role: 'user', text: 'Aid' }] },
-            kind: 'conversation',
-            mode: 'snapshot',
+        const text = await buildStudioShare(deps, {
+            saved: { ...off, textCards: [note] } as unknown as SavedConversation,
+            kind: 'canvas',
+            mode,
         });
 
-        assert.ok(!(chat instanceof Response));
+        assert.ok(!(text instanceof Response), `a text card alone, ${mode}`);
     }
+
+    const chat = await buildStudioShare(deps, {
+        saved: { ...off, widgets: [], messages: [{ role: 'user', text: 'Aid' }] },
+        kind: 'conversation',
+        mode: 'snapshot',
+    });
+
+    assert.ok(!(chat instanceof Response));
 });
 
 test('an order that is no list, or holds a member that is none, is ignored', async () => {
-    for (const name of FLAGS) process.env[name] = 'true';
-
     for (const order of [{}, [1], [[null]]]) {
         const share = await buildStudioShare(deps, {
             saved: { ...saved, theme: undefined, order } as unknown as SavedConversation,

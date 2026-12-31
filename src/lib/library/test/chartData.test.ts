@@ -3,7 +3,7 @@ import test, { beforeEach } from 'node:test';
 
 // Before chartData.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
-import { problemReply } from '../../test/contractBodies.ts';
+import { problemReply, storeFetches } from '../../test/contractBodies.ts';
 import { etagReply } from '../../test/etagReply.ts';
 import {
     ownerShareWrite,
@@ -25,6 +25,7 @@ import { cardsToFill, embedCardsOf } from '../../studio/liveCards.ts';
 import { readEmbedView } from '../../studio/slotCards.ts';
 import { shareCacheTag } from '../../share/cardLoad.ts';
 import { libraryChartsOf, libraryCsvResponse, libraryPageData } from '../chartData.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
 
 // The charts `libraryPageData` reads for a page that cites nothing.
 const pageCharts = async (
@@ -49,7 +50,7 @@ const CSV = '/library/health-expenditure/data.csv';
 type Frame = { spec_id: string; content_version: string };
 
 // The card every slot of the test shares holds.
-const CARD = { component_id: 'cmp_test', revision: 2 };
+const CARD = { component_id: 'cmp_test0000', revision: 2 };
 
 // The page's CSV link, pinned to the card and frame its rows are drawn on.
 const pinned = (frame: Frame, query: Record<string, string> = {}) =>
@@ -105,7 +106,7 @@ const slotBody = (
     component: Record<string, unknown> = barChart(period),
     frame: Frame | null = DATASET_FRAME,
 ) => {
-    const body = slotRead('cmp_test', 2, DATASET_FRAME, frame);
+    const body = slotRead('cmp_test0000', 2, DATASET_FRAME, frame);
 
     return {
         ...body,
@@ -177,11 +178,11 @@ const shareBackend = (
 ): SharesBackend => ({
     base: 'https://apis.example',
     nameCaller: () => {},
-    fetch: async (input, init) => {
+    ...storeFetches(async (input, init) => {
         const url = new URL(String(input));
         const path = url.pathname;
 
-        if (path === '/api/presentation/shares/Ab3dEf7h') {
+        if (path === '/internal/presentation/shares/Ab3dEf7h') {
             return Response.json({
                 id: artifact.shareId,
                 kind,
@@ -197,7 +198,7 @@ const shareBackend = (
         }
 
         const [, n, data] =
-            /^\/api\/presentation\/shares\/Ab3dEf7h\/slots\/(\d+)(\/data)?$/.exec(path) ?? [];
+            /^\/internal\/presentation\/shares\/Ab3dEf7h\/slots\/(\d+)(\/data)?$/.exec(path) ?? [];
 
         assert.ok(n, path);
 
@@ -211,7 +212,7 @@ const shareBackend = (
         }
 
         return etagReply(init, await slot(Number(n), frameOfQuery(url.searchParams)));
-    },
+    }),
 });
 
 // A card share whose one card reads slot 2.
@@ -546,7 +547,10 @@ for (const [label, answer, retryable, readsAfterTwo] of [
         const shares = backend('live', () => {
             reads += 1;
 
-            return Response.json({ code: 'frame_unavailable', retryable }, { status: answer });
+            return Response.json(
+                { code: answer === 503 ? 'service_unavailable' : 'frame_unavailable', retryable },
+                { status: answer },
+            );
         });
 
         assert.deepEqual(await pageCharts(shares, artifact, ORIGIN), []);
@@ -604,7 +608,7 @@ test('the pinned CSV serves the frame the page showed from any server after the 
     // Each slot route's query, as dfo-apis gets it.
     const shares: SharesBackend = {
         ...served,
-        fetch: (input, init) => {
+        ...storeFetches((input, init) => {
             const url = new URL(String(input));
 
             if (url.pathname.includes('/slots/')) {
@@ -612,7 +616,7 @@ test('the pinned CSV serves the frame the page showed from any server after the 
             }
 
             return served.fetch(input, init);
-        },
+        }),
     };
     const [page] = await pageCharts(shares, artifact, ORIGIN);
     const csv = (href: string) => csvOf(shares, href);
@@ -652,7 +656,7 @@ test('the pinned CSV serves the frame the page showed from any server after the 
     );
     // The share's data route reads the card and then the file, each naming
     // the card and frame of the link.
-    const pin = `component_id=cmp_test&revision=2&spec_id=${DATASET_FRAME.spec_id}&content_version=${DATASET_FRAME.content_version}`;
+    const pin = `component_id=cmp_test0000&revision=2&spec_id=${DATASET_FRAME.spec_id}&content_version=${DATASET_FRAME.content_version}`;
 
     assert.deepEqual(reads, [DATASET_FRAME]);
     assert.deepEqual(queries, [`2?${pin}`, `2/data?format=csv&bundle=false&${pin}`]);
@@ -713,7 +717,7 @@ test('a page reloaded at the share revision its embed found a card moved on unde
     const shares: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (input, init) => {
+        ...storeFetches(async (input, init) => {
             const path = new URL(String(input)).pathname;
 
             // No verdict on a cached card, so the page draws its copy.
@@ -724,7 +728,7 @@ test('a page reloaded at the share revision its embed found a card moved on unde
                 );
             }
 
-            if (path === `/api/presentation/shares/${artifact.shareId}`) {
+            if (path === `/internal/presentation/shares/${artifact.shareId}`) {
                 return Response.json({
                     id: artifact.shareId,
                     kind: 'card',
@@ -747,7 +751,7 @@ test('a page reloaded at the share revision its embed found a card moved on unde
                     resolved_payload: { ...body.resolved_payload, revision },
                 }),
             );
-        },
+        }),
     };
     // The page at `seenRevision`, and the lost cards of the embed it frames.
     const reload = async (seenRevision?: number) => {
@@ -787,14 +791,14 @@ for (const [label, answer, refusal, expected] of [
     // A card outside dfo-apis' shape has no data to serve.
     [
         "a card outside dfo-apis' shape answers 404 not_found",
-        () => Response.json({ not: 'a card' }),
+        () => contractExempt(Response.json({ not: 'a card' }), 'a body outside the contract'),
         404,
         'not_found',
     ],
     // A reply that is not JSON can pass, so the next request may succeed.
     [
         'an unreadable reply answers 502',
-        () => new Response('<html>Bad gateway</html>'),
+        () => contractExempt(new Response('<html>Bad gateway</html>'), "a proxy's page"),
         502,
         'backend_invalid',
     ],
@@ -856,7 +860,7 @@ const switchingShare = () => {
         );
     const shares: SharesBackend = {
         ...shape('live'),
-        fetch: async (input, init) => {
+        ...storeFetches(async (input, init) => {
             if (init?.method === 'POST' && String(input).endsWith('/snapshot')) {
                 state.mode = 'snapshot';
                 state.reply = MOVED_FRAME;
@@ -880,7 +884,7 @@ const switchingShare = () => {
             return state.gone
                 ? Response.json({ code: 'not_found', retryable: false }, { status: 404 })
                 : shape(state.mode).fetch(input, init);
-        },
+        }),
     };
     const shown = async () =>
         (await pageCharts(shares, artifact, ORIGIN)).map(({ rows, csvHref, download }) => [
@@ -933,16 +937,10 @@ for (const [label, action, takenDown, answer, after] of [
     });
 }
 
-test('a confirmed missing share expires the Library entry after owner deletion', async (t) => {
+test('a confirmed missing share expires the Library entry after owner deletion', async () => {
     const { state, shares, shown } = switchingShare();
     assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
     state.gone = true;
-    const previous = process.env.V2_VERSIONS_ENABLED;
-    process.env.V2_VERSIONS_ENABLED = 'true';
-    t.after(() => {
-        if (previous === undefined) delete process.env.V2_VERSIONS_ENABLED;
-        else process.env.V2_VERSIONS_ENABLED = previous;
-    });
 
     const backend = {
         ...shares,
@@ -957,7 +955,6 @@ test('a confirmed missing share expires the Library entry after owner deletion',
         { shareId: artifact.shareId, userId: 'u1', action: 'delete' },
     );
     assert.equal(result, 'not_found');
-    delete process.env.V2_VERSIONS_ENABLED;
     assert.deepEqual(await shown(), []);
 });
 
@@ -1012,8 +1009,12 @@ for (const [label, fault, within] of [
 
 // The share's read, then the card's on the pin, each held in turn.
 for (const [label, held, entry] of [
-    ["the share's", `/api/presentation/shares/${artifact.shareId}`, 'library-share-cards'],
-    ["the pinned card's", `/api/presentation/shares/${artifact.shareId}/slots/2`, '-share-card,'],
+    ["the share's", `/internal/presentation/shares/${artifact.shareId}`, 'library-share-cards'],
+    [
+        "the pinned card's",
+        `/internal/presentation/shares/${artifact.shareId}/slots/2`,
+        '-share-card,',
+    ],
 ] as const) {
     test(`a pin check stops at its caller's deadline while ${label} read runs on to fill the cache`, async () => {
         const caller = new AbortController();
@@ -1026,14 +1027,14 @@ for (const [label, held, entry] of [
         const shares: SharesBackend = {
             ...base,
             signal: caller.signal,
-            fetch: async (input, init) => {
+            ...storeFetches(async (input, init) => {
                 if (new URL(String(input)).pathname === held) {
                     heldSignal = init?.signal ?? undefined;
                     await holding;
                 }
 
                 return base.fetch(input, init);
-            },
+            }),
         };
         const settled = cachedSlotCheck(artifact.shareId)(shares, 2, {
             card: CARD,
@@ -1137,7 +1138,7 @@ test('a pinned CSV of another card is refused before any slot read for a snapsho
     // A snapshot's slot keeps its card, so the route refuses the pin itself.
     for (const [mode, expectedReads] of [
         ['snapshot', []],
-        ['live', ['cmp_test@9']],
+        ['live', ['cmp_test0000@9']],
     ] as const) {
         nextCache.clear();
 
@@ -1146,7 +1147,7 @@ test('a pinned CSV of another card is refused before any slot read for a snapsho
         // dfo-apis binds a pin to the card the slot holds: revision 2.
         const bound: SharesBackend = {
             ...shares,
-            fetch: (input, init) => {
+            ...storeFetches((input, init) => {
                 const query = new URL(String(input)).searchParams;
                 const revision = query.get('revision');
 
@@ -1159,7 +1160,7 @@ test('a pinned CSV of another card is refused before any slot read for a snapsho
                 return revision === String(CARD.revision)
                     ? shares.fetch(input, init)
                     : Promise.resolve(Response.json({ code: 'frame_not_served' }, { status: 404 }));
-            },
+            }),
         };
         const response = await csvOf(
             bound,
@@ -1181,7 +1182,7 @@ test('the CSV route takes a pin of all four values or none, and makes no read ot
     const served = backend('snapshot', () => Response.json(slotBody('2023', 'unknown')));
     const shares: SharesBackend = {
         ...served,
-        fetch: (input, init) => {
+        ...storeFetches((input, init) => {
             const url = new URL(String(input));
 
             reads.push(url.pathname);
@@ -1191,9 +1192,9 @@ test('the CSV route takes a pin of all four values or none, and makes no read ot
             }
 
             return served.fetch(input, init);
-        },
+        }),
     };
-    const pin = { component_id: 'cmp_test', revision: '2', ...DATASET_FRAME };
+    const pin = { component_id: 'cmp_test0000', revision: '2', ...DATASET_FRAME };
 
     for (const query of [
         { spec_id: pin.spec_id, content_version: pin.content_version },
@@ -1202,8 +1203,8 @@ test('the CSV route takes a pin of all four values or none, and makes no read ot
         { ...pin, revision: '2.5' },
         { component_id: pin.component_id, revision: pin.revision },
         // A card the share does not show, which a whole pin would answer 404.
-        { card: 'cmp_none', component_id: pin.component_id },
-        { card: 'cmp_none', ...pin, revision: 'x' },
+        { card: 'cmp_none0000', component_id: pin.component_id },
+        { card: 'cmp_none0000', ...pin, revision: 'x' },
     ] as Record<string, string>[]) {
         const response = await csvOf(shares, `${CSV}?${new URLSearchParams(query)}`);
 
@@ -1232,6 +1233,7 @@ test('the CSV route answers 502 for a file cut off before its end, since it may 
                     controller.error(new Error('connection reset'));
                 },
             }),
+            { headers: { 'content-type': 'text/csv' } },
         );
     const shares = backend(
         'snapshot',
@@ -1261,7 +1263,7 @@ const valueless = (period: string) => {
 for (const [label, slot, expected] of [
     [
         "a slot answer outside dfo-apis' shape answers 404, and is kept",
-        () => Response.json({ not: 'a card' }),
+        () => contractExempt(Response.json({ not: 'a card' }), 'a body outside the contract'),
         { status: 404, code: 'not_found', reads: 1 },
     ],
     [
@@ -1292,12 +1294,12 @@ for (const [label, slot, expected] of [
 for (const [label, share, expected] of [
     [
         'under its status, and keeps it',
-        () => Response.json({ code: 'gone', retryable: false }, { status: 410 }),
-        [410, 'gone', 'no-store', 1],
+        () => Response.json({ code: 'version_withdrawn', retryable: false }, { status: 410 }),
+        [410, 'version_withdrawn', 'no-store', 1],
     ],
     [
         "outside dfo-apis' shape as a failed read, and keeps nothing",
-        () => Response.json({ not: 'a share' }),
+        () => contractExempt(Response.json({ not: 'a share' }), 'a body outside the contract'),
         [502, 'backend_invalid', 'no-store', 2],
     ],
 ] as const) {
@@ -1306,11 +1308,11 @@ for (const [label, share, expected] of [
         const shares: SharesBackend = {
             base: 'https://apis.example',
             nameCaller: () => {},
-            fetch: async () => {
+            ...storeFetches(async () => {
                 reads += 1;
 
                 return share();
-            },
+            }),
         };
         const response = await csvOf(shares, CSV);
 
@@ -1769,7 +1771,7 @@ test("the page's reads start four at a time, and none after the batch's fill win
     // Every slot card read holds its answer until its request is given up.
     const shares: SharesBackend = {
         ...held,
-        fetch: (input, init) => {
+        ...storeFetches((input, init) => {
             if (!/\/slots\/\d+$/.test(new URL(String(input)).pathname)) {
                 return held.fetch(input, init);
             }
@@ -1791,7 +1793,7 @@ test("the page's reads start four at a time, and none after the batch's fill win
 
                 signal?.addEventListener('abort', give);
             });
-        },
+        }),
     };
 
     const data = await pageCharts(shares, artifact, ORIGIN, {
@@ -2006,7 +2008,7 @@ const changing = () => {
     const shares: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (input, init) => {
+        ...storeFetches(async (input, init) => {
             const ofRecord = /\/shares\/[^/]+$/.test(new URL(String(input)).pathname);
 
             state[ofRecord ? 'records' : 'cards'] += 1;
@@ -2018,7 +2020,7 @@ const changing = () => {
             return record instanceof Response
                 ? record
                 : shareBackend('live', record, (n) => state.slot(n)).fetch(input, init);
-        },
+        }),
     };
     const view = async (
         page: Partial<Parameters<typeof libraryPageData>[1]> = {},

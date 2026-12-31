@@ -24,10 +24,6 @@ export type SourceCatalogueEntry = {
     exclusions: object[];
 };
 
-export type SourceCatalogue = {
-    sources: SourceCatalogueEntry[];
-};
-
 type UsageEntry = {
     documentation_url: string | null;
     code: string | null;
@@ -41,8 +37,6 @@ export type VersionHistoryEntry = {
         note: string;
     }[];
 };
-
-export type DocumentErrorEntry = object;
 
 export type SourceDocumentation = {
     details: {
@@ -74,5 +68,5 @@ export type SourceDocumentation = {
     transformation_log: { transformation: string; description: string }[];
     version_history: VersionHistoryEntry[];
     gaps: string[];
-    document_errors: DocumentErrorEntry[];
+    document_errors: object[];
 };

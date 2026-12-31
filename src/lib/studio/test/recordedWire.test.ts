@@ -1,103 +1,19 @@
 /**
- * The site's component read against the recording of dfo-apis' live-refresh
- * routes (`fixtures/wire-pairs.json`): the read the client sends is one the
- * recording holds, a recorded refusal becomes its code, and the recorded
- * cards draw as the browser shows them.
+ * The cards of the recording of dfo-apis (`fixtures/wire-pairs.json`) draw as
+ * the browser shows them.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { ChartWidget } from '../../chat/widgets.ts';
 import { cardDescription } from '../infoPanel.ts';
-import { BackendError, periodFieldsOf, readComponent, type LiveBackend } from '../liveBackend.ts';
-import { faceCaveatsOf, liveFailureKind, widgetFromLiveCard } from '../liveCards.ts';
+import { periodFieldsOf } from '../liveBackend.ts';
+import { faceCaveatsOf, widgetFromLiveCard } from '../liveCards.ts';
 import { periodRow } from '../period.ts';
-import {
-    bodyOf,
-    frameOfAnswer,
-    PAIR_NAMES,
-    pairOf,
-    replayOf,
-    responseOf,
-} from './fixtures/recorded-wire.ts';
+import { bodyOf, frameOfAnswer } from './fixtures/recorded-wire.ts';
 
 const DATASET_REF = { component_id: 'cmp_000000000000000000000001', revision: 1 };
 const DERIVED_REF = { component_id: 'cmp_000000000000000000000002', revision: 1 };
-
-const backendOver = (fetcher: typeof fetch): LiveBackend => ({
-    apisBase: 'https://recorded.example',
-    fetch: fetcher,
-});
-
-test('the component read is the recorded request with no header', async () => {
-    const replayed = replayOf(['component_read.at_revision']);
-    const read = await readComponent(backendOver(replayed.fetch), DATASET_REF);
-
-    assert.deepEqual(replayed.unrecorded, []);
-    assert.deepEqual([...replayed.calls[0]!.headers], []);
-    assert.deepEqual(read.frame, bodyOf('component_read.at_revision')['stored_intent'].frame_ref);
-    assert.deepEqual(read.card.payload, bodyOf('component_read.at_revision')['resolved_payload']);
-});
-
-// dfo-apis' recorded problem bodies, each answered to the component read.
-// Every route refuses in this shape.
-const REFUSALS: [string, string][] = [
-    ['frame_refresh.refresh_not_permitted', 'refresh_not_permitted'],
-    ['frame_refresh.frame_not_refreshable', 'frame_not_refreshable'],
-    ['frame_refresh.rendering_not_recorded', 'rendering_not_recorded'],
-    ['render.render_target_mismatch', 'render_target_mismatch'],
-];
-
-test('each recorded refusal reaches the caller as its recorded code', async () => {
-    for (const [name, code] of REFUSALS) {
-        const backend = backendOver(async () => responseOf(name));
-        const { status, body } = pairOf(name).response;
-        const failure = await readComponent(backend, DATASET_REF).catch((error) => error);
-
-        assert.ok(failure instanceof BackendError, name);
-        assert.equal(failure.code, body?.['code'], name);
-        assert.equal(failure.code, code, name);
-        assert.equal(failure.status, status, name);
-        assert.equal(failure.retryable, body?.['retryable'], name);
-        assert.equal(liveFailureKind(failure), 'permanent', name);
-        // Nothing of the refusal beyond its code and status leaves the client.
-        assert.ok(!JSON.stringify(failure).includes(String(body?.['detail'])), name);
-    }
-});
-
-// The recording also holds the frame refresh, render, and export routes, and
-// the recipe, replay, and version routes that dfo-ai calls. The site sends
-// none of them.
-const NOT_CALLED_BY_THE_SITE = [
-    'frame_refresh.current',
-    'frame_refresh.frame_not_refreshable',
-    'frame_refresh.moved',
-    'frame_refresh.pending',
-    'frame_refresh.refresh_not_permitted',
-    'frame_refresh.rendering_not_recorded',
-    'publish.with_recipe',
-    'recipe_read.found',
-    'recipe_read.recipe_not_found',
-    'render.dataset_card',
-    'render.derived_card_with_anchor_warning',
-    'render.render_target_mismatch',
-    'render_data.bundle',
-    'render_data.csv',
-    'replay_lookup.found',
-    'replay_lookup.recipe_not_found',
-    'versions_list',
-];
-
-test('every recorded pair is either sent by the site or listed as not sent', () => {
-    const sent = ['component_read.at_revision'];
-
-    assert.deepEqual(
-        PAIR_NAMES.filter((name) => ![...sent, ...NOT_CALLED_BY_THE_SITE].includes(name)),
-        [],
-    );
-});
-
-// --- The cards the browser draws --------------------------------------------
 
 const heldChart = (ref: { component_id: string; revision: number }): ChartWidget => ({
     kind: 'chart',

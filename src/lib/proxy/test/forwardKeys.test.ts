@@ -1,5 +1,5 @@
 /**
- * `forward()` with API keys and visitor tokens, honoured on the API and the Datasets API: what reaches the upstream
+ * `forward()` with API keys and visitor tokens, honoured on 'api': what reaches the upstream
  * (never the key, the caller named as `user:` for an account), what a bad,
  * unavailable or ignored key does, a key on /mcp, the Studio and the kill
  * switch, the usage line, and the whole flow, the daily quota included, on a
@@ -41,10 +41,10 @@ const { forward, accessDeps } = await import('../forward.ts');
 const { createKeyVerifier } = await import('../keyVerifier.ts');
 const {
     createLimiter,
-    ADDRESS_DAILY_LIMITS,
-    ANONYMOUS_DAILY_LIMITS,
-    BACKSTOP_LIMITS,
-    COOKIELESS_LIMITS,
+    ADDRESS_DAILY_LIMIT,
+    ANONYMOUS_DAILY_LIMIT,
+    BACKSTOP_LIMIT,
+    COOKIELESS_LIMIT,
     LIMITS,
 } = await import('../rateLimit.ts');
 const { mintVisitorToken, visitorKey, VISITOR_TOKEN_TTL } = await import('../visitor.ts');
@@ -266,18 +266,18 @@ test('forward: a valid key on the API goes to dfo-apis as the account, with no k
     }
 });
 
-test('forward: a key on the Datasets API counts against the account and its daily quota, and a revoked one is refused', async () => {
+test('forward: a key counts against the account and its daily quota, and a revoked one is refused', async () => {
     fresh();
 
     const log = fakes(VALID);
-    const res = await call({ 'x-api-key': KEY }, { surface: 'datasets' });
+    const res = await call({ 'x-api-key': KEY });
 
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('x-ratelimit-limit'), '600');
     assert.deepEqual(log, [
         'cache',
         'lookup',
-        `account:datasets:${ACCOUNT}`,
+        `account:api:${ACCOUNT}`,
         `daily:apiday:user:${ACCOUNT}`,
     ]);
     assert.equal(seen[0]!['x-dfo-caller'], accountCaller);
@@ -287,7 +287,7 @@ test('forward: a key on the Datasets API counts against the account and its dail
     seen.length = 0;
     fakes({ kind: 'invalid' });
 
-    const revoked = await call({ authorization: `Bearer ${KEY}` }, { surface: 'datasets' });
+    const revoked = await call({ authorization: `Bearer ${KEY}` });
 
     assert.equal(revoked.status, 401);
     assert.equal((await revoked.json()).code, 'invalid_api_key');
@@ -540,29 +540,29 @@ test('forward: a valid visitor token is counted per visitor, a forged or expired
         const res = await call({ cookie });
 
         assert.equal(res.status, 200);
-        assert.equal(res.headers.get('x-ratelimit-limit'), String(COOKIELESS_LIMITS.api));
+        assert.equal(res.headers.get('x-ratelimit-limit'), String(COOKIELESS_LIMIT));
         assert.equal(res.headers.get('x-dfo-limit-tier'), 'address');
     }
 
     // A visitor spends its own daily count, a cookieless call the address's
     // cookieless one, and both the address ceiling.
-    const visitorDay = `daily:anonday:api:visitor:<id>:${ANONYMOUS_DAILY_LIMITS.api}`;
-    const cookielessDay = `${ANON_DAY[0]}:${ANONYMOUS_DAILY_LIMITS.api}`;
-    const ceiling = `${ANON_DAY[1]}:${ADDRESS_DAILY_LIMITS.api}`;
+    const visitorDay = `daily:anonday:api:visitor:<id>:${ANONYMOUS_DAILY_LIMIT}`;
+    const cookielessDay = `${ANON_DAY[0]}:${ANONYMOUS_DAILY_LIMIT}`;
+    const ceiling = `${ANON_DAY[1]}:${ADDRESS_DAILY_LIMIT}`;
 
     assert.deepEqual(
         log.map((entry) => entry.replace(/:visitor:[^:]+:/, ':visitor:<id>:')),
         [
             `visitor:api:${LIMITS.api}`,
-            `backstop:api:${BACKSTOP_LIMITS.api}`,
+            `backstop:api:${BACKSTOP_LIMIT}`,
             visitorDay,
             ceiling,
-            `cookieless:api:${COOKIELESS_LIMITS.api}`,
-            `backstop:api:${BACKSTOP_LIMITS.api}`,
+            `cookieless:api:${COOKIELESS_LIMIT}`,
+            `backstop:api:${BACKSTOP_LIMIT}`,
             cookielessDay,
             ceiling,
-            `cookieless:api:${COOKIELESS_LIMITS.api}`,
-            `backstop:api:${BACKSTOP_LIMITS.api}`,
+            `cookieless:api:${COOKIELESS_LIMIT}`,
+            `backstop:api:${BACKSTOP_LIMIT}`,
             cookielessDay,
             ceiling,
         ],
@@ -582,27 +582,17 @@ for (const [name, visitorLimitsOff] of [
 
         const log = tierFakes();
 
-        for (const surface of ['api', 'datasets'] as const) {
-            await call({ cookie }, { surface });
-            await call({}, { surface });
-        }
+        await call({ cookie });
+        await call({});
 
         // The daily counts run whatever the visitor limits, every call as cookieless.
-        const day = (surface: 'api' | 'datasets') => [
-            `daily:anonday:${surface}:cookieless:203.0.113.7:${ANONYMOUS_DAILY_LIMITS[surface]}`,
-            `daily:anonday:${surface}:addr:203.0.113.7:${ADDRESS_DAILY_LIMITS[surface]}`,
+        const counted = [
+            `address:api:${LIMITS.api}`,
+            `daily:anonday:api:cookieless:203.0.113.7:${ANONYMOUS_DAILY_LIMIT}`,
+            `daily:anonday:api:addr:203.0.113.7:${ADDRESS_DAILY_LIMIT}`,
         ];
 
-        assert.deepEqual(log, [
-            `address:api:${LIMITS.api}`,
-            ...day('api'),
-            `address:api:${LIMITS.api}`,
-            ...day('api'),
-            `address:datasets:${LIMITS.datasets}`,
-            ...day('datasets'),
-            `address:datasets:${LIMITS.datasets}`,
-            ...day('datasets'),
-        ]);
+        assert.deepEqual(log, [...counted, ...counted]);
         fresh();
     });
 }
@@ -729,11 +719,11 @@ test('forward on a real key store and counter', async (t) => {
                 limiter.hitKey(surface, ip, { api: 3, mcp: 3, pin: 3 }[surface]),
             admit: limiter.admit,
             anonymousLimits: {
-                address: { api: 3, datasets: 3, mcp: 3, pin: 3 },
-                cookieless: { api: 3, datasets: 3 },
-                backstop: { api: 100, datasets: 100 },
-                daily: ANONYMOUS_DAILY_LIMITS,
-                dailyAddress: ADDRESS_DAILY_LIMITS,
+                address: { api: 3, mcp: 3, pin: 3 },
+                cookieless: 3,
+                backstop: 100,
+                daily: ANONYMOUS_DAILY_LIMIT,
+                dailyAddress: ADDRESS_DAILY_LIMIT,
             },
             hitAccount: (surface: 'api' | 'mcp' | 'pin', accountId: string, limit: number) =>
                 limiter.hitKey(surface, `acct:${accountId}`, limit),
@@ -893,11 +883,11 @@ test('forward on a real key store and counter', async (t) => {
         async () => {
             Object.assign(accessDeps, {
                 anonymousLimits: {
-                    address: { api: 3, datasets: 3, mcp: 3, pin: 3 },
-                    cookieless: { api: 2, datasets: 2 },
-                    backstop: { api: 4, datasets: 4 },
-                    daily: ANONYMOUS_DAILY_LIMITS,
-                    dailyAddress: ADDRESS_DAILY_LIMITS,
+                    address: { api: 3, mcp: 3, pin: 3 },
+                    cookieless: 2,
+                    backstop: 4,
+                    daily: ANONYMOUS_DAILY_LIMIT,
+                    dailyAddress: ADDRESS_DAILY_LIMIT,
                 },
             });
 

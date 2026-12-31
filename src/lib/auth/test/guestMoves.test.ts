@@ -33,7 +33,7 @@ const admin = database.adminPool();
 
 // The modules below read these when they load.
 for (const name of Object.keys(process.env)) {
-    if (/^(WEBSITE_|V2_|CLOUD_RUN_JOB$)/.test(name)) delete process.env[name];
+    if (/^(WEBSITE_|CLOUD_RUN_JOB$)/.test(name)) delete process.env[name];
 }
 
 Object.assign(process.env, {
@@ -43,7 +43,6 @@ Object.assign(process.env, {
     // The account operations take the workload's own identity, which only a
     // Cloud Run service has.
     K_SERVICE: 'site',
-    V2_COMPONENT_ACCOUNTS_ENABLED: 'true',
     BETTER_AUTH_URL: BASE,
     BETTER_AUTH_SECRET: 'a-test-secret-long-enough-for-better-auth',
     GITHUB_CLIENT_ID: 'test-client',
@@ -354,26 +353,6 @@ test('a move ends early only when the API says the pair is inactive for good', a
     }
 
     assert.deepEqual([...api.owners], []);
-});
-
-test('a guest who signs in while account operations are off is moved once they are on', async (t) => {
-    const { api, jar, guest, signIn, readSession } = await setup(t);
-
-    process.env.V2_COMPONENT_ACCOUNTS_ENABLED = 'false';
-    t.after(() => {
-        process.env.V2_COMPONENT_ACCOUNTS_ENABLED = 'true';
-    });
-
-    const subject = guest();
-    const user = await signIn('u');
-
-    assert.equal(jar.has(GUEST_COOKIE), false);
-    await readSession();
-    assert.deepEqual(api.asked, []);
-
-    process.env.V2_COMPONENT_ACCOUNTS_ENABLED = 'true';
-    await readSession();
-    assert.deepEqual([...api.owners], [[subject, user]]);
 });
 
 test('a browser with no guest records no move', async (t) => {

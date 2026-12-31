@@ -76,9 +76,9 @@ type RequestMetadata = {
 const STATIC_ASSET = /^\/_next\/|\.(?:png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf)$/i;
 
 // The machine-facing paths: the site's own /api endpoints and the platform
-// proxy's routes (src/lib/proxy/forward), /api/v1/*, /mcp, /openapi.json and
-// /codes/*. Each entry matches itself and everything below it.
-const API_PATHS = ['/api', '/mcp', '/openapi.json', '/codes'];
+// proxy's routes (src/lib/proxy/forward), /api/studio/*, /v2/*, the citation links
+// under /v, /mcp, /openapi.json and /codes/*. Each entry matches itself and everything below it.
+const API_PATHS = ['/api', '/v2', '/v', '/mcp', '/openapi.json', '/codes'];
 
 const isApiPath = (path: string): boolean =>
     API_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
@@ -396,8 +396,7 @@ export type AccountLogEntry = {
     path: AccountPath;
 };
 
-export type AccountPath =
-    '/api/v1/search/resolve' | '/api/legacy-search/search/resolve' | '/api/share';
+export type AccountPath = '/v2/search/resolve' | '/api/search-restore' | '/api/share';
 
 // Built once, so an unset EXPORT_ID_HMAC_KEY logs its warning once per process.
 const defaultAccountOf = accountFor(process.env, () =>

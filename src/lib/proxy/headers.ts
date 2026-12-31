@@ -16,7 +16,7 @@
  * refusal), www-authenticate, server-timing, every `mcp-*` header, and the
  * two `x-dfo-*` headers the APIs document as public (x-dfo-trace-id and
  * x-dfo-commit, in the docs corpus's dfo-apis/conventions.md). The rest of
- * `x-dfo-*` names internal identity (x-dfo-principal, x-dfo-caller,
+ * `x-dfo-*` names internal identity (x-dfo-service-token, x-dfo-caller,
  * x-dfo-write-token), so it stays here. The content-length is left behind
  * when the upstream encoded the body, since fetch has decoded it by then, and
  * for the same reason a strong ETag on such a body goes back weak (W/).
@@ -41,7 +41,7 @@ const MAX_CLIENT_LABEL_LENGTH = 256;
 // What Python's str.isprintable() rejects, bar the plain space: control, format
 // (soft hyphen), surrogate, private-use and unassigned characters, line and
 // paragraph separators, and every space separator other than U+0020.
-export const NON_PRINTABLE = /[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/gu;
+const NON_PRINTABLE = /[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/gu;
 
 // Response headers worth carrying back; the rest is the upstream's own
 // business (server, date, transfer-encoding…).

@@ -1,13 +1,17 @@
 /**
  * A signing key stored badly, met by each route that mints a token and logs,
- * stores or rethrows what failed: no part of the key is in any of them.
+ * stores or rethrows what failed: no part of the key is in any of them. A
+ * production server refuses to start with one.
  */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { apisReplies, versionFacts } from '../../test/contractBodies.ts';
+import { setEnv } from '../../test/siteProof.ts';
 
 const SECRET = 'SECRETSECRETSECRET';
 // The first fails in JSON.parse, whose message quotes it, the second in
@@ -24,22 +28,21 @@ Object.assign(process.env, {
     TRUSTED_PROXY_HOPS: '0',
     CALLER_HMAC_KEY: 'test-hmac-key',
     DFO_TOKEN_ISSUER: 'https://site.test',
-    V2_VISITOR_TOKENS_ENABLED: 'true',
-    V2_COMPONENTS_ENABLED: 'true',
-    V2_COMPONENT_SHARE_WRITES_ENABLED: 'true',
-    V2_DOWNLOAD_CITATIONS_ENABLED: 'true',
 });
 
 const STANDINS: Record<string, string> = {
     '@/lib/auth/session': 'export const getUser = async () => null;',
     '@/lib/events/track': 'export const track = async () => {}; export const userWho = () => ({});',
+    // Sentry's Next build does not load outside Next.
+    '@sentry/nextjs': 'export const captureRequestError = () => {};',
+    '../sentry.server.config': '',
 };
 
 registerHooks({
     resolve(specifier, context, nextResolve) {
         const standin = STANDINS[specifier];
 
-        return standin
+        return standin !== undefined
             ? { url: `data:text/javascript,${encodeURIComponent(standin)}`, shortCircuit: true }
             : nextResolve(specifier, context);
     },
@@ -186,3 +189,78 @@ for (const [caller, call] of Object.entries(callers)) {
         }
     });
 }
+
+const jwkOf = (namedCurve: string): Record<string, unknown> => ({
+    ...generateKeyPairSync('ec', { namedCurve }).privateKey.export({ format: 'jwk' }),
+    kid: 'test',
+});
+
+test('a production server starts only with a key that signs, and a local one warns', async (t) => {
+    setEnv(t, {
+        NEXT_RUNTIME: 'nodejs',
+        DOCS_CORPUS_DIR: fileURLToPath(new URL('../../docs/test/fixtures/corpus', import.meta.url)),
+        API_KEYS_ENABLED: 'false',
+        API_KEY_TAG_SECRETS: undefined,
+        API_KEY_INTROSPECTION_ACCOUNTS: undefined,
+        API_KEY_INTROSPECTION_AUDIENCE: undefined,
+        // register() reads the database settings after the key and refuses to go on without them.
+        DATABASE_URL: undefined,
+        WEBSITE_DB_INSTANCE_CONNECTION_NAME: undefined,
+        DFO_TOKEN_SIGNING_KEY: undefined,
+        NODE_ENV: undefined,
+    });
+
+    const { register } = await import('../../../instrumentation.ts');
+    const logged = quiet(t);
+    const good = jwkOf('P-256');
+    const refused: [string, string][] = [
+        ...KEYS.map((key, index): [string, string] => [`malformed key ${index}`, key]),
+        ['no kid', JSON.stringify({ ...good, kid: undefined })],
+        ['another curve', JSON.stringify(jwkOf('P-384'))],
+        ['truncated JSON', JSON.stringify(good).slice(0, -20)],
+        ["another key's public half", JSON.stringify({ ...good, d: jwkOf('P-256').d })],
+    ];
+
+    for (const [label, key] of refused) {
+        process.env.DFO_TOKEN_SIGNING_KEY = key;
+        logged.length = 0;
+
+        process.env = { ...process.env, NODE_ENV: 'production' };
+        const failure = await register().then(() => null, textOf);
+
+        assert.match(failure ?? '', /DFO_TOKEN_SIGNING_KEY cannot sign/, label);
+
+        process.env = { ...process.env, NODE_ENV: 'development' };
+        await register();
+        assert.ok(
+            logged.some((line) => line.startsWith('DFO_TOKEN_SIGNING_KEY cannot sign')),
+            label,
+        );
+
+        const seen = [failure, ...logged].join('\n');
+
+        for (const part of [SECRET, key, good.d, good.x]) {
+            assert.ok(!seen.includes(String(part)), label);
+        }
+    }
+
+    process.env = {
+        ...process.env,
+        NODE_ENV: 'production',
+        DFO_TOKEN_SIGNING_KEY: JSON.stringify(good),
+    };
+    await assert.rejects(register(), /No runtime database configuration/);
+
+    // With keys on, dfo-apis checks each key by asking this server.
+    const keysOn = {
+        ...process.env,
+        API_KEYS_ENABLED: 'true',
+        API_KEY_TAG_SECRETS: 'test-secret-of-at-least-32-characters',
+        API_KEY_INTROSPECTION_ACCOUNTS: 'apis@example.iam.gserviceaccount.com',
+    };
+    process.env = keysOn;
+    await assert.rejects(register(), /API_KEY_INTROSPECTION_AUDIENCE must be set/);
+
+    process.env = { ...keysOn, API_KEY_INTROSPECTION_AUDIENCE: 'https://site.test' };
+    await assert.rejects(register(), /No runtime database configuration/);
+});

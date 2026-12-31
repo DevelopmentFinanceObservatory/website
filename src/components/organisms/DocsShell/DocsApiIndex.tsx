@@ -7,18 +7,6 @@ import type { ApiOperation, ApiSurface } from '@/lib/docs/reference/reference';
 
 import DocsLink from './DocsLink';
 
-/** A surface's service endpoints, by path suffix, in the order of its Service line. */
-const SERVICE_ENDPOINTS = [
-    { suffix: '/healthz', label: 'health' },
-    { suffix: '/json-schema', label: 'JSON schema' },
-    { suffix: '/capabilities', label: 'capabilities' },
-] as const;
-
-const API_PREFIX = '/api/v1';
-
-const shortPath = (path: string): string =>
-    path.startsWith(`${API_PREFIX}/`) ? path.slice(API_PREFIX.length) : path;
-
 // A long path breaks only after a slash, so a segment stays whole.
 const PathText = ({ path }: { path: string }) =>
     path.split('/').map((segment, index) => (
@@ -63,14 +51,6 @@ const useOpenHashTarget = () => {
 };
 
 const Surface = ({ surface, description }: { surface: ApiSurface; description?: string }) => {
-    const service = SERVICE_ENDPOINTS.flatMap(({ suffix, label }) => {
-        const operation = surface.operations.find((item) => item.path.endsWith(suffix));
-
-        return operation ? [{ label, operation }] : [];
-    });
-    const serviceUrls = new Set(service.map(({ operation }) => operation.url));
-    const rows = surface.operations.filter((operation) => !serviceUrls.has(operation.url));
-
     return (
         <details id={surfaceAnchor(surface)} className="docs-api-surface">
             <summary>
@@ -88,31 +68,20 @@ const Surface = ({ surface, description }: { surface: ApiSurface; description?: 
                 </span>
             </summary>
             <ul className="docs-api-operations">
-                {rows.map((operation) => (
+                {surface.operations.map((operation) => (
                     <li key={operation.url} id={operationAnchor(operation)}>
                         <DocsLink href={operation.url} className="docs-api-operation-link">
                             <span className="docs-api-method">
                                 {operation.method.toUpperCase()}
                             </span>
                             <span className="docs-api-path">
-                                <PathText path={shortPath(operation.path)} />
+                                <PathText path={operation.path} />
                             </span>
                         </DocsLink>
                         <span className="docs-api-operation-name">{operation.title}</span>
                     </li>
                 ))}
             </ul>
-            {service.length > 0 ? (
-                <p className="docs-api-service">
-                    Service:{' '}
-                    {service.map(({ label, operation }, index) => (
-                        <span key={operation.url} id={operationAnchor(operation)}>
-                            {index > 0 ? ' · ' : null}
-                            <DocsLink href={operation.url}>{label}</DocsLink>
-                        </span>
-                    ))}
-                </p>
-            ) : null}
         </details>
     );
 };
@@ -120,8 +89,7 @@ const Surface = ({ surface, description }: { surface: ApiSurface; description?: 
 /**
  * The API reference index: one closed <details> per surface with its
  * operation count and description, opening to its operations as method and
- * path beside the operation's name, and its service endpoints on one last
- * line. `descriptions` maps a surface name to its OpenAPI tag description.
+ * path beside the operation's name. `descriptions` maps a surface name to its OpenAPI tag description.
  */
 const DocsApiIndex = ({
     surfaces,

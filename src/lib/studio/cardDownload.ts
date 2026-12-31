@@ -61,9 +61,6 @@ export const restoreCardRevisions = (saved?: {
         : cardRevisions(saved.widgets);
 };
 
-const componentDataPath = (componentId: string, revision: string | number): string =>
-    `/api/presentation/components/${encodeURIComponent(componentId)}/revisions/${encodeURIComponent(String(revision))}/data`;
-
 /** A card of a share, as its data route names it: the share, the card, the
  *  slot that draws it (from 1), and, where a page drew the card on a known
  *  frame, that card and frame (`pin`), so the file holds the page's values
@@ -180,15 +177,6 @@ export const pinnedDownloadHref = (
     options.format === 'csv' && !options.bundle
         ? csvHref
         : sharedCardDataUrl(shared, options, fileBase);
-
-/** The export route the proxy forwards to; `search` is the caller's query
- *  string, passed as it came. */
-export const componentDataTarget = (
-    base: string,
-    componentId: string,
-    revision: string,
-    search: string,
-): string => `${base}${componentDataPath(componentId, revision)}${search}`;
 
 /** The name a `Content-Disposition: attachment; filename="…"` header gives,
  *  or `fallback` when it gives none. */

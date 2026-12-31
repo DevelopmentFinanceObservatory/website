@@ -78,10 +78,11 @@ import { heldDataCard, type ReadView } from './liveCards.ts';
 
 export type SlotDeps = { shares: SharesBackend };
 
-// The public component reads, which carry no credential.
+// The public component reads.
 const publicReads = ({ shares }: SlotDeps): LiveBackend => ({
     apisBase: shares.base,
     fetch: shares.fetch,
+    firstPartyFetch: shares.firstPartyFetch,
 });
 
 // A refresh's whole budget: the slot card read.

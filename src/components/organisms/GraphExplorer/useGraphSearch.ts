@@ -36,7 +36,7 @@ const remember = (url: string, value: GraphSearch) => {
 };
 
 /**
- * Asks GET /api/graph/schema/search once typing pauses on a query long
+ * Asks GET /internal/graph/schema/search once typing pauses on a query long
  * enough to send. A newer query cancels the request before it, and a
  * request that runs past the timeout fails.
  */

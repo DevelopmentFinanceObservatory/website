@@ -16,7 +16,10 @@ test('isBotRequest: crawlers, link-preview fetchers and scripts are bots, browse
         'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
         'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)',
         'curl/8.7.1',
+        'Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.19045; en-GB) PowerShell/7.4.1',
+        'Mozilla/5.0 (Windows NT; Windows NT 10.0; en-GB) WindowsPowerShell/5.1.19041.1',
     ]) {
+        assert.equal(requestAgent(request(userAgent)).agent !== 'browser', true, userAgent);
         assert.equal(isBotRequest(request(userAgent)), true, userAgent);
     }
 

@@ -13,6 +13,7 @@ import {
     problemReply,
 } from '../../../lib/test/contractBodies.ts';
 import { lineDrawing } from '../../../lib/test/lineDrawing.ts';
+import { SERVICE_TOKEN, withMetadata } from '../../../lib/test/siteProof.ts';
 
 const SHARE = 'Abcd1234';
 const PAGE = 'comp_00000000000000000000000001';
@@ -27,7 +28,7 @@ const SHARE_READ = `/internal/presentation/shares/${SHARE}`;
 const DRAWING = `/internal/presentation/components/${PAGE}/drawing`;
 
 process.env.SEARCH_API_BASE = APIS;
-process.env.LIVE_REFRESH_PRINCIPAL = 'redirect-test-refresh';
+process.env.K_SERVICE = 'website';
 
 registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -117,135 +118,135 @@ test('issued share and embed URLs redirect only to readable equivalent component
     t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (url: string | URL, init?: RequestInit) => {
-            const { origin, pathname } = new URL(url);
+        withMetadata(
+            apisReplies(async (url: string | URL, init?: RequestInit) => {
+                const { origin, pathname } = new URL(url);
 
-            assert.equal(origin, APIS);
-            assert.equal(init?.redirect, 'manual');
-            calls.push(pathname);
+                assert.equal(origin, APIS);
+                assert.equal(init?.redirect, 'manual');
+                calls.push(pathname);
 
-            if (pathname === `/v2/components/${SHARE}` && withdrawn) {
-                return problemReply(410, 'component_withdrawn');
-            }
+                if (pathname === `/v2/components/${SHARE}` && withdrawn) {
+                    return problemReply(410, 'component_withdrawn');
+                }
 
-            if (pathname === `/v2/components/${SHARE}`) {
-                return mapped
-                    ? new Response(null, {
-                          status: 308,
-                          headers: { Location: `/v2/components/${PAGE}` },
-                      })
-                    : problemReply(404, 'not_found');
-            }
+                if (pathname === `/v2/components/${SHARE}`) {
+                    return mapped
+                        ? new Response(null, {
+                              status: 308,
+                              headers: { Location: `/v2/components/${PAGE}` },
+                          })
+                        : problemReply(404, 'not_found');
+                }
 
-            if (pathname === SHARE_READ) {
-                assert.equal(
-                    new Headers(init?.headers).get('x-dfo-principal'),
-                    'redirect-test-refresh',
-                );
-                return Response.json({
-                    id: SHARE,
-                    title: 'Pinned data',
-                    kind,
-                    mode,
-                    created_at: '2026-12-17T00:00:00Z',
-                    revision: 1,
-                    payload,
-                    slots: cards.map((_, at) => ({
-                        slot: at + 1,
-                        served_since: null,
-                        card: empty
-                            ? null
-                            : {
-                                  component_id: `${OLD_CARD}${at + 2}`,
-                                  revision: 1,
-                                  frame: {
-                                      spec_id: 'spec_00000000000000000000000000000061',
-                                      content_version: sameFrame
-                                          ? `${OLD_FRAME}${at}`
-                                          : legacyVersion,
+                if (pathname === SHARE_READ) {
+                    assert.equal(
+                        new Headers(init?.headers).get('x-dfo-service-token'),
+                        SERVICE_TOKEN,
+                    );
+                    return Response.json({
+                        id: SHARE,
+                        title: 'Pinned data',
+                        kind,
+                        mode,
+                        created_at: '2026-12-17T00:00:00Z',
+                        revision: 1,
+                        payload,
+                        slots: cards.map((_, at) => ({
+                            slot: at + 1,
+                            served_since: null,
+                            card: empty
+                                ? null
+                                : {
+                                      component_id: `${OLD_CARD}${at + 2}`,
+                                      revision: 1,
+                                      frame: {
+                                          spec_id: 'spec_00000000000000000000000000000061',
+                                          content_version: sameFrame
+                                              ? `${OLD_FRAME}${at}`
+                                              : legacyVersion,
+                                      },
                                   },
-                              },
-                    })),
-                });
-            }
+                        })),
+                    });
+                }
 
-            if (pathname === DRAWING) {
-                onPageRead();
+                if (pathname === DRAWING) {
+                    onPageRead();
+                    assert.equal(
+                        new Headers(init?.headers).get('x-dfo-service-token'),
+                        SERVICE_TOKEN,
+                    );
+
+                    const page = {
+                        ...COMPONENT_BASE,
+                        id: PAGE,
+                        kind: 'page',
+                        title: 'Pinned data',
+                        live: pageLive ?? mode === 'live',
+                        revision: pageRevision,
+                        revisions: Array.from({ length: pageRevision }, (_, at) => ({
+                            revision: pageRevision - at,
+                            created_at: COMPONENT_BASE.created_at,
+                        })),
+                        items: cards.map((_, at) => undrawn[at] ?? drawnCard(at)),
+                        ...(layout && { layout }),
+                    };
+
+                    return code
+                        ? componentJson({ ...page, share_code: code }, DRAWN)
+                        : drawingJson(page);
+                }
+
+                if (pathname === PAGE_READ) {
+                    const page = {
+                        ...COMPONENT_BASE,
+                        id: PAGE,
+                        kind: 'page',
+                        live: true,
+                        items: [],
+                        revision: pageRevision,
+                        revisions: [
+                            { revision: pageRevision, created_at: COMPONENT_BASE.created_at },
+                        ],
+                    };
+
+                    return code
+                        ? componentJson({ ...page, share_code: code })
+                        : componentJson(page);
+                }
+
+                if (sameFrame && pathname.includes(OLD_FRAME)) {
+                    const same = sameFrame(Number(pathname.at(-1)));
+
+                    mostUnderWay = Math.max(mostUnderWay, ++underWay);
+                    await setImmediate();
+                    underWay--;
+
+                    return same
+                        ? new Response(null, {
+                              status: 308,
+                              headers: {
+                                  'cache-control': CACHE.short,
+                                  Location: pathname.replace(
+                                      /[^/]+$/,
+                                      'cv_00000000000000000000000000000061',
+                                  ),
+                              },
+                          })
+                        : problemReply(404, 'not_found');
+                }
+
                 assert.equal(
-                    new Headers(init?.headers).get('x-dfo-principal'),
-                    process.env.LIVE_REFRESH_PRINCIPAL,
+                    pathname,
+                    '/v2/datasets/spec_00000000000000000000000000000061/versions/cv_00000000000000000000000000000062',
                 );
 
-                const page = {
-                    ...COMPONENT_BASE,
-                    id: PAGE,
-                    kind: 'page',
-                    title: 'Pinned data',
-                    live: pageLive ?? mode === 'live',
-                    revision: pageRevision,
-                    revisions: Array.from({ length: pageRevision }, (_, at) => ({
-                        revision: pageRevision - at,
-                        created_at: COMPONENT_BASE.created_at,
-                    })),
-                    items: cards.map((_, at) => undrawn[at] ?? drawnCard(at)),
-                    ...(layout && { layout }),
-                };
-
-                return code
-                    ? componentJson({ ...page, share_code: code }, DRAWN)
-                    : drawingJson(page);
-            }
-
-            if (pathname === PAGE_READ) {
-                const page = {
-                    ...COMPONENT_BASE,
-                    id: PAGE,
-                    kind: 'page',
-                    live: true,
-                    items: [],
-                    revision: pageRevision,
-                    revisions: [{ revision: pageRevision, created_at: COMPONENT_BASE.created_at }],
-                };
-
-                return code ? componentJson({ ...page, share_code: code }) : componentJson(page);
-            }
-
-            if (sameFrame && pathname.includes(OLD_FRAME)) {
-                const same = sameFrame(Number(pathname.at(-1)));
-
-                mostUnderWay = Math.max(mostUnderWay, ++underWay);
-                await setImmediate();
-                underWay--;
-
-                return same
-                    ? new Response(null, {
-                          status: 308,
-                          headers: {
-                              'cache-control': CACHE.short,
-                              Location: pathname.replace(
-                                  /[^/]+$/,
-                                  'cv_00000000000000000000000000000061',
-                              ),
-                          },
-                      })
-                    : problemReply(404, 'not_found');
-            }
-
-            assert.equal(
-                pathname,
-                '/v2/datasets/spec_00000000000000000000000000000061/versions/cv_00000000000000000000000000000062',
-            );
-
-            return problemReply(404, 'not_found');
-        }),
+                return problemReply(404, 'not_found');
+            }),
+        ),
     );
 
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
-    assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
-    assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ, PAGE_READ]);
-
-    process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
     for (const [surface, method] of [
         ['s', 'GET'],
         ['embed', 'HEAD'],
@@ -306,7 +307,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     pageRevision = 1;
     assert.equal(await servedBy(`/s/${SHARE}`), undefined);
     pageRevision = 2;
-    delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
     for (const [path, moved] of [
         [`/s/${SHARE}`, true],
         [`/embed/${SHARE}?utm_source=mail`, true],
@@ -319,7 +319,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     ] as const) {
         assert.equal(await servedBy(path), moved ? path.replace(SHARE, PAGE) : undefined, path);
     }
-    process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
     pageRevision = 1;
     payload = null;
     code = undefined;
@@ -520,27 +519,27 @@ test("a component page's code serves the page, its files and its embed at the ad
             share_code: CODE,
         });
 
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
     t.mock.timers.enable({ apis: ['Date'], now: 1_000_000_000 });
     t.mock.method(console, 'error', () => {});
     t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (url: string | URL) => {
-            const { pathname } = new URL(url);
+        withMetadata(
+            apisReplies(async (url: string | URL) => {
+                const { pathname } = new URL(url);
 
-            calls.push(pathname);
+                calls.push(pathname);
 
-            if (pathname === `/v2/components/${CODE}`) {
-                return new Response(null, { status: 308, headers: { Location: PAGE_READ } });
-            }
-            if (pathname === PAGE_READ) return read();
+                if (pathname === `/v2/components/${CODE}`) {
+                    return new Response(null, { status: 308, headers: { Location: PAGE_READ } });
+                }
+                if (pathname === PAGE_READ) return read();
 
-            assert.equal(pathname, `/internal/presentation/shares/${CODE}`);
+                assert.equal(pathname, `/internal/presentation/shares/${CODE}`);
 
-            return problemReply(404, 'not_found');
-        }),
+                return problemReply(404, 'not_found');
+            }),
+        ),
     );
     const visit = (path: string, method = 'GET') =>
         proxy(new NextRequest(`https://developmentfinance.org${path}`, { method }));

@@ -11,6 +11,8 @@ import { etagReply } from '../../test/etagReply.ts';
 import { cachedCardLoad, loadCards, type SlotTarget } from '../cardLoad.ts';
 import { UNCONFIRMED_CARD_MAX_AGE_MS } from '../readBudgets.ts';
 import { LARGE_POINTS, LARGE_SERIES, largeSlotRead } from './fixtures/largeCard.ts';
+import { storeFetches } from '../../test/contractBodies.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
 
 beforeEach(nextCache.clear);
 
@@ -19,7 +21,7 @@ beforeEach(nextCache.clear);
 const NEXT_ENTRY_LIMIT = 2 * 1024 * 1024;
 
 const SHARE = 'Ab3dEf7h';
-const CARD = { component_id: 'cmp_big', revision: 2 };
+const CARD = { component_id: 'cmp_big00000', revision: 2 };
 const LIVE: SlotTarget = { slot: 1, card: CARD, frame: null };
 const held = heldDataCard({ kind: 'chart', id: 'c1', turn: 1, chartType: 'line' }, CARD);
 
@@ -30,7 +32,7 @@ const apisOf = (reply: () => Response, delayMs = 5) => {
     const backend: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (input, init) => {
+        ...storeFetches(async (input, init) => {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
 
             const answer = await etagReply(init, reply());
@@ -40,7 +42,7 @@ const apisOf = (reply: () => Response, delayMs = 5) => {
             }
 
             return answer;
-        },
+        }),
     };
 
     return { backend, reads };
@@ -113,7 +115,7 @@ test('a joined read runs under its own deadline: a caller that stops waiting lea
         base: 'https://apis.example',
         nameCaller: () => {},
         signal,
-        fetch: async (_input, init) => {
+        ...storeFetches(async (_input, init) => {
             const upstream = init?.signal as AbortSignal;
 
             // A read that confirms an entry is answered at once.
@@ -134,7 +136,7 @@ test('a joined read runs under its own deadline: a caller that stops waiting lea
             return Response.json(largeSlotRead(CARD.component_id), {
                 headers: { etag: '"a1"' },
             });
-        },
+        }),
     });
     // A share page's 4 s budget and a Library fill's 10 s, shortened.
     const [page, fill] = await Promise.all([
@@ -217,7 +219,7 @@ const cachedView = async () => {
     const backend: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (_input, init) => {
+        ...storeFetches(async (_input, init) => {
             const named = new Headers(init?.headers).get('if-none-match');
 
             asked.push(named);
@@ -225,7 +227,7 @@ const cachedView = async () => {
             return named
                 ? slot.reply(init?.signal as AbortSignal)
                 : Response.json(largeSlotRead(CARD.component_id), { headers: { etag } });
-        },
+        }),
     };
     const view = () =>
         cachedCardLoad(backend, SHARE, LIVE, held, { confirm: AbortSignal.timeout(20) });
@@ -256,7 +258,7 @@ test('a cached card dfo-apis withdraws is not drawn, for the first view included
     assert.deepEqual(await view(), {
         state: 'refused',
         code: 'version_withdrawn',
-        status: 404,
+        status: 410,
     });
 });
 
@@ -264,7 +266,10 @@ for (const [label, reply] of [
     ['a timeout', hung],
     ['a 429', refusal(429, 'rate_limited')],
     ['a 503', refusal(503, 'service_unavailable')],
-    ['a reply it cannot read', async () => new Response('<html>Bad gateway</html>')],
+    [
+        'a reply it cannot read',
+        async () => contractExempt(new Response('<html>Bad gateway</html>'), "a proxy's page"),
+    ],
 ] as const) {
     test(`a cached card is drawn through ${label} for an hour from its read, and not after`, async (t) => {
         t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00Z') });
@@ -298,11 +303,11 @@ test('a stored withdrawal is asked about on every view, stands an hour without a
     const backend: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (_input, init) => {
+        ...storeFetches(async (_input, init) => {
             asked.push(new Headers(init?.headers).get('if-none-match'));
 
             return reply(init?.signal as AbortSignal);
-        },
+        }),
     };
     const view = async (next: typeof reply) => {
         reply = next;
@@ -370,7 +375,7 @@ test('a batch whose dfo-apis hangs draws every cached card inside its deadline',
                     base: 'https://apis.example',
                     nameCaller: () => {},
                     signal,
-                    fetch: (_input, init) => hung(init?.signal as AbortSignal),
+                    ...storeFetches((_input, init) => hung(init?.signal as AbortSignal)),
                 },
                 SHARE,
                 LIVE,

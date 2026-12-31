@@ -1,10 +1,7 @@
 /**
- * A snapshot share saved on the `/v2` version path, reopened on every
- * download path: V2_VERSIONS_ENABLED on (routes 10 and 11), off (the v1
- * version door), and the previous website release, which reads the stored
- * row without its `version`. The first serves the version's zip, and the
- * v1 door the bytes whose SHA-256 is the digest the share stored, before and
- * after the zip is written. A row saved on the v1 path keeps the v1 door with the setting on.
+ * A snapshot share saved on the `/v2` version path, reopened on the download
+ * path, which serves the zip of its version, or the kept bytes whose SHA-256
+ * is the digest the share stored when the version omits its file.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -15,8 +12,6 @@ import {
     selectShareDownload,
     serveVersionDownload,
     shareDownloadReader,
-    sharedSnapshotFile,
-    versionSnapshot,
 } from '../shareDownload.ts';
 import { searchShareOf } from '../searchSharePayload.ts';
 import * as step4 from './fixtures/step4SharePayload.ts';
@@ -35,13 +30,6 @@ const BYTES: Record<string, string> = {
     parquet: 'PAR1 frame PAR1',
     xlsx: 'PK xlsx',
     bundle: 'PK zip of the csv and its descriptor',
-};
-
-const MEDIA: Record<string, string> = {
-    csv: 'text/csv',
-    parquet: 'application/vnd.apache.parquet',
-    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    bundle: 'application/zip',
 };
 
 const storage = (format: string): string => `https://storage.test/${format}`;
@@ -77,23 +65,6 @@ const fakeApi = () => {
             ]),
         ]),
     });
-    // The v1 version door's answer for the same version.
-    const manifest = () => ({
-        content_version: CV,
-        artifacts: formats().map((format) => ({
-            artifact_digest: `sha256:${sha256(BYTES[format]!)}`,
-            url: `/api/datasets/${SPEC}/${CV}/files/sha256:${sha256(BYTES[format]!)}`,
-            bytes: BYTES[format]!.length,
-            media_type: MEDIA[format]!,
-            created_at: '2026-12-15T00:00:00Z',
-            tier: 'pinned',
-            rendering: {
-                format: format === 'bundle' ? 'csv' : format,
-                bundle: format === 'bundle',
-                layout: 'frame',
-            },
-        })),
-    });
     const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), {
             status,
@@ -117,17 +88,20 @@ const fakeApi = () => {
 
     return {
         fetchImpl,
-        manifest,
+        // The bytes dfo-apis keeps for a stored digest that the version's facts name no file for.
+        exactFile: async ({ digest }: { digest: string }) => {
+            const format = formats().find((name) => digest === `sha256:${sha256(BYTES[name]!)}`);
+
+            return format
+                ? { url: storage(format) }
+                : { status: 404 as const, message: 'No such file.' };
+        },
         setBundle: (state: typeof bundle) => {
             bundle = state;
         },
-        // The bytes behind a storage URL (route 11's 302) or a v1 file link.
+        // The bytes behind a storage URL.
         served: (location: string): string => {
-            const format =
-                formats().find((name) => location === storage(name)) ??
-                formats().find((name) =>
-                    location.endsWith(`/files/sha256:${sha256(BYTES[name]!)}`),
-                );
+            const format = formats().find((name) => location === storage(name));
 
             assert.ok(format, `nothing stored at ${location}`);
 
@@ -171,11 +145,10 @@ const saved = (artifact_digest: string, version?: string) => ({
 const CSV_DIGEST = `sha256:${sha256(BYTES.csv!)}`;
 
 /** Reopens the stored `payload` and downloads it as the download route
- *  does with the setting `versions`, returning the bytes served. */
+ *  does, returning the bytes served. */
 const download = async (
     api: ReturnType<typeof fakeApi>,
     payload: unknown,
-    versions: boolean,
     read = searchShareOf,
     query = new URLSearchParams(),
 ): Promise<{ bytes: string; digest: string | null }> => {
@@ -187,29 +160,23 @@ const download = async (
 
     assert.equal(target.kind, 'snapshot');
 
-    const digest = target.kind === 'snapshot' ? target.artifactDigest : null;
-    const onVersion = versionSnapshot(target, versions);
+    const reader = shareDownloadReader({ share, target });
 
-    if (onVersion) {
-        const answer = await serveVersionDownload({
-            base: BASE,
-            ...onVersion,
-            fetchImpl: api.fetchImpl,
-        });
+    assert.equal(reader.kind, 'version');
 
-        assert.equal(answer.kind, 'redirect');
+    const answer = await serveVersionDownload({
+        base: BASE,
+        ...reader,
+        exactFile: api.exactFile,
+        fetchImpl: api.fetchImpl,
+    });
 
-        return { bytes: api.served(answer.kind === 'redirect' ? answer.location : ''), digest };
-    }
+    assert.equal(answer.kind, 'redirect');
 
-    const file = target.kind === 'snapshot' ? sharedSnapshotFile(api.manifest(), target) : null;
-
-    assert.ok(file);
-
-    return { bytes: api.served(file.url), digest };
+    return { bytes: api.served(answer.location), digest: target.artifactDigest };
 };
 
-// The previous website release reads a stored part without `version`.
+// A part captured before `/v2` stored no `version`.
 const withoutVersion = (payload: { parts: Record<string, unknown>[] }) => ({
     ...payload,
     parts: payload.parts.map((part) => {
@@ -221,35 +188,24 @@ const withoutVersion = (payload: { parts: Record<string, unknown>[] }) => ({
     }),
 });
 
-test('a /v2 snapshot share serves its zip, and its stored CSV bytes through the v1 door', async () => {
+test('a snapshot of a CSV serves the zip of its version once written, with or without a stored `version`', async () => {
     const api = fakeApi();
     const payload = saved(CSV_DIGEST, CV);
 
-    for (const bundle of ['pending', 'stored'] as const) {
-        api.setBundle(bundle);
+    api.setBundle('stored');
 
-        for (const [path, opened] of [
-            ['off', () => download(api, payload, false)],
-            ['previous release', () => download(api, withoutVersion(payload), false)],
-        ] as const) {
-            const { bytes, digest } = await opened();
-
-            assert.equal(`sha256:${sha256(bytes)}`, digest, `${path}, bundle ${bundle}`);
-            assert.equal(bytes, BYTES.csv, `${path}, bundle ${bundle}`);
-        }
+    for (const stored of [payload, withoutVersion(payload)]) {
+        assert.equal((await download(api, stored)).bytes, BYTES.bundle);
     }
-
-    assert.equal((await download(api, payload, true)).bytes, BYTES.bundle);
 });
 
-test('a row saved on the v1 path reads the v1 door by its digest with the setting on', async () => {
+test('a snapshot of a file its version no longer lists serves the kept bytes of its digest', async () => {
     const api = fakeApi();
 
     api.setBundle('stored');
 
     const bundleDigest = `sha256:${sha256(BYTES.bundle!)}`;
-    const payload = saved(bundleDigest);
-    const { bytes, digest } = await download(api, payload, true);
+    const { bytes, digest } = await download(api, saved(bundleDigest));
 
     assert.equal(digest, bundleDigest);
     assert.equal(`sha256:${sha256(bytes)}`, bundleDigest);
@@ -270,7 +226,7 @@ test('a sparse v2 snapshot serves the same edited part through either reader', a
     api.setBundle('stored');
 
     for (const read of [step4.searchShareOf, searchShareOf]) {
-        const { bytes } = await download(api, stored, true, read, new URLSearchParams('part=7'));
+        const { bytes } = await download(api, stored, read, new URLSearchParams('part=7'));
 
         assert.equal(bytes, BYTES.bundle);
     }
@@ -322,21 +278,19 @@ test('a derived snapshot downloads by its version when the v1 parts omit it', as
         const target = selectShareDownload({ share, query });
 
         assert.equal(target.kind, 'snapshot');
-        for (const versions of [true, false]) {
-            const reader = shareDownloadReader({ share, target, versions });
+        const reader = shareDownloadReader({ share, target });
 
-            assert.equal(reader.kind, 'version');
-            assert.equal(reader.specId, SPEC);
-            assert.equal(reader.version, CV);
-            assert.equal(reader.artifactDigest, `sha256:${sha256(BYTES.csv!)}`);
-            const answer = await serveVersionDownload({
-                base: BASE,
-                ...reader,
-                fetchImpl: api.fetchImpl,
-            });
+        assert.equal(reader.kind, 'version');
+        assert.equal(reader.specId, SPEC);
+        assert.equal(reader.version, CV);
+        assert.equal(reader.artifactDigest, `sha256:${sha256(BYTES.csv!)}`);
+        const answer = await serveVersionDownload({
+            base: BASE,
+            ...reader,
+            fetchImpl: api.fetchImpl,
+        });
 
-            assert.equal(answer.kind, 'redirect');
-            assert.equal(api.served(answer.location), BYTES.bundle);
-        }
+        assert.equal(answer.kind, 'redirect');
+        assert.equal(api.served(answer.location), BYTES.bundle);
     }
 });

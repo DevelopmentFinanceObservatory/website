@@ -13,7 +13,8 @@ export type KeyView = {
     createdAt: string;
     lastRequest: string | null;
     // The key's own cap on API calls per UTC day and today's count of it,
-    // both null when the key has none.
+    // both null when the key has none. The count alone is null when it cannot
+    // be read.
     dailyCap: number | null;
     capUsedToday: number | null;
 };
@@ -21,11 +22,12 @@ export type KeyView = {
 /**
  * What the account panel loads: who is signed in, the account's limits (its
  * calls per minute on each keyed surface, and its daily API quota, which
- * every key spends), their keys and the key cap.
+ * every key spends), their keys and the key cap. `usedToday` is null when the
+ * count cannot be read.
  */
 export type ApiKeysData = {
     user: { name: string; email: string };
-    quota: { rateLimit: number; dailyLimit: number; usedToday: number };
+    quota: { rateLimit: number; dailyLimit: number; usedToday: number | null };
     keys: KeyView[];
     maxKeys: number;
     // False while the emergency switch (API_KEYS_ENABLED) is off.

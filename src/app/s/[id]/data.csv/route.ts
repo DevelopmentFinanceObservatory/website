@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server';
 
 import { orFileOfCode, sharesBackendFor, slotDepsFor } from '@/lib/chat/shareStore';
-import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
+import { COMPONENT_ID } from '@/lib/components/paths';
 import { componentShareCsv } from '@/lib/components/shareCsv';
 import { citableAddressOf } from '@/lib/library/citableAddress';
 import { shareCsvAlias } from '@/lib/studio/shareData';
@@ -24,7 +24,7 @@ export const dynamic = 'force-dynamic';
 export const GET = async (request: NextRequest, { params }: Context) => {
     const { id } = await params;
 
-    if (componentPagesEnabled() && COMPONENT_ID.test(id)) {
+    if (COMPONENT_ID.test(id)) {
         return componentShareCsv(
             { ...sharesBackendFor(request.headers), signal: request.signal },
             id,

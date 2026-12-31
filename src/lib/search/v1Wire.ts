@@ -1,8 +1,7 @@
 /**
- * The v1 bodies the site reads: the parts of an answer that stored search shares hold, the
- * `/api/datasets` documents that old downloads and version links read, and the refusals of both.
- * The API client types `/v2` alone, so these are written by hand, with only the members the site
- * reads or posts. An object the site passes through unread is typed `object`.
+ * The v1 bodies the site reads: the parts of an answer that stored search shares hold, and the
+ * API's refusals. The API client types `/v2` alone, so these are written by hand, with only the
+ * members the site reads or posts. An object the site passes through unread is typed `object`.
  *
  * String enums are open unions, so a value outside the named set typechecks.
  */
@@ -112,62 +111,6 @@ export type ResubmitIdentityEntry = {
 export type ResubmitParsedEntry = {
     entry_kind: 'parsed';
     part: ParsedPart;
-};
-
-// ---------------------------------------------------------------------------
-// Datasets: versions, their files and the operations that build them
-// ---------------------------------------------------------------------------
-
-export type DefinitionModel = {
-    schema_version: number;
-    spec_id: string;
-    identity: Record<string, unknown>;
-};
-
-export type ArtifactEntryModel = {
-    artifact_digest: string;
-    rendering: Record<string, unknown>;
-    tier: string;
-    url: string;
-};
-
-export type Manifest = {
-    definition: DefinitionModel;
-    content_version: string;
-    artifacts: ArtifactEntryModel[];
-};
-
-export type MintOptions = {
-    format?: 'csv' | 'xlsx' | 'parquet' | OtherString;
-    bundle?: boolean;
-    columns?: string[] | null;
-    pivot?: object | null;
-    groupby?: object | null;
-    layout?: 'frame' | null;
-    without_party_totals?: boolean;
-};
-
-export type PinRequest = {
-    schema_version?: 1;
-    artifact_digest: string;
-};
-
-export type OperationProgress = {
-    rows_written: number;
-    estimate_rows: number;
-};
-
-export type OperationEnvelope = {
-    operation_id: string;
-    status: 'pending' | 'running' | 'done' | 'failed' | OtherString;
-    poll?: string | null;
-    retry_after_ms?: number | null;
-    progress?: OperationProgress | null;
-};
-
-export type OperationResource = {
-    operation: OperationEnvelope;
-    manifest?: Record<string, unknown> | null;
 };
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 /**
  * The docs playground route (src/lib/proxy/playground) over a route table
- * that forwards as the /api/v1 routes do: a call to this site's /api/v1
+ * that forwards as the site's routes do: a call to this site's /v2
  * reaches dfo-apis with `x-dfo-source: docs-playground`, counted on the
  * caller's own allowance; every other target is refused before anything is
  * counted or sent; and a direct call, whatever X-DFO-Source it sends, reaches
@@ -54,25 +54,25 @@ const { playgroundCall } = await import('../playground.ts');
 
 type Route = import('../playground.ts').PlaygroundRoute;
 
-// The Search API's route as src/app/api/v1/search does it.
+// A counted route below /v2/search.
 const search = (req: NextRequest, segments: string[]) =>
     forward(req, {
         surface: 'api',
-        target: `${base}/api/search/${segments.join('/')}${new URL(req.url).search}`,
+        target: `${base}/upstream/search/${segments.join('/')}${new URL(req.url).search}`,
         unreachable: 'unreachable',
     });
 
-// GET /codes/{code} as src/app/codes/[code] does it.
-const codes = (req: NextRequest, segments: string[]) =>
+// GET /v/{cv} as src/app/v/[cv] does it.
+const citation = (req: NextRequest, segments: string[]) =>
     forward(req, {
         surface: 'api',
-        target: `${base}/codes/${segments.join('/')}`,
+        target: `${base}/upstream/v/${segments.join('/')}`,
         unreachable: 'unreachable',
     });
 
 const ROUTES: Route[] = [
-    { prefix: '/api/v1/search', segments: 'some', handlers: { GET: search, POST: search } },
-    { prefix: '/codes', segments: 'some', handlers: { GET: codes } },
+    { prefix: '/v2/search', segments: 'some', handlers: { GET: search, POST: search } },
+    { prefix: '/v', segments: 'some', handlers: { GET: citation } },
 ];
 
 const SITE = 'https://site.test';
@@ -124,9 +124,9 @@ test.afterEach(() => {
     seen.length = 0;
 });
 
-test('a call to /api/v1 goes to dfo-apis with the source header, counted on the caller', async () => {
+test('a call to /v2 goes to dfo-apis with the source header, counted on the caller', async () => {
     const plans = counting();
-    const res = await playground(`${SITE}/api/v1/search/resolve?stream=0`, {
+    const res = await playground(`${SITE}/v2/search/resolve?stream=0`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-dfo-source': 'forged' },
         body: '{"question":"aid to Kenya"}',
@@ -136,28 +136,28 @@ test('a call to /api/v1 goes to dfo-apis with the source header, counted on the 
     assert.equal(res.headers.get('x-ratelimit-remaining'), '59');
     assert.equal(seen.length, 1);
     assert.equal(seen[0]!.method, 'POST');
-    assert.equal(seen[0]!.url, '/api/search/resolve?stream=0');
+    assert.equal(seen[0]!.url, '/upstream/search/resolve?stream=0');
     assert.equal(seen[0]!.body, '{"question":"aid to Kenya"}');
     assert.equal(seen[0]!.headers['x-dfo-source'], 'docs-playground');
     assert.equal(plans.length, 1);
     assert.ok(plans[0]!.minute.key.includes(CALLER), plans[0]!.minute.key);
 });
 
-test('a call to /codes/{code} reaches its handler', async () => {
+test('a call to a citation link reaches its handler', async () => {
     counting();
 
-    const res = await playground(`${SITE}/codes/rate_limited`);
+    const res = await playground(`${SITE}/v/cv_1`);
 
     assert.equal(res.status, 200);
     assert.equal(seen.length, 1);
-    assert.equal(seen[0]!.url, '/codes/rate_limited');
+    assert.equal(seen[0]!.url, '/upstream/v/cv_1');
     assert.equal(seen[0]!.headers['x-dfo-source'], 'docs-playground');
 });
 
 test('the caller’s spent allowance refuses a playground call before dfo-apis sees it', async () => {
     counting(true);
 
-    const res = await playground(`${SITE}/api/v1/search/catalogue`);
+    const res = await playground(`${SITE}/v2/search/catalogue`);
 
     assert.equal(res.status, 429);
     assert.equal(seen.length, 0);
@@ -167,7 +167,7 @@ test('a direct call reaches dfo-apis with no source, whatever it sends', async (
     counting();
 
     const res = await search(
-        new Request(`${SITE}/api/v1/search/catalogue`, {
+        new Request(`${SITE}/v2/search/catalogue`, {
             headers: { 'x-forwarded-for': CALLER, 'x-dfo-source': 'docs-playground' },
         }) as NextRequest,
         ['catalogue'],
@@ -180,18 +180,18 @@ test('a direct call reaches dfo-apis with no source, whatever it sends', async (
 test('every other target is refused, and nothing is counted or sent', async () => {
     const plans = counting();
     const refused: [string, Parameters<typeof playground>[1], number][] = [
-        ['https://elsewhere.test/api/v1/search/catalogue', {}, 400],
+        ['https://elsewhere.test/v2/search/catalogue', {}, 400],
         [`${SITE}/openapi.json`, {}, 400],
-        [`${SITE}/codes`, {}, 400],
-        [`${SITE}/api/v2/search/catalogue`, {}, 400],
+        [`${SITE}/codes/rate_limited`, {}, 400],
+        [`${SITE}/api/v1/search/resolve`, {}, 400],
         [`${SITE}/api/search/catalogue`, {}, 400],
-        ['https://user:pass@site.test/api/v1/search/catalogue', {}, 400],
-        ['ftp://site.test/api/v1/search/catalogue', {}, 400],
-        ['/api/v1/search/catalogue', {}, 400],
-        [`${SITE}/api/v1/search/catalogue`, { method: 'OPTIONS' }, 400],
-        [`${SITE}/api/v1/search/catalogue`, { method: 'DELETE' }, 404],
-        [`${SITE}/api/v1/studio/turn`, { method: 'POST' }, 404],
-        [`${SITE}/api/v1/search`, {}, 404],
+        ['https://user:pass@site.test/v2/search/catalogue', {}, 400],
+        ['ftp://site.test/v2/search/catalogue', {}, 400],
+        ['/v2/search/catalogue', {}, 400],
+        [`${SITE}/v2/search/catalogue`, { method: 'OPTIONS' }, 400],
+        [`${SITE}/v2/search/catalogue`, { method: 'DELETE' }, 404],
+        [`${SITE}/v2/studio/turn`, { method: 'POST' }, 404],
+        [`${SITE}/v2/search`, {}, 404],
     ];
 
     for (const [target, options, status] of refused) {

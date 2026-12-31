@@ -12,26 +12,13 @@ import { THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from './wit
 // of the two takes shareFailure's own sentence there.
 type Sentences = { retry?: string; final?: string };
 
-const PIN_UNAVAILABLE =
-    "The data platform isn't keeping new permanent copies right now, so a snapshot link can't be made. Share it as live data instead, or try a snapshot later.";
-
 /** A snapshot's refusals. A snapshot captures the data first, and the live
  *  link each sentence offers materialises nothing. */
 export const SNAPSHOT_REFUSALS: Record<string, Sentences> = {
-    // The capture could not be pinned, so the snapshot would expire.
-    pin_refused: {
-        final: "The data platform couldn't keep a permanent copy of this result, so a snapshot link would stop working. Share it as live data instead.",
-    },
-    // The pin did not happen for a reason a later try can outlive.
-    pin_unavailable: { retry: PIN_UNAVAILABLE },
-    // A v2 snapshot's keep, which dfo-apis' shares door makes, refused for
+    // The version's keep, which dfo-apis' shares door makes, refused for
     // now: the pin budget is spent or the keep did not finish.
-    service_unavailable: { retry: PIN_UNAVAILABLE },
-    over_ceiling: {
-        final: 'This result is too large to capture as a snapshot. Share it as live data instead, or narrow the search first.',
-    },
-    spec_not_exportable: {
-        final: "This result describes a family of series rather than specific ones, so there's nothing to capture yet. Share it as live data instead.",
+    service_unavailable: {
+        retry: "The data platform isn't keeping new permanent copies right now, so a snapshot link can't be made. Share it as live data instead, or try a snapshot later.",
     },
     member_not_resolvable: {
         final: "The data platform can't capture this result. Share it as live data instead.",

@@ -4,6 +4,8 @@
  * handling.
  */
 import './serverModules.ts';
+import { problemReply } from './contractBodies.ts';
+import { setEnv } from './siteProof.ts';
 
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -20,6 +22,7 @@ registerHooks({
 });
 
 process.env.CALLER_HMAC_KEY = 'test-caller-key';
+process.env.SEARCH_API_BASE = 'https://apis.test';
 // The proxy reads only whether a corpus is set, so any value serves.
 process.env.DOCS_CORPUS_DIR = '/docs-corpus';
 
@@ -97,6 +100,17 @@ test('a page load gets a dfo_v cookie that reads back as a visitor', async () =>
     assert.notEqual(readVisitor(new Headers({ cookie: `dfo_v=${value}` })), null);
 });
 
+test('a page that names no share is served without SEARCH_API_BASE', async (t) => {
+    setEnv(t, { SEARCH_API_BASE: undefined });
+
+    for (const path of ['/', '/about', '/data', '/s/preview']) {
+        const response = await proxy(request(path));
+
+        assert.equal(response.headers.get('x-middleware-next'), '1', path);
+        assert.match(setCookie(response), /dfo_v=/, path);
+    }
+});
+
 test('an RSC navigation or prefetch gets the cookie too', async () => {
     assert.match(
         setCookie(await proxy(request('/about', { 'sec-fetch-dest': 'empty' }))),
@@ -104,7 +118,11 @@ test('an RSC navigation or prefetch gets the cookie too', async () => {
     );
 });
 
-test('a share read the matcher adds to the pages passes with no cookie', async () => {
+test('a share read the matcher adds to the pages passes with no cookie', async (t) => {
+    // Next's patched console.error throws outside a request.
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(globalThis, 'fetch', async () => problemReply(404, 'not_found'));
+
     for (const path of [
         '/embed/Abcd1234',
         '/s/Abcd1234/data.csv?slot=1',

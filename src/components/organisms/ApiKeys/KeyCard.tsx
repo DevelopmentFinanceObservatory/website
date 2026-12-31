@@ -34,7 +34,7 @@ const KeyCard = ({ item, busy, onDelete }: KeyCardProps) => {
             {item.dailyCap !== null && (
                 <>
                     <UsageMeter
-                        used={item.capUsedToday ?? 0}
+                        used={item.capUsedToday}
                         limit={item.dailyCap}
                         label="API calls today with this key"
                         className={styles.meter}

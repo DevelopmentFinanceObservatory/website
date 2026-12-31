@@ -23,7 +23,13 @@ import {
     type LiveArtifact,
 } from '../library-share-check.ts';
 import { createTestDatabase } from './harness.ts';
-import { apisReplies, COMPONENT_BASE, componentJson } from '../../src/lib/test/contractBodies.ts';
+import {
+    apisReplies,
+    COMPONENT_BASE,
+    componentJson,
+    storeFetches,
+} from '../../src/lib/test/contractBodies.ts';
+import { contractExempt } from '../../src/lib/test/contractReplies.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 const APIS = 'https://apis.example';
@@ -36,8 +42,8 @@ type Slot = {
 };
 
 const FILLED: Slot[] = [
-    { slot: 1, card: { component_id: 'cmp_a', revision: 2, frame: DATASET_FRAME } },
-    { slot: 2, card: { component_id: 'cmp_b', revision: 1, frame: DATASET_FRAME } },
+    { slot: 1, card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME } },
+    { slot: 2, card: { component_id: 'cmp_b0000000', revision: 1, frame: DATASET_FRAME } },
     { slot: 3, card: null },
 ];
 
@@ -68,7 +74,7 @@ const record = ({
 // drawn on `drawnOn`. `undrawable` keeps the envelope and empties the
 // component it resolves.
 const card = ({ undrawable = false, drawnOn = DATASET_FRAME } = {}) => {
-    const body = slotRead('cmp_a', 2, DATASET_FRAME, drawnOn);
+    const body = slotRead('cmp_a0000000', 2, DATASET_FRAME, drawnOn);
 
     if (undrawable) {
         body['resolved_payload'].component = {};
@@ -120,31 +126,33 @@ const backendOf = (answers: Answers = {}) => {
     const backend: SharesBackend = {
         base: APIS,
         nameCaller: () => {},
-        fetch: apisReplies(async (input, init) => {
-            if (init?.signal?.aborted) {
-                throw init.signal.reason;
-            }
+        ...storeFetches(
+            apisReplies(async (input, init) => {
+                if (init?.signal?.aborted) {
+                    throw init.signal.reason;
+                }
 
-            const url = new URL(String(input));
-            const { route, slot } = routeOf(url);
-            const path = `${url.pathname}${url.search}`;
-            const before = reads.filter((read) => read === path).length;
-            const shareId = url.pathname.split('/')[4] ?? '';
+                const url = new URL(String(input));
+                const { route, slot } = routeOf(url);
+                const path = `${url.pathname}${url.search}`;
+                const before = reads.filter((read) => read === path).length;
+                const shareId = url.pathname.split('/')[4] ?? '';
 
-            reads.push(path);
+                reads.push(path);
 
-            const answer = answers[route]?.(slot, before, shareId) ?? DEFAULTS[route](shareId);
+                const answer = answers[route]?.(slot, before, shareId) ?? DEFAULTS[route](shareId);
 
-            if (answer === 'no answer') {
-                throw new TypeError('fetch failed');
-            }
+                if (answer === 'no answer') {
+                    throw new TypeError('fetch failed');
+                }
 
-            if (answer === 'hang') {
-                return hung(init?.signal);
-            }
+                if (answer === 'hang') {
+                    return hung(init?.signal);
+                }
 
-            return answer;
-        }),
+                return answer;
+            }),
+        ),
     };
 
     return { backend, reads: () => [...reads] };
@@ -210,7 +218,10 @@ test('each read is classified by what dfo-apis answers', async (t) => {
             answers: {
                 share: () => Response.json(record({ mode: 'snapshot' })),
                 card: () =>
-                    Response.json({ ...slotRead('cmp_other', 2, DATASET_FRAME), retention: null }),
+                    Response.json({
+                        ...slotRead('cmp_other000', 2, DATASET_FRAME),
+                        retention: null,
+                    }),
             },
             failures: [
                 {
@@ -228,7 +239,10 @@ test('each read is classified by what dfo-apis answers', async (t) => {
             answers: {
                 share: () => Response.json(record({ mode: 'snapshot' })),
                 card: () =>
-                    Response.json({ ...slotRead('cmp_a', 3, DATASET_FRAME), retention: null }),
+                    Response.json({
+                        ...slotRead('cmp_a0000000', 3, DATASET_FRAME),
+                        retention: null,
+                    }),
             },
             failures: [
                 {
@@ -268,7 +282,10 @@ test('each read is classified by what dfo-apis answers', async (t) => {
         },
         {
             name: 'a 404 without a problem body keeps the code it reads as',
-            answers: { share: () => new Response('gone', { status: 404 }) },
+            answers: {
+                share: () =>
+                    contractExempt(new Response('gone', { status: 404 }), 'a missing route'),
+            },
             failures: [
                 {
                     ...shareRead,
@@ -364,7 +381,13 @@ test('each read is classified by what dfo-apis answers', async (t) => {
         },
         {
             name: 'a slot card outside the component read shape',
-            answers: { card: () => Response.json({ component_id: 'cmp_a' }) },
+            answers: {
+                card: () =>
+                    contractExempt(
+                        Response.json({ component_id: 'cmp_a0000000' }),
+                        'a card outside the contract',
+                    ),
+            },
             failures: [
                 {
                     ...cardRead,
@@ -401,7 +424,7 @@ test('each read is classified by what dfo-apis answers', async (t) => {
                 {
                     ...dataRead,
                     class: 'frame_unavailable',
-                    status: 404,
+                    status: 410,
                     code: 'version_withdrawn',
                     retryable: false,
                 },
@@ -416,7 +439,9 @@ test('each read is classified by what dfo-apis answers', async (t) => {
         },
         {
             name: 'slot rows that arrive but are not JSON',
-            answers: { data: () => new Response('<html>', { status: 200 }) },
+            answers: {
+                data: () => contractExempt(new Response('<html>'), "a proxy's page"),
+            },
             failures: [
                 {
                     ...dataRead,
@@ -462,7 +487,11 @@ test('each read is classified by what dfo-apis answers', async (t) => {
                             slots: [
                                 {
                                     slot: 1,
-                                    card: { component_id: 'cmp_a', revision: 2, frame: null },
+                                    card: {
+                                        component_id: 'cmp_a0000000',
+                                        revision: 2,
+                                        frame: null,
+                                    },
                                 },
                             ],
                         }),
@@ -507,7 +536,13 @@ test('each read is classified by what dfo-apis answers', async (t) => {
         },
         {
             name: "a gateway's 502 with no problem document",
-            answers: { data: () => new Response('Bad Gateway', { status: 502 }) },
+            answers: {
+                data: () =>
+                    contractExempt(
+                        new Response('Bad Gateway', { status: 502 }),
+                        "a gateway's own reply",
+                    ),
+            },
             failures: [
                 {
                     ...dataRead,
@@ -559,7 +594,7 @@ test('each read is classified by what dfo-apis answers', async (t) => {
 });
 
 test("the reads are the page's: each card it draws from a slot, then each slot's rows", async (t) => {
-    const share = `/api/presentation/shares/${SHARE}`;
+    const share = `/internal/presentation/shares/${SHARE}`;
     const cases: { name: string; answers: Answers; reads: string[] }[] = [
         {
             name: "the payload's slotted cards",
@@ -637,7 +672,7 @@ test('a retryable failure is read again, alone, and the second read stands', asy
     const { code, reads, lines, waits } = await run([artifact(1)], {
         card: (_slot, before) => (before === 0 ? problem(404, 'frame_unavailable', true) : card()),
     });
-    const share = '/api/presentation/shares/Share001';
+    const share = '/internal/presentation/shares/Share001';
 
     assert.equal(code, 0);
     assert.deepEqual(waits, [7]);
@@ -1029,44 +1064,52 @@ test('a native Library page validates the expanded component rows and reports an
     const backend: SharesBackend = {
         base: APIS,
         nameCaller: () => {},
-        fetch: apisReplies(async (target) => {
-            assert.equal(String(target), `${APIS}/v2/components/${id}?expand=items`);
+        ...storeFetches(
+            apisReplies(async (target) => {
+                assert.equal(String(target), `${APIS}/v2/components/${id}?expand=items`);
 
-            return componentJson({
-                ...COMPONENT_BASE,
-                id,
-                kind: 'page',
-                live,
-                items: empty
-                    ? []
-                    : [
-                          available
-                              ? note
-                                  ? { ...COMPONENT_BASE, id: item, kind: 'note', text: 'Context' }
-                                  : {
-                                        ...COMPONENT_BASE,
-                                        id: item,
-                                        kind: 'table',
-                                        drawn_on: {
-                                            version: 'cv_00000000000000000000000000000061',
-                                            since: COMPONENT_BASE.created_at,
-                                        },
-                                        payload: {
-                                            rows: [
-                                                {
-                                                    stat_var: 'sv',
-                                                    stat_var_label: 'Aid',
-                                                    time_period: '2020',
-                                                    value: 1,
-                                                },
-                                            ],
-                                        },
-                                    }
-                              : item,
-                      ],
-                ...(!available && !empty && { problems: [{ pointer: '/items/0', ...problem }] }),
-            });
-        }),
+                return componentJson({
+                    ...COMPONENT_BASE,
+                    id,
+                    kind: 'page',
+                    live,
+                    items: empty
+                        ? []
+                        : [
+                              available
+                                  ? note
+                                      ? {
+                                            ...COMPONENT_BASE,
+                                            id: item,
+                                            kind: 'note',
+                                            text: 'Context',
+                                        }
+                                      : {
+                                            ...COMPONENT_BASE,
+                                            id: item,
+                                            kind: 'table',
+                                            drawn_on: {
+                                                version: 'cv_00000000000000000000000000000061',
+                                                since: COMPONENT_BASE.created_at,
+                                            },
+                                            payload: {
+                                                rows: [
+                                                    {
+                                                        stat_var: 'sv',
+                                                        stat_var_label: 'Aid',
+                                                        time_period: '2020',
+                                                        value: 1,
+                                                    },
+                                                ],
+                                            },
+                                        }
+                                  : item,
+                          ],
+                    ...(!available &&
+                        !empty && { problems: [{ pointer: '/items/0', ...problem }] }),
+                });
+            }),
+        ),
     };
 
     const artifact = { ...ARTIFACT, shareId: id };

@@ -12,6 +12,7 @@ import {
     COMPONENT_BASE,
     componentJson,
     problemReply,
+    storeFetches,
 } from '../../src/lib/test/contractBodies.ts';
 import { contractExempt, drainViolations } from '../../src/lib/test/contractReplies.ts';
 import { applyMigrations } from '../apply-migrations.ts';
@@ -38,6 +39,7 @@ const shareOf = (id: string, ids: string[]) => ({
     slots: ids.map((_, index) => ({
         slot: index + 1,
         card: { component_id: `cmp_${index}`, revision: 1, frame: null },
+        served_since: null,
     })),
     payload: {
         widgets: ids.flatMap((card, index) => [
@@ -48,10 +50,18 @@ const shareOf = (id: string, ids: string[]) => ({
     created_at: '2026-11-01T10:00:00Z',
 });
 
-const HEALTHY = () =>
-    Response.json({ status: 'ok', build: 'abc1234', capability_version: 'presentation-1' });
+const SERVICE = {
+    stability: 'preview',
+    formats: ['csv'],
+    caps: {},
+    limits: { answer_parts: 5, series_page: 200, scope_option_id: '^[a-z_]+$' },
+    deprecations: [],
+};
+const document = (body: object) => () =>
+    Response.json(body, { headers: { 'cache-control': CACHE.short } });
+const HEALTHY = document(SERVICE);
 
-// dfo-apis answering each share by `answers`, and its health route by
+// dfo-apis answering each share by `answers`, and the root of /v2 by
 // `control`, recording the shares read.
 const backendOf = (
     answers: Record<string, () => Promise<Response> | Response>,
@@ -61,10 +71,10 @@ const backendOf = (
     const backend: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (input) => {
+        ...storeFetches(async (input) => {
             const { pathname } = new URL(String(input));
 
-            if (pathname === CONTROL_PATH || pathname === '/v2') {
+            if (pathname === CONTROL_PATH) {
                 return control();
             }
 
@@ -72,8 +82,8 @@ const backendOf = (
 
             read.push(id);
 
-            return (await answers[id]?.()) ?? Response.json({ code: 'not_found' }, { status: 404 });
-        },
+            return (await answers[id]?.()) ?? problemReply(404, 'not_found');
+        }),
     };
 
     return { backend, read };
@@ -157,7 +167,8 @@ test("a write names each published row's citations by its share's cards, and ski
         Shok0000: () => Response.json(shareOf('Shok0000', ['c1', 'c2'])),
         Shfewer0: () => Response.json(shareOf('Shfewer0', ['c1', 'c2'])),
         Shdupes0: () => Response.json(shareOf('Shdupes0', ['c1', 'c1'])),
-        Shbroken: () => Response.json({ code: 'internal' }, { status: 500 }),
+        Shbroken: () =>
+            contractExempt(Response.json({ code: 'internal' }, { status: 500 }), 'a server fault'),
         Shwithdr: () => assert.fail('a withdrawn row is not read'),
     });
     const before = await stored(admin, 'ok');
@@ -243,9 +254,14 @@ test('a row whose citations change after they are read is left as the other writ
 test('only dfo-apis not_found counts as a missing share; any other 404 is retried', async (t) => {
     const { admin, runtime, insert } = await setUp(t);
     const answers: Record<string, () => Response> = {
-        Shgone00: () => Response.json({ code: 'not_found' }, { status: 404 }),
-        Shproxy0: () => new Response('<html>Not Found</html>', { status: 404 }),
-        Shother0: () => Response.json({ code: 'no_route' }, { status: 404 }),
+        Shgone00: () => problemReply(404, 'not_found'),
+        Shproxy0: () =>
+            contractExempt(
+                new Response('<html>Not Found</html>', { status: 404 }),
+                "a proxy's page",
+            ),
+        Shother0: () =>
+            contractExempt(Response.json({ code: 'no_route' }, { status: 404 }), 'an unknown code'),
     };
     const ids = { gone: 'Shgone00', proxy: 'Shproxy0', other: 'Shother0' };
 
@@ -274,8 +290,10 @@ test('a run whose base URL misses the Presentation API refuses before reading an
 
     // dfo-apis' answer for a path it has no route for, and a proxy's page.
     for (const control of [
-        () => Response.json({ code: 'not_found' }, { status: 404 }),
-        () => new Response('<html>OK</html>', { status: 200 }),
+        () => contractExempt(problemReply(404, 'not_found'), 'a path with no route'),
+        () => contractExempt(new Response('<html>OK</html>', { status: 200 }), "a proxy's page"),
+        // Another service's health document.
+        () => contractExempt(Response.json({ status: 'ok' }), 'no service document'),
     ]) {
         const { backend, read } = backendOf(shares, control);
         const { code, lines } = await run(runtime, backend, true);
@@ -295,42 +313,20 @@ test('a run whose base URL misses the Presentation API refuses before reading an
     assert.deepEqual((await run(runtime, backend, true)).outcomes, { ok: 'written' });
 });
 
-test('with components on /v2, the run reads the /v2 service document as its control', async (t) => {
+test('the run checks the service document, and reads shares with the first-party fetch', async (t) => {
     const { admin, runtime, insert } = await setUp(t);
 
     await insert('ok', [cite('Debt'), cite('Spend')]);
     await insert('gone', [cite('Debt')]);
     t.mock.method(globalThis, 'fetch', () => assert.fail('the backfill uses its injected backend'));
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    t.after(() => delete process.env.V2_COMPONENTS_ENABLED);
 
-    const share = shareOf('Shok0000', ['c1', 'c2']);
     const shares = {
-        Shok0000: () =>
-            Response.json({
-                ...share,
-                slots: share.slots.map((slot) => ({ ...slot, served_since: null })),
-            }),
+        Shok0000: () => Response.json(shareOf('Shok0000', ['c1', 'c2'])),
         Shgone00: () => problemReply(410, 'version_withdrawn'),
     };
-    const service = {
-        stability: 'preview',
-        formats: ['csv'],
-        caps: {},
-        limits: { answer_parts: 5, series_page: 200, scope_option_id: '^[a-z_]+$' },
-        deprecations: [],
-    };
-    const document = (body: object) => () =>
-        Response.json(body, { headers: { 'cache-control': CACHE.short } });
-
-    // The v1 health answer is no service document, so the run refuses.
-    const unmet = backendOf(shares, () => contractExempt(HEALTHY(), 'the v1 health document'));
-
-    assert.equal((await run(runtime, unmet.backend, true)).code, 1);
-    assert.deepEqual(unmet.read, []);
 
     // The control's reply is checked against the contract like any other /v2 reply.
-    const broken = backendOf(shares, document({ ...service, stability: undefined }));
+    const broken = backendOf(shares, document({ ...SERVICE, stability: undefined }));
 
     assert.equal((await run(runtime, broken.backend, true)).code, 1);
     assert.deepEqual(
@@ -338,7 +334,7 @@ test('with components on /v2, the run reads the /v2 service document as its cont
         [['getService', 'body_schema']],
     );
 
-    const { backend } = backendOf(shares, document(service));
+    const { backend } = backendOf(shares);
     const reply = apisReplies(backend.fetch);
     const privateReads: string[] = [];
     backend.fetch = async (input, init) => {
@@ -370,7 +366,7 @@ test("a component page with an item it cannot show is unreadable by that item's 
         backend: {
             base: 'https://apis.example',
             nameCaller: () => {},
-            fetch: async (input) =>
+            ...storeFetches(async (input) =>
                 new URL(String(input)).pathname === CONTROL_PATH
                     ? HEALTHY()
                     : componentJson({
@@ -383,6 +379,7 @@ test("a component page with an item it cannot show is unreadable by that item's 
                               { pointer: '/items/0', code: 'version_withdrawn', action: 'stop' },
                           ],
                       }),
+            ),
         },
         write: true,
         log: (line) => lines.push(JSON.parse(line)),

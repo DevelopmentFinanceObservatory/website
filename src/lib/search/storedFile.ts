@@ -5,16 +5,9 @@ import type { NextRequest } from 'next/server';
 import { limitHeaders, type LimitScope } from '@/lib/proxy/access';
 import { apisCall } from '@/lib/apis/call';
 import { apisFirstPartyFetch } from '@/lib/apisAuth';
-import { STORAGE_ORIGIN } from '@/lib/proxy/datasetReads';
-import { legacyDatasetsRetired } from '@/lib/proxy/retiredRoutes';
 import { countAnonymous } from '@/lib/proxy/forward';
-import { datasetsFetch } from '@/lib/search/datasetsFetch';
-import { artifactHref } from '@/lib/search/searchClient';
-import { storedDownload, type VersionLinkDocument } from '@/lib/search/versionLink';
-import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import {
     isWithdrawnRefusal,
-    isWithdrawnReply,
     THIS_VERSION_REPLACED,
     THIS_VERSION_WITHDRAWN,
     versionReplacement,
@@ -24,12 +17,14 @@ import { searchApiBase } from '@/lib/searchApi';
 
 /**
  * The server half of the site's download redirects (server only):
- * `/api/version-download/<spec>/<cv>` and `/s/<id>/download`. Each reads a
- * Datasets API manifest at click time and redirects to the stable link of
- * the file it lists, which the API answers with a freshly signed URL.
+ * `/api/version-download/<spec>/<cv>` and `/s/<id>/download`. Each reads the
+ * version's facts at click time (shareDownload.ts), and a version `/v2` does not
+ * know from the archive of files the API keeps, which answers a freshly signed
+ * URL.
  */
 
-// A manifest read, bounded as lib/search/snapshot bounds its door reads.
+const STORAGE_ORIGIN = 'https://storage.googleapis.com';
+
 const VERSION_READ_TIMEOUT_MS = 20_000;
 
 /**
@@ -171,7 +166,6 @@ export const resolveRetiredArtifact = async (
     url: string,
     request: Pick<Request, 'headers' | 'signal'>,
 ): Promise<FileResult> => {
-    if (!legacyDatasetsRetired() && !searchV2Enabled()) return { url };
     const parsed = URL.canParse(url, 'https://local.invalid')
         ? new URL(url, 'https://local.invalid')
         : null;
@@ -186,54 +180,4 @@ export const resolveRetiredArtifact = async (
         { specId: match[1]!, contentVersion: match[2]!, digest: decodeURIComponent(match[3]!) },
         request.signal,
     );
-};
-
-/**
- * A stored version's file, read from the version door
- * (`GET /api/datasets/{spec}/{cv}`) and chosen by `pick`, which defaults to
- * `storedDownload`. 410 when the version's data was withdrawn. 404 when the
- * API serves no such version (404, or 410 for an expired one) or `pick` finds
- * no file. 502 when the read
- * fails otherwise, times out after VERSION_READ_TIMEOUT_MS, or answers with
- * a body that is not JSON.
- */
-export const readVersionFile = async ({
-    specId,
-    contentVersion,
-    pick = storedDownload,
-}: {
-    specId: string;
-    contentVersion: string;
-    pick?: (manifest: VersionLinkDocument) => { url: string } | null;
-}): Promise<FileResult> => {
-    const res = await datasetsFetch(`${searchApiBase()}/api/datasets/${specId}/${contentVersion}`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(VERSION_READ_TIMEOUT_MS),
-    }).catch(() => null);
-
-    if (res?.status === 404 || res?.status === 410) {
-        return (await isWithdrawnReply(res))
-            ? { status: 410, message: THIS_VERSION_WITHDRAWN }
-            : { status: 404, message: 'No such version' };
-    }
-
-    const manifest = res?.ok
-        ? ((await res.json().catch(() => null)) as VersionLinkDocument | null)
-        : null;
-
-    if (!manifest) {
-        console.error('stored-file: the manifest read failed', {
-            spec: specId,
-            cv: contentVersion,
-            status: res?.status ?? 'unreachable',
-        });
-
-        return { status: 502, message: 'The version could not be read' };
-    }
-
-    const file = pick(manifest);
-
-    return file
-        ? { url: artifactHref(file.url) }
-        : { status: 404, message: 'No stored file for this version' };
 };

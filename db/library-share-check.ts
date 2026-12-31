@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { asc, isNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
+import { apisFirstPartyFetch } from '../src/lib/apisAuth.ts';
 import { asRecord } from '../src/lib/asRecord.ts';
 import {
     bodyText,
@@ -48,7 +49,8 @@ export const SUMMARY_EVENT = 'library_share_check_summary';
  * (404). `empty_slot`: the page draws a card from a slot that holds none,
  * or names no slot. `undrawable`: a slot's card resolves nothing the page
  * can draw. `frame_unavailable`: dfo-apis cannot draw a slot's frame (404
- * `frame_unavailable`). `no_rows`: a live slot answered 200 with no rows.
+ * `frame_unavailable`), or withdrew its data (410 `version_withdrawn`).
+ * `no_rows`: a live slot answered 200 with no rows.
  * `refused`: any other refusal, a data card with no frame, a snapshot slot
  * that answers another frame or card than its record pins, a share whose
  * mode is not the artifact's (`mode_mismatch`), or an answer the check
@@ -111,7 +113,7 @@ type ReadAt = Pick<Failure, 'read' | 'slot' | 'widget'>;
 
 const NO_ANSWER = new Set(['backend_unreachable', 'backend_timeout']);
 
-// `frame_unavailable`, by the name the site gives it when the data was withdrawn too.
+// A refusal that leaves the page nothing to draw.
 const DRAWS_NOTHING = new Set(['frame_unavailable', VERSION_WITHDRAWN]);
 
 // The failure a failed load (`failedLoad`, `readSlotTarget`) stands for, at
@@ -139,7 +141,7 @@ const loadFailure = (load: FailedLoad, at: ReadAt): Failure => {
         return failure('transient');
     }
 
-    if (status === 404 && DRAWS_NOTHING.has(load.code)) {
+    if (DRAWS_NOTHING.has(load.code)) {
         return failure('frame_unavailable');
     }
 
@@ -540,33 +542,42 @@ export const meteredBackend = (
     backend: SharesBackend,
 ): { backend: SharesBackend; stats: { requests: number; bytes: number } } => {
     const stats = { requests: 0, bytes: 0 };
-    const fetch: typeof globalThis.fetch = async (input, init) => {
-        stats.requests += 1;
+    const metered =
+        (fetchImpl: typeof fetch): typeof fetch =>
+        async (input, init) => {
+            stats.requests += 1;
 
-        // eslint-disable-next-line dfo/apis-call -- a fetch of its own, which its readers call through apisCall
-        const res = await backend.fetch(input, init);
+            // eslint-disable-next-line dfo/apis-call -- a fetch of its own, which its readers call through apisCall
+            const res = await fetchImpl(input, init);
 
-        if (!res.body || NULL_BODY.has(res.status)) {
-            return res;
-        }
+            if (!res.body || NULL_BODY.has(res.status)) {
+                return res;
+            }
 
-        const counted = res.body.pipeThrough(
-            new TransformStream<Uint8Array, Uint8Array>({
-                transform(chunk, controller) {
-                    stats.bytes += chunk.byteLength;
-                    controller.enqueue(chunk);
-                },
-            }),
-        );
+            const counted = res.body.pipeThrough(
+                new TransformStream<Uint8Array, Uint8Array>({
+                    transform(chunk, controller) {
+                        stats.bytes += chunk.byteLength;
+                        controller.enqueue(chunk);
+                    },
+                }),
+            );
 
-        return new Response(counted, {
-            status: res.status,
-            statusText: res.statusText,
-            headers: res.headers,
-        });
+            return new Response(counted, {
+                status: res.status,
+                statusText: res.statusText,
+                headers: res.headers,
+            });
+        };
+
+    return {
+        backend: {
+            ...backend,
+            fetch: metered(backend.fetch),
+            firstPartyFetch: metered(backend.firstPartyFetch ?? apisFirstPartyFetch),
+        },
+        stats,
     };
-
-    return { backend: { ...backend, fetch }, stats };
 };
 
 // Runs `work` on `items`, CONCURRENCY at a time, starting none once

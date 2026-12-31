@@ -1,6 +1,5 @@
 /**
- * The `/v2/*` gateway (src/app/v2, src/lib/proxy/v2): closed while
- * V2_VERSIONS_ENABLED is off, and while it is on a 1:1 mirror of dfo-apis's
+ * The `/v2/*` gateway (src/app/v2, src/lib/proxy/v2), a 1:1 mirror of dfo-apis's
  * `/v2` through forward(), with its key check and no count of the site's,
  * `Prefer`, `Origin` and `Content-Encoding` up, and the API's own `Location`,
  * `Cache-Tag`, CORS, 429 and quota headers back. Route 4's event stream comes
@@ -21,6 +20,7 @@ import { signKey } from '../../auth/keyTag.ts';
 import { generatedAnswer, sseFrame, answerEvents } from '../../search/v2/test/fixtures/streams.ts';
 import { CACHE, COMPONENT_BASE, jobBody, problemBody } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
+import { setEnv } from '../../test/siteProof.ts';
 
 const SECRET = 'a-key-tag-secret-for-the-tests-0000';
 const COMPONENT = 'comp_01J00000000000000000000001';
@@ -37,10 +37,12 @@ const NOTE = { ...COMPONENT_BASE, id: COMPONENT, kind: 'note', text: 'Context' }
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
 process.env.DFO_CALLER_PRINCIPAL = 'test-principal';
 process.env.TRUSTED_PROXY_HOPS = '0';
+process.env.EXPORT_ID_HMAC_KEY = 'test-export-key';
 process.env.API_KEY_TAG_SECRETS = SECRET;
 
 const { accessDeps } = await import('../forward.ts');
 const { gatewayDeps, V2_TIMEOUTS } = await import('../v2.ts');
+const { exportDigest } = await import('../account.ts');
 const { problem, v2ProblemOf } = await import('../problem.ts');
 const { resolveStreamV2 } = await import('../../search/v2/stream.ts');
 const { assertSchema } = await import('../../search/v2/test/runFixtures.ts');
@@ -228,48 +230,31 @@ const call = (path: string, headers: Record<string, string> = {}, method = 'POST
 const allowAll = accessDeps.admit;
 // The cookie of each session read the gateway made.
 const sessionReads: (string | null)[] = [];
+// What the gateway left to run after each response.
+const afterResponse: (() => Promise<void>)[] = [];
 
-const fresh = (enabled: string | undefined) => {
+gatewayDeps.afterResponse = (task) => void afterResponse.push(task);
+
+const fresh = () => {
     seen.length = 0;
     counted.length = 0;
     accessDeps.admit = allowAll;
     sessionReads.length = 0;
+    afterResponse.length = 0;
     gatewayDeps.sessionUser = async (headers) => {
         sessionReads.push(headers.get('cookie'));
 
         return null;
     };
     upstreamHeaders = {};
-
-    if (enabled === undefined) {
-        delete process.env.V2_VERSIONS_ENABLED;
-    } else {
-        process.env.V2_VERSIONS_ENABLED = enabled;
-    }
 };
 
-test('/v2: with V2_VERSIONS_ENABLED unset or not exactly true, answers 404 and forwards nothing', async () => {
-    for (const value of [undefined, '', 'false', '1', 'TRUE']) {
-        fresh(value);
-
-        const response = await call('/datasets/spec_a/versions');
-
-        assert.equal(response.status, 404, String(value));
-        assert.equal((await response.json()).code, 'not_found');
-        assert.equal(seen.length, 0);
-    }
-});
-
-test('/v: a citation link answers the landing page or the redirect dfo-apis sends, while versions are on', async () => {
+test('/v: a citation link answers the landing page or the redirect dfo-apis sends', async () => {
     const params = { params: Promise.resolve({ cv: CV }) };
     const cited = (path: string, accept: string) =>
         new NextRequest(`http://site.test${path}`, { headers: { accept } });
 
-    fresh(undefined);
-    assert.equal((await Citation.GET(cited(`/v/${CV}`, 'text/html'), params)).status, 404);
-    assert.equal(seen.length, 0);
-
-    fresh('true');
+    fresh();
 
     const page = await Citation.GET(cited(`/v/${CV}`, 'text/html'), params);
 
@@ -295,19 +280,8 @@ test('/v: a citation link answers the landing page or the redirect dfo-apis send
     assert.deepEqual(counted, []);
 });
 
-test('v2 Graph can be enabled independently of version routes', async (t) => {
-    fresh(undefined);
-    process.env.V2_GRAPH_ENABLED = 'true';
-    t.after(() => delete process.env.V2_GRAPH_ENABLED);
-
-    await call('/graph/node', {}, 'GET');
-    assert.equal(seen[0]?.url, '/v2/graph/node');
-    assert.equal((await call('/datasets/spec_a/versions')).status, 404);
-    assert.equal(seen.length, 1);
-});
-
-test('/v2: on, a version request reaches dfo-apis /v2 with Prefer, and its 202 comes back as sent', async () => {
-    fresh('true');
+test('/v2: a version request reaches dfo-apis /v2 with Prefer, and its 202 comes back as sent', async () => {
+    fresh();
 
     const response = await call('/datasets/spec_a/versions', {
         'content-type': 'application/json',
@@ -329,8 +303,8 @@ test('/v2: on, a version request reaches dfo-apis /v2 with Prefer, and its 202 c
     assert.deepEqual(counted, []);
 });
 
-test('/v2: on, the site counts no call on any route group, guest or not', async () => {
-    fresh('true');
+test('/v2: the site counts no call on any route group, guest or not', async () => {
+    fresh();
     accessDeps.admit = async () => assert.fail('the site counted a /v2 call');
     accessDeps.hitAddress = async () => assert.fail('the site counted a /v2 call');
 
@@ -345,8 +319,8 @@ test('/v2: on, the site counts no call on any route group, guest or not', async 
     assert.equal(seen.length, 3);
 });
 
-test('/v2: on, a key with a forged tag is refused 401 and never forwarded', async () => {
-    fresh('true');
+test('/v2: a key with a forged tag is refused 401 and never forwarded', async () => {
+    fresh();
 
     const forged = signKey(`dfo_k_${'k'.repeat(32)}`, ['a-secret-that-is-not-one-of-ours-00']);
     const response = await call('/datasets/spec_a/versions', {
@@ -357,8 +331,8 @@ test('/v2: on, a key with a forged tag is refused 401 and never forwarded', asyn
     assert.equal(seen.length, 0);
 });
 
-test('/v2: on, a dot segment is refused before any upstream URL is built', async () => {
-    fresh('true');
+test('/v2: a dot segment is refused before any upstream URL is built', async () => {
+    fresh();
 
     const response = await call('/datasets/../../api/datasets');
 
@@ -369,10 +343,10 @@ test('/v2: on, a dot segment is refused before any upstream URL is built', async
 // A gateway that buffered would hold the first event until the upstream
 // ended, which waits on streamRest, so the test would time out.
 test(
-    '/v2: on, a resolve stream reaches the client event by event, unbuffered',
+    '/v2: a resolve stream reaches the client event by event, unbuffered',
     { timeout: 5000 },
     async () => {
-        fresh('true');
+        fresh();
 
         const response = await call('/search/resolve', {
             'content-type': 'application/json',
@@ -408,7 +382,7 @@ test(
 
 // The stream's total duration is capped, though events keep arriving.
 test('/v2: a resolve stream that outlasts the total cap is cut', { timeout: 5000 }, async () => {
-    fresh('true');
+    fresh();
     const cap = V2_TIMEOUTS.streamMs;
 
     V2_TIMEOUTS.streamMs = 150;
@@ -446,14 +420,14 @@ for (const [address, preimage] of [
     ['::ffff:203.0.113.7', '203.0.113.7'],
 ] as const) {
     test(`/v2: a call from ${address} names the caller by ${preimage}`, async () => {
-        fresh('true');
+        fresh();
         await call('/datasets/spec_a/versions', { 'x-forwarded-for': address });
         assert.equal(seen[0]!.headers['x-dfo-caller'], ipDigest(preimage));
     });
 }
 
 test('/v2: an address that is not an IP names no caller', async () => {
-    fresh('true');
+    fresh();
     await call('/datasets/spec_a/versions', { 'x-forwarded-for': 'not-an-address' });
 
     assert.equal(seen.length, 1);
@@ -465,7 +439,7 @@ const userDigest = (userId: string) =>
     `user:${createHmac('sha256', 'test-hmac-key').update(`user:${userId}`).digest('hex').slice(0, 32)}`;
 
 test('/v2: a signed-in browser is named to dfo-apis by its account, a guest by its address', async () => {
-    fresh('true');
+    fresh();
     gatewayDeps.sessionUser = async (headers) => {
         sessionReads.push(headers.get('cookie'));
 
@@ -488,7 +462,7 @@ test(
     '/v2: a session read that fails or stalls sends the call by its address',
     { timeout: 5000 },
     async () => {
-        fresh('true');
+        fresh();
 
         for (const sessionUser of [
             async () => {
@@ -518,22 +492,17 @@ const v2Problem = async (response: Response) => {
 };
 
 test('/v2: every refusal the gateway makes is a v2 problem with its action', async () => {
-    fresh(undefined);
-    const closed = await call('/datasets/spec_a/versions');
-    const { detail, trace_id: traceId, ...rest } = await v2Problem(closed);
+    fresh();
+    const refused = await call('/datasets/../../api/datasets');
+    const { detail, title, trace_id: traceId, ...rest } = await v2Problem(refused);
     assert.deepEqual(rest, {
-        type: 'https://docs.developmentfinance.org/codes/not_found',
-        title: 'Not found',
-        status: 404,
-        code: 'not_found',
-        action: 'stop',
+        type: 'https://docs.developmentfinance.org/codes/request_invalid',
+        status: 400,
+        code: 'request_invalid',
+        action: 'fix',
     });
-    assert.equal(typeof detail, 'string');
-    assert.equal(traceId, closed.headers.get('x-dfo-trace-id'));
-
-    fresh('true');
-    const dot = await v2Problem(await call('/datasets/../../api/datasets'));
-    assert.deepEqual([dot.code, dot.action], ['request_invalid', 'fix']);
+    assert.deepEqual([typeof title, typeof detail], ['string', 'string']);
+    assert.equal(traceId, refused.headers.get('x-dfo-trace-id'));
 
     const forged = signKey(`dfo_k_${'k'.repeat(32)}`, ['a-secret-that-is-not-one-of-ours-00']);
     const key = await v2Problem(
@@ -606,7 +575,7 @@ test('/v2: every 401 the gateway makes carries the Bearer challenge the contract
     };
 
     for (const [name, path, headers, challenge] of GATEWAY_401S) {
-        fresh('true');
+        fresh();
 
         const response = await call(path, headers);
 
@@ -625,7 +594,7 @@ test('/v2: every 401 the gateway makes carries the Bearer challenge the contract
 });
 
 test('/v2: an unreachable API is a v2 upstream_error the client may retry', async () => {
-    fresh('true');
+    fresh();
     const base = process.env.SEARCH_API_BASE;
     process.env.SEARCH_API_BASE = 'http://127.0.0.1:9';
 
@@ -643,7 +612,7 @@ test('/v2: an unreachable API is a v2 upstream_error the client may retry', asyn
 });
 
 test("/v2: dfo-apis's 429 and quota headers reach the client as sent, which the page's answer stream reads", async () => {
-    fresh('true');
+    fresh();
 
     const response = await call('/search/spent', {
         'content-type': 'application/json',
@@ -677,8 +646,8 @@ test("/v2: dfo-apis's 429 and quota headers reach the client as sent, which the 
     }
 });
 
-test('/v2: on, the Origin and Content-Encoding a POST checks go up, and Cache-Tag and CORS come back', async () => {
-    fresh('true');
+test('/v2: the Origin and Content-Encoding a POST checks go up, and Cache-Tag and CORS come back', async () => {
+    fresh();
 
     const response = await call('/datasets/spec_a/versions', {
         'content-type': 'application/json',
@@ -728,7 +697,7 @@ const V2_HEADER_TABLE = {
 };
 
 test("/v2: a caller's X-API-Key and Authorization never reach dfo-apis, a repeated one included", async () => {
-    fresh('true');
+    fresh();
 
     await call('/search/resolve', {
         'x-api-key': 'not-a-dfo-key',
@@ -752,7 +721,7 @@ test('/v2: the gateway passes exactly this header table', async () => {
         Object.keys(V2_HEADER_TABLE.down).toSorted(),
     );
 
-    fresh('true');
+    fresh();
     await call('/datasets/spec_a/versions', V2_HEADER_TABLE.up);
 
     for (const [name, value] of Object.entries(V2_HEADER_TABLE.up)) {
@@ -770,8 +739,35 @@ test('/v2: the gateway passes exactly this header table', async () => {
     }
 });
 
+test('/v2: a signed-in resolve writes one account line after its response, and no other call does', async (t) => {
+    fresh();
+    gatewayDeps.sessionUser = async (headers) =>
+        headers.get('cookie') === 'session=signed-in' ? 'user_1' : null;
+    const signedIn = { cookie: 'session=signed-in' };
+
+    await call('/search/resolve', signedIn);
+    await call('/search/resolve', { cookie: 'session=guest' });
+    await call('/search/resolve');
+    await call('/search/resolve', signedIn, 'OPTIONS');
+    await call('/datasets/spec_a/versions', signedIn);
+
+    const lines: unknown[] = [];
+    t.mock.method(console, 'log', (line: string) => lines.push(JSON.parse(line)));
+    await Promise.all(afterResponse.map((task) => task()));
+
+    assert.deepEqual(lines, [
+        {
+            severity: 'INFO',
+            message: 'account',
+            caller: ipDigest('203.0.113.7'),
+            user_hash: exportDigest('user_1', 'test-export-key'),
+            path: '/v2/search/resolve',
+        },
+    ]);
+});
+
 test('/v2: a signed-in browser whose guest allowance is spent is sent on as its account', async () => {
-    fresh('true');
+    fresh();
     accessDeps.admit = async () => ({
         refusedBy: 'day',
         verdicts: {
@@ -788,7 +784,7 @@ test('/v2: a signed-in browser whose guest allowance is spent is sent on as its 
 });
 
 test('/v2: a valid API key names its account over a signed-in session, which is never read', async () => {
-    fresh('true');
+    fresh();
     const verifier = accessDeps.verifier;
     const key = signKey(`dfo_k_${'v'.repeat(32)}`, [SECRET]);
     accessDeps.verifier = {
@@ -814,15 +810,66 @@ test('/v2: a valid API key names its account over a signed-in session, which is 
 
         assert.equal(response.status, 202);
         assert.equal(seen[0]!.headers['x-dfo-caller'], userDigest('account_key'));
-        assert.equal(seen[0]!.headers.authorization, undefined);
+        assert.equal(seen[0]!.headers.authorization, `Bearer ${key}`);
         assert.deepEqual(counted, []);
     } finally {
         accessDeps.verifier = verifier;
     }
 });
 
+test('/v2: the key goes to dfo-apis and the site counts nothing', async (t) => {
+    const verifier = accessDeps.verifier;
+    const key = signKey(`dfo_k_${'v'.repeat(32)}`, [SECRET]);
+    let found: Awaited<ReturnType<typeof verifier.verify>> = {
+        kind: 'valid',
+        keyId: 'key_1',
+        accountId: 'account_key',
+        rateLimit: null,
+        accountDailyLimit: null,
+        dailyLimit: 1,
+        expiresAt: null,
+    };
+
+    t.after(() => {
+        accessDeps.verifier = verifier;
+    });
+    accessDeps.verifier = {
+        cacheSize: () => 0,
+        cachedValid: async () => undefined,
+        verify: async () => found,
+    };
+
+    const sentAs: Record<string, string>[] = [
+        { authorization: `Bearer ${key}` },
+        { 'x-api-key': key },
+    ];
+
+    for (const headers of sentAs) {
+        for (const path of ['/search/resolve', '/components']) {
+            fresh();
+            await call(path, headers);
+
+            assert.equal(seen[0]?.headers.authorization, `Bearer ${key}`, path);
+            assert.equal(seen[0]?.headers['x-api-key'], undefined, path);
+            assert.deepEqual(counted, [], path);
+        }
+    }
+
+    // dfo-apis checks the key itself, so a key this site cannot look up is not
+    // sent on as an anonymous call.
+    found = { kind: 'unavailable' };
+    fresh();
+    await call('/search/resolve', { authorization: `Bearer ${key}` });
+    assert.equal(seen[0]?.headers.authorization, `Bearer ${key}`);
+
+    found = { kind: 'invalid' };
+    fresh();
+    assert.equal((await call('/search/resolve', { 'x-api-key': key })).status, 401);
+    assert.equal(seen.length, 0);
+});
+
 test('v2 relays the GET validator for PATCH and DELETE without content encoding changes', async () => {
-    fresh('true');
+    fresh();
     const read = await call(
         '/components/comp_01J00000000000000000000001',
         { 'accept-encoding': 'gzip' },
@@ -866,7 +913,7 @@ test('v2 relays the GET validator for PATCH and DELETE without content encoding 
 });
 
 test('the public gateway refuses an unverified component create before forwarding', async () => {
-    fresh('true');
+    fresh();
     const response = await call(
         '/components',
         { 'x-dfo-visitor-token': 'caller supplied' },
@@ -878,90 +925,30 @@ test('the public gateway refuses an unverified component create before forwardin
     assert.equal(seen.length, 0);
 });
 
-test('v2 relays a visitor token to the API for a verified key and enforces the key policy', async (t) => {
-    fresh('true');
+test('/v2: a signed-in browser is named by a visitor token of the site, never by its own', async (t) => {
+    fresh();
     const signingKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey;
-    const secret = JSON.stringify({ ...signingKey.export({ format: 'jwk' }), kid: 'website-test' });
-    const key = signKey(`dfo_k_${'v'.repeat(32)}`, [SECRET]);
-    const env = {
-        V2_VISITOR_TOKENS_ENABLED: 'true',
-        DFO_TOKEN_SIGNING_KEY: secret,
+
+    setEnv(t, {
+        DFO_TOKEN_SIGNING_KEY: JSON.stringify({
+            ...signingKey.export({ format: 'jwk' }),
+            kid: 'website-test',
+        }),
         DFO_TOKEN_ISSUER: 'website-test',
-    };
-    const previousEnv = Object.entries(env).map(([name]) => [name, process.env[name]] as const);
-    const previous = { ...accessDeps };
-    const hits: [string, number][] = [];
-    let blocked = false;
-    let available = true;
-
-    Object.assign(process.env, env);
-    t.after(() => {
-        for (const [name, value] of previousEnv) {
-            if (value === undefined) delete process.env[name];
-            else process.env[name] = value;
-        }
-        Object.assign(accessDeps, previous);
     });
-    accessDeps.verifier = {
-        cacheSize: () => 0,
-        cachedValid: async () => undefined,
-        verify: async () =>
-            available
-                ? {
-                      kind: 'valid',
-                      keyId: 'key_1',
-                      accountId: 'account_key',
-                      rateLimit: 25,
-                      accountDailyLimit: 100,
-                      dailyLimit: 10,
-                      expiresAt: null,
-                  }
-                : { kind: 'unavailable' },
-    };
-    accessDeps.hitAccount = async (surface, account, limit) => {
-        assert.equal(surface, 'api');
-        hits.push([account, limit]);
+    gatewayDeps.sessionUser = async () => 'user_1';
 
-        return { allowed: true, limit, remaining: limit - 1, reset: 10 };
-    };
-    accessDeps.hitDaily = async (counter, limit) => {
-        hits.push([counter, limit]);
-
-        return { allowed: !blocked, limit, remaining: blocked ? 0 : limit - 1, reset: 3600 };
-    };
-
-    const headers = { authorization: `Bearer ${key}`, 'x-dfo-visitor-token': 'caller supplied' };
-    const accepted = await call('/components', headers, 'POST');
+    const accepted = await call('/components', {
+        cookie: 'session=signed-in',
+        'x-dfo-visitor-token': 'caller supplied',
+    });
 
     assert.equal(accepted.status, 202);
-    assert.equal(accepted.headers.get('x-ratelimit-limit'), null);
-    assert.equal(seen[0]?.headers['x-api-key'], undefined);
     assert.equal(seen[0]?.headers['x-dfo-visitor-token'], undefined);
-    const credential = seen[0]?.headers.authorization?.split(' ')[1];
+    const claims = seen[0]?.headers.authorization?.split(' ')[1]?.split('.')[1];
 
-    assert.ok(credential && credential !== key);
-    const claim = credential.split('.')[1];
+    assert.ok(claims);
+    const jwt = JSON.parse(Buffer.from(claims, 'base64url').toString());
 
-    assert.ok(claim);
-    const jwt = JSON.parse(Buffer.from(claim, 'base64url').toString());
-
-    assert.equal(jwt.sub, 'account_key');
-    assert.equal(jwt.tier, 'user');
-    assert.equal(jwt.scope, 'builds components');
-    assert.deepEqual(
-        hits.map(([, limit]) => limit),
-        [25, 10, 100],
-    );
-    blocked = true;
-    const limited = await call('/search/resolve', headers);
-
-    assert.equal(limited.status, 429);
-    assert.equal(seen.length, 1);
-    assert.equal((await limited.json()).code, 'allowance_exhausted');
-    available = false;
-    const unavailable = await call('/search/resolve', headers);
-
-    assert.equal(unavailable.status, 503);
-    assert.equal((await unavailable.json()).code, 'service_unavailable');
-    assert.equal(seen.length, 1);
+    assert.deepEqual([jwt.sub, jwt.tier, jwt.scope], ['user_1', 'user', 'builds components']);
 });

@@ -8,7 +8,7 @@
 import '../../src/lib/test/serverModules.ts';
 
 import path from 'node:path';
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -18,6 +18,8 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { applyMigrations } from '../apply-migrations.ts';
 import { account as signIn, session, shareToken, user } from '../schema.ts';
 import { createTestDatabase } from './harness.ts';
+import { problemReply } from '../../src/lib/test/contractBodies.ts';
+import { setEnv } from '../../src/lib/test/siteProof.ts';
 
 const SITE = 'http://localhost:3000';
 const APIS = 'http://apis.test';
@@ -35,7 +37,8 @@ await applyMigrations(database.migratorPool(), {
 
 // The modules below read these when they load.
 for (const name of Object.keys(process.env)) {
-    if (/^(WEBSITE_|V2_|K_SERVICE$|CLOUD_RUN_JOB$)/.test(name)) delete process.env[name];
+    if (/^(WEBSITE_|API_KEY_INTROSPECTION_|DFO_TOKEN_|K_SERVICE$|CLOUD_RUN_JOB$)/.test(name))
+        delete process.env[name];
 }
 
 const { host, port } = database.runtimePool().options;
@@ -95,10 +98,6 @@ test('account deletion and the components in dfo-apis', async (t) => {
         return call === DELETE_COMPONENTS ? components() : share();
     });
 
-    const start = async (setting: 'true' | 'false') => {
-        process.env.V2_COMPONENT_ACCOUNTS_ENABLED = setting;
-        await register();
-    };
     const records = async () =>
         (await admin.query('select id, first_served_at::text as at from component_accounts_served'))
             .rows;
@@ -154,54 +153,55 @@ test('account deletion and the components in dfo-apis', async (t) => {
             )
         ).rows[0];
 
-    await t.test('a database never served with the setting on asks for no components', async () => {
-        await start('false');
+    await t.test('a database no server has recorded lets a user row go', async () => {
         await account('never001');
-
-        assert.equal((await remove('never001')).status, 200);
-        assert.deepEqual(calls, ['DELETE /api/presentation/shares/never001']);
         assert.deepEqual(await records(), []);
-
-        await account('never002');
-        assert.equal((await removeBySql('never002')).rowCount, 1);
+        assert.equal((await removeBySql('never001')).rowCount, 1);
     });
 
-    await t.test('a server that cannot write the record does not start', async () => {
+    await t.test('a production server that cannot write the record does not start', async (t) => {
+        setEnv(t, {
+            NODE_ENV: 'production',
+            API_KEYS_ENABLED: 'false',
+            TRUSTED_PROXY_HOPS: '1',
+            DOCS_CORPUS_DIR: path.resolve(
+                import.meta.dirname,
+                '../../src/lib/docs/test/fixtures/corpus',
+            ),
+            DFO_TOKEN_ISSUER: SITE,
+            DFO_TOKEN_SIGNING_KEY: JSON.stringify({
+                ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+                    format: 'jwk',
+                }),
+                kid: 'website-test',
+            }),
+        });
         await admin.query('alter table component_accounts_served rename to hidden');
 
         try {
             await assert.rejects(
-                start('true'),
+                register(),
                 (error: Error) => (error.cause as { code?: string }).code === '42P01',
             );
         } finally {
             await admin.query('alter table hidden rename to component_accounts_served');
         }
-    });
 
-    await t.test('a server that signs visitor tokens needs component accounts', async () => {
-        process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
-
-        try {
-            await assert.rejects(
-                start('false'),
-                /V2_VISITOR_TOKENS_ENABLED.*V2_COMPONENT_ACCOUNTS_ENABLED/,
-            );
-            assert.deepEqual(await records(), []);
-        } finally {
-            delete process.env.V2_VISITOR_TOKENS_ENABLED;
-        }
+        // dfo-apis knows a visitor by the token this server signs.
+        delete process.env.DFO_TOKEN_SIGNING_KEY;
+        await assert.rejects(register(), /DFO_TOKEN_SIGNING_KEY/);
+        assert.deepEqual(await records(), []);
     });
 
     await t.test('two servers starting together write one record, which stays', async () => {
         const other = drizzle(database.runtimePool());
 
-        await Promise.all([start('true'), recordComponentAccountsServed(other)]);
+        await Promise.all([register(), recordComponentAccountsServed(other)]);
 
         const first = await records();
 
         assert.equal(first.length, 1);
-        await start('true');
+        await register();
         assert.deepEqual(await records(), first);
 
         for (const change of [
@@ -212,31 +212,28 @@ test('account deletion and the components in dfo-apis', async (t) => {
         }
     });
 
-    await t.test(
-        'with the setting on, a share edited as a component goes down after the components',
-        async () => {
-            await account('mapped01');
+    await t.test('a share edited as a component goes down after the components', async () => {
+        await account('mapped01');
 
-            // dfo-apis refuses the share alone until its page is withdrawn.
-            share = () =>
-                calls.includes(DELETE_COMPONENTS)
-                    ? new Response(null, { status: 204 })
-                    : Response.json({ code: 'edit_conflict' }, { status: 409 });
+        // dfo-apis refuses the share alone until its page is withdrawn.
+        share = () =>
+            calls.includes(DELETE_COMPONENTS)
+                ? new Response(null, { status: 204 })
+                : problemReply(400, 'request_invalid');
 
-            assert.equal((await remove('mapped01')).status, 200);
-            assert.deepEqual(calls, [
-                DELETE_COMPONENTS,
-                'DELETE /api/presentation/shares/mapped01',
-            ]);
-            assert.equal((await kept('mapped01')).accounts, 0);
-        },
-    );
+        assert.equal((await remove('mapped01')).status, 200);
+        assert.deepEqual(calls, [
+            DELETE_COMPONENTS,
+            'DELETE /internal/presentation/shares/mapped01',
+        ]);
+        assert.equal((await kept('mapped01')).accounts, 0);
+    });
 
     await t.test(
         'a share that stays up after the components are gone keeps the account, and a repeat finishes',
         async () => {
             await account('repeat01');
-            share = () => Response.json({ code: 'service_unavailable' }, { status: 503 });
+            share = () => problemReply(503, 'service_unavailable');
 
             assert.deepEqual(await remove('repeat01'), {
                 status: 503,
@@ -264,9 +261,8 @@ test('account deletion and the components in dfo-apis', async (t) => {
     );
 
     await t.test(
-        'with the setting off again, a refusal keeps the account and its shares, and a later deletion takes the components first',
+        'a refusal keeps the account and its shares, and a later deletion takes the components first',
         async () => {
-            await start('false');
             await account('later001');
 
             for (const [refuse, status, code] of [
@@ -299,7 +295,7 @@ test('account deletion and the components in dfo-apis', async (t) => {
             }
 
             // A failed query names no account in the log.
-            await admin.query('alter table component_accounts_served rename to hidden');
+            await admin.query('alter table guest_move rename to hidden');
 
             try {
                 assert.equal((await remove('later001')).status, 503);
@@ -308,14 +304,14 @@ test('account deletion and the components in dfo-apis', async (t) => {
                 assert.match(cause, /Postgres error 42P01/);
                 assert.ok(!cause.includes('later001'), cause);
             } finally {
-                await admin.query('alter table hidden rename to component_accounts_served');
+                await admin.query('alter table hidden rename to guest_move');
             }
 
             components = () => Response.json({ withdrawn: 1, cancelled: 0 });
             assert.equal((await remove('later001')).status, 200);
             assert.deepEqual(calls, [
                 DELETE_COMPONENTS,
-                'DELETE /api/presentation/shares/later001',
+                'DELETE /internal/presentation/shares/later001',
             ]);
             assert.deepEqual(await kept('later001'), {
                 accounts: 0,

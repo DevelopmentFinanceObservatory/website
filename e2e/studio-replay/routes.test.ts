@@ -7,7 +7,7 @@
  * STUDIO_REPLAY_SHARD set, the first shard runs it.
  */
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -16,7 +16,7 @@ import test, { after, before } from 'node:test';
 import { componentRead, DATASET_FRAME } from '../../src/lib/studio/test/fixtures/component-read.ts';
 
 import { makeReader, type Reader } from './account.ts';
-import { startSite } from './site.ts';
+import { serviceSettings, startSite } from './site.ts';
 import {
     CACHE,
     COMPONENT_BASE,
@@ -25,6 +25,7 @@ import {
 } from '../../src/lib/test/contractBodies.ts';
 import { checkedServer, contractExempt } from '../../src/lib/test/contractReplies.ts';
 import { lineDrawing } from '../../src/lib/test/lineDrawing.ts';
+import { SERVICE_TOKEN } from '../../src/lib/test/siteProof.ts';
 
 const V1_CARD = 'cmp_00000000000000000000000001';
 const V2_CARD = 'comp_00000000000000000000000001';
@@ -92,12 +93,11 @@ const guestTokens: (string | null)[] = [];
 const seen: string[] = [];
 // The first-party proof each /internal/* read carried.
 const proofs: (string | undefined)[] = [];
-const REFRESH_PRINCIPAL = 'routes-test-refresh';
 const apis = createServer(
     checkedServer((req, res) => {
         const url = new URL(req.url ?? '/', 'http://apis.test');
         // dfo-apis's no-store on every /v2 component and first-party read here, with a validator
-        // on a component. The /api/presentation reads name their own.
+        // on a component.
         const cache = url.pathname.startsWith('/internal/')
             ? { 'cache-control': CACHE.noStore }
             : url.pathname.startsWith('/v2/')
@@ -117,7 +117,7 @@ const apis = createServer(
 
         seen.push(`${req.method} ${url.pathname}${url.search}`);
         if (url.pathname.startsWith('/internal/')) {
-            proofs.push(req.headers['x-dfo-principal'] as string | undefined);
+            proofs.push(req.headers['x-dfo-service-token'] as string | undefined);
         }
 
         if (url.pathname === SITEVERIFY.pathname) {
@@ -166,18 +166,11 @@ const apis = createServer(
         switch (url.pathname) {
             case `/internal/presentation/components/${V1_CARD}/legacy`:
                 return json(savedDrawing());
-            case `/api/presentation/components/${V1_CARD}`:
-                return json(
-                    { component_id: V1_CARD, revision: 3 },
-                    { 'cache-control': 'no-cache' },
-                );
             case `/internal/presentation/components/${V2_CARD}/drawing`:
             case `/v2/components/${V2_CARD}`:
                 return json({ ...COMPONENT_BASE, id: V2_CARD, kind: 'line', revision: 3 });
-            case `/api/presentation/components/${V1_CARD}/revisions/3/data`:
             case `/internal/presentation/components/${V1_CARD}/legacy/data`:
             case `/internal/presentation/shares/${SHARE}/slots/1/data`:
-            case `/api/presentation/shares/${SHARE}/slots/1/data`:
                 return res
                     .writeHead(200, {
                         'cache-control': privateShare ? 'no-cache' : CACHE.noStore,
@@ -189,7 +182,6 @@ const apis = createServer(
             case `/internal/presentation/shares/${WITHDRAWN}`:
                 return problem(410, 'version_withdrawn');
             case `/internal/presentation/shares/${SHARE}`:
-            case `/api/presentation/shares/${SHARE}`:
                 return json({
                     id: SHARE,
                     title: 'A share',
@@ -201,10 +193,9 @@ const apis = createServer(
                         widgets: [{ id: 'w1', kind: 'chart', turn: 1, chartType: 'line', slot: 0 }],
                         messages: [],
                     },
-                    slots: [{ slot: 1, card, ...(privateShare && { served_since: null }) }],
+                    slots: [{ slot: 1, card, served_since: null }],
                 });
             case `/internal/presentation/shares/${SHARE}/slots/1`:
-            case `/api/presentation/shares/${SHARE}/slots/1`:
                 return json(
                     {
                         ...componentRead(V1_CARD, 3, DATASET_FRAME),
@@ -213,7 +204,7 @@ const apis = createServer(
                         retention: null,
                     },
                     {
-                        'cache-control': privateShare ? 'no-cache' : 'public, max-age=300',
+                        'cache-control': 'no-cache',
                         etag: '"slot"',
                     },
                 );
@@ -239,8 +230,6 @@ const apis = createServer(
                 });
             case `/internal/presentation/shares/${MOVED}`:
             case `/internal/presentation/shares/${KEPT}`:
-            case `/api/presentation/shares/${MOVED}`:
-            case `/api/presentation/shares/${KEPT}`:
                 return json({
                     id: url.pathname.split('/').at(-1),
                     title: 'A share',
@@ -252,7 +241,7 @@ const apis = createServer(
                     slots: [
                         {
                             slot: 1,
-                            ...(privateShare && { served_since: null }),
+                            served_since: null,
                             card: {
                                 component_id: V1_CARD,
                                 revision: 1,
@@ -315,9 +304,8 @@ const codeOf = ({ body }: Answer): unknown => JSON.parse(body).code;
 
 const routes = { skip: !FIRST_SHARD && 'the first shard runs it' };
 
-let off: Awaited<ReturnType<typeof startSite>>;
-let on: Awaited<ReturnType<typeof startSite>>;
-// The migrated database the server needs with component accounts on.
+let site: Awaited<ReturnType<typeof startSite>>;
+// The reader whose migrated database the server runs on.
 let reader: Reader;
 
 before(async () => {
@@ -326,95 +314,44 @@ before(async () => {
     apis.listen(0, '127.0.0.1');
     await once(apis, 'listening');
 
-    const base = {
-        SEARCH_API_BASE: `http://127.0.0.1:${(apis.address() as AddressInfo).port}`,
-        CALLER_HMAC_KEY: 'routes-test-key',
+    const base = `http://127.0.0.1:${(apis.address() as AddressInfo).port}`;
+
+    reader = await makeReader();
+    site = await startSite(reader, {
+        SEARCH_API_BASE: base,
         VISITOR_LIMITS_ENABLED: 'true',
         // The deployed container's bind address, which no answer may name.
         HOSTNAME: '0.0.0.0',
         TRUSTED_PROXY_HOPS: '0',
         TURNSTILE_SECRET_KEY: TURNSTILE_KEY,
-    };
-    // Turnstile's own check is answered by the stub, whatever else is fetched.
-    const verify = `const send = globalThis.fetch;
-        globalThis.fetch = (url, init) =>
-            send(String(url) === '${SITEVERIFY}' ? '${base.SEARCH_API_BASE}${SITEVERIFY.pathname}' : url, init);`;
-    const signing = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey;
-
-    off = await startSite(undefined, base);
-    reader = await makeReader();
-    on = await startSite(reader, {
-        ...base,
-        V2_SEARCH_ENABLED: 'true',
-        V2_VERSIONS_ENABLED: 'true',
-        V2_COMPONENTS_ENABLED: 'true',
-        V2_COMPONENT_SHARE_REDIRECTS_ENABLED: 'true',
-        LIVE_REFRESH_PRINCIPAL: REFRESH_PRINCIPAL,
-        V2_VISITOR_TOKENS_ENABLED: 'true',
-        V2_COMPONENT_ACCOUNTS_ENABLED: 'true',
         DFO_TOKEN_ISSUER: ORIGIN,
-        DFO_TOKEN_SIGNING_KEY: JSON.stringify({
-            ...signing.export({ format: 'jwk' }),
-            kid: 'routes-test',
-        }),
-        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(verify)}`,
+        // Turnstile's own check is answered by the stub.
+        ...serviceSettings({ [String(SITEVERIFY)]: `${base}${SITEVERIFY.pathname}` }),
     });
 });
 
 after(async () => {
-    await Promise.all([off?.stop(), on?.stop()]);
+    await site?.stop();
     await reader?.close();
     apis.closeAllConnections();
     apis.close();
 });
 
 test(
-    'with the component switches off, a saved card and its file come from the v1 API',
-    routes,
-    async () => {
-        const file = `${V1_CARD}/revisions/3/data?format=csv&bundle=false`;
-        const card = await ask(off.url, `/api/studio/components/${V1_CARD}?revision=3`);
-
-        assert.deepEqual(seen, [`GET /api/presentation/components/${V1_CARD}?revision=3`]);
-        assert.equal(card.status, 200);
-        assert.deepEqual(JSON.parse(card.body), { component_id: V1_CARD, revision: 3 });
-        assert.match(card.headers['content-type'] ?? '', /^application\/json/);
-        assert.equal(card.headers['cache-control'], 'no-cache');
-
-        const rows = await ask(off.url, `/api/studio/components/${file}`);
-
-        assert.deepEqual(seen, [`GET /api/presentation/components/${file}`]);
-        assert.equal(rows.status, 200);
-        assert.equal(rows.body, 'year,value\n2020,1\n');
-        assert.match(rows.headers['content-type'] ?? '', /^text\/csv/);
-        assert.equal(rows.headers['content-disposition'], 'attachment; filename="card.csv"');
-        assert.equal(rows.headers['cache-control'], CACHE.noStore);
-
-        for (const answer of [card, rows]) assert.equal(answer.headers['set-cookie'], undefined);
-
-        assert.equal(
-            (await ask(off.url, `/api/studio/components/${V2_CARD}?revision=3`)).status,
-            404,
-        );
-        assert.deepEqual(seen, []);
-    },
-);
-
-test(
-    'with the component switches on, a v2 card and its file come from the v2 API',
+    'a card and its file come from the v2 API, a legacy one from its internal reads',
     routes,
     async () => {
         proofs.length = 0;
-        const read = await ask(on.url, `/api/studio/components/${V2_CARD}?revision=3`);
+        const read = await ask(site.url, `/api/studio/components/${V2_CARD}?revision=3`);
 
         assert.equal(read.status, 200);
         assert.deepEqual(seen, [
             `GET /internal/presentation/components/${V2_CARD}/drawing?revision=3`,
         ]);
-        assert.deepEqual(proofs, [REFRESH_PRINCIPAL]);
+        assert.deepEqual(proofs, [SERVICE_TOKEN]);
         assert.equal(read.headers['cache-control'], 'private, no-store');
 
-        const legacy = await ask(on.url, `/api/studio/components/${V1_CARD}?revision=3`);
+        const legacy = await ask(site.url, `/api/studio/components/${V1_CARD}?revision=3`);
 
         assert.equal(legacy.status, 200);
         assert.equal(JSON.parse(legacy.body).revision, 3);
@@ -422,7 +359,7 @@ test(
             `GET /internal/presentation/components/${V1_CARD}/legacy?revision=3`,
         ]);
         const original = await ask(
-            on.url,
+            site.url,
             `/api/studio/components/${V1_CARD}/revisions/3/data?format=csv&bundle=false`,
         );
         assert.equal(original.status, 200);
@@ -430,10 +367,10 @@ test(
         assert.deepEqual(seen, [
             `GET /internal/presentation/components/${V1_CARD}/legacy/data?revision=3&format=csv&bundle=false`,
         ]);
-        assert.deepEqual(proofs, [REFRESH_PRINCIPAL, REFRESH_PRINCIPAL, REFRESH_PRINCIPAL]);
+        assert.deepEqual(proofs, [SERVICE_TOKEN, SERVICE_TOKEN, SERVICE_TOKEN]);
 
         const rows = await ask(
-            on.url,
+            site.url,
             `/api/studio/components/${V2_CARD}/revisions/3/data?format=csv&bundle=false`,
         );
 
@@ -442,7 +379,7 @@ test(
         assert.match(seen[0]!, new RegExp(`^GET /v2/components/${V2_CARD}\\?`));
 
         const bundle = await ask(
-            on.url,
+            site.url,
             `/api/studio/components/${V2_CARD}/revisions/3/data?format=csv&bundle=true`,
         );
 
@@ -452,55 +389,42 @@ test(
 );
 
 test('every other Studio path keeps the harness proxy', routes, async () => {
-    const turn = await ask(off.url, '/api/studio/turn', { method: 'OPTIONS' });
+    const turn = await ask(site.url, '/api/studio/turn', { method: 'OPTIONS' });
 
     // The proxy names the methods a harness route takes, and reads nothing.
     assert.equal(turn.status, 204);
     assert.match(turn.headers.allow ?? '', /POST/);
-    assert.equal((await ask(off.url, '/api/studio/unknown')).status, 404);
+    assert.equal((await ask(site.url, '/api/studio/unknown')).status, 404);
 });
 
 test('a share read outside the pages keeps its caching and gets no cookie', routes, async () => {
-    for (const site of [off, on]) {
-        // What each answers, as it does with no proxy in front of it.
-        for (const [path, cacheControl] of [
-            [`/embed/${SHARE}`, 'private, no-cache, no-store, max-age=0, must-revalidate'],
-            [`/s/${SHARE}/data.csv?slot=1`, 'no-store'],
-            [`/api/share/${SHARE}/embed-fallback`, 'no-store'],
-            [`/api/share/${SHARE}/cards/w1/data?slot=1`, 'no-store'],
-            [`/api/share/${SHARE}/cards/w1/refresh?slot=1`, 'public, max-age=300'],
-        ] as const) {
-            const answer = await ask(site.url, path);
+    // What each answers, as it does with no proxy in front of it.
+    for (const [path, cacheControl] of [
+        [`/embed/${SHARE}`, 'private, no-cache, no-store, max-age=0, must-revalidate'],
+        [`/s/${SHARE}/data.csv?slot=1`, 'no-store'],
+        [`/api/share/${SHARE}/embed-fallback`, 'no-store'],
+        [`/api/share/${SHARE}/cards/w1/data?slot=1`, 'no-store'],
+        [`/api/share/${SHARE}/cards/w1/refresh?slot=1`, 'no-cache'],
+    ] as const) {
+        const answer = await ask(site.url, path);
 
-            if (path === `/embed/${SHARE}`) {
-                const api = site === on ? '/internal' : '/api';
-                assert.ok(seen.includes(`GET ${api}/presentation/shares/${SHARE}`), path);
-                assert.equal(
-                    seen.some((read) =>
-                        read.startsWith(`GET /api/presentation/shares/${SHARE}/history?`),
-                    ),
-                    site === off,
-                    path,
-                );
-            }
-
-            if (site === on)
-                assert.deepEqual(
-                    seen.filter((read) => read.includes(' /api/')),
-                    [],
-                    path,
-                );
-            assert.equal(answer.status, 200, path);
-            assert.equal(answer.headers['set-cookie'], undefined, path);
-            const expected =
-                site === on && path.endsWith('refresh?slot=1') ? 'no-cache' : cacheControl;
-            assert.equal(answer.headers['cache-control'], expected, path);
+        if (path === `/embed/${SHARE}`) {
+            assert.ok(seen.includes(`GET /internal/presentation/shares/${SHARE}`), path);
         }
 
-        // A page on the same server is issued one, so the absence above
-        // is not a switch left off.
-        assert.match(String((await ask(site.url, '/studio')).headers['set-cookie']), /dfo_v=/);
+        assert.deepEqual(
+            seen.filter((read) => read.includes(' /api/')),
+            [],
+            path,
+        );
+        assert.equal(answer.status, 200, path);
+        assert.equal(answer.headers['set-cookie'], undefined, path);
+        assert.equal(answer.headers['cache-control'], cacheControl, path);
     }
+
+    // A page on the same server is issued one, so the absence above is not
+    // a setting left out.
+    assert.match(String((await ask(site.url, '/studio')).headers['set-cookie']), /dfo_v=/);
 });
 
 test(
@@ -516,7 +440,7 @@ test(
                 { 'x-forwarded-host': 'other.test' },
                 { 'x-forwarded-host': 'other.test', 'x-forwarded-proto': 'http' },
             ]) {
-                const moved = await ask(on.url, path, { headers });
+                const moved = await ask(site.url, path, { headers });
 
                 assert.equal(moved.status, 308, path);
                 // A path alone, so the browser stays on the host it asked.
@@ -526,16 +450,11 @@ test(
             }
 
             // A query can pin a drawing the page does not show, so the legacy
-            // share answers it, as it does every read with the switches off.
-            for (const [site, asked] of [
-                [on.url, `${path}?foot=host`],
-                [off.url, path],
-            ] as const) {
-                const kept = await ask(site, asked);
+            // share answers it.
+            const kept = await ask(site.url, `${path}?foot=host`);
 
-                assert.equal(kept.status, 200, asked);
-                assert.equal(kept.headers.location, undefined);
-            }
+            assert.equal(kept.status, 200, path);
+            assert.equal(kept.headers.location, undefined);
         }
     },
 );
@@ -545,7 +464,7 @@ test('a legacy share stays while its page holds a card with no drawing', routes,
 
     for (const surface of ['s', 'embed']) {
         const path = `/${surface}/${KEPT}`;
-        const kept = await ask(on.url, path);
+        const kept = await ask(site.url, path);
 
         assert.equal(kept.status, 200, path);
         assert.equal(kept.headers.location, undefined);
@@ -562,8 +481,8 @@ test(
     routes,
     async () => {
         const other = 'comp_00000000000000000000000004';
-        const csv = () => ask(on.url, `/s/${PAGE}/data.csv?slot=1`);
-        const embed = () => ask(on.url, `/embed/${PAGE}?slot=1`);
+        const csv = () => ask(site.url, `/s/${PAGE}/data.csv?slot=1`);
+        const embed = () => ask(site.url, `/embed/${PAGE}?slot=1`);
 
         for (const [item, value, live] of [
             [slotItem(V2_CARD, 3011, true), 3011, true],
@@ -597,8 +516,8 @@ test(
     'a guest registers once on the public host, and creates components under their own keys',
     routes,
     async () => {
-        const register = (site: string, origin: string, token?: string, cookie = '') =>
-            ask(site, '/api/guest', {
+        const register = (origin: string, token?: string, cookie = '') =>
+            ask(site.url, '/api/guest', {
                 method: 'POST',
                 headers: {
                     origin,
@@ -609,17 +528,16 @@ test(
                 body: JSON.stringify({ token }),
             });
 
-        assert.equal((await register(off.url, ORIGIN)).status, 404);
-        assert.equal(codeOf(await register(on.url, ORIGIN)), 'request_invalid');
-        assert.equal(codeOf(await register(on.url, 'https://other.test')), 'cross_origin');
+        assert.equal(codeOf(await register(ORIGIN)), 'request_invalid');
+        assert.equal(codeOf(await register('https://other.test')), 'cross_origin');
         assert.deepEqual(guestTokens, []);
 
-        const failed = await register(on.url, ORIGIN, 'unsolved');
+        const failed = await register(ORIGIN, 'unsolved');
 
         assert.equal(codeOf(failed), 'request_invalid');
         assert.equal(failed.headers['set-cookie'], undefined);
 
-        const issued = await register(on.url, ORIGIN, 'solved');
+        const issued = await register(ORIGIN, 'solved');
         const [cookie, ...others] = issued.headers['set-cookie'] ?? [];
 
         assert.equal(issued.status, 204);
@@ -637,7 +555,7 @@ test(
         }
 
         // The cookie names the guest, who is not registered twice.
-        const again = await register(on.url, ORIGIN, 'solved', cookie!.split(';', 1)[0]);
+        const again = await register(ORIGIN, 'solved', cookie!.split(';', 1)[0]);
 
         assert.equal(again.status, 204);
         assert.equal(again.headers['set-cookie'], undefined);
@@ -645,8 +563,8 @@ test(
 
         // A guest's create reaches the API with the key it was sent with, and
         // one with no key gets the API's refusal.
-        const create = (site: string, key?: string) =>
-            ask(site, '/v2/components', {
+        const create = (key?: string) =>
+            ask(site.url, '/v2/components', {
                 method: 'POST',
                 headers: {
                     origin: ORIGIN,
@@ -658,18 +576,18 @@ test(
                 body: JSON.stringify({ kind: 'note', text: 'A note' }),
             });
         const key = 'A-caller_key-0123456789';
-        const made = await create(on.url, key);
+        const made = await create(key);
 
         assert.equal(made.status, 200, made.body);
         assert.equal(JSON.parse(made.body).id, V2_CARD);
 
-        const keyless = await create(on.url);
+        const keyless = await create();
 
         assert.equal(keyless.status, 400);
         assert.equal(codeOf(keyless), 'request_invalid');
         assert.deepEqual(createKeys, [key, undefined]);
 
-        const preflight = await ask(on.url, '/v2/components', {
+        const preflight = await ask(site.url, '/v2/components', {
             method: 'OPTIONS',
             headers: {
                 origin: ORIGIN,
@@ -680,9 +598,6 @@ test(
 
         assert.equal(preflight.status, 200);
         assert.match(String(preflight.headers['access-control-allow-headers']), /idempotency-key/);
-
-        assert.equal((await create(off.url, key)).status, 404);
-        assert.equal(createKeys.length, 2);
     },
 );
 
@@ -690,29 +605,24 @@ test(
     'a withdrawn historical share stays gone on the page, embed, metadata and download',
     routes,
     async () => {
-        const metadata = await ask(on.url, `/api/share/${WITHDRAWN}`);
+        const metadata = await ask(site.url, `/api/share/${WITHDRAWN}`);
         assert.equal(metadata.status, 410, metadata.body);
         assert.equal(codeOf(metadata), 'version_withdrawn');
         for (const path of [`/s/${WITHDRAWN}`, `/embed/${WITHDRAWN}`, `/s/${WITHDRAWN}/download`]) {
-            const response = await ask(on.url, path);
+            const response = await ask(site.url, path);
             assert.equal(response.status, 410, path);
             assert.match(response.headers['cache-control'] ?? '', /no-store/);
         }
     },
 );
 
-test(
-    'an in-flight legacy operation returns to the share after Search switches over',
-    routes,
-    async () => {
-        const path = `/s/${SHARE}/download/preparing?op=op_abc123&format=csv&bundle=false`;
-        const earlier = await ask(off.url, path);
-        assert.equal(earlier.status, 200);
-        assert.match(earlier.body, /Preparing your download/);
-
-        const migrated = await ask(on.url, path);
-        assert.equal(migrated.status, 307);
-        assert.equal(migrated.headers.location, `/s/${SHARE}`);
-        assert.deepEqual(seen.filter((call) => call.includes(' /api/')), []);
-    },
-);
+test('a preparing page of a retired operation returns to the share', routes, async () => {
+    const path = `/s/${SHARE}/download/preparing?op=op_abc123&format=csv&bundle=false`;
+    const migrated = await ask(site.url, path);
+    assert.equal(migrated.status, 307);
+    assert.equal(migrated.headers.location, `/s/${SHARE}`);
+    assert.deepEqual(
+        seen.filter((call) => call.includes(' /api/')),
+        [],
+    );
+});

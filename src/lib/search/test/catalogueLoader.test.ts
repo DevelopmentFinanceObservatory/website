@@ -8,22 +8,34 @@ import test, { beforeEach } from 'node:test';
 
 // Before catalogueLoader.ts, which loads next/cache.
 import { nextCache } from '../../test/nextCacheStub.ts';
+import { problemReply } from '../../test/contractBodies.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
+import { SERVICE_TOKEN, setEnv, withMetadata } from '../../test/siteProof.ts';
 import { loadSearchCatalogue } from '../catalogueLoader.ts';
 
 import { wholeCatalogueBody } from './fixtures/catalogue-bodies.ts';
 
 process.env.SEARCH_API_BASE = 'https://apis.example.org';
 
-const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), {
-        status,
-        headers: { 'content-type': 'application/json' },
-    });
+const emptyOrigin = { indicators: 0, datasets: 0, publishers: 0 };
+
+// The catalogue as the API serves it, with the counts by origin the site does not read.
+const served = (): Response =>
+    Response.json(
+        {
+            ...wholeCatalogueBody,
+            counts: {
+                ...wholeCatalogueBody.counts,
+                by_origin: { dfo: emptyOrigin, data_commons: emptyOrigin, un: emptyOrigin },
+            },
+        },
+        { headers: { 'cache-control': 'no-store' } },
+    );
 
 beforeEach(nextCache.clear);
 
 test('a 200 catalogue is read once, no-store, and cached for five minutes', async (t) => {
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => json(wholeCatalogueBody));
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => served());
 
     assert.deepEqual(await loadSearchCatalogue(), wholeCatalogueBody);
     assert.deepEqual(await loadSearchCatalogue(), wholeCatalogueBody);
@@ -31,7 +43,7 @@ test('a 200 catalogue is read once, no-store, and cached for five minutes', asyn
     assert.equal(fetchMock.mock.callCount(), 1);
     assert.equal(
         String(fetchMock.mock.calls[0]!.arguments[0]),
-        'https://apis.example.org/api/search/catalogue',
+        'https://apis.example.org/internal/search/catalogue',
     );
     assert.equal((fetchMock.mock.calls[0]!.arguments[1] as RequestInit).cache, 'no-store');
     assert.deepEqual(
@@ -41,8 +53,12 @@ test('a 200 catalogue is read once, no-store, and cached for five minutes', asyn
 });
 
 for (const [label, answer] of [
-    ['a 503', async () => json({ code: 'busy' }, 503)],
-    ['a 404', async () => json({ code: 'not_found' }, 404)],
+    ['a 503', async () => problemReply(503, 'service_unavailable')],
+    [
+        'a 404',
+        async () =>
+            contractExempt(problemReply(404, 'not_found'), 'an API that serves no catalogue'),
+    ],
     [
         'a failed request',
         async (): Promise<Response> => {
@@ -56,7 +72,7 @@ for (const [label, answer] of [
 
         let failing = true;
         const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-            failing ? answer() : json(wholeCatalogueBody),
+            failing ? answer() : served(),
         );
 
         assert.equal(await loadSearchCatalogue(), null);
@@ -74,41 +90,20 @@ for (const [label, answer] of [
     });
 }
 
-test('v2 reads the whole catalogue with the refresh grant and keeps the rollback cache separate', async (t) => {
-    const calls: { url: string; proof: string | null }[] = [];
-    process.env.V2_SEARCH_ENABLED = 'true';
-    process.env.V2_VERSIONS_ENABLED = 'true';
-    process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-only';
-    t.after(() => {
-        delete process.env.V2_SEARCH_ENABLED;
-        delete process.env.V2_VERSIONS_ENABLED;
-        delete process.env.LIVE_REFRESH_PRINCIPAL;
-    });
-    t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
-        calls.push({ url, proof: new Headers(init?.headers).get('x-dfo-principal') });
-        const emptyOrigin = { indicators: 0, datasets: 0, publishers: 0 };
-        const internalBody = {
-            ...wholeCatalogueBody,
-            counts: {
-                ...wholeCatalogueBody.counts,
-                by_origin: { dfo: emptyOrigin, data_commons: emptyOrigin, un: emptyOrigin },
-            },
-        };
+test('the catalogue is read with the service token of the site', async (t) => {
+    const proofs: (string | null)[] = [];
 
-        return Response.json(url.includes('/internal/') ? internalBody : wholeCatalogueBody, {
-            headers: { 'cache-control': 'no-store' },
-        });
-    });
+    setEnv(t, { K_SERVICE: 'website' });
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (_url, init) => {
+            proofs.push(new Headers(init?.headers).get('x-dfo-service-token'));
+
+            return served();
+        }),
+    );
 
     assert.deepEqual(await loadSearchCatalogue(), wholeCatalogueBody);
-    assert.deepEqual(await loadSearchCatalogue(), wholeCatalogueBody);
-    assert.deepEqual(calls, [
-        { url: 'https://apis.example.org/internal/search/catalogue', proof: 'refresh-only' },
-    ]);
-
-    process.env.V2_SEARCH_ENABLED = 'false';
-    assert.deepEqual(await loadSearchCatalogue(), wholeCatalogueBody);
-    assert.deepEqual(calls.slice(1), [
-        { url: 'https://apis.example.org/api/search/catalogue', proof: null },
-    ]);
+    assert.deepEqual(proofs, [SERVICE_TOKEN]);
 });

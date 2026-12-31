@@ -31,8 +31,8 @@ import { payloadFrameRef, payloadTitle } from './payload.ts';
 import { widgetFromComponent } from './widgets.ts';
 import type { ComponentCreated, ComponentType, FactSummary, Provenance } from './wire';
 
-/** The body of `GET /api/presentation/components/{id}`, for the head
- *  revision or the one `?revision=N` names. */
+/** dfo-apis' drawing of one revision of a component, the head one unless
+ *  `?revision=N` names another. */
 export type ComponentRead = {
     component_id: string;
     revision: number;

@@ -1,19 +1,11 @@
 /**
- * The server's read of one component revision from dfo-apis, the public
- * route a share's live cards are checked against before the share is made:
- *
- *   GET {apis}/api/presentation/components/{id}?revision=N        readComponent,
- *                                                                 readPeriodMode
- *
- * With the component switches on, a cmp_ card's exact saved drawing comes
- * from the first-party `GET {apis}/internal/presentation/components/
- * {id}/legacy` (src/lib/components/legacyDrawing.ts), through
- * `apisFirstPartyFetch`, which carries the site's proof.
- *
- * The v1 route carries no credential. Callers inject the fetch (src/lib/apisAuth
- * through `SharesBackend`), which adds the site's Cloud Run ID token. A
- * share slot's card has the read's shape, so `componentReadOf` and
- * `drawnFrame` read it too.
+ * The server's read of one stored component revision from dfo-apis, which a
+ * share's live cards are checked against before the share is made. A cmp_
+ * card's exact saved drawing comes from the first-party
+ * `GET {apis}/internal/presentation/components/{id}/legacy`
+ * (src/lib/components/legacyDrawing.ts), through `apisFirstPartyFetch`, which
+ * carries the site's proof. A share slot's card has the read's shape, so
+ * `componentReadOf` and `drawnFrame` read it too.
  *
  * Every failure is a `BackendError` whose `code` is machine-readable, either
  * one of this module's own codes or the code of dfo-apis' refusal. Nothing
@@ -22,17 +14,14 @@
  * No database or path-alias dependency, so `node --test` imports it directly.
  */
 
-import { apisCall } from '../apis/call.ts';
 import { apisFirstPartyFetch } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import type { CardRef, FrameRef } from '../chat/widgets.ts';
 import { ComponentError, readComponent as readV2Component } from '../components/client.ts';
 import { readLegacyDrawing } from '../components/legacyDrawing.ts';
-import { COMPONENT_ID as V2_COMPONENT_ID, componentPagesEnabled } from '../components/paths.ts';
-import { refusalRetryable } from '../search/refusalRetryable.ts';
+import { COMPONENT_ID } from '../components/paths.ts';
 import type { Warning } from '../search/v2/types.ts';
 import { warningsOf } from '../search/v2/warnings.ts';
-import { namedWithdrawal } from '../search/withdrawn.ts';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -122,8 +111,7 @@ export type DrawnCard = { card: LiveCard; frame: FrameRef | null };
 
 /** What a failed back-end call came to. `status` is the HTTP status of a
  *  refusal, and absent when no response arrived or it could not be read.
- *  `retryable` says whether a retry can outlive the refusal
- *  (refusalRetryable). */
+ *  `retryable` says whether a retry can outlive the refusal. */
 export class BackendError extends Error {
     readonly code: string;
     readonly status?: number;
@@ -145,10 +133,6 @@ export const bounded = (backend: LiveBackend, ms: number): LiveBackend => ({
     signal: AbortSignal.any([AbortSignal.timeout(ms), ...(backend.signal ? [backend.signal] : [])]),
 });
 
-// A refusal's code is passed to the viewer only in this form, so no free
-// text of a back end reaches a public response.
-const CODE = /^[a-z][a-z0-9_]{0,63}$/;
-
 const asFrameRef = (value: unknown): FrameRef | null => {
     const record = asRecord(value);
     const specId = record?.['spec_id'];
@@ -157,78 +141,6 @@ const asFrameRef = (value: unknown): FrameRef | null => {
     return typeof specId === 'string' && specId && typeof contentVersion === 'string'
         ? { spec_id: specId, content_version: contentVersion }
         : null;
-};
-
-const refusalOf = async (res: Response): Promise<{ code: string; retryable: boolean }> => {
-    const body = namedWithdrawal(asRecord(await res.json().catch(() => null)));
-    const code = body?.['code'] ?? body?.['error'];
-
-    return {
-        code: typeof code === 'string' && CODE.test(code) ? code : 'backend_refused',
-        retryable: refusalRetryable(body, res.status),
-    };
-};
-
-const send = async (backend: LiveBackend, url: string): Promise<Response> => {
-    let res: Response;
-
-    try {
-        res = await apisCall(backend.fetch, url, {
-            cache: 'no-store',
-            redirect: 'manual',
-            signal: backend.signal,
-        });
-    } catch (error) {
-        const timedOut =
-            error instanceof Error &&
-            (error.name === 'TimeoutError' || error.name === 'AbortError');
-
-        throw new BackendError(
-            timedOut ? 'backend_timeout' : 'backend_unreachable',
-            undefined,
-            true,
-        );
-    }
-
-    if (!res.ok) {
-        const { code, retryable } = await refusalOf(res);
-
-        throw new BackendError(code, res.status, retryable);
-    }
-
-    return res;
-};
-
-const json = async (backend: LiveBackend, url: string): Promise<UnknownRecord> => {
-    const res = await send(backend, url);
-    const body = asRecord(await res.json().catch(() => null));
-
-    if (!body) {
-        throw new BackendError('backend_invalid');
-    }
-
-    return body;
-};
-
-// The forms of a component id and revision in dfo-apis' paths. A stored ref
-// that does not match stays out of every URL, because `.` and `..` would
-// move the path by a segment.
-const COMPONENT_ID = /^cmp_[A-Za-z0-9_-]{1,64}$/;
-
-// Whether `ref` names a component revision in the service's own form.
-const isServiceRef = (ref: { component_id?: unknown; revision?: unknown }): boolean =>
-    typeof ref.component_id === 'string' &&
-    COMPONENT_ID.test(ref.component_id) &&
-    Number.isSafeInteger(ref.revision) &&
-    (ref.revision as number) >= 1;
-
-// The one place a ref becomes a path, so every read passes the check.
-const componentPath = (ref: CardRef): string => {
-    if (!isServiceRef(ref)) {
-        throw new BackendError('request_invalid');
-    }
-
-    return `/api/presentation/components/${ref.component_id}`;
 };
 
 // A component read and a share slot's card alike carry `resolved_payload`.
@@ -274,10 +186,6 @@ export const componentReadOf = (body: UnknownRecord): DrawnCard => ({
 
 /** One stored revision, with the frame its stored intent names. */
 const storedDrawing = async (backend: LiveBackend, ref: CardRef): Promise<UnknownRecord> => {
-    if (!componentPagesEnabled()) {
-        return json(backend, `${backend.apisBase}${componentPath(ref)}?revision=${ref.revision}`);
-    }
-
     try {
         return await readLegacyDrawing(
             {
@@ -305,7 +213,7 @@ export const readPeriodMode = async (
     backend: LiveBackend,
     ref: CardRef,
 ): Promise<PeriodMode | 'missing' | 'unknown'> => {
-    if (V2_COMPONENT_ID.test(ref.component_id)) {
+    if (COMPONENT_ID.test(ref.component_id)) {
         const response = await readV2Component(
             { base: backend.apisBase, fetch: backend.fetch, signal: backend.signal },
             ref.component_id,

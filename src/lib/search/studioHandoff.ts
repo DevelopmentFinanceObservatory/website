@@ -12,7 +12,7 @@ import {
     HANDOFF_TRACE_PARAM,
     HANDOFF_VIA_PARAM,
 } from '../studio/examples.ts';
-import type { DatasetSeed, SeedOperation, SeedStep } from '../studio/wire.ts';
+import type { Seed, SeedStep } from '../studio/wire.ts';
 
 import type { SearchSource } from './searchEvents.ts';
 import type { Part } from './v2/types.ts';
@@ -32,7 +32,7 @@ export function handoffQuestion({
     return (edited && sentence?.trim()) || query;
 }
 
-const SEED_VERBS: Record<SeedOperation['verb'], true> = {
+const SEED_VERBS: Record<SeedStep['verb'], true> = {
     rank: true,
     aggregate: true,
     growth: true,
@@ -42,7 +42,7 @@ const SEED_VERBS: Record<SeedOperation['verb'], true> = {
     report: true,
 };
 
-const SEED_AXES: Record<NonNullable<SeedOperation['over']>, true> = {
+const SEED_AXES: Record<NonNullable<SeedStep['over']>, true> = {
     place: true,
     origin: true,
     destination: true,
@@ -66,8 +66,8 @@ const MAX_PERIOD = 2200;
  * wire does not take is left out, since the harness refuses the whole turn
  * over one. A part whose data was withdrawn makes no seed.
  */
-export function handoffSeedsV2(parts: Part[]): DatasetSeed[] {
-    const seeds = new Map<string, DatasetSeed>();
+export function handoffSeedsV2(parts: Part[]): Seed[] {
+    const seeds = new Map<string, Seed>();
 
     for (const part of parts) {
         if (part.status !== 'definite' || isWithdrawn(part)) {

@@ -19,6 +19,7 @@ import {
 } from '../../auth/apiKeyOptions.ts';
 import { createKeyVerifier } from '../../proxy/keyVerifier.ts';
 import { createKeyService } from '../service.ts';
+import { keyUsage, upstreamUsage } from '../usage.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../../../../db/migrations');
 const BASE = 'http://localhost:3000';
@@ -62,6 +63,15 @@ test('API key service', async (t) => {
     let cap = 3;
     let defaultDaily = 1000;
     let mintable = true;
+    // What dfo-apis answers a read of the counts or a reset with.
+    let apis: (path: string, body: { accounts: string[]; keys: string[] }) => Response = (
+        _path,
+        { accounts, keys },
+    ) =>
+        Response.json({
+            accounts: Object.fromEntries(accounts.map((id) => [id, 0])),
+            keys: Object.fromEntries(keys.map((id) => [id, 0])),
+        });
     const service = createKeyService({
         auth,
         db,
@@ -69,6 +79,16 @@ test('API key service', async (t) => {
         defaultDailyLimit: () => defaultDaily,
         defaultRateLimit: () => 600,
         canMint: () => mintable,
+        usage: () =>
+            keyUsage(
+                db,
+                upstreamUsage({
+                    base: 'https://apis.test',
+                    fetchImpl: async (input, init) =>
+                        apis(new URL(String(input)).pathname, JSON.parse(String(init?.body))),
+                    log: () => {},
+                }),
+            ),
         log: (line) => lines.push(line),
     });
 
@@ -524,49 +544,72 @@ test('API key service', async (t) => {
     });
 
     await t.test(
-        "usedToday is the account's count today only, and a reset clears it and its keys' caps",
-        async () => {
-            const joe = await account('joe@j.example');
-            const made = await service.createOwn(joe, 'counted');
+        "usage is the count of dfo-apis, and a reset clears it and the site's own",
+        async (t) => {
+            const uma = await account('uma@u.example');
+            const made = await service.createOwn(uma, 'upstream');
 
             assert.ok(made.ok);
             assert.equal(await service.adminSetKeyDailyLimit('ops@example.org', made.id, 50), true);
 
-            const usedToday = async () => (await service.accountQuota(joe)).usedToday;
-            const capUsed = async () =>
-                (await service.listOwn(await as(joe))).find((k) => k.id === made.id)!.capUsedToday;
-            const set = (key: string, windowStart: string, n: number) =>
-                pool.query(
-                    `insert into limit_counter (key, window_start, count)
-                     values ($1, ${windowStart}, $2)
-                     on conflict (key) do update set window_start = excluded.window_start, count = excluded.count`,
-                    [key, n],
-                );
-            const today = "date_bin('86400 s', now(), timestamptz 'epoch')";
+            const siteCount = async () =>
+                (
+                    await pool.query(
+                        'select coalesce(sum(count), 0)::int as n from limit_counter where key = any($1)',
+                        [[`apiday:user:${uma}`, `apiday:key:${made.id}`]],
+                    )
+                ).rows[0].n;
+            const shown = async () => [
+                (await service.accountQuota(uma)).usedToday,
+                (await service.adminUserKeys(uma))[0]!.capUsedToday,
+            ];
+            const before = apis;
+            const failed = t.mock.method(console, 'error', () => {});
 
-            assert.equal(await usedToday(), 0);
+            t.after(() => {
+                apis = before;
+            });
 
-            await set(`apiday:user:${joe}`, today, 7);
-            await set(`apiday:key:${made.id}`, today, 3);
-            assert.equal(await usedToday(), 7);
-            assert.equal(await capUsed(), 3);
-
-            // Deleting the key and making another leaves the account's count.
-            const other = await service.createOwn(joe, 'second');
-
-            assert.ok(other.ok);
-            assert.equal(await usedToday(), 7);
-
-            assert.equal(await service.adminResetUsage('ops@example.org', joe), true);
-            assert.equal(await usedToday(), 0);
-            assert.equal(await capUsed(), 0);
-            assert.equal(
-                await service.adminResetUsage('ops@example.org', 'no-such-account'),
-                false,
+            // The keyed calls the site counts itself, such as one to /codes.
+            await pool.query(
+                `insert into limit_counter (key, window_start, count)
+             select unnest($1::text[]), date_bin('86400 s', now(), timestamptz 'epoch'), 5`,
+                [[`apiday:user:${uma}`, `apiday:key:${made.id}`]],
             );
 
-            await set(`apiday:user:${joe}`, `${today} - interval '1 day'`, 900);
-            assert.equal(await usedToday(), 0);
+            apis = (_path, { accounts, keys }) =>
+                Response.json({
+                    accounts: Object.fromEntries(accounts.map((id) => [id, 12])),
+                    keys: Object.fromEntries(keys.map((id) => [id, 3])),
+                });
+            assert.deepEqual(await shown(), [12, 3]);
+
+            apis = () => new Response(null, { status: 503 });
+            assert.deepEqual(await shown(), [null, null]);
+
+            const logged = lines.length;
+
+            assert.equal(await service.adminResetUsage('ops@example.org', uma), 'failed');
+            assert.equal(await siteCount(), 10);
+            assert.equal(lines.length, logged);
+            assert.equal(failed.mock.callCount(), 1);
+
+            const resets: unknown[] = [];
+
+            apis = (path, body) => {
+                resets.push([path, body]);
+
+                return new Response(null, { status: 204 });
+            };
+            assert.equal(await service.adminResetUsage('ops@example.org', uma), 'reset');
+            assert.deepEqual(resets, [
+                ['/internal/accounts/reset-key-usage', { accounts: [uma], keys: [made.id] }],
+            ]);
+            assert.equal(await siteCount(), 0);
+            assert.equal(
+                await service.adminResetUsage('ops@example.org', 'no-such-account'),
+                'no_such_account',
+            );
         },
     );
 

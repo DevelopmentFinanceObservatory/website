@@ -1,16 +1,15 @@
 /**
  * POST /api/share (src/app/api/share/route.ts) for a v2 answer's share
- * (`identity_version: 2`): taken only while V2_SEARCH_ENABLED, and with it
- * V2_VERSIONS_ENABLED, is on, and stored through createSearchVersionShare.
- * The route is bundled with its platform and store modules stubbed; the
- * request readers and the setting are the real ones.
+ * (`identity_version: 2`), stored through createSearchVersionShare. The route is
+ * bundled with its platform and store modules stubbed, and its request readers
+ * are the real ones.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { after, afterEach, before, test } from 'node:test';
+import { after, before, test } from 'node:test';
 
 import { build } from 'esbuild';
 
@@ -89,21 +88,6 @@ after(async () => {
     await rm(out, { recursive: true, force: true });
 });
 
-const saved = {
-    search: process.env.V2_SEARCH_ENABLED,
-    versions: process.env.V2_VERSIONS_ENABLED,
-};
-
-const set = (name: string, value: string | undefined) => {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-};
-
-afterEach(() => {
-    set('V2_SEARCH_ENABLED', saved.search);
-    set('V2_VERSIONS_ENABLED', saved.versions);
-});
-
 const shareBody = (query = 'aid to Chad') =>
     JSON.stringify({
         kind: 'search',
@@ -127,26 +111,7 @@ const failWith = (failure: Error) => {
     (globalThis as { shareRouteFailure?: Error }).shareRouteFailure = failure;
 };
 
-test('a v2 share is refused unless both V2_VERSIONS_ENABLED and V2_SEARCH_ENABLED are on', async () => {
-    for (const [versions, search] of [
-        [undefined, undefined],
-        ['true', undefined],
-        [undefined, 'true'],
-    ] as const) {
-        set('V2_VERSIONS_ENABLED', versions);
-        set('V2_SEARCH_ENABLED', search);
-
-        const res = await share();
-
-        assert.equal(res.status, 400, `versions=${versions} search=${search}`);
-        assert.equal(((await res.json()) as { code: string }).code, 'request_invalid');
-    }
-});
-
-test('with both on, a v2 share is stored by its datasets', async () => {
-    set('V2_VERSIONS_ENABLED', 'true');
-    set('V2_SEARCH_ENABLED', 'true');
-
+test('a v2 share is stored by its datasets', async () => {
     const res = await share();
 
     assert.equal(res.status, 200);
@@ -163,9 +128,6 @@ test('with both on, a v2 share is stored by its datasets', async () => {
 });
 
 test("a route 8 refusal in the share's retry reaches the share box as its upstream_code", async () => {
-    set('V2_VERSIONS_ENABLED', 'true');
-    set('V2_SEARCH_ENABLED', 'true');
-
     failWith(
         Object.assign(new Error('The version request answered 422'), { code: 'too_many_rows' }),
     );
@@ -198,21 +160,13 @@ test('a share body from a page older than the v2 search answers that the route i
         ],
     });
 
-    for (const search of [undefined, 'true']) {
-        set('V2_VERSIONS_ENABLED', 'true');
-        set('V2_SEARCH_ENABLED', search);
+    const res = await share(body);
 
-        const res = await share(body);
-
-        assert.equal(res.status, 410);
-        assert.equal(((await res.json()) as { code: string }).code, 'route_removed');
-    }
+    assert.equal(res.status, 410);
+    assert.equal(((await res.json()) as { code: string }).code, 'route_removed');
 });
 
 test('a failed dataset read says whether asking again can succeed', async () => {
-    set('V2_VERSIONS_ENABLED', 'true');
-    set('V2_SEARCH_ENABLED', 'true');
-
     const rows: [Error, boolean][] = [
         [Object.assign(new Error('spec_id_mismatch'), { retryable: false }), false],
         [Object.assign(new Error('transient_unavailable'), { retryable: true }), true],

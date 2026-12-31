@@ -13,7 +13,9 @@ import {
     type SourceDataset,
 } from '../graph.ts';
 import type { SourceCatalogueEntry } from '../../graph/wire.ts';
-import { apisReplies, problemReply } from '../../test/contractBodies.ts';
+import { apisReplies, CACHE, problemReply } from '../../test/contractBodies.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
+import { SERVICE_TOKEN, setEnv, withMetadata } from '../../test/siteProof.ts';
 import { wholeCatalogueBody } from '../../search/test/fixtures/catalogue-bodies.ts';
 
 const { GET: availabilitySources } =
@@ -37,11 +39,53 @@ beforeEach(() => {
     now += 120_000;
 });
 
-const json = (body: unknown, status = 200): Response =>
-    new Response(JSON.stringify(body), {
-        status,
-        headers: { 'content-type': 'application/json' },
+const json = (body: unknown): Response =>
+    Response.json(body, { headers: { 'cache-control': CACHE.short } });
+
+/** One page of the source roots, a root for each of `entries`. */
+const sourcePage = (entries: SourceCatalogueEntry[], next?: string): Response =>
+    json({
+        mode: 'browse',
+        kind: 'source',
+        items: entries.map((entry) => ({
+            id: entry.source.ref,
+            kind: 'source',
+            label: entry.source.ref,
+            origin: 'dfo',
+            catalogue: entry,
+        })),
+        ...(next && { next_page_token: next }),
     });
+
+const DOCUMENTATION = {
+    details: { name_of_source: 'IDS' },
+    licence: { type: 'CC BY 4.0' },
+    scope_and_units: {},
+    methodology: {},
+    data_notes: [],
+    usage: {},
+    transformation_log: [],
+    version_history: [],
+    document_errors: [],
+    gaps: [],
+};
+
+/** A source's node, with `documentation` over DOCUMENTATION. */
+const sourceDetail = (id: string, documentation: Record<string, unknown> = {}): Response =>
+    json({
+        id,
+        kind: 'source',
+        label: id,
+        origin: 'dfo',
+        documentation: { ...DOCUMENTATION, ...documentation },
+    });
+
+/** The node each detail read asks for. */
+const askedId = (url: string | URL | Request): string =>
+    new URL(String(url)).searchParams.get('id') ?? '';
+
+const unavailable = () => problemReply(503, 'service_unavailable');
+const broken = () => problemReply(500, 'internal_error');
 
 const IDS: SourceDataset = {
     ref: 'dc/d/WorldBank_InternationalDebtStatistics',
@@ -158,14 +202,15 @@ test("toCard credits a UN agency's own Dataset with its origin alone", () => {
 test('loadSources reads the catalogue once and makes a card per Dataset in its order', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now });
 
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-        json({ sources: [WFP, WORLD_BANK] }),
-    );
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => sourcePage([WFP, WORLD_BANK]));
 
     const cards = await loadSources();
 
     assert.equal(fetchMock.mock.callCount(), 1);
-    assert.match(String(fetchMock.mock.calls[0].arguments[0]), /\/api\/graph\/sources$/);
+    assert.match(
+        String(fetchMock.mock.calls[0].arguments[0]),
+        /\/v2\/graph\/node\?kind=source&page_size=100$/,
+    );
     assert.deepEqual(
         cards.map((card) => card.id),
         ['un/wfp', IDS.ref, WDI.ref],
@@ -176,16 +221,21 @@ test('loadSources reads the catalogue once and makes a card per Dataset in its o
 // test observe the wait, so the second read only happens after the tick.
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-test('loadSources retries the catalogue once after a 503 or 504, once the delay has passed', async (t) => {
+test('loadSources retries the catalogue once after a 429, 503 or 504, once the delay has passed', async (t) => {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
 
-    for (const status of [503, 504]) {
+    for (const status of [429, 503, 504]) {
         nextCache.clear();
 
         const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
             fetchMock.mock.callCount() === 0
-                ? json({ code: 'upstream_unavailable' }, status)
-                : json({ sources: [{ ...WORLD_BANK, datasets: [IDS] }] }),
+                ? status === 503
+                    ? unavailable()
+                    : contractExempt(
+                          new Response(null, { status }),
+                          'the platform answers in front of the API',
+                      )
+                : sourcePage([{ ...WORLD_BANK, datasets: [IDS] }]),
         );
 
         const pending = loadSources();
@@ -211,9 +261,7 @@ test('loadSources retries the catalogue once after a 503 or 504, once the delay 
 test('loadSources throws after a second 503, having read the catalogue twice', async (t) => {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
 
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-        json({ code: 'upstream_unavailable' }, 503),
-    );
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => unavailable());
     const pending = assert.rejects(loadSources(), /HTTP 503/);
 
     await flush();
@@ -225,8 +273,12 @@ test('loadSources throws after a second 503, having read the catalogue twice', a
 test('every graph read is no-store with its own timeout signal, so Next does not dedupe the retry', async (t) => {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
 
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-        fetchMock.mock.callCount() === 0 ? json({}, 503) : json({ sources: [] }),
+    const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) =>
+        fetchMock.mock.callCount() === 0
+            ? unavailable()
+            : new URL(url).searchParams.has('kind')
+              ? sourcePage([])
+              : sourceDetail(askedId(url)),
     );
     const pending = loadSources();
 
@@ -250,7 +302,9 @@ test('every graph read is no-store with its own timeout signal, so Next does not
 });
 
 test('a 200 answer is cached for an hour under its path and served without a second read', async (t) => {
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => json({ gaps: [] }));
+    const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) =>
+        sourceDetail(askedId(url)),
+    );
 
     await loadSourceDoc('dc/d/A');
     await loadSourceDoc('dc/d/A');
@@ -265,8 +319,8 @@ test('a 200 answer is cached for an hour under its path and served without a sec
 
 test('a 404, a 5xx or a failed request is not cached, so the next call reads again', async (t) => {
     for (const answer of [
-        async () => json({ code: 'node_not_held' }, 404),
-        async () => json({ code: 'pool_exhausted' }, 500),
+        async () => problemReply(404, 'not_found'),
+        async () => broken(),
         async (): Promise<Response> => {
             throw new TypeError('fetch failed');
         },
@@ -285,7 +339,7 @@ test('a 404, a 5xx or a failed request is not cached, so the next call reads aga
 test('loadSources does not retry a 500', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now });
 
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => json({ code: 'boom' }, 500));
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => broken());
 
     await assert.rejects(loadSources(), /HTTP 500/);
     assert.equal(fetchMock.mock.callCount(), 1);
@@ -309,7 +363,7 @@ test('callers that arrive during one catalogue read share it', async (t) => {
 
     await flush();
     assert.equal(fetchMock.mock.callCount(), 1);
-    answer!(json({ sources: [WFP] }));
+    answer!(sourcePage([WFP]));
 
     assert.deepEqual(
         (await first).map((card) => card.id),
@@ -326,7 +380,7 @@ test('a failed catalogue read is rethrown without a read for 15 s, then read aga
     t.mock.timers.enable({ apis: ['Date'], now });
 
     const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-        fetchMock.mock.callCount() === 0 ? json({ code: 'boom' }, 500) : json({ sources: [WFP] }),
+        fetchMock.mock.callCount() === 0 ? broken() : sourcePage([WFP]),
     );
 
     const failure = await loadSources().catch((error: unknown) => error);
@@ -353,7 +407,7 @@ test('a failed catalogue read is rethrown without a read for 15 s, then read aga
 
 test('loadDatasetRef gives a Dataset and each of its Provenances the Dataset as canonical reference', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now });
-    t.mock.method(globalThis, 'fetch', async () => json({ sources: [WFP, WORLD_BANK] }));
+    t.mock.method(globalThis, 'fetch', async () => sourcePage([WFP, WORLD_BANK]));
 
     const cases: [string, string | null][] = [
         [WDI.ref, WDI.ref],
@@ -386,7 +440,7 @@ test('loadDatasetRef shares the catalogue read loadSources makes', async (t) => 
     const ref = loadDatasetRef('dc/base/WorldBank_WDI');
 
     await flush();
-    answer!(json({ sources: [WORLD_BANK] }));
+    answer!(sourcePage([WORLD_BANK]));
 
     assert.equal((await cards).length, 2);
     assert.equal(await ref, WDI.ref);
@@ -398,9 +452,7 @@ test('loadDatasetRef gives null for 15 s after a failed catalogue read, without 
     t.mock.method(console, 'warn', () => {});
 
     const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-        fetchMock.mock.callCount() === 0
-            ? json({ code: 'boom' }, 500)
-            : json({ sources: [WORLD_BANK] }),
+        fetchMock.mock.callCount() === 0 ? broken() : sourcePage([WORLD_BANK]),
     );
 
     await assert.rejects(loadSources(), /HTTP 500/);
@@ -414,11 +466,11 @@ test('a slow catalogue gives the page its document and no canonical reference af
     let answer: ((res: Response) => void) | undefined;
 
     t.mock.method(globalThis, 'fetch', (url: string) =>
-        /\/sources$/.test(String(url))
+        new URL(url).searchParams.has('kind')
             ? new Promise<Response>((resolve) => {
                   answer = resolve;
               })
-            : Promise.resolve(json({ details: { name_of_source: 'WDI' }, gaps: [] })),
+            : Promise.resolve(sourceDetail(WDI.ref, { details: { name_of_source: 'WDI' } })),
     );
 
     let settled = false;
@@ -438,33 +490,74 @@ test('a slow catalogue gives the page its document and no canonical reference af
     assert.equal(datasetRef, null);
 
     // The read runs on past the deadline; answering it frees the shared read for later tests.
-    answer!(json({ sources: [WORLD_BANK] }));
+    answer!(sourcePage([WORLD_BANK]));
     assert.equal((await loadSources()).length, 2);
 });
 
 test('loadSourceDoc does not retry a 503', async (t) => {
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => json({ code: 'busy' }, 503));
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => unavailable());
 
     await assert.rejects(loadSourceDoc(IDS.ref), /HTTP 503/);
     assert.equal(fetchMock.mock.callCount(), 1);
 });
 
 test('loadSourceDoc returns null for a dcid the graph does not hold', async (t) => {
-    t.mock.method(globalThis, 'fetch', async () => json({ code: 'node_not_held' }, 404));
+    t.mock.method(globalThis, 'fetch', async () => problemReply(404, 'not_found'));
 
     assert.equal(await loadSourceDoc('dc/d/Missing'), null);
 });
 
 test('loadSourceDoc returns null for a node that is not a source', async (t) => {
-    t.mock.method(globalThis, 'fetch', async () => json({ code: 'request_invalid' }, 400));
+    t.mock.method(globalThis, 'fetch', async () => problemReply(400, 'request_invalid'));
 
     assert.equal(await loadSourceDoc('Country/KEN'), null);
 });
 
-test('loadSourceDoc throws on a 5xx so the page errors rather than rendering a 404', async (t) => {
-    t.mock.method(globalThis, 'fetch', async () => json({ code: 'pool_exhausted' }, 503));
+test('loadSourceDoc throws on a 401, 429 or 5xx so the page errors rather than rendering a 404', async (t) => {
+    for (const [answer, status] of [
+        [unavailable, /HTTP 503/],
+        [
+            () =>
+                contractExempt(
+                    problemReply(401, 'unauthenticated'),
+                    'dfo-apis refuses a service token before the route answers',
+                ),
+            /HTTP 401/,
+        ],
+        [() => problemReply(429, 'rate_limited'), /HTTP 429/],
+    ] as const) {
+        const fetchMock = t.mock.method(globalThis, 'fetch', async () => answer());
 
-    await assert.rejects(loadSourceDoc(IDS.ref), /HTTP 503/);
+        await assert.rejects(loadSourceDoc(IDS.ref), status);
+        fetchMock.mock.restore();
+    }
+});
+
+test('at the public address the graph reads prove the site, whose allowance they spend', async (t) => {
+    setEnv(t, { K_SERVICE: 'website', APIS_PUBLIC_ADDRESS: 'true' });
+    t.mock.timers.enable({ apis: ['Date'], now });
+
+    const proofs: [string, string | null][] = [];
+
+    t.mock.method(
+        globalThis,
+        'fetch',
+        withMetadata(async (url: string, init?: RequestInit) => {
+            const { pathname, searchParams } = new URL(url);
+
+            proofs.push([pathname, new Headers(init?.headers).get('x-dfo-service-token')]);
+
+            return searchParams.has('kind') ? sourcePage([]) : sourceDetail(askedId(url));
+        }),
+    );
+
+    await loadSources();
+    await loadSourceDoc(IDS.ref);
+
+    assert.deepEqual(proofs, [
+        ['/v2/graph/node', SERVICE_TOKEN],
+        ['/v2/graph/node/detail', SERVICE_TOKEN],
+    ]);
 });
 
 test('loadSourceDoc throws when the request itself fails', async (t) => {
@@ -481,43 +574,49 @@ test('loadSourceDoc throws when the request itself fails', async (t) => {
 });
 
 test('loadSourceDoc strips a dcid: prefix', async (t) => {
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-        json({ details: { name_of_source: 'IDS' }, gaps: [] }),
-    );
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => sourceDetail(IDS.ref));
 
     const doc = await loadSourceDoc(`dcid:${IDS.ref}`);
 
-    assert.match(
-        String(fetchMock.mock.calls[0].arguments[0]),
-        /\/api\/graph\/documentation\/dc\/d\/WorldBank_InternationalDebtStatistics$/,
-    );
-    assert.deepEqual(doc, { details: { name_of_source: 'IDS' }, gaps: [], document_errors: [] });
+    assert.equal(askedId(fetchMock.mock.calls[0].arguments[0] ?? ''), IDS.ref);
+    assert.deepEqual(doc?.details, { name_of_source: 'IDS' });
 });
 
 test('loadSourceDoc gives a document that omits document_errors an empty list and keeps a served one', async (t) => {
     const served = [{ member: 'data_notes', line: 3, reason: 'empty_section' }];
-    const bodies = [{ gaps: [] }, { gaps: [], document_errors: served }];
+    const errors = [undefined, served];
 
-    t.mock.method(globalThis, 'fetch', async () => json(bodies.shift()));
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+        const document_errors = errors.shift();
+        const answer = sourceDetail(askedId(url), { document_errors });
+
+        return document_errors
+            ? answer
+            : contractExempt(answer, 'an answer cached before the API sent document_errors');
+    });
 
     assert.deepEqual((await loadSourceDoc('dc/d/A'))?.document_errors, []);
     assert.deepEqual((await loadSourceDoc('dc/d/B'))?.document_errors, served);
 });
 
-test('loadSourceDoc keeps the slashes of a real dcid and encodes each segment', async (t) => {
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => json({ gaps: [] }));
+test('loadSourceDoc sends a dcid whole, as one query value', async (t) => {
+    const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) =>
+        sourceDetail(askedId(url)),
+    );
 
     await loadSourceDoc('dc/base/WorldBank_IDS');
     await loadSourceDoc('dc/d/A b&c');
 
     const urls = fetchMock.mock.calls.map((call) => String(call.arguments[0]));
 
-    assert.match(urls[0] ?? '', /\/api\/graph\/documentation\/dc\/base\/WorldBank_IDS$/);
-    assert.match(urls[1] ?? '', /\/api\/graph\/documentation\/dc\/d\/A%20b%26c$/);
+    assert.match(urls[0] ?? '', /\/v2\/graph\/node\/detail\?id=dc%2Fbase%2FWorldBank_IDS$/);
+    assert.match(urls[1] ?? '', /\/v2\/graph\/node\/detail\?id=dc%2Fd%2FA\+b%26c$/);
 });
 
 test('loadSourceDoc refuses a dcid whose segment could redirect the read, without calling the API', async (t) => {
-    const fetchMock = t.mock.method(globalThis, 'fetch', async () => json({ gaps: [] }));
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+        assert.fail('the API was read'),
+    );
     const unsafe = [
         '',
         '.',
@@ -539,13 +638,8 @@ test('loadSourceDoc refuses a dcid whose segment could redirect the read, withou
     assert.equal(fetchMock.mock.callCount(), 0);
 });
 
-/** A source root as a v2 browse page lists it. */
-const sourceRoot = (id: string) => ({ id, kind: 'source', label: id, origin: 'dfo' });
-
-test('v2 source pages walk all source roots and keep catalogue card metadata', async (t) => {
+test('the source pages walk all source roots and keep catalogue card metadata', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now });
-    process.env.V2_GRAPH_ENABLED = 'true';
-    t.after(() => delete process.env.V2_GRAPH_ENABLED);
     const fetchMock = t.mock.method(
         globalThis,
         'fetch',
@@ -556,17 +650,8 @@ test('v2 source pages walk all source roots and keep catalogue card metadata', a
             assert.equal(path.searchParams.get('kind'), 'source');
 
             return path.searchParams.has('page_token')
-                ? json({
-                      mode: 'browse',
-                      kind: 'source',
-                      items: [{ ...sourceRoot(WFP.source.ref), catalogue: WFP }],
-                  })
-                : json({
-                      mode: 'browse',
-                      kind: 'source',
-                      items: [{ ...sourceRoot(WORLD_BANK.source.ref), catalogue: WORLD_BANK }],
-                      next_page_token: 'rest',
-                  });
+                ? sourcePage([WFP])
+                : sourcePage([WORLD_BANK], 'rest');
         }),
     );
 
@@ -588,10 +673,8 @@ test('v2 source pages walk all source roots and keep catalogue card metadata', a
     assert.equal(fetchMock.mock.callCount(), 2);
 });
 
-test('v2 source details read the nested document and do not cache a cut read', async (t) => {
+test('source details read the nested document and do not cache a cut read', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now });
-    process.env.V2_GRAPH_ENABLED = 'true';
-    t.after(() => delete process.env.V2_GRAPH_ENABLED);
     const fetchMock = t.mock.method(
         globalThis,
         'fetch',
@@ -602,27 +685,11 @@ test('v2 source details read the nested document and do not cache a cut read', a
             assert.equal(path.pathname, '/v2/graph/node/detail');
             assert.equal(path.searchParams.get('id'), IDS.ref);
 
-            return new Response(
-                JSON.stringify({
-                    id: IDS.ref,
-                    kind: 'source',
-                    label: 'IDS',
-                    origin: 'dfo',
-                    documentation: {
-                        details: { name_of_source: 'IDS' },
-                        licence: { type: 'CC BY 4.0' },
-                        scope_and_units: {},
-                        methodology: {},
-                        data_notes: [],
-                        usage: {},
-                        transformation_log: [],
-                        version_history: [],
-                        document_errors: [],
-                        gaps: [],
-                    },
-                }),
-                { headers: { 'cache-control': 'no-store', 'content-type': 'application/json' } },
-            );
+            const answer = sourceDetail(IDS.ref);
+
+            answer.headers.set('cache-control', 'no-store');
+
+            return answer;
         }),
     );
 
@@ -636,17 +703,8 @@ test('v2 source details read the nested document and do not cache a cut read', a
     assert.equal(fetchMock.mock.callCount(), 2);
 });
 
-test('documentation misses and availability failures stay on the v2 services', async (t) => {
-    process.env.V2_GRAPH_ENABLED = 'true';
-    process.env.V2_SEARCH_ENABLED = 'true';
-    process.env.V2_VERSIONS_ENABLED = 'true';
-    process.env.LIVE_REFRESH_PRINCIPAL = 'site-test-proof';
-    t.after(() => {
-        delete process.env.V2_GRAPH_ENABLED;
-        delete process.env.V2_SEARCH_ENABLED;
-        delete process.env.V2_VERSIONS_ENABLED;
-        delete process.env.LIVE_REFRESH_PRINCIPAL;
-    });
+test('documentation misses and availability failures answer their own refusals', async (t) => {
+    setEnv(t, { K_SERVICE: 'website' });
     t.mock.method(console, 'error', () => {});
     t.mock.method(console, 'warn', () => {});
     const requests: string[] = [];
@@ -667,17 +725,22 @@ test('documentation misses and availability failures stay on the v2 services', a
     t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (url: string, options?: RequestInit) => {
-            const path = new URL(url);
-            requests.push(path.pathname);
-            if (path.pathname === '/v2/graph/node/detail') {
-                assert.equal(options?.redirect, 'error');
-                return problemReply(404, 'not_found');
-            }
-            assert.equal(path.pathname, '/internal/search/catalogue');
-            assert.equal(new Headers(options?.headers).get('x-dfo-principal'), 'site-test-proof');
-            return counts();
-        }),
+        withMetadata(
+            apisReplies(async (url: string | URL | Request, options?: RequestInit) => {
+                const path = new URL(String(url));
+                requests.push(path.pathname);
+                if (path.pathname === '/v2/graph/node/detail') {
+                    assert.equal(options?.redirect, 'error');
+                    return problemReply(404, 'not_found');
+                }
+                assert.equal(path.pathname, '/internal/search/catalogue');
+                assert.equal(
+                    new Headers(options?.headers).get('x-dfo-service-token'),
+                    SERVICE_TOKEN,
+                );
+                return counts();
+            }),
+        ),
     );
 
     const missing = await sourceDocumentation(new Request('https://site.test'), {

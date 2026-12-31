@@ -27,7 +27,7 @@ export class IdTokenError extends Error {
 }
 
 // The `exp` claim of a JWT in ms, or null when the token carries none.
-const expiryMs = (token: string): number | null => {
+export const expiryMs = (token: string): number | null => {
     const payload = token.split('.')[1];
 
     if (!payload) {

@@ -20,7 +20,7 @@ export type NodeView = {
 };
 
 /**
- * The node view of `dcid` from GET /api/graph/schema/node/{dcid}. Null asks
+ * The node view of `dcid` from GET /internal/graph/schema/node/{dcid}. Null asks
  * for nothing. Each dcid loads once per visit, shared by every component
  * that asks for it, and a load still running stops when the last of them
  * unmounts or moves to another dcid. A 503 is waited out as every load's is.

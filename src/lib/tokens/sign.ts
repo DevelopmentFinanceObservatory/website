@@ -1,6 +1,13 @@
 import 'server-only';
 
-import { createPrivateKey, randomBytes, sign, type KeyObject } from 'node:crypto';
+import {
+    createPrivateKey,
+    createPublicKey,
+    randomBytes,
+    sign,
+    verify,
+    type KeyObject,
+} from 'node:crypto';
 
 type Scope = 'builds' | 'components' | 'listed';
 type TokenContext =
@@ -9,7 +16,15 @@ type TokenContext =
     | { tier: 'first-party'; sub: string; scopes: readonly Scope[] };
 type Signer = { key: KeyObject; kid: string; issuer: string; audience: string };
 
-export const visitorTokensEnabled = (): boolean => process.env.V2_VISITOR_TOKENS_ENABLED === 'true';
+/** Whether this server has the settings that sign visitor tokens. `register()`
+ *  (src/instrumentation.ts) refuses a production start without them or with a key that cannot sign
+ *  (visitorTokensProblem), so only a local server can lack them, and its calls then carry no token. */
+export const visitorTokensConfigured = (): boolean =>
+    Boolean(process.env.DFO_TOKEN_SIGNING_KEY && process.env.DFO_TOKEN_ISSUER?.trim());
+
+const TOKENS_UNCONFIGURED =
+    'DFO_TOKEN_SIGNING_KEY or DFO_TOKEN_ISSUER is unset, so no visitor token can be signed and ' +
+    'signed-in and guest calls to the API go out without one.';
 
 const validKid = /^[!-~]{1,128}$/;
 const guestId = /^guest_[A-Za-z2-7]{26}$/;
@@ -75,6 +90,27 @@ const signingKey = (): Signer => {
     return signer;
 };
 
+const ecdsa = (key: KeyObject) => ({ key, dsaEncoding: 'ieee-p1363' }) as const;
+
+/** Why this server cannot sign visitor tokens, or null when it can: a setting is unset, the key does
+ *  not parse, or a signature it makes does not verify against its own public half. The sentence
+ *  quotes no part of the key. */
+export const visitorTokensProblem = (): string | null => {
+    if (!visitorTokensConfigured()) return TOKENS_UNCONFIGURED;
+
+    try {
+        const { key } = signingKey();
+        const probe = randomBytes(16);
+        const signature = sign('sha256', probe, ecdsa(key));
+
+        if (verify('sha256', probe, ecdsa(createPublicKey(key)), signature)) return null;
+    } catch {
+        // The error can quote the key.
+    }
+
+    return `DFO_TOKEN_SIGNING_KEY cannot sign a visitor token. ${INVALID_KEY}`;
+};
+
 const encode = (value: object): string => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 export const mintToken = (context: TokenContext, now = Date.now()): string => {
@@ -104,7 +140,7 @@ export const mintToken = (context: TokenContext, now = Date.now()): string => {
         jti: randomBytes(16).toString('base64url'),
     };
     const input = `${encode({ alg: 'ES256', typ: 'JWT', kid })}.${encode(claims)}`;
-    const signature = sign('sha256', Buffer.from(input), { key, dsaEncoding: 'ieee-p1363' });
+    const signature = sign('sha256', Buffer.from(input), ecdsa(key));
 
     return `${input}.${signature.toString('base64url')}`;
 };

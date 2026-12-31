@@ -48,7 +48,7 @@ export const handoffSource = (via: string | null): SearchSource =>
  *  question is searched as data. The URL keeps it while the page shows
  *  that question, so a reload, Back and Forward, and a copied link all
  *  search it as data too. */
-export const HANDOFF_ROUTING_PARAM = 'routing';
+const HANDOFF_ROUTING_PARAM = 'routing';
 
 /** Whether a search of `query` stays out of the Studio router: the URL
  *  holds `routing=off` for that same question. A new question drops it. */

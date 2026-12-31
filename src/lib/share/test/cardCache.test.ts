@@ -16,6 +16,7 @@ import type { SharesBackend } from '../../chat/apisShares.ts';
 import { etagReply } from '../../test/etagReply.ts';
 import type { SlotTarget } from '../cardLoad.ts';
 import { LARGE_POINTS, LARGE_SERIES, largeSlotRead } from './fixtures/largeCard.ts';
+import { storeFetches } from '../../test/contractBodies.ts';
 
 // Next's server puts AsyncLocalStorage on globalThis before its modules load
 // (next/dist/server/node-environment-baseline).
@@ -74,7 +75,7 @@ after(async () => {
     await rm(dist, { recursive: true, force: true });
 });
 
-const CARD = { component_id: 'cmp_big', revision: 2 };
+const CARD = { component_id: 'cmp_big00000', revision: 2 };
 const held = heldDataCard({ kind: 'chart', id: 'c1', turn: 1, chartType: 'line' }, CARD);
 
 /** A dfo-apis whose slot reads answer a card at the size cap after
@@ -85,7 +86,7 @@ const apisOf = (delayMs = 5) => {
     const backend: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (input, init) => {
+        ...storeFetches(async (input, init) => {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
 
             const answer = await etagReply(
@@ -98,7 +99,7 @@ const apisOf = (delayMs = 5) => {
             }
 
             return answer;
-        },
+        }),
     };
 
     return { backend, reads, bytes: Buffer.byteLength(body) };

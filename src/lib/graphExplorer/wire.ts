@@ -1,5 +1,5 @@
 /**
- * The Graph API's schema documents, as served under /api/graph/schema, and
+ * The Graph API's schema documents, as served under /internal/graph/schema, and
  * a guard per response that refuses an unexpected shape.
  *
  * A node, term or provenance names itself by `ref` (its dcid) and `label`
@@ -82,7 +82,7 @@ export type SchemaNode = {
     other_properties: OtherProperties;
 };
 
-/** GET /api/graph/schema: the instance's model. */
+/** GET /internal/graph/schema: the instance's model. */
 export type SchemaDocument = {
     /** Null when the server has no generation to name. */
     generation: string | null;
@@ -100,8 +100,8 @@ export type SchemaTerm = {
 };
 
 /**
- * GET /api/graph/schema/terms: every Class and Property on the graph. GET
- * /api/graph/schema/terms/un_system has the same shape and lists the terms
+ * GET /internal/graph/schema/terms: every Class and Property on the graph. GET
+ * /internal/graph/schema/terms/un_system has the same shape and lists the terms
  * the UN System Data Commons declares.
  */
 export type SchemaTerms = {
@@ -125,7 +125,7 @@ export type GraphSearchHit = {
 };
 
 /**
- * GET /api/graph/schema/search: the nodes the graph finds for a query, the
+ * GET /internal/graph/schema/search: the nodes the graph finds for a query, the
  * exact dcid first, then names, then StatVars by description, and the parts
  * that did not answer.
  */
@@ -222,8 +222,8 @@ export type UsageTerm = {
 };
 
 /**
- * GET /api/graph/schema/usage: how each provenance uses the model. GET
- * /api/graph/schema/usage/base and /api/graph/schema/usage/un_system have
+ * GET /internal/graph/schema/usage: how each provenance uses the model. GET
+ * /internal/graph/schema/usage/base and /internal/graph/schema/usage/un_system have
  * the same shape for the base and UN System Data Commons datasets the
  * deployment serves, and add `terms`.
  */
@@ -234,7 +234,7 @@ export type SchemaUsage = {
 };
 
 /**
- * GET /api/graph/schema/node/{dcid}: one node and its schema neighbours.
+ * GET /internal/graph/schema/node/{dcid}: one node and its schema neighbours.
  * `{generation, nodes}` has the shape of a SchemaDocument.
  */
 export type SchemaNodeView = {
@@ -296,7 +296,7 @@ export const CHECK_MAX_STRING_LENGTH = 512;
 /** How long the Graph API works on one check request before it answers 503 or 504. */
 export const CHECK_DEADLINE_MS = 30_000;
 
-/** POST /api/graph/schema/check: 1 to CHECK_MAX_ROWS rows. */
+/** POST /internal/graph/schema/check: 1 to CHECK_MAX_ROWS rows. */
 export type SchemaCheckRequest = {
     rows: readonly SchemaCheckRow[];
 };

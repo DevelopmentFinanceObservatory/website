@@ -1,7 +1,9 @@
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+
+import { setEnv } from '../../test/siteProof.ts';
 
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
 process.env.TRUSTED_PROXY_HOPS = '0';
@@ -10,6 +12,10 @@ process.env.TURNSTILE_SECRET_KEY = 'test-turnstile-secret';
 const { guestDeps, registerGuest } = await import('../issue.ts');
 const { guestSubject } = await import('../guest.ts');
 const { NextRequest } = await import('next/server.js');
+
+// Registration opens where the server can sign tokens. It signs none itself.
+const configureTokens = (t: TestContext) =>
+    setEnv(t, { DFO_TOKEN_SIGNING_KEY: 'set', DFO_TOKEN_ISSUER: 'https://site.test' });
 
 // A container builds the request URL from its bind address, so the public
 // host is in the headers alone.
@@ -26,7 +32,7 @@ const request = (token: string, cookie?: string, origin = 'https://site.test') =
         body: JSON.stringify({ token }),
     });
 
-test('guest registrations require Turnstile and stop at five per address', async () => {
+test('guest registrations require Turnstile and stop at five per address', async (t) => {
     let count = 0;
     guestDeps.checkTurnstile = async (token) => token === 'valid';
     guestDeps.hitDaily = async (key, limit) => {
@@ -41,9 +47,8 @@ test('guest registrations require Turnstile and stop at five per address', async
             reset: 100,
         };
     };
-    delete process.env.V2_VISITOR_TOKENS_ENABLED;
     assert.equal((await registerGuest(request('valid'))).status, 404);
-    process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
+    configureTokens(t);
 
     for (const origin of ['https://other.test', 'https://0.0.0.0:8080', '']) {
         const foreign = await registerGuest(request('valid', undefined, origin));
@@ -87,7 +92,7 @@ test('guest registrations require Turnstile and stop at five per address', async
 test('a failed verification logs the operation and the error name alone', async (t) => {
     const logged = t.mock.method(console, 'error', () => {});
 
-    process.env.V2_VISITOR_TOKENS_ENABLED = 'true';
+    configureTokens(t);
     guestDeps.checkTurnstile = async (token) => {
         throw new TypeError(`no answer for ${token} under test-turnstile-secret`);
     };

@@ -24,13 +24,10 @@ import {
 } from './pageLimits.ts';
 import { pageLayoutOf } from './pageBoard.ts';
 import type { LayoutCard } from './pageLayout.ts';
-import { COMPONENT_ID, componentPagesEnabled } from './paths.ts';
+import { COMPONENT_ID } from './paths.ts';
 import { CARDS_REFUSED_CODE, type RefusedCard, type RefusedCause } from './refusedCards.ts';
 
 const SHARE_TIMEOUT_MS = 10_000;
-
-export const componentShareWritesEnabled = (): boolean =>
-    componentPagesEnabled() && process.env.V2_COMPONENT_SHARE_WRITES_ENABLED === 'true';
 
 export const nativeCards = (refs: readonly CardRef[]): boolean =>
     refs.length > 0 && refs.every(({ component_id: id }) => COMPONENT_ID.test(id));

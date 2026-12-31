@@ -1,6 +1,6 @@
 /** The most one event's props may weigh as JSON; /api/events answers 413
  *  past it, so a stray payload can't bloat the table. The browser's search
- *  events are shaped to fit it (see lib/search/searchEvents). */
+ *  events are shaped to fit it (src/lib/search/v2/events.ts). */
 export const MAX_PROPS_BYTES = 8 * 1024;
 
 /** The route's measure: the length of the props' JSON, in UTF-16 code units.
@@ -22,8 +22,8 @@ export const TOKEN_PATTERN = /^[A-Za-z0-9][\w.:/-]{0,127}$/;
 
 /** What one entry of the `measures` list must match for the export to keep
  *  it: TOKEN_PATTERN plus `|`, which joins the members of a described
- *  measure (measureToken in src/lib/search/searchEvents.ts). A Data Commons
- *  dcid has `/` but no `|`. Only `measures` takes it, so no other prop admits
+ *  measure in rows the v1 search page wrote. The site writes NO_ID for each
+ *  measure. A Data Commons dcid has `/` but no `|`. Only `measures` takes it, so no other prop admits
  *  a `|`. */
 export const MEASURE_PATTERN = /^[A-Za-z0-9][\w.:/|-]{0,127}$/;
 

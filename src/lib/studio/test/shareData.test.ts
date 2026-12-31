@@ -12,7 +12,8 @@ import type { ChartWidget, Widget } from '../../chat/widgets.ts';
 import { type Component, componentOf } from '../../components/client.ts';
 import type { LibraryCardCite } from '../../library/artifact.ts';
 import { drawSlotCard } from '../../share/cardLoad.ts';
-import { COMPONENT_BASE } from '../../test/contractBodies.ts';
+import { COMPONENT_BASE, storeFetches } from '../../test/contractBodies.ts';
+import { contractExempt } from '../../test/contractReplies.ts';
 import { etagReply } from '../../test/etagReply.ts';
 import { sharedCardAddress } from '../cardDownload.ts';
 import { cardsToFill, dataCardsOf, refreshLiveCards } from '../liveCards.ts';
@@ -32,8 +33,8 @@ const { SITE_ORIGIN } = await import('../../site.ts');
 type Frame = { spec_id: string; content_version: string };
 
 const SHARE = 'Ab3dEf7h';
-const SHARE_PATH = `/api/presentation/shares/${SHARE}`;
-const CARD = { component_id: 'cmp_test', revision: 2 };
+const SHARE_PATH = `/internal/presentation/shares/${SHARE}`;
+const CARD = { component_id: 'cmp_test0000', revision: 2 };
 const LEAD = 'Health expenditure per capita was highest for Niger in 2023.';
 
 beforeEach(nextCache.clear);
@@ -153,7 +154,7 @@ const apisOf = (state: {
     const shares: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (input, init) => {
+        ...storeFetches(async (input, init) => {
             const url = new URL(String(input));
 
             if (url.pathname === SHARE_PATH) {
@@ -187,7 +188,7 @@ const apisOf = (state: {
             }
 
             return reply;
-        },
+        }),
     };
 
     return { deps: { shares }, asked, confirmed };
@@ -221,11 +222,11 @@ const browserReads = async (view: Awaited<ReturnType<typeof pageOf>>['view']) =>
 
     await refreshLiveCards(
         {
-            fetch: async (input) => {
+            ...storeFetches(async (input) => {
                 asked.push(String(input));
 
                 return Response.json({ status: 'error', code: 'not_found' }, { status: 404 });
-            },
+            }),
         },
         {
             shareId: SHARE,
@@ -720,7 +721,7 @@ const csvApis = (
     const shares: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (input) => {
+        ...storeFetches(async (input) => {
             const url = new URL(String(input));
             const gone = () => Response.json({ code: 'not_found' }, { status: 404 });
 
@@ -745,7 +746,7 @@ const csvApis = (
             }
 
             return data[1] ? file() : card(url.searchParams);
-        },
+        }),
     };
 
     return { deps: { shares }, reads };
@@ -769,7 +770,7 @@ const pinQuery = (card = CARD) =>
 const csvRequest = (query: string, headers: Record<string, string> = {}) =>
     new Request(`${ORIGIN}/s/${SHARE}/data.csv?${query}`, { headers });
 
-const OTHER_CARD = { component_id: 'cmp_new', revision: 3 };
+const OTHER_CARD = { component_id: 'cmp_new00000', revision: 3 };
 
 for (const [label, mode, query, reads] of [
     [
@@ -933,7 +934,7 @@ for (const [label, id, query, status, code] of [
     [
         'a pin missing its frame',
         SHARE,
-        'slot=1&component_id=cmp_1&revision=1',
+        'slot=1&component_id=cmp_10000000&revision=1',
         400,
         'request_invalid',
     ],
@@ -942,7 +943,7 @@ for (const [label, id, query, status, code] of [
         const shares: SharesBackend = {
             base: 'https://apis.example',
             nameCaller: () => {},
-            fetch: async (input) => assert.fail(`no read: ${String(input)}`),
+            ...storeFetches(async (input) => assert.fail(`no read: ${String(input)}`)),
         };
         const response = await shareCsvAlias(
             { shares },
@@ -961,11 +962,11 @@ test('a pin on a missing or malformed share id stores no share entry', async () 
         const { deps } = csvApis(null);
         const counted: SharesBackend = {
             ...deps.shares,
-            fetch: (input, init) => {
+            ...storeFetches((input, init) => {
                 fetched.push(new URL(String(input)).pathname);
 
                 return deps.shares.fetch(input, init);
-            },
+            }),
         };
         const response = await shareCsvAlias(
             { shares: counted },
@@ -1084,8 +1085,8 @@ const cases: Case[] = [
     {
         label: "a snapshot pin of another card than its slot's",
         record: recordOf(),
-        share: `slot=1&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
-        library: `card=c1&${pinQuery({ component_id: 'cmp_other', revision: 2 })}`,
+        share: `slot=1&${pinQuery({ component_id: 'cmp_other000', revision: 2 })}`,
+        library: `card=c1&${pinQuery({ component_id: 'cmp_other000', revision: 2 })}`,
         replies: { card: () => assert.fail('no card is read') },
         answer: [404, 'frame_not_served', null],
     },
@@ -1118,7 +1119,10 @@ const cases: Case[] = [
         record: recordOf(),
         share: `slot=1&${pinQuery()}`,
         library: `card=c1&${pinQuery()}`,
-        replies: { card: () => Response.json({ not: 'a card' }) },
+        replies: {
+            card: () =>
+                contractExempt(Response.json({ not: 'a card' }), 'a body outside the contract'),
+        },
         answer: [404, 'not_found', null],
     },
     {
@@ -1126,7 +1130,9 @@ const cases: Case[] = [
         record: recordOf(),
         share: `slot=1&${pinQuery()}`,
         library: `card=c1&${pinQuery()}`,
-        replies: { card: () => new Response('<html>Bad gateway</html>') },
+        replies: {
+            card: () => contractExempt(new Response('<html>Bad gateway</html>'), "a proxy's page"),
+        },
         answer: [502, 'backend_invalid', null],
     },
     {
@@ -1475,11 +1481,11 @@ test('a snapshot two-slot card share reads the one slot its embed draws, and no 
         cited: library,
         shares: {
             ...deps.shares,
-            fetch: (input: string | URL | Request, init?: RequestInit) => {
+            ...storeFetches((input: string | URL | Request, init?: RequestInit) => {
                 fetched.push(new URL(String(input)).pathname);
 
                 return deps.shares.fetch(input, init);
-            },
+            }),
         },
     };
     const response = await embedFallbackResponse(counted, SHARE);
@@ -1556,15 +1562,13 @@ test('a live card whose read throws a fault of its own is logged and gives the l
     t.mock.method(console, 'warn', () => {});
 
     // An answer whose reading throws a TypeError, a fault no failed read names.
-    const broken = {
-        ok: true,
-        status: 200,
-        headers: {
-            get: () => {
-                throw new TypeError('unreadable header');
-            },
-        },
-    } as unknown as Response;
+    const broken = contractExempt(new Response('{}'), 'an answer with an unreadable header');
+
+    broken.headers.get = (name) => {
+        if (name.toLowerCase() === 'etag') throw new TypeError('unreadable header');
+
+        return null;
+    };
 
     assert.deepEqual(await fallbackOf(recordOf({ kind: 'card', mode: 'live' }), () => broken), {
         status: 200,
@@ -1606,7 +1610,7 @@ test("the embed fallback of a component page credits its charts' sources, and cl
                 shares: {
                     base: 'https://apis.example',
                     nameCaller: () => {},
-                    fetch: async () => assert.fail('no v1 share is read'),
+                    ...storeFetches(async () => assert.fail('no v1 share is read')),
                 },
                 component: async () => component,
                 cited: async (_, address = id) => ({
@@ -1654,7 +1658,7 @@ test('the embed fallback of an unknown share or a search share is 404', async ()
     const unknown: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async () => Response.json({ code: 'not_found' }, { status: 404 }),
+        ...storeFetches(async () => Response.json({ code: 'not_found' }, { status: 404 })),
     };
     const search = apisOf({
         record: recordOf({ kind: 'search', slots: [], payload: null }),

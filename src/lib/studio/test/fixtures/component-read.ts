@@ -41,6 +41,21 @@ export const componentRead = (componentId: string, revision: number, frame: Fram
     return body;
 };
 
+/** dfo-apis' original drawing of one card revision (`/internal/presentation/components/{id}/legacy`):
+ *  the members of `componentRead` its contract lists. */
+export const legacyRead = (...read: Parameters<typeof componentRead>) => {
+    const body = componentRead(...read);
+    const { type, title, frame_ref } = body['stored_intent'];
+    const drawing = body['resolved_payload'];
+
+    for (const key of ['composition_id', 'composition_revision', 'retention']) delete body[key];
+    for (const key of ['schema_version', 'catalog_version']) delete drawing[key];
+    drawing.provenance = { inputs: drawing.provenance.inputs };
+    body['stored_intent'] = { type, ...(title && { title }), ...(frame_ref && { frame_ref }) };
+
+    return body;
+};
+
 /** dfo-apis' share slot card read: `componentRead` with the frame the card
  *  is drawn on, `drawnOn`, as the top-level `frame` the share's history
  *  lists, and the slot's `freshness`. */

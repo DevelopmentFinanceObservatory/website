@@ -1,10 +1,8 @@
 /**
- * The hooks `useChat`, the canvas hooks, `useLiveCards` and
- * `useDatasetDownload` call (useState, useRef, useMemo, useCallback,
- * useEffect, useLayoutEffect, useEffectEvent, useSyncExternalStore), run
- * outside React so node --test can drive a hook. A test bundles the hook with
- * `react` aliased to this
- * module (loadUseChat). `renderHook` renders once, and renders again on
+ * The hooks `useChat`, the canvas hooks and `useLiveCards` call (useState,
+ * useRef, useMemo, useCallback, useEffect, useLayoutEffect, useEffectEvent,
+ * useSyncExternalStore), run outside React so node --test can drive a hook. A
+ * test bundles the hook with `react` aliased to this module (loadUseChat). `renderHook` renders once, and renders again on
  * `rerender` and on the microtask after each state change (or, with
  * `rendersLater`, on a later task, as React's scheduler does in a browser, so
  * work done in the same task as the state change sees no render), running the

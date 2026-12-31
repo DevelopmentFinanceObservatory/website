@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
-import { protectedShareReadsEnabled, type SharesBackend } from '@/lib/chat/apisShares';
-import { componentPagesEnabled } from '@/lib/components/paths';
+import type { SharesBackend } from '@/lib/chat/apisShares';
 import { legacyShareReadPolicy, withdrawnComponentPage } from '@/lib/components/shareReadPolicy';
 import { setApisCaller } from '@/lib/proxy/caller';
 import { searchApiBase } from '@/lib/searchApi';
@@ -135,38 +134,35 @@ const SHARE_READ = /^\/(?:embed\/|api\/|s\/[^/]+\/data\.csv$)/;
  * page by its code is served by the page's id, at the address asked for.
  */
 export const proxy = async (request: NextRequest) => {
-    const componentPages = componentPagesEnabled();
+    const backend: SharesBackend = {
+        // Read by a share's path alone, so every other page is served by a
+        // local server without SEARCH_API_BASE, which this throws on.
+        get base() {
+            return searchApiBase();
+        },
+        fetch: apisFetch,
+        nameCaller: (headers) => setApisCaller(headers, request.headers, 'website'),
+        signal: request.signal,
+    };
+    const legacy = await legacyShareReadPolicy(
+        backend,
+        request,
+        request.nextUrl,
+        apisFirstPartyFetch,
+    );
+
+    if (legacy instanceof Response) return legacy;
+
     let served: URL | null = null;
 
-    if (protectedShareReadsEnabled()) {
-        const backend: SharesBackend = {
-            base: searchApiBase(),
-            fetch: apisFetch,
-            nameCaller: (headers) => setApisCaller(headers, request.headers, 'website'),
-            signal: request.signal,
-        };
-        const legacy = await legacyShareReadPolicy(
-            backend,
-            request,
-            request.nextUrl,
-            componentPages,
-            process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED === 'true',
-            apisFirstPartyFetch,
-        );
-
-        if (legacy instanceof Response) return legacy;
-
-        if (legacy) {
-            served = request.nextUrl.clone();
-            served.pathname = legacy.serve;
-        }
-
-        const gone =
-            componentPages &&
-            (await withdrawnComponentPage(backend, request, served ?? request.nextUrl));
-
-        if (gone) return gone;
+    if (legacy) {
+        served = request.nextUrl.clone();
+        served.pathname = legacy.serve;
     }
+
+    const gone = await withdrawnComponentPage(backend, request, served ?? request.nextUrl);
+
+    if (gone) return gone;
 
     if (SHARE_READ.test(request.nextUrl.pathname)) {
         return served ? NextResponse.rewrite(served) : NextResponse.next();

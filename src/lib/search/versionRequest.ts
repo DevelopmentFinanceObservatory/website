@@ -1,6 +1,5 @@
 /**
- * A dataset download on the `/v2` version path, taken while
- * V2_VERSIONS_ENABLED is on (versionsSetting.ts). The version request
+ * A dataset download on the `/v2` version path. The version request
  * (route 8, `POST /v2/datasets/{id}/versions` with `{}` and `Prefer: wait`)
  * answers the stored or new version's facts, or 202 with a job. The job is
  * read (route 12, `GET /v2/jobs/{id}`, also with `Prefer: wait`) until it
@@ -16,7 +15,6 @@
 import { apisCall, globalFetch } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 
-import type { OperationProgress } from './operationPoll.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
 import { isProblem } from './v2/problem.ts';
 import type { FileDigest, Job, Problem, VersionFacts } from './v2/types.ts';
@@ -32,8 +30,7 @@ const WAIT = 'wait=25';
  *  finished, so a server that ignores `Prefer` is not read back to back. */
 const JOB_READ_PAUSE_MS = 1000;
 
-/** Longer than the worker's own 30-minute task limit, as for the v1
- *  operation poll (operationPoll.ts). */
+/** Longer than the worker's own 30-minute task limit. */
 const JOB_DEADLINE_MS = 35 * 60 * 1000;
 
 /** One file of a version, as the facts list it: its data link (route 11),
@@ -45,7 +42,7 @@ export type VersionFile = FileDigest;
 /** The format a version's one bundle is built from: the bundle zips this
  *  format's file with the README, sources and citation, so only a download
  *  of this format can arrive as the bundle. */
-export const BUNDLE_FORMAT = 'csv';
+const BUNDLE_FORMAT = 'csv';
 
 /** Which file of a version a download wants: the viewer's format and bundle
  *  choice, or the `sha256:<hex>` digest of a file captured earlier. */
@@ -65,7 +62,7 @@ export type FileState =
  *  under its `name` in the facts' `files` (`bundle`, or a format), `open`,
  *  the address the browser opens for it, the file's link in the facts
  *  (openableFile), and `keep`, the digest
- *  the pin door keeps the version by (keepDigest). */
+ *  a citation keeps the version by (keepDigest). */
 export type VersionDownload = {
     version: string;
     dataset: string;
@@ -75,8 +72,9 @@ export type VersionDownload = {
     keep: string | null;
 };
 
-/** The digest the pin door keeps a `/v2` version by: `sha256:` and the
- *  SHA-256 of its CSV file, which a snapshot capture keeps it by too. Null when the facts list no CSV digest. */
+/** The digest a citation keeps a `/v2` version by: `sha256:` and the
+ *  SHA-256 of its CSV file, which a
+ *  snapshot capture keeps it by too. Null when the facts list no CSV digest. */
 export const keepDigest = (facts: { files?: Record<string, VersionFile> }): string | null => {
     const sha256 = facts.files?.[BUNDLE_FORMAT]?.sha256;
 
@@ -141,8 +139,8 @@ export const fileFor = (
  *  `detail` as the message, read as downloadFailureMessage reads any
  *  Datasets refusal. A refusal the API sent as a problem document carries it
  *  whole as `problem`, with its `action` and `next`. `retryable` says whether
- *  asking again can succeed (refusalRetryable). A file not written yet
- *  also carries `retryAfter`, the seconds to wait as a `Retry-After` value. */
+ *  asking again can succeed (refusalRetryable). A file not written yet, and a
+ *  refusal sent with a `Retry-After`, carry that value as `retryAfter`. */
 export type VersionPathError = Error & {
     status: number;
     code: string | null;
@@ -174,7 +172,8 @@ export const refusalSentence = (error: Error): string => {
     return code === 'allowance_exhausted' ? `${said} Try again tomorrow.` : said;
 };
 
-const refusal = (answer: unknown, status: number): VersionPathError => {
+const refusal = (answer: unknown, status: number, headers?: Headers): VersionPathError => {
+    const retryAfter = headers?.get('Retry-After');
     const body = namedWithdrawal(answer);
     const record = (body ?? {}) as { code?: unknown; detail?: unknown; title?: unknown };
     const message =
@@ -189,6 +188,7 @@ const refusal = (answer: unknown, status: number): VersionPathError => {
         code: typeof record.code === 'string' ? record.code : null,
         retryable: refusalRetryable(body, status),
         ...(isProblem(body) ? { problem: body } : {}),
+        ...(retryAfter ? { retryAfter } : {}),
     });
 };
 
@@ -292,9 +292,6 @@ export type RequestVersionOptions = {
     /** The site's address of `/v2`, '' for the page's own origin. */
     base?: string;
     signal?: AbortSignal;
-    /** Rows written against the estimate, on every read of a running job
-     *  whose estimate is known. */
-    onProgress?: (progress: OperationProgress) => void;
     fetchImpl?: Fetch;
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
@@ -304,15 +301,6 @@ export type RequestVersionOptions = {
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const json = (res: Response): Promise<unknown> => res.json().catch(() => null);
-
-const reportProgress = (job: Job, onProgress: RequestVersionOptions['onProgress']) => {
-    const written = job.progress?.rows_written;
-    const estimated = job.progress?.rows_estimated;
-
-    if (typeof written === 'number' && typeof estimated === 'number') {
-        onProgress?.({ rows_written: written, estimate_rows: estimated });
-    }
-};
 
 /**
  * Requests the latest version of dataset `specId` and resolves to the file
@@ -340,7 +328,6 @@ export async function requestVersionFacts(
     {
         base = '',
         signal,
-        onProgress,
         fetchImpl = globalFetch,
         sleep = defaultSleep,
         now = Date.now,
@@ -362,7 +349,7 @@ export async function requestVersionFacts(
 
     if (requested.status !== 202) {
         if (!requested.ok) {
-            throw refusal(body, requested.status);
+            throw refusal(body, requested.status, requested.headers);
         }
 
         if (!isFacts(body)) throw unreadable('The version request', requested.status);
@@ -417,8 +404,6 @@ export async function requestVersionFacts(
 
     try {
         while (!job.done) {
-            reportProgress(job, onProgress);
-
             const started = now();
             const jobRead = await read(jobHref, {
                 headers: { Prefer: WAIT },
@@ -426,7 +411,7 @@ export async function requestVersionFacts(
             });
 
             if (!jobRead.res.ok) {
-                throw refusal(jobRead.body, jobRead.res.status);
+                throw refusal(jobRead.body, jobRead.res.status, jobRead.res.headers);
             }
 
             if (!isJob(jobRead.body)) throw unreadable('The job read', jobRead.res.status);
@@ -451,7 +436,7 @@ export async function requestVersionFacts(
 
         const { res, body: facts } = await read(result.href);
 
-        if (!res.ok) throw refusal(facts, res.status);
+        if (!res.ok) throw refusal(facts, res.status, res.headers);
         if (!isFacts(facts)) throw unreadable('The version read', res.status);
 
         return facts;

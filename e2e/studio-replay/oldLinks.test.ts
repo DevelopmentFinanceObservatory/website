@@ -1,6 +1,5 @@
 /**
- * One reader's journey over the production build with every v2 switch on and
- * every v1 route group retired: search, edited and saved links, a stored
+ * One reader's journey over the production build: search, edited and saved links, a stored
  * share and its file, a share made and withdrawn, a legacy card's rows and
  * the Graph bridge. The stub dfo-apis serves the v2 and internal routes
  * alone, so any call to a public v1 route fails the test.
@@ -14,7 +13,7 @@ import test from 'node:test';
 import { chromium } from 'playwright-core';
 
 import { makeReader } from './account.ts';
-import { startSite } from './site.ts';
+import { serviceSettings, startSite } from './site.ts';
 import { apisCall } from '../../src/lib/apis/call.ts';
 import { schemaBody } from '../../src/lib/graphExplorer/test/fixtures.ts';
 import {
@@ -29,6 +28,7 @@ import {
 } from '../../src/lib/search/v2/test/fixtures/streams.ts';
 import { CACHE, problemBody, versionFacts } from '../../src/lib/test/contractBodies.ts';
 import { checkedServer } from '../../src/lib/test/contractReplies.ts';
+import { SERVICE_TOKEN } from '../../src/lib/test/siteProof.ts';
 
 const FIRST_SHARD = /^(?:1\/\d+)?$/.test(process.env.STUDIO_REPLAY_SHARD ?? '');
 
@@ -39,7 +39,6 @@ const share = 'OldS1234';
 const guestShare = 'Guest123';
 const ownerShare = 'Owner123';
 const card = 'cmp_00000000000000000000000002';
-const proof = 'old-links-refresh';
 const factsPath = `/v2/datasets/${dataset}/versions/${version}`;
 const dataPath = `${factsPath}/data?format=csv`;
 const signedUrl = 'https://storage.googleapis.com/published/saved.csv';
@@ -142,7 +141,10 @@ test(
                     return missing();
                 };
 
-                if (path.startsWith('/internal/') && req.headers['x-dfo-principal'] !== proof) {
+                if (
+                    path.startsWith('/internal/') &&
+                    req.headers['x-dfo-service-token'] !== SERVICE_TOKEN
+                ) {
                     req.resume();
                     return refuse();
                 }
@@ -252,22 +254,9 @@ test(
         const reader = await makeReader();
         const site = await startSite(reader, {
             SEARCH_API_BASE: `http://127.0.0.1:${address.port}`,
-            LIVE_REFRESH_PRINCIPAL: proof,
+            ...serviceSettings(),
             DFO_CALLER_PRINCIPAL: 'old-links-caller',
-            CALLER_HMAC_KEY: 'old-links-test-key',
-            V2_VERSIONS_ENABLED: 'true',
-            V2_SEARCH_ENABLED: 'true',
-            V2_COMPONENTS_ENABLED: 'true',
-            V2_GRAPH_ENABLED: 'true',
             GRAPH_EXPLORER_EMAIL_DOMAINS: 'example.test',
-            V1_ROUTE_RETIREMENTS: JSON.stringify([
-                'datasets',
-                'graph',
-                'search',
-                'components',
-                'share-slots',
-                'share-writes',
-            ]),
         }).catch(async (error: unknown) => {
             await reader.close();
             throw error;

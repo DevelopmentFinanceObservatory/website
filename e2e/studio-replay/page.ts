@@ -5,8 +5,13 @@
  */
 import type { Browser, Page } from 'playwright-core';
 
+import '../../src/lib/test/serverModules.ts';
+
 import { type Act, type Frame, type Scenario } from './scenario.ts';
 import { Player, serveHarness } from './harness.ts';
+import { CALLER_KEY } from './site.ts';
+
+const { GUEST_COOKIE, issueGuestCookie } = await import('../../src/lib/tokens/guest.ts');
 
 export type Layout = 'classic' | 'prompt';
 
@@ -48,7 +53,7 @@ const neighbour = (method: string, pathname: string): { status: number; body: un
         },
     });
 
-    if (/^\/api\/(v1\/)?(source-doc|graph\/documentation)\//.test(pathname)) {
+    if (/^\/api\/source-doc\//.test(pathname)) {
         return missing('No documentation is recorded.');
     }
 
@@ -107,6 +112,11 @@ export const openStudio = async (
             await harness.close();
             throw new Error(`setup: the site does not sign the reader in (${session.status()})`);
         }
+    } else {
+        // A verified guest, as POST /api/guest makes one.
+        await context.addCookies([
+            { name: GUEST_COOKIE, value: issueGuestCookie(CALLER_KEY), url: siteUrl },
+        ]);
     }
 
     // A control the layout does not draw fails the run in 10 s.
@@ -148,10 +158,7 @@ export const openStudio = async (
 
         const { pathname, search } = url;
 
-        if (
-            pathname.startsWith('/api/studio/') ||
-            pathname.startsWith('/api/presentation/components/')
-        ) {
+        if (pathname.startsWith('/api/studio/')) {
             return route.continue({ url: `${harness.url}${pathname}${search}` });
         }
 

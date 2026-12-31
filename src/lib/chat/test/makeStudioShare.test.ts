@@ -5,6 +5,7 @@ import { createShare, SharesError } from '../apisShares.ts';
 import type { SavedConversation } from '../history.ts';
 import { makeStudioShare } from '../makeStudioShare.ts';
 import { studioShareBody } from '../sharePayload.ts';
+import { storeFetches } from '../../test/contractBodies.ts';
 
 const chart = (id: string, extra: Record<string, unknown> = {}) => ({
     kind: 'chart',
@@ -17,7 +18,7 @@ const chart = (id: string, extra: Record<string, unknown> = {}) => ({
     ...extra,
 });
 
-const WIDGETS = [chart('c1', { ref: { component_id: 'cmp_a', revision: 2 } }), chart('c2')];
+const WIDGETS = [chart('c1', { ref: { component_id: 'cmp_a0000000', revision: 2 } }), chart('c2')];
 
 const saved = {
     id: 'conv-1',
@@ -51,7 +52,7 @@ const backendOf = (refusal: Response) => {
 
     return {
         bodies,
-        backend: { base: 'https://apis.example', fetch: fetcher, nameCaller: () => {} },
+        backend: { base: 'https://apis.example', ...storeFetches(fetcher), nameCaller: () => {} },
     };
 };
 
@@ -74,7 +75,7 @@ test('a snapshot whose frames expired is made again with every card stored', asy
 
         assert.equal(created.id, 'Ab3dEf7h', kind);
         assert.equal(bodies.length, 2, kind);
-        assert.deepEqual(bodies[0]?.cards, [{ component_id: 'cmp_a', revision: 2 }]);
+        assert.deepEqual(bodies[0]?.cards, [{ component_id: 'cmp_a0000000', revision: 2 }]);
         assert.deepEqual(bodies[1]?.cards, [], kind);
         assert.deepEqual(bodies[1]?.payload.widgets, WIDGETS, kind);
     }
@@ -92,7 +93,7 @@ test('a share made again and refused for withdrawn data is not made a third time
             createShare(
                 {
                     base: 'https://apis.example',
-                    fetch: async () => answers[creates++]!,
+                    ...storeFetches(async () => answers[creates++]!),
                     nameCaller: () => {},
                 },
                 body,

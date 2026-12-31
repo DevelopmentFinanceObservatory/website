@@ -10,6 +10,7 @@ import {
     componentJson,
     problemReply,
 } from '../../../lib/test/contractBodies.ts';
+import { SERVICE_TOKEN, withMetadata } from '../../../lib/test/siteProof.ts';
 
 const APIS = 'http://127.0.0.1:29996';
 const SHARE = 'Abcd1234';
@@ -20,7 +21,7 @@ const PAGE_ID = 'comp_00000000000000000000000001';
 const PAGE = `/v2/components/${PAGE_ID}`;
 const DRAWING = `/internal/presentation/components/${PAGE_ID}/drawing`;
 process.env.SEARCH_API_BASE = APIS;
-process.env.LIVE_REFRESH_PRINCIPAL = 'withdrawn-test-refresh';
+process.env.K_SERVICE = 'website';
 
 registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -49,22 +50,22 @@ const request = (pathname: string, method = 'GET') =>
 const gone = (code = 'component_withdrawn') => problemReply(410, code);
 
 test('a withdrawn alias blocks cached page, embed and slot responses without redirects', async (t) => {
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    delete process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED;
     const seen: string[] = [];
     t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (input: string | URL, init: RequestInit) => {
-            const url = new URL(input);
-            assert.equal(url.origin, APIS);
-            assert.equal(init?.cache, 'no-store');
-            assert.equal(init?.redirect, 'manual');
-            assert.equal(new Headers(init.headers).get('if-none-match'), null);
-            assert.equal(new Headers(init.headers).get('if-modified-since'), null);
-            seen.push(url.pathname);
-            return url.pathname === ALIAS ? gone() : new Response('Cached legacy data');
-        }),
+        withMetadata(
+            apisReplies(async (input: string | URL, init: RequestInit) => {
+                const url = new URL(input);
+                assert.equal(url.origin, APIS);
+                assert.equal(init?.cache, 'no-store');
+                assert.equal(init?.redirect, 'manual');
+                assert.equal(new Headers(init.headers).get('if-none-match'), null);
+                assert.equal(new Headers(init.headers).get('if-modified-since'), null);
+                seen.push(url.pathname);
+                return url.pathname === ALIAS ? gone() : new Response('Cached legacy data');
+            }),
+        ),
     );
     const reads = [
         [`/s/${SHARE}`, 'GET', 'html'],
@@ -104,14 +105,9 @@ test('a withdrawn alias blocks cached page, embed and slot responses without red
         seen,
         reads.map(() => ALIAS),
     );
-    delete process.env.V2_COMPONENTS_ENABLED;
-    assert.equal(next(await proxy(request(`/embed/${SHARE}`))), true);
-    assert.equal(seen.length, reads.length);
 });
 
 test('withdrawal also wins over a redirect candidate and retains fallback on other responses', async (t) => {
-    process.env.V2_COMPONENTS_ENABLED = 'true';
-    process.env.V2_COMPONENT_SHARE_REDIRECTS_ENABLED = 'true';
     // Next's testing import patches console.error into a call that throws
     // outside a request.
     const logged = t.mock.method(console, 'error', () => {});
@@ -121,45 +117,47 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
     t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (input: string | URL) => {
-            const path = new URL(input).pathname;
-            calls.push(path);
-            if (path === ALIAS) return alias();
-            if (path === DRAWING) return target();
-            if (path === PAGE) {
-                return componentJson({
-                    ...COMPONENT_BASE,
-                    id: PAGE_ID,
-                    kind: 'page',
-                    live: false,
-                    items: [],
-                });
-            }
-            assert.equal(path, SHARE_READ);
-            return Response.json({
-                id: SHARE,
-                title: 'Cached legacy share',
-                kind: 'canvas',
-                mode: 'snapshot',
-                revision: 1,
-                created_at: '2026-12-17T00:00:00Z',
-                payload: null,
-                slots: [
-                    {
-                        slot: 1,
-                        served_since: null,
-                        card: {
-                            component_id: 'cmp_00000000000000000000000002',
-                            revision: 1,
-                            frame: {
-                                spec_id: 'spec_00000000000000000000000000000061',
-                                content_version: 'cv_00000000000000000000000000000061',
+        withMetadata(
+            apisReplies(async (input: string | URL) => {
+                const path = new URL(input).pathname;
+                calls.push(path);
+                if (path === ALIAS) return alias();
+                if (path === DRAWING) return target();
+                if (path === PAGE) {
+                    return componentJson({
+                        ...COMPONENT_BASE,
+                        id: PAGE_ID,
+                        kind: 'page',
+                        live: false,
+                        items: [],
+                    });
+                }
+                assert.equal(path, SHARE_READ);
+                return Response.json({
+                    id: SHARE,
+                    title: 'Cached legacy share',
+                    kind: 'canvas',
+                    mode: 'snapshot',
+                    revision: 1,
+                    created_at: '2026-12-17T00:00:00Z',
+                    payload: null,
+                    slots: [
+                        {
+                            slot: 1,
+                            served_since: null,
+                            card: {
+                                component_id: 'cmp_00000000000000000000000002',
+                                revision: 1,
+                                frame: {
+                                    spec_id: 'spec_00000000000000000000000000000061',
+                                    content_version: 'cv_00000000000000000000000000000061',
+                                },
                             },
                         },
-                    },
-                ],
-            });
-        }),
+                    ],
+                });
+            }),
+        ),
     );
 
     assert.equal((await proxy(request(`/s/${SHARE}`))).status, 410);
@@ -200,17 +198,18 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
 });
 
 test("a withdrawn component's page answers 410 in the embed's words, and any other read is left to the page", async (t) => {
-    process.env.V2_COMPONENTS_ENABLED = 'true';
     const logged = t.mock.method(console, 'error', () => {});
     let answer = () => gone();
     const calls: string[] = [];
     t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (input: string | URL) => {
-            calls.push(new URL(input).pathname);
-            return answer();
-        }),
+        withMetadata(
+            apisReplies(async (input: string | URL) => {
+                calls.push(new URL(input).pathname);
+                return answer();
+            }),
+        ),
     );
     const page = `/s/${PAGE.split('/').at(-1)}`;
     const embedWords = /<p>([^<]+)<\/p>/.exec(
@@ -263,28 +262,27 @@ test("a withdrawn component's page answers 410 in the embed's words, and any oth
     assert.deepEqual(calls, []);
 });
 
-test('historical share metadata withdrawal blocks pages with only the versions switch enabled', async (t) => {
-    delete process.env.V2_COMPONENTS_ENABLED;
-    process.env.V2_VERSIONS_ENABLED = 'true';
-    t.after(() => {
-        delete process.env.V2_VERSIONS_ENABLED;
-    });
+test('historical share metadata withdrawal blocks pages that no component replaces', async (t) => {
     const calls: string[] = [];
     t.mock.method(
         globalThis,
         'fetch',
-        apisReplies(async (input, init) => {
-            const { origin, pathname } = new URL(String(input));
-            assert.equal(origin, APIS);
-            assert.equal(pathname, SHARE_READ);
-            assert.equal(init?.cache, 'no-store');
-            assert.equal(init?.redirect, 'manual');
-            const outbound = new Headers(init?.headers);
-            assert.equal(outbound.get('x-dfo-principal'), 'withdrawn-test-refresh');
-            assert.equal(outbound.get('if-none-match'), null);
-            calls.push(pathname);
-            return gone('version_withdrawn');
-        }),
+        withMetadata(
+            apisReplies(async (input, init) => {
+                const { origin, pathname } = new URL(String(input));
+                assert.equal(origin, APIS);
+                assert.equal(init?.cache, 'no-store');
+                assert.equal(init?.redirect, 'manual');
+                calls.push(pathname);
+                if (pathname === ALIAS) return problemReply(404, 'not_found');
+
+                assert.equal(pathname, SHARE_READ);
+                const outbound = new Headers(init?.headers);
+                assert.equal(outbound.get('x-dfo-service-token'), SERVICE_TOKEN);
+                assert.equal(outbound.get('if-none-match'), null);
+                return gone('version_withdrawn');
+            }),
+        ),
     );
     for (const [pathname, method] of [
         [`/s/${SHARE}`, 'GET'],
@@ -296,5 +294,5 @@ test('historical share metadata withdrawal blocks pages with only the versions s
         assert.equal(response.headers.get('x-robots-tag'), 'noindex');
         if (method === 'HEAD') assert.equal(await response.text(), '');
     }
-    assert.deepEqual(calls, [SHARE_READ, SHARE_READ]);
+    assert.deepEqual(calls, [ALIAS, SHARE_READ, ALIAS, SHARE_READ]);
 });

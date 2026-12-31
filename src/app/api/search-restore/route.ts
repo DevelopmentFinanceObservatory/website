@@ -15,7 +15,6 @@ import {
     ENCODED_PERMALINK_LIMIT,
     PERMALINK_LIMIT,
 } from '@/lib/search/permalink';
-import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 
 const invalidLink = () =>
     requestInvalidProblem(
@@ -43,7 +42,7 @@ const prepare = async (request: NextRequest): Promise<string | Response> => {
 };
 
 export const POST = async (request: NextRequest): Promise<Response> => {
-    if (!searchV2Enabled() || requestSurface(request.headers) !== 'website') {
+    if (requestSurface(request.headers) !== 'website') {
         return v2NotFoundProblem(request.nextUrl.pathname);
     }
 

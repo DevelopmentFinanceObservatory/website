@@ -1,5 +1,5 @@
 import { apisCall } from '../apis/call.ts';
-import { ApisProofError, ApisRedirectError } from '../apisAuth.ts';
+import { ApisRedirectError } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { isFrameRow } from '../search/v2/datasets.ts';
@@ -336,9 +336,7 @@ export const passingFaults = ({ problems }: Component): ItemFault[] =>
 
 /** The code of a call that got no reply the site takes. */
 const unsentCode = (error: unknown): string =>
-    error instanceof ApisRedirectError || error instanceof ApisProofError
-        ? error.code
-        : 'backend_unreachable';
+    error instanceof ApisRedirectError ? error.code : 'backend_unreachable';
 
 /** Logs one drawing read of `component` that failed: its code, and the status of a reply. */
 export const logDrawingFailure = (component: string, error: unknown): void => {

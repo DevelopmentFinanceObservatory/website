@@ -66,6 +66,17 @@ export async function register(): Promise<void> {
         console.warn(error instanceof Error ? error.message : String(error));
     }
 
+    const { apisAddressProblem } = await import('./lib/proxy/apisAddress');
+    const addressProblem = apisAddressProblem(process.env);
+
+    if (addressProblem) {
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error(addressProblem);
+        }
+
+        console.warn(addressProblem);
+    }
+
     const { DOCS_UNCONFIGURED, docsCorpusSetting } = await import('./lib/docs/source/setting');
 
     if (!docsCorpusSetting()) {
@@ -115,22 +126,35 @@ export async function register(): Promise<void> {
         console.warn(error instanceof Error ? error.message : String(error));
     }
 
+    const { introspectionSettings } = await import('./lib/apiKeys/introspection');
+
+    if (
+        process.env.NODE_ENV === 'production' &&
+        keysEnabled() &&
+        !introspectionSettings(process.env)
+    ) {
+        // The /v2 gateway hands a caller's key to dfo-apis, which can check it only by
+        // asking this server. Without the answer every keyed call is a 401.
+        throw new Error(
+            'API_KEY_INTROSPECTION_ACCOUNTS and API_KEY_INTROSPECTION_AUDIENCE must be set while ' +
+                'API keys are on, because dfo-apis checks each key through this server.',
+        );
+    }
+
     const { checkVisitorKey } = await import('./lib/proxy/visitor');
     checkVisitorKey(process.env.NODE_ENV === 'production');
 
-    const { componentAccountsEnabled, recordComponentAccountsServed } =
-        await import('./lib/auth/componentAccounts');
-    const { visitorTokensEnabled } = await import('./lib/tokens/sign');
+    const { visitorTokensProblem } = await import('./lib/tokens/sign');
+    const tokensProblem = visitorTokensProblem();
 
-    if (visitorTokensEnabled() && !componentAccountsEnabled()) {
-        // A visitor token lets an account create components in dfo-apis, so a
-        // server that signs one must have recorded, below, that deleting the
-        // account asks dfo-apis to delete them.
-        throw new Error(
-            'V2_VISITOR_TOKENS_ENABLED is on while V2_COMPONENT_ACCOUNTS_ENABLED is off. ' +
-                'Visitor tokens let an account create components, which its deletion must remove. ' +
-                'Turn both on, or turn V2_VISITOR_TOKENS_ENABLED off.',
-        );
+    if (tokensProblem) {
+        // dfo-apis knows a signed-in visitor or a guest by the token this
+        // server signs, so without a key that signs none can create or manage a page.
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error(tokensProblem);
+        }
+
+        console.warn(tokensProblem);
     }
 
     const { resolveRuntimeConnection, connectCloudSqlRuntime, setCloudSqlRuntimeStream } =
@@ -147,9 +171,7 @@ export async function register(): Promise<void> {
         // than serve requests that can never reach a database. In dev,
         // throwing here would kill `next dev`'s server on every reload, so
         // warn and let src/lib/db/index.ts's pool fail requests instead.
-        // With component accounts on, the record below cannot be written, so
-        // no server may serve.
-        if (process.env.NODE_ENV === 'production' || componentAccountsEnabled()) {
+        if (process.env.NODE_ENV === 'production') {
             throw error;
         }
 
@@ -164,19 +186,24 @@ export async function register(): Promise<void> {
         setCloudSqlRuntimeStream(stream);
     }
 
-    if (componentAccountsEnabled()) {
-        // From the first server started with component accounts on, every
-        // account deletion must ask dfo-apis to delete the account's
-        // components, even after the setting is turned off. The record that
-        // says so is written here because Next serves no request until
-        // register() resolves: it is committed before this server can sign a
-        // visitor token or serve a component page. A failed write rejects
-        // register() in every environment. Next keeps that rejection, so the
-        // process stays up in production, answers every request with 500 and
-        // fails the startup probe.
-        const { db } = await import('./lib/db');
+    // Deleting an account must ask dfo-apis to delete the account's components.
+    // The record that has the database refuse any other deletion is written here
+    // because Next serves no request until register() resolves: it is committed
+    // before this server can sign a visitor token or serve a component page. In
+    // production a failed write rejects register(). Next keeps that rejection,
+    // so the process stays up, answers every request with 500 and fails the
+    // startup probe.
+    const { recordComponentAccountsServed } = await import('./lib/auth/componentAccounts');
+    const { db } = await import('./lib/db');
 
+    try {
         await recordComponentAccountsServed(db);
+    } catch (error) {
+        if (process.env.NODE_ENV === 'production') {
+            throw error;
+        }
+
+        console.warn('[db] the component accounts record could not be written', String(error));
     }
 }
 

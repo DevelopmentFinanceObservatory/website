@@ -65,9 +65,6 @@ export type TrackV2 = (name: string, props: Record<string, unknown>, page: strin
 export type DataSearchV2Options = {
     /** The server's STUDIO_ROUTING_ENABLED setting. */
     studioRouting: boolean;
-    /** The server's V2_STUDIO_SEED_ENABLED setting. Off, the hook asks
-     *  without the Studio route and `studio` opens nothing. */
-    studioSeed: boolean;
     /** A guest with no free Studio prompt left is offered Studio, not moved. */
     guestOutOfPrompts: boolean;
     navigate: (href: string) => void;
@@ -108,7 +105,6 @@ export const editedQuestion = (parts: Part[]): string | null =>
 
 export const useDataSearchV2 = ({
     studioRouting,
-    studioSeed,
     guestOutOfPrompts,
     navigate,
     track,
@@ -247,12 +243,12 @@ export const useDataSearchV2 = ({
             startBase(text, source);
             run.run(text, {
                 studioRouting: optsIntoStudioRouting({
-                    enabled: studioRouting && studioSeed,
+                    enabled: studioRouting,
                     routingOff,
                 }),
             });
         },
-        [abandonAll, run, startBase, studioRouting, studioSeed, track, page],
+        [abandonAll, run, startBase, studioRouting, track, page],
     );
 
     const restore = useCallback(
@@ -341,8 +337,6 @@ export const useDataSearchV2 = ({
 
     const studio = useCallback(
         (trigger: HandoffTrigger, routed: { route: Route; traceId: string | null } | null) => {
-            if (!studioSeed) return;
-
             const handoffTrace = routed?.traceId ?? traceId;
             const seeds = handoffSeedsV2(shownParts);
             const seedToken = seeds.length > 0 ? storeSeeds(seeds) : null;
@@ -376,7 +370,6 @@ export const useDataSearchV2 = ({
             navigate(target.href);
         },
         [
-            studioSeed,
             query,
             edited,
             sentence,
@@ -475,7 +468,6 @@ export const useDataSearchV2 = ({
         act,
         retry,
         pickReading,
-        studioSeed,
         studio,
         studioClick,
         moveToStudio,

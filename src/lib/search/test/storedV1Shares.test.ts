@@ -1,8 +1,8 @@
 /**
  * Shares the v1 search page stored: fixtures/stored-v1-shares.json holds the
  * payloads it wrote, the share each reads back as, and the reader a download
- * of each part takes with V2_VERSIONS_ENABLED off and on. These payloads are
- * in dfo-apis for good, so their reading stays as it is.
+ * of each part takes. These payloads are in dfo-apis for good, so their
+ * reading stays as it is.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,19 +24,15 @@ const stored: Record<string, StoredShare> = JSON.parse(
 );
 
 /** The reader the download route takes for `part` of `share`. */
-const decide = (share: SearchShare, part: string, versions: boolean) => {
+const decide = (share: SearchShare, part: string) => {
     const query = new URLSearchParams(part === 'null' ? {} : { part });
     const target = selectShareDownload({ share, query });
 
     if (target.kind === 'refused') return { reader: 'refused', status: target.status };
 
-    const { kind, ...reader } = shareDownloadReader({ share, target, versions });
+    const { kind, ...reader } = shareDownloadReader({ share, target });
 
-    if (kind === 'version') return { reader: kind, ...reader };
-
-    return target.kind === 'snapshot'
-        ? { reader: kind, path: target.path, artifactDigest: target.artifactDigest }
-        : { reader: kind, path: target.path };
+    return { reader: kind, ...reader };
 };
 
 for (const [name, { mode, payload, read, downloads }] of Object.entries(stored)) {
@@ -56,10 +52,7 @@ for (const [name, { mode, payload, read, downloads }] of Object.entries(stored))
         assert.deepEqual(share, read);
 
         for (const [request, reader] of Object.entries(downloads)) {
-            const [, versions, part] = /^versions=(\w+) part=(\w+)$/.exec(request) ?? [];
-
-            assert.ok(part);
-            assert.deepEqual(decide(share, part, versions === 'true'), reader, request);
+            assert.deepEqual(decide(share, request.replace('part=', '')), reader, request);
         }
     });
 }

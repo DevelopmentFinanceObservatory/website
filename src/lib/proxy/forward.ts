@@ -3,7 +3,7 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 
 import { apisCall } from '@/lib/apis/call';
-import { apisFetch, apisFirstPartyFetch, ApisProofError, ApisRedirectError } from '@/lib/apisAuth';
+import { apisFetch, apisFirstPartyFetch, ApisRedirectError } from '@/lib/apisAuth';
 import { asRecord } from '@/lib/asRecord';
 import { keyDb } from '@/lib/db';
 
@@ -19,7 +19,7 @@ import {
     type Access,
     type AccessDeps,
 } from './access';
-import { API_KEY_HEADER, carriesKey } from './apiKey';
+import { API_KEY_HEADER, carriesKey, readApiKey } from './apiKey';
 import { failedOperation } from './failedOperation';
 import {
     accountCaller,
@@ -47,10 +47,10 @@ import {
     hitKey,
     refundDaily,
     ACCOUNT_DAILY_LIMIT,
-    ADDRESS_DAILY_LIMITS,
-    ANONYMOUS_DAILY_LIMITS,
-    BACKSTOP_LIMITS,
-    COOKIELESS_LIMITS,
+    ADDRESS_DAILY_LIMIT,
+    ANONYMOUS_DAILY_LIMIT,
+    BACKSTOP_LIMIT,
+    COOKIELESS_LIMIT,
     KEYED_LIMIT,
     LIMITS,
     type Surface,
@@ -58,39 +58,39 @@ import {
 import { readVisitor, visitorLimitsOn } from './visitor';
 
 /**
- * The platform proxy: the DFO APIs and the MCP servers mirrored 1:1 under
- * the site's own domain, so one public host serves the browser and outside
+ * The platform proxy: the DFO APIs and the MCP servers mirrored 1:1 under the
+ * site's own domain, so one public host serves the browser and outside
  * callers alike (most engine routes ship no CORS headers, and the harness
- * token must not reach a client). An /api/*, /openapi.json or /mcp call, and a
- * /codes call the route forwards, is rate-limited per IP: /mcp and the
- * Datasets API's routes below /api/v1/datasets/ each on their own
+ * token must not reach a client). An /api/*, /openapi.json or /mcp call, and
+ * a /codes call the route forwards, is rate-limited per IP: /mcp on its own
  * allowance, the rest on 'api' (src/lib/proxy/rateLimit; the X-RateLimit-*
  * headers and x-dfo-limit-tier go out only on a counted call). While visitor
- * limits are on, an anonymous 'api' or 'datasets' call with the site's
- * visitor token is counted per visitor instead (src/lib/proxy/access). Each
- * anonymous 'api' or 'datasets' call is also counted on a daily allowance,
- * the visitor's or the address's cookieless one, and on its address's daily
- * ceiling (src/lib/proxy/rateLimit's ANONYMOUS_DAILY_LIMITS and
- * ADDRESS_DAILY_LIMITS). A call on the 'api' or 'datasets'
- * surface may carry an API key, as `Authorization: Bearer dfo_…` or `X-API-Key: dfo_…`
- * (src/lib/proxy/apiKey), and is then counted against the key's account at
- * the account's limit on that surface and against the account's daily quota,
- * or refused with a 401 when the key is not valid (src/lib/proxy/access). A
- * Datasets API read the edge cache answers never reaches the proxy, so it is
- * neither counted nor checked. A route whose upstream counts its calls (`upstreamCounts`,
- * the `/v2` gateway) has a key checked and counts nothing here. A CORS preflight (an OPTIONS with Origin and
+ * limits are on, an anonymous 'api' call with the site's visitor token is
+ * counted per visitor instead (src/lib/proxy/access). Each anonymous 'api'
+ * call is also counted on a daily allowance, the visitor's or the address's
+ * cookieless one, and on its address's daily ceiling
+ * (src/lib/proxy/rateLimit's ANONYMOUS_DAILY_LIMIT and ADDRESS_DAILY_LIMIT).
+ * A call on the 'api' surface may carry an API key, as `Authorization: Bearer
+ * dfo_…` or `X-API-Key: dfo_…` (src/lib/proxy/apiKey), and is then counted
+ * against the key's account at the account's limit and against the account's
+ * daily quota, or refused with a 401 when the key is not valid
+ * (src/lib/proxy/access). A read the edge cache answers never reaches the
+ * proxy, so it is neither counted nor checked. A route whose upstream counts
+ * its calls (`upstreamCounts`, the `/v2` gateway) has a key checked and
+ * counts nothing here. A CORS preflight (an OPTIONS with Origin and
  * Access-Control-Request-Method) that forward() counts spends the 'preflight'
  * allowance of its address, apart from the call it clears, with no key,
- * visitor or daily count. On /mcp and on the Studio route a key is ignored: the call is anonymous and counted by
- * address. The key is never forwarded, on any route, in any header or scheme.
- * dfo-apis gets no caller Authorization at all. A call is forwarded with its
- * method, query, body, content headers, user-agent, x-dfo-client and every
- * mcp-* header (src/lib/proxy/headers), and the upstream's response streamed back: SSE
- * (search resolve, studio turns, MCP) and file downloads both depend on
- * nothing being buffered here. Every body goes back unencoded, as fetch
- * decoded it. Next drops the Content-Encoding and Content-Length of a route
- * handler's Response and does not compress one, so compression for clients
- * comes from Cloudflare in front of production.
+ * visitor or daily count. On /mcp and on the Studio route a key is ignored:
+ * the call is anonymous and counted by address. The key is forwarded only as
+ * the bearer of a call that sets `passKey` (the `/v2` gateway), whose
+ * upstream counts it. dfo-apis gets no caller Authorization at all. A call is
+ * forwarded with its method, query, body, content headers, user-agent,
+ * x-dfo-client and every mcp-* header (src/lib/proxy/headers), and the
+ * upstream's response streamed back: SSE (search resolve, studio turns, MCP)
+ * and file downloads both depend on nothing being buffered here. Every body
+ * goes back unencoded, as fetch decoded it. Next drops the Content-Encoding
+ * and Content-Length of a route handler's Response and does not compress one,
+ * so compression for clients comes from Cloudflare in front of production.
  *
  * An answer to a call that carries an Authorization or X-API-Key header,
  * whatever its value and whatever the status (a 304, 401 or 429 included),
@@ -101,9 +101,7 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * answer keeps the upstream's Cache-Control, or `no-cache` when it sends
  * none, and adds Authorization and X-API-Key to its Vary unless it is
  * `no-store`, so no cache, a browser's private one included, answers a keyed
- * call from a keyless copy (cacheForCaller). One a shared cache may store
- * (sharedCacheable) drops its X-RateLimit-* headers, since every later reader
- * would get them.
+ * call from a keyless copy (cacheForCaller).
  *
  * The first chunk of a body is read before the response goes out, so a body
  * that fails before its first byte is answered with a logged 502 problem
@@ -112,12 +110,11 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * so a failure there always takes the second form.
  *
  * Upstreams:
- *   /api/v1/search|datasets|graph/*, /api/v1/presentation/components|shares/*
- *                                    → SEARCH_API_BASE (dfo-apis, src/lib/searchApi)
- *   /openapi.json, /codes/{code}     → SEARCH_API_BASE, the same paths; the
- *                                    document is cut to this host's paths
- *                                    (src/lib/proxy/openapi)
- *   /api/v1/studio/turn|interrupt|cancel|composition|state|resume
+ *   /v2/*, /v/{cv}                   → SEARCH_API_BASE (dfo-apis, src/lib/searchApi)
+ *   /openapi.json                    → SEARCH_API_BASE's /v2/openapi.json, cut
+ *                                    to this host's paths (src/lib/proxy/openapi)
+ *   /codes/{code}                    → SEARCH_API_BASE, the same path
+ *   /api/studio/turn|interrupt|cancel|composition|state|resume
  *                                    → STUDIO_API_BASE (dfo-ai), STUDIO_TOKEN
  *
  * A call to SEARCH_API_BASE carries the site's ID token on Cloud Run
@@ -175,10 +172,10 @@ export const accessDeps: AccessDeps = {
     admit,
     anonymousLimits: {
         address: LIMITS,
-        cookieless: COOKIELESS_LIMITS,
-        backstop: BACKSTOP_LIMITS,
-        daily: ANONYMOUS_DAILY_LIMITS,
-        dailyAddress: ADDRESS_DAILY_LIMITS,
+        cookieless: COOKIELESS_LIMIT,
+        backstop: BACKSTOP_LIMIT,
+        daily: ANONYMOUS_DAILY_LIMIT,
+        dailyAddress: ADDRESS_DAILY_LIMIT,
     },
     visitorLimits: visitorLimitsOn,
     visitor: readVisitor,
@@ -244,6 +241,9 @@ export type ForwardOptions = {
     bearer?: string;
     // Mint a visitor token for the verified key owner, signed-in user or guest.
     visitorToken?: (headers: Headers, userId: string | null) => string | undefined;
+    // Send a caller's API key to dfo-apis as it came, in place of a visitor
+    // token for its account. dfo-apis then applies and counts its limits.
+    passKey?: boolean;
     // A public component create requires a verified visitor at this gateway.
     requireVisitor?: boolean;
     // Carry a server-minted visitor token to the Studio harness.
@@ -316,9 +316,11 @@ export type ForwardOptions = {
 // address instead.
 const SESSION_TIMEOUT_MS = 1_000;
 
-/** The account caller of the signed-in user `sessionUser` reads, or
- *  undefined for a guest, a read that fails and a read past the timeout. */
-const sessionId = async (sessionUser: () => Promise<string | null>): Promise<string | null> => {
+/** The signed-in user's id `sessionUser` reads, or null for a guest, a read
+ *  that fails and a read past the timeout. */
+export const sessionId = async (
+    sessionUser: () => Promise<string | null>,
+): Promise<string | null> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     try {
@@ -347,7 +349,7 @@ const sessionId = async (sessionUser: () => Promise<string | null>): Promise<str
 };
 
 // The visitor sees a refused first-party read as the card's failure alone, so the log names its
-// cause: a wrong proof and an unset one among them.
+// cause, a missing or refused service token among them.
 const logFirstPartyFailure = (
     target: string,
     { status, code }: { status?: number; code?: unknown },
@@ -398,7 +400,7 @@ const problemCode = (body: Buffer): unknown => {
 
 // Whether `target` is on dfo-apis, read from SEARCH_API_BASE at call time as
 // src/lib/apisAuth reads it.
-export const isApisTarget = (target: string): boolean => {
+const isApisTarget = (target: string): boolean => {
     const base = process.env.SEARCH_API_BASE?.trim();
 
     return (
@@ -522,17 +524,6 @@ const directivesOf = (cacheControl: string | null): Set<string> =>
 const anyCacheable = (cacheControl: string | null): boolean =>
     cacheControl !== null && !directivesOf(cacheControl).has('no-store');
 
-/** Whether a shared cache may store an answer that has `cacheControl`. */
-export const sharedCacheable = (cacheControl: string | null): boolean => {
-    const directives = directivesOf(cacheControl);
-
-    if (directives.has('no-store') || directives.has('private')) {
-        return false;
-    }
-
-    return ['public', 's-maxage', 'max-age'].some((name) => directives.has(name));
-};
-
 const appendVary = (headers: Headers, names: readonly string[]): void => {
     const present = new Set(
         (headers.get('vary') ?? '').split(',').map((name) => name.trim().toLowerCase()),
@@ -551,30 +542,22 @@ const appendVary = (headers: Headers, names: readonly string[]): void => {
 
 /**
  * Apply the module comment's caching rule to `response`, the headers of the
- * answer to a call with `request` headers. Returns whether a shared cache may store the
- * answer.
+ * answer to a call with `request` headers.
  */
-export const cacheForCaller = (request: Headers, response: Headers): boolean => {
+const cacheForCaller = (request: Headers, response: Headers): void => {
     if (carriesCredential(request)) {
         response.set('Cache-Control', KEYED_CACHE);
 
-        return false;
+        return;
     }
 
-    const cacheControl = response.get('cache-control');
-
-    if (anyCacheable(cacheControl)) {
+    if (anyCacheable(response.get('cache-control'))) {
         appendVary(response, CREDENTIAL_VARY);
     }
-
-    return sharedCacheable(cacheControl);
 };
 
-/**
- * forward() before the caching rule, for forwardDatasets, which sets a read's
- * Cache-Control itself and then applies the rule (cacheForCaller).
- */
-export const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
+/** forward() before the caching rule. */
+const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
     // An answer the proxy makes itself, rather than relays.
     const own = async (made: Response): Promise<Response> =>
         options.ownAnswer ? await options.ownAnswer(made) : made;
@@ -599,7 +582,6 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
                   surface,
                   keys: honorsKeys && keysOn,
                   headers: req.headers,
-                  keyLimits: options.visitorToken ? accessDeps : undefined,
               })
             : await decideAccess(accessDeps, {
                   surface,
@@ -627,6 +609,12 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
 
     if (options.identityEncoding) headers.set('accept-encoding', 'identity');
 
+    // A key this site cannot look up goes too, since dfo-apis checks it itself.
+    const presented =
+        options.passKey && (access.outcome === 'allowed' || access.outcome === 'unavailable')
+            ? readApiKey(req.headers)
+            : undefined;
+    const passedKey = presented?.kind === 'key' ? presented.key : undefined;
     const callerAuth = req.headers.get('authorization');
     const apisTarget = isApisTarget(options.target);
     const userId =
@@ -640,7 +628,10 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     let studioVisitor: string | undefined;
 
     try {
-        if (!isPreflight && apisTarget) visitor = options.visitorToken?.(req.headers, userId);
+        if (!isPreflight && apisTarget && !passedKey) {
+            visitor = options.visitorToken?.(req.headers, userId);
+        }
+
         if (!apisTarget) studioVisitor = await options.studioVisitorToken?.();
     } catch (error) {
         failedOperation('visitor_credential', error);
@@ -655,7 +646,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         );
     }
 
-    if (options.requireVisitor && !visitor) {
+    if (options.requireVisitor && !visitor && !passedKey) {
         return own(
             problem({
                 status: 401,
@@ -672,7 +663,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         );
     }
 
-    const bearer = visitor ?? options.bearer;
+    const bearer = passedKey ?? visitor ?? options.bearer;
 
     if (bearer) {
         headers.set('authorization', `Bearer ${bearer}`);
@@ -750,10 +741,8 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
             } as RequestInit));
     } catch (error) {
         if (options.firstParty && !req.signal.aborted) {
-            const refused = error instanceof ApisProofError || error instanceof ApisRedirectError;
-
             logFirstPartyFailure(options.target, {
-                code: refused ? error.code : 'backend_unreachable',
+                code: error instanceof ApisRedirectError ? error.code : 'backend_unreachable',
             });
         }
 

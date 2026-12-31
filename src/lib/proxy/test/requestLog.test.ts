@@ -31,6 +31,12 @@ test('requestLogEntry: kind and prerender for pages, API calls, RSC, prefetch an
         ['/api/v1/search', {}, 'api', false],
         ['/api', {}, 'api', false],
         ['/mcp', {}, 'api', false],
+        ['/v2', {}, 'api', false],
+        ['/v2/datasets/spec_a/versions', {}, 'api', false],
+        ['/v2/search/resolve', { rsc: '1' }, 'api', false],
+        ['/v/cv_a/data', {}, 'api', false],
+        ['/v2ray', {}, 'page', false],
+        ['/visualise', {}, 'page', false],
         ['/openapi.json', {}, 'api', false],
         ['/codes/rate_limited', {}, 'api', false],
         ['/apiary', {}, 'page', false],
@@ -111,6 +117,10 @@ test('isStaticAsset: framework files, images and fonts, outside the API paths', 
         ['/docs/guide.md', false],
         ['/api/v1/search', false],
         ['/api/v1/presentation/chart.png', false],
+        ['/v2/components/comp_a/image.png', false],
+        ['/v2/files/outfit.woff2', false],
+        ['/v/cv_a.svg', false],
+        ['/v2ray/logo.png', true],
     ];
 
     for (const [path, expected] of cases) {
@@ -334,28 +344,7 @@ test('logAccount: a signed-in resolve or share names the caller and account dige
     const unkeyed = accountFor({}, () => {});
     const userHash = exportDigest('user-1', 'export-key');
     const signedIn = async () => 'user-1';
-    const cases: [
-        string,
-        '/api/v1/search/resolve' | '/api/share',
-        () => Promise<string | null>,
-        typeof keyed,
-        unknown[],
-    ][] = [
-        [
-            'signed-in resolve',
-            '/api/v1/search/resolve',
-            signedIn,
-            keyed,
-            [
-                {
-                    severity: 'INFO',
-                    message: 'account',
-                    caller,
-                    user_hash: userHash,
-                    path: '/api/v1/search/resolve',
-                },
-            ],
-        ],
+    const cases: [string, '/api/share', () => Promise<string | null>, typeof keyed, unknown[]][] = [
         [
             'signed-in share',
             '/api/share',
@@ -371,11 +360,11 @@ test('logAccount: a signed-in resolve or share names the caller and account dige
                 },
             ],
         ],
-        ['guest', '/api/v1/search/resolve', async () => null, keyed, []],
+        ['guest', '/api/share', async () => null, keyed, []],
         ['unset key', '/api/share', signedIn, unkeyed, []],
         [
             'session read rejects',
-            '/api/v1/search/resolve',
+            '/api/share',
             () => Promise.reject(new Error('session=s3cret')),
             keyed,
             [],

@@ -29,7 +29,7 @@ export const CALLER_PRINCIPAL_HEADER = 'x-dfo-caller-principal';
 export const SURFACE_HEADER = 'x-dfo-surface';
 
 /** Where a call to dfo-apis comes from: the site's own pages, or an outside caller. */
-export type ApisSurface = 'website' | 'api';
+type ApisSurface = 'website' | 'api';
 
 // The hostname of an http or https URL such as a Referer or an Origin, null
 // for anything else, `null` included.

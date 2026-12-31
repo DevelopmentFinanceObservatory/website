@@ -11,9 +11,10 @@ import { SITE_ORIGIN } from '../../site.ts';
  * The docs API reference: one page per operation of the site's published
  * OpenAPI document (src/lib/proxy/openapi's publicOpenApi), at
  * /docs/reference/api/<surface>/<operation>. The surface is the operation's
- * first tag (Search, Datasets, Graph, Presentation, Codes), and the
- * operation's slug is its operationId without the surface's prefix, with
- * hyphens: `datasets_get_definition` is /docs/reference/api/datasets/get-definition.
+ * first tag (answers, datasets, versions), and the operation's slug is its
+ * operationId without the surface's prefix, with hyphens: `getDataset` is
+ * /docs/reference/api/datasets/get-dataset. The addresses of the v1
+ * operations' pages redirect to their successors (movedOperation).
  * Fumadocs OpenAPI builds the pages and their tree from the document under
  * a Fumadocs loader; this module adds the sidebar group, the Markdown twins
  * and the llms.txt entries. No Next.js or server-only imports, so
@@ -63,12 +64,52 @@ export const operationSlug = (
 
     if (id) {
         const prefix = surface ? `${slug(surface)}-` : '';
-        const name = slug(id);
+        const name = slug(id.replace(/([a-z0-9])([A-Z])/g, '$1-$2'));
 
         return (prefix && name.startsWith(prefix) && name.slice(prefix.length)) || name;
     }
 
     return slug(`${method} ${path}`);
+};
+
+// The v1 operations' pages, each by the page of the /v2 operation that does its work
+// (route-tombstones.json names the same successors).
+const MOVED: Readonly<Record<string, string>> = {
+    'search/resolve': 'answers/resolve-question',
+    'search/get-capabilities': 'service/get-service',
+    'search/get-json-schema': 'service/get-open-api',
+    'datasets/get-capabilities': 'service/get-service',
+    'datasets/get-json-schema': 'service/get-open-api',
+    'datasets/get-definition': 'datasets/get-dataset',
+    'datasets/get-definition-options': 'datasets/get-dataset-options',
+    'datasets/register': 'datasets/post-dataset',
+    'datasets/mint': 'versions/request-version',
+    'datasets/get-operation': 'jobs/get-job',
+    'datasets/list-versions': 'versions/list-versions',
+    'datasets/get-snapshot': 'versions/get-version',
+    'datasets/get-version-file': 'versions/get-data',
+    'datasets/get-observations': 'versions/get-data',
+    'graph/get-capabilities': 'service/get-service',
+    'graph/get-json-schema': 'service/get-open-api',
+    'graph/get-node': 'nodes/get-node-detail',
+    'graph/get-documentation': 'nodes/get-node-detail',
+    'graph/list-members': 'nodes/get-node-members',
+    'graph/get-nodes': 'nodes/get-nodes',
+    'graph/list-sources': 'nodes/get-nodes',
+    'graph/list-variables': 'nodes/get-nodes',
+    'graph/resolve': 'nodes/get-nodes',
+    'presentation/get-capabilities': 'service/get-service',
+    'presentation/create-component': 'components/create-component',
+    'presentation/read-component': 'components/get-component',
+    'presentation/revise-component': 'components/revise-component',
+};
+
+/** The address of the page that replaces the v1 operation's page at `slugs`
+ *  below /docs/reference/api, if one does. */
+export const movedOperation = (slugs: readonly string[]): string | undefined => {
+    const key = slugs.join('/');
+
+    return Object.hasOwn(MOVED, key) ? `${API_REFERENCE_URL}/${MOVED[key]}` : undefined;
 };
 
 /** One operation's page, as the twins and llms.txt list it. */

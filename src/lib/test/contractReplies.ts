@@ -389,6 +389,9 @@ export const contractExempt = <T extends Response | ServerResponse>(
     return reply;
 };
 
+/** Whether `contractExempt` marked `reply`. */
+export const isContractExempt = (reply: Response): boolean => exempt.has(reply);
+
 const reasonOf = (reply: Response): string | undefined => {
     const sent = reply.headers.get(EXEMPT_HEADER);
 

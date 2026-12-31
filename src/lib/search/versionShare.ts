@@ -1,4 +1,4 @@
-import { apisCall } from '../apis/call.ts';
+import { namingCaller } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
 import { accountCaller, countedBucket, setApisCaller } from '../proxy/caller.ts';
@@ -8,8 +8,8 @@ import type { VersionFacts } from './v2/types.ts';
 import { requestVersionFacts } from './versionRequest.ts';
 
 /**
- * Search shares of a v2 answer, made while V2_SEARCH_ENABLED is on. The
- * share is one create on the shares door (`POST /api/presentation/shares`)
+ * Search shares of a v2 answer. The share is one create on the shares door
+ * (`POST /internal/presentation/shares`)
  * naming `answer`: the query and, per part, its identity version 2 dataset,
  * its question and the `cv_` the page drew its chart from. dfo-apis reads
  * each dataset's definition and version, keeps a snapshot's versions, and
@@ -225,13 +225,7 @@ export const versionShareDeps = ({
         requestVersionFacts(dataset, {
             base,
             deadlineMs,
-            fetchImpl: (url, init) => {
-                const headers = new Headers(init?.headers);
-
-                nameCaller(headers);
-
-                return apisCall(fetchImpl, url, { ...init, headers });
-            },
+            fetchImpl: namingCaller(fetchImpl, nameCaller),
         }),
     makeShare,
 });

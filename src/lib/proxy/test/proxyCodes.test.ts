@@ -41,7 +41,6 @@ test('proxyCodeEntry: the body has the API registry entry shape, titled as the p
         code,
         classification: 'refusal',
         definition: condition,
-        lifecycle: 'active',
         mappings: [],
         title: problem.title,
         detail: null,

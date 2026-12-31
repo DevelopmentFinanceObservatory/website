@@ -18,6 +18,7 @@ import { publicOpenApi, type OpenApiDocument } from '../../proxy/openapi.ts';
 import {
     buildApiReference,
     indexTwin,
+    movedOperation,
     operationAt,
     operationTwin,
     pageProps,
@@ -33,6 +34,14 @@ const upstream = JSON.parse(
 ) as OpenApiDocument;
 const document = publicOpenApi(upstream);
 const reference = await buildApiReference(document, '/api/docs/playground');
+
+// v1 pages with a clear successor, by surface.
+const V1_OPERATIONS = {
+    search: ['resolve', 'get-capabilities', 'get-json-schema'],
+    datasets: ['get-definition', 'register', 'mint', 'get-operation', 'get-version-file'],
+    graph: ['get-node', 'list-members', 'resolve'],
+    presentation: ['create-component', 'read-component', 'revise-component'],
+};
 
 const METHODS = new Set(['get', 'put', 'post', 'patch', 'delete']);
 
@@ -67,11 +76,11 @@ test('every operation the site publishes gets one page, at its surface and slug'
     );
 
     // The operationId without its surface's prefix, with hyphens.
+    assert.equal(operationAt(reference, ['datasets', 'get-dataset'])?.path, '/v2/datasets/{id}');
     assert.equal(
-        operationAt(reference, ['datasets', 'get-definition'])?.path,
-        '/api/v1/datasets/{id}',
+        operationAt(reference, ['answers', 'resolve-question'])?.path,
+        '/v2/search/resolve',
     );
-    assert.equal(operationAt(reference, ['search', 'resolve'])?.path, '/api/v1/search/resolve');
 });
 
 test('the Reference tab lists every operation under API, one folder per surface', () => {
@@ -109,7 +118,7 @@ test('the Reference tab lists every operation under API, one folder per surface'
         assert.ok(api, 'API group');
         assert.deepEqual(
             api.children.map((node) => node.name),
-            ['Search', 'Datasets', 'Codes'],
+            ['Answers', 'Datasets', 'Versions'],
         );
         assert.deepEqual(pageUrls(api.children).sort(), operationUrls);
         assert.ok(!pageUrls(use!.children).some((url) => url.startsWith('/docs/reference/')));
@@ -139,31 +148,31 @@ test('the Reference tab lists every operation under API, one folder per surface'
             'API',
             [
                 ['/docs/reference/api', "The HTTP API's operations by surface."],
-                ['/docs/reference/api/search/resolve', 'Resolve a plain-language data question.'],
                 [
-                    '/docs/reference/api/datasets/get-definition',
-                    'Read dataset definitions and versions.',
+                    '/docs/reference/api/answers/resolve-question',
+                    'Resolve a plain-language data question.',
                 ],
-                ['/docs/reference/api/codes/get-code', 'Look up a problem code.'],
+                ['/docs/reference/api/datasets/get-dataset', 'Read dataset definitions.'],
+                ['/docs/reference/api/versions/list-versions', 'Read dataset versions.'],
             ],
         ],
     ]);
     assert.match(
         tabListMarkdown(groups),
-        /^- \[Search\]\(\/docs\/reference\/api\/search\/resolve\.md\): Resolve a plain-language data question\.$/m,
+        /^- \[Answers\]\(\/docs\/reference\/api\/answers\/resolve-question\.md\): Resolve a plain-language data question\.$/m,
     );
 });
 
 test('a page carries only its own operation and the schemas it reaches, addressed to the site', () => {
-    const page = reference.source.getPage(['datasets', 'get-definition']);
+    const page = reference.source.getPage(['datasets', 'get-dataset']);
 
     assert.ok(page);
 
     const bundled = pageProps(page, 'https://site.test').payload.bundled as OpenApiDocument;
-    const item = bundled.paths['/api/v1/datasets/{id}'] as Record<string, unknown>;
+    const item = bundled.paths['/v2/datasets/{id}'] as Record<string, unknown>;
     const schemas = Object.keys(bundled.components?.schemas ?? {});
 
-    assert.deepEqual(Object.keys(bundled.paths), ['/api/v1/datasets/{id}']);
+    assert.deepEqual(Object.keys(bundled.paths), ['/v2/datasets/{id}']);
     assert.ok(item.get);
     assert.ok(Array.isArray(item.parameters));
     assert.equal(item.delete, undefined);
@@ -174,14 +183,14 @@ test('a page carries only its own operation and the schemas it reaches, addresse
 });
 
 test('the twin names the method, path, parameters, body and every response', () => {
-    const definition = operationAt(reference, ['datasets', 'get-definition']);
-    const resolve = operationAt(reference, ['search', 'resolve']);
+    const definition = operationAt(reference, ['datasets', 'get-dataset']);
+    const resolve = operationAt(reference, ['answers', 'resolve-question']);
 
     assert.ok(definition && resolve);
 
     const twin = operationTwin(document, definition);
 
-    assert.match(twin, /^# Get Definition\n\n`GET \/api\/v1\/datasets\/\{id\}`/);
+    assert.match(twin, /^# Get definition\n\n`GET \/v2\/datasets\/\{id\}`/);
     assert.match(twin, /^\| `id` \| path \| yes \| `string` \| The dataset's id\. \|$/m);
     assert.match(twin, /^- `404`: No such resource\. `application\/problem\+json`: `Problem`$/m);
 
@@ -190,7 +199,7 @@ test('the twin names the method, path, parameters, body and every response', () 
     assert.match(resolveTwin, /^- `application\/json`: `ResolveRequest` \(required\)$/m);
     assert.match(resolveTwin, /^- `429`: Too many requests/m);
     // Prose names the published path, as /openapi.json does.
-    assert.ok(resolveTwin.includes('`POST /api/v1/search/resolve` streams'));
+    assert.ok(resolveTwin.includes('`POST /v2/search/resolve` streams'));
 });
 
 test('a title is the summary, else the path item summary, else the method and path', async () => {
@@ -201,13 +210,13 @@ test('a title is the summary, else the path item summary, else the method and pa
     };
     const paths = edited.paths as Record<string, Item>;
 
-    paths['/api/v1/datasets/{id}']!.get!.summary = 'Read a definition';
-    delete paths['/api/v1/datasets/{id}']!.delete!.summary;
-    delete paths['/api/v1/datasets/{id}/versions']!.get!.summary;
-    paths['/api/v1/datasets/{id}/versions']!.summary = 'Versions';
+    paths['/v2/datasets/{id}']!.get!.summary = 'Read a definition';
+    delete paths['/v2/datasets/{id}']!.delete!.summary;
+    delete paths['/v2/datasets/{id}/versions']!.get!.summary;
+    paths['/v2/datasets/{id}/versions']!.summary = 'Versions';
 
     const titled = await buildApiReference(edited, '/api/docs/playground');
-    const titleAt = (slug: string) => operationAt(titled, ['datasets', slug])?.title;
+    const titleAt = (...slugs: string[]) => operationAt(titled, slugs)?.title;
     const sidebar = (nodes: PageTree.Node[]): string[] =>
         nodes.flatMap((node) =>
             node.type === 'page'
@@ -217,9 +226,9 @@ test('a title is the summary, else the path item summary, else the method and pa
                   : [],
         );
 
-    assert.equal(titleAt('get-definition'), 'Read a definition');
-    assert.equal(titleAt('delete-definition'), 'DELETE /api/v1/datasets/{id}');
-    assert.equal(titleAt('list-versions'), 'Versions');
+    assert.equal(titleAt('datasets', 'get-dataset'), 'Read a definition');
+    assert.equal(titleAt('datasets', 'delete-dataset'), 'DELETE /v2/datasets/{id}');
+    assert.equal(titleAt('versions', 'list-versions'), 'Versions');
     assert.deepEqual(
         sidebar(titled.folder.children).sort(),
         titled.operations.map(({ title }) => title).sort(),
@@ -253,19 +262,48 @@ test('a $ref outside the document is refused before anything reads it', async (t
     assert.deepEqual(fetched, []);
 });
 
+test("a v1 operation's page moves to a page of the /v2 contract", async () => {
+    const contract = await buildApiReference(
+        publicOpenApi(
+            JSON.parse(
+                readFileSync(
+                    new URL(
+                        '../../search/v2/test/fixtures/runtime-openapi.strict.json',
+                        import.meta.url,
+                    ),
+                    'utf8',
+                ),
+            ) as OpenApiDocument,
+        ),
+        '/api/docs/playground',
+    );
+    const urls = new Set(contract.operations.map(({ url }) => url));
+
+    for (const [surface, operations] of Object.entries(V1_OPERATIONS)) {
+        for (const operation of operations) {
+            const moved = movedOperation([surface, operation]);
+
+            assert.ok(moved && urls.has(moved), `${surface}/${operation}: ${moved}`);
+        }
+    }
+
+    assert.equal(movedOperation(['datasets', 'no-such']), undefined);
+    assert.equal(movedOperation(['constructor']), undefined);
+});
+
 test('the index lists every surface with its operations, and has a twin', () => {
     assert.deepEqual(referenceSlugs(['reference', 'api']), []);
-    assert.deepEqual(referenceSlugs(['reference', 'api', 'search', 'resolve']), [
-        'search',
-        'resolve',
+    assert.deepEqual(referenceSlugs(['reference', 'api', 'answers', 'resolve-question']), [
+        'answers',
+        'resolve-question',
     ]);
     assert.equal(referenceSlugs(['reference', 'mcp']), undefined);
     assert.deepEqual(
         reference.surfaces.map(({ name, operations }) => [name, operations.length]),
         [
-            ['Search', 1],
-            ['Datasets', 3],
-            ['Codes', 1],
+            ['Answers', 1],
+            ['Datasets', 2],
+            ['Versions', 2],
         ],
     );
     assert.equal(reference.folder.index?.url, '/docs/reference/api');
@@ -275,14 +313,14 @@ test('the index lists every surface with its operations, and has a twin', () => 
     assert.match(twin, /^# API reference\n/);
     assert.match(
         twin,
-        /^## Datasets\n\n- \[Get Definition\]\(https:\/\/[^/]+\/docs\/reference\/api\/datasets\/get-definition\.md\): `GET \/api\/v1\/datasets\/\{id\}`$/m,
+        /^## Datasets\n\n- \[Get definition\]\(https:\/\/[^/]+\/docs\/reference\/api\/datasets\/get-dataset\.md\): `GET \/v2\/datasets\/\{id\}`$/m,
     );
 });
 
 test('docs search finds an operation by its summary, path or description', async () => {
     const corpus = await openDocsCorpus(new URL('./fixtures/corpus', import.meta.url).pathname);
 
-    for (const query of ['Get Definition', 'versions', 'streams']) {
+    for (const query of ['Get definition', 'versions', 'streams']) {
         const results = await searchDocs(corpus, query, 5, reference.operations);
         const found = results.find(({ url }) => url.startsWith('/docs/reference/api/'));
 
@@ -291,7 +329,7 @@ test('docs search finds an operation by its summary, path or description', async
         assert.equal(found.section, 'Reference');
     }
 
-    const without = await searchDocs(corpus, 'Get Definition', 5);
+    const without = await searchDocs(corpus, 'Get definition', 5);
 
     assert.ok(!without.some(({ url }) => url.startsWith('/docs/reference/api/')));
 });

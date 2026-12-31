@@ -225,7 +225,7 @@ test('a broken attempt a retry passes, and a broken redirect hop, reject the cal
         `https://apis.test/internal/presentation/components/${id}/drawing?revision=1`;
     const token = `x.${btoa(JSON.stringify({ exp: Date.now() / 1000 + 3600 }))}.x`;
     const cloudRun = { K_SERVICE: 'site', SEARCH_API_BASE: 'https://apis.test' };
-    const local = { SEARCH_API_BASE: 'https://apis.test', LIVE_REFRESH_PRINCIPAL: 'refresh' };
+    const local = { SEARCH_API_BASE: 'https://apis.test' };
 
     for (const [env, proof] of [
         [local, 'firstParty'],

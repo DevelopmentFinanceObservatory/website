@@ -5,46 +5,27 @@ import DownloadOptions from './DownloadOptions';
 
 import Button from '@/components/atoms/Button/Button';
 import { followsNatively } from '@/lib/download';
-import {
-    downloadAriaLabel,
-    downloadButtonLabel,
-    type EnrichmentGroup,
-} from '@/lib/search/downloadOptions';
-import type { OperationProgress } from '@/lib/search/operationPoll';
-import type { DATASET_FORMATS, DatasetFormat } from '@/lib/search/searchClient';
+import { downloadAriaLabel, downloadButtonLabel } from '@/lib/search/downloadOptions';
+import { DATASET_FORMATS, type DatasetFormat } from '@/lib/search/searchClient';
 
-/** What the sheet and its dialog read: Search's useDatasetDownload and a
- *  Studio card's useCardDownload both return it. */
+/** What the sheet and its dialog read, from useCardDownload. */
 export type DownloadSheetState = {
     optionsOpen: boolean;
     openOptions: (open: boolean) => void;
-    optionsPending: boolean;
-    formatChoices: readonly (typeof DATASET_FORMATS)[number][];
     format: DatasetFormat;
     setFormat: (format: DatasetFormat) => void;
-    bundleOffered: boolean;
     bundle: boolean;
     toggleBundle: () => void;
-    enrichmentGroups: EnrichmentGroup[];
-    enrichment: string[];
-    toggleEnrichment: (token: string) => void;
-    totalsNote: string | null;
     downloading: boolean;
-    progress: OperationProgress | null;
     error: string | null;
     download: () => void;
-    // Studio's card download pins nothing, so it supplies no note, and
-    // offers the bundle with every format.
-    pinNote?: string | null;
-    bundleUnavailable?: boolean;
 };
 
 /**
  * The download sheet: the Download button, which repeats the viewer's last
  * choices in one click, the chevron that opens the Download options dialog
- * (format, the bundle's README and citations, the extra columns this
- * dataset offers), and the refusal line. State comes from useDatasetDownload
- * or, for a Studio card, useCardDownload.
+ * (format, and the bundle's README and citations), and the refusal line.
+ * State comes from useCardDownload.
  *
  * `bordered` draws both buttons small and bordered at their content width,
  * as the buttons of a row of actions, each with `buttonClassName`. `href`
@@ -78,14 +59,12 @@ const DatasetDownload = ({
 }) => {
     const choices = {
         formatLabel:
-            state.formatChoices.find((entry) => entry.id === state.format)?.label ?? state.format,
-        bundleOffered: state.bundleOffered,
+            DATASET_FORMATS.find((entry) => entry.id === state.format)?.label ?? state.format,
         bundle: state.bundle,
     };
     const label = downloadButtonLabel({
         ...choices,
         downloading: state.downloading,
-        progress: state.progress,
     });
     const look = bordered
         ? ({ variant: 'bordered', small: true } as const)
@@ -148,10 +127,6 @@ const DatasetDownload = ({
                 />
             </div>
             <DownloadOptions state={state} downloadLabel={label} />
-
-            {state.pinNote && !state.error && (
-                <p className={styles.downloadNote}>{state.pinNote}</p>
-            )}
 
             {state.error && (
                 <p className={styles.downloadError} role="alert">

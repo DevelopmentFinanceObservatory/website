@@ -468,27 +468,22 @@ test('a refused component is withdrawn, missing or a failure, and one too large 
     assert.ok(large && large !== 'withdrawn');
     assert.deepEqual([large.chart, large.rows.length], [null, 1]);
 
-    // The first-party fetch refuses a redirect and a call it has no proof for.
-    for (const [env, code] of [
-        [{ LIVE_REFRESH_PRINCIPAL: 'refresh-secret' }, 'redirect_refused'],
-        [{}, 'proof_unset'],
-    ] as const) {
-        const send = createApisFetch({
-            env: { SEARCH_API_BASE: APIS, ...env },
-            fetchImpl: async () =>
-                new Response(null, {
-                    status: 308,
-                    headers: { location: '/x', 'cache-control': CACHE.noStore },
-                }),
-        });
-        const backend = {
-            base: APIS,
-            fetch: ((input: string | URL, init?: RequestInit) =>
-                send(input, init, 'firstParty')) as typeof fetch,
-        };
+    // The first-party fetch refuses a redirect.
+    const send = createApisFetch({
+        env: { SEARCH_API_BASE: APIS },
+        fetchImpl: async () =>
+            new Response(null, {
+                status: 308,
+                headers: { location: '/x', 'cache-control': CACHE.noStore },
+            }),
+    });
+    const backend = {
+        base: APIS,
+        fetch: ((input: string | URL, init?: RequestInit) =>
+            send(input, init, 'firstParty')) as typeof fetch,
+    };
 
-        await assert.rejects(readSharedComponent(backend, backend, ID), { code });
-    }
+    await assert.rejects(readSharedComponent(backend, backend, ID), { code: 'redirect_refused' });
 });
 
 test('make-fixed reads one strong validator before sending one fix', async () => {

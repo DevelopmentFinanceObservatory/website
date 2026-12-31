@@ -1,6 +1,5 @@
 /**
- * The search page's links on the `/v2` version path, read while
- * V2_SEARCH_ENABLED (with V2_VERSIONS_ENABLED) is on:
+ * The search page's links on the `/v2` version path:
  *
  * - `/data?share=<id>` opens a search share (`GET /api/share/<id>`). A
  *   snapshot part opens the version it stored (route 10), a live part the
@@ -28,7 +27,6 @@ import { SHARE_ID } from '../../chat/apisShares.ts';
 import type { DescriptionUnit } from '../../studio/description.ts';
 import { shownUnit } from '../../studio/statFace.ts';
 import { SEARCH_BASE } from '../searchClient.ts';
-import { LINK_FORMAT_PARAM } from '../searchPage.ts';
 import { shareRefused, type ShareRefused } from '../shareMessage.ts';
 import { SPEC_SHAPE, VERSION_SHAPE, versionDownloadHref } from '../versionLink.ts';
 import {
@@ -124,10 +122,14 @@ export const openLinkOf = (params: Params): OpenLink | null => {
     return null;
 };
 
+// The format of a dataset link, `2` for one with identity version 2 ids. A
+// link without it was written on the v1 path, by the v1 page or in a
+// downloaded bundle.
+const LINK_FORMAT_PARAM = 'iv';
+
 /** The permalink of the datasets an answer shows, each at its latest
- *  version, or of one version when `version` is given, marked as a v2
- *  link (LINK_FORMAT_PARAM), so it opens on the v2 page whatever
- *  V2_SEARCH_ENABLED says (searchPageFor). */
+ *  version, or of one version when `version` is given, marked with its
+ *  format (LINK_FORMAT_PARAM). */
 export const datasetLinkHref = (datasets: readonly string[], version?: string): string => {
     const query = new URLSearchParams(datasets.map((dataset) => ['spec', dataset]));
 
