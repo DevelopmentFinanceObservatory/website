@@ -284,8 +284,8 @@ export type ForwardOptions = {
     // Runs after the rate limit and before the upstream call; a Response it
     // returns is the answer instead (the Studio's prompt allowance).
     admit?: () => Promise<Response | null>;
-    // Hears that the upstream call is about to go out.
-    sending?: () => void;
+    // Hears the upstream call go out, and an answer that refuses it.
+    onUpstream?: (step: 'sent' | 'refused') => void;
     // Whether the call is a read any origin may make (the Graph route's GET or
     // HEAD of a PUBLIC_GRAPH_PATHS path): the proxy's own answers to it, a
     // refusal or an unreachable upstream, carry PUBLIC_READ_CORS. The
@@ -762,7 +762,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     try {
         const answered = await guarded();
 
-        if (!answered && !call.signal.aborted) options.sending?.();
+        if (!answered && !call.signal.aborted) options.onUpstream?.('sent');
 
         upstream =
             answered ??
@@ -793,6 +793,8 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     } finally {
         clearTimeout(headersTimer);
     }
+
+    if (upstream.status >= 400) options.onUpstream?.('refused');
 
     if (options.firstParty && upstream.status >= 400) {
         const { status, statusText, headers: refusalHeaders } = upstream;

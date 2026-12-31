@@ -811,7 +811,7 @@ export const useChat = (
         setState((prev) => ({ ...prev, widgets }));
     }, []);
     const recapRef = useRef<RecapSource | null>(
-        initial && !initial.sessionId ? recapSource(initial.messages) : null,
+        initial && !initial.sessionId ? recapSource(restored) : null,
     );
     // The pending pause's addressing (interrupt_id) with, for elicitations,
     // the normalized clarify that answerClarify() builds its reply and
@@ -4157,7 +4157,7 @@ export const useChat = (
             askedRef.current.clear();
             cardReadsRef.current.clear();
             canvasEditsRef.current?.reset();
-            recapRef.current = saved.sessionId ? null : recapSource(saved.messages);
+            recapRef.current = saved.sessionId ? null : recapSource(restoredMessages(saved));
             // Set at once, since reattach() reads it before the next render.
             messagesRef.current = restoredMessages(saved);
             turnCount.current = restoredTurnCount(saved.turnCount, messagesRef.current);

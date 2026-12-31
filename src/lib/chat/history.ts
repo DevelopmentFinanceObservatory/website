@@ -75,6 +75,10 @@ export type SavedConversation = {
     // before Tidy packed its line. A save without it has them read from its
     // widths and the heights and row counts it holds (useSlots).
     mine?: ReaderMarks;
+    // The turns whose answers are hidden because their data was withdrawn, kept
+    // for when the card that showed it is gone, and the first turn asked after
+    // that (src/lib/studio/withdrawnCards.ts).
+    withheld?: { turns: number[]; askedFrom?: number };
     // Canvas theme (Customize).
     theme?: StudioTheme;
     // Per-card visualisation picked in the kebab (chart↔table↔line).

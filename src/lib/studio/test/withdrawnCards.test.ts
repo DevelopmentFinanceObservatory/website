@@ -103,7 +103,7 @@ test('a withdrawn figure is left out of every card, answer and step that showed 
         { role: 'user', text: 'Why so high?', turn: 3, cardId: 'comp_0' },
         quoting,
         { role: 'user', text: 'As bars', turn: 4 },
-        quoting,
+        { ...quoting, followups: [`Why ${FIGURE}?`] },
         { role: 'user', text: 'What is it now?', turn: 5, cardId: 'comp_1' },
         { role: 'bot', text: 'It is 12.' },
     ];

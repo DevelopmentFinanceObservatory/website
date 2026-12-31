@@ -29,6 +29,7 @@ const UnavailableCard = ({
                 onDownload={null}
                 onDownloadImage={null}
                 onShare={null}
+                onInfo={null}
             />
         ) : (
             title && <p className={cardStyles.cardTitle}>{title}</p>

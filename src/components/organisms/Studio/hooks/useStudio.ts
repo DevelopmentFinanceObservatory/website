@@ -28,7 +28,7 @@ import { useConversationSave } from './useConversationSave';
 import { useLandingHistory } from './useLandingHistory';
 import { useLiveCards } from './useLiveCards';
 import { type TidyButton, useTidyButton } from './useTidyButton';
-import { useWithdrawnCards } from './useWithdrawnCards';
+import { type Opening, openingOf, useWithdrawnCards } from './useWithdrawnCards';
 
 import { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
 import { useGridCell } from '@/hooks/useGridCell';
@@ -483,12 +483,14 @@ export const useStudio = ({
         holdRemovals: variant === 'prompt',
     });
     // Everything drawn reads `withheld`; saves keep the conversation as it is.
-    const [opening, setOpening] = useState<object | null>(null);
+    const [opening, setOpening] = useState<Opening | null>(null);
     const [askedFrom, setAskedFrom] = useState(Infinity);
     const {
         withheld,
         shown: withoutWithdrawn,
         unavailable,
+        forShare,
+        mark,
     } = useWithdrawnCards(conversation, opening, askedFrom);
     const withhold = useCallback(
         (saved: SavedConversation) => withholdWithdrawn(saved, withheld),
@@ -683,7 +685,7 @@ export const useStudio = ({
         initialOrder: sharedSaved?.order,
         initialPads: sharedSaved?.pads,
         initialMine: sharedSaved?.mine,
-        withhold,
+        withdrawn: { forShare, withhold, mark },
     });
     const { buildSnapshot } = save;
 
@@ -808,7 +810,7 @@ export const useStudio = ({
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);
-        setOpening({});
+        setOpening(openingOf(saved));
         setAskedFrom(Infinity);
 
         // The harness's copy of the conversation fills in what the snapshot
@@ -1152,7 +1154,7 @@ export const useStudio = ({
 
     // The Data tab: every visible card with a revision to export.
     const shareData: ShareDatum[] = visibleWidgets.flatMap((widget) =>
-        widget.kind !== 'text' && widget.ref
+        widget.kind !== 'text' && widget.ref && !unavailable[widget.id]
             ? [{ id: widget.id, title: cardTitleOf(widget.id), ref: widget.ref, kind: widget.kind }]
             : [],
     );

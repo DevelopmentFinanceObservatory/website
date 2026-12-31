@@ -112,6 +112,7 @@ test('meterTurn gives a prompt back only for a turn that did not start', async (
     for (const [leaves, refunded] of [
         ['after its turn was sent', []],
         ['before its turn was sent', [receipt]],
+        ['as the harness refuses its turn', [receipt]],
     ] as const) {
         await t.test(`a caller that leaves ${leaves}`, async () => {
             const refunds: unknown[] = [];
@@ -126,9 +127,10 @@ test('meterTurn gives a prompt back only for a turn that did not start', async (
                 spend,
                 async (p) => void refunds.push(p),
                 caller.signal,
-                async (admit, sending) => {
+                async (admit, onUpstream) => {
                     await admit();
-                    if (!caller.signal.aborted) sending();
+                    if (!caller.signal.aborted) onUpstream('sent');
+                    if (leaves.startsWith('as')) onUpstream('refused');
                     caller.abort();
 
                     return new Response(null, { status: 502 });

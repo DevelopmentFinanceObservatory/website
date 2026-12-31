@@ -25,6 +25,8 @@ export const ANSWER_WITHHELD =
 /** What stands in place of a note written in the same turn. */
 export const NOTE_WITHHELD = 'This note is hidden because data it used was withdrawn.';
 
+const CHECK_TIMEOUT_MS = 15_000;
+
 /** Where the API says whether the data `widget` shows was withdrawn. Cards on
  *  one stored version share an address. A frame from before `cv_` versions has
  *  none of its own, so its card's revision is asked for. */
@@ -58,7 +60,10 @@ export const withdrawnData = async (
         hrefs.map((href) =>
             gate(async () => {
                 try {
-                    const response = await apisCall(fetchImpl, href, { cache: 'no-cache' });
+                    const response = await apisCall(fetchImpl, href, {
+                        cache: 'no-cache',
+                        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+                    });
 
                     if (response.ok) {
                         await response.body?.cancel();
@@ -140,6 +145,11 @@ export const withTurnsBehind = (
     const ids = new Set(gone.flatMap(({ id, replaced }) => [id, ...(replaced ?? [])]));
     const turnAt = messageTurns(messages, activity ?? []);
     const found = [
+        ...(activity ?? []).map(({ turn, tools }) =>
+            tools.some(({ widgetId }) => widgetId !== undefined && ids.has(widgetId))
+                ? turn
+                : undefined,
+        ),
         ...gone.flatMap(({ turn, madeIn, changedIn }) => [turn, madeIn, ...(changedIn ?? [])]),
         ...messages.map((message, at) =>
             message.role === 'user' &&
@@ -156,13 +166,22 @@ export const withTurnsBehind = (
         : { ...withheld, turns: new Set([...withheld.turns, ...found]) };
 };
 
+// Its suggestions can quote the figure as well.
+const withheldAnswer = (message: Extract<ChatMessage, { role: 'bot' }>): ChatMessage => ({
+    ...message,
+    text: ANSWER_WITHHELD,
+    followups: undefined,
+    chips: undefined,
+    newQuestion: undefined,
+});
+
 /** `shown` without what `withheld` names. A data card keeps its title and
  *  reference. An answer, and a note the assistant wrote, give way to a line
  *  that says why. */
 export const withholdWithdrawn = <T extends Shown>(shown: T, withheld: Withheld): T => {
-    const { turns } = withheld;
+    const { hrefs, turns } = withheld;
 
-    if (withheld.hrefs.size === 0) return shown;
+    if (hrefs.size === 0 && turns.size === 0) return shown;
 
     const turnAt = messageTurns(shown.messages, shown.activity ?? []);
 
@@ -177,7 +196,7 @@ export const withholdWithdrawn = <T extends Shown>(shown: T, withheld: Withheld)
         }),
         messages: shown.messages.map((message, at) =>
             message.role === 'bot' && message.text && turns.has(turnAt[at]!)
-                ? { ...message, text: ANSWER_WITHHELD }
+                ? withheldAnswer(message)
                 : message,
         ),
         activity: shown.activity?.map((entry) =>

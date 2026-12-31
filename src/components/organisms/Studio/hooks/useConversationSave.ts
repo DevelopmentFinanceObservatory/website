@@ -27,8 +27,13 @@ type UseConversationSaveArgs = {
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
     initialMine?: ReaderMarks;
-    // Leaves withdrawn figures out of a copy that is shared (withholdWithdrawn).
-    withhold: (saved: SavedConversation) => SavedConversation;
+    // What withdrawn data hides (useWithdrawnCards): the copy a share sends,
+    // the one the Share dialog reads at once, and what a save keeps of it.
+    withdrawn: {
+        forShare: (saved: SavedConversation) => Promise<SavedConversation>;
+        withhold: (saved: SavedConversation) => SavedConversation;
+        mark: SavedConversation['withheld'];
+    };
 };
 
 // The board a conversation opens with. The canvas reads it once each time
@@ -58,7 +63,7 @@ export const useConversationSave = ({
     initialOrder,
     initialPads,
     initialMine,
-    withhold,
+    withdrawn: { forShare, withhold, mark },
 }: UseConversationSaveArgs) => {
     const conversationIdRef = useRef<string | null>(null);
     const layoutRef = useRef<CardLayout>(initialLayout ?? {});
@@ -79,6 +84,7 @@ export const useConversationSave = ({
         messages: typeof chat.messages;
         widgets: typeof chat.widgets;
         activity: typeof chat.activity;
+        mark: SavedConversation['withheld'];
         doc: Pick<
             CanvasDocument,
             | 'pinnedIds'
@@ -132,6 +138,7 @@ export const useConversationSave = ({
             order: orderRef.current,
             pads: padsRef.current,
             mine: mineRef.current,
+            withheld: snap.mark,
             theme: snap.doc.theme,
             views: snap.doc.views,
             ratios: snap.doc.ratios,
@@ -191,6 +198,7 @@ export const useConversationSave = ({
             messages: chat.messages,
             widgets: chat.widgets,
             activity: chat.activity,
+            mark,
             doc: {
                 pinnedIds: doc.pinnedIds,
                 removedIds: doc.removedIds,
@@ -229,6 +237,7 @@ export const useConversationSave = ({
             scheduleSave();
         }
     }, [
+        mark,
         chat.messages,
         chat.widgets,
         chat.activity,
@@ -284,7 +293,8 @@ export const useConversationSave = ({
             mode: ShareMode,
             idempotencyKey: string,
         ): Promise<ShareMint> => {
-            const saved = shareSnapshot();
+            const taken = buildSnapshot();
+            const saved = taken && (await forShare(taken));
 
             if (!saved) {
                 return SHARE_FAILED;
@@ -325,7 +335,7 @@ export const useConversationSave = ({
                 return SHARE_FAILED;
             }
         },
-        [shareSnapshot, addShareMark],
+        [buildSnapshot, forShare, addShareMark],
     );
 
     // Start tracking a conversation: a fresh id (new prompt) or a saved one.

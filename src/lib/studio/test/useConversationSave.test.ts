@@ -69,7 +69,11 @@ test('a reopened board and its next save hold every part of the board', async (t
         chat,
         doc: { conversationTitle: {} } as Args['doc'],
         readOnly: true,
-        withhold: (saved) => saved,
+        withdrawn: {
+            forShare: async (saved) => saved,
+            withhold: (saved) => saved,
+            mark: undefined,
+        },
     };
     const hook = renderHook(() => useConversationSave(args));
     const saved = () => {
