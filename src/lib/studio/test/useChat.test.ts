@@ -235,11 +235,16 @@ const pinlessSave = (revision: number, ids: string[], removed: string[]): ChatSn
 });
 
 // Reopen `saved` on a page with the harness's fetch, and let it settle.
-const reopen = async (t: TestContext, saved: ChatSnapshot, fetch: typeof globalThis.fetch) => {
+const reopen = async (
+    t: TestContext,
+    saved: ChatSnapshot,
+    fetch: typeof globalThis.fetch,
+    options: Parameters<typeof UseChat>[1] = {},
+) => {
     t.mock.method(globalThis, 'fetch', fetch);
     t.mock.method(console, 'warn', () => {});
 
-    const page = renderHook(() => useChat(undefined, { readsState: true }));
+    const page = renderHook(() => useChat(undefined, { readsState: true, ...options }));
 
     page.result().hydrate(saved);
     await page.settle();
@@ -448,6 +453,7 @@ test('a stored conversation the harness cannot convert opens with one note offer
 
 test('a conversation reopened without its session sends what the reader typed beside the recap, once', async (t) => {
     const bodies: Record<string, unknown>[] = [];
+    let checked = () => {};
     const page = await reopen(
         t,
         {
@@ -468,14 +474,28 @@ test('a conversation reopened without its session sends what the reader typed be
 
             return new Response('data: {"event":"done","seq":1,"trace_id":"t"}\n\n');
         },
+        {
+            // What the recap may quote is settled only after the prompt goes.
+            recapOf: async (messages) => {
+                await new Promise<void>((resolve) => (checked = resolve));
+
+                return messages.map((message) =>
+                    message.text === 'reply 10' ? { ...message, text: 'hidden' } : message,
+                );
+            },
+        },
     );
 
     page.result().send('and in Kenya?');
     await page.settle(60);
+    assert.deepEqual(bodies, []);
+    checked();
+    await page.settle(60);
     page.result().send('and in Mali?');
     await page.settle(60);
 
-    assert.match(String(bodies[0]['message']), /reply 11[^]*and in Kenya\?$/);
+    assert.match(String(bodies[0]['message']), /hidden[^]*reply 11[^]*and in Kenya\?$/);
+    assert.doesNotMatch(String(bodies[0]['message']), /reply 10/);
     assert.deepEqual(
         bodies.map((body) => body['authored']),
         [

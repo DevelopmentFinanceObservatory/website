@@ -14,6 +14,7 @@ import { build } from 'esbuild';
 
 import type { SavedBoard } from '../../../components/organisms/Studio/canvas/useSlots.ts';
 import type { useConversationSave as UseConversationSave } from '../../../components/organisms/Studio/hooks/useConversationSave.ts';
+import { NOTHING_WITHHELD } from '../withdrawnCards.ts';
 import type { renderHook as RenderHook } from './hookRuntime.ts';
 
 const REPO = join(import.meta.dirname, '../../../..');
@@ -70,7 +71,7 @@ test('a reopened board and its next save hold every part of the board', async (t
         doc: { conversationTitle: {} } as Args['doc'],
         readOnly: true,
         withdrawn: {
-            forShare: async (saved) => saved,
+            settled: async () => NOTHING_WITHHELD,
             withhold: (saved) => saved,
             mark: undefined,
         },

@@ -459,10 +459,10 @@ export const useStudio = ({
     // The ids of the cards the canvas shows, as last painted, for a chat
     // that leaves its session before any manifest arrived.
     const shownIdsRef = useRef<string[]>([]);
-    const withheldRef = useRef(NOTHING_WITHHELD);
+    const settledRef = useRef(async () => NOTHING_WITHHELD);
     const recapOf = useCallback(
-        (messages: ChatMessage[]) =>
-            withholdWithdrawn({ widgets: [], messages }, withheldRef.current).messages,
+        async (messages: ChatMessage[]) =>
+            withholdWithdrawn({ widgets: [], messages }, await settledRef.current()).messages,
         [],
     );
     // A card the harness redrew under a new id keeps the old card's settings.
@@ -489,7 +489,7 @@ export const useStudio = ({
         withheld,
         shown: withoutWithdrawn,
         unavailable,
-        forShare,
+        settled,
         mark,
     } = useWithdrawnCards(conversation, opening, askedFrom);
     const withhold = useCallback(
@@ -498,8 +498,8 @@ export const useStudio = ({
     );
 
     useLayoutEffect(() => {
-        withheldRef.current = withheld;
-    }, [withheld]);
+        settledRef.current = settled;
+    }, [settled]);
     // Guest prompts spent so far (0 on the server and for the hydration pass).
     const guestUsed = useSyncExternalStore(subscribeGuest, readGuestUsed, () => 0);
     const clientRendered = useSyncExternalStore(subscribeNothing, onClient, onServer);
@@ -685,7 +685,7 @@ export const useStudio = ({
         initialOrder: sharedSaved?.order,
         initialPads: sharedSaved?.pads,
         initialMine: sharedSaved?.mine,
-        withdrawn: { forShare, withhold, mark },
+        withdrawn: { settled, withhold, mark },
     });
     const { buildSnapshot } = save;
 

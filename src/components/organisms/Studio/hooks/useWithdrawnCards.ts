@@ -11,21 +11,39 @@ import {
     withdrawnData,
     withheldCardIds,
     withholdWithdrawn,
+    turnsBehind,
     withTurnsBehind,
     type Withheld,
 } from '@/lib/studio/withdrawnCards';
 
-/** What a conversation opens with: the turns its save says are hidden, and the
- *  first turn asked after they were. */
-export type Opening = { turns: number[]; askedFrom: number };
+/** What a conversation opens with: the turns its save says are hidden, and for
+ *  each address of withdrawn data the first turn asked after it was found. */
+export type Opening = { turns: number[]; askedFrom: Record<string, number> };
 
 export const openingOf = ({ withheld }: SavedConversation): Opening => ({
     turns: withheld?.turns ?? [],
-    askedFrom: withheld?.askedFrom ?? Infinity,
+    askedFrom: withheld?.askedFrom ?? {},
+});
+
+// `behind` holds, for each address asked for, the turns its cards stood
+// behind when the check started, since a card can move on before the answer.
+const checksOf = (opening: Opening | null) => ({
+    opening,
+    behind: new Map<string, number[]>(),
+    found: new Set<string>(),
+    pending: Promise.resolve(),
 });
 
 const startOf = (opening: Opening | null): Withheld =>
     opening ? { ...NOTHING_WITHHELD, turns: new Set(opening.turns) } : NOTHING_WITHHELD;
+
+const withFound = (
+    { hrefs, turns }: Withheld,
+    { behind, found }: ReturnType<typeof checksOf>,
+): Withheld => ({
+    hrefs: new Set([...hrefs, ...found]),
+    turns: new Set([...turns, ...[...found].flatMap((href) => behind.get(href) ?? [])]),
+});
 
 /**
  * A reopened conversation without the figures that were withdrawn since. Its
@@ -44,13 +62,11 @@ export const useWithdrawnCards = (
     asked: number,
 ) => {
     const [state, setState] = useState(() => ({ opening, withheld: startOf(opening) }));
-    const checks = useRef({
-        opening,
-        hrefs: new Set<string>(),
-        found: new Set<string>(),
-        pending: Promise.resolve(),
-    });
-    const askedFrom = Math.min(asked, opening?.askedFrom ?? Infinity);
+    const checks = useRef(checksOf(opening));
+    const askedFrom = useCallback(
+        (href: string) => Math.min(asked, opening?.askedFrom[href] ?? Infinity),
+        [asked, opening],
+    );
     const last = useMemo(
         () => (state.opening === opening ? state.withheld : startOf(opening)),
         [state, opening],
@@ -69,20 +85,17 @@ export const useWithdrawnCards = (
         if (opening === null) return;
 
         if (checks.current.opening !== opening) {
-            checks.current = {
-                opening,
-                hrefs: new Set(),
-                found: new Set(),
-                pending: Promise.resolve(),
-            };
+            checks.current = checksOf(opening);
         }
 
         const check = checks.current;
-        const fresh = checkHrefs(widgets).filter((href) => !check.hrefs.has(href));
+        const fresh = checkHrefs(widgets).filter((href) => !check.behind.has(href));
 
         if (fresh.length === 0) return;
 
-        fresh.forEach((href) => check.hrefs.add(href));
+        fresh.forEach((href) =>
+            check.behind.set(href, turnsBehind({ widgets, messages, activity }, href, askedFrom)),
+        );
 
         const answered = withdrawnData(fresh).then((found) => {
             if (found.length === 0) return;
@@ -90,30 +103,22 @@ export const useWithdrawnCards = (
             found.forEach((href) => check.found.add(href));
             setState((now) =>
                 now.opening === opening
-                    ? { opening, withheld: { ...now.withheld, hrefs: new Set(check.found) } }
+                    ? { opening, withheld: withFound(now.withheld, check) }
                     : now,
             );
         });
 
         check.pending = Promise.all([check.pending, answered]).then(() => undefined);
-    }, [widgets, opening]);
+    }, [widgets, messages, activity, opening, askedFrom]);
 
-    /** `saved` as a share may send it, once every check has answered. */
-    const forShare = useCallback(
-        async (saved: SavedConversation): Promise<SavedConversation> => {
-            const check = checks.current;
+    /** What is left out once every check has answered. */
+    const settled = useCallback(async (): Promise<Withheld> => {
+        const check = checks.current;
 
-            await check.pending;
+        await check.pending;
 
-            const hrefs = new Set([...withheld.hrefs, ...check.found]);
-
-            return withholdWithdrawn(
-                saved,
-                withTurnsBehind(saved, { hrefs, turns: withheld.turns }, askedFrom),
-            );
-        },
-        [withheld, askedFrom],
-    );
+        return withFound(withheld, check);
+    }, [withheld]);
     /** What a save keeps of it (SavedConversation.withheld). */
     const mark = useMemo(
         () =>
@@ -121,21 +126,28 @@ export const useWithdrawnCards = (
                 ? undefined
                 : {
                       turns: [...withheld.turns],
-                      ...(askedFrom < Infinity && { askedFrom }),
+                      askedFrom: {
+                          ...opening?.askedFrom,
+                          ...Object.fromEntries(
+                              [...withheld.hrefs]
+                                  .map((href) => [href, askedFrom(href)] as const)
+                                  .filter(([, turn]) => turn < Infinity),
+                          ),
+                      },
                   },
-        [withheld, askedFrom],
+        [withheld, opening, askedFrom],
     );
 
     return useMemo(
         () => ({
             withheld,
-            forShare,
+            settled,
             mark,
             shown: withholdWithdrawn({ widgets, messages, activity }, withheld),
             unavailable: Object.fromEntries(
                 withheldCardIds(widgets, withheld).map((id) => [id, THIS_VERSION_WITHDRAWN]),
             ),
         }),
-        [widgets, messages, activity, withheld, forShare, mark],
+        [widgets, messages, activity, withheld, settled, mark],
     );
 };

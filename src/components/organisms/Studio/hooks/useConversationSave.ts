@@ -16,6 +16,7 @@ import { createSaveStamp, createSaveWaiters } from '@/lib/studio/saveWaiters';
 import { readShareAnswer, type ShareMint, sharedDataCards } from '@/lib/studio/shareDialog';
 import { isPrompt } from '@/lib/studio/transcript';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
+import { type Withheld, withholdWithdrawn } from '@/lib/studio/withdrawnCards';
 
 type UseConversationSaveArgs = {
     chat: ReturnType<typeof useChat>;
@@ -27,10 +28,10 @@ type UseConversationSaveArgs = {
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
     initialMine?: ReaderMarks;
-    // What withdrawn data hides (useWithdrawnCards): the copy a share sends,
-    // the one the Share dialog reads at once, and what a save keeps of it.
+    // What withdrawn data hides (useWithdrawnCards): once every check has
+    // answered, as found so far, and what a save keeps of it.
     withdrawn: {
-        forShare: (saved: SavedConversation) => Promise<SavedConversation>;
+        settled: () => Promise<Withheld>;
         withhold: (saved: SavedConversation) => SavedConversation;
         mark: SavedConversation['withheld'];
     };
@@ -63,7 +64,7 @@ export const useConversationSave = ({
     initialOrder,
     initialPads,
     initialMine,
-    withdrawn: { forShare, withhold, mark },
+    withdrawn: { settled, withhold, mark },
 }: UseConversationSaveArgs) => {
     const conversationIdRef = useRef<string | null>(null);
     const layoutRef = useRef<CardLayout>(initialLayout ?? {});
@@ -286,6 +287,13 @@ export const useConversationSave = ({
 
         return saved && withhold(saved);
     }, [buildSnapshot, withhold]);
+    // The same once every check for withdrawn data has answered, as a share or
+    // a Library publish sends it.
+    const publicSnapshot = useCallback(async (): Promise<SavedConversation | null> => {
+        const saved = buildSnapshot();
+
+        return saved && withholdWithdrawn(saved, await settled());
+    }, [buildSnapshot, settled]);
     const createShare = useCallback(
         async (
             kind: StudioShareKind,
@@ -293,8 +301,7 @@ export const useConversationSave = ({
             mode: ShareMode,
             idempotencyKey: string,
         ): Promise<ShareMint> => {
-            const taken = buildSnapshot();
-            const saved = taken && (await forShare(taken));
+            const saved = await publicSnapshot();
 
             if (!saved) {
                 return SHARE_FAILED;
@@ -335,7 +342,7 @@ export const useConversationSave = ({
                 return SHARE_FAILED;
             }
         },
-        [buildSnapshot, forShare, addShareMark],
+        [publicSnapshot, addShareMark],
     );
 
     // Start tracking a conversation: a fresh id (new prompt) or a saved one.
@@ -365,6 +372,7 @@ export const useConversationSave = ({
         openedMine: opened.mine,
         buildSnapshot,
         shareSnapshot,
+        publicSnapshot,
         flush,
         handleLayoutChange,
         createShare,

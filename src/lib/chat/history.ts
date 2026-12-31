@@ -76,9 +76,10 @@ export type SavedConversation = {
     // widths and the heights and row counts it holds (useSlots).
     mine?: ReaderMarks;
     // The turns whose answers are hidden because their data was withdrawn, kept
-    // for when the card that showed it is gone, and the first turn asked after
-    // that (src/lib/studio/withdrawnCards.ts).
-    withheld?: { turns: number[]; askedFrom?: number };
+    // for when the card that showed it is gone, and by the address of that
+    // data the first turn asked after it was found withdrawn
+    // (src/lib/studio/withdrawnCards.ts).
+    withheld?: { turns: number[]; askedFrom?: Record<string, number> };
     // Canvas theme (Customize).
     theme?: StudioTheme;
     // Per-card visualisation picked in the kebab (chart↔table↔line).

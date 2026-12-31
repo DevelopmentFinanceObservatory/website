@@ -10,7 +10,7 @@ import { build } from 'esbuild';
 import type * as Hook from '../../../components/organisms/Studio/hooks/useWithdrawnCards.ts';
 import type { SavedConversation } from '../../chat/history.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
-import { ANSWER_WITHHELD } from '../withdrawnCards.ts';
+import { ANSWER_WITHHELD, withholdWithdrawn } from '../withdrawnCards.ts';
 import type { renderHook as RenderHook } from './hookRuntime.ts';
 
 const REPO = join(import.meta.dirname, '../../../..');
@@ -74,11 +74,12 @@ test('an answer once hidden stays hidden, and one asked after it shows, at every
         pathToFileURL(file).href
     )) as typeof Hook & { renderHook: typeof RenderHook };
     let answer = () => {};
+    let gone = [OLD];
 
     t.mock.method(globalThis, 'fetch', async (input: string) => {
         await new Promise<void>((resolve) => (answer = resolve));
 
-        return input.endsWith(OLD)
+        return gone.some((version) => input.endsWith(version))
             ? contractExempt(
                   Response.json({ code: 'version_withdrawn' }, { status: 410 }),
                   'only the code is read',
@@ -100,13 +101,13 @@ test('an answer once hidden stays hidden, and one asked after it shows, at every
     await page.settle();
 
     // A share made before the check answers waits for it.
-    const share = page.result().forShare(first);
+    const share = page.result().settled();
 
     answer();
 
     const hidden = [ANSWER_WITHHELD, ANSWER_WITHHELD, 'It is 12.'];
 
-    assert.deepEqual(answersOf(await share), hidden);
+    assert.deepEqual(answersOf(withholdWithdrawn(first, await share)), hidden);
     await page.settle();
     assert.deepEqual(answersOf(page.result().shown), hidden);
     assert.deepEqual(Object.keys(page.result().unavailable), ['comp_1']);
@@ -130,4 +131,39 @@ test('an answer once hidden stays hidden, and one asked after it shows, at every
         assert.deepEqual(answersOf(later.result().shown), hidden, version);
         later.unmount();
     }
+
+    // The card moves to another version before the check answers.
+    let held = conversation(OLD, ['It was 9.88.']);
+    const opening = openingOf(held);
+    const moving = renderHook(() =>
+        useWithdrawnCards({ ...held, activity: [] }, opening, Infinity),
+    );
+
+    await moving.settle();
+
+    const answerFirst = answer;
+
+    held = { ...conversation(NEW, ['It was 9.88.']) };
+    moving.rerender();
+    await moving.settle();
+    answerFirst();
+    answer();
+    await moving.settle();
+    assert.deepEqual(answersOf(moving.result().shown), [ANSWER_WITHHELD]);
+    assert.deepEqual(moving.result().unavailable, {});
+    moving.unmount();
+
+    // A second withdrawal hides the answers given since the first one.
+    gone = [OLD, NEW];
+
+    const again = open(
+        { ...conversation(NEW, answersOf(first)), withheld: JSON.parse(JSON.stringify(mark)) },
+        Infinity,
+    );
+
+    await again.settle();
+    answer();
+    await again.settle();
+    assert.deepEqual(answersOf(again.result().shown), Array(3).fill(ANSWER_WITHHELD));
+    again.unmount();
 });

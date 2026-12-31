@@ -6,6 +6,7 @@ import type {
     TurnWidget,
 } from '../../../components/organisms/Studio/hooks/useChat.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
+import { chartFromTable } from '../../chat/widgets.ts';
 import type { ActivityEntry } from '../activity.ts';
 import {
     checkHrefs,
@@ -107,6 +108,12 @@ test('a withdrawn figure is left out of every card, answer and step that showed 
         { role: 'user', text: 'What is it now?', turn: 5, cardId: 'comp_1' },
         { role: 'bot', text: 'It is 12.' },
     ];
+    const step = (turn: number, widgetId: string): ActivityEntry => ({
+        turn,
+        prompt: '',
+        startedAt: 0,
+        tools: [{ id: 's', name: 'Draw', args: null, startedAt: 0, state: 'complete', widgetId }],
+    });
     const activity = [
         {
             turn: 1,
@@ -123,6 +130,9 @@ test('a withdrawn figure is left out of every card, answer and step that showed 
                 },
             ],
         },
+        ...[2, 3, 4].map((turn) => step(turn, 'comp_2')),
+        // Turn 5 redraws the card, and the page has not read its new version yet.
+        step(5, 'comp_1'),
     ] satisfies ActivityEntry[];
     const note = (id: string, turn: number, body: string): TurnWidget => ({
         kind: 'text',
@@ -144,7 +154,8 @@ test('a withdrawn figure is left out of every card, answer and step that showed 
         messages,
         activity,
     };
-    const withheld = withTurnsBehind(saved, onA, 5);
+    const askedFrom = () => 5;
+    const withheld = withTurnsBehind(saved, onA, askedFrom);
     const shown = withholdWithdrawn(saved, withheld);
 
     assert.deepEqual(withheldCardIds(saved.widgets, withheld), ['comp_1']);
@@ -166,14 +177,46 @@ test('a withdrawn figure is left out of every card, answer and step that showed 
         ...saved,
         widgets: [{ ...gone, frame: kept.frame, series: [], data: undefined }],
     };
-    const later = withTurnsBehind(redrawn, withheld, 5);
+    const later = withTurnsBehind(redrawn, withheld, askedFrom);
 
     assert.deepEqual(withheldCardIds(redrawn.widgets, later), []);
     assert.ok(!JSON.stringify(withholdWithdrawn(redrawn, later)).includes(String(FIGURE)));
 });
 
+test('a withdrawn table that is shown as a chart keeps its places and years, and no figure', () => {
+    const table: TurnWidget = {
+        kind: 'table',
+        id: 'comp_1',
+        turn: 1,
+        title: 'Aid',
+        columns: ['Place', 'Year', 'Aid'],
+        rows: [
+            ['Kenya', '2022', '9'],
+            ['Kenya', '2023', String(FIGURE)],
+        ],
+        data: {
+            columns: ['place', 'period', 'value'].map((key) => ({ key, label: key })),
+            rows: [
+                ['Kenya', 2022, 9],
+                ['Kenya', 2023, FIGURE],
+            ],
+        },
+        frame: { spec_id: SPEC, content_version: version('a') },
+    };
+    const [card] = withholdWithdrawn({ widgets: [table], messages: [] }, onA).widgets;
+
+    assert.ok(card?.kind === 'table' && !JSON.stringify(card).includes(String(FIGURE)));
+    assert.deepEqual(chartFromTable(card)?.categories, chartFromTable(table)?.categories);
+});
+
 test('a conversation with nothing withdrawn is shown as it is', () => {
     const saved = { widgets: [chart('comp_1', 1, version('c'))], messages: [quoting] };
 
-    assert.equal(withholdWithdrawn(saved, withTurnsBehind(saved, NOTHING_WITHHELD, 1)), saved);
+    assert.equal(
+        withholdWithdrawn(
+            saved,
+            withTurnsBehind(saved, NOTHING_WITHHELD, () => 1),
+        ),
+        saved,
+    );
 });

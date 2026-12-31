@@ -1,6 +1,7 @@
 import type { ChatMessage, TurnWidget } from '@/components/organisms/Studio/hooks/useChat';
 
 import { apisCall, globalFetch } from '../apis/call.ts';
+import type { CardData } from '../chat/widgets.ts';
 import type { Fetch } from '../googleIdToken.ts';
 import { versionHref } from '../search/v2/versionOpen.ts';
 import { VERSION_SHAPE } from '../search/versionLink.ts';
@@ -88,6 +89,18 @@ export const withdrawnData = async (
 
 type DataCard = Exclude<TurnWidget, { kind: 'text' }>;
 
+/** A table's data without its figures. Its periods and names stay. */
+const withoutFigures = ({ columns, rows }: CardData): CardData => ({
+    columns,
+    rows: rows.map((row) =>
+        row.map((cell, at) => {
+            const key = columns[at]?.key;
+
+            return key === 'period' || (key !== 'value' && typeof cell === 'string') ? cell : null;
+        }),
+    ),
+});
+
 /** `widget` with its title, reference, periods and series names, and none of
  *  its figures. The periods and names keep the card's view and its width. */
 const withheldCard = (widget: DataCard): TurnWidget => {
@@ -97,7 +110,13 @@ const withheldCard = (widget: DataCard): TurnWidget => {
     const name = widgetTitle(widget);
 
     if (held.kind === 'key_number') return { ...held, ...kept, label: name };
-    if (held.kind !== 'chart' || widget.kind !== 'chart') return { ...held, ...kept, title: name };
+    if (held.kind === 'table') {
+        const data = widget.kind === 'table' ? widget.data : undefined;
+
+        return { ...held, ...kept, title: name, ...(data && { data: withoutFigures(data) }) };
+    }
+
+    if (widget.kind !== 'chart') return { ...held, ...kept, title: name };
 
     return {
         ...held,
@@ -129,37 +148,50 @@ const onWithdrawn = (widget: TurnWidget, { hrefs }: Withheld): widget is DataCar
     return href !== null && hrefs.has(href);
 };
 
-/** `withheld` with the turns that drew, changed or asked about a card on
- *  withdrawn data. A turn stays in once found, since a card redrawn on current
- *  data leaves the old answer behind. Questions from turn `askedFrom` on were
- *  asked after the conversation reopened, so their answers are new. */
-export const withTurnsBehind = (
-    { widgets, messages, activity }: Shown,
-    withheld: Withheld,
-    askedFrom: number,
-): Withheld => {
-    const gone = widgets.filter((widget) => onWithdrawn(widget, withheld));
+/** The first turn asked after the data at an address was found withdrawn, or
+ *  Infinity. An answer from then on is new. */
+export type AskedFrom = (href: string) => number;
 
-    if (gone.length === 0) return withheld;
+/** The turns that drew, changed or asked about a card on the data at `href`. */
+export const turnsBehind = (
+    { widgets, messages, activity = [] }: Shown,
+    href: string,
+    askedFrom: AskedFrom,
+): number[] => {
+    const cards = widgets.filter(
+        (widget): widget is DataCard => widget.kind !== 'text' && checkHref(widget) === href,
+    );
 
-    const ids = new Set(gone.flatMap(({ id, replaced }) => [id, ...(replaced ?? [])]));
-    const turnAt = messageTurns(messages, activity ?? []);
-    const found = [
-        ...(activity ?? []).map(({ turn, tools }) =>
+    if (cards.length === 0) return [];
+
+    const ids = new Set(cards.flatMap(({ id, replaced }) => [id, ...(replaced ?? [])]));
+    const turnAt = messageTurns(messages, activity);
+
+    return [
+        ...cards.flatMap(({ turn, madeIn, changedIn }) => [turn, madeIn, ...(changedIn ?? [])]),
+        ...activity.map(({ turn, tools }) =>
             tools.some(({ widgetId }) => widgetId !== undefined && ids.has(widgetId))
                 ? turn
                 : undefined,
         ),
-        ...gone.flatMap(({ turn, madeIn, changedIn }) => [turn, madeIn, ...(changedIn ?? [])]),
         ...messages.map((message, at) =>
-            message.role === 'user' &&
-            message.cardId !== undefined &&
-            ids.has(message.cardId) &&
-            turnAt[at]! < askedFrom
+            message.role === 'user' && message.cardId !== undefined && ids.has(message.cardId)
                 ? turnAt[at]
                 : undefined,
         ),
-    ].filter((turn) => turn !== undefined && !withheld.turns.has(turn)) as number[];
+    ].filter((turn): turn is number => turn !== undefined && turn < askedFrom(href));
+};
+
+/** `withheld` with the turns behind its data. A turn stays in once found,
+ *  since a card redrawn on current data leaves the old answer behind. */
+export const withTurnsBehind = (
+    shown: Shown,
+    withheld: Withheld,
+    askedFrom: AskedFrom,
+): Withheld => {
+    const found = [...withheld.hrefs]
+        .flatMap((href) => turnsBehind(shown, href, askedFrom))
+        .filter((turn) => !withheld.turns.has(turn));
 
     return found.length === 0
         ? withheld

@@ -596,7 +596,7 @@ export const useChat = (
         holdRemovals?: boolean;
         // The transcript as a recap of it may quote it, read as the prompt
         // that carries the recap goes.
-        recapOf?: (messages: ChatMessage[]) => ChatMessage[];
+        recapOf?: (messages: ChatMessage[]) => Promise<ChatMessage[]>;
     } = {},
 ) => {
     // What each stream request asks beyond its own members (StreamAsk), read
@@ -2413,11 +2413,11 @@ export const useChat = (
                 },
                 OPENING,
             );
-            const recap =
-                recapRef.current &&
-                sessionRecap(
-                    recapOf?.(recapRef.current.messages) ?? recapRef.current.messages,
-                    recapRef.current.refused,
+            const quoted = recapRef.current;
+            const recapping =
+                quoted &&
+                Promise.resolve(recapOf?.(quoted.messages) ?? quoted.messages).then((messages) =>
+                    sessionRecap(messages, quoted.refused),
                 );
 
             recapRef.current = null;
@@ -2441,8 +2441,14 @@ export const useChat = (
 
             // A question handed over from search carries its seeds, the
             // datasets the user saw there, so the harness starts from them.
-            const run = (handlers: StreamHandlers, signal: AbortSignal, afterTurn?: number) =>
-                runTurn(
+            const run = async (
+                handlers: StreamHandlers,
+                signal: AbortSignal,
+                afterTurn?: number,
+            ) => {
+                const recap = recapping && (await recapping);
+
+                return runTurn(
                     conversation,
                     recap ? `${recap.text}${text}` : text,
                     handlers,
@@ -2455,6 +2461,7 @@ export const useChat = (
                     },
                     askRef.current,
                 );
+            };
 
             const generation = generationRef.current;
             // Whether the harness admitted the new question's turn, or
