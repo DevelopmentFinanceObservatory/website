@@ -325,6 +325,49 @@ export const figureText = (
     return percent ? `${text}%` : text;
 };
 
+// The fewest decimals that write `step` whole, past float noise.
+const decimalsOf = (step: number): number => {
+    const whole = (places: number) => {
+        const units = step * 10 ** places;
+
+        return Math.abs(units - Math.round(units)) <= 1e-6 * units;
+    };
+    let places = 0;
+
+    while (places < 12 && !whole(places)) {
+        places += 1;
+    }
+
+    return places;
+};
+
+/** A figure on an axis whose ticks stand `step` apart, as `figureText` writes
+ *  it but with the decimals that tell each tick from the next ("1.22M"). */
+export const tickText = (
+    value: number,
+    unit: PayloadUnit | null | undefined,
+    step: number,
+): string => {
+    const { percent, relative } = readUnit(unit);
+    const [shown, gap] = relative ? [asPercent(value), asPercent(step)] : [value, step];
+    const [size, letter] = (!percent && LETTERS.find(([, , from]) => Math.abs(shown) >= from)) || [
+        1,
+        '',
+    ];
+    const places = decimalsOf(Math.abs(gap) / size);
+
+    if (letter) {
+        return `${(shown / size).toFixed(Math.max(1, places))}${letter}`;
+    }
+
+    const text = shown.toLocaleString('en-US', {
+        maximumFractionDigits: places,
+        signDisplay: 'negative',
+    });
+
+    return percent ? `${text}%` : text;
+};
+
 /** A table cell that holds a figure: its text, and the number that text
  *  shows, which it sorts by. */
 export type Figure = { text: string; value: number };

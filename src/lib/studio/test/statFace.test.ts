@@ -12,6 +12,7 @@ import {
     figureText,
     keyNumberFace,
     statFace,
+    tickText,
     unitDescription,
     unitWords,
     type StatFace,
@@ -410,6 +411,23 @@ test('figureText writes a value in its unit, in each form', () => {
 
     for (const [value, unit, form, text] of cases) {
         assert.equal(figureText(value, unit, form), text, `${value} ${form}`);
+    }
+});
+
+test('tickText gives each tick of an axis its own label', () => {
+    for (const [from, step, unit, labels] of [
+        [-0.0075, 0.0025, 'Percent', ['-0.0075%', '-0.005%', '-0.0025%', '0%']],
+        [0, 0.0005, 'RelativeChange', ['0%', '0.05%', '0.1%', '0.15%']],
+        [0, 5, 'RelativeChange', ['0%', '500%', '1,000%', '1,500%']],
+        [0, 2.5, undefined, ['0', '2.5', '5', '7.5']],
+        [1.21e6, 10_000, undefined, ['1.21M', '1.22M', '1.23M', '1.24M']],
+        [0, 500, undefined, ['0', '500', '1.0K', '1.5K']],
+        [0, 2e-9, undefined, ['0', '0.000000002', '0.000000004', '0.000000006']],
+    ] as const) {
+        assert.deepEqual(
+            labels.map((_, at) => tickText(from + at * step, unit, step)),
+            labels,
+        );
     }
 });
 
