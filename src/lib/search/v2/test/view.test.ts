@@ -271,7 +271,7 @@ test('the Why panel says what settled each rule axis, as the name roles say it',
                 'Assumed: education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)',
             ],
             ['measure_basis', 'assumed', 'Assumed: gross disbursements, current USD'],
-            ['provider', 'assumed', 'Assumed: bilateral flows only'],
+            ['flow_scope', 'assumed', 'Assumed: bilateral flows only'],
         ],
     );
 
