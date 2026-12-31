@@ -14,6 +14,7 @@ import Icon from '@/components/atoms/Icon/Icon';
 import Modal from '@/components/molecules/Modal/Modal';
 import SegmentedTabs from '@/components/molecules/SegmentedTabs/SegmentedTabs';
 import { useEmbedFallback } from '@/hooks/useEmbedFallback';
+import { useLeaveSignal } from '@/hooks/useLeaveSignal';
 import { actionKeys } from '@/lib/actionKeys';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
@@ -29,6 +30,7 @@ import {
     CardDownloadError,
     cardDownloadMessage,
     fetchCardData,
+    servedOptions,
 } from '@/lib/studio/cardDownload';
 import { embedFallbackPath, embedPageFallback, embedSnippet } from '@/lib/studio/embedSnippet';
 import {
@@ -166,17 +168,19 @@ const DataRow = ({ datum, options }: { datum: ShareDatum; options: CardDataOptio
     const [downloading, setDownloading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const variant = useStudioVariant();
+    const leaveSignal = useLeaveSignal();
     const download = async () => {
+        const signal = leaveSignal();
+
         setDownloading(true);
         setError(null);
 
         try {
-            const { blob, fileName } = await fetchCardData(datum.ref, options);
+            const { blob, fileName } = await fetchCardData(datum.ref, options, { signal });
 
             downloadBlob(blob, fileName);
             track('studio.download', {
-                format: options.format,
-                bundle: options.bundle,
+                ...servedOptions(datum.ref, options),
                 kind: datum.kind,
                 cardId: datum.ref.component_id,
                 shared: false,
@@ -184,6 +188,8 @@ const DataRow = ({ datum, options }: { datum: ShareDatum; options: CardDataOptio
                 variant,
             } satisfies StudioDownloadProps);
         } catch (caught) {
+            if (signal.aborted) return;
+
             setError(
                 caught instanceof CardDownloadError ? caught.message : cardDownloadMessage(null),
             );
@@ -290,6 +296,7 @@ const ShareModal = ({
     // The Data tab's file choice, shared by every card's Download.
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
+    const bundled = data.some(({ ref }) => servedOptions(ref, { format, bundle: true }).bundle);
 
     // Which share kind the current tab needs. Data needs none, and Publish
     // makes its own share when its form is sent.
@@ -521,7 +528,8 @@ const ShareModal = ({
                                     <label className={styles.dataBundle}>
                                         <input
                                             type="checkbox"
-                                            checked={bundle}
+                                            checked={bundle && bundled}
+                                            disabled={!bundled}
                                             onChange={(event) => setBundle(event.target.checked)}
                                         />
                                         README, sources and citation (a zip)

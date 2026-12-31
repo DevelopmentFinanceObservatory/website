@@ -199,6 +199,11 @@
     font-family: var(--font-outfit);
     color: var(--color-charcoal);
     cursor: pointer;
+
+    &:has(:disabled) {
+        cursor: default;
+        opacity: 0.5;
+    }
 }
 
 .dataList {

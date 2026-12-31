@@ -15,6 +15,7 @@
 
 import { apisCall, globalFetch } from '../apis/call.ts';
 import { asRecord } from '../asRecord.ts';
+import { pause } from '../pause.ts';
 
 import type { OperationProgress } from './operationPoll.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
@@ -35,6 +36,9 @@ const JOB_READ_PAUSE_MS = 1000;
 /** Longer than the worker's own 30-minute task limit, as for the v1
  *  operation poll (operationPoll.ts). */
 const JOB_DEADLINE_MS = 35 * 60 * 1000;
+
+/** The longest a download waits for a file still being written. */
+export const FILE_WAIT_MS = 2 * 60 * 1000;
 
 /** One file of a version, as the facts list it: its data link (route 11),
  *  its `state`, the bytes and SHA-256 (hex) of a written CSV or Parquet file,
@@ -58,7 +62,7 @@ export type FileChoice = { format: string; bundle: boolean } | { digest: string 
  *  found by digest is named by the digest. */
 export type FileState =
     | { kind: 'ready'; name: string; file: VersionFile }
-    | { kind: 'pending'; name: string; retryAfter: string }
+    | { kind: 'pending'; name: string; file: VersionFile; retryAfter: string }
     | { kind: 'absent'; name: string };
 
 /** The download a version request ends in: the version, the file served
@@ -131,6 +135,7 @@ export const fileFor = (
         return {
             kind: 'pending',
             name,
+            file,
             retryAfter: String(file.ready_in ?? FILE_PENDING_RETRY_AFTER_S),
         };
     }
@@ -297,12 +302,10 @@ export type RequestVersionOptions = {
      *  whose estimate is known. */
     onProgress?: (progress: OperationProgress) => void;
     fetchImpl?: Fetch;
-    sleep?: (ms: number) => Promise<void>;
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
     now?: () => number;
     deadlineMs?: number;
 };
-
-const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const json = (res: Response): Promise<unknown> => res.json().catch(() => null);
 
@@ -317,16 +320,42 @@ const reportProgress = (job: Job, onProgress: RequestVersionOptions['onProgress'
 
 /**
  * Requests the latest version of dataset `specId` and resolves to the file
- * the viewer chose of it (`fileFor`), opened at the link the facts list. A
- * refusal at any step throws a `VersionPathError`, and an abort of `signal`
- * an `AbortError`.
+ * the viewer chose of it (`fileFor`), opened at the link the facts list. While
+ * the facts say when a pending file is ready (`ready_in`), they are read again
+ * then, for FILE_WAIT_MS at most. A refusal at any step throws a
+ * `VersionPathError`, and an abort of `signal` an `AbortError`.
  */
 export async function requestVersionFile(
     specId: string,
     choice: { format: string; bundle: boolean },
     options: RequestVersionOptions = {},
 ): Promise<VersionDownload> {
-    return download(await requestVersionFacts(specId, options), choice, options.base ?? '');
+    const { base = '', signal, fetchImpl = globalFetch, sleep = pause, now = Date.now } = options;
+    let facts = await requestVersionFacts(specId, options);
+    const until = now() + Math.min(options.deadlineMs ?? FILE_WAIT_MS, FILE_WAIT_MS);
+
+    for (;;) {
+        const found = fileFor(choice, facts);
+        const readyIn = found.kind === 'pending' ? found.file.ready_in : undefined;
+
+        if (readyIn === undefined || now() + readyIn * 1000 > until) {
+            return download(facts, choice, base);
+        }
+
+        await sleep(Math.max(readyIn * 1000, JOB_READ_PAUSE_MS), signal);
+
+        const res = await apisCall(
+            fetchImpl,
+            `${base}/v2/datasets/${encodeURIComponent(facts.dataset.id)}/versions/${encodeURIComponent(facts.id)}`,
+            { cache: 'no-store', signal },
+        );
+        const body = await json(res);
+
+        if (!res.ok) throw refusal(body, res.status);
+        if (!isFacts(body)) throw unreadable('The version read', res.status);
+
+        facts = body;
+    }
 }
 
 /**
@@ -343,7 +372,7 @@ export async function requestVersionFacts(
         signal,
         onProgress,
         fetchImpl = globalFetch,
-        sleep = defaultSleep,
+        sleep = pause,
         now = Date.now,
         deadlineMs = JOB_DEADLINE_MS,
     }: RequestVersionOptions = {},
@@ -435,7 +464,7 @@ export async function requestVersionFacts(
             job = jobRead.body;
 
             if (!job.done && now() - started < JOB_READ_PAUSE_MS) {
-                await sleep(JOB_READ_PAUSE_MS);
+                await sleep(JOB_READ_PAUSE_MS, signal);
             }
         }
 

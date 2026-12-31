@@ -165,12 +165,10 @@ for (const [status, code] of [
     });
 }
 
-test('cardDownloadMessage: an xlsx refusal points to CSV or Parquet, not a retry', () => {
-    const message = cardDownloadMessage('request_invalid');
-
-    assert.notEqual(message, cardDownloadMessage(null));
-    assert.match(message, /CSV/);
-    assert.match(message, /Parquet/);
+test('cardDownloadMessage: a refused format is named, and only where the format is at fault', () => {
+    assert.match(cardDownloadMessage('request_invalid', { format: 'xlsx' }), /Excel/);
+    assert.match(cardDownloadMessage('format_unavailable', { format: 'parquet' }), /Parquet/);
+    assert.doesNotMatch(cardDownloadMessage('request_invalid', { format: 'parquet' }), /Excel/);
 });
 
 test('fetchCardData: a withdrawn card says so, by the code or the cause', async (t) => {

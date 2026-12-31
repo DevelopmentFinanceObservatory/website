@@ -461,6 +461,29 @@ test('a card that redraws a card in its place leaves its placeholder where it st
     hook.unmount();
 });
 
+test('a card lands in its placeholder in the update that takes the card beside it off', async () => {
+    const props: Props = {
+        widgets: [card('a', 1), card('b', 2)],
+        coming: announced().filter((ghost) => ghost.id === 's1.0'),
+    };
+    const hook = ghostBoard(props);
+
+    await hook.settle();
+
+    assert.deepEqual(hook.result().slots.rows.rows, [[['a'], ['b'], ['coming:2:s1.0']]]);
+    // Another tab's turn replaced `a` and `b` with cards this page never drew.
+    props.widgets = [card('k', 2, 's1.0')];
+    props.coming = [];
+    hook.result().bump(1);
+    await hook.settle();
+
+    const { rows } = hook.result().slots;
+
+    assert.deepEqual(rows.rows, [[['k']]]);
+    assert.deepEqual(Object.keys(rows.size), ['k']);
+    hook.unmount();
+});
+
 test('a turn whose placeholders change ids in one update keeps its place', async () => {
     // A running plan's planned placeholder for turn 2 stands between a card
     // of turn 1 and a note with no turn. Its drawing line then retires it

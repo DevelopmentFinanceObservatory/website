@@ -66,6 +66,7 @@ import {
     shownParts,
     routeMoveV2,
 } from './run.ts';
+import { pause } from '../../pause.ts';
 import { refusalRetryable } from '../refusalRetryable.ts';
 import { AnswerStreamError, type AnswerStreamRequest, resolveStreamV2 } from './stream.ts';
 import type { AnswerRequest, Edit, Problem, SpecId } from './types.ts';
@@ -76,33 +77,6 @@ export const PREVIEW_DEADLINE_MS = 10_000;
 /** The longest a preview follows a pending version's job, from the 202. A
  *  preview that runs out keeps the job, and asking again reads it. */
 export const PREVIEW_JOB_DEADLINE_MS = 60_000;
-
-/** Resolves after `ms`, or rejects with the reason of `signal` once it aborts. */
-const pause = (ms: number, signal: AbortSignal): Promise<void> =>
-    new Promise((resolve, reject) => {
-        if (signal.aborted) {
-            reject(signal.reason);
-
-            return;
-        }
-
-        if (ms <= 0) {
-            resolve();
-
-            return;
-        }
-
-        const timer = setTimeout(() => {
-            signal.removeEventListener('abort', stop);
-            resolve();
-        }, ms);
-        const stop = () => {
-            clearTimeout(timer);
-            reject(signal.reason);
-        };
-
-        signal.addEventListener('abort', stop, { once: true });
-    });
 
 const isAbort = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError';
 

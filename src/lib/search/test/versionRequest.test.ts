@@ -24,7 +24,7 @@ process.env.TRUSTED_PROXY_HOPS = '0';
 const { accessDeps } = await import('../../proxy/forward.ts');
 const { NextRequest } = await import('next/server.js');
 const V2 = await import('../../../app/v2/[[...path]]/route.ts');
-const { fileFor, fileReady, openableFile, requestVersionFacts, requestVersionFile } =
+const { FILE_WAIT_MS, fileFor, fileReady, openableFile, requestVersionFacts, requestVersionFile } =
     await import('../versionRequest.ts');
 
 const SPEC = 'spec_0123456789abcdef0123456789abcdef';
@@ -519,11 +519,13 @@ test('fileFor answers pending for a listed file not written, and absent for an u
     assert.deepEqual(fileFor({ format: 'csv', bundle: true }, pendingBundle), {
         kind: 'pending',
         name: 'bundle',
+        file: pendingBundle.files.bundle,
         retryAfter: '12',
     });
     assert.deepEqual(fileFor({ format: 'csv', bundle: false }, { files: files('pending') }), {
         kind: 'pending',
         name: 'csv',
+        file: files('pending').csv,
         retryAfter: '30',
     });
     assert.deepEqual(fileFor({ format: 'csv', bundle: true }, { files: files() }), {
@@ -687,22 +689,68 @@ test("the caller's abort of a job read stays an abort, not job_deadline", async 
     await assert.rejects(pending, { name: 'AbortError' });
 });
 
-test('after a job, a file the facts mark pending refuses 503 file_pending with its ready_in, and its link is never read', async () => {
-    fresh();
-    builtFiles = {
+test('a download waits as long as the facts say a file takes, and refuses one that never comes', async () => {
+    const pending = (ready_in: number) => ({
         ...files(),
-        xlsx: { href: `${VERSION}/data?format=xlsx`, state: 'pending', ready_in: 9 },
-    };
-
-    await assert.rejects(
+        xlsx: { href: `${VERSION}/data?format=xlsx`, state: 'pending', ready_in },
+    });
+    const waits: number[] = [];
+    let clock = 0;
+    const download = (onWait: () => void, signal?: AbortSignal) =>
         requestVersionFile(
             SPEC,
             { format: 'xlsx', bundle: false },
-            { fetchImpl: throughGateway, sleep: noSleep },
-        ),
+            {
+                fetchImpl: throughGateway,
+                signal,
+                now: () => clock,
+                sleep: async (ms) => {
+                    waits.push(ms);
+                    clock += ms;
+                    onWait();
+                },
+            },
+        );
+
+    fresh();
+    mode = 'stored';
+    storedFiles = pending(8);
+    builtFiles = pending(3);
+
+    const { open } = await download(() => {
+        if (waits.length === 2) {
+            builtFiles = {
+                ...files(),
+                xlsx: { href: `${VERSION}/data?format=xlsx`, state: 'stored' },
+            };
+        }
+    });
+
+    assert.equal(open, `${VERSION}/data?format=xlsx`);
+    assert.deepEqual(waits, [8_000, 3_000]);
+    assert.deepEqual(
+        seen.map(({ url }) => url),
+        [`/v2/datasets/${SPEC}/versions`, VERSION, VERSION],
+    );
+
+    builtFiles = pending(9);
+    clock = 0;
+
+    await assert.rejects(
+        download(() => {}),
         { status: 503, code: 'file_pending', retryAfter: '9' },
     );
-    assert.equal(seen.at(-1)!.url, VERSION);
+    assert.ok(clock > 60_000 && clock <= FILE_WAIT_MS, String(clock));
+
+    const leaving = new AbortController();
+    const left = requestVersionFile(
+        SPEC,
+        { format: 'xlsx', bundle: false },
+        { fetchImpl: throughGateway, signal: leaving.signal },
+    );
+
+    setTimeout(() => leaving.abort(), 50);
+    await assert.rejects(left, { name: 'AbortError' });
 });
 
 test('with a remote API base, every read goes to the base and the file opens there', async () => {

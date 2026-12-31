@@ -6,7 +6,7 @@ import { CanvasNote } from '@/components/organisms/Studio/canvas/LiveNote';
 import { type Component, hasDrawing, isDrawn, type ItemFault } from '@/lib/components/client';
 import { boardOf } from '@/lib/components/pageBoard';
 import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
-import type { SharedWidget } from '@/lib/components/shareChart';
+import { drawnTitle, type SharedWidget } from '@/lib/components/shareChart';
 import { creditedNames, sourceLine, type Widget, withoutExpiry } from '@/lib/chat/widgets';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
 import { columnReader } from '@/lib/search/v2/view';
@@ -15,7 +15,6 @@ import { cardDataDates, dataThroughText } from '@/lib/studio/dataThrough';
 import { cardDescription, legacySources } from '@/lib/studio/infoPanel';
 import { refusedUpdateText, staleText } from '@/lib/studio/liveCards';
 import { shownUnit } from '@/lib/studio/statFace';
-import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
 
 import { type BoardCards, SharedBoard } from './SharedBoard';
@@ -139,10 +138,6 @@ const withKeepingOnce = (page: Component): Component => {
 };
 
 type CardProps = { component: Component; share: Component; slot?: number };
-
-// The title the card itself draws, its own or its drawing's.
-export const titleOf = ({ title, chart }: Component): string =>
-    title || (chart && widgetTitle(chart)) || '';
 
 const Since = ({ since }: { since: string }) => <time dateTime={since}>{since.slice(0, 10)}</time>;
 
@@ -303,7 +298,7 @@ const Card = ({
     staleAbove = false,
 }: CardProps & { rowsShown?: number; staleAbove?: boolean }) => {
     const { id, kind, imageHref } = component;
-    const title = titleOf(component);
+    const title = drawnTitle(component);
     const known = KNOWN_KINDS.has(kind);
     // The image draws a chart as its kind, so one shown another way falls back to its rows.
     const charted = (kind === 'line' || kind === 'bar') && (component.view ?? kind) === kind;
@@ -417,7 +412,7 @@ export const boardCardsOf = (
             continue;
         }
 
-        const title = titleOf(item);
+        const title = drawnTitle(item);
 
         cards.titles[id] = title;
 
@@ -479,7 +474,7 @@ const DataAndDownloads = ({ items, share, staleAbove }: ItemsProps) => {
                   {
                       item,
                       slot: index + 1,
-                      title: titleOf(item) || `Card ${index + 1}`,
+                      title: drawnTitle(item) || `Card ${index + 1}`,
                       cautions: item.chart?.info ? [] : warningSentences(item.warnings),
                   },
               ],

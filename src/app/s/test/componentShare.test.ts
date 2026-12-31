@@ -823,7 +823,8 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
     };
     const written = 'titles and notes written 17 Dec 2026';
 
-    for (const component of [card(), pageOf([card()])]) {
+    // The place a card has on its page, as a share of one card states, holds no frame of its own.
+    for (const component of [card(), pageOf([card()]), pageOf([card()], ['new_line'])]) {
         const { html, board, foot } = embed(component);
 
         assert.equal(board, null);
@@ -839,8 +840,6 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
     assert.deepEqual(embed(pageOf(two, ['new_line', 'beside'])).board.initialOrder, [
         [['card-1'], ['card-2']],
     ]);
-    // One laid out card is a board too, at the size its author gave it.
-    assert.equal(embed(pageOf([card()], ['new_line'])).board.initialLayout['card-1'].w, 30);
 
     // Bare rows are a table, a citation its words, and an item with nothing its box.
     const bare = componentOf(drawn('table', [row]));

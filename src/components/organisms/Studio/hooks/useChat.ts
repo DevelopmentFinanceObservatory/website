@@ -766,6 +766,8 @@ export const useChat = (
     const generationRef = useRef(0);
     // Set below: the settle handler reaches send() through it.
     const drainRef = useRef<() => void>(() => {});
+    // Set below: a stream whose turn is done reaches catchUp through it.
+    const catchUpRef = useRef<(signal: AbortSignal) => Promise<void>>(async () => {});
     const turnCount = useRef(initial ? restoredTurnCount(initial.turnCount, restored) : 0);
     // The transcript as last rendered, for the callbacks that read which
     // harness turns it holds (heldTurns) outside a state update.
@@ -2167,16 +2169,22 @@ export const useChat = (
                     runningRef.current = running;
                     stall.beat();
 
-                    return start(admission.handlers, controller.signal, control).catch(
-                        (error: Error) => {
+                    return start(admission.handlers, controller.signal, control)
+                        .catch((error: Error) => {
                             if (
                                 error.name !== 'AbortError' &&
                                 generationRef.current === generation
                             ) {
                                 failed = true;
                             }
-                        },
-                    );
+                        })
+                        .then(() => {
+                            stall.stop();
+
+                            return done && generationRef.current === generation
+                                ? catchUpRef.current(controller.signal)
+                                : undefined;
+                        });
                 })
                 .finally(() => {
                     stall.stop();
@@ -3571,6 +3579,52 @@ export const useChat = (
         [applyManifest, askNewQuestion, drawCards, flushReplies, offerNewQuestion, reconcileCards],
     );
 
+    // Read the harness's state at the end of a turn when the page is behind it:
+    // another tab ran a turn the transcript lacks, the canvas names a card the
+    // page never drew, or a card drawn before its turn closed waits for its
+    // stored card (reconcileCards).
+    const catchUp = useCallback(
+        async (signal: AbortSignal) => {
+            const session = sessionRef.current;
+            const messages = messagesRef.current;
+            const drawn = new Set(widgetsRef.current.map((widget) => widget.id));
+            const behind =
+                awaitingStoredRef.current.size > 0 ||
+                readSince(messages) < heldTurns(messages) - 1 ||
+                canvasRef.current?.ids.some(
+                    (id) => !drawn.has(id) && !revisionsRef.current.has(id),
+                );
+
+            if (!session || !behind) {
+                return;
+            }
+
+            const generation = generationRef.current;
+            const sessionLeft = sessionLeftRef.current;
+            const answer = await readConversation(
+                session,
+                readSince(messages),
+                AbortSignal.any([signal, AbortSignal.timeout(REREAD_TIMEOUT_MS)]),
+            ).catch(() => null);
+
+            if (
+                answer &&
+                !isStateRefusal(answer) &&
+                !signal.aborted &&
+                generationRef.current === generation &&
+                sessionLeftRef.current === sessionLeft &&
+                sessionRef.current === session
+            ) {
+                takeRead(answer);
+            }
+        },
+        [takeRead],
+    );
+
+    useEffect(() => {
+        catchUpRef.current = catchUp;
+    }, [catchUp]);
+
     // The user's canvas edit, sent to the harness (syncCanvas).
     const editCanvas = useCallback(
         (operations: MutationOperation[]) => {
@@ -3869,10 +3923,6 @@ export const useChat = (
                 (handlers, signal, { stopped, carry }) => {
                     // The transcript with the stream's latest read merged in.
                     let latest = merged;
-                    // Whether a poll handed the page on to a later turn.
-                    let handedOn = false;
-                    // The session the turn runs in, which leaveSession ends.
-                    const sessionLeft = sessionLeftRef.current;
 
                     return carryOnTurn({
                         conversationId: conversation,
@@ -3886,39 +3936,11 @@ export const useChat = (
                             latest = takeRead(next);
                         },
                         onNextTurn: (next) => {
-                            handedOn = true;
-
                             if (!stopped() && !signal.aborted) {
                                 follow(next, latest);
                             }
                         },
                         onCarry: carry,
-                    }).then(async () => {
-                        // A card drawn from a read while the turn ran waits
-                        // for its stored card, which only a read brings
-                        // (reconcileCards). A turn that ended on this
-                        // stream's own `done` gets that read here. A hand-off
-                        // took the read that found the next turn, and a page
-                        // that left the session reads it no more.
-                        const current = () =>
-                            !signal.aborted &&
-                            generationRef.current === generation &&
-                            sessionLeftRef.current === sessionLeft &&
-                            sessionRef.current === conversation;
-
-                        if (handedOn || awaitingStoredRef.current.size === 0 || !current()) {
-                            return;
-                        }
-
-                        const answer = await readConversation(
-                            conversation,
-                            readSince(messagesRef.current),
-                            signal,
-                        );
-
-                        if (answer && !isStateRefusal(answer) && current()) {
-                            takeRead(answer);
-                        }
                     });
                 },
                 { carries: step.turnIndex },

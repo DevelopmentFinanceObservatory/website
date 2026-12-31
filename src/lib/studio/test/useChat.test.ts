@@ -1566,6 +1566,92 @@ test('a card change carried on after a reload, or read back closed, keeps the ca
     }
 });
 
+test('a turn that ends on a canvas another tab changed brings that tab’s turn and card, and one the page is level with reads no state', async (t) => {
+    const first = {
+        turn_index: 1,
+        user_message: 'Aid to Kenya',
+        reply: 'Here.',
+        component_ids: [],
+    };
+    const theirs = {
+        turn_index: 2,
+        user_message: 'only 2018 to 2022',
+        reply: 'Narrowed.',
+        component_ids: ['cmp_2'],
+        cards: [{ component_id: 'cmp_2', type: 'line_chart', title: 'Aid', revision: 1 }],
+    };
+    const ours = {
+        turn_index: 3,
+        user_message: 'show Norway instead',
+        reply: 'Norway.',
+        component_ids: ['cmp_3'],
+        cards: [{ component_id: 'cmp_3', type: 'line_chart', title: 'Aid', revision: 1 }],
+    };
+    const read = cardFrame('cmp_2');
+    let closed: { turn_index: number }[] = [first];
+    let reads = 0;
+    let turn = 2;
+    const fetch = async (input: RequestInfo | URL): Promise<Response> => {
+        const url = String(input);
+
+        if (url.startsWith('/api/studio/state')) {
+            reads += 1;
+
+            const since = Number(new URLSearchParams(url.split('?')[1]).get('since'));
+
+            return Response.json({
+                conversation_id: 'conv_1',
+                turn: null,
+                closed_since: closed.filter((each) => each.turn_index > since),
+                closed_total: closed.length,
+                manifest: turn === 2 ? null : manifestOf(['cmp_2', 'cmp_3']),
+            });
+        }
+
+        if (url === '/api/studio/turn') {
+            turn += 1;
+            closed = [first, theirs, ours];
+
+            return chunk(turn, [
+                ...(turn === 3 ? [cardFrame('cmp_3')] : []),
+                done(manifestOf(['cmp_2', 'cmp_3'])),
+            ]);
+        }
+
+        if (url.startsWith('/api/studio/components/cmp_2')) {
+            return Response.json({
+                resolved_payload: read.payload,
+                fact_summary: read.fact_summary,
+                catalog_version: read.catalog_version,
+            });
+        }
+
+        return new Response('{}', { status: 404 });
+    };
+    const page = await reopen(t, drawn(), fetch);
+
+    await page.settle(60);
+    page.result().send('show Norway instead');
+    await page.settle(60);
+
+    const { messages, widgets, canvas } = page.result();
+
+    assert.deepEqual(
+        messages.flatMap((message) => (message.role === 'user' ? [message.harnessTurn] : [])),
+        [1, 2, 3],
+    );
+    assert.deepEqual(
+        canvas?.ids.filter((id) => !widgets.some((widget) => widget.id === id)),
+        [],
+    );
+    assert.equal(reads, 2);
+
+    page.result().send('and Sweden?');
+    await page.settle(60);
+    assert.equal(reads, 2);
+    page.unmount();
+});
+
 test('a card change the harness refuses leaves a waiting plan waiting, one it admits ends the pause, and one asked where pauses hold changes sends nothing', async (t) => {
     const proposed = JSON.parse(
         readFileSync(new URL('./fixtures/event-03-plan-proposed.json', import.meta.url), 'utf8'),
