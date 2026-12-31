@@ -74,17 +74,20 @@ export const freshnessOf = (value: unknown): SlotFreshness | null => {
 export const isEnded = (freshness: SlotFreshness | null): freshness is { ended: string | null } =>
     typeof freshness === 'object' && freshness !== null;
 
-/** Whether nothing updates any card of `loads` any more: at least one was read, all that were have
- *  ended, and none is left unread. */
+/** Whether nothing updates any card of `loads` any more: at least one was drawn, every slot read
+ *  has ended, one with nothing to draw too, and none is left unread. */
 export const allEnded = (
-    loads: readonly { state: string; freshness?: SlotFreshness | null }[],
+    loads: readonly { state: string; reason?: string; freshness?: SlotFreshness | null }[],
 ): boolean => {
-    const read = loads.filter(({ state }) => state === 'drawn' || state === 'valued');
+    const drawn = ({ state }: { state: string }) => state === 'drawn' || state === 'valued';
 
     return (
-        read.length > 0 &&
-        loads.every(({ state }) => state !== 'unavailable') &&
-        read.every(({ freshness = null }) => isEnded(freshness))
+        loads.some(drawn) &&
+        loads.every(
+            (load) =>
+                load.state !== 'unavailable' &&
+                ((!drawn(load) && load.reason !== 'no_data') || isEnded(load.freshness ?? null)),
+        )
     );
 };
 

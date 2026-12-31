@@ -296,7 +296,7 @@ export const cardFreshnessOf = (
  *  is from a slot that is up to date: that they no longer update, with
  *  the date when they share it, or that they may not be the latest. A card the note
  *  does not cover says it on its own face (`faceStaleLine`). A failed card
- *  draws nothing, and one still loading may prove current. */
+ *  draws nothing, but may still update, and one still loading may prove current. */
 const canvasStaleness = (live: Pick<LiveCanvas, 'states' | 'served'>): 'stale' | Ended | null => {
     const shown = Object.keys(live.states)
         .filter((id) => live.states[id].status !== 'error')
@@ -307,8 +307,9 @@ const canvasStaleness = (live: Pick<LiveCanvas, 'states' | 'served'>): 'stale' |
     }
 
     const ended = shown.filter(isEnded);
+    const failed = Object.values(live.states).some(({ status }) => status === 'error');
 
-    if (ended.length < shown.length) {
+    if (ended.length < shown.length || failed) {
         return 'stale';
     }
 

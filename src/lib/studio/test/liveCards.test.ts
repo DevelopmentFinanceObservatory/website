@@ -904,6 +904,8 @@ test('the live note says the data may not be the latest only when every drawn ca
     assert.equal(note({ a: page }, ended, null), 'No longer updates · last checked 3 Mar 2027');
     assert.equal(note({ a: page, b: filled('stale') }, ended), older);
     assert.equal(note({ a: page, b: filled('current') }, ended), 'Live data through 2023');
+    // One that failed may still update.
+    assert.equal(note({ a: page, b: failed }, ended), older);
     // A failed card draws nothing, so its slot says nothing of the data shown.
     assert.equal(note({ a: failed }, 'stale', null), 'Live data');
 });

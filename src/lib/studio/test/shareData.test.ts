@@ -1925,7 +1925,7 @@ test('the Library page builds the embed text the route answers, from its own car
         credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
     };
     const libraryCsv = `${LIBRARY_PAGE}/data.csv`;
-    const [refused] = undrawn;
+    const [refused, empty] = undrawn;
     const failed = () =>
         Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 });
     const withStored = recordOf({
@@ -1985,6 +1985,17 @@ test('the Library page builds the embed text the route answers, from its own car
                 widgets: [slotted('c1', 1), slotted('c2', 2)],
             }),
             (slot: number) => (slot === 1 ? endedSlot() : drawn()),
+            citedBy('library-page'),
+            { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a live canvas with one card nothing updates any more and one with nothing to draw yet',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : empty()),
             citedBy('library-page'),
             { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
         ],
