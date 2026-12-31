@@ -13,7 +13,7 @@ import { countAnonymous, forward, type ForwardOptions } from './forward';
 import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
 import { v2DotSegmentProblem, v2NotFoundProblem, v2ProblemOf } from './problem';
 import type { Surface } from './rateLimit';
-import { logAccount } from './requestLog';
+import { logAccount, type AccountPath } from './requestLog';
 import { forwardablePath } from './surfaces';
 
 /**
@@ -161,18 +161,34 @@ const forwardGateway = (
         ownAnswer: v2ProblemOf,
     });
 
+/**
+ * Writes the account line (AccountLogEntry in ./requestLog) of a signed-in search. The line links
+ * a caller to an account; the request line is what counts the search. It is written after the
+ * stream ends, so it adds nothing to the response.
+ */
+const logSearchAccount = (req: NextRequest, path: AccountPath): void => {
+    if (req.headers.has('cookie')) {
+        gatewayDeps.afterResponse(() =>
+            logAccount(req.headers, path, () => gatewayDeps.sessionUser(req.headers)),
+        );
+    }
+};
+
 /** Sends a validated edited-link request to the one private Search restore operation. */
 export const forwardSearchRestore = (
     req: NextRequest,
     prepare: () => Promise<string | Response>,
-): Promise<Response> =>
-    forwardGateway(req, '/internal/search/restore', {
+): Promise<Response> => {
+    logSearchAccount(req, '/api/search-restore');
+
+    return forwardGateway(req, '/internal/search/restore', {
         surface: 'api',
         firstParty: true,
         // Bound work on invalid compressed links before the Search API has a request to count.
         admit: async () => (await countAnonymous(req, 'api', { daily: false })).refusal ?? null,
         body: prepare,
     });
+};
 
 export const forwardSearchCatalogue = (req: NextRequest): Promise<Response> =>
     forwardGateway(req, '/internal/search/catalogue', {
@@ -192,14 +208,8 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
         return v2DotSegmentProblem();
     }
 
-    // The account line (AccountLogEntry in ./requestLog) of a signed-in resolve. It is
-    // written after the stream ends, so it adds nothing to the response.
-    if (req.method === 'POST' && rest === '/search/resolve' && req.headers.has('cookie')) {
-        gatewayDeps.afterResponse(() =>
-            logAccount(req.headers, '/v2/search/resolve', () =>
-                gatewayDeps.sessionUser(req.headers),
-            ),
-        );
+    if (req.method === 'POST' && rest === '/search/resolve') {
+        logSearchAccount(req, '/v2/search/resolve');
     }
 
     return forwardGateway(req, `/v2${rest}`, {

@@ -17,12 +17,19 @@ process.env.LIVE_REFRESH_PRINCIPAL = 'refresh-only';
 process.env.DFO_CALLER_PRINCIPAL = 'caller-proof';
 process.env.CALLER_HMAC_KEY = 'test-hmac';
 process.env.TRUSTED_PROXY_HOPS = '0';
+process.env.EXPORT_ID_HMAC_KEY = 'test-export-key';
 
 const { NextRequest } = await import('next/server.js');
 const { GET } = await import('../../../app/api/search-catalogue/route.ts');
 const { POST } = await import('../../../app/api/search-restore/route.ts');
 const { gatewayDeps } = await import('../v2.ts');
+const { exportDigest } = await import('../account.ts');
 const { accountCaller, countedCaller } = await import('../caller.ts');
+
+// What the gateway left to run after each response.
+const afterResponse: (() => Promise<void>)[] = [];
+
+gatewayDeps.afterResponse = (task) => void afterResponse.push(task);
 
 const RESTORE = '/api/search-restore';
 const UPSTREAM = `${BASE}/internal/search/restore`;
@@ -101,6 +108,15 @@ test('restore forwards only decoded edits and names the visitor with the gateway
         assert.equal(headers.has('x-dfo-service-token'), false);
         assert.notEqual(headers.get('authorization'), 'Bearer forged');
     }
+
+    // The signed-in visitor's restore writes an account line, the guest's none.
+    const lines: { path: string; user_hash: string }[] = [];
+    t.mock.method(console, 'log', (line: string) => lines.push(JSON.parse(line)));
+    await Promise.all(afterResponse.map((task) => task()));
+    assert.deepEqual(
+        lines.map(({ path, user_hash }) => [path, user_hash]),
+        [[RESTORE, exportDigest('account', 'test-export-key')]],
+    );
 });
 
 test('restore refuses invalid, oversized, foreign and disabled requests without sending a Search call', async (t) => {

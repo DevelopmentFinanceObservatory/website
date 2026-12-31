@@ -2,10 +2,13 @@ import { isbot } from 'isbot';
 
 import { clientToken } from './proxy/headers.ts';
 
+// PowerShell sends a browser's user agent with its own token at the end, which isbot passes.
+const POWERSHELL = /PowerShell\//i;
+
 /** A crawler, link-preview fetcher or script, by its user agent. A request
  *  with no user agent comes from a script, so it counts as a bot. */
 export const isBotAgent = (userAgent: string | null | undefined): boolean =>
-    !userAgent || isbot(userAgent);
+    !userAgent || isbot(userAgent) || POWERSHELL.test(userAgent);
 
 /** Whether an event's request came from a bot. An event with no request
  *  behind it (null headers) is the server's own, never a bot's. */
@@ -87,11 +90,11 @@ const named = (userAgent: string): AgentVerdict | undefined => {
  * (clientToken, the `<name>/<version>` shape dfo-apis accepts) makes it `sdk`
  * whatever the user agent says, named when the token's name is a DFO SDK's.
  * Otherwise a missing or blank user agent is `none`, a named one takes its
- * row of NAMED_AGENTS, and the rest is `other_bot` when isbot flags it and
- * `browser` when it does not. On an MCP route (`mcp`), a fetcher is the MCP
+ * row of NAMED_AGENTS, and the rest is `other_bot` when isBotAgent flags it
+ * and `browser` when it does not. On an MCP route (`mcp`), a fetcher is the MCP
  * client it speaks as and keeps its name, since Claude's connectors send
- * Claude-User. Off an MCP route, an MCP client's name is ignored and the
- * isbot rule decides. An unnamed bot on an MCP route stays `other_bot`. An
+ * Claude-User. Off an MCP route, an MCP client's name is ignored and
+ * isBotAgent decides. An unnamed bot on an MCP route stays `other_bot`. An
  * MCP SDK sends its HTTP library's user agent, as a scanner or script does,
  * so the user agent cannot tell them apart.
  */
@@ -114,7 +117,7 @@ export const requestAgent = (headers: Headers, { mcp = false } = {}): AgentVerdi
     const verdict: AgentVerdict =
         match && (mcp || match.agent !== 'mcp_client')
             ? match
-            : { agent: isbot(userAgent) ? 'other_bot' : 'browser', agentName: null };
+            : { agent: isBotAgent(userAgent) ? 'other_bot' : 'browser', agentName: null };
 
     return mcp && verdict.agent === 'user_fetcher' ? { ...verdict, agent: 'mcp_client' } : verdict;
 };

@@ -399,6 +399,7 @@ export type AccountLogEntry = {
 
 export type AccountPath =
     | '/v2/search/resolve'
+    | '/api/search-restore'
     | '/api/v1/search/resolve'
     | '/api/legacy-search/search/resolve'
     | '/api/share';
