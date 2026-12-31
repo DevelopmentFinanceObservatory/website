@@ -597,7 +597,7 @@ To return, restore the v2 assistant, then serve this build. An image older than 
 
 ## Legacy API retirement
 
-The site mirrors no v1 route. The route table in `src/lib/proxy/route-tombstones.json` comes from the API client contract, and each address in it answers a plain read that has a successor with a 308 to it, and anything else with `410 route_removed` and a `next` request for the replacement (`src/lib/proxy/retiredRoutes.ts`). Dataset and version reads return new response shapes. Any other `/api/v1` address answers `404 not_found`. The `/api/v1` catch-all (`src/app/api/v1/[[...path]]/route.ts`) and its `/api/presentation` counterpart keep those answers. `src/lib/proxy/test/tombstones.test.ts` covers them, and `e2e/studio-replay/oldLinks.test.ts` opens old links and shares on the built site.
+The site mirrors no v1 route. The route table in `src/lib/proxy/route-tombstones.json` comes from the API client contract and has a row for every public v1 route, and each address in it answers a plain read that has a successor with a 308 to it, and anything else with `410 route_removed` and a `next` request for the replacement (`src/lib/proxy/retiredRoutes.ts`). Dataset and version reads return new response shapes. Any other `/api/v1` address answers `404 not_found`. The `/api/v1` catch-all (`src/app/api/v1/[[...path]]/route.ts`) and its `/api/presentation` counterpart keep those answers. `src/lib/proxy/test/tombstones.test.ts` covers them, and `e2e/studio-replay/oldLinks.test.ts` opens old links and shares on the built site.
 
 `V1_ROUTE_NOTICES` maps a route group to an explicit UTC `deprecated_at` and an optional `sunset_at`, which its answers carry as headers.
 

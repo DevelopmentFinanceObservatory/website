@@ -200,6 +200,9 @@ test('a production server starts only with a key that signs, and a local one war
         NEXT_RUNTIME: 'nodejs',
         DOCS_CORPUS_DIR: fileURLToPath(new URL('../../docs/test/fixtures/corpus', import.meta.url)),
         API_KEYS_ENABLED: 'false',
+        API_KEY_TAG_SECRETS: undefined,
+        API_KEY_INTROSPECTION_ACCOUNTS: undefined,
+        API_KEY_INTROSPECTION_AUDIENCE: undefined,
         // register() reads the database settings after the key and refuses to go on without them.
         DATABASE_URL: undefined,
         WEBSITE_DB_INSTANCE_CONNECTION_NAME: undefined,
@@ -246,5 +249,18 @@ test('a production server starts only with a key that signs, and a local one war
         NODE_ENV: 'production',
         DFO_TOKEN_SIGNING_KEY: JSON.stringify(good),
     };
+    await assert.rejects(register(), /No runtime database configuration/);
+
+    // With keys on, dfo-apis checks each key by asking this server.
+    const keysOn = {
+        ...process.env,
+        API_KEYS_ENABLED: 'true',
+        API_KEY_TAG_SECRETS: 'test-secret-of-at-least-32-characters',
+        API_KEY_INTROSPECTION_ACCOUNTS: 'apis@example.iam.gserviceaccount.com',
+    };
+    process.env = keysOn;
+    await assert.rejects(register(), /API_KEY_INTROSPECTION_AUDIENCE must be set/);
+
+    process.env = { ...keysOn, API_KEY_INTROSPECTION_AUDIENCE: 'https://site.test' };
     await assert.rejects(register(), /No runtime database configuration/);
 });

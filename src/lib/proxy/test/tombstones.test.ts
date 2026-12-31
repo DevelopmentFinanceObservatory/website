@@ -195,10 +195,10 @@ test('a slot of a share names its component, and its v1 handler never runs', asy
     assert.deepEqual((await retired.json()).next, [
         { method: 'GET', href: '/v2/components/abc?expand=items' },
     ]);
-    assert.equal(retiredRoute(req('/api/v1/presentation/shares/abc')), null);
+    assert.equal(retiredRoute(req('/api/v1/presentation/shares/abc'))?.status, 410);
 });
 
-test('Graph retirement keeps the Explorer routes and encodes slash-delimited ids as one query value', async () => {
+test('Graph retirement answers every public Graph path and encodes slash-delimited ids as one query value', async () => {
     const documentation = await catchAll.GET(req('/api/v1/graph/documentation/dc/base/WDI'));
 
     assert.equal(documentation.status, 410);
@@ -206,14 +206,14 @@ test('Graph retirement keeps the Explorer routes and encodes slash-delimited ids
     assert.deepEqual((await documentation.json()).next, [
         { method: 'GET', href: '/v2/graph/node/detail?id=dc%2Fbase%2FWDI' },
     ]);
-    assert.equal(retiredRoute(req('/api/v1/graph/schema')), null);
-    assert.equal(retiredRoute(req('/api/v1/graph/schema/terms/un_system')), null);
-    assert.equal(retiredRoute(req('/api/v1/graph/schema/search')), null);
-    assert.equal(retiredRoute(req('/api/v1/graph/schema/check', 'POST')), null);
     assert.equal(retiredRoute(req('/api/v1/graph/unknown')), null);
     assert.equal(retiredRoute(req('/api/v1/graph/documentation/dc%2Fbase%2FWDI')), null);
-    assert.equal(retiredRoute(req('/api/v1/graph/schema/node/dc/Foo')), null);
-    assert.equal(retiredRoute(req('/api/graph/schema/node/dc/Foo')), null);
+
+    const schemaNode = retiredRoute(req('/api/graph/schema/node/dc/Foo'));
+    assert.equal(schemaNode?.status, 410);
+    assert.deepEqual((await schemaNode.json()).next, [
+        { method: 'GET', href: '/v2/graph/node/detail?id=dc%2FFoo' },
+    ]);
     assert.equal(retiredRoute(req('/api/graph/schema/node/')), null);
 });
 

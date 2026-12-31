@@ -53,14 +53,31 @@ test('legacy notices are configured per group and include unversioned aliases an
     assert.equal(component.headers.get('deprecation'), '@1798761600');
     assert.equal(component.headers.get('sunset'), null);
 
-    for (const path of [
-        '/api/v1/graph/schema',
-        '/api/v1/graph/schema/search',
-        '/api/v1/presentation/shares/abc',
-        '/api/v1/datasets/heads',
-        '/api/v1/graph/schema/terms/un_system',
-    ]) {
-        assert.equal(withLegacyNotice(req(path), answer()).headers.get('deprecation'), null);
+    // Every address of a group carries its notice, and an address outside the table none.
+    process.env.V1_ROUTE_NOTICES = JSON.stringify({
+        graph: sample,
+        search: sample,
+        'share-slots': sample,
+    });
+
+    for (const [path, method, noticed] of [
+        ['/api/v1/graph/schema', 'GET', true],
+        ['/api/v1/graph/schema/terms/un_system', 'GET', true],
+        ['/api/v1/graph/schema/usage/base', 'GET', true],
+        ['/api/v1/graph/schema/search', 'GET', true],
+        ['/api/v1/graph/schema/check', 'POST', true],
+        ['/api/v1/graph/schema/node/dc/base/WDI', 'GET', true],
+        ['/api/v1/search/stated-scope', 'POST', true],
+        ['/api/v1/presentation/shares/abc', 'GET', true],
+        ['/api/v1/presentation/shares/abc', 'PUT', false],
+        ['/api/v1/datasets/heads', 'GET', false],
+        ['/api/v1/graph/unknown', 'GET', false],
+    ] as const) {
+        assert.equal(
+            withLegacyNotice(req(path, method), answer()).headers.has('deprecation'),
+            noticed,
+            `${method} ${path}`,
+        );
     }
 });
 

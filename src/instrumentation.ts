@@ -126,6 +126,21 @@ export async function register(): Promise<void> {
         console.warn(error instanceof Error ? error.message : String(error));
     }
 
+    const { introspectionSettings } = await import('./lib/apiKeys/introspection');
+
+    if (
+        process.env.NODE_ENV === 'production' &&
+        keysEnabled() &&
+        !introspectionSettings(process.env)
+    ) {
+        // The /v2 gateway hands a caller's key to dfo-apis, which can check it only by
+        // asking this server. Without the answer every keyed call is a 401.
+        throw new Error(
+            'API_KEY_INTROSPECTION_ACCOUNTS and API_KEY_INTROSPECTION_AUDIENCE must be set while ' +
+                'API keys are on, because dfo-apis checks each key through this server.',
+        );
+    }
+
     const { checkVisitorKey } = await import('./lib/proxy/visitor');
     checkVisitorKey(process.env.NODE_ENV === 'production');
 

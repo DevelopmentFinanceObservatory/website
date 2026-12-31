@@ -396,7 +396,7 @@ export type AccountLogEntry = {
     path: AccountPath;
 };
 
-export type AccountPath = '/api/share';
+export type AccountPath = '/v2/search/resolve' | '/api/search-restore' | '/api/share';
 
 // Built once, so an unset EXPORT_ID_HMAC_KEY logs its warning once per process.
 const defaultAccountOf = accountFor(process.env, () =>
