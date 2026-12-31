@@ -49,6 +49,7 @@ import {
     type EmbedPlan,
     embedPlanOf,
     heldValuesOf,
+    planEnded,
 } from '../share/embedPlan.ts';
 import { type EmbedTextCard, embedTextOf } from '../share/embedText.ts';
 import { CARD_READ_DEADLINE_MS } from '../share/readBudgets.ts';
@@ -230,7 +231,8 @@ const textCardOf = (
 };
 
 // The text after the embed frame of share `share`, cited as `cited` says
-// (`embedTextOf`), from the cards its embed draws, `cards`. A card with no
+// (`embedTextOf`), from the cards its embed draws, `cards`, and whether
+// nothing updates them any more (`ended`). A card with no
 // slot or no rows has no CSV link, and a card share's card whose read failed
 // or ran late keeps its slot's CSV link. A card refused for good is credited
 // by the citation a published artifact stored for it (`storedCreditsOf`),
@@ -242,6 +244,7 @@ const embedFallbackFor = (
     share: EmbedPlan['share'],
     cards: readonly EmbedCard[],
     { citeAs, cardCites }: CitedShare,
+    ended: boolean,
 ): EmbedFallback => {
     const pagePath = new URL(citeAs).pathname;
     const csvOf = (target: SlotTarget | null) =>
@@ -285,6 +288,7 @@ const embedFallbackFor = (
                 card.state !== 'unavailable' &&
                 (card.state !== 'refused' || storedOf(card.id).length > 0),
         ),
+        ended,
     });
 };
 
@@ -310,6 +314,7 @@ export const embedTextFor = (
                 : embedCardOf(plan.share.id, card.id, card.target, loads.get(card.id)),
         ),
         cited,
+        planEnded(plan, loads),
     );
 
 // A read `sharesReadFailure` words, or null for any other error.
