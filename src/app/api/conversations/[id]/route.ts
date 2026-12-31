@@ -54,7 +54,9 @@ export const PUT = async (request: Request, { params }: Params) => {
         );
     }
 
-    await upsertConversation(user.id, body);
+    if (!(await upsertConversation(user.id, body))) {
+        return missingProblem('This conversation was deleted.');
+    }
 
     return NextResponse.json({ ok: true });
 };

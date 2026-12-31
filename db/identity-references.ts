@@ -214,6 +214,8 @@ const UNREAD_COLUMNS: readonly (readonly [table: string, columns: string, reason
     ['conversation_export', 'id_sha256 agent_session_sha256', SECRET],
     ['conversation_export', 'user_id', PERSON],
     ['day_salt', 'salt', SECRET],
+    ['deleted_conversation', 'id', OWN],
+    ['deleted_conversation', 'user_id', PERSON],
     ['event', 'name page', OWN],
     ['event', 'user_id visitor_id day_visitor', PERSON],
     [

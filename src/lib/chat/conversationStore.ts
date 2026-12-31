@@ -7,6 +7,7 @@ import {
 } from './conversationSearch';
 import {
     claimSessionOwner,
+    deleteSavedConversation,
     readSavedConversation,
     saveConversation,
     sessionOwners,
@@ -72,11 +73,8 @@ export const claimConversationOwner = (
 
 /** Insert or replace; see saveConversation for who a harness conversation
  *  belongs to. */
-export const upsertConversation = (userId: string, saved: SavedConversation): Promise<void> =>
+export const upsertConversation = (userId: string, saved: SavedConversation): Promise<boolean> =>
     saveConversation(db, userId, saved);
 
-export const deleteConversation = async (userId: string, id: string): Promise<void> => {
-    await db
-        .delete(conversation)
-        .where(and(eq(conversation.userId, userId), eq(conversation.id, id)));
-};
+export const deleteConversation = (userId: string, id: string): Promise<void> =>
+    deleteSavedConversation(db, userId, id);

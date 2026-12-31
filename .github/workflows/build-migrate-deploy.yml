@@ -52,6 +52,7 @@ jobs:
           MIGRATE_JOB_WEBSITE: ${{ vars.MIGRATE_JOB_WEBSITE }}
           SHARE_MIGRATE_JOB_WEBSITE: ${{ vars.SHARE_MIGRATE_JOB_WEBSITE }}
           LIBRARY_SHARE_CHECK_JOB_WEBSITE: ${{ vars.LIBRARY_SHARE_CHECK_JOB_WEBSITE }}
+          CONVERSATION_ERASE_JOB_WEBSITE: ${{ vars.CONVERSATION_ERASE_JOB_WEBSITE }}
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           AR_REPO: ${{ vars.AR_REPO }}
@@ -61,7 +62,7 @@ jobs:
           missing=""
           names="SERVICE_WEBSITE MIGRATE_JOB_WEBSITE REGION PROJECT_ID AR_REPO WIF_PROVIDER WIF_SA"
           if [ "$ENVIRONMENT" != "v2" ]; then
-            names="$names SHARE_MIGRATE_JOB_WEBSITE LIBRARY_SHARE_CHECK_JOB_WEBSITE"
+            names="$names SHARE_MIGRATE_JOB_WEBSITE LIBRARY_SHARE_CHECK_JOB_WEBSITE CONVERSATION_ERASE_JOB_WEBSITE"
           fi
           for v in $names; do
             [ -n "${!v}" ] || missing="$missing $v"
@@ -242,6 +243,22 @@ jobs:
             echo "::error::LIBRARY_SHARE_CHECK_JOB_WEBSITE is empty in this environment. infra defines the Library share check Job in dev and production; set the variable to the Job name in the website stack outputs (dev dfo-dev-website-staging-library-share-check, production dfo-prod-website-library-share-check; deploy/README.md, Library share check)."
             exit 1
           fi
+          gcloud run jobs update "$JOB" \
+            --image="$IMAGE" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
+            --quiet
+
+      # The conversation erasure Job (db/erase-conversations.ts) reads columns
+      # its image's migrations add, so it too moves only after them.
+      - name: Point the conversation erasure job at the new image
+        if: inputs.environment != 'v2'
+        env:
+          IMAGE: ${{ steps.pinned.outputs.image }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          JOB: ${{ vars.CONVERSATION_ERASE_JOB_WEBSITE }}
+        run: |
           gcloud run jobs update "$JOB" \
             --image="$IMAGE" \
             --region="$REGION" \
