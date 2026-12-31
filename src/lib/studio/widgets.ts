@@ -431,6 +431,7 @@ const chartWidget = (frame: ComponentCreated): ChartWidget | null => {
             unit: payloadUnitText(asUnit(facts.unit)),
             ...drawn,
             ...(chart?.ordinal && { ordinal: true }),
+            ...(chart?.valueAxis && { valueAxis: chart.valueAxis }),
             ref: refOf(frame),
             data: chart ? chartData(chart) : sketchData(facts),
             source: facts.attribution.label,
@@ -753,14 +754,16 @@ const redraw = (widget: Widget, payload: Record<string, unknown>): Widget | unde
             const { periods, ...drawn } = payloadPlot(chart);
             const held = { ...widget };
 
-            // The payload alone says whether its values are ranks.
+            // The payload alone says whether its values are ranks, and how its axis is fixed.
             delete held.ordinal;
+            delete held.valueAxis;
 
             return comparison(
                 {
                     ...held,
                     ...drawn,
                     ...(chart.ordinal && { ordinal: true }),
+                    ...(chart.valueAxis && { valueAxis: chart.valueAxis }),
                     data: chartData(chart),
                 },
                 periods,
