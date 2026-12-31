@@ -469,7 +469,7 @@ class Unstored extends Error {
 // The version of what a cached `CardEntry` holds. A change to what an entry
 // stores takes a new version, so an entry written before it is read by no
 // page.
-const CARD_ENTRY_VERSION = 'v6';
+const CARD_ENTRY_VERSION = 'v7';
 
 // Whether an entry read at `readAt` may stand with no verdict from dfo-apis.
 const standsUnconfirmed = ({ readAt }: { readAt: number }): boolean =>
