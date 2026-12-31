@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "7fc7705fa645a8aa3be703de883f6aa7a510923ec4a85b85482a74cf893c0993",
+  "approved_list_sha256": "39250d9dccec5e14397990e76affe1e4b7348b78cc95fbda961e1ea73b523902",
   "consumer": "website",
-  "contract_sha256": "347d4626da8c7bf02e06b682fba3ca561eaa0a6232d7bb1ea4cdce1168316b7e",
+  "contract_sha256": "d173431a1d78a425128590986c61da34067380d420081960b9118900d71e867e",
   "differences": {
     "broad-truncated.broadTruncated.json": [
       {
@@ -56,6 +56,11 @@
       {
         "entry": "places_counts_recipients_or_places",
         "name": "BreadthDim.label",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -136,6 +141,11 @@
       {
         "entry": "places_counts_recipients_or_places",
         "name": "BreadthDim.label",
+        "part": 0
+      },
+      {
+        "entry": "undeclared_warnings_left_out",
+        "name": "Warning.message",
         "part": 0
       }
     ],
@@ -591,7 +601,7 @@
     "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
     "source_basis_is_asked": "A bound source facet is an asked source name holding the served provenance; a unit or method basis is the role of its name.",
     "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence.",
-    "undeclared_warnings_left_out": "A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason."
+    "undeclared_warnings_left_out": "A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason, and a warning of v2's own has a sentence v1 lacks."
   },
   "format": 3,
   "may_differ": {

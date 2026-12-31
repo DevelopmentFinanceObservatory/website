@@ -1,8 +1,8 @@
 {
     "source": {
         "note": "Recorded from dfo-apis's tests/apis/search/v2_identity/test_slot_edit_journey.py (test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7) with DFO_V2_IDENTITY=true: each exchange is the request the test sent and the app's response, as served. Each option in an option page states its edit as an `edits` list with one `set` entry. Rerecord when the v2 contract changes the option, edit or dataset shapes.",
-        "apis_commit": "f51106c0a05379b7e22d4a804915f857290136d7",
-        "contract_sha256": "347d4626da8c7bf02e06b682fba3ca561eaa0a6232d7bb1ea4cdce1168316b7e"
+        "apis_commit": "6e2ba71134918257ac005facc1962966f4b1dfb4",
+        "contract_sha256": "d173431a1d78a425128590986c61da34067380d420081960b9118900d71e867e"
     },
     "exchanges": {
         "baseAnswer": {
@@ -393,23 +393,23 @@
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral flows only",
-                                "id": "provider:bilateral",
+                                "id": "flow_scope:bilateral",
                                 "active": true,
                                 "settled_by": "held",
                                 "available": true
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral plus imputed multilateral",
-                                "id": "provider:inclusive",
+                                "id": "flow_scope:inclusive",
                                 "active": false,
                                 "available": true,
                                 "edit": {
                                     "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
-                                    "options": ["provider:inclusive"]
+                                    "options": ["flow_scope:inclusive"]
                                 }
                             },
                             {
@@ -970,23 +970,23 @@
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral flows only",
-                                "id": "provider:bilateral",
+                                "id": "flow_scope:bilateral",
                                 "active": true,
                                 "settled_by": "held",
                                 "available": true
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral plus imputed multilateral",
-                                "id": "provider:inclusive",
+                                "id": "flow_scope:inclusive",
                                 "active": false,
                                 "available": true,
                                 "edit": {
                                     "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
-                                    "options": ["provider:inclusive"]
+                                    "options": ["flow_scope:inclusive"]
                                 }
                             },
                             {
@@ -1429,23 +1429,23 @@
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral flows only",
-                                "id": "provider:bilateral",
+                                "id": "flow_scope:bilateral",
                                 "active": true,
                                 "settled_by": "held",
                                 "available": true
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral plus imputed multilateral",
-                                "id": "provider:inclusive",
+                                "id": "flow_scope:inclusive",
                                 "active": false,
                                 "available": true,
                                 "edit": {
                                     "base": "spec_7adf21a16dc646fb238e25a3c9d0c952",
-                                    "options": ["provider:inclusive"]
+                                    "options": ["flow_scope:inclusive"]
                                 }
                             },
                             {

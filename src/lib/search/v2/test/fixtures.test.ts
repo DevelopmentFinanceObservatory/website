@@ -705,6 +705,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             held_back_runs: true,
             gaps_known: true,
             years_with_data: true,
+            recent_years: true,
         } satisfies MemberSet<Coverage>,
     ],
     [
@@ -1147,6 +1148,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         {
             id: true,
             kind: true,
+            share_code: true,
             revision: true,
             view: true,
             title: true,
@@ -1176,6 +1178,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         {
             id: true,
             kind: true,
+            share_code: true,
             revision: true,
             view: true,
             title: true,
@@ -1447,7 +1450,7 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
             sector: true,
             region: true,
             measure_basis: true,
-            provider: true,
+            flow_scope: true,
             donor: true,
             recipient: true,
         } satisfies Values<RuleAxis>,
@@ -1455,7 +1458,7 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     [
         'Edit whole axis',
         schemaAt('EditWhole', 'properties', 'axis'),
-        { provider: true, donor: true, recipient: true } satisfies Values<EditWhole['axis']>,
+        { flow_scope: true, donor: true, recipient: true } satisfies Values<EditWhole['axis']>,
     ],
     [
         'Warning severity',
