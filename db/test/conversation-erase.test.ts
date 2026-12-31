@@ -151,7 +151,7 @@ test('migration 0038 gives a save without an owner row its owner', async (t) => 
         });
     const folder = path.resolve(import.meta.dirname, '../migrations');
 
-    await migrate(migrationsWhere(t, folder, ({ tag }) => tag < '0038'));
+    await migrate(migrationsWhere(({ tag }) => tag < '0038'));
 
     const db = drizzle(database.runtimePool());
 
