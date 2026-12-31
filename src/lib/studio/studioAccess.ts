@@ -60,8 +60,10 @@ const DRIVE_ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 // Only a `turn` call claims, for the signed-in caller, a conversation no
-// account owns.
+// account owns. The routes that go on with a turn claim one the caller owns,
+// which keeps the erasure off it.
 const CLAIM_ROUTE = 'turn';
+const CONTINUE_ROUTES: ReadonlySet<string> = new Set(['interrupt', 'resume']);
 
 // The largest request body the proxy reads for its conversation id on a
 // route other than `turn`.
@@ -309,7 +311,8 @@ const withinTimeout = async <T>(work: Promise<T>, timeoutMs: number): Promise<T>
  * caller the owner refuses spends nothing. A `turn` then spends its prompt
  * through `spend`, whose refusal is the answer. Only after that does a
  * signed-in turn claim its conversation, which binds one no account owns and
- * keeps the erasure off one the caller owns. Of two accounts
+ * keeps the erasure off one the caller owns, as the call that goes on with a
+ * paused turn does. Of two accounts
  * racing on a new conversation, one owns it and the other is refused
  * `not_found`, and the proxy gives that turn's prompt back as it does for
  * any turn that does not start (meterTurn in src/lib/studio/spendPrompt).
@@ -369,7 +372,9 @@ export const checkStudioOwner = async <R>({
         return spendRefusal;
     }
 
-    if (route !== CLAIM_ROUTE || userId === null) {
+    const claims = route === CLAIM_ROUTE || (CONTINUE_ROUTES.has(route) && owners.length > 0);
+
+    if (!claims || userId === null) {
         return null;
     }
 

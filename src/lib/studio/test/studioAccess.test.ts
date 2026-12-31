@@ -459,13 +459,15 @@ test('checkStudioOwner claims a conversation only for a turn its prompt admits',
         owners = [],
         spendRefusal = null,
         claimed,
+        route = 'turn',
     }: {
+        route?: string;
         owners?: string[];
         spendRefusal?: string | null;
         claimed?: string;
     }) =>
         checkStudioOwner({
-            route: 'turn',
+            route,
             conversationId: 'conv-new',
             readUserId: async () => 'user-ben',
             ownersOf: async () => {
@@ -499,8 +501,10 @@ test('checkStudioOwner claims a conversation only for a turn its prompt admits',
     assert.deepEqual(steps.splice(0), ['read', 'spend', 'claim']);
 
     // The caller's own conversation is claimed too, which keeps the erasure off it.
-    assert.equal(await turn({ owners: ['user-ben'] }), null);
-    assert.deepEqual(steps.splice(0), ['read', 'spend', 'claim']);
+    for (const route of ['turn', 'interrupt', 'resume']) {
+        assert.equal(await turn({ route, owners: ['user-ben'] }), null);
+        assert.deepEqual(steps.splice(0), ['read', 'spend', 'claim'], route);
+    }
 });
 
 // An owner read that answers after the timeout refused the call claims

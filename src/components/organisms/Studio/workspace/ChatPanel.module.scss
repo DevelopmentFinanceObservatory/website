@@ -672,11 +672,6 @@
     scroll-padding-bottom: rem(24);
 }
 
-// Clear of the transcript above and the input below.
-.deleted {
-    margin: rem(10) 0;
-}
-
 // The panel body: Chat (transcript + input) and Activity stacked in ONE grid
 // cell, crossfaded by the tab. Both keep the panel's full height; the
 // inactive one is invisible and inert.

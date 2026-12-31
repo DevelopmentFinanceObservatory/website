@@ -679,6 +679,8 @@ const PromptDock = () => {
             data-sheet={view.sheet}
             data-focus={state.focus || undefined}
         >
+            {/* Outside the box, which focus mode hides. */}
+            {model.save.deleted && <DeletedNotice className={styles.deleted} />}
             {tween.snapshot}
             {view.pills && question && (
                 <DockPills
@@ -744,7 +746,6 @@ const PromptDock = () => {
                 }}
             >
                 <div ref={upperRef} className={styles.upper}>
-                    {model.save.deleted && <DeletedNotice className={styles.deleted} />}
                     {head && <QuestionHead text={head.text} about={head.about} />}
                     {sheet}
                     {row}
