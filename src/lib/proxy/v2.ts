@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { NextRequest } from 'next/server';
+import { after, type NextRequest } from 'next/server';
 
 import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
@@ -13,6 +13,7 @@ import { countAnonymous, forward, type ForwardOptions } from './forward';
 import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
 import { v2DotSegmentProblem, v2NotFoundProblem, v2ProblemOf } from './problem';
 import type { Surface } from './rateLimit';
+import { logAccount, type AccountPath } from './requestLog';
 import { forwardablePath } from './surfaces';
 
 /**
@@ -127,9 +128,10 @@ const readSessionUser = async (headers: Headers): Promise<string | null> => {
     return (await auth.api.getSession({ headers }))?.user.id ?? null;
 };
 
-/** What the gateway reads beyond the call. A test swaps a field for a fake. */
+/** What the gateway reads and schedules beyond the call. A test swaps a field for a fake. */
 export const gatewayDeps = {
     sessionUser: readSessionUser,
+    afterResponse: after as (task: () => Promise<void>) => void,
 };
 
 type GatewayOptions = Pick<
@@ -159,18 +161,34 @@ const forwardGateway = (
         ownAnswer: v2ProblemOf,
     });
 
+/**
+ * Writes the account line (AccountLogEntry in ./requestLog) of a signed-in search. The line links
+ * a caller to an account; the request line is what counts the search. It is written after the
+ * stream ends, so it adds nothing to the response.
+ */
+const logSearchAccount = (req: NextRequest, path: AccountPath): void => {
+    if (req.headers.has('cookie')) {
+        gatewayDeps.afterResponse(() =>
+            logAccount(req.headers, path, () => gatewayDeps.sessionUser(req.headers)),
+        );
+    }
+};
+
 /** Sends a validated edited-link request to the one private Search restore operation. */
 export const forwardSearchRestore = (
     req: NextRequest,
     prepare: () => Promise<string | Response>,
-): Promise<Response> =>
-    forwardGateway(req, '/internal/search/restore', {
+): Promise<Response> => {
+    logSearchAccount(req, '/api/search-restore');
+
+    return forwardGateway(req, '/internal/search/restore', {
         surface: 'api',
         firstParty: true,
         // Bound work on invalid compressed links before the Search API has a request to count.
         admit: async () => (await countAnonymous(req, 'api', { daily: false })).refusal ?? null,
         body: prepare,
     });
+};
 
 export const forwardSearchCatalogue = (req: NextRequest): Promise<Response> =>
     forwardGateway(req, '/internal/search/catalogue', {
@@ -188,6 +206,10 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
 
     if (rest === undefined) {
         return v2DotSegmentProblem();
+    }
+
+    if (req.method === 'POST' && rest === '/search/resolve') {
+        logSearchAccount(req, '/v2/search/resolve');
     }
 
     return forwardGateway(req, `/v2${rest}`, {

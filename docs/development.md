@@ -593,21 +593,21 @@ Use this only if the v2 image cannot serve. Component pages, their embeds and fi
 2. Freeze pushes to this repository's `main`. The next push deploys over the rollback.
 3. Take "Delete account" off the account page, or complete each deletion by hand. The `user_components_deleted` trigger refuses to delete a `user` row until the API confirms that the account's components are gone, and this image never asks the API. The attempt answers 500 after the account's share links and sessions are gone, and the account stays. Find those accounts:
 
-   ```sql
-   SELECT id, deleting_at FROM "user" WHERE deleting_at IS NOT NULL AND components_deleted_at IS NULL;
-   ```
+    ```sql
+    SELECT id, deleting_at FROM "user" WHERE deleting_at IS NOT NULL AND components_deleted_at IS NULL;
+    ```
 
-   For each one, call the API's `POST /internal/components/delete-account` as the website's service account. After the API confirms, record it, and the deletion then succeeds. Leave the trigger in place, since without it the account goes and its components stay public.
+    For each one, call the API's `POST /internal/components/delete-account` as the website's service account. After the API confirms, record it, and the deletion then succeeds. Leave the trigger in place, since without it the account goes and its components stay public.
 
-   ```sql
-   UPDATE "user" SET components_deleted_at = now() WHERE id = '<user id>';
-   ```
+    ```sql
+    UPDATE "user" SET components_deleted_at = now() WHERE id = '<user id>';
+    ```
 
 4. Ask Library admins to delete nothing published on v2. The deletion answers `204` and withdraws the Library item, but the component page behind it stays public. Find the items deleted anyway, and withdraw their pages once the v2 image is back:
 
-   ```sql
-   SELECT slug, share_id, published_by FROM library_artifact WHERE withdrawn_at IS NOT NULL AND share_id LIKE 'comp\_%';
-   ```
+    ```sql
+    SELECT slug, share_id, published_by FROM library_artifact WHERE withdrawn_at IS NOT NULL AND share_id LIKE 'comp\_%';
+    ```
 
 ## Legacy API retirement
 
@@ -619,10 +619,10 @@ first-party calls and verify the replacement before adding the group to
 `V1_ROUTE_RETIREMENTS`. An empty list leaves the mirrors in service.
 
 The route table in `src/lib/proxy/route-tombstones.json` comes from the API
-client contract. Each retired route returns `410 route_removed` with a
-`next` request for the replacement. Dataset and version reads return new
+client contract. Every public v1 route has a row, so each carries its group's notice. Each retired route returns `410 route_removed` with a
+`next` request for the replacement, where there is one. Dataset and version reads return new
 response shapes. The indicator table also requires the v2 download checks.
-With `V2_GRAPH_ENABLED`, Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge. The bridge uses the refresh grant in `LIVE_REFRESH_PRINCIPAL`. The public Graph mirror stays available until deletion. The retirement handler preserves replacement links for retired operations after the mirror is removed.
+With `V2_GRAPH_ENABLED`, Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge. The bridge uses the refresh grant in `LIVE_REFRESH_PRINCIPAL`. The public Graph mirror, its schema routes included, stays available until the `graph` group is retired or the mirror deleted. The retirement handler preserves replacement links for retired operations after the mirror is removed.
 
 The legacy search surface has three entry points:
 

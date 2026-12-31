@@ -262,13 +262,13 @@ test('fixed, live and cleared slots keep v1 replies until the slot retirement gr
         assert.deepEqual((await retired.json()).next, [
             { method: 'GET', href: `/v2/components/${id}?expand=items` },
         ]);
-        assert.equal(retiredRoute(req(`/api/v1/presentation/shares/${id}`)), null);
+        assert.equal(retiredRoute(req(`/api/v1/presentation/shares/${id}`))?.status, 410);
     }
 
     assert.equal(calls, 3);
 });
 
-test('Graph retirement keeps the Explorer routes and encodes slash-delimited ids as one query value', async () => {
+test('Graph retirement answers every public Graph path and encodes slash-delimited ids as one query value', async () => {
     process.env.V1_ROUTE_RETIREMENTS = '["graph"]';
 
     const documentation = await apiGraph.GET(req('/api/v1/graph/documentation/dc/base/WDI'), {
@@ -280,14 +280,14 @@ test('Graph retirement keeps the Explorer routes and encodes slash-delimited ids
     assert.deepEqual((await documentation.json()).next, [
         { method: 'GET', href: '/v2/graph/node/detail?id=dc%2Fbase%2FWDI' },
     ]);
-    assert.equal(retiredRoute(req('/api/v1/graph/schema')), null);
-    assert.equal(retiredRoute(req('/api/v1/graph/schema/terms/un_system')), null);
-    assert.equal(retiredRoute(req('/api/v1/graph/schema/search')), null);
-    assert.equal(retiredRoute(req('/api/v1/graph/schema/check', 'POST')), null);
     assert.equal(retiredRoute(req('/api/v1/graph/unknown'))?.status, 404);
     assert.equal(retiredRoute(req('/api/v1/graph/documentation/dc%2Fbase%2FWDI'))?.status, 404);
-    assert.equal(retiredRoute(req('/api/v1/graph/schema/node/dc/Foo')), null);
-    assert.equal(retiredRoute(req('/api/graph/schema/node/dc/Foo')), null);
+
+    const schemaNode = retiredRoute(req('/api/graph/schema/node/dc/Foo'));
+    assert.equal(schemaNode?.status, 410);
+    assert.deepEqual((await schemaNode.json()).next, [
+        { method: 'GET', href: '/v2/graph/node/detail?id=dc%2FFoo' },
+    ]);
     assert.equal(retiredRoute(req('/api/graph/schema/node/'))?.status, 404);
 });
 
