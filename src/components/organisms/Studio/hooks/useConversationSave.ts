@@ -71,7 +71,8 @@ export const useConversationSave = ({
     const orderRef = useRef<string[][][] | undefined>(initialOrder);
     const padsRef = useRef<Record<string, number> | undefined>(initialPads);
     const mineRef = useRef<ReaderMarks | undefined>(initialMine);
-    const [opened, setOpened] = useState<OpenedBoard>(() => ({
+    const [opened, setOpened] = useState<OpenedBoard & { id: string | null }>(() => ({
+        id: null,
         layout: initialLayout ?? {},
         order: initialOrder,
         pads: initialPads,
@@ -154,12 +155,20 @@ export const useConversationSave = ({
 
     // Callers waiting on a conversation's next save (whenSaved).
     const [waiters] = useState(createSaveWaiters);
+    // The conversation a save was refused for, since it was deleted.
+    const [deletedId, setDeletedId] = useState<string | null>(null);
 
     const persistNow = useCallback(() => {
         const saved = buildSnapshot();
 
         if (saved) {
-            void pushConversation(saved).then(waiters.sending(saved.id));
+            const answered = waiters.sending(saved.id);
+
+            void pushConversation(saved).then((outcome) => {
+                answered(outcome === 'saved');
+
+                if (outcome === 'deleted') setDeletedId(saved.id);
+            });
         }
     }, [buildSnapshot, waiters]);
 
@@ -359,13 +368,15 @@ export const useConversationSave = ({
             orderRef.current = order;
             padsRef.current = pads;
             mineRef.current = mine;
-            setOpened({ layout, order, pads, mine });
+            setOpened({ id, layout, order, pads, mine });
             waiters.track(id);
         },
         [waiters],
     );
 
     return {
+        /** Whether the open conversation was deleted elsewhere, so it is not saved. */
+        deleted: opened.id !== null && opened.id === deletedId,
         openedLayout: opened.layout,
         openedOrder: opened.order,
         openedPads: opened.pads,

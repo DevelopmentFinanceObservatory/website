@@ -1,11 +1,12 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
+import { forkOf } from './fork.ts';
 import type { SavedConversation } from './history.ts';
 
 import { isConversationId } from '../studio/studioAccess.ts';
 
-import { conversation, studioSessionOwner, user } from '../../../db/schema.ts';
+import { conversation, deletedConversation, studioSessionOwner, user } from '../../../db/schema.ts';
 
 /**
  * Saving a Studio conversation, and the account a harness conversation
@@ -17,10 +18,10 @@ import { conversation, studioSessionOwner, user } from '../../../db/schema.ts';
 /** A database handle with or without the app's schema attached. */
 export type SaveDb<TSchema extends Record<string, unknown> = Record<string, never>> = Pick<
     NodePgDatabase<TSchema>,
-    'select' | 'insert' | 'transaction'
+    'select' | 'insert' | 'update' | 'transaction'
 >;
 
-type OwnerDb = Pick<NodePgDatabase, 'select' | 'insert'>;
+type OwnerDb = Pick<NodePgDatabase, 'select' | 'insert' | 'update'>;
 
 /** The longest `saveWriter` a saved conversation may carry. */
 export const MAX_SAVE_WRITER_CHARS = 64;
@@ -108,6 +109,9 @@ const claimFromSaves = async (db: OwnerDb, agentSessionId: string) => {
                     ),
                     userId: conversation.userId,
                     createdAt: sql<Date>`now()`.as('created_at'),
+                    unsavedAt: sql<null>`null::timestamptz`.as('unsaved_at'),
+                    queuedAt: sql<null>`null::timestamptz`.as('queued_at'),
+                    erasedAt: sql<null>`null::timestamptz`.as('erased_at'),
                 })
                 .from(conversation)
                 .where(eq(conversation.agentSessionId, agentSessionId))
@@ -121,7 +125,9 @@ const claimFromSaves = async (db: OwnerDb, agentSessionId: string) => {
  * Make the harness conversation `agentSessionId` belong to an account if
  * none owns it: the oldest saver when any saved conversation names it
  * (claimFromSaves), whoever `userId` is, and `userId` otherwise. Of
- * concurrent claims, the first insert wins. Throws when `userId` has no user
+ * concurrent claims, the first insert wins. It also clears the owner's
+ * `unsaved_at`, so the daily erasure (db/conversation-erase.ts) leaves a
+ * conversation in use alone. Throws when `userId` has no user
  * row, so the Studio proxy answers 503 and forwards nothing unowned.
  */
 const bindSessionOwner = async (db: OwnerDb, agentSessionId: string, userId: string) => {
@@ -140,6 +146,18 @@ const bindSessionOwner = async (db: OwnerDb, agentSessionId: string, userId: str
         .insert(studioSessionOwner)
         .values({ agentSessionId, userId })
         .onConflictDoNothing({ target: studioSessionOwner.agentSessionId });
+    // Writing the row makes an erasure taking the owner off at this moment
+    // look at it again.
+    await db
+        .update(studioSessionOwner)
+        .set({ unsavedAt: null })
+        .where(
+            and(
+                eq(studioSessionOwner.agentSessionId, agentSessionId),
+                eq(studioSessionOwner.userId, userId),
+                isNotNull(studioSessionOwner.unsavedAt),
+            ),
+        );
 };
 
 const readOwners = async (db: OwnerDb, agentSessionId: string) => {
@@ -176,13 +194,15 @@ const keptName = sql`coalesce(${kept} ->> 'typed', ${sent} ->> 'written', ${conv
  * stored names. In the same transaction, a save that writes the row gives the
  * harness conversation it names an owner if it has none (bindSessionOwner). A
  * save refused because the id is another account's, or because it is older,
- * claims nothing.
+ * claims nothing. A save naming a harness conversation nobody owns is stored
+ * naming none, as a fork (forkOf). A conversation its owner deleted is not stored again, and
+ * the answer is then false.
  */
 export const saveConversation = async <TSchema extends Record<string, unknown>>(
     db: SaveDb<TSchema>,
     userId: string,
     saved: SavedConversation,
-): Promise<void> => {
+): Promise<boolean> => {
     const values = {
         id: saved.id,
         userId,
@@ -193,7 +213,7 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
         updatedAt: new Date(saved.updatedAt),
     };
 
-    await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
         const written = await tx
             .insert(conversation)
             .values(values)
@@ -226,8 +246,64 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
             })
             .returning({ id: conversation.id });
 
-        if (saved.sessionId && written.length > 0) {
+        if (written.length === 0) return true;
+
+        // Read after the insert, which waits for a deletion under way, so the
+        // record of that deletion is seen.
+        const deleted = await tx
+            .select({ id: deletedConversation.id })
+            .from(deletedConversation)
+            .where(eq(deletedConversation.id, saved.id));
+
+        if (deleted.length > 0) {
+            await tx.delete(conversation).where(eq(conversation.id, saved.id));
+
+            return false;
+        }
+
+        if (saved.sessionId) {
             await bindSessionOwner(tx, saved.sessionId, userId);
+
+            if ((await readOwners(tx, saved.sessionId)).includes(null)) {
+                await tx
+                    .update(conversation)
+                    .set({
+                        agentSessionId: null,
+                        data: sql`${conversation.data} || ${JSON.stringify({
+                            ...forkOf(saved),
+                            sessionId: null,
+                        })}::jsonb`,
+                    })
+                    .where(eq(conversation.id, saved.id));
+            }
+        }
+
+        return true;
+    });
+};
+
+/**
+ * Delete `userId`'s saved conversation `id` and record that it was deleted.
+ * The harness conversation it names keeps its owner row, which is how the
+ * daily erasure (db/conversation-erase.ts) finds it.
+ */
+export const deleteSavedConversation = async <TSchema extends Record<string, unknown>>(
+    db: SaveDb<TSchema>,
+    userId: string,
+    id: string,
+): Promise<void> => {
+    await db.transaction(async (tx) => {
+        // The record's foreign key locks the account, so it is locked first,
+        // the order an account deletion takes them.
+        await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('key share');
+
+        const deleted = await tx
+            .delete(conversation)
+            .where(and(eq(conversation.userId, userId), eq(conversation.id, id)))
+            .returning({ id: conversation.id, userId: conversation.userId });
+
+        if (deleted.length > 0) {
+            await tx.insert(deletedConversation).values(deleted).onConflictDoNothing();
         }
     });
 };
@@ -255,6 +331,7 @@ export const sessionOwners = async (
 /**
  * Give the harness conversation `agentSessionId` an owner if it has none
  * (bindSessionOwner), and answer its owner (src/lib/studio/studioAccess).
+ * Every signed-in turn calls it, which keeps the erasure off its conversation.
  * Every concurrent claim answers the same owner.
  */
 export const claimSessionOwner = async (

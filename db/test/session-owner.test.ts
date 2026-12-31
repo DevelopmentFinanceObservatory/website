@@ -9,6 +9,7 @@ import type { Pool } from 'pg';
 import type { SavedConversation } from '../../src/lib/chat/history.ts';
 import {
     claimSessionOwner,
+    deleteSavedConversation,
     saveConversation,
     sessionOwners,
 } from '../../src/lib/chat/conversationSave.ts';
@@ -596,6 +597,55 @@ test("a page's older save that arrives last leaves its newer one stored", async 
     await save('After no order', { saveWriter: 'page-2', saveSeq: 0 });
 
     assert.deepEqual(await stored(), ['After no order', 'After no order']);
+});
+
+test('a deleted conversation stays deleted when another tab saves it', async (t) => {
+    const database = await createTestDatabase();
+    t.after(() => database.teardown());
+
+    await applyMigrations(database.migratorPool(), {
+        migrationsFolder: MIGRATIONS_FOLDER,
+        runtimeDbUser: database.runtimeUser,
+        migratorDbUser: database.migratorUser,
+    });
+
+    const db = drizzle(database.runtimePool());
+    const ids = async () =>
+        (await db.select({ id: conversation.id }).from(conversation)).map(({ id }) => id);
+
+    await db.insert(user).values([
+        { id: 'user-ana', name: 'Ana', email: 'ana@example.org' },
+        { id: 'user-ben', name: 'Ben', email: 'ben@example.org' },
+    ]);
+    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), true);
+
+    // Another account's delete removes nothing and records nothing.
+    await deleteSavedConversation(db, 'user-ben', 'conv-ana');
+    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), true);
+
+    await deleteSavedConversation(db, 'user-ana', 'conv-ana');
+    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), false);
+    assert.deepEqual(await ids(), []);
+
+    // A save that waits for a deletion under way sees it once it lands.
+    await saveConversation(db, 'user-ana', saved('conv-two', null));
+
+    const deleting = await database.runtimePool().connect();
+
+    await deleting.query('begin');
+    await deleting.query("delete from conversation where id = 'conv-two'");
+    await deleting.query(
+        "insert into deleted_conversation (id, user_id) values ('conv-two', 'user-ana')",
+    );
+
+    const late = saveConversation(db, 'user-ana', saved('conv-two', null));
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await deleting.query('commit');
+    deleting.release();
+
+    assert.equal(await late, false);
+    assert.deepEqual(await ids(), []);
 });
 
 /**

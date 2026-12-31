@@ -15,6 +15,7 @@ import CardInfoPanel from '../modals/CardInfoPanel';
 import StudioModals from '../modals/StudioModals';
 import styles from '../Studio.module.scss';
 import ChatPanel from '../workspace/ChatPanel';
+import DeletedNotice from '../workspace/DeletedNotice';
 import RouteArrival from '../workspace/RouteArrival';
 import WorkspaceToolbar from '../workspace/WorkspaceToolbar';
 
@@ -102,7 +103,7 @@ const ClassicShell = () => {
             className={classNames(
                 styles.section,
                 filtersRow && styles.filtersRow,
-                !solo && isLiveCanvas(liveCanvas) && styles.noteRow,
+                !solo && (save.deleted || isLiveCanvas(liveCanvas)) && styles.noteRow,
                 chatShown && styles.chatShown,
             )}
             data-arrival={arrival ? 'route' : undefined}
@@ -264,7 +265,9 @@ const ClassicShell = () => {
                         canUndo={canUndo}
                         tidyMessage={tidyMessage}
                         note={
-                            isLiveCanvas(liveCanvas) ? (
+                            save.deleted ? (
+                                <DeletedNotice />
+                            ) : isLiveCanvas(liveCanvas) ? (
                                 <LiveNote live={liveCanvas} dataThrough={liveDataThrough} />
                             ) : undefined
                         }
