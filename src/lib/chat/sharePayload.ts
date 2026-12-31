@@ -8,12 +8,10 @@ import { type CardRef, type FrameRef, withoutExpiry } from './widgets.ts';
 
 /**
  * What a Studio share holds in dfo-apis: its slots, the data cards dfo-apis
- * draws, and the website-owned payload that renders the rest. A new share
- * (`studioShareBody`) and the export of a stored canvas or card share
- * (db/share-export.ts) both place cards through `slotCanvas`, so a newly
- * made share and one imported from the website's table read back alike. A
- * new conversation share is slotted too, while the export keeps a stored
- * conversation share's cards as stored.
+ * draws, and the website-owned payload that renders the rest
+ * (`studioShareBody`). A share imported from the website's old table reads
+ * back alike (docs/share-export.md), except that an imported conversation
+ * share keeps its cards as stored and has no slots.
  *
  * A data card with a ref naming a component revision in dfo-apis' form gets
  * a slot. In the payload's `widgets` it is held: it keeps `kind`, `id`,
@@ -85,7 +83,7 @@ const heldCard = (widget: StoredWidget, slot: number | undefined): Record<string
 
 /** A stored copy as a viewer reads it: no owner's harness session and no
  *  inherited refs (`pruneForShare`). */
-export const viewerCopy = <T extends Record<string, unknown>>(data: T): T => ({
+const viewerCopy = <T extends Record<string, unknown>>(data: T): T => ({
     ...data,
     sessionId: null,
     componentRefs: [],

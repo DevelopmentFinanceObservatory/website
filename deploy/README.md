@@ -180,16 +180,6 @@ The run then replaces the BigQuery table `conversation` with every row of the Po
 | `user_hash`            | STRING    | HMAC-SHA256 hex of `user.id` under `EXPORT_ID_HMAC_KEY`, equal to `user_hash` on the owner's events                                                   |
 | `created_at`           | TIMESTAMP | when the conversation was first saved, UTC                                                                                                            |
 
-## Share migration
-
-A Cloud Run Job named by `SHARE_MIGRATE_JOB_WEBSITE` (`dfo-dev-website-staging-share-migrate` on dev) copies the website's `share` rows into dfo-apis once per environment. It runs the website image with the command `node dist/migrate-shares.cjs` (`db/migrate-shares.ts`, bundled by `pnpm build:migrate-shares`). `build-migrate-deploy.yml` points it at each new image after the service update, as it points the migration Job, and never executes it. An operator runs it once the image that carries it is deployed:
-
-```bash
-gcloud run jobs execute "$SHARE_MIGRATE_JOB_WEBSITE" --region <region> --wait
-```
-
-It exits 0 when every share is imported or unchanged. On exit 1, read the `share <id>: <code>` lines in its log, fix what they name, and run it again; a run again is safe. `docs/share-export.md` lists the codes. infra defines the Job. It runs as the runtime service account with the `WEBSITE_DB_*` settings, since it writes `share_token`, and has `SEARCH_API_BASE` and the secret `PRESENTATION_SHARE_IMPORT_PRINCIPAL`, which dfo-apis' share import route checks.
-
 ## Library share check
 
 A Cloud Run Job named by `LIBRARY_SHARE_CHECK_JOB_WEBSITE` (`dfo-dev-website-staging-library-share-check` in dev, `dfo-prod-website-library-share-check` in production) reads every published Library artifact's share from dfo-apis once a day. It runs the website image with the command `node dist/check-library-shares.cjs` (`db/check-library-shares.ts`, bundled by `pnpm build:check-library-shares`). infra defines the Job in both environments, with its Scheduler trigger and the alert on its failure line, so `build-migrate-deploy.yml` points it at each new image after the service update and fails when the variable is empty. It runs as the runtime service account with the `WEBSITE_DB_*` settings and `SEARCH_API_BASE`. `docs/development.md` ("Library share check") lists what it reads and logs.
@@ -226,7 +216,7 @@ Before the deploy, the `tip` job compares the commit with the tip of `v2`. An ol
 
 The deploy job runs only when the repository variable `DEPLOY_V2` equals `true` and the ref is `refs/heads/v2`. A repository admin sets `DEPLOY_V2` once the `v2` GitHub Environment exists with its vars and secrets. Until then a push to `v2` skips the deploy with a green run. `v2` is the environment's only deployment branch.
 
-The `v2` environment holds the same names as the table under "GitHub vars and secrets", except `SHARE_MIGRATE_JOB_WEBSITE`, `LIBRARY_SHARE_CHECK_JOB_WEBSITE` and `EXPORT_JOB_WEBSITE`, which v2 leaves unset: v2 has no share migration Job, no Library share check Job and no event export Job. For `environment: v2` the workflow skips the share migration and Library share check steps and leaves those two names out of its configuration check. An empty name in dev or production still fails the check.
+The `v2` environment holds the same names as the table under "GitHub vars and secrets", except `LIBRARY_SHARE_CHECK_JOB_WEBSITE` and `EXPORT_JOB_WEBSITE`, which v2 leaves unset: v2 has no Library share check Job and no event export Job. For `environment: v2` the workflow skips the Library share check step and leaves its name out of the configuration check. An empty name in dev or production still fails the check.
 
 | Name                  | Kind   | Who provides it                  |
 | --------------------- | ------ | -------------------------------- |
@@ -294,7 +284,6 @@ vars, so the `infra` foundation outputs slot into both repos the same way.
 | `SERVICE_WEBSITE`                 | var    | `dfo-dev-website-staging` (dev)                                                             | infra                                           |
 | `MIGRATE_JOB_WEBSITE`             | var    | `dfo-dev-website-staging-migrate` (dev)                                                     | infra (migration Cloud Run Job)                 |
 | `EXPORT_JOB_WEBSITE`              | var    | `dfo-prod-website-export` (production only)                                                 | infra (event export Cloud Run Job)              |
-| `SHARE_MIGRATE_JOB_WEBSITE`       | var    | `dfo-dev-website-staging-share-migrate` (dev)                                               | infra (share migration Cloud Run Job)           |
 | `LIBRARY_SHARE_CHECK_JOB_WEBSITE` | var    | `dfo-dev-website-staging-library-share-check` (dev)                                         | infra (Library share check Cloud Run Job)       |
 
 The service names above are the ones infra defines; whatever appears in

@@ -148,13 +148,6 @@ test('a new snapshot slots its first 24 shown cards and keeps the 25th; an expor
         assert.equal((body.payload['widgets'] as { slot?: number }[])[23]?.slot, 23);
         assert.deepEqual((body.payload['widgets'] as unknown[])[24], widgets[24]);
     }
-
-    // db/share-export.ts keeps every slot, so a re-run export matches the
-    // share dfo-apis imported.
-    const exported = slotCanvas(saved(widgets), 'snapshot');
-
-    assert.ok('slots' in exported);
-    assert.equal(exported.slots.length, 25);
 });
 
 test("a live card share's title is the sharer's own, never the card's", () => {

@@ -59,10 +59,6 @@ RUN pnpm run build:migrate
 # and for the same reason.
 RUN pnpm run build:export-events
 
-# The share migration Job's command (db/migrate-shares.ts), bundled the
-# same way and for the same reason.
-RUN pnpm run build:migrate-shares
-
 # The Library share check Job's command (db/check-library-shares.ts),
 # bundled the same way and for the same reason.
 RUN pnpm run build:check-library-shares
@@ -118,10 +114,6 @@ COPY --from=builder --chown=app:app /app/db/migrations ./db/migrations
 # file at runtime, so the bundle travels alone.
 COPY --from=builder --chown=app:app /app/dist/export-events.cjs ./dist/export-events.cjs
 
-# The share migration Job's `command` override runs this bundle, which also
-# reads no file at runtime.
-COPY --from=builder --chown=app:app /app/dist/migrate-shares.cjs ./dist/migrate-shares.cjs
-
 # The Library share check Job's `command` override runs this bundle, which
 # reads no file at runtime either.
 COPY --from=builder --chown=app:app /app/dist/check-library-shares.cjs ./dist/check-library-shares.cjs
@@ -130,8 +122,9 @@ COPY --from=builder --chown=app:app /app/dist/check-library-shares.cjs ./dist/ch
 # citation backfill bundle, which reads no file at runtime either.
 COPY --from=builder --chown=app:app /app/dist/backfill-card-cites.cjs ./dist/backfill-card-cites.cjs
 
-# So does the identity reference collector.
+# So do the identity reference collector and the old shares' erasure.
 COPY --from=builder --chown=app:app /app/dist/collect-identity-references.cjs ./dist/collect-identity-references.cjs
+COPY --from=builder --chown=app:app /app/dist/erase-old-shares.cjs ./dist/erase-old-shares.cjs
 
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

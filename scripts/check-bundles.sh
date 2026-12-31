@@ -4,9 +4,9 @@
 # then exit non-zero with stderr naming its first required setting. A bundle
 # that fails to load at all (a broken import, a bundling target mismatch)
 # also exits non-zero, so only the named setting tells the two apart, and an
-# exit of 0 fails the check. The card citation backfill and the identity
-# reference collector run by hand, so each must print its usage for --help,
-# before it reads any setting.
+# exit of 0 fails the check. The card citation backfill, the identity
+# reference collector and the old shares' erasure run by hand, so each must print
+# its usage for --help, before it reads any setting.
 #
 # Usage: scripts/check-bundles.sh  (from the repository root)
 set -uo pipefail
@@ -53,7 +53,6 @@ check_env() {
 
 check_env migrate WEBSITE_DB_NAME
 check_env export-events EXPORT_BQ_PROJECT
-check_env migrate-shares PRESENTATION_SHARE_IMPORT_PRINCIPAL
 check_env check-library-shares SEARCH_API_BASE
 
 # check_help <bundle> <option its usage names>
@@ -84,6 +83,7 @@ check_help() {
 
 check_help backfill-card-cites --write
 check_help collect-identity-references --release
+check_help erase-old-shares --erase
 
 if [ "$failed" -ne 0 ]; then
     echo "Bundle smoke test failed ($checked bundles checked)." >&2

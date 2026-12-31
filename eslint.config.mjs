@@ -33,8 +33,7 @@ const eslintConfig = defineConfig([
       "**/test/**",
       // The seam itself.
       "src/lib/apis/call.ts",
-      // dfo-apis' share import route and OpenAPI document.
-      "db/share-migrate.ts",
+      // dfo-apis' OpenAPI document.
       "src/lib/docs/reference/served.ts",
       // The site's own /api routes and pages.
       "src/components/organisms/ApiKeys/accountApi.ts",

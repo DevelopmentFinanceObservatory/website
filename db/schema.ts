@@ -83,8 +83,9 @@ export const studioSessionOwner = pgTable(
 
 /**
  * A public share: a pruned copy of a conversation (or its canvas, or one
- * card) under a short id, which /s/<id> and /embed/<id> render. The copy is
- * fixed at creation while the owner's conversation keeps evolving.
+ * card) under a short id. dfo-apis imported every row and serves the shares.
+ * No page reads this table or `share_ref`, whose rows an operator erases
+ * (db/erase-old-shares.ts).
  */
 export const share = pgTable(
     'share',

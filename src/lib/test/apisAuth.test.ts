@@ -104,7 +104,10 @@ test('off Cloud Run a request to apis goes out as given, with no mint', async ()
 
 for (const [label, env] of [
     ['a service', ON_CLOUD_RUN],
-    ['a Job', { CLOUD_RUN_JOB: 'dfo-dev-website-staging-share-migrate', SEARCH_API_BASE: APIS }],
+    [
+        'a Job',
+        { CLOUD_RUN_JOB: 'dfo-dev-website-staging-library-share-check', SEARCH_API_BASE: APIS },
+    ],
 ] as const) {
     test(`on Cloud Run ${label}'s request to apis carries a token minted for the apis origin`, async () => {
         const { apisFetch, mints, sent } = stubbed({ env });

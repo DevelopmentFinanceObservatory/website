@@ -396,7 +396,7 @@ studio-replay: build
 bundles:
     pnpm build:migrate
     pnpm build:export-events
-    pnpm build:migrate-shares
+    pnpm build:erase-old-shares
     pnpm build:check-library-shares
     pnpm build:backfill-card-cites
     pnpm build:collect-identity-references

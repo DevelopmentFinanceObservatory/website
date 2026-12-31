@@ -719,7 +719,7 @@ const METADATA_TOKEN_URL =
 const METADATA_TIMEOUT_MS = 5_000;
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
-type Fetch = (input: string | URL, init?: RequestInit) => Promise<Response>;
+export type Fetch = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
 /** Where a part goes: a new local file, or a new object in a bucket. */
 export type Target = { file: string } | { bucket: string; object: string };
@@ -803,7 +803,7 @@ const copyTo = async (scratch: string, file: string): Promise<void> => {
  * Writes with `fill` into a scratch file and then puts that at `target`, so a
  * run that fails leaves nothing there. Refuses a target that exists.
  */
-const place = async <T>(
+export const place = async <T>(
     target: Target,
     fetchImpl: Fetch,
     fill: (append: (text: string) => Promise<void>) => Promise<T>,
