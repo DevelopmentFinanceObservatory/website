@@ -787,19 +787,19 @@ export const buildChartOptions = (
                 padding: 4 * scale,
             },
             ticks: {
-                maxTicksLimit: 4,
-                // Skipping some powers of ten would space the rest unevenly.
-                autoSkip: !valueAxis.log,
+                // A logarithmic axis sets its own ticks. Chart.js would leave out the grid
+                // lines past the limit, and skip some powers of ten.
+                ...(valueAxis.log && !ordinal ? { autoSkip: false } : { maxTicksLimit: 4 }),
                 ...(ordinal && { precision: 0 }),
                 color: theme.text,
                 font: labelFont,
                 // A touch of air between the values and the plot.
                 padding: 6 * scale,
-                callback: (value: number | string, _index: number, ticks: Tick[]) =>
+                callback: (_value: number | string, index: number, ticks: Tick[]) =>
                     axisTick(
-                        Number(value),
-                        unit,
                         ticks.map((tick) => tick.value),
+                        index,
+                        unit,
                     ),
             },
         },

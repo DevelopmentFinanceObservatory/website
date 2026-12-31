@@ -6,8 +6,8 @@
  *
  * Every link starts with the page the share is cited by (`citeAs`, from
  * `citableAddressOf`): the Library page when a published artifact holds the
- * share, else `/s/<id>`. It reads "Data and sources" for a snapshot and
- * "Latest data" for a live share. A card share's card gives its lead sentence
+ * share, else `/s/<id>`. It reads "Data and sources" for a snapshot, or
+ * a live share nothing updates any more, and "Latest data" for any other. A card share's card gives its lead sentence
  * (a snapshot only, since a live share's lead states one frame's values under
  * a frame that moves on) and its source line, then the page link and its CSV
  * link where it has one. A canvas or conversation share gets one source line
@@ -70,8 +70,8 @@ const merged = (credits: readonly EmbedCredit[]): EmbedCredit[] => {
 
 /** The text after the embed frame of a share of `kind` and `mode`, cited by
  *  `citeAs` (absolute), from `cards`, the cards its embed draws that disclose
- *  something, in page order, and whether every card the embed draws was read
- *  (`complete`). */
+ *  something, in page order, whether every card the embed draws was read
+ *  (`complete`), and whether nothing updates the ones drawn (`ended`). */
 export const embedTextOf = (
     cards: readonly EmbedTextCard[],
     {
@@ -79,15 +79,17 @@ export const embedTextOf = (
         mode,
         citeAs,
         complete,
+        ended = false,
     }: {
         kind: Exclude<ShareKind, 'search'>;
         mode: ShareMode;
         citeAs: string;
         complete: boolean;
+        ended?: boolean;
     },
 ): EmbedFallback => {
     const snapshot = mode === 'snapshot';
-    const page = embedPageLink(mode, new URL(citeAs).pathname);
+    const page = embedPageLink(mode, new URL(citeAs).pathname, ended);
     const [card] = cards;
     const csv = card?.csvHref ? [{ label: 'CSV', href: card.csvHref }] : [];
 

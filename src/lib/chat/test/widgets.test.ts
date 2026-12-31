@@ -12,7 +12,6 @@ import {
     chartFromTable,
     type ChartWidget,
     type CardInfo,
-    formatAxis,
     type SourceCredit,
     sourceDetail,
     sourceLine,
@@ -122,23 +121,28 @@ test('chartFromTable and tableFromChart keep the ref, frame, values and source',
     }
 });
 
-test('formatAxis and tableFromChart compact a number, rolling up at a letter boundary', () => {
-    assert.equal(formatAxis(37_000), '37.0K');
-    assert.equal(formatAxis(999_950), '1.0M');
-
-    const chart: ChartWidget = {
+test('tableFromChart holds each value as a figure in the unit of the chart', () => {
+    const chart = (unit?: string, info?: CardInfo): ChartWidget => ({
         kind: 'chart',
         id: 'cmp_1',
         chartType: 'line',
         title: 'Aid',
+        ...(unit ? { unit } : {}),
+        ...(info ? { info } : {}),
         categories: ['2023', '2024'],
-        series: [{ label: 'Kenya', values: [37_000, 999_950] }],
-    };
+        series: [{ label: 'Kenya', values: [11.84, 999_950] }],
+    });
 
-    assert.deepEqual(tableFromChart(chart).rows, [
-        ['2023', '37.0 K'],
-        ['2024', '1.0 M'],
+    assert.deepEqual(tableFromChart(chart()).rows, [
+        ['2023', { text: '11.84', value: 11.84 }],
+        ['2024', { text: '1.0 M', value: 999_950 }],
     ]);
+
+    const growth: Partial<CardInfo> = { unit: 'RelativeChange' };
+
+    for (const grown of [chart('RelativeChange'), chart(undefined, growth as CardInfo)]) {
+        assert.deepEqual(tableFromChart(grown).rows[0], ['2023', { text: '1,184%', value: 1184 }]);
+    }
 });
 
 test('tableFromChart marks the series names as the names column only when they run down', () => {
@@ -161,25 +165,6 @@ test('tableFromChart marks the series names as the names column only when they r
     // Either way the table is pivoted from series.
     assert.equal(tableFromChart(chart(['2023'])).series, true);
     assert.equal(tableFromChart(chart(['South Sudan', 'South Africa'])).series, true);
-});
-
-test('formatAxis writes a percentage with its sign, two decimals at most and no letter', () => {
-    const cases: [number, string | undefined, string][] = [
-        [5.333, 'Percent', '5.33%'],
-        [2, '%', '2%'],
-        [0.762, 'percentage', '0.76%'],
-        [1_250, 'Percent', '1,250%'],
-        [-1.5, 'Percent', '-1.5%'],
-        [0.3158, 'RelativeChange', '31.58%'],
-        [-0.05, 'RelativeChange', '-5%'],
-        [5.333, 'US Dollar', '5.33'],
-        [37_000, 'Percent of GDP', '37.0K'],
-        [37_000, undefined, '37.0K'],
-    ];
-
-    for (const [value, unit, text] of cases) {
-        assert.equal(formatAxis(value, unit), text, `${value} ${unit}`);
-    }
 });
 
 const info = (sources: string[], sourceName: string | null = sources[0] ?? null): CardInfo => ({

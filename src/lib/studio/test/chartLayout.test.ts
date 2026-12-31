@@ -315,16 +315,24 @@ test('a line keeps the bounds its author fixed, and a log axis runs between powe
 
     assert.deepEqual(
         axis([0.002, 0.007], { log: true }).y.ticks.map(({ label }) => label),
-        ['0.001', '0.0018', '0.0032', '0.0056', '0.01'],
+        ['0.001', '0.00178', '0.0032', '0.0056', '0.01'],
     );
     assert.deepEqual(
         axis([1002, 1008], { log: true, min: 1000, max: 1010 }).y.ticks.map(({ label }) => label),
-        ['1.000K', '1.002K', '1.005K', '1.007K', '1.010K'],
+        ['1.0000K', '1.0025K', '1.0050K', '1.0075K', '1.0100K'],
     );
     assert.deepEqual(
         axis([1002, 1008], { min: 1000, max: 1010 }).y.ticks.map(({ label }) => label),
         ['1.000K', '1.005K', '1.010K'],
     );
+
+    const long = axis([3, 40_000], { log: true }).y as unknown as {
+        ticks: unknown[];
+        _computeGridLineItems: (area: unknown) => unknown[];
+        chart: { chartArea: unknown };
+    };
+
+    assert.equal(long._computeGridLineItems(long.chart.chartArea).length, long.ticks.length);
 
     const { y } = axis([1, 10, 100], { log: true });
 

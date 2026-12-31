@@ -1,14 +1,8 @@
 import styles from './ChartRowsTable.module.scss';
 
-import {
-    type ChartTable,
-    formatTableValue,
-    type Row,
-    type TableColumn,
-    tableColumnsOf,
-} from '@/lib/share/cardFacts';
+import { type ChartTable, type Row, type TableColumn, tableColumnsOf } from '@/lib/share/cardFacts';
 import { formatPeriod, formatWindow } from '@/lib/studio/period';
-import { shownUnit } from '@/lib/studio/statFace';
+import { figureText, shownUnit } from '@/lib/studio/statFace';
 
 const count = (n: number): string => n.toLocaleString('en-GB');
 
@@ -86,7 +80,9 @@ export const ChartRowsTable = ({
                                     </td>
                                 ),
                             )}
-                            <td className={styles.value}>{formatTableValue(row.value)}</td>
+                            <td className={styles.value}>
+                                {figureText(row.value, row.unit, 'exact')}
+                            </td>
                         </tr>
                     ))}
                 </tbody>

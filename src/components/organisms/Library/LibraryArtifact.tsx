@@ -138,6 +138,7 @@ const LibraryArtifact = ({
     origin,
     citeAs,
     drawn,
+    ended = false,
     accessed,
     replacements,
     componentPage,
@@ -148,6 +149,7 @@ const LibraryArtifact = ({
     origin: string;
     citeAs: string;
     drawn: DrawnCards;
+    ended?: boolean;
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
     componentPage?: Component | null;
@@ -255,11 +257,13 @@ const LibraryArtifact = ({
                         <div className={styles.fact}>
                             <dt className={styles.statusRow}>
                                 Status
-                                <StatusBadge mode={artifact.mode} />
+                                {!ended && <StatusBadge mode={artifact.mode} />}
                             </dt>
                             <dd>
                                 {artifact.mode === 'live'
-                                    ? 'Live: follows the source'
+                                    ? ended
+                                        ? 'No longer updates'
+                                        : 'Live: follows the source'
                                     : `Pinned: shows the data as published on ${libraryDate(artifact.publishedAt)}`}
                             </dd>
                         </div>

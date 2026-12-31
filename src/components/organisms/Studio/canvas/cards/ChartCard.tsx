@@ -30,7 +30,7 @@ import type { CardExtras, FitReport } from './types';
 import { cardEdges, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
 
 import Icon from '@/components/atoms/Icon/Icon';
-import type { CardInfo, ChartWidget } from '@/lib/chat/widgets';
+import { type CardInfo, chartUnit, type ChartWidget } from '@/lib/chat/widgets';
 import { chartAlt } from '@/lib/studio/chartAlt';
 import {
     CARD_BORDERS,
@@ -353,7 +353,7 @@ const ChartCard = ({
         () =>
             buildChartOptions(scale, rows || widget.categories.length > 14, theme, {
                 horizontal: widget.horizontal,
-                unit: widget.unit,
+                unit: chartUnit(widget) ?? undefined,
                 rows,
                 fontsReady,
                 legend: showLegend,

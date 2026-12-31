@@ -14,7 +14,8 @@ import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
 import { cardDataDates, dataThroughText } from '@/lib/studio/dataThrough';
 import { cardDescription, legacySources } from '@/lib/studio/infoPanel';
 import { refusedUpdateText, staleText } from '@/lib/studio/liveCards';
-import { shownUnit } from '@/lib/studio/statFace';
+import { type Figure, figureCell, shownUnit } from '@/lib/studio/statFace';
+import { cellText } from '@/lib/studio/tableView';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 import { httpUrl } from '@/lib/structuredData';
 
@@ -44,7 +45,9 @@ const cell = (value: unknown) =>
 
 // The variable shows once: by its name, with its id beside a name two variables share, and by its
 // id in a row that has no name.
-export const rowTable = (rows: Component['rows']): { columns: string[]; cells: string[][] } => {
+export const rowTable = (
+    rows: Component['rows'],
+): { columns: string[]; cells: (string | Figure)[][] } => {
     const named = rows.some((row) => typeof row.stat_var_label === 'string');
     const columns = [...new Set(rows.flatMap(Object.keys))].filter(
         (column) => column !== (named ? 'stat_var' : 'stat_var_label'),
@@ -54,6 +57,10 @@ export const rowTable = (rows: Component['rows']): { columns: string[]; cells: s
         if (column === 'stat_var_label') return variable(row) ?? '';
 
         const value = row[column];
+
+        if (column === 'value' && typeof value === 'number') {
+            return figureCell(value, typeof row.unit === 'string' ? row.unit : null, 'exact');
+        }
 
         return column === 'unit' && typeof value === 'string'
             ? (shownUnit(value, typeof row.value === 'number' ? row.value : undefined) ?? '')
@@ -82,7 +89,7 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
                     {cells.map((row, index) => (
                         <tr key={index}>
                             {row.map((value, at) => (
-                                <td key={columns[at]}>{value}</td>
+                                <td key={columns[at]}>{cellText(value)}</td>
                             ))}
                         </tr>
                     ))}

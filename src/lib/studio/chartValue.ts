@@ -6,14 +6,7 @@
  * handing it back.
  */
 
-import { formatAxis } from '../chat/widgets.ts';
-import {
-    compact,
-    isPercentUnit,
-    isRelativeChangeUnit,
-    significant,
-    unitWords,
-} from './statFace.ts';
+import { figureText, tickText, unitWords } from './statFace.ts';
 
 /** The options entry that carries the chart's unit ("Percent", "USD"). */
 export const valueUnitOption = (unit: string | undefined): { valueUnit: string | undefined } => ({
@@ -33,32 +26,21 @@ export const valueAxisTitle = (
     return { display: text !== '', text };
 };
 
-const tickText = (value: number, unit: string | undefined, digits?: number): string => {
-    const relative = isRelativeChangeUnit(unit);
-    const percent = relative || isPercentUnit(unit);
-    const shown = relative ? value * 100 : value;
-
-    if (digits) return percent ? `${significant(shown, digits)}%` : compact(shown, '', digits);
-
-    // `formatAxis` rounds these to two decimals.
-    return Math.abs(shown) < 0.1
-        ? `${Number(shown.toPrecision(2))}${percent ? '%' : ''}`
-        : formatAxis(value, unit);
-};
-
-/** The number beside a tick of the value axis whose ticks are at `values`. Ticks that would share a
- *  label are all written with the fewest significant digits that tell them apart. */
+/** The number beside the tick at `index` of `values`, precise enough to tell it
+ *  from the nearer of its neighbours, which a logarithmic axis spaces unevenly. */
 export const axisTick = (
-    value: number,
-    unit: string | undefined,
     values: readonly number[],
+    index: number,
+    unit: string | undefined,
 ): string => {
-    const digits = [undefined, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].find(
-        (count) =>
-            new Set(values.map((tick) => tickText(tick, unit, count))).size === values.length,
-    );
+    const value = values[index];
+    const gaps = [values[index - 1], values[index + 1]]
+        .filter((other) => other !== undefined)
+        .map((other) => Math.abs(other - value));
 
-    return tickText(value, unit, digits);
+    return gaps.length
+        ? tickText(value, unit, Number(Math.min(...gaps).toPrecision(2)))
+        : figureText(value, unit);
 };
 
 type Point = { x?: number | null; y?: number | null };
@@ -71,7 +53,7 @@ const pointValue = (chart: { options: unknown }, parsed: Point): number =>
  *  once the chart is transposed. A percentage carries its % sign ("5.33%");
  *  any other unit is left to `tooltipUnit`. */
 export const tooltipValue = (chart: { options: unknown }, parsed: Point): string =>
-    formatAxis(pointValue(chart, parsed), (chart.options as { valueUnit?: string }).valueUnit);
+    figureText(pointValue(chart, parsed), (chart.options as { valueUnit?: string }).valueUnit);
 
 /** The chart's unit in words ("US Dollar"), which the tooltip shows once
  *  for all its series, or null for a percentage or a chart with no unit.
