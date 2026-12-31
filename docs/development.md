@@ -370,6 +370,8 @@ The last line is the trailer:
 - `definitions_withheld` lists the ids whose stored identity did not read as an identity document and was left out.
 - `read_at` is when the run began and finished reading.
 
+With `--share-owners` in place of `--release`, the command writes the owner of each share made while signed in ([share-export.md](share-export.md), "Reconcile owners during the v2 transition").
+
 The run reads in one read-only transaction as the runtime role. It exits 0 when the part is written, and 1 when it is not, with nothing left at the output. An output that exists is refused. The log line names tables, columns, codes, counts and the ids of `definitions_withheld` alone.
 
 - On Cloud Run, as an execution of the Library share check Job with its arguments overridden: `gcloud run jobs execute <library share check job> --region northamerica-northeast1 --wait --args=dist/collect-identity-references.cjs,--release,<release>,--out,gs://<bucket>/<object>`. The Job's service account must be allowed to create objects in the bucket.
