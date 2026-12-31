@@ -161,6 +161,17 @@ test('keyVerifier on the key store', async (t) => {
         await admin.query(`update apikey set daily_limit = 40 where id = 'id-daily'`);
     });
 
+    await t.test('lookup reads the store whatever is cached', async () => {
+        const verifier = createKeyVerifier(db);
+        const hash = await defaultKeyHasher(daily);
+
+        assert.equal((await verifier.verify(daily)).kind, 'valid');
+        await admin.query(`update apikey set enabled = false where id = 'id-daily'`);
+        assert.deepEqual(await verifier.lookup(hash), { kind: 'invalid' });
+        await admin.query(`update apikey set enabled = true where id = 'id-daily'`);
+        assert.equal((await verifier.lookup(hash)).kind, 'valid');
+    });
+
     await t.test('unknown, disabled, expired and foreign-shaped keys are invalid', async () => {
         const verifier = createKeyVerifier(db);
 
