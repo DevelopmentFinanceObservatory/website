@@ -359,6 +359,7 @@ const ChartCard = ({
                 legend: showLegend,
                 spark,
                 ordinal: line && widget.ordinal,
+                valueAxis: line || widget.chartType === 'bar' ? widget.valueAxis : undefined,
                 onLayout,
                 onFocus: setFocusedSeries,
                 landsOn: line ? 'line' : widget.horizontal ? 'ranking' : undefined,

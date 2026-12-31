@@ -6,7 +6,7 @@
  * handing it back.
  */
 
-import { figureText, unitWords } from './statFace.ts';
+import { figureText, tickText, unitWords } from './statFace.ts';
 
 /** The options entry that carries the chart's unit ("Percent", "USD"). */
 export const valueUnitOption = (unit: string | undefined): { valueUnit: string | undefined } => ({
@@ -14,11 +14,33 @@ export const valueUnitOption = (unit: string | undefined): { valueUnit: string |
 });
 
 /** The value axis title: the unit in words ("US Dollar", "Person"), shown
- *  for any unit but a percentage, whose ticks already carry the % sign. */
-export const valueAxisTitle = (unit: string | undefined): { display: boolean; text: string } => {
+ *  for any unit but a percentage, whose ticks already carry the % sign, and
+ *  whether the axis is logarithmic. */
+export const valueAxisTitle = (
+    unit: string | undefined,
+    log = false,
+): { display: boolean; text: string } => {
     const words = unitWords(unit);
+    const text = log ? (words ? `${words} · log scale` : 'Log scale') : (words ?? '');
 
-    return { display: words != null, text: words ?? '' };
+    return { display: text !== '', text };
+};
+
+/** The number beside the tick at `index` of `values`, precise enough to tell it
+ *  from the nearer of its neighbours, which a logarithmic axis spaces unevenly. */
+export const axisTick = (
+    values: readonly number[],
+    index: number,
+    unit: string | undefined,
+): string => {
+    const value = values[index];
+    const gaps = [values[index - 1], values[index + 1]]
+        .filter((other) => other !== undefined)
+        .map((other) => Math.abs(other - value));
+
+    return gaps.length
+        ? tickText(value, unit, Number(Math.min(...gaps).toPrecision(2)))
+        : figureText(value, unit);
 };
 
 type Point = { x?: number | null; y?: number | null };
