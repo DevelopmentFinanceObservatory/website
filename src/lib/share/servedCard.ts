@@ -21,8 +21,9 @@ import type { CardRef, FrameRef } from '../chat/widgets.ts';
  *  `current`, the newest data it found or a snapshot's own frame;
  *  `pending`, newer data is building; `stale`, an older frame, because the
  *  newer one could not be checked or drawn, or a named frame the slot has
- *  served something after. */
-export type SlotFreshness = 'current' | 'pending' | 'stale';
+ *  served something after; `ended`, a slot nothing updates any more, with the
+ *  time its figures were last checked, when dfo-apis knows it. */
+export type SlotFreshness = 'current' | 'pending' | 'stale' | { ended: string | null };
 
 /**
  * One card a share's page drew from a slot. `shareId` and `cardId` (the
@@ -56,9 +57,22 @@ export type PinPolicy = 'hold' | 'follow';
 export const sameCard = (a: CardRef, b: CardRef): boolean =>
     a.component_id === b.component_id && a.revision === b.revision;
 
-/** The freshness a slot read names, or null for any other value. */
-export const freshnessOf = (value: unknown): SlotFreshness | null =>
-    value === 'current' || value === 'pending' || value === 'stale' ? value : null;
+/** The freshness a value read as JSON holds, or null for any other value. */
+export const freshnessOf = (value: unknown): SlotFreshness | null => {
+    if (value === 'current' || value === 'pending' || value === 'stale') {
+        return value;
+    }
+
+    if (typeof value !== 'object' || value === null || !('ended' in value)) {
+        return null;
+    }
+
+    return { ended: typeof value.ended === 'string' ? value.ended : null };
+};
+
+/** Whether a freshness is of a slot nothing updates any more. */
+export const isEnded = (freshness: SlotFreshness | null): freshness is { ended: string | null } =>
+    typeof freshness === 'object' && freshness !== null;
 
 /**
  * The reference of a card drawn at `at` from a read that served `card` on

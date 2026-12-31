@@ -1,3 +1,4 @@
+import { freshnessOf } from '../../share/servedCard.ts';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 
@@ -530,12 +531,14 @@ test('a slot card read passes If-None-Match on and gives the body, frame, ETag a
     assert.deepEqual(await readSlotCard(backend, 'Ab3dEf7h', 1), {
         body: { component_id: 'cmp_a', frame, freshness: 'current' },
         frame,
+        freshness: 'current',
         etag: '"e1"',
         cacheControl: 'no-cache',
     });
     assert.deepEqual(await readSlotCard(backend, 'Ab3dEf7h', 1, { ifNoneMatch: '"e1"' }), {
         body: null,
         frame: null,
+        freshness: null,
         etag: '"e1"',
         cacheControl: 'no-cache',
     });
@@ -551,6 +554,22 @@ test('a slot card read passes If-None-Match on and gives the body, frame, ETag a
         ],
     );
     assert.equal(calls[0]?.headers.get('if-none-match'), null);
+});
+
+test('a slot nothing updates is read with the time dfo-apis last checked it', async () => {
+    for (const checkedAt of ['2027-03-03T09:00:00+00:00', null]) {
+        const { backend } = backendOf(() =>
+            Response.json(
+                { freshness: 'ended' },
+                { headers: checkedAt ? { 'x-dfo-checked-at': checkedAt } : {} },
+            ),
+        );
+        const { freshness } = await readSlotCard(backend, 'Ab3dEf7h', 1);
+
+        assert.deepEqual(freshness, { ended: checkedAt });
+        // The browser reads the same freshness from the refresh route's JSON.
+        assert.deepEqual(freshnessOf(JSON.parse(JSON.stringify(freshness))), freshness);
+    }
 });
 
 test("a slot file read asks dfo-apis' slot data route for the format and bundle given", async () => {

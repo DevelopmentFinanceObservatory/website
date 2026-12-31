@@ -57,7 +57,7 @@ import {
     REVALIDATE_SECONDS,
     UNCONFIRMED_CARD_MAX_AGE_MS,
 } from './readBudgets.ts';
-import { freshnessOf, sameCard, type SlotFreshness } from './servedCard.ts';
+import { sameCard, type SlotFreshness } from './servedCard.ts';
 
 // dfo-apis statuses that say the share or its slot is gone or cannot be
 // drawn. A refusal under one of them is permanent unless dfo-apis marks it
@@ -252,7 +252,7 @@ const readEntry = async (
             state: 'read',
             card,
             frame: read.frame,
-            freshness: freshnessOf(read.body['freshness']),
+            freshness: read.freshness,
             redrawn: !sameFrame(stored, drawnFrame(card)),
             etag: read.etag,
             readAt: Date.now(),
