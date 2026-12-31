@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import type { SavedConversation } from './history.ts';
@@ -108,6 +108,7 @@ const claimFromSaves = async (db: OwnerDb, agentSessionId: string) => {
                     ),
                     userId: conversation.userId,
                     createdAt: sql<Date>`now()`.as('created_at'),
+                    unsavedAt: sql<null>`null::timestamptz`.as('unsaved_at'),
                     queuedAt: sql<null>`null::timestamptz`.as('queued_at'),
                     erasedAt: sql<null>`null::timestamptz`.as('erased_at'),
                 })
@@ -178,7 +179,8 @@ const keptName = sql`coalesce(${kept} ->> 'typed', ${sent} ->> 'written', ${conv
  * stored names. In the same transaction, a save that writes the row gives the
  * harness conversation it names an owner if it has none (bindSessionOwner). A
  * save refused because the id is another account's, or because it is older,
- * claims nothing. A conversation its owner deleted is not stored again, and
+ * claims nothing. A save naming a harness conversation nobody owns is stored
+ * naming none, so it reopens as a fork. A conversation its owner deleted is not stored again, and
  * the answer is then false.
  */
 export const saveConversation = async <TSchema extends Record<string, unknown>>(
@@ -246,6 +248,28 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
 
         if (saved.sessionId) {
             await bindSessionOwner(tx, saved.sessionId, userId);
+            // The erasure takes the owner off a conversation it found unsaved.
+            // Writing the row makes one doing so at this moment look again.
+            await tx
+                .update(studioSessionOwner)
+                .set({ unsavedAt: null })
+                .where(
+                    and(
+                        eq(studioSessionOwner.agentSessionId, saved.sessionId),
+                        eq(studioSessionOwner.userId, userId),
+                        isNotNull(studioSessionOwner.unsavedAt),
+                    ),
+                );
+
+            if ((await readOwners(tx, saved.sessionId)).includes(null)) {
+                await tx
+                    .update(conversation)
+                    .set({
+                        agentSessionId: null,
+                        data: sql`${conversation.data} || '{"sessionId": null}'`,
+                    })
+                    .where(eq(conversation.id, saved.id));
+            }
         }
 
         return true;
@@ -263,6 +287,10 @@ export const deleteSavedConversation = async <TSchema extends Record<string, unk
     id: string,
 ): Promise<void> => {
     await db.transaction(async (tx) => {
+        // The record's foreign key locks the account, so it is locked first,
+        // the order an account deletion takes them.
+        await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('key share');
+
         const deleted = await tx
             .delete(conversation)
             .where(and(eq(conversation.userId, userId), eq(conversation.id, id)))

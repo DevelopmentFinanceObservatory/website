@@ -86,8 +86,9 @@ export const deletedConversation = pgTable(
  * belongs to nobody and the proxy refuses every call about it. The daily
  * erasure (db/conversation-erase.ts) does the same once the owner has no saved
  * conversation naming it for a day, asks the harness to erase it, and sets
- * `erasedAt` once the harness holds nothing under the id. `queuedAt` is when
- * that run found it unsaved, then when it found it without an owner.
+ * `erasedAt` once the harness holds nothing under the id. `unsavedAt` is when
+ * a run first found it unsaved, and `queuedAt` when one first found it with no
+ * owner.
  */
 export const studioSessionOwner = pgTable(
     'studio_session_owner',
@@ -95,6 +96,7 @@ export const studioSessionOwner = pgTable(
         agentSessionId: text('agent_session_id').primaryKey(),
         userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
         createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+        unsavedAt: timestamp('unsaved_at', { withTimezone: true }),
         queuedAt: timestamp('queued_at', { withTimezone: true }),
         erasedAt: timestamp('erased_at', { withTimezone: true }),
     },

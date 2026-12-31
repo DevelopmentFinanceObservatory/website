@@ -106,9 +106,10 @@ test('each deleted conversation is erased, and no other', async (t) => {
         return counts;
     };
     const dayPasses = () =>
-        db
-            .update(studioSessionOwner)
-            .set({ queuedAt: sql`${studioSessionOwner.queuedAt} - interval '1 day'` });
+        db.update(studioSessionOwner).set({
+            queuedAt: sql`${studioSessionOwner.queuedAt} - interval '1 day'`,
+            unsavedAt: sql`${studioSessionOwner.unsavedAt} - interval '1 day'`,
+        });
     const none = { due: 0, unsaved: 0, erased: 0, absent: 0, busy: 0, failed: 0 };
 
     assert.deepEqual(await run(false), { ...none, due: 4, unsaved: 3, erased: 3, busy: 1 });
@@ -127,6 +128,14 @@ test('each deleted conversation is erased, and no other', async (t) => {
     // The proxy refuses a turn of a conversation nobody owns.
     assert.deepEqual(await sessionOwners(db, 'running'), [null]);
     assert.deepEqual(await sessionOwners(db, 'fresh'), ['user-ben']);
+
+    // A tab whose save comes too late keeps its document, as a fork.
+    await saveConversation(db, 'user-ben', saved('conv-late', 'running'));
+
+    const [late] = await db.select().from(conversation).where(eq(conversation.id, 'conv-late'));
+
+    assert.equal(late?.agentSessionId, null);
+    assert.equal((late?.data as SavedConversation).sessionId, null);
 
     // Nothing is settled on the run that took its owner off.
     refused.clear();

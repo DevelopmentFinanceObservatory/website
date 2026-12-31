@@ -1,5 +1,5 @@
 {
-  "id": "c45e1a9b-0110-4d84-8d2e-b01deee8f0dd",
+  "id": "3c4ab616-06ba-4710-9fda-d884dc021111",
   "prevId": "4982e40e-8049-432b-8f7e-f5f15c796ddb",
   "version": "7",
   "dialect": "postgresql",
@@ -1305,6 +1305,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "unsaved_at": {
+          "name": "unsaved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "queued_at": {
           "name": "queued_at",

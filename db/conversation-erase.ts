@@ -7,7 +7,6 @@ import {
     isNotNull,
     isNull,
     lt,
-    not,
     notExists,
     or,
     type SQL,
@@ -125,24 +124,24 @@ const unsaved = (db: Db): SQL =>
         ),
     )})`;
 
-// Bring the queue up to date: a conversation saved again leaves it, one unsaved
-// since an earlier run loses its owner, so the proxy refuses any further turn
-// of it, and one newly unsaved or without an owner joins it.
+// Bring the queue up to date: one unsaved since an earlier run loses its owner,
+// so the proxy refuses any further turn of it, and one newly unsaved is noted
+// (a save clears the note, saveConversation). One without an owner joins.
 const updateQueue = async (db: Db): Promise<void> => {
-    const { queuedAt, userId } = studioSessionOwner;
+    const { unsavedAt, queuedAt, userId } = studioSessionOwner;
 
     await db
         .update(studioSessionOwner)
-        .set({ queuedAt: null })
-        .where(and(isNotNull(queuedAt), isNotNull(userId), not(unsaved(db))));
+        .set({ userId: null })
+        .where(and(lt(unsavedAt, hoursAgo(UNSAVED_HOURS)), unsaved(db)));
     await db
         .update(studioSessionOwner)
-        .set({ userId: null, queuedAt: sql`now()` })
-        .where(and(lt(queuedAt, hoursAgo(UNSAVED_HOURS)), unsaved(db)));
+        .set({ unsavedAt: sql`now()` })
+        .where(and(isNull(unsavedAt), unsaved(db)));
     await db
         .update(studioSessionOwner)
         .set({ queuedAt: sql`now()` })
-        .where(and(isNull(queuedAt), or(isNull(userId), unsaved(db))));
+        .where(and(isNull(queuedAt), isNull(userId)));
 };
 
 export type EraseCounts = {
