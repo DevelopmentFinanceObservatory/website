@@ -110,6 +110,7 @@ type ShareModalProps = {
     publish?: {
         widgets: readonly Widget[];
         titleOf: (id: string) => string;
+        snapshot: () => Promise<SavedConversation | null>;
     };
 };
 
@@ -499,7 +500,7 @@ const ShareModal = ({
                             title={title}
                             widgets={publish.widgets}
                             titleOf={publish.titleOf}
-                            snapshot={snapshot}
+                            snapshot={publish.snapshot}
                             saved={saved}
                             readSaved={readSaved}
                         />

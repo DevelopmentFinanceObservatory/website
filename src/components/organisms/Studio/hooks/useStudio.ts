@@ -23,11 +23,12 @@ import type { PromptField } from '../prompt/PromptForm';
 import type { ChatTab } from '../workspace/ChatPanel';
 import type { GatherAction } from '../workspace/WidgetChips';
 import { useCanvasDocument } from './useCanvasDocument';
-import { useChat } from './useChat';
+import { type ChatMessage, useChat } from './useChat';
 import { useConversationSave } from './useConversationSave';
 import { useLandingHistory } from './useLandingHistory';
 import { useLiveCards } from './useLiveCards';
 import { type TidyButton, useTidyButton } from './useTidyButton';
+import { type Opening, openingOf, useWithdrawnCards } from './useWithdrawnCards';
 
 import { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
 import { useGridCell } from '@/hooks/useGridCell';
@@ -79,12 +80,14 @@ import {
     type PromptIntent,
 } from '@/lib/studio/promptAllowance';
 import { takeSeeds } from '@/lib/studio/seedStore';
+import { latestTurn } from '@/lib/studio/cardPageChange';
 import { mintOnce } from '@/lib/studio/shareDialog';
 import { type HeldTurn, takeHeldTurn } from '@/lib/studio/studioClient';
 import { deriveTheme, type ThemeDerived } from '@/lib/studio/theme';
 import { isPrompt, isRefundedPrompt } from '@/lib/studio/transcript';
 import type { StudioVariant } from '@/lib/studio/variant';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
+import { NOTHING_WITHHELD, withholdWithdrawn, type Withheld } from '@/lib/studio/withdrawnCards';
 import type { PlaceOption, PromptSource, Seed, UnitChoice } from '@/lib/studio/wire';
 import { uuid } from '@/lib/uuid';
 
@@ -94,6 +97,10 @@ const FILL_SHADES = ['#ffffff', '#eceada', '#dedcc6', '#cfceb6'];
 // Landing → workspace choreography: the landing staggers out first, then the
 // workspace mounts (pattern morphs, chat slides in, bar actions cascade).
 const STAGE_OUT_MS = 560;
+
+// How long the first prompt of a new session waits to learn what its recap may
+// quote.
+const RECAP_WAIT_MS = 5_000;
 // The chat line a turn opens with (useChat's send), shown on a handed-over
 // question until its turn starts.
 const ARRIVAL_STATUS = 'Resolving the question';
@@ -287,6 +294,8 @@ export type StudioModel = {
     /** The cards on the canvas and what a card's controls do. */
     canvas: {
         widgets: Widget[];
+        /** The cards whose data was withdrawn, each with its sentence. */
+        unavailable: Record<string, string>;
         live: ReturnType<typeof useLiveCards>['live'];
         /** How far a live share's data runs (liveDataThrough), for its note. */
         liveDataThrough: ReturnType<typeof liveDataThrough> | undefined;
@@ -454,11 +463,19 @@ export const useStudio = ({
     // The ids of the cards the canvas shows, as last painted, for a chat
     // that leaves its session before any manifest arrived.
     const shownIdsRef = useRef<string[]>([]);
+    const settledRef = useRef<(within?: number) => Promise<Withheld>>(async () => NOTHING_WITHHELD);
+    const recapOf = useCallback(
+        async (messages: ChatMessage[]) =>
+            withholdWithdrawn({ widgets: [], messages }, await settledRef.current(RECAP_WAIT_MS))
+                .messages,
+        [],
+    );
     // A card the harness redrew under a new id keeps the old card's settings.
     const conversation = useChat(sharedSaved, {
         onCardReplaced: doc.renameWidget,
         onTitle: doc.takeWrittenTitle,
         shownCards: () => shownIdsRef.current,
+        recapOf,
         readsState: account && unsavedGuestId === null,
         // A new question a turn handed back joins the queue past the gate
         // below, so the queue sends it through the gate.
@@ -470,6 +487,24 @@ export const useStudio = ({
         // on their way, so it asks the harness to hold removals.
         holdRemovals: variant === 'prompt',
     });
+    // Everything drawn reads `withheld`; saves keep the conversation as it is.
+    const [opening, setOpening] = useState<Opening | null>(null);
+    const [askedFrom, setAskedFrom] = useState(Infinity);
+    const {
+        withheld,
+        shown: withoutWithdrawn,
+        unavailable,
+        settled,
+        mark,
+    } = useWithdrawnCards(conversation, opening, askedFrom);
+    const withhold = useCallback(
+        (saved: SavedConversation) => withholdWithdrawn(saved, withheld),
+        [withheld],
+    );
+
+    useLayoutEffect(() => {
+        settledRef.current = settled;
+    }, [settled]);
     // Guest prompts spent so far (0 on the server and for the hydration pass).
     const guestUsed = useSyncExternalStore(subscribeGuest, readGuestUsed, () => 0);
     const clientRendered = useSyncExternalStore(subscribeNothing, onClient, onServer);
@@ -547,6 +582,7 @@ export const useStudio = ({
         }
 
         track('studio.prompt', { ...event, variant });
+        setAskedFrom((turn) => Math.min(turn, latestTurn(conversation.messages) + 1));
         run();
 
         return true;
@@ -577,7 +613,23 @@ export const useStudio = ({
         prompt(change.row === 'years' ? 'apply_years' : 'apply_places', undefined, () =>
             conversation.applyChange(change),
         );
-    const chat = { ...conversation, send, applyChoice, applyUnit, applyChange };
+    // The answer to a plan or a question that waited joins the turn that asked.
+    const answered =
+        <Args extends unknown[]>(answer: (...args: Args) => void) =>
+        (...args: Args) => {
+            setAskedFrom((turn) => Math.min(turn, latestTurn(conversation.messages)));
+            answer(...args);
+        };
+    const chat = {
+        ...conversation,
+        send,
+        applyChoice,
+        applyUnit,
+        applyChange,
+        answerClarify: answered(conversation.answerClarify),
+        skipClarify: answered(conversation.skipClarify),
+        respondPlan: answered(conversation.respondPlan),
+    };
 
     // Usage: each card the harness puts on the canvas, once (a reopened or
     // shared conversation's cards were counted when they were made).
@@ -654,6 +706,7 @@ export const useStudio = ({
         initialOrder: sharedSaved?.order,
         initialPads: sharedSaved?.pads,
         initialMine: sharedSaved?.mine,
+        withdrawn: { settled, withhold, mark },
     });
     const { buildSnapshot } = save;
 
@@ -778,6 +831,8 @@ export const useStudio = ({
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);
+        setOpening(openingOf(saved));
+        setAskedFrom(Infinity);
 
         // The harness's copy of the conversation fills in what the snapshot
         // missed: a pending card, a turn that ended or paused after the page
@@ -892,6 +947,7 @@ export const useStudio = ({
         doc.reset();
         modals.closeAll();
         chat.reset();
+        setOpening(null);
         setMode('start');
     };
     const startNew = (onLeave?: () => void) => {
@@ -924,12 +980,8 @@ export const useStudio = ({
     // refresh answers, and their states. A snapshot's cards its page could
     // not draw are filled the same way. The owner's own widgets pass
     // through untouched.
-    const {
-        canvas: harnessCanvas,
-        pendingCards,
-        widgets: turnWidgets,
-        owedRemovals,
-    } = conversation;
+    const { canvas: harnessCanvas, pendingCards, owedRemovals } = conversation;
+    const { widgets: turnWidgets } = withoutWithdrawn;
     const { visibleWidgets: canvasWidgetsOf } = doc;
     const editedWidgets = useMemo(
         () =>
@@ -1123,7 +1175,7 @@ export const useStudio = ({
 
     // The Data tab: every visible card with a revision to export.
     const shareData: ShareDatum[] = visibleWidgets.flatMap((widget) =>
-        widget.kind !== 'text' && widget.ref
+        widget.kind !== 'text' && widget.ref && !unavailable[widget.id]
             ? [{ id: widget.id, title: cardTitleOf(widget.id), ref: widget.ref, kind: widget.kind }]
             : [],
     );
@@ -1183,7 +1235,7 @@ export const useStudio = ({
                   thinking: true,
                   status: ARRIVAL_STATUS,
               }
-            : chat;
+            : { ...chat, ...withoutWithdrawn };
     const firstPrompt = chat.messages.find((message) => message.role === 'user')?.text ?? query;
     const title = liveTitle(doc.conversationTitle, firstPrompt, shownChat);
     const inWorkspace = mode === 'workspace';
@@ -1269,6 +1321,7 @@ export const useStudio = ({
         },
         canvas: {
             widgets: visibleWidgets,
+            unavailable,
             live: liveCanvas,
             liveDataThrough: liveCanvas ? liveDataThrough(visibleWidgets, liveCanvas) : undefined,
             flyToCardRef,

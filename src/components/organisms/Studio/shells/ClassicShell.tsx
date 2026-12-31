@@ -170,7 +170,8 @@ const ClassicShell = () => {
                     shareData={shareData}
                     cardTitleOf={cardTitleOf}
                     createShare={save.createShare}
-                    buildSnapshot={save.buildSnapshot}
+                    shareSnapshot={save.shareSnapshot}
+                    publicSnapshot={save.publicSnapshot}
                     guest={guest}
                     onClear={clear}
                     onSignIn={putAside}

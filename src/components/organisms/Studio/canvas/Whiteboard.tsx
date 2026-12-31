@@ -1550,7 +1550,11 @@ const Whiteboard = ({
                                     </span>
                                 )}
                             {unavailable?.[widget.id] ? (
-                                <UnavailableCard title={title} message={unavailable[widget.id]} />
+                                <UnavailableCard
+                                    title={title}
+                                    message={unavailable[widget.id]}
+                                    extras={readOnly ? undefined : extras}
+                                />
                             ) : (
                                 <CardBody
                                     widget={widget}
