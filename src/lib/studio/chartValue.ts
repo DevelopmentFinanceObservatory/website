@@ -7,7 +7,13 @@
  */
 
 import { formatAxis } from '../chat/widgets.ts';
-import { isPercentUnit, isRelativeChangeUnit, unitWords } from './statFace.ts';
+import {
+    compact,
+    isPercentUnit,
+    isRelativeChangeUnit,
+    significant,
+    unitWords,
+} from './statFace.ts';
 
 /** The options entry that carries the chart's unit ("Percent", "USD"). */
 export const valueUnitOption = (unit: string | undefined): { valueUnit: string | undefined } => ({
@@ -27,15 +33,32 @@ export const valueAxisTitle = (
     return { display: text !== '', text };
 };
 
-/** The number beside a tick of a logarithmic axis. `formatAxis` rounds a value under 0.1 to two
- *  decimals, which would give several of its ticks one label. */
-export const logTick = (value: number, unit: string | undefined): string => {
+const tickText = (value: number, unit: string | undefined, digits?: number): string => {
     const relative = isRelativeChangeUnit(unit);
+    const percent = relative || isPercentUnit(unit);
     const shown = relative ? value * 100 : value;
 
-    return shown < 0.1
-        ? `${Number(shown.toPrecision(2))}${relative || isPercentUnit(unit) ? '%' : ''}`
+    if (digits) return percent ? `${significant(shown, digits)}%` : compact(shown, '', digits);
+
+    // `formatAxis` rounds these to two decimals.
+    return Math.abs(shown) < 0.1
+        ? `${Number(shown.toPrecision(2))}${percent ? '%' : ''}`
         : formatAxis(value, unit);
+};
+
+/** The number beside a tick of the value axis whose ticks are at `values`. Ticks that would share a
+ *  label are all written with the fewest significant digits that tell them apart. */
+export const axisTick = (
+    value: number,
+    unit: string | undefined,
+    values: readonly number[],
+): string => {
+    const digits = [undefined, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].find(
+        (count) =>
+            new Set(values.map((tick) => tickText(tick, unit, count))).size === values.length,
+    );
+
+    return tickText(value, unit, digits);
 };
 
 type Point = { x?: number | null; y?: number | null };

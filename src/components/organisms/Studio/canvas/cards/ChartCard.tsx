@@ -359,7 +359,6 @@ const ChartCard = ({
                 legend: showLegend,
                 spark,
                 ordinal: line && widget.ordinal,
-                // Bars start from zero, which the axis of a line can leave out.
                 valueAxis: line || widget.chartType === 'bar' ? widget.valueAxis : undefined,
                 onLayout,
                 onFocus: setFocusedSeries,

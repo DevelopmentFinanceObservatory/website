@@ -248,19 +248,29 @@ const LETTERS = [
     [1e3, 'K', 1e3 - 0.005],
 ] as const;
 
+/** A number with `digits` significant digits, trailing zeros included. */
+export const significant = (value: number, digits: number): string =>
+    value.toLocaleString('en-US', {
+        minimumSignificantDigits: digits,
+        maximumSignificantDigits: digits,
+        signDisplay: 'negative',
+    });
+
 /** A number compacted to one decimal with K, M, B or T ("23.4M"); below a
  *  thousand, up to two decimals ("441.9"). `gap` sits between the number
- *  and its letter. */
-export const compact = (value: number, gap = ''): string => {
+ *  and its letter. `digits` writes that many significant digits instead. */
+export const compact = (value: number, gap = '', digits?: number): string => {
     const abs = Math.abs(value);
 
     for (const [size, letter, from] of LETTERS) {
         if (abs >= from) {
-            return `${(value / size).toFixed(1)}${gap}${letter}`;
+            const scaled = value / size;
+
+            return `${digits ? significant(scaled, digits) : scaled.toFixed(1)}${gap}${letter}`;
         }
     }
 
-    return twoDecimals.format(value);
+    return digits ? significant(value, digits) : twoDecimals.format(value);
 };
 
 /** A percentage's number in full, up to two decimals ("5.33", "1,250"). */

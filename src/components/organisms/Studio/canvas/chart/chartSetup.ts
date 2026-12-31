@@ -12,6 +12,7 @@ import {
     PointElement,
     Scale,
     type ScriptableContext,
+    type Tick,
     Tooltip,
     TooltipModel,
 } from 'chart.js';
@@ -20,7 +21,7 @@ import type { CSSProperties } from 'react';
 import styles from '../cards/ChartCard.module.scss';
 import { readSketch, type SketchEdge } from '../sketch';
 
-import { formatAxis, type ValueAxis } from '@/lib/chat/widgets';
+import { type ValueAxis } from '@/lib/chat/widgets';
 import {
     GUTTER_SHARE,
     LABEL_LINE_HEIGHT,
@@ -31,7 +32,7 @@ import {
 import { largestFirst, nearestPoint, separatingAxis } from '@/lib/studio/chartHover';
 import { fullHeightAxis, heldResize, valueAxisOptions } from '@/lib/studio/chartLayout';
 import {
-    logTick,
+    axisTick,
     tooltipUnit,
     tooltipValue,
     valueAxisTitle,
@@ -794,8 +795,12 @@ export const buildChartOptions = (
                 font: labelFont,
                 // A touch of air between the values and the plot.
                 padding: 6 * scale,
-                callback: (value: number | string) =>
-                    (valueAxis.log ? logTick : formatAxis)(Number(value), unit),
+                callback: (value: number | string, _index: number, ticks: Tick[]) =>
+                    axisTick(
+                        Number(value),
+                        unit,
+                        ticks.map((tick) => tick.value),
+                    ),
             },
         },
     };

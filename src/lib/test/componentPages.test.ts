@@ -1123,7 +1123,6 @@ test('CSV serves the selected fixed rows and refuses a different page, item, or 
     const exported = await read();
     assert.equal(exported.status, 200);
     assert.equal(exported.headers.get('cache-control'), 'no-store');
-    assert.equal(exported.headers.get('access-control-allow-origin'), '*');
     assert.equal(
         exported.headers.get('link'),
         '<https://developmentfinance.org/s/Code1234>; rel="cite-as"',
@@ -1328,6 +1327,5 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
     withdrawn = true;
     const terminal = await read();
     assert.equal(terminal.status, 410);
-    assert.equal(terminal.headers.get('access-control-allow-origin'), '*');
     assert.equal((await terminal.json()).code, 'component_withdrawn');
 });

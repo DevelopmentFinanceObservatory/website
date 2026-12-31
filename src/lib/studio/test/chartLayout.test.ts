@@ -317,6 +317,14 @@ test('a line keeps the bounds its author fixed, and a log axis runs between powe
         axis([0.002, 0.007], { log: true }).y.ticks.map(({ label }) => label),
         ['0.001', '0.0018', '0.0032', '0.0056', '0.01'],
     );
+    assert.deepEqual(
+        axis([1002, 1008], { log: true, min: 1000, max: 1010 }).y.ticks.map(({ label }) => label),
+        ['1.000K', '1.002K', '1.005K', '1.007K', '1.010K'],
+    );
+    assert.deepEqual(
+        axis([1002, 1008], { min: 1000, max: 1010 }).y.ticks.map(({ label }) => label),
+        ['1.000K', '1.005K', '1.010K'],
+    );
 
     const { y } = axis([1, 10, 100], { log: true });
 
