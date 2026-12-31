@@ -304,43 +304,36 @@ export class CardDownloadError extends Error {
     }
 }
 
-const extensionOf = ({ format, bundle }: CardDataOptions): string => (bundle ? 'zip' : format);
+export type DataFile = { blob: Blob; fileName: string };
 
 /**
- * Fetch a card's rows as a file: the rows of revision `ref`, or, when
- * `shared` names the card on a share, the rows its slot serves. The file is
- * read whole, since a card is capped at 24 series of 500 points or 2,000
- * table rows. Any answer but a served file throws `CardDownloadError`, so a
+ * Fetch the file at `url`, named as its `Content-Disposition` names it, else
+ * `fallbackName`. Any answer but a served file throws `CardDownloadError`, so a
  * refusal's body cannot be saved as the file. A body that stops before its
  * end, as a streamed share file does when the connection drops, throws one
  * with no code, the failure a retry can outlive. A file still being written is
  * asked for again when the answer says it will be ready, for FILE_WAIT_MS at
  * most. An abort of `signal` ends that wait, and a file already on its way is
- * still served. The file is named as the
- * answer's `Content-Disposition` names it. With `fileBase`, a shared card's
- * route names the file `fileBase` with the format's extension, as a Library
- * card's Download link names it (`pinnedDownloadHref`).
+ * still served.
  */
-export const fetchCardData = async (
-    ref: CardRef,
-    chosen: CardDataOptions,
+export const fetchDataFile = async (
+    url: string,
     {
-        shared = null,
+        format,
+        live = false,
+        fallbackName,
         signal,
-        fileBase,
         sleep = pause,
         now = Date.now,
     }: {
-        shared?: SharedCardAddress | null;
+        format: DatasetFormat;
+        live?: boolean;
+        fallbackName: string;
         signal?: AbortSignal;
-        fileBase?: string;
         sleep?: typeof pause;
         now?: () => number;
-    } = {},
-): Promise<{ blob: Blob; fileName: string }> => {
-    const options = servedOptions(ref, chosen, shared);
-    const live = shared?.live ?? false;
-    const url = shared ? sharedCardDataUrl(shared, options, fileBase) : cardDataUrl(ref, options);
+    },
+): Promise<DataFile> => {
     const until = now() + FILE_WAIT_MS;
     // /s/<id>/download words a refusal as text for any other client.
     const ask = () => fetch(url, { headers: { Accept: 'application/problem+json, */*' } });
@@ -360,7 +353,7 @@ export const fetchCardData = async (
         }
 
         throw new CardDownloadError(code, {
-            format: options.format,
+            format,
             live,
             retryable: refusalRetryable(body, res.status),
         });
@@ -376,9 +369,46 @@ export const fetchCardData = async (
 
     return {
         blob,
-        fileName: attachmentName(
-            res.headers.get('content-disposition'),
-            `${ref.component_id}.r${ref.revision}.${extensionOf(options)}`,
-        ),
+        fileName: attachmentName(res.headers.get('content-disposition'), fallbackName),
     };
+};
+
+/** The name of a card's file whose answer gives none. */
+export const cardFileName = (ref: CardRef, options: CardDataOptions): string =>
+    `${ref.component_id}.r${ref.revision}.${options.bundle ? 'zip' : options.format}`;
+
+/**
+ * Fetch a card's rows as a file (fetchDataFile): the rows of revision `ref`,
+ * or, when `shared` names the card on a share, the rows its slot serves. The
+ * file is read whole, since a card is capped at 24 series of 500 points or
+ * 2,000 table rows. With `fileBase`, a shared card's route names the file
+ * `fileBase` with the format's extension, as a Library card's Download link
+ * names it (`pinnedDownloadHref`).
+ */
+export const fetchCardData = (
+    ref: CardRef,
+    chosen: CardDataOptions,
+    {
+        shared = null,
+        fileBase,
+        ...wait
+    }: {
+        shared?: SharedCardAddress | null;
+        fileBase?: string;
+        signal?: AbortSignal;
+        sleep?: typeof pause;
+        now?: () => number;
+    } = {},
+): Promise<DataFile> => {
+    const options = servedOptions(ref, chosen, shared);
+
+    return fetchDataFile(
+        shared ? sharedCardDataUrl(shared, options, fileBase) : cardDataUrl(ref, options),
+        {
+            ...wait,
+            format: options.format,
+            live: shared?.live,
+            fallbackName: cardFileName(ref, options),
+        },
+    );
 };

@@ -35,7 +35,8 @@ registerHooks({
 const { NextRequest } = await import('next/server.js');
 const { GET } = await import('../[id]/download/route.ts');
 const data = await import('../../api/v1/studio/components/[id]/revisions/[revision]/data/route.ts');
-const { fetchCardData } = await import('../../../lib/studio/cardDownload.ts');
+const { fetchCardData, fetchDataFile } = await import('../../../lib/studio/cardDownload.ts');
+const { sharedComponentFileHref } = await import('../../../lib/components/paths.ts');
 const { DATASET_FORMATS } = await import('../../../lib/search/searchClient.ts');
 
 const CARD = 'comp_00000000000000000000000001';
@@ -116,6 +117,14 @@ test('a card downloads every format its dialog offers, and a refusal says what w
         const url = new URL(input, site);
         const { pathname, searchParams } = url;
 
+        if (pathname.startsWith('/s/')) {
+            const answer = await GET(new NextRequest(url, { headers: init?.headers }), {
+                params: Promise.resolve({ id: CARD }),
+            });
+
+            return answer.status === 302 ? new Response(answer.headers.get('location')) : answer;
+        }
+
         if (pathname.startsWith('/api/studio/')) {
             const [, , , , id = '', , revision = ''] = pathname.split('/');
             const { headers } = await data.GET(new NextRequest(url), {
@@ -136,8 +145,9 @@ test('a card downloads every format its dialog offers, and a refusal says what w
                 ...COMPONENT_BASE,
                 id: CARD,
                 kind: 'line',
-                source: { dataset: datasetRef(SPEC) },
+                source: { dataset: datasetRef(SPEC), version: FIRST },
                 revisions: [{ revision: 1, version: FIRST, created_at: '2026-12-17T00:00:00Z' }],
+                links: { version_data: `${VERSION}/data?format=csv` },
             });
         }
 
@@ -156,16 +166,15 @@ test('a card downloads every format its dialog offers, and a refusal says what w
     });
 
     const waits: number[] = [];
+    const sleep = async (ms: number) => {
+        waits.push(ms);
+        files = stored;
+    };
     const download = async (format: DatasetFormat) => {
         const { blob, fileName } = await fetchCardData(
             { component_id: CARD, revision: 1 },
             { format, bundle: true },
-            {
-                sleep: async (ms) => {
-                    waits.push(ms);
-                    files = stored;
-                },
-            },
+            { sleep },
         );
 
         return [await blob.text(), fileName];
@@ -183,6 +192,26 @@ test('a card downloads every format its dialog offers, and a refusal says what w
     files = { ...stored, ...listed(['xlsx'], { state: 'pending', ready_in: 8 }) };
     assert.deepEqual(await download('xlsx'), ['https://storage.test/xlsx', `${CARD}.r1.xlsx`]);
     assert.deepEqual(waits, [8_000]);
+
+    // The links of a share page and an embed serve the same files, and wait as long.
+    const card = { id: CARD, revision: 1 };
+    const linked = async (format: DatasetFormat) => {
+        const { blob } = await fetchDataFile(sharedComponentFileHref(format, card, card, FIRST), {
+            format,
+            fallbackName: format,
+            sleep,
+        });
+
+        return blob.text();
+    };
+
+    for (const { id } of DATASET_FORMATS) {
+        assert.equal(await linked(id), `https://storage.test/${id}`);
+    }
+
+    files = { ...stored, ...listed(['parquet'], { state: 'pending', ready_in: 5 }) };
+    assert.equal(await linked('parquet'), 'https://storage.test/parquet');
+    assert.deepEqual(waits, [8_000, 5_000]);
 
     files = listed(['csv', 'parquet', 'bundle'], { state: 'stored' });
     await assert.rejects(download('xlsx'), {

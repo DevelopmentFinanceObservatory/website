@@ -3,6 +3,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { forkOf } from './fork.ts';
 import type { SavedConversation } from './history.ts';
+import { type ConversationSave, hasChanges, withChanges } from './saveChanges.ts';
 
 import { isConversationId } from '../studio/studioAccess.ts';
 
@@ -58,14 +59,14 @@ const hasSessionTitle = ({ sessionTitle: title }: SavedConversation): boolean =>
 /**
  * Whether `body` is a saveable document for the conversation `id`. It names
  * `id`, has a title and a list of messages, its ids pass isConversationId,
- * its `sessionTitle` is well formed or absent, and it carries both save order
- * fields (SaveOrder) or neither: `saveWriter` a string of 1 to 64 characters
+ * its `sessionTitle` and `changed` are well formed or absent, and it carries
+ * both save order fields (SaveOrder) or neither: `saveWriter` a string of 1 to 64 characters
  * with no control characters, and `saveSeq` a non-negative safe integer.
  */
 export const isSaveableConversation = (
     id: string,
-    body: SavedConversation | null,
-): body is SavedConversation =>
+    body: ConversationSave | null,
+): body is ConversationSave =>
     !!body &&
     body.id === id &&
     isConversationId(id) &&
@@ -73,6 +74,7 @@ export const isSaveableConversation = (
     Array.isArray(body.messages) &&
     hasSaveOrder(body) &&
     hasSessionTitle(body) &&
+    hasChanges(body) &&
     (body.sessionId == null ||
         (typeof body.sessionId === 'string' && isConversationId(body.sessionId)));
 
@@ -183,9 +185,11 @@ const keepsName = sql`coalesce(
 const keptName = sql`coalesce(${kept} ->> 'typed', ${sent} ->> 'written', ${conversation.title})`;
 
 /**
- * Insert or replace `userId`'s saved conversation. The client owns the id and
- * sends the full document. A save writes unless the stored row has the same
- * `saveWriter` and a higher `saveSeq` (SaveOrder), so one page's older
+ * Insert `userId`'s saved conversation, or write to the stored one the parts the
+ * save says its page `changed` (withChanges), so a tab left open leaves what
+ * another tab saved. The client owns the id and sends the full document, which
+ * replaces the stored one when it has no `changed`. A save writes unless the
+ * stored row has the same `saveWriter` and a higher `saveSeq` (SaveOrder), so one page's older
  * snapshot that arrives last changes nothing and still succeeds. A save from
  * another writer, or from a document without the fields, always writes. It
  * keeps the name the reader typed or cleared last (SessionTitle), even when the
@@ -201,19 +205,30 @@ const keptName = sql`coalesce(${kept} ->> 'typed', ${sent} ->> 'written', ${conv
 export const saveConversation = async <TSchema extends Record<string, unknown>>(
     db: SaveDb<TSchema>,
     userId: string,
-    saved: SavedConversation,
-): Promise<boolean> => {
-    const values = {
-        id: saved.id,
-        userId,
-        title: saved.title,
-        agentSessionId: saved.sessionId,
-        turnCount: saved.turnCount,
-        data: saved,
-        updatedAt: new Date(saved.updatedAt),
-    };
-
-    return db.transaction(async (tx) => {
+    { changed, ...document }: ConversationSave,
+): Promise<boolean> =>
+    db.transaction(async (tx) => {
+        // The lock holds another save of the row until this one is written.
+        const [stored] = changed
+            ? await tx
+                  .select({ data: conversation.data })
+                  .from(conversation)
+                  .where(and(eq(conversation.id, document.id), eq(conversation.userId, userId)))
+                  .for('update')
+            : [];
+        const saved =
+            changed && stored
+                ? withChanges(stored.data as SavedConversation, document, changed)
+                : document;
+        const values = {
+            id: saved.id,
+            userId,
+            title: saved.title,
+            agentSessionId: saved.sessionId,
+            turnCount: saved.turnCount,
+            data: saved,
+            updatedAt: new Date(saved.updatedAt),
+        };
         const written = await tx
             .insert(conversation)
             .values(values)
@@ -280,7 +295,6 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
 
         return true;
     });
-};
 
 /**
  * Delete `userId`'s saved conversation `id` and record that it was deleted.

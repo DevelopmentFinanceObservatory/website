@@ -192,11 +192,29 @@ const serve = async ({
             : undefined;
 
     if (componentPagesEnabled() && COMPONENT_ID.test(id)) {
+        const format = query.get('format');
+        const rendering =
+            format === null
+                ? undefined
+                : cardDataOptionsOf(new URLSearchParams({ format, bundle: 'false' }));
+
+        if (rendering === null || query.getAll('format').length > 1) {
+            return {
+                kind: 'reply',
+                status: 400,
+                text: `Choose a format of ${FORMATS}, or none for the bundle.`,
+            };
+        }
+
         if (query.has('page_revision')) {
+            const named = new URLSearchParams(query);
+
+            named.delete('format');
+
             const drawing = await readSharedBundle(
                 { ...sharesBackendFor(headers), signal },
                 id,
-                query,
+                named,
             );
 
             if (!drawing) {
@@ -211,6 +229,7 @@ const serve = async ({
                 base: searchApiBase(),
                 specId: drawing.dataset,
                 version: drawing.version,
+                rendering,
                 cite,
                 signal,
             });
@@ -218,25 +237,18 @@ const serve = async ({
 
         const revision = query.get('revision');
         const expected = query.get('version');
-        const format = query.get('format');
-        const rendering =
-            format === null
-                ? undefined
-                : cardDataOptionsOf(new URLSearchParams({ format, bundle: 'false' }));
 
         if (
             !revision ||
             !/^[1-9][0-9]{0,9}$/.test(revision) ||
             query.getAll('revision').length !== 1 ||
             query.getAll('version').length > 1 ||
-            query.getAll('format').length > 1 ||
-            rendering === null ||
             [...query.keys()].some((key) => !['revision', 'version', 'format'].includes(key))
         ) {
             return {
                 kind: 'reply',
                 status: 400,
-                text: `Choose the saved component revision to download, and a format of ${FORMATS} or none for the bundle.`,
+                text: 'Choose the saved component revision to download.',
             };
         }
 

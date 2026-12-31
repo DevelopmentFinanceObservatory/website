@@ -13,6 +13,7 @@ import {
     saveConversation,
     sessionOwners,
 } from '../../src/lib/chat/conversationSave.ts';
+import { changesOf } from '../../src/lib/chat/saveChanges.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import { conversation, user } from '../schema.ts';
 import { createTestDatabase, migrationsWhere } from './harness.ts';
@@ -652,6 +653,69 @@ test('a deleted conversation stays deleted when another tab saves it', async (t)
  * The name the reader typed or cleared last stands, whichever tab saves last.
  * A tab opened before that choice still saves the older names.
  */
+/**
+ * Two tabs hold one saved conversation. Each save writes what its own tab
+ * changed since the document it opened, entry by entry in the card maps and
+ * lists, and leaves the rest as the other tab saved it.
+ */
+test('a save from a tab left open keeps what another tab saved', async (t) => {
+    const database = await createTestDatabase();
+    t.after(() => database.teardown());
+
+    await applyMigrations(database.migratorPool(), {
+        migrationsFolder: MIGRATIONS_FOLDER,
+        runtimeDbUser: database.runtimeUser,
+        migratorDbUser: database.migratorUser,
+    });
+
+    const db = drizzle(database.runtimePool());
+
+    await db.insert(user).values({ id: 'user-ana', name: 'Ana', email: 'ana@example.org' });
+
+    const text = (id: string, body = id) => ({ kind: 'text' as const, id, title: 'Text', body });
+    const opened: SavedConversation = {
+        ...saved('conv-1', null),
+        pinnedIds: ['card-1', 'card-2'],
+        notes: { 'card-1': 'First' },
+        titles: { 'card-1': 'Aid', 'card-2': 'Debt' },
+        textCards: [text('text-1')],
+    };
+    const save = (next: SavedConversation) =>
+        saveConversation(db, 'user-ana', { ...next, changed: changesOf(opened, next) });
+
+    await saveConversation(db, 'user-ana', opened);
+    // The other tab, which also ran a turn.
+    await save({
+        ...opened,
+        messages: [{ role: 'user', text: 'Aid to Kenya' }],
+        notes: { 'card-1': 'First', 'card-2': 'Second' },
+        titles: { 'card-1': 'Aid' },
+        textCards: [text('text-1', 'edited'), text('text-2')],
+    });
+    // The tab left open.
+    await save({
+        ...opened,
+        updatedAt: opened.updatedAt + 1,
+        pinnedIds: ['card-2', 'card-3'],
+        notes: {},
+        textCards: [text('text-1'), text('text-3')],
+        shownRows: { 'card-2': 5 },
+    });
+
+    const [row] = await db.select().from(conversation);
+
+    assert.deepEqual(row?.data, {
+        ...opened,
+        updatedAt: opened.updatedAt + 1,
+        messages: [{ role: 'user', text: 'Aid to Kenya' }],
+        pinnedIds: ['card-2', 'card-3'],
+        notes: { 'card-2': 'Second' },
+        titles: { 'card-1': 'Aid' },
+        textCards: [text('text-1', 'edited'), text('text-2'), text('text-3')],
+        shownRows: { 'card-2': 5 },
+    });
+});
+
 test('a save from a tab that missed a rename leaves the name the reader chose last', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());

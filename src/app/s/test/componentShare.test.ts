@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { componentOf, type Component } from '../../../lib/components/client.ts';
 import { SPAN_DEFAULT } from '../../../components/organisms/Studio/canvas/layout.ts';
+import { DATASET_FORMATS } from '../../../lib/search/searchClient.ts';
 import { warningsOf } from '../../../lib/search/v2/warnings.ts';
 import type { CardInfo, ChartWidget } from '../../../lib/chat/widgets.ts';
 import { DEFAULT_THEME, deriveTheme } from '../../../lib/studio/theme.ts';
@@ -346,6 +347,24 @@ test('a card Studio draws has one heading, its first source and every gap on its
     for (const text of ['WDI', 'CRS', 'No data for 2019', 'No data for 2021']) {
         assert.equal(panel?.split(`>${text}<`).length, 2, text);
     }
+});
+
+test('a card links each format a Studio card offers, and the bundle', () => {
+    const html = rendered({
+        ...drawn('table', [row]),
+        links: { version_data: '/v2/datasets/spec_a1/versions/cv_a1/data?format=csv' },
+    });
+    const links = [...html.matchAll(/<a href="([^"]*)" download="">([^<]*)/g)].map(
+        ([, href, name]) => [
+            name,
+            new URLSearchParams(href!.split('?')[1]!.replaceAll('&amp;', '&')).get('format'),
+        ],
+    );
+
+    assert.deepEqual(links, [
+        ...DATASET_FORMATS.map(({ id, label }) => [`Data (${label})`, id === 'csv' ? null : id]),
+        ['Version bundle', null],
+    ]);
 });
 
 test('a card whose rows were not all read says so, and shows no table and no CSV link', () => {

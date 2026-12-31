@@ -322,7 +322,7 @@ const reportProgress = (job: Job, onProgress: RequestVersionOptions['onProgress'
  * Requests the latest version of dataset `specId` and resolves to the file
  * the viewer chose of it (`fileFor`), opened at the link the facts list. While
  * the facts say when a pending file is ready (`ready_in`), they are read again
- * then, for FILE_WAIT_MS at most. A refusal at any step throws a
+ * then, for FILE_WAIT_MS at most, and within `deadlineMs` of the request. A refusal at any step throws a
  * `VersionPathError`, and an abort of `signal` an `AbortError`.
  */
 export async function requestVersionFile(
@@ -331,8 +331,9 @@ export async function requestVersionFile(
     options: RequestVersionOptions = {},
 ): Promise<VersionDownload> {
     const { base = '', signal, fetchImpl = globalFetch, sleep = pause, now = Date.now } = options;
+    const deadline = now() + (options.deadlineMs ?? Infinity);
     let facts = await requestVersionFacts(specId, options);
-    const until = now() + Math.min(options.deadlineMs ?? FILE_WAIT_MS, FILE_WAIT_MS);
+    const until = Math.min(now() + FILE_WAIT_MS, deadline);
 
     for (;;) {
         const found = fileFor(choice, facts);

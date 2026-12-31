@@ -827,7 +827,14 @@ export const useStudio = ({
 
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
         logRefusedDescriptions(saved.widgets);
-        save.track(saved.id, saved.layout, saved.order, saved.pads, saved.mine);
+        save.track(
+            saved.id,
+            saved.layout,
+            saved.order,
+            saved.pads,
+            saved.mine,
+            fromGuest ? undefined : stored,
+        );
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);

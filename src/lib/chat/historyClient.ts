@@ -1,4 +1,5 @@
 import type { SavedConversation } from './history';
+import type { ConversationSave } from './saveChanges';
 
 import type { ConversationMeta } from '@/lib/chat/conversationSearch';
 
@@ -41,7 +42,7 @@ export const fetchConversation = async (id: string): Promise<SavedConversation |
  *  another tab or on another device, so the site stores it no more. */
 export type SaveOutcome = 'saved' | 'failed' | 'deleted';
 
-export const pushConversation = async (saved: SavedConversation): Promise<SaveOutcome> => {
+export const pushConversation = async (saved: ConversationSave): Promise<SaveOutcome> => {
     try {
         const res = await fetch(`/api/conversations/${encodeURIComponent(saved.id)}`, {
             method: 'PUT',

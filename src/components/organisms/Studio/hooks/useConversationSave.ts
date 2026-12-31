@@ -8,6 +8,7 @@ import type { SavedBoard } from '../canvas/useSlots';
 
 import type { CardLayout, ReaderMarks, SavedConversation } from '@/lib/chat/history';
 import { pushConversation } from '@/lib/chat/historyClient';
+import { changesOf } from '@/lib/chat/saveChanges';
 import { savedTitle } from '@/lib/chat/sessionTitle';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
 import { CANVAS_EMPTY_CODE, isEmptyCanvasShare } from '@/lib/chat/sharePrune';
@@ -155,6 +156,11 @@ export const useConversationSave = ({
 
     // Callers waiting on a conversation's next save (whenSaved).
     const [waiters] = useState(createSaveWaiters);
+    // The document the server is known to hold, then each one sent since, any of
+    // which it may hold. A save names what differs from any of them, so a value
+    // changed back while a save is on its way is sent too. Empty for a
+    // conversation the page began, whose first save writes all of it.
+    const versionsRef = useRef<{ held: SavedConversation[] }>({ held: [] });
     // The conversation a save was refused for, since it was deleted.
     const [deletedId, setDeletedId] = useState<string | null>(null);
 
@@ -163,9 +169,18 @@ export const useConversationSave = ({
 
         if (saved) {
             const answered = waiters.sending(saved.id);
+            const versions = versionsRef.current;
+            const changed = versions.held.flatMap((version) => changesOf(version, saved));
+            const save = versions.held.length > 0 ? { ...saved, changed } : saved;
 
-            void pushConversation(saved).then((outcome) => {
+            versions.held.push(saved);
+
+            void pushConversation(save).then((outcome) => {
                 answered(outcome === 'saved');
+
+                if (outcome === 'saved' && versions.held.includes(saved)) {
+                    versions.held = versions.held.slice(versions.held.indexOf(saved));
+                }
 
                 if (outcome === 'deleted') setDeletedId(saved.id);
             });
@@ -354,7 +369,8 @@ export const useConversationSave = ({
         [publicSnapshot, addShareMark],
     );
 
-    // Start tracking a conversation: a fresh id (new prompt) or a saved one.
+    // Start tracking a conversation: a fresh id (new prompt) or a saved one,
+    // with the document the server holds (`stored`).
     const track = useCallback(
         (
             id: string | null,
@@ -362,8 +378,10 @@ export const useConversationSave = ({
             order?: string[][][],
             pads?: Record<string, number>,
             mine?: ReaderMarks,
+            stored?: SavedConversation,
         ) => {
             conversationIdRef.current = id;
+            versionsRef.current = { held: stored ? [stored] : [] };
             layoutRef.current = layout;
             orderRef.current = order;
             padsRef.current = pads;

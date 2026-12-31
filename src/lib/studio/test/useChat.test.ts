@@ -472,7 +472,7 @@ test('a conversation reopened without its session sends what the reader typed be
 
             bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
 
-            return new Response('data: {"event":"done","seq":1,"trace_id":"t"}\n\n');
+            return chunk(bodies.length, [done()]);
         },
         {
             // What the recap may quote is settled only after the prompt goes.
@@ -509,7 +509,7 @@ test('a conversation reopened without its session sends what the reader typed be
     page.unmount();
 });
 
-test('a prompt stopped while its recap is settled is given back, and the next one carries the recap', async (t) => {
+test('a prompt stopped while its recap is settled is given back, and each next one carries the recap until one is admitted', async (t) => {
     const bodies: string[] = [];
     let settles = false;
     const page = await reopen(
@@ -548,7 +548,10 @@ test('a prompt stopped while its recap is settled is given back, and the next on
     settles = true;
     page.result().send('and in Mali?');
     await page.settle(60);
-    assert.match(bodies[0] ?? '', /reply/);
+    page.result().send('and in Togo?');
+    await page.settle(60);
+    assert.equal(bodies.length, 2);
+    bodies.forEach((body) => assert.match(body, /reply/));
     page.unmount();
 });
 
@@ -1627,6 +1630,141 @@ test('a card change carried on after a reload, or read back closed, keeps the ca
         page.unmount();
         t.mock.restoreAll();
     }
+});
+
+test('a follow-up on a card after the session is gone names no card and carries the recap', async (t) => {
+    const bodies: Record<string, unknown>[] = [];
+    const page = await reopen(t, drawn(), async (input, init) => {
+        if (String(input).startsWith('/api/studio/turn')) {
+            bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+
+            return Response.json(
+                {
+                    error: 'not_found',
+                    retry: 'do_not_retry',
+                    detail: 'no such conversation',
+                    pointer: '/conversation_id',
+                },
+                { status: 404 },
+            );
+        }
+
+        return new Response('{}', { status: 503 });
+    });
+    const card = { title: 'Aid', componentId: 'cmp_1', intent: 'follow_up' as const };
+
+    for (const text of ['and in Mali?', 'and in Togo?']) {
+        page.result().send(text, card);
+        await page.settle(60);
+    }
+
+    assert.deepEqual(
+        bodies.map((body) => !!body['component_ref']),
+        [true, false],
+    );
+    assert.match(String(bodies[1]?.['message']), /Aid to Kenya[^]*and in Togo\?$/);
+    page.unmount();
+});
+
+// A page's own prompts, each with the turn its stream named, if any, before a last one is sent.
+for (const [name, held] of [
+    ['none of which holds a turn', [undefined, undefined]],
+    ['the latest of which holds no turn', [1, undefined]],
+] as const) {
+    test(`a turn that ends on prompts ${name} keys them and shows each once`, async (t) => {
+        const closed = ['Aid to Kenya', 'Aid to Mali', 'Aid to Togo'].map((text, at) => ({
+            turn_index: at + 1,
+            user_message: text,
+            reply: `Reply ${at + 1}`,
+            component_ids: [],
+        }));
+        let sent = false;
+        const page = await reopen(
+            t,
+            {
+                sessionId: 'conv_1',
+                messages: held.flatMap((harnessTurn, at) => [
+                    {
+                        role: 'user' as const,
+                        text: closed[at]!.user_message,
+                        turn: at + 1,
+                        ...(harnessTurn && { harnessTurn }),
+                    },
+                    { role: 'bot' as const, text: closed[at]!.reply },
+                ]),
+                widgets: [],
+                turnCount: 2,
+            },
+            async (input) => {
+                const url = String(input);
+
+                if (url === '/api/studio/turn') {
+                    sent = true;
+
+                    return chunk(3, [done()]);
+                }
+
+                // The read on opening fails.
+                if (!sent || !url.startsWith('/api/studio/state')) {
+                    return new Response('{}', { status: 503 });
+                }
+
+                const since = Number(new URLSearchParams(url.split('?')[1]).get('since'));
+
+                return Response.json({
+                    conversation_id: 'conv_1',
+                    turn: null,
+                    closed_since: closed.filter((turn) => turn.turn_index > since),
+                    closed_total: 3,
+                    manifest: null,
+                });
+            },
+        );
+
+        page.result().send('Aid to Togo');
+        await page.settle(60);
+
+        assert.deepEqual(
+            page
+                .result()
+                .messages.map((message) =>
+                    message.role === 'user' ? [message.text, message.harnessTurn] : message.text,
+                ),
+            closed.flatMap((turn) => [[turn.user_message, turn.turn_index], turn.reply]),
+        );
+        page.unmount();
+    });
+}
+
+test('a state reply that cannot be taken at the end of a turn leaves the chat sending', async (t) => {
+    let turn = 2;
+    const page = await reopen(t, drawn(), async (input) => {
+        if (String(input) === '/api/studio/turn') {
+            turn += 1;
+
+            return chunk(turn, [done()]);
+        }
+
+        return turn > 2
+            ? Response.json({
+                  conversation_id: 'conv_1',
+                  turn: null,
+                  closed_since: [{ turn_index: 2, user_message: 'Aid to Mali', reply: 'Here.' }],
+                  closed_total: 3,
+                  manifest: null,
+              })
+            : new Response('{}', { status: 503 });
+    });
+    const logged = t.mock.method(console, 'error', () => {});
+
+    page.result().send('Aid to Togo');
+    await page.settle(60);
+    page.result().send('Aid to Benin');
+    await page.settle(60);
+
+    assert.ok(logged.mock.callCount() > 0);
+    assert.equal(turn, 4);
+    page.unmount();
 });
 
 test('a turn that ends on a canvas another tab changed brings that tab’s turn and card, and one the page is level with reads no state', async (t) => {

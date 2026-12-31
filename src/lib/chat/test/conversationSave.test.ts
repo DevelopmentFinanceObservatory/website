@@ -104,6 +104,21 @@ for (const [name, sessionTitle, expected] of [
     });
 }
 
+for (const [name, changed, expected] of [
+    ['a field and an entry', [['messages'], ['notes', 'card-1']], true],
+    ['nothing', [], true],
+    ['parts that are not a list', 'notes', false],
+    ['an entry of a field that holds none', [['messages', 'card-1']], false],
+    ['a part with no name', [[]], false],
+] as const) {
+    test(`a save that changed ${name} is ${expected ? 'kept' : 'refused'}`, () => {
+        assert.equal(
+            isSaveableConversation('conv-1', { ...saved('conv-1', null), changed } as never),
+            expected,
+        );
+    });
+}
+
 for (const [name, sessionId, expected] of [
     ['a saveable harness id', 'harness-1', 'harness-1'],
     ['no harness id', null, null],

@@ -5,12 +5,18 @@ import type { CSSProperties, ReactNode } from 'react';
 import { CanvasNote } from '@/components/organisms/Studio/canvas/LiveNote';
 import { type Component, hasDrawing, isDrawn, type ItemFault } from '@/lib/components/client';
 import { boardOf } from '@/lib/components/pageBoard';
-import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
+import {
+    sharedComponentBundleHref,
+    sharedComponentCsvHref,
+    sharedComponentFileHref,
+} from '@/lib/components/paths';
 import { drawnTitle, type SharedWidget } from '@/lib/components/shareChart';
 import { creditedNames, sourceLine, type Widget, withoutExpiry } from '@/lib/chat/widgets';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
+import { DATASET_FORMATS } from '@/lib/search/searchClient';
 import { columnReader } from '@/lib/search/v2/view';
 import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
+import { cardFileName } from '@/lib/studio/cardDownload';
 import { cardDataDates, dataThroughText } from '@/lib/studio/dataThrough';
 import { cardDescription, legacySources } from '@/lib/studio/infoPanel';
 import { refusedUpdateText, staleText } from '@/lib/studio/liveCards';
@@ -18,6 +24,7 @@ import { type Figure, figureCell, shownUnit } from '@/lib/studio/statFace';
 import { cellText } from '@/lib/studio/tableView';
 import { httpUrl } from '@/lib/structuredData';
 
+import { type FileLink, FileLinks } from './FileLinks';
 import { type BoardCards, SharedBoard } from './SharedBoard';
 import { SharedCard } from './SharedCard';
 import styles from './ComponentShare.module.scss';
@@ -148,37 +155,51 @@ type CardProps = { component: Component; share: Component; slot?: number };
 
 const Since = ({ since }: { since: string }) => <time dateTime={since}>{since.slice(0, 10)}</time>;
 
-// The files of a card, each link read out with the card's title, `of`.
+// The files a Studio card offers: the CSV of the rows drawn, and the version's own files.
 const Downloads = ({ component, share, slot, of }: CardProps & { of: string }) => {
     const version = component.drawnVersion ?? component.sourceVersion;
-    // A table or file short of rows would read as whole, so neither is offered.
-    const csv =
-        version && component.rows.length && component.droppedRows === 0
-            ? sharedComponentCsvHref(share, component, version, slot)
-            : null;
-    const bundle =
-        version && component.versionDataHref
-            ? sharedComponentBundleHref(share, component, version, slot)
-            : null;
-    const files = [
-        { href: csv, name: 'Data (CSV)' },
-        { href: bundle, name: 'Version bundle' },
-    ].filter(({ href }) => href !== null);
 
-    return (
-        files.length > 0 && (
-            <ul className={styles.downloads}>
-                {files.map(({ href, name }) => (
-                    <li key={name}>
-                        <a href={href!} download>
-                            {name}
-                            {of && <span className={styles.srOnly}> for {of}</span>}
-                        </a>
-                    </li>
-                ))}
-            </ul>
-        )
-    );
+    if (!version) return null;
+
+    const drawing = [share, component, version, slot] as const;
+    const link = (
+        name: string,
+        href: string,
+        options: Parameters<typeof cardFileName>[1],
+    ): FileLink => ({
+        name,
+        href,
+        format: options.format,
+        fileName: cardFileName(
+            { component_id: component.id, revision: component.revision },
+            options,
+        ),
+    });
+    // A table or file short of rows would read as whole, so neither is offered.
+    const whole = component.rows.length > 0 && component.droppedRows === 0;
+    const files = [
+        ...DATASET_FORMATS.flatMap(({ id: format, label }) =>
+            (format === 'csv' ? whole : component.versionDataHref)
+                ? link(
+                      `Data (${label})`,
+                      format === 'csv'
+                          ? sharedComponentCsvHref(...drawing)
+                          : sharedComponentFileHref(format, ...drawing),
+                      { format, bundle: false },
+                  )
+                : [],
+        ),
+        ...(component.versionDataHref
+            ? [
+                  link('Version bundle', sharedComponentBundleHref(...drawing), {
+                      format: 'csv',
+                      bundle: true,
+                  }),
+              ]
+            : []),
+    ];
+
+    return files.length > 0 && <FileLinks files={files} of={of} />;
 };
 
 const hasHistory = ({ history }: Component): boolean => history.length > 1;

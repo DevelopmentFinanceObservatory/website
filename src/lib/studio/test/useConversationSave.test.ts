@@ -144,6 +144,39 @@ test('a reopened board and its next save hold every part of the board', async (t
     await share('conversation', 'snapshot');
     assert.deepEqual(shared, ['canvas', 'conversation']);
 
+    // A save of a conversation opened from the server names what the page changed since then, a
+    // value put back while the save of it is on its way included.
+    const changes: unknown[] = [];
+    let land = () => {};
+
+    t.mock.method(globalThis, 'fetch', async (_: unknown, init?: RequestInit) => {
+        changes.push((JSON.parse(String(init?.body)) as { changed?: unknown }).changed);
+        await new Promise<void>((resolve) => (land = resolve));
+
+        return new Response('{}');
+    });
+
+    const save = async (notes: Record<string, string>) => {
+        args.doc = { conversationTitle: {}, notes } as unknown as Args['doc'];
+        hook.rerender();
+        hook.result().flush();
+        await hook.settle();
+    };
+
+    args.doc = { conversationTitle: {}, notes: { a: 'One' } } as unknown as Args['doc'];
+    hook.rerender();
+    hook.result().track('conv-1', {});
+
+    const stored = hook.result().buildSnapshot()!;
+
+    hook.result().track('conv-1', {}, undefined, undefined, undefined, stored);
+    await save({ a: 'One', b: 'Two' });
+    await save({ a: 'One' });
+    land();
+    await hook.settle();
+    await save({ a: 'One' });
+    assert.deepEqual(changes, [[['notes', 'b']], [['notes', 'b']], []]);
+
     // A save refused because the conversation was deleted says so, until the page opens another.
     t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 410 }));
     t.mock.method(console, 'warn', () => {});

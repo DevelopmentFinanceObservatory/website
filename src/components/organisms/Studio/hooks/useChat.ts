@@ -173,7 +173,6 @@ import {
 import {
     ensureTurn,
     heldTurns,
-    isUnkeyedSave,
     keyUnkeyedSave,
     promptTurns,
     readSince,
@@ -1085,6 +1084,8 @@ export const useChat = (
 
             approvalsRef.current = approvalKeys(messagesRef.current);
             askedRef.current.clear();
+            // A new session holds none of the cards.
+            revisionsRef.current.clear();
             canvasRef.current = null;
             setCanvas(null);
             legacyRef.current = null;
@@ -2213,6 +2214,9 @@ export const useChat = (
                             return done && generationRef.current === generation
                                 ? catchUpRef.current(controller.signal)
                                 : undefined;
+                        })
+                        .catch((error: unknown) => {
+                            console.error('studio: the read at the end of a turn failed', error);
                         });
                 })
                 .finally(() => {
@@ -2446,8 +2450,6 @@ export const useChat = (
                     sessionRecap(messages, quoted.refused),
                 );
 
-            recapRef.current = null;
-
             // A turn about a specific card carries its component_ref, so the
             // harness scopes the work to that card — an `edit` intent revises
             // it in place instead of answering with a new one. The revision
@@ -2477,7 +2479,15 @@ export const useChat = (
                 return runTurn(
                     conversation,
                     recap ? `${recap.text}${text}` : text,
-                    handlers,
+                    {
+                        ...handlers,
+                        onTurnIndex: (index) => {
+                            // A turn refused or never reached leaves the recap to the next.
+                            if (recapRef.current === quoted) recapRef.current = null;
+
+                            handlers.onTurnIndex?.(index);
+                        },
+                    },
                     signal,
                     {
                         ...(componentRef && { component_ref: componentRef }),
@@ -2529,13 +2539,8 @@ export const useChat = (
                 {
                     metered: true,
                     ready: recapping,
-                    // A held turn the queue never runs is cancelled, and the
-                    // recap goes with the next prompt.
-                    onUnsent: () => {
-                        void adopted?.cancel();
-
-                        if (generationRef.current === generation) recapRef.current ??= quoted;
-                    },
+                    // A held turn the queue never runs is cancelled.
+                    onUnsent: () => void adopted?.cancel(),
                     // Sent once and never admitted: offered, not sent again.
                     ...(fromNewQuestion !== undefined && {
                         onSettled: () => {
@@ -3514,7 +3519,39 @@ export const useChat = (
         [cardReplaced, setWidgets],
     );
 
-    // Merge a state read into the conversation. The harness's closed turns
+    // Give the page's prompts the turns a state read shows they opened. Those
+    // saved before prompts carried their turn are keyed first (keyUnkeyedSave).
+    // Of the rest, one whose stream never named its turn takes it only where
+    // the read confirms it, and one the harness lacks shows as unsent
+    // (withReadPrompts). A prompt already keyed keeps its turn.
+    const keyPrompts = useCallback(({ closed_since: closed, turn: open }: ConversationRead) => {
+        const recorded = [
+            ...closed,
+            ...(open &&
+            open.user_message !== undefined &&
+            !closed.some((turn) => turn.turn_index === open.index)
+                ? [
+                      {
+                          turn_index: open.index,
+                          user_message: open.user_message,
+                          card_change: open.card_change,
+                      },
+                  ]
+                : []),
+        ];
+        const keyed = (messages: ChatMessage[]) =>
+            withReadPrompts(keyUnkeyedSave(messages, recorded), recorded);
+
+        messagesRef.current = keyed(messagesRef.current);
+        setState((prev) => {
+            const messages = keyed(prev.messages);
+
+            return messages === prev.messages ? prev : { ...prev, messages };
+        });
+    }, []);
+
+    // Merge a state read into the conversation, its prompts keyed first
+    // (keyPrompts). The harness's closed turns
     // the page does not hold join the transcript (mergeClosedTurns), each
     // with a closed Activity entry, and its manifest says which cards are on
     // the canvas, the ones the page lacks drawn from their reads
@@ -3525,6 +3562,7 @@ export const useChat = (
     const takeRead = useCallback(
         (read: ConversationRead): ChatMessage[] => {
             flushReplies();
+            keyPrompts(read);
 
             const before = messagesRef.current;
             const owed = owedNewQuestion(read, before);
@@ -3623,7 +3661,15 @@ export const useChat = (
 
             return merged;
         },
-        [applyManifest, askNewQuestion, drawCards, flushReplies, offerNewQuestion, reconcileCards],
+        [
+            applyManifest,
+            askNewQuestion,
+            drawCards,
+            flushReplies,
+            keyPrompts,
+            offerNewQuestion,
+            reconcileCards,
+        ],
     );
 
     // Read the harness's state at the end of a turn when the page is behind it:
@@ -3854,9 +3900,7 @@ export const useChat = (
     // Bring a reopened conversation up to the harness's copy (see
     // conversationState.ts). Its closed turns, read from the lowest one the
     // transcript lacks (readSince) up to `closed_total`, merge in along with
-    // its canvas. A save from before prompts carried their turn is read from
-    // turn 0 and keyed against every turn the harness recorded
-    // (keyUnkeyedSave) first. A pause comes back as its card, and a running
+    // its canvas. A pause comes back as its card, and a running
     // turn is carried on (carryOnTurn). An open turn the snapshot never got
     // joins the transcript as its prompt and an empty reply (ensureTurn),
     // with its own Activity entry. Sends made while the state is read wait
@@ -4003,7 +4047,6 @@ export const useChat = (
                 return;
             }
 
-            const unkeyed = isUnkeyedSave(messagesRef.current);
             // A legacy canvas waits for the cards every turn of the session
             // drew, so its read starts at turn 0.
             const produced = producedRef.current;
@@ -4011,10 +4054,7 @@ export const useChat = (
 
             producedRef.current = null;
 
-            return readConversation(
-                conversation,
-                unkeyed || produced ? 0 : readSince(messagesRef.current),
-            )
+            return readConversation(conversation, produced ? 0 : readSince(messagesRef.current))
                 .then((answer) => {
                     if (generationRef.current !== generation) {
                         return;
@@ -4052,32 +4092,7 @@ export const useChat = (
 
                     read = answer;
 
-                    const open = answer.turn;
-                    const recorded = [
-                        ...answer.closed_since,
-                        ...(open &&
-                        open.user_message !== undefined &&
-                        !answer.closed_since.some((turn) => turn.turn_index === open.index)
-                            ? [
-                                  {
-                                      turn_index: open.index,
-                                      user_message: open.user_message,
-                                      card_change: open.card_change,
-                                  },
-                              ]
-                            : []),
-                    ];
-
-                    // The prompts saved before prompts carried their turn are
-                    // keyed first (keyUnkeyedSave). A prompt saved before its
-                    // stream named its turn then takes the turn after the ones
-                    // the page holds only where the read confirms it; the rest
-                    // the harness lacks show as unsent (withReadPrompts).
-                    const keyed = (messages: ChatMessage[]) =>
-                        withReadPrompts(keyUnkeyedSave(messages, recorded), recorded);
-
-                    messagesRef.current = keyed(messagesRef.current);
-                    setState((prev) => ({ ...prev, messages: keyed(prev.messages) }));
+                    keyPrompts(answer);
                     produced?.(producedCards(answer, openTurnCards(answer)));
                 })
                 .finally(() => {
@@ -4100,7 +4115,7 @@ export const useChat = (
         chainRef.current = chainRef.current.then(readHarness).catch((error: unknown) => {
             console.error('studio: the harness state read failed', error);
         });
-    }, [leaveSession, setOwedHeld, stream, takeRead]);
+    }, [keyPrompts, leaveSession, setOwedHeld, stream, takeRead]);
 
     useEffect(() => {
         reattachRef.current = reattach;

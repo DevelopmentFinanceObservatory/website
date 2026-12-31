@@ -742,6 +742,31 @@ test('a download waits as long as the facts say a file takes, and refuses one th
     );
     assert.ok(clock > 60_000 && clock <= FILE_WAIT_MS, String(clock));
 
+    // A caller's deadline runs from the request, not from the facts.
+    fresh();
+    mode = 'stored';
+    storedFiles = pending(30);
+    clock = 0;
+    waits.length = 0;
+    await assert.rejects(
+        requestVersionFile(
+            SPEC,
+            { format: 'xlsx', bundle: false },
+            {
+                fetchImpl: async (...args) => {
+                    clock += 25_000;
+
+                    return throughGateway(...args);
+                },
+                now: () => clock,
+                sleep: async (ms) => void waits.push(ms),
+                deadlineMs: 50_000,
+            },
+        ),
+        { status: 503, code: 'file_pending' },
+    );
+    assert.deepEqual(waits, []);
+
     const leaving = new AbortController();
     const left = requestVersionFile(
         SPEC,
