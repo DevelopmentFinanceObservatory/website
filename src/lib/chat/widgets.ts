@@ -11,14 +11,7 @@ import {
     cardSources,
     sourceKey,
 } from '../studio/infoPanel.ts';
-import {
-    cellNumber,
-    compact,
-    isPercentUnit,
-    isRelativeChangeUnit,
-    percentNumber,
-    type StatValue,
-} from '../studio/statFace.ts';
+import { type Figure, figureCell, type StatValue } from '../studio/statFace.ts';
 import type { Warning } from '../search/v2/types.ts';
 import { warningsOf } from '../search/v2/warnings.ts';
 import type { CardChanges, HeldPeriod, PlanStepLink, UnitChange } from '../studio/wire.ts';
@@ -187,7 +180,8 @@ export type TableWidget = {
     id: string;
     title: string;
     columns: string[];
-    rows: string[][];
+    /** A value is a figure, and a text in a table saved before it was one. */
+    rows: (string | Figure)[][];
     /** The column holding variable (series) names, the only one whose
      *  shared words the table may move to its caption. Other columns hold
      *  places, donors or periods, whose shared words are part of the name. */
@@ -228,16 +222,6 @@ export type Widget = KeyNumberWidget | ChartWidget | TableWidget | TextWidget;
 // Series names can carry long parentheticals ("… (current US$)") — chart
 // category labels drop them.
 const shortLabel = (label: string): string => label.replace(/\s*\(.*?\)/g, '').trim() || label;
-
-/** A chart's value-axis tick and tooltip number in the chart's unit: a
- *  percentage with a % sign ("5.33%"), a relative change scaled by 100 to a
- *  per cent (0.3158 is "31.58%"), any other value compacted ("37.0K"). */
-export const formatAxis = (value: number, unit?: string): string =>
-    isRelativeChangeUnit(unit)
-        ? `${percentNumber(value * 100)}%`
-        : isPercentUnit(unit)
-          ? `${percentNumber(value)}%`
-          : compact(value);
 
 /** A card's source credit, read as the lead, the first name, then "+{more} more":
  *  "Source: OECD CRS", "Sources: OECD CRS +1 more", or "Source: DFO
@@ -421,7 +405,13 @@ const carried = (widget: ChartWidget | TableWidget): Carried => ({
 // A chart shown as a table: categories down, one column per series, except
 // a single-category chart (one year, many series), which reads better
 // transposed: one row per series.
+/** The unit of a chart's figures, or null for a chart with none. */
+export const chartUnit = ({ unit, info }: Pick<ChartWidget, 'unit' | 'info'>): string | null =>
+    unit ?? info?.unit ?? null;
+
 export const tableFromChart = (widget: ChartWidget): TableWidget => {
+    const unit = chartUnit(widget);
+
     if (widget.categories.length === 1 && widget.series.length > 1) {
         return {
             kind: 'table',
@@ -432,7 +422,7 @@ export const tableFromChart = (widget: ChartWidget): TableWidget => {
             series: true,
             rows: widget.series.map((series) => [
                 series.label,
-                series.values[0] != null ? cellNumber(series.values[0]!) : '—',
+                series.values[0] != null ? figureCell(series.values[0]!, unit) : '—',
             ]),
             ...carried(widget),
         };
@@ -449,7 +439,7 @@ export const tableFromChart = (widget: ChartWidget): TableWidget => {
             ...widget.series.map((series) => {
                 const value = series.values[index];
 
-                return value != null ? cellNumber(value) : '—';
+                return value != null ? figureCell(value, unit) : '—';
             }),
         ]),
         ...carried(widget),

@@ -10,7 +10,6 @@ import { useIsPhone } from '@/hooks/useMediaQuery';
 import {
     flattenPartsRows,
     formatCount,
-    formatValue,
     markedTotalColumns,
     methodCellText,
     observationCount,
@@ -26,7 +25,7 @@ import {
 import { tableCaptionNotes } from '@/lib/search/resultNotes';
 import type { SpecReading, Warning } from '@/lib/search/types';
 import { isWithdrawn } from '@/lib/search/withdrawn';
-import { shownUnit } from '@/lib/studio/statFace';
+import { figureText, shownUnit, unitWords } from '@/lib/studio/statFace';
 
 type TablePart = {
     index: number;
@@ -191,11 +190,14 @@ const SearchTable = ({
             case 'method':
                 return methodCellText(row);
             case 'value':
-                return `${formatValue(row.value)}${
-                    !sharedUnit && row.unit && row.value != null
-                        ? ` ${shownUnit(row.unit, row.value)}`
-                        : ''
-                }`;
+                return row.value == null
+                    ? '—'
+                    : [
+                          figureText(row.value, row.unit, 'grouped'),
+                          sharedUnit ? null : unitWords(row.unit, row.value),
+                      ]
+                          .filter(Boolean)
+                          .join(' ');
             default:
                 return previewCellText(row, key, marked);
         }

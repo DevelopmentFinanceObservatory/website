@@ -8,9 +8,11 @@ import test from 'node:test';
 import type { KeyNumberWidget } from '../../chat/widgets.ts';
 import type { PayloadChange, PayloadUnit, StructuredUnit } from '../payload.ts';
 import {
-    compact,
+    type FigureForm,
+    figureText,
     keyNumberFace,
     statFace,
+    tickText,
     unitDescription,
     unitWords,
     type StatFace,
@@ -371,22 +373,78 @@ for (const [name, unit, expected] of WORDS) {
     });
 }
 
-const COMPACTS: [number, string][] = [
-    [999.99, '999.99'],
-    [999.995, '1.0K'],
-    [999_949, '999.9K'],
-    [999_950, '1.0M'],
-    [-999_950, '-1.0M'],
-    [999_950_000, '1.0B'],
-    [999_950_000_000, '1.0T'],
-    [37_000, '37.0K'],
-];
+test('figureText writes a value in its unit, in each form', () => {
+    const cases: [number, PayloadUnit | null, FigureForm, string][] = [
+        [999.99, null, 'short', '999.99'],
+        [999.995, null, 'short', '1.0K'],
+        [999_949, null, 'short', '999.9K'],
+        [999_950, null, 'short', '1.0M'],
+        [-999_950, null, 'short', '-1.0M'],
+        [999_950_000, null, 'short', '1.0B'],
+        [999_950_000_000, null, 'short', '1.0T'],
+        [37_000, 'Percent of GDP', 'short', '37.0K'],
+        [37_000, 'USDollar', 'cell', '37.0 K'],
+        [37_012.254, 'USDollar', 'grouped', '37,012.25'],
+        [37_012.2541234, 'USDollar', 'exact', '37,012.2541234'],
+        // The unit's words state the magnitude.
+        [441.9, dollars({ magnitude: 'millions' }), 'cell', '441.9'],
+        [5.333, 'Percent', 'short', '5.33%'],
+        [2, '%', 'short', '2%'],
+        [1_250, 'percentage', 'cell', '1,250%'],
+        [-1.5, 'Percent', 'grouped', '-1.5%'],
+        [11.84, 'RelativeChange', 'cell', '1,184%'],
+        [0.3158, 'Relative change', 'short', '31.58%'],
+        [-0.05, 'RelativeChange', 'grouped', '-5%'],
+        [0.07, 'RelativeChange', 'exact', '7%'],
+        [2.2e-16, 'RelativeChange', 'short', '0%'],
+        [0.3 - 0.1 - 0.2, 'Percent', 'grouped', '0%'],
+        // Only zero reads 0.
+        [0, 'USDollar', 'short', '0'],
+        [0.0042, 'USDollar', 'short', '0.0042'],
+        [-0.0042, 'USDollar', 'cell', '-0.0042'],
+        [0.00000042, 'USDollar', 'grouped', '4.2e-7'],
+        [0.00123, 'Percent', 'short', '0.0012%'],
+        [0.000012, 'RelativeChange', 'short', '0.0012%'],
+        [0.000001, null, 'exact', '0.000001'],
+        [-3e-25, null, 'exact', '-3e-25'],
+    ];
 
-for (const [value, expected] of COMPACTS) {
-    test(`compact: ${value} reads ${expected}`, () => {
-        assert.equal(compact(value), expected);
-    });
-}
+    for (const [value, unit, form, text] of cases) {
+        assert.equal(figureText(value, unit, form), text, `${value} ${form}`);
+    }
+});
+
+test('tickText gives each tick of an axis its own label', () => {
+    for (const [from, step, unit, labels] of [
+        [-0.0075, 0.0025, 'Percent', ['-0.0075%', '-0.005%', '-0.0025%', '0%']],
+        [0, 0.0005, 'RelativeChange', ['0%', '0.05%', '0.1%', '0.15%']],
+        [0, 5, 'RelativeChange', ['0%', '500%', '1,000%', '1,500%']],
+        [0, 2.5, undefined, ['0', '2.5', '5', '7.5']],
+        [1.21e6, 10_000, undefined, ['1.21M', '1.22M', '1.23M', '1.24M']],
+        [0, 500, undefined, ['0', '500', '1.0K', '1.5K']],
+        [0, 2e-9, undefined, ['0', '0.000000002', '0.000000004', '0.000000006']],
+    ] as const) {
+        assert.deepEqual(
+            labels.map((_, at) => tickText(from + at * step, unit, step)),
+            labels,
+        );
+    }
+});
+
+test('a face shows a very small value and its change, and no change as unchanged', () => {
+    const face = (value: number, changed: number) =>
+        statFace({
+            value,
+            period: '2024',
+            change: { derivation: 'difference', basis: ['2023', '2024'], value: changed },
+        });
+
+    assert.equal(face(0.0042, 0.0011).amount, '0.0042');
+    assert.match(face(0.0042, 0.0011).caption, /\+0\.0011 from 2023$/);
+    assert.match(face(5.3, 0.0011).caption, /unchanged from 2023$/);
+    assert.match(face(0.0042, 1e-18).caption, /unchanged from 2023$/);
+    assert.equal(statFace({ value: 0.0001, unit: 'RelativeChange' }).amount, '+0.01');
+});
 
 for (const unit of ['Percent', 'Percentage', '%']) {
     test(`keyNumberFace: a saved ${unit} card without \`stat\` keeps its per cent sign`, () => {
