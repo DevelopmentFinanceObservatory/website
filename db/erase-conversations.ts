@@ -29,17 +29,25 @@ const required = (name: string): string => {
 
 const main = async (): Promise<void> => {
     const { values } = parseArgs({ options: { apply: { type: 'boolean', default: false } } });
+    const signal = AbortSignal.timeout(RUN_DEADLINE_MS);
     const erase = eraseInHarness({
         base: required('STUDIO_API_BASE').replace(/\/+$/, ''),
         token: required('STUDIO_TOKEN'),
-        signal: AbortSignal.timeout(RUN_DEADLINE_MS),
+        signal,
     });
     const { pool, close } = await openPool();
 
     try {
-        const counts = await eraseConversations(drizzle(pool), erase, { apply: values.apply });
+        const { counts, failure } = await eraseConversations(drizzle(pool), erase, {
+            apply: values.apply,
+            signal,
+        });
 
         console.log(JSON.stringify({ event: SUMMARY_EVENT, apply: values.apply, ...counts }));
+
+        if (counts.failed > 0) {
+            throw failure;
+        }
     } finally {
         await close();
     }

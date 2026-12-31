@@ -312,11 +312,11 @@ Withdrawing an artifact (Delete in its Edit dialog) first takes its share down i
 
 ### Conversation erasure
 
-The harness (dfo-ai) keeps its own copy of every Studio conversation. `db/erase-conversations.ts` (`node dist/erase-conversations.cjs` in the image, a daily Cloud Run Job) has it erase the ones nobody can open: those whose account was deleted, which leaves `studio_session_owner.user_id` null, and those whose owner has had no saved conversation naming them for 24 hours. A guest's conversation has no owner row, so the job never sends it.
+The harness (dfo-ai) keeps its own copy of every Studio conversation. `db/erase-conversations.ts` (`node dist/erase-conversations.cjs` in the image, a daily Cloud Run Job) has it erase the ones nobody can open: those whose account was deleted, which leaves `studio_session_owner.user_id` null, and those whose owner has no saved conversation naming them, which two runs a day apart must find. A guest's conversation has no owner row, so the job never sends it.
 
-Without `--apply` the run writes nothing in either database and counts what it would erase. With `--apply` the erasure is permanent. It takes the owner off each unsaved conversation, so the proxy refuses further turns, then sends the ids to `POST /api/studio/erase`. A row gets its `erased_at` when the harness holds nothing under the id, so a conversation erased today is marked by the next run. One with a turn running is left for the next run.
+Without `--apply` the run writes nothing in either database and counts what it would erase. With `--apply` the erasure is permanent. The first run that finds a conversation unsaved sets its `queued_at`. The next takes the owner off, so the proxy refuses further turns, and sends the id to `POST /api/studio/erase`. A row gets its `erased_at` when a later run hears that the harness holds nothing under the id. A conversation with a turn running is left for the next run.
 
-The last line, `conversation_erase_summary`, counts the conversations sent (`due`), those an account owned until then (`unsaved`), and the harness's answers (`erased`, `absent`, `busy`). A run that stops logs `conversation_erase_failed` and exits 1, and the next run sends what is left. No line carries an id. Run it locally with `DATABASE_URL`, `STUDIO_API_BASE` and `STUDIO_TOKEN` set, after `pnpm build:erase-conversations`.
+The last line, `conversation_erase_summary`, counts the conversations sent (`due`), the unsaved ones whose owner is still on (`unsaved`, which only a dry run sends), and the harness's answers (`erased`, `absent`, `busy`, `failed`). A run that stops, or in which one failed, logs `conversation_erase_failed` and exits 1, and the next run sends what is left. No line carries an id. Run it locally with `DATABASE_URL`, `STUDIO_API_BASE` and `STUDIO_TOKEN` set, after `pnpm build:erase-conversations`.
 
 ### Card citation backfill
 

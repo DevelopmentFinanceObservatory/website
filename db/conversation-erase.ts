@@ -1,11 +1,13 @@
 import {
     and,
     asc,
+    count,
     gt,
     inArray,
     isNotNull,
     isNull,
     lt,
+    not,
     notExists,
     or,
     type SQL,
@@ -21,7 +23,7 @@ import { conversation, studioSessionOwner } from './schema.ts';
  * The erasure of deleted conversations from the harness, which keeps its own
  * copy of each one (db/erase-conversations.ts runs it daily). A harness
  * conversation is due once nobody can open it: its account was deleted, or its
- * owner has no saved conversation naming it. docs/development.md
+ * owner has had no saved conversation naming it for a day. docs/development.md
  * ("Conversation erasure") describes the run.
  */
 
@@ -30,12 +32,18 @@ export const SUMMARY_EVENT = 'conversation_erase_summary';
 /** The event name of the line a run that stopped early logs. */
 export const FAILURE_EVENT = 'conversation_erase_failed';
 
-/** How long a harness conversation may go unsaved before it counts as
- *  deleted. A turn claims its owner row before the page's first save. */
-export const UNSAVED_HOURS = 24;
+// How long before a run an earlier one must have found a conversation unsaved
+// for it to count as deleted: the day between two runs, less their drift. A
+// turn claims its owner row before the page's first save.
+const UNSAVED_HOURS = 20;
 
-// The most ids the harness's erase route takes (`MAX_ERASED_CONVERSATIONS`).
-const BATCH = 100;
+// How long a conversation must have had no owner before `absent` settles it.
+// The proxy admits no turn after the owner goes, and one admitted just before
+// reaches the harness well within this.
+const SETTLED_HOURS = 1;
+
+// At most the harness's own cap (`MAX_ERASED_CONVERSATIONS`).
+const BATCH = 25;
 
 const REQUEST_TIMEOUT_MS = 120_000;
 
@@ -98,11 +106,12 @@ export const eraseInHarness =
         return answer;
     };
 
-// Owned, and in no saved conversation of its owner's for UNSAVED_HOURS.
-const unsaved = (db: Db): SQL | undefined =>
-    and(
+const hoursAgo = (hours: number) => sql`now() - make_interval(hours => ${hours})`;
+
+// Owned, and named by no saved conversation of its owner's.
+const unsaved = (db: Db): SQL =>
+    sql`(${and(
         isNotNull(studioSessionOwner.userId),
-        lt(studioSessionOwner.createdAt, sql`now() - make_interval(hours => ${UNSAVED_HOURS})`),
         notExists(
             db
                 .select({ one: sql`1` })
@@ -114,49 +123,113 @@ const unsaved = (db: Db): SQL | undefined =>
                     ),
                 ),
         ),
-    );
+    )})`;
+
+// Bring the queue up to date: a conversation saved again leaves it, one unsaved
+// since an earlier run loses its owner, so the proxy refuses any further turn
+// of it, and one newly unsaved or without an owner joins it.
+const updateQueue = async (db: Db): Promise<void> => {
+    const { queuedAt, userId } = studioSessionOwner;
+
+    await db
+        .update(studioSessionOwner)
+        .set({ queuedAt: null })
+        .where(and(isNotNull(queuedAt), isNotNull(userId), not(unsaved(db))));
+    await db
+        .update(studioSessionOwner)
+        .set({ userId: null, queuedAt: sql`now()` })
+        .where(and(lt(queuedAt, hoursAgo(UNSAVED_HOURS)), unsaved(db)));
+    await db
+        .update(studioSessionOwner)
+        .set({ queuedAt: sql`now()` })
+        .where(and(isNull(queuedAt), or(isNull(userId), unsaved(db))));
+};
 
 export type EraseCounts = {
-    /** The conversations sent: those with no owner, and the unsaved ones. */
+    /** The conversations sent to the harness. */
     due: number;
-    /** Of them, the ones an account owned until this run. */
+    /** Those with an owner who has no save of them. An erasing run sends them
+     *  once a later run finds them unsaved too. */
     unsaved: number;
     erased: number;
     absent: number;
     busy: number;
+    failed: number;
 };
 
 /**
- * One run. With `apply`, it first takes the owner off each unsaved
- * conversation, so the proxy refuses any further turn of it, then sends every
- * conversation without an owner that is not yet marked erased. The mark goes on
- * when the harness holds nothing under the id, so a conversation erased today
- * is marked by the next run, and a turn that was on its way to the harness
- * during the erase is caught by it. Without `apply` it writes nothing in either
- * database and counts the same conversations.
+ * One run. With `apply` it updates the queue (updateQueue), then has the
+ * harness erase every conversation without an owner that is not marked erased.
+ * The mark goes on when the harness holds nothing under an id that had no owner
+ * at an earlier run, so a turn on its way to the harness as the owner went is
+ * caught. Without `apply` it writes nothing in either database, and counts the
+ * unsaved conversations as due too. A batch that fails is sent again one
+ * conversation at a time, so one the harness cannot erase holds up no other.
  */
 export const eraseConversations = async (
     db: Db,
     erase: EraseInHarness,
-    { apply }: { apply: boolean },
-): Promise<EraseCounts> => {
-    const counts: EraseCounts = { due: 0, unsaved: 0, erased: 0, absent: 0, busy: 0 };
+    { apply, signal }: { apply: boolean; signal?: AbortSignal },
+): Promise<{ counts: EraseCounts; failure: unknown }> => {
+    const counts: EraseCounts = { due: 0, unsaved: 0, erased: 0, absent: 0, busy: 0, failed: 0 };
+    let failure: unknown;
+
+    const send = async (ids: string[]): Promise<void> => {
+        let answer: Erased;
+
+        try {
+            answer = await erase(ids, !apply);
+        } catch (error) {
+            signal?.throwIfAborted();
+
+            if (ids.length > 1) {
+                for (const id of ids) {
+                    await send([id]);
+                }
+
+                return;
+            }
+
+            failure ??= error;
+            counts.failed += 1;
+
+            return;
+        }
+
+        counts.erased += answer.erased.length;
+        counts.absent += answer.absent.length;
+        counts.busy += answer.busy.length;
+
+        if (apply && answer.absent.length > 0) {
+            await db
+                .update(studioSessionOwner)
+                .set({ erasedAt: sql`now()` })
+                .where(
+                    and(
+                        inArray(studioSessionOwner.agentSessionId, answer.absent),
+                        isNull(studioSessionOwner.userId),
+                        lt(studioSessionOwner.queuedAt, hoursAgo(SETTLED_HOURS)),
+                    ),
+                );
+        }
+    };
 
     if (apply) {
-        const released = await db
-            .update(studioSessionOwner)
-            .set({ userId: null })
-            .where(unsaved(db))
-            .returning({ id: studioSessionOwner.agentSessionId });
-
-        counts.unsaved = released.length;
+        await updateQueue(db);
     }
+
+    const [waiting] = await db
+        .select({ count: count() })
+        .from(studioSessionOwner)
+        .where(unsaved(db));
+
+    counts.unsaved = waiting?.count ?? 0;
 
     let after = '';
 
     for (;;) {
         const due = await db
-            .select({ id: studioSessionOwner.agentSessionId, userId: studioSessionOwner.userId })
+            .select({ id: studioSessionOwner.agentSessionId })
             .from(studioSessionOwner)
             .where(
                 and(
@@ -170,32 +243,11 @@ export const eraseConversations = async (
         const last = due.at(-1);
 
         if (!last) {
-            return counts;
+            return { counts, failure };
         }
 
         after = last.id;
-
-        const answer = await erase(
-            due.map(({ id }) => id),
-            !apply,
-        );
-
         counts.due += due.length;
-        counts.unsaved += due.filter(({ userId }) => userId !== null).length;
-        counts.erased += answer.erased.length;
-        counts.absent += answer.absent.length;
-        counts.busy += answer.busy.length;
-
-        if (apply && answer.absent.length > 0) {
-            await db
-                .update(studioSessionOwner)
-                .set({ erasedAt: sql`now()` })
-                .where(
-                    and(
-                        inArray(studioSessionOwner.agentSessionId, answer.absent),
-                        isNull(studioSessionOwner.userId),
-                    ),
-                );
-        }
+        await send(due.map(({ id }) => id));
     }
 };

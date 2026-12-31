@@ -108,6 +108,7 @@ const claimFromSaves = async (db: OwnerDb, agentSessionId: string) => {
                     ),
                     userId: conversation.userId,
                     createdAt: sql<Date>`now()`.as('created_at'),
+                    queuedAt: sql<null>`null::timestamptz`.as('queued_at'),
                     erasedAt: sql<null>`null::timestamptz`.as('erased_at'),
                 })
                 .from(conversation)
@@ -254,8 +255,7 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
 /**
  * Delete `userId`'s saved conversation `id` and record that it was deleted.
  * The harness conversation it names keeps its owner row, which is how the
- * daily erasure (db/conversation-erase.ts) finds it, so one stored without an
- * owner row gets it here.
+ * daily erasure (db/conversation-erase.ts) finds it.
  */
 export const deleteSavedConversation = async <TSchema extends Record<string, unknown>>(
     db: SaveDb<TSchema>,
@@ -263,20 +263,9 @@ export const deleteSavedConversation = async <TSchema extends Record<string, unk
     id: string,
 ): Promise<void> => {
     await db.transaction(async (tx) => {
-        const own = and(eq(conversation.userId, userId), eq(conversation.id, id));
-        const [stored] = await tx
-            .select({ session: conversation.agentSessionId })
-            .from(conversation)
-            .where(own)
-            .for('update');
-
-        if (stored?.session) {
-            await claimFromSaves(tx, stored.session);
-        }
-
         const deleted = await tx
             .delete(conversation)
-            .where(own)
+            .where(and(eq(conversation.userId, userId), eq(conversation.id, id)))
             .returning({ id: conversation.id, userId: conversation.userId });
 
         if (deleted.length > 0) {

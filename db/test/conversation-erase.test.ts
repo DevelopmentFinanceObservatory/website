@@ -11,14 +11,9 @@ import {
     sessionOwners,
 } from '../../src/lib/chat/conversationSave.ts';
 import { applyMigrations } from '../apply-migrations.ts';
-import {
-    type EraseInHarness,
-    eraseConversations,
-    eraseInHarness,
-    UNSAVED_HOURS,
-} from '../conversation-erase.ts';
+import { type EraseInHarness, eraseConversations, eraseInHarness } from '../conversation-erase.ts';
 import { conversation, studioSessionOwner, user } from '../schema.ts';
-import { createTestDatabase } from './harness.ts';
+import { createTestDatabase, migrationsWhere } from './harness.ts';
 
 const saved = (id: string, sessionId: string): SavedConversation => ({
     id,
@@ -86,61 +81,95 @@ test('each deleted conversation is erased, and no other', async (t) => {
     await saveConversation(db, 'user-cai', saved('conv-copy', 'deleted'));
     // Deleted before the website recorded deletions, with a turn still running.
     await saveConversation(db, 'user-ben', saved('conv-past', 'running'));
-    // Stored by a release that wrote no owner row.
-    await saveConversation(db, 'user-ben', saved('conv-unowned', 'unowned'));
-    await db.delete(studioSessionOwner).where(eq(studioSessionOwner.agentSessionId, 'unowned'));
-
     await db.delete(user).where(eq(user.id, 'user-ana'));
     await deleteSavedConversation(db, 'user-ben', 'conv-deleted');
     await db.delete(conversation).where(eq(conversation.id, 'conv-past'));
-    await deleteSavedConversation(db, 'user-ben', 'conv-unowned');
 
-    await db
-        .update(studioSessionOwner)
-        .set({ createdAt: sql`now() - make_interval(hours => ${UNSAVED_HOURS + 1})` });
     // A turn just claimed it, and the page's first save is on its way.
     await claimSessionOwner(db, 'fresh', 'user-ben');
 
-    const due = ['deleted', 'of-account', 'running', 'unowned'];
-    const stored = new Set([...due, 'kept', 'fresh', 'guest']);
+    const stored = new Set(['deleted', 'of-account', 'running', 'kept', 'fresh', 'guest']);
     const running = new Set(['running']);
-    const erase = harnessOf(stored, running);
+    const refused = new Set<string>();
+    const harness = harnessOf(stored, running);
+    const run = async (apply: boolean) => {
+        const { counts } = await eraseConversations(
+            db,
+            async (ids, dryRun) => {
+                assert.ok(!ids.some((id) => refused.has(id)), 'the harness failed');
 
-    assert.deepEqual(await eraseConversations(db, erase, { apply: false }), {
-        due: 4,
-        unsaved: 3,
-        erased: 3,
-        absent: 0,
-        busy: 1,
-    });
-    assert.equal(stored.size, 7);
+                return harness(ids, dryRun);
+            },
+            { apply },
+        );
+
+        return counts;
+    };
+    const dayPasses = () =>
+        db
+            .update(studioSessionOwner)
+            .set({ queuedAt: sql`${studioSessionOwner.queuedAt} - interval '1 day'` });
+    const none = { due: 0, unsaved: 0, erased: 0, absent: 0, busy: 0, failed: 0 };
+
+    assert.deepEqual(await run(false), { ...none, due: 4, unsaved: 3, erased: 3, busy: 1 });
+    assert.equal(stored.size, 6);
     assert.deepEqual(await sessionOwners(db, 'deleted'), ['user-ben']);
 
-    assert.deepEqual(await eraseConversations(db, erase, { apply: true }), {
-        due: 4,
-        unsaved: 3,
-        erased: 3,
-        absent: 0,
-        busy: 1,
-    });
+    // Unsaved ones wait for a second run.
+    assert.deepEqual(await run(true), { ...none, due: 1, unsaved: 3, erased: 1 });
+    await saveConversation(db, 'user-ben', saved('conv-fresh', 'fresh'));
+    await dayPasses();
+
+    // One the harness cannot erase holds up no other.
+    refused.add('of-account');
+    assert.deepEqual(await run(true), { ...none, due: 3, erased: 1, busy: 1, failed: 1 });
     assert.deepEqual([...stored].sort(), ['fresh', 'guest', 'kept', 'running']);
     // The proxy refuses a turn of a conversation nobody owns.
     assert.deepEqual(await sessionOwners(db, 'running'), [null]);
-    assert.deepEqual(await sessionOwners(db, 'kept'), ['user-ben']);
+    assert.deepEqual(await sessionOwners(db, 'fresh'), ['user-ben']);
 
-    // The next run marks what the harness holds no more, and retries the rest.
+    // Nothing is settled on the run that took its owner off.
+    refused.clear();
     running.clear();
-    assert.deepEqual(await eraseConversations(db, erase, { apply: true }), {
-        due: 4,
-        unsaved: 0,
-        erased: 1,
-        absent: 3,
-        busy: 0,
-    });
-    assert.deepEqual(await pending(), ['fresh', 'kept', 'running']);
-    await eraseConversations(db, erase, { apply: true });
+    assert.deepEqual(await run(true), { ...none, due: 3, erased: 1, absent: 2 });
+    assert.deepEqual(await pending(), ['deleted', 'fresh', 'kept', 'running']);
+    await dayPasses();
+    await run(true);
     assert.deepEqual(await pending(), ['fresh', 'kept']);
-    assert.equal((await eraseConversations(db, erase, { apply: true })).due, 0);
+    assert.deepEqual(await run(true), none);
+});
+
+test('migration 0038 gives a save without an owner row its owner', async (t) => {
+    const database = await createTestDatabase();
+    t.after(() => database.teardown());
+
+    const migrate = (migrationsFolder: string) =>
+        applyMigrations(database.migratorPool(), {
+            migrationsFolder,
+            runtimeDbUser: database.runtimeUser,
+            migratorDbUser: database.migratorUser,
+        });
+    const folder = path.resolve(import.meta.dirname, '../migrations');
+
+    await migrate(migrationsWhere(t, folder, ({ tag }) => tag < '0038'));
+
+    const db = drizzle(database.runtimePool());
+
+    await db.insert(user).values({ id: 'user-ana', name: 'Ana', email: 'ana@example.org' });
+    await db.insert(conversation).values({
+        id: 'conv-ana',
+        userId: 'user-ana',
+        title: 'Aid question',
+        agentSessionId: 'unowned',
+        data: saved('conv-ana', 'unowned'),
+    });
+    await migrate(folder);
+
+    const owners = await db
+        .select({ id: studioSessionOwner.agentSessionId, userId: studioSessionOwner.userId })
+        .from(studioSessionOwner);
+
+    assert.deepEqual(owners, [{ id: 'unowned', userId: 'user-ana' }]);
 });
 
 const answering = (body: unknown, status = 200) =>
