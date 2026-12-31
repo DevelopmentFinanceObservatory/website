@@ -17,7 +17,6 @@ type CodeRegistryEntry = {
     code: string;
     classification: 'refusal';
     definition: string;
-    lifecycle: 'active';
     mappings: [];
     title: string;
     detail: null;
@@ -34,7 +33,6 @@ const entry = ({ code, status, condition }: (typeof contract.codes)[number]): Co
         code,
         classification: 'refusal',
         definition: condition,
-        lifecycle: 'active',
         mappings: [],
         title: TITLES[status],
         detail: null,
