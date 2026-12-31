@@ -529,7 +529,7 @@ test('/v2: every refusal the gateway makes is a v2 problem with its action', asy
     const closed = await call('/datasets/spec_a/versions');
     const { detail, trace_id: traceId, ...rest } = await v2Problem(closed);
     assert.deepEqual(rest, {
-        type: 'https://docs.developmentfinance.org/codes/not_found',
+        type: 'https://developmentfinance.org/codes/not_found',
         title: 'Not found',
         status: 404,
         code: 'not_found',
@@ -539,7 +539,8 @@ test('/v2: every refusal the gateway makes is a v2 problem with its action', asy
     assert.equal(traceId, closed.headers.get('x-dfo-trace-id'));
 
     fresh('true');
-    const dot = await v2Problem(await call('/datasets/../../api/datasets'));
+    const dotted = await call('/datasets/../../api/datasets');
+    const dot = await v2Problem(dotted);
     assert.deepEqual([dot.code, dot.action], ['request_invalid', 'fix']);
 
     const forged = signKey(`dfo_k_${'k'.repeat(32)}`, ['a-secret-that-is-not-one-of-ours-00']);
@@ -548,6 +549,13 @@ test('/v2: every refusal the gateway makes is a v2 problem with its action', asy
     );
     assert.deepEqual([key.code, key.action], ['invalid_api_key', 'fix']);
     assert.equal(seen.length, 0);
+
+    // A page on any origin reads the refusal of a read, as it reads the API's.
+    const read = await call('/datasets/../../api/datasets', {}, 'GET');
+
+    assert.equal(read.headers.get('access-control-allow-origin'), '*');
+    assert.match(read.headers.get('access-control-expose-headers') ?? '', /Retry-After/);
+    assert.equal(dotted.headers.get('access-control-allow-origin'), null);
 
     // A code the registry has no entry for takes its action from `retryable`.
     for (const [retryable, action] of [
@@ -637,13 +645,14 @@ test('/v2: an unreachable API is a v2 upstream_error the client may retry', asyn
     process.env.SEARCH_API_BASE = 'http://127.0.0.1:9';
 
     try {
-        const response = await call('/search/resolve');
+        const response = await call('/datasets/spec_a/versions', {}, 'GET');
         const body = await v2Problem(response);
 
         assert.equal(response.status, 502);
         assert.deepEqual([body.code, body.action], ['upstream_error', 'retry']);
         assert.equal(response.headers.get('retry-after'), String(body.retry_after));
         assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.equal(response.headers.get('access-control-allow-origin'), '*');
     } finally {
         process.env.SEARCH_API_BASE = base;
     }
