@@ -509,8 +509,9 @@ test('a conversation reopened without its session sends what the reader typed be
     page.unmount();
 });
 
-test('a prompt stopped while its recap is settled is not sent and is given back', async (t) => {
-    const turns: string[] = [];
+test('a prompt stopped while its recap is settled is given back, and the next one carries the recap', async (t) => {
+    const bodies: string[] = [];
+    let settles = false;
     const page = await reopen(
         t,
         {
@@ -522,12 +523,14 @@ test('a prompt stopped while its recap is settled is not sent and is given back'
             widgets: [],
             turnCount: 1,
         },
-        async (input) => {
-            if (String(input).startsWith('/api/studio/turn')) turns.push(String(input));
+        async (input, init) => {
+            if (String(input).startsWith('/api/studio/turn')) bodies.push(String(init?.body));
 
             return new Response('{}', { status: 404 });
         },
-        { recapOf: () => new Promise(() => {}) },
+        {
+            recapOf: (messages) => (settles ? Promise.resolve(messages) : new Promise(() => {})),
+        },
     );
 
     page.result().send('and in Kenya?');
@@ -535,12 +538,17 @@ test('a prompt stopped while its recap is settled is not sent and is given back'
     page.result().stop();
     await page.settle(60);
 
-    assert.deepEqual(turns, []);
+    assert.deepEqual(bodies, []);
     assert.equal(page.result().thinking, false);
 
     const prompt = page.result().messages.find((message) => message.text === 'and in Kenya?');
 
     assert.equal(prompt?.role === 'user' && prompt.refunded, true);
+
+    settles = true;
+    page.result().send('and in Mali?');
+    await page.settle(60);
+    assert.match(bodies[0] ?? '', /reply/);
     page.unmount();
 });
 

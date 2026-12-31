@@ -2521,8 +2521,13 @@ export const useChat = (
                 {
                     metered: true,
                     ready: recapping,
-                    // A held turn the queue never runs is cancelled.
-                    ...(adopted && { onUnsent: () => void adopted.cancel() }),
+                    // A held turn the queue never runs is cancelled, and the
+                    // recap goes with the next prompt.
+                    onUnsent: () => {
+                        void adopted?.cancel();
+
+                        if (generationRef.current === generation) recapRef.current ??= quoted;
+                    },
                     // Sent once and never admitted: offered, not sent again.
                     ...(fromNewQuestion !== undefined && {
                         onSettled: () => {

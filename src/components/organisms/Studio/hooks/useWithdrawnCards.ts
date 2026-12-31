@@ -90,11 +90,11 @@ export const useWithdrawnCards = (
     }
 
     useEffect(() => {
-        if (opening === null) return;
-
         if (checks.current.opening !== opening) {
             checks.current = checksOf(opening);
         }
+
+        if (opening === null) return;
 
         const check = checks.current;
         const fresh = checkHrefs(widgets).filter((href) => !check.behind.has(href));
@@ -106,12 +106,13 @@ export const useWithdrawnCards = (
             check.open.add(href);
         });
 
-        const answered = withdrawnData(fresh).then((found) => {
-            fresh.forEach((href) => check.open.delete(href));
+        const answered = withdrawnData(fresh, (href, gone) => {
+            check.open.delete(href);
 
+            if (gone) check.found.add(href);
+        }).then((found) => {
             if (found.length === 0) return;
 
-            found.forEach((href) => check.found.add(href));
             setState((now) =>
                 now.opening === opening
                     ? { opening, withheld: withFound(now.withheld, check, check.found) }
@@ -135,9 +136,12 @@ export const useWithdrawnCards = (
                       new Promise((resolve) => setTimeout(resolve, within)),
                   ]));
 
-            return withFound(withheld, check, [...check.found, ...check.open]);
+            return withoutTurnsFrom(
+                withFound(withheld, check, [...check.found, ...check.open]),
+                asked,
+            );
         },
-        [withheld],
+        [withheld, asked],
     );
     /** What a save keeps of it (SavedConversation.withheld). */
     const mark = useMemo(

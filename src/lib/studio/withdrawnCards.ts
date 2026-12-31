@@ -78,9 +78,11 @@ const isWithdrawn = async (href: string, fetchImpl: Fetch): Promise<boolean | nu
 };
 
 /** Those of `hrefs` that answer that the data was withdrawn.
+ *  `onAnswer` hears each address as its check ends.
  *  A check that fails twice for another reason leaves its cards as they are. */
 export const withdrawnData = async (
     hrefs: readonly string[],
+    onAnswer: (href: string, gone: boolean) => void = () => {},
     fetchImpl: Fetch = globalFetch,
 ): Promise<string[]> => {
     const gate = gateOf(LIVE_REFRESH_CONCURRENCY);
@@ -91,8 +93,11 @@ export const withdrawnData = async (
                 for (let tried = 1; ; tried += 1) {
                     const gone = await isWithdrawn(href, fetchImpl);
 
-                    if (gone !== null) return gone ? [href] : [];
-                    if (tried === CHECK_TRIES) return [];
+                    if (gone !== null || tried === CHECK_TRIES) {
+                        onAnswer(href, gone === true);
+
+                        return gone ? [href] : [];
+                    }
 
                     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
                 }

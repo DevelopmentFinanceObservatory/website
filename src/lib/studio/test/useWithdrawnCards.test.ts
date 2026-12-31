@@ -141,16 +141,33 @@ test('an answer once hidden stays hidden, and one asked after it shows, at every
 
     // The answer to a plan that waited in turn 2 shows.
     const paused = { ...first, withheld: { turns: [1, 2] } };
-    const carriedOn = open(paused, 2);
+    let since: { opening: Hook.Opening | null; asked: number } = {
+        opening: openingOf(paused),
+        asked: Infinity,
+    };
+    const carriedOn = renderHook(() =>
+        useWithdrawnCards({ ...paused, activity: [] }, since.opening, since.asked),
+    );
 
     await carriedOn.settle();
+    since = { ...since, asked: 2 };
+    carriedOn.rerender();
     answer();
     await carriedOn.settle();
-    assert.deepEqual(answersOf(carriedOn.result().shown), [
-        ANSWER_WITHHELD,
-        'Because of 9.88.',
-        'It is 12.',
-    ]);
+
+    const answered = [ANSWER_WITHHELD, 'Because of 9.88.', 'It is 12.'];
+
+    assert.deepEqual(answersOf(carriedOn.result().shown), answered);
+    assert.deepEqual(
+        answersOf(withholdWithdrawn(first, await carriedOn.result().settled())),
+        answered,
+    );
+
+    // A new conversation takes nothing from the one before it.
+    since = { opening: null, asked: Infinity };
+    carriedOn.rerender();
+    await carriedOn.settle();
+    assert.equal((await carriedOn.result().settled()).turns.size, 0);
     carriedOn.unmount();
 
     // The card moves to another version before the check answers.

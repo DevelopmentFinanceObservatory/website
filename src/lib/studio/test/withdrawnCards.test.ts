@@ -75,6 +75,7 @@ test('each stored version of a saved conversation is asked for once, and only a 
             ),
         [OLD_CARD_PATH]: refusal({ code: 'frame_unavailable', cause: { code: 'revoked' } }),
     });
+    const heard = new Set<string>();
     const found = await withdrawnData(
         checkHrefs([
             chart('comp_1', 1, version('a')),
@@ -85,9 +86,11 @@ test('each stored version of a saved conversation is asked for once, and only a 
             chart('cmp_old', 3, 'ocv_1', 2),
             { kind: 'text', id: 'note', turn: 3, title: 'Mine', body: '' },
         ]),
+        (href) => heard.add(href),
         api.fetch,
     );
 
+    assert.deepEqual([...heard].sort(), [...new Set(api.asked)].sort());
     assert.deepEqual(found.sort(), [OLD_CARD_PATH, versionPath('a'), versionPath('b')].sort());
     // One that could not answer is asked again.
     assert.deepEqual(
