@@ -133,5 +133,16 @@ test('a reopened board and its next save hold every part of the board', async (t
     await share('canvas', 'snapshot');
     await share('conversation', 'snapshot');
     assert.deepEqual(shared, ['canvas', 'conversation']);
+
+    // A save refused because the conversation was deleted says so, until the page opens another.
+    t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 410 }));
+    t.mock.method(console, 'warn', () => {});
+    assert.equal(hook.result().deleted, false);
+    hook.result().flush();
+    await hook.settle();
+    assert.equal(hook.result().deleted, true);
+    hook.result().track('conv-2', {});
+    await hook.settle();
+    assert.equal(hook.result().deleted, false);
     hook.unmount();
 });

@@ -285,6 +285,7 @@ const ClassicShell = () => {
                         // a share, which opens straight on the workspace.
                         autoFocus={!shared && !phone}
                         wall={walled ? <GuestWall prompts={guestPrompts} /> : null}
+                        deleted={save.deleted}
                         arrival={routed && <RouteArrival {...routed} />}
                         shareMarks={doc.shareMarks}
                         titles={doc.titles}

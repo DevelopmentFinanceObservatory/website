@@ -507,6 +507,10 @@
     color: var(--color-charcoal);
 }
 
+.deleted {
+    padding: rem(8) rem(10);
+}
+
 .rowPress {
     cursor: pointer;
 }

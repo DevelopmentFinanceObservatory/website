@@ -116,14 +116,22 @@ test('each deleted conversation is erased, and no other', async (t) => {
     assert.equal(stored.size, 6);
     assert.deepEqual(await sessionOwners(db, 'deleted'), ['user-ben']);
 
-    // Unsaved ones wait for a second run.
+    // Unsaved ones wait for a second run, and a turn starts the wait again.
     assert.deepEqual(await run(true), { ...none, due: 1, unsaved: 3, erased: 1 });
-    await saveConversation(db, 'user-ben', saved('conv-fresh', 'fresh'));
     await dayPasses();
+    await claimSessionOwner(db, 'fresh', 'user-ben');
 
     // One the harness cannot erase holds up no other.
     refused.add('of-account');
-    assert.deepEqual(await run(true), { ...none, due: 3, erased: 1, busy: 1, failed: 1 });
+    assert.deepEqual(await run(true), {
+        ...none,
+        due: 3,
+        unsaved: 1,
+        erased: 1,
+        busy: 1,
+        failed: 1,
+    });
+    await saveConversation(db, 'user-ben', saved('conv-fresh', 'fresh'));
     assert.deepEqual([...stored].sort(), ['fresh', 'guest', 'kept', 'running']);
     // The proxy refuses a turn of a conversation nobody owns.
     assert.deepEqual(await sessionOwners(db, 'running'), [null]);
@@ -135,7 +143,7 @@ test('each deleted conversation is erased, and no other', async (t) => {
     const [late] = await db.select().from(conversation).where(eq(conversation.id, 'conv-late'));
 
     assert.equal(late?.agentSessionId, null);
-    assert.equal((late?.data as SavedConversation).sessionId, null);
+    assert.partialDeepStrictEqual(late?.data, { sessionId: null, localIds: [], canvas: null });
 
     // Nothing is settled on the run that took its owner off.
     refused.clear();

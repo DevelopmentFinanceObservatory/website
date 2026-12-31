@@ -82,8 +82,8 @@ test('a conversation another account owns refuses a guest and a non-owner apart'
 
 test('a conversation whose owner deleted their account answers to nobody', async () => {
     for (const route of ROUTES) {
-        assert.equal(await check(route, null, 'conv-orphan'), 'not_found', `guest ${route}`);
-        assert.equal(await check(route, 'user-ben', 'conv-orphan'), 'not_found', route);
+        assert.equal(await check(route, null, 'conv-orphan'), 'gone', `guest ${route}`);
+        assert.equal(await check(route, 'user-ben', 'conv-orphan'), 'gone', route);
     }
 });
 
@@ -498,9 +498,9 @@ test('checkStudioOwner claims a conversation only for a turn its prompt admits',
     assert.equal(await turn({}), null);
     assert.deepEqual(steps.splice(0), ['read', 'spend', 'claim']);
 
-    // The caller's own conversation needs no claim.
+    // The caller's own conversation is claimed too, which keeps the erasure off it.
     assert.equal(await turn({ owners: ['user-ben'] }), null);
-    assert.deepEqual(steps.splice(0), ['read', 'spend']);
+    assert.deepEqual(steps.splice(0), ['read', 'spend', 'claim']);
 });
 
 // An owner read that answers after the timeout refused the call claims

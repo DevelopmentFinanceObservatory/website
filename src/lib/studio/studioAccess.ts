@@ -3,8 +3,9 @@
  * call with one shared token, so the harness holds no per-user identity and a
  * conversation id is all a call names. The site holds the ownership in one
  * owner row per harness conversation (`studioSessionOwner` in db/schema.ts),
- * which nothing changes once written. Three writers race to insert it, and
- * the first wins. They are a signed-in turn's claim (checkStudioOwner), a
+ * which nothing changes once written but the daily erasure
+ * (db/conversation-erase.ts), which takes off the owner. Three writers race
+ * to insert it, and the first wins. They are a signed-in turn's claim (checkStudioOwner), a
  * save naming the conversation (src/lib/chat/conversationSave), and the
  * owner read itself, which claims a conversation for the one account whose
  * saved conversations name it (src/lib/chat/conversationStore).
@@ -240,14 +241,14 @@ export const readStudioCall = async ({
     return call === null ? { refusal: 'malformed', call: null } : { refusal: null, call };
 };
 
-export type StudioOwnerRefusal = typeof SIGN_IN_REQUIRED | 'not_found' | 'unavailable';
+export type StudioOwnerRefusal = typeof SIGN_IN_REQUIRED | 'not_found' | 'gone' | 'unavailable';
 
 /**
  * Why a call on `route` about a conversation may not reach the harness, or
  * null when it may, for the signed-in `userId` (null for a guest), given
  * `owners`, the account that owns its harness conversation (none or one). A
- * null owner is an account since deleted, and its conversation answers to
- * nobody.
+ * null owner is one the erasure took off or an account since deleted, and the
+ * conversation answers to nobody (`gone`).
  */
 export const studioOwnerRefusal = (
     route: string,
@@ -255,7 +256,7 @@ export const studioOwnerRefusal = (
     owners: readonly (string | null)[],
 ): StudioOwnerRefusal | null => {
     if (owners.includes(null)) {
-        return 'not_found';
+        return 'gone';
     }
 
     if (owners.length > 0) {
@@ -307,7 +308,8 @@ const withinTimeout = async <T>(work: Promise<T>, timeoutMs: number): Promise<T>
  * conversation, names one or is refused. The owner is read first, so a
  * caller the owner refuses spends nothing. A `turn` then spends its prompt
  * through `spend`, whose refusal is the answer. Only after that does a
- * signed-in turn claim a conversation no account owns. Of two accounts
+ * signed-in turn claim its conversation, which binds one no account owns and
+ * keeps the erasure off one the caller owns. Of two accounts
  * racing on a new conversation, one owns it and the other is refused
  * `not_found`, and the proxy gives that turn's prompt back as it does for
  * any turn that does not start (meterTurn in src/lib/studio/spendPrompt).
@@ -367,7 +369,7 @@ export const checkStudioOwner = async <R>({
         return spendRefusal;
     }
 
-    if (route !== CLAIM_ROUTE || userId === null || owners.length > 0) {
+    if (route !== CLAIM_ROUTE || userId === null) {
         return null;
     }
 

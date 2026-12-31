@@ -7,6 +7,7 @@ import ActivityLog from './ActivityLog';
 import ChatMessage from './ChatMessage';
 import styles from './ChatPanel.module.scss';
 import ClarifyPicker from './ClarifyPicker';
+import DeletedNotice from './DeletedNotice';
 import PlanCard from './PlanCard';
 import StatusLine from './StatusLine';
 import { type GatherAction, iconOf } from './WidgetChips';
@@ -47,6 +48,8 @@ type ChatPanelProps = {
     wall?: React.ReactNode;
     // A line above the transcript, such as why a routed question opened here.
     arrival?: React.ReactNode;
+    /** Whether the conversation was deleted elsewhere (DeletedNotice). */
+    deleted?: boolean;
     shareMarks: ShareMark[];
     titles: Record<string, string>;
     views: Record<string, CardView>;
@@ -80,6 +83,7 @@ const ChatPanel = ({
     autoFocus = false,
     wall,
     arrival,
+    deleted = false,
     shareMarks,
     titles,
     views,
@@ -278,6 +282,7 @@ const ChatPanel = ({
                     </div>
                     {!readOnly && (
                         <div className={styles.chatFoot}>
+                            {deleted && <DeletedNotice className={styles.deleted} />}
                             {chat.plan && (
                                 <PlanCard
                                     plan={chat.plan}

@@ -1,6 +1,7 @@
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
+import { forkOf } from './fork.ts';
 import type { SavedConversation } from './history.ts';
 
 import { isConversationId } from '../studio/studioAccess.ts';
@@ -17,10 +18,10 @@ import { conversation, deletedConversation, studioSessionOwner, user } from '../
 /** A database handle with or without the app's schema attached. */
 export type SaveDb<TSchema extends Record<string, unknown> = Record<string, never>> = Pick<
     NodePgDatabase<TSchema>,
-    'select' | 'insert' | 'transaction'
+    'select' | 'insert' | 'update' | 'transaction'
 >;
 
-type OwnerDb = Pick<NodePgDatabase, 'select' | 'insert'>;
+type OwnerDb = Pick<NodePgDatabase, 'select' | 'insert' | 'update'>;
 
 /** The longest `saveWriter` a saved conversation may carry. */
 export const MAX_SAVE_WRITER_CHARS = 64;
@@ -124,7 +125,9 @@ const claimFromSaves = async (db: OwnerDb, agentSessionId: string) => {
  * Make the harness conversation `agentSessionId` belong to an account if
  * none owns it: the oldest saver when any saved conversation names it
  * (claimFromSaves), whoever `userId` is, and `userId` otherwise. Of
- * concurrent claims, the first insert wins. Throws when `userId` has no user
+ * concurrent claims, the first insert wins. It also clears the owner's
+ * `unsaved_at`, so the daily erasure (db/conversation-erase.ts) leaves a
+ * conversation in use alone. Throws when `userId` has no user
  * row, so the Studio proxy answers 503 and forwards nothing unowned.
  */
 const bindSessionOwner = async (db: OwnerDb, agentSessionId: string, userId: string) => {
@@ -143,6 +146,18 @@ const bindSessionOwner = async (db: OwnerDb, agentSessionId: string, userId: str
         .insert(studioSessionOwner)
         .values({ agentSessionId, userId })
         .onConflictDoNothing({ target: studioSessionOwner.agentSessionId });
+    // Writing the row makes an erasure taking the owner off at this moment
+    // look at it again.
+    await db
+        .update(studioSessionOwner)
+        .set({ unsavedAt: null })
+        .where(
+            and(
+                eq(studioSessionOwner.agentSessionId, agentSessionId),
+                eq(studioSessionOwner.userId, userId),
+                isNotNull(studioSessionOwner.unsavedAt),
+            ),
+        );
 };
 
 const readOwners = async (db: OwnerDb, agentSessionId: string) => {
@@ -180,7 +195,7 @@ const keptName = sql`coalesce(${kept} ->> 'typed', ${sent} ->> 'written', ${conv
  * harness conversation it names an owner if it has none (bindSessionOwner). A
  * save refused because the id is another account's, or because it is older,
  * claims nothing. A save naming a harness conversation nobody owns is stored
- * naming none, so it reopens as a fork. A conversation its owner deleted is not stored again, and
+ * naming none, as a fork (forkOf). A conversation its owner deleted is not stored again, and
  * the answer is then false.
  */
 export const saveConversation = async <TSchema extends Record<string, unknown>>(
@@ -248,25 +263,16 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
 
         if (saved.sessionId) {
             await bindSessionOwner(tx, saved.sessionId, userId);
-            // The erasure takes the owner off a conversation it found unsaved.
-            // Writing the row makes one doing so at this moment look again.
-            await tx
-                .update(studioSessionOwner)
-                .set({ unsavedAt: null })
-                .where(
-                    and(
-                        eq(studioSessionOwner.agentSessionId, saved.sessionId),
-                        eq(studioSessionOwner.userId, userId),
-                        isNotNull(studioSessionOwner.unsavedAt),
-                    ),
-                );
 
             if ((await readOwners(tx, saved.sessionId)).includes(null)) {
                 await tx
                     .update(conversation)
                     .set({
                         agentSessionId: null,
-                        data: sql`${conversation.data} || '{"sessionId": null}'`,
+                        data: sql`${conversation.data} || ${JSON.stringify({
+                            ...forkOf(saved),
+                            sessionId: null,
+                        })}::jsonb`,
                     })
                     .where(eq(conversation.id, saved.id));
             }
@@ -325,6 +331,7 @@ export const sessionOwners = async (
 /**
  * Give the harness conversation `agentSessionId` an owner if it has none
  * (bindSessionOwner), and answer its owner (src/lib/studio/studioAccess).
+ * Every signed-in turn calls it, which keeps the erasure off its conversation.
  * Every concurrent claim answers the same owner.
  */
 export const claimSessionOwner = async (
