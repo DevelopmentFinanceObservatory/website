@@ -69,6 +69,17 @@ const ownerProblem = (refusal: StudioOwnerRefusal, rate: Record<string, string>)
             });
         case 'not_found':
             return notFoundWith('There is no such conversation.', rate);
+        case 'gone':
+            // The harness's own words for a conversation it does not hold
+            // (isSessionGone), on which the page goes on as a fork.
+            return problem({
+                status: 404,
+                code: 'not_found',
+                detail: 'There is no such conversation.',
+                retryable: false,
+                headers: rate,
+                extra: { error: 'not_found', pointer: '/conversation_id' },
+            });
         case 'unavailable':
             return problem({
                 status: 503,
@@ -240,9 +251,10 @@ export const studioProxy =
             return spendPrompt(counterDb, prompter);
         };
 
-        return meterTurn(spend, giveBack, (admitTurn) =>
+        return meterTurn(spend, giveBack, req.signal, (admitTurn, onUpstream) =>
             forward(req, {
                 ...options,
+                onUpstream,
                 admit: () =>
                     admitOwner(async () => {
                         if (

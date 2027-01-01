@@ -8,6 +8,7 @@
  */
 
 import { asRecord } from '../asRecord.ts';
+import type { ValueAxis } from '../chat/widgets.ts';
 import { readDescription, type Description } from './description.ts';
 import { readHeld, type HeldPeriod, type Source, type SpecRef } from './wire.ts';
 
@@ -161,7 +162,12 @@ export type PayloadSeries = { label: string; unit?: PayloadUnit; points: Payload
 /** A line or bar chart's resolved series. `entityPeriod` is set on an
  *  entity-mode bar chart: one bar per series, every bar at that period.
  *  `ordinal` is the payload's own word that the values are ranks. */
-export type PayloadChart = { series: PayloadSeries[]; entityPeriod?: string; ordinal?: true };
+export type PayloadChart = {
+    series: PayloadSeries[];
+    entityPeriod?: string;
+    ordinal?: true;
+    valueAxis?: ValueAxis;
+};
 
 export type PayloadTableRow = {
     dimensions: Record<string, string>;
@@ -219,6 +225,19 @@ const envelopeComponent = (payload: UnknownRecord | null | undefined, types: str
         : undefined;
 };
 
+// A line names its value axis `y_axis`, and bars `value_axis`.
+const asValueAxis = (component: UnknownRecord): ValueAxis | undefined => {
+    const stated = asRecord(component['y_axis'] ?? component['value_axis']);
+    const { min, max } = asRecord(stated?.['range']) ?? {};
+    const axis: ValueAxis = {
+        ...(stated?.['scale'] === 'log' && { log: true }),
+        ...(typeof min === 'number' && { min }),
+        ...(typeof max === 'number' && { max }),
+    };
+
+    return Object.keys(axis).length > 0 ? axis : undefined;
+};
+
 /** The resolved series of a `line_chart` or `bar_chart` envelope component,
  *  in payload order. Undefined for any other payload, including the older
  *  `stored_intent` shape, which carries no points. */
@@ -238,6 +257,7 @@ export const payloadChart = (
         return undefined;
     }
 
+    const valueAxis = asValueAxis(component);
     const axis = asRecord(component['category_axis']);
     const entityPeriod = axis?.['mode'] === 'entity' ? nonBlank(axis['period']) : undefined;
 
@@ -245,6 +265,7 @@ export const payloadChart = (
         series,
         ...(entityPeriod ? { entityPeriod } : {}),
         ...(payload?.['ordinal'] === true ? { ordinal: true } : {}),
+        ...(valueAxis && { valueAxis }),
     };
 };
 

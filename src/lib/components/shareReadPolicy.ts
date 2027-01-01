@@ -7,6 +7,7 @@ import {
 import { failedOperation } from '../proxy/failedOperation.ts';
 import { problem } from '../proxy/problem.ts';
 import { isBrowserPrefetch } from '../proxy/requestLog.ts';
+import { publicCsv, SHARE_CSV_PATH } from '../share/publicCsv.ts';
 
 import { boundedCache } from '../boundedCache.ts';
 import { EMBED_FOOT_PARAM, EMBED_PIN_PARAM } from '../studio/embedHost.ts';
@@ -95,8 +96,9 @@ function legacyRead(request: Request, pathname: string): { id: string; page: boo
 
 function withdrawn(request: Request, page: boolean, title = WITHDRAWN_TITLE): Response {
     const headers = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' };
-    const response = page
-        ? new Response(withdrawnPage(title, new URL(request.url).pathname.startsWith('/embed/')), {
+    const { pathname } = new URL(request.url);
+    const answer = page
+        ? new Response(withdrawnPage(title, pathname.startsWith('/embed/')), {
               status: 410,
               headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
           })
@@ -107,6 +109,8 @@ function withdrawn(request: Request, page: boolean, title = WITHDRAWN_TITLE): Re
               retryable: false,
               headers,
           });
+
+    const response = SHARE_CSV_PATH.test(pathname) ? publicCsv(answer) : answer;
 
     if (request.method !== 'HEAD') return response;
 

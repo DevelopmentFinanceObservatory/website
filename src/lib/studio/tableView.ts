@@ -12,9 +12,11 @@
  * came.
  */
 import { splitLabels } from './seriesLabels.ts';
+import type { Figure } from './statFace.ts';
 
-/** A cell's display text, and its full text when the table shortened it. */
-export type TableCell = { text: string; full?: string };
+/** A cell's display text, its full text when the table shortened it, and the
+ *  number of a figure. */
+export type TableCell = { text: string; full?: string; value?: number };
 
 export type TableCaption = {
     /** The parts every name shares. */
@@ -43,12 +45,22 @@ const isBlank = (text: string): boolean => text === '' || text === BLANK;
 
 const LETTER_SIZES: Record<string, number> = { K: 1e3, M: 1e6, B: 1e9, T: 1e12 };
 
-// The shape `cellNumber` writes: "441.9", "-0.25", "37.0 K", "23.4 M".
+// The numbers of a table saved before its cells were figures: "441.9",
+// "-0.25", "37.0 K", "23.4 M".
 const CELL_NUMBER = /^(-?\d+(?:\.\d+)?)(?: ([KMBT]))?$/;
 
-/** The number a `cellNumber` cell reads as, or null for any other text. */
-export const cellValue = (text: string): number | null => {
-    const match = CELL_NUMBER.exec(text);
+/** The text of a table card's cell. */
+export const cellText = (cell: string | Figure): string =>
+    typeof cell === 'string' ? cell : cell.text;
+
+/** The number of a table card's cell: a figure's own, or the one a saved
+ *  text reads as, and null for any other text. */
+export const cellValue = (cell: string | Figure): number | null => {
+    if (typeof cell !== 'string') {
+        return cell.value;
+    }
+
+    const match = CELL_NUMBER.exec(cell);
 
     if (!match) {
         return null;
@@ -76,8 +88,8 @@ export type TableUnit = { text: string; place: 'header' | 'caption' };
 
 export type TableViewOptions = { unit?: TableUnit | null };
 
-// A plain number as `cellNumber` writes it below 1,000, with its decimals.
-const PLAIN_NUMBER = /^-?\d+(?:\.(\d+))?$/;
+// A number with no letter, its decimals, and the sign of a percentage.
+const PLAIN_NUMBER = /^-?[\d,]+(?:\.(\d+))?(%?)$/;
 
 /** The most decimals a column's plain numbers are padded to. */
 export const MAX_DECIMALS = 2;
@@ -99,7 +111,10 @@ const alignDecimals = (cells: string[]): string[] => {
             return cell;
         }
 
-        return `${cell}${shown ? '' : '.'}${'0'.repeat(places - shown)}`;
+        const sign = match[2]!;
+        const number = cell.slice(0, cell.length - sign.length);
+
+        return `${number}${shown ? '' : '.'}${'0'.repeat(places - shown)}${sign}`;
     });
 };
 
@@ -108,15 +123,16 @@ const alignDecimals = (cells: string[]): string[] => {
  *  `options.unit` puts the card's one unit in the value (last) column's
  *  header or first in the caption's details; the caller decides which. Every
  *  numeric column's plain numbers are padded to the same decimals, at most
- *  two, and still read back through `cellValue`. */
+ *  two. */
 export const tableView = (
     columns: string[],
-    rows: string[][],
+    rows: (string | Figure)[][],
     namesColumn?: number,
     { unit }: TableViewOptions = {},
 ): TableView => {
     const last = columns.length - 1;
-    const column = (index: number) => rows.map((row) => row[index] ?? BLANK);
+    const text = (row: (string | Figure)[], index: number) => cellText(row[index] ?? BLANK);
+    const column = (index: number) => rows.map((row) => text(row, index));
 
     // One value in every row, and more than one row to say it in. The value
     // column always stays.
@@ -124,8 +140,8 @@ export const tableView = (
         (_, index) =>
             index !== last &&
             rows.length > 1 &&
-            !isBlank(rows[0]?.[index] ?? BLANK) &&
-            column(index).every((cell) => cell === rows[0]?.[index]),
+            !isBlank(text(rows[0]!, index)) &&
+            new Set(column(index)).size === 1,
     );
     // A table whose rows differ only in value keeps every column.
     const constant = single.every((one, index) => one || index === last)
@@ -134,7 +150,7 @@ export const tableView = (
     const numeric = columns.map(
         (_, index) =>
             index === last ||
-            column(index).every((cell) => isBlank(cell) || cellValue(cell) !== null),
+            rows.every((row) => isBlank(text(row, index)) || cellValue(row[index]!) !== null),
     );
     const kept = columns.flatMap((_, index) => (constant[index] ? [] : [index]));
 
@@ -147,7 +163,7 @@ export const tableView = (
     const details = [
         ...(unit?.place === 'caption' ? [unit.text] : []),
         ...columns.flatMap((name, index) =>
-            constant[index] ? [`${name}: ${rows[0]?.[index] ?? ''}`] : [],
+            constant[index] ? [`${name}: ${text(rows[0]!, index)}`] : [],
         ),
     ];
 
@@ -162,12 +178,16 @@ export const tableView = (
         ),
         rows: rows.map((row, rowIndex) =>
             kept.map((index) => {
-                const text = aligned[index]?.[rowIndex] ?? row[index] ?? BLANK;
-                const short = index === namesColumn ? shortened?.names.get(text) : undefined;
+                const cell = row[index];
+                const full = aligned[index]?.[rowIndex] ?? text(row, index);
+                const short = index === namesColumn ? shortened?.names.get(full) : undefined;
 
-                return short !== undefined && short !== text
-                    ? { text: short, full: text }
-                    : { text };
+                return {
+                    ...(short !== undefined && short !== full
+                        ? { text: short, full }
+                        : { text: full }),
+                    ...(typeof cell === 'object' ? { value: cell.value } : {}),
+                };
             }),
         ),
         numeric: kept.map((index) => numeric[index]!),
@@ -195,9 +215,9 @@ export const repeatedNames = (
 
 // A cell's sort key: its number in a numeric column, its shown text in another,
 // null when blank (blanks sort last whichever way the column runs).
-const sortKey = ({ text }: TableCell, numeric: boolean): number | string | null => {
+const sortKey = ({ text, value }: TableCell, numeric: boolean): number | string | null => {
     if (numeric) {
-        return cellValue(text);
+        return value ?? cellValue(text);
     }
 
     return isBlank(text) ? null : text;

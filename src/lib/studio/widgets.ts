@@ -48,7 +48,7 @@ import type { Description } from './description.ts';
 import { gapsOf, isInputSource, licenceWords } from './descriptionBlocks.ts';
 import { formatPeriod } from './period.ts';
 import {
-    cellNumber,
+    figureCell,
     faceText,
     statFace,
     unitDescription,
@@ -296,6 +296,7 @@ type Cells = Pick<TableWidget, 'columns' | 'rows' | 'namesColumn' | 'series'>;
 
 const sketchCells = (facts: FactSummary): Cells | null => {
     const plot = sketchPlot(facts);
+    const unit = asUnit(facts.unit);
 
     if (!plot) {
         return null;
@@ -309,7 +310,7 @@ const sketchCells = (facts: FactSummary): Cells | null => {
             ...plot.series.map((entry) => {
                 const value = entry.values[index];
 
-                return value != null ? cellNumber(value) : '—';
+                return value != null ? figureCell(value, unit) : '—';
             }),
         ]),
     };
@@ -349,7 +350,7 @@ const payloadCells = (table: PayloadTable): Cells => {
 
                 if (key === 'value') {
                     if (row.value != null) {
-                        return cellNumber(row.value);
+                        return figureCell(row.value, row.unit);
                     }
 
                     return row.status ? (STATUS_LABELS[row.status] ?? row.status) : '—';
@@ -430,6 +431,7 @@ const chartWidget = (frame: ComponentCreated): ChartWidget | null => {
             unit: payloadUnitText(asUnit(facts.unit)),
             ...drawn,
             ...(chart?.ordinal && { ordinal: true }),
+            ...(chart?.valueAxis && { valueAxis: chart.valueAxis }),
             ref: refOf(frame),
             data: chart ? chartData(chart) : sketchData(facts),
             source: facts.attribution.label,
@@ -752,14 +754,16 @@ const redraw = (widget: Widget, payload: Record<string, unknown>): Widget | unde
             const { periods, ...drawn } = payloadPlot(chart);
             const held = { ...widget };
 
-            // The payload alone says whether its values are ranks.
+            // The payload alone says whether its values are ranks, and how its axis is fixed.
             delete held.ordinal;
+            delete held.valueAxis;
 
             return comparison(
                 {
                     ...held,
                     ...drawn,
                     ...(chart.ordinal && { ordinal: true }),
+                    ...(chart.valueAxis && { valueAxis: chart.valueAxis }),
                     data: chartData(chart),
                 },
                 periods,

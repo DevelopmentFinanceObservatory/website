@@ -42,6 +42,20 @@ beforeEach(() => {
 const json = (body: unknown): Response =>
     Response.json(body, { headers: { 'cache-control': CACHE.short } });
 
+/** `entry` as `/v2` states it, with the origin of each dataset and provenance. */
+const v2Entry = (entry: SourceCatalogueEntry) => {
+    const origin = entry.data_commons.id;
+
+    return {
+        ...entry,
+        datasets: entry.datasets.map((dataset) => ({
+            ...dataset,
+            origin,
+            provenances: dataset.provenances.map((provenance) => ({ ...provenance, origin })),
+        })),
+    };
+};
+
 /** One page of the source roots, a root for each of `entries`. */
 const sourcePage = (entries: SourceCatalogueEntry[], next?: string): Response =>
     json({
@@ -52,7 +66,7 @@ const sourcePage = (entries: SourceCatalogueEntry[], next?: string): Response =>
             kind: 'source',
             label: entry.source.ref,
             origin: 'dfo',
-            catalogue: entry,
+            catalogue: v2Entry(entry),
         })),
         ...(next && { next_page_token: next }),
     });

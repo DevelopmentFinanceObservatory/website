@@ -507,6 +507,16 @@
     color: var(--color-charcoal);
 }
 
+.deleted {
+    margin-bottom: rem(8);
+    flex: none;
+    align-self: center;
+    padding: rem(8) rem(12);
+    background-color: var(--color-white);
+    border: 1px solid var(--color-sage-light);
+    border-radius: rem(10);
+}
+
 .rowPress {
     cursor: pointer;
 }

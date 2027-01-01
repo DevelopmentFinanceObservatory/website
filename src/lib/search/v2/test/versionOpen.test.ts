@@ -21,6 +21,7 @@ import {
     versionCautions,
     versionDownloads,
     versionFailureText,
+    versionHeading,
     versionShareBody,
     type OpenedFacts,
     type OpenedShare,
@@ -437,7 +438,7 @@ test('a failed download says when to try again, once, and only where that can he
     }
 });
 
-test('the facts give the series rows', () => {
+test('the facts give the series rows, each latest value in its unit', () => {
     assert.deepEqual(
         seriesRows({
             series: [
@@ -447,9 +448,23 @@ test('the facts give the series rows', () => {
                     first: { period: '1990', value: 214.8 },
                     latest: { period: '2023', value: 103.3 },
                 },
+                {
+                    label: 'Growth',
+                    unit: 'RelativeChange',
+                    first: { period: '1990', value: 0.1 },
+                    latest: { period: '2023', value: 11.84 },
+                },
             ],
         }),
-        [{ label: 'Chad', unit: 'Years', points: '1990–2023', latest: '103.3 (2023)' }],
+        [
+            { label: 'Chad', unit: 'Years', points: '1990–2023', latest: '103.3 (2023)' },
+            {
+                label: 'Growth',
+                unit: 'Relative change',
+                points: '1990–2023',
+                latest: '1,184% (2023)',
+            },
+        ],
     );
 });
 
@@ -466,6 +481,16 @@ test("an opened version's warnings read once each, amounts counted twice first",
         'Chad is left out.',
     ]);
     assert.deepEqual(versionCautions({}), []);
+});
+
+test('an opened version is headed by its title, with the sentence under it where that says more', () => {
+    const title = 'Gross ODA per person to Kenya';
+    const sentence = `${title}, 2015 to 2023. Current US dollars per person.`;
+
+    assert.deepEqual(versionHeading({ title, sentence }), { title, description: sentence });
+    assert.deepEqual(versionHeading({ title, sentence: `${title}.` }), { title });
+    assert.deepEqual(versionHeading({ sentence }), { title: sentence });
+    assert.deepEqual(versionHeading({}), { title: undefined });
 });
 
 test("a v2 answer's share body names each part's drawn version under the dataset that version belongs to, and is the request the share route reads", () => {

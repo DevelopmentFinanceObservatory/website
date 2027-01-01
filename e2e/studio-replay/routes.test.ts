@@ -499,7 +499,10 @@ test(
                 file.body,
                 `stat_var,stat_var_label,time_period,value\r\nsv,Aid,2020,${value}\r\n`,
             );
-            assert.match((await embed()).body, new RegExp(`<td>${value}</td>`));
+            assert.match(
+                (await embed()).body,
+                new RegExp(`<td>${value.toLocaleString('en-GB')}</td>`),
+            );
         }
 
         pageItems = null;

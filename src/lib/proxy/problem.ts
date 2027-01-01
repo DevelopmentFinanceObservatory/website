@@ -355,7 +355,7 @@ export const v2Challenge = (
         : `Bearer realm="dfo", error="insufficient_scope", scope="${challenge.scope}"`;
 
 /** Where a `/v2` problem's `type` points, as dfo-apis writes it. */
-export const V2_TYPE_BASE = 'https://docs.developmentfinance.org/codes/';
+export const V2_TYPE_BASE = 'https://developmentfinance.org/codes/';
 
 // The wait a `retry` problem with no Retry-After names, as dfo-apis's.
 const V2_DEFAULT_RETRY_AFTER = 1;

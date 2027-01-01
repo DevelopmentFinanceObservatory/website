@@ -62,6 +62,7 @@ process.env.DFO_TOKEN_SIGNING_KEY = JSON.stringify({
     kid: 'website-test',
 });
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
+process.env.DFO_CALLER_PRINCIPAL = 'test-principal';
 
 const {
     getLibraryComponent,
@@ -76,6 +77,20 @@ const { buildStudioShare, studioShareRefusal } = await import('../chat/studioSha
 const { makeStudioShare } = await import('../chat/makeStudioShare.ts');
 const { publish } = await import('../library/admin.ts');
 const { GUEST_COOKIE, issueGuestCookie } = await import('../tokens/guest.ts');
+
+test("a share call counts an IPv6 visitor by the /56 the API's own limits count", () => {
+    const named = (address: string) => {
+        const headers = new Headers();
+
+        sharesBackendFor(new Headers({ 'x-forwarded-for': address })).nameCaller(headers);
+
+        return headers.get('x-dfo-caller');
+    };
+
+    assert.ok(named('2001:db8:0:100::1'));
+    assert.equal(named('2001:db8:0:100::1'), named('2001:db8:0:1ff::1'));
+    assert.notEqual(named('2001:db8:0:100::1'), named('2001:db8:0:200::1'));
+});
 
 test('an owner withdraws and fixes a component page', async (t) => {
     const calls: string[] = [];

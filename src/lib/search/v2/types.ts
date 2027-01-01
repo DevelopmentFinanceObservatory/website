@@ -239,16 +239,16 @@ export type DefinitionSet = {
 };
 
 /** A scope option id on a rule axis: `<axis>:<option>`, such as
- *  `provider:inclusive`. */
+ *  `flow_scope:inclusive`. */
 export type ScopeOptionId = string;
 
 /** The scope axes whose options are rules, each listed whole. */
-export type RuleAxis = 'sector' | 'region' | 'measure_basis' | 'provider' | 'donor' | 'recipient';
+export type RuleAxis = 'sector' | 'region' | 'measure_basis' | 'flow_scope' | 'donor' | 'recipient';
 
 /** The base's whole on one axis; `option` names the whole the axis offers,
  *  and its absence the whole the axis declares. */
 export type EditWhole = {
-    axis: 'provider' | 'donor' | 'recipient';
+    axis: 'flow_scope' | 'donor' | 'recipient';
     option?: ScopeOptionId;
 };
 
@@ -312,6 +312,9 @@ export type Coverage = {
     /** The calendar years the part's series hold data in, whatever window the
      *  part reads. `gap_years` is absent where the gaps are not known. */
     years_with_data?: { from: number; to: number; gap_years?: number[] };
+    /** Members with data on each side the question left open, newest year
+     *  first. */
+    recent_years?: { year: number; providers?: number; recipients?: number }[];
 };
 
 /** A run of years the data holds back: `partial` for years the source has
@@ -323,6 +326,10 @@ export type HeldBackRun = {
     partial: boolean;
     served: boolean;
     source: NodeId;
+    /** Absent when the source has none. */
+    source_name?: string;
+    /** How much of `start_year` is reported: of the value, or of the series with a figure, against the year before. */
+    reported_share?: { basis: 'value' | 'series'; share: number; against: number };
 };
 
 export type Members = {
@@ -769,6 +776,8 @@ export type OptionEntity = {
     kind: 'entity';
     id: string;
     label: string;
+    /** On a provider or recipient that is no single party. */
+    party_kind?: 'total' | 'residual' | OtherString;
     coverage?: OptionCoverage;
     rows?: number;
     rows_exact?: boolean;
@@ -1033,6 +1042,10 @@ export type FrameRow = {
     whole_value?: number | null;
     unit?: string | null;
     unit_label?: string | null;
+    /** The ISO 4217 code, and the prices of an amount of money. */
+    currency?: string | null;
+    price_basis?: string | null;
+    base_year?: number | null;
     measurementMethod?: string | null;
     measurementMethod_label?: string | null;
     provenance?: string | null;
@@ -1121,6 +1134,8 @@ export type ComponentLinks = {
 type ComponentBase = {
     id: ComponentId;
     kind: ComponentKind;
+    /** On a page: the code of its public address, `/s/{share_code}`. */
+    share_code?: string;
     revision: number;
     /** How a line or bar is shown, its kind where absent or unknown. */
     view?: ComponentView | OtherString;
@@ -1131,8 +1146,6 @@ type ComponentBase = {
     /** On a page: one card per item, in item order. */
     layout?: LayoutCard[];
     live?: boolean;
-    /** The short code of a page's website address, `/s/{share_code}`. */
-    share_code?: string;
     revisions: { revision: number; created_at: string; version?: VersionId }[];
     published: boolean;
     listed: boolean;
@@ -1156,11 +1169,22 @@ export type Component = ComponentBase & {
     drawn_on?: ComponentDrawnOn;
     history?: { version: VersionId; since: string; revision: number; withdrawn?: true }[];
     warnings?: Warning[];
-    /** `ordinal` says that the values are ranks, 1 being first. */
-    payload?: { rows: FrameRow[]; ordinal?: true };
+    /** `ordinal` says that the values are ranks, 1 being first. `change` is a key
+     *  number's own, and `rows` then has those of the two periods compared too. */
+    payload?: {
+        rows: FrameRow[];
+        ordinal?: true;
+        change?: {
+            value: number;
+            derivation: 'difference' | 'percent_change';
+            basis: [string, string];
+        };
+    };
     /** What the component shows and how its figures were made, read by
      *  `readDescription` (src/lib/studio/description.ts). */
     description?: Record<string, unknown>;
+    /** On a source card or a citation: the version's sources, unread here. */
+    citation?: Record<string, unknown>[];
     cite_as?: string;
     links?: ComponentLinks;
 };

@@ -391,23 +391,23 @@
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral flows only",
-                                "id": "provider:bilateral",
+                                "id": "flow_scope:bilateral",
                                 "active": true,
                                 "settled_by": "held",
                                 "available": true
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral plus imputed multilateral",
-                                "id": "provider:inclusive",
+                                "id": "flow_scope:inclusive",
                                 "active": false,
                                 "available": true,
                                 "edit": {
                                     "base": "spec_a17f0484eb83ceb7359699d228bfe92d",
-                                    "options": ["provider:inclusive"]
+                                    "options": ["flow_scope:inclusive"]
                                 }
                             },
                             {
@@ -968,23 +968,23 @@
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral flows only",
-                                "id": "provider:bilateral",
+                                "id": "flow_scope:bilateral",
                                 "active": true,
                                 "settled_by": "held",
                                 "available": true
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral plus imputed multilateral",
-                                "id": "provider:inclusive",
+                                "id": "flow_scope:inclusive",
                                 "active": false,
                                 "available": true,
                                 "edit": {
                                     "base": "spec_31a6d7761a7f66817fdfc7051aa9bf7c",
-                                    "options": ["provider:inclusive"]
+                                    "options": ["flow_scope:inclusive"]
                                 }
                             },
                             {
@@ -1427,23 +1427,23 @@
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral flows only",
-                                "id": "provider:bilateral",
+                                "id": "flow_scope:bilateral",
                                 "active": true,
                                 "settled_by": "held",
                                 "available": true
                             },
                             {
                                 "relation": "scope",
-                                "axis": "provider",
+                                "axis": "flow_scope",
                                 "label": "bilateral plus imputed multilateral",
-                                "id": "provider:inclusive",
+                                "id": "flow_scope:inclusive",
                                 "active": false,
                                 "available": true,
                                 "edit": {
                                     "base": "spec_7adf21a16dc646fb238e25a3c9d0c952",
-                                    "options": ["provider:inclusive"]
+                                    "options": ["flow_scope:inclusive"]
                                 }
                             },
                             {

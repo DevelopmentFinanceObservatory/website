@@ -7,7 +7,7 @@ import { visitorToken } from '@/lib/tokens/visitor';
 
 import { countedBucket } from './caller';
 import { countAnonymous, forward, sessionId, type ForwardOptions } from './forward';
-import { CONDITIONAL_CORS_HEADERS, type HeaderPass } from './headers';
+import { CONDITIONAL_CORS_HEADERS, V2_READ_CORS, type HeaderPass } from './headers';
 import { v2DotSegmentProblem, v2ProblemOf } from './problem';
 import { logAccount, type AccountPath } from './requestLog';
 import { forwardablePath } from './surfaces';
@@ -49,7 +49,8 @@ import { forwardablePath } from './surfaces';
  * Every answer the gateway makes itself, a key refusal or an unreachable API,
  * is a problem in the v2 contract's shape (v2ProblemOf in ./problem), the
  * shape dfo-apis's own `/v2` problems take, so a client reads every `/v2`
- * problem by its `code` and `action` alike.
+ * problem by its `code` and `action` alike. On a GET or HEAD it carries
+ * V2_READ_CORS, as dfo-apis answers a `/v2` read to any origin.
  *
  * dfo-apis counts a relayed caller in the tier the site vouches for. The site
  * names one caller in x-dfo-caller: a valid API key's account, else the
@@ -134,6 +135,17 @@ type GatewayOptions = Pick<
     'requireVisitor' | 'identityEncoding' | 'firstParty' | 'body' | 'admit'
 >;
 
+/** `answer`, which the gateway made for `req` itself, readable from any origin where `req` is a read. */
+const publicAnswer = async (req: NextRequest, answer: Promise<Response>): Promise<Response> => {
+    const made = await answer;
+
+    if (req.method === 'GET' || req.method === 'HEAD') {
+        for (const [name, value] of Object.entries(V2_READ_CORS)) made.headers.set(name, value);
+    }
+
+    return made;
+};
+
 /** Forwards `req` to `path` on dfo-apis as every gateway call goes. */
 const forwardGateway = (
     req: NextRequest,
@@ -156,7 +168,9 @@ const forwardGateway = (
         sessionUser: req.headers.has('cookie')
             ? () => gatewayDeps.sessionUser(req.headers)
             : undefined,
-        ownAnswer: v2ProblemOf,
+        ownAnswer: options.firstParty
+            ? v2ProblemOf
+            : (answer) => publicAnswer(req, v2ProblemOf(answer)),
     });
 
 /**
@@ -197,7 +211,7 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
     const rest = forwardablePath(segments);
 
     if (rest === undefined) {
-        return v2DotSegmentProblem();
+        return publicAnswer(req, v2DotSegmentProblem());
     }
 
     if (req.method === 'POST' && rest === '/search/resolve') {
@@ -225,5 +239,7 @@ export const forwardCitation = (
 ): Promise<Response> => {
     const rest = forwardablePath(segments);
 
-    return rest === undefined ? v2DotSegmentProblem() : forwardGateway(req, `/v${rest}`);
+    return rest === undefined
+        ? publicAnswer(req, v2DotSegmentProblem())
+        : forwardGateway(req, `/v${rest}`);
 };

@@ -16,6 +16,7 @@ import { createSaveStamp, createSaveWaiters } from '@/lib/studio/saveWaiters';
 import { readShareAnswer, type ShareMint, sharedDataCards } from '@/lib/studio/shareDialog';
 import { isPrompt } from '@/lib/studio/transcript';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
+import { type Withheld, withholdWithdrawn } from '@/lib/studio/withdrawnCards';
 
 type UseConversationSaveArgs = {
     chat: ReturnType<typeof useChat>;
@@ -27,6 +28,13 @@ type UseConversationSaveArgs = {
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
     initialMine?: ReaderMarks;
+    // What withdrawn data hides (useWithdrawnCards): once every check has
+    // answered, as found so far, and what a save keeps of it.
+    withdrawn: {
+        settled: () => Promise<Withheld>;
+        withhold: (saved: SavedConversation) => SavedConversation;
+        mark: SavedConversation['withheld'];
+    };
 };
 
 // The board a conversation opens with. The canvas reads it once each time
@@ -56,13 +64,15 @@ export const useConversationSave = ({
     initialOrder,
     initialPads,
     initialMine,
+    withdrawn: { settled, withhold, mark },
 }: UseConversationSaveArgs) => {
     const conversationIdRef = useRef<string | null>(null);
     const layoutRef = useRef<CardLayout>(initialLayout ?? {});
     const orderRef = useRef<string[][][] | undefined>(initialOrder);
     const padsRef = useRef<Record<string, number> | undefined>(initialPads);
     const mineRef = useRef<ReaderMarks | undefined>(initialMine);
-    const [opened, setOpened] = useState<OpenedBoard>(() => ({
+    const [opened, setOpened] = useState<OpenedBoard & { id: string | null }>(() => ({
+        id: null,
         layout: initialLayout ?? {},
         order: initialOrder,
         pads: initialPads,
@@ -76,6 +86,7 @@ export const useConversationSave = ({
         messages: typeof chat.messages;
         widgets: typeof chat.widgets;
         activity: typeof chat.activity;
+        mark: SavedConversation['withheld'];
         doc: Pick<
             CanvasDocument,
             | 'pinnedIds'
@@ -129,6 +140,7 @@ export const useConversationSave = ({
             order: orderRef.current,
             pads: padsRef.current,
             mine: mineRef.current,
+            withheld: snap.mark,
             theme: snap.doc.theme,
             views: snap.doc.views,
             ratios: snap.doc.ratios,
@@ -143,12 +155,20 @@ export const useConversationSave = ({
 
     // Callers waiting on a conversation's next save (whenSaved).
     const [waiters] = useState(createSaveWaiters);
+    // The conversation a save was refused for, since it was deleted.
+    const [deletedId, setDeletedId] = useState<string | null>(null);
 
     const persistNow = useCallback(() => {
         const saved = buildSnapshot();
 
         if (saved) {
-            void pushConversation(saved).then(waiters.sending(saved.id));
+            const answered = waiters.sending(saved.id);
+
+            void pushConversation(saved).then((outcome) => {
+                answered(outcome === 'saved');
+
+                if (outcome === 'deleted') setDeletedId(saved.id);
+            });
         }
     }, [buildSnapshot, waiters]);
 
@@ -188,6 +208,7 @@ export const useConversationSave = ({
             messages: chat.messages,
             widgets: chat.widgets,
             activity: chat.activity,
+            mark,
             doc: {
                 pinnedIds: doc.pinnedIds,
                 removedIds: doc.removedIds,
@@ -226,6 +247,7 @@ export const useConversationSave = ({
             scheduleSave();
         }
     }, [
+        mark,
         chat.messages,
         chat.widgets,
         chat.activity,
@@ -269,6 +291,18 @@ export const useConversationSave = ({
     // whole thing, a card's menu for one card). A snapshot keeps the values
     // it was made with. A live canvas or card redraws them when it opens.
     const { addShareMark } = doc;
+    const shareSnapshot = useCallback((): SavedConversation | null => {
+        const saved = buildSnapshot();
+
+        return saved && withhold(saved);
+    }, [buildSnapshot, withhold]);
+    // The same once every check for withdrawn data has answered, as a share or
+    // a Library publish sends it.
+    const publicSnapshot = useCallback(async (): Promise<SavedConversation | null> => {
+        const saved = buildSnapshot();
+
+        return saved && withholdWithdrawn(saved, await settled());
+    }, [buildSnapshot, settled]);
     const createShare = useCallback(
         async (
             kind: StudioShareKind,
@@ -276,7 +310,7 @@ export const useConversationSave = ({
             mode: ShareMode,
             idempotencyKey: string,
         ): Promise<ShareMint> => {
-            const saved = buildSnapshot();
+            const saved = await publicSnapshot();
 
             if (!saved) {
                 return SHARE_FAILED;
@@ -317,7 +351,7 @@ export const useConversationSave = ({
                 return SHARE_FAILED;
             }
         },
-        [buildSnapshot, addShareMark],
+        [publicSnapshot, addShareMark],
     );
 
     // Start tracking a conversation: a fresh id (new prompt) or a saved one.
@@ -334,18 +368,22 @@ export const useConversationSave = ({
             orderRef.current = order;
             padsRef.current = pads;
             mineRef.current = mine;
-            setOpened({ layout, order, pads, mine });
+            setOpened({ id, layout, order, pads, mine });
             waiters.track(id);
         },
         [waiters],
     );
 
     return {
+        /** Whether the open conversation was deleted elsewhere, so it is not saved. */
+        deleted: opened.id !== null && opened.id === deletedId,
         openedLayout: opened.layout,
         openedOrder: opened.order,
         openedPads: opened.pads,
         openedMine: opened.mine,
         buildSnapshot,
+        shareSnapshot,
+        publicSnapshot,
         flush,
         handleLayoutChange,
         createShare,

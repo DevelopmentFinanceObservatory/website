@@ -283,6 +283,8 @@ export type ForwardOptions = {
     // Runs after the rate limit and before the upstream call; a Response it
     // returns is the answer instead (the Studio's prompt allowance).
     admit?: () => Promise<Response | null>;
+    // Hears the upstream call go out, and an answer that refuses it.
+    onUpstream?: (step: 'sent' | 'refused') => void;
     // Runs before the upstream call, with the headers that call goes with, so a
     // read it makes names the same caller. A Response it returns is relayed as
     // the upstream's own, in place of the call, and a throw answers as an
@@ -725,8 +727,12 @@ const relay = async (req: NextRequest, options: ForwardOptions): Promise<Respons
     req.signal.addEventListener('abort', leave, { once: true });
 
     try {
+        const answered = await guarded();
+
+        if (!answered && !call.signal.aborted) options.onUpstream?.('sent');
+
         upstream =
-            (await guarded()) ??
+            answered ??
             (await apisCall(options.firstParty ? apisFirstPartyFetch : apisFetch, options.target, {
                 method: req.method,
                 headers,
@@ -752,6 +758,8 @@ const relay = async (req: NextRequest, options: ForwardOptions): Promise<Respons
     } finally {
         clearTimeout(headersTimer);
     }
+
+    if (upstream.status >= 400) options.onUpstream?.('refused');
 
     if (options.firstParty && upstream.status >= 400) {
         const { status, statusText, headers: refusalHeaders } = upstream;

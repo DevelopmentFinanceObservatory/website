@@ -56,6 +56,20 @@ export const conversation = pgTable(
 
 export type ConversationRow = typeof conversation.$inferSelect;
 
+/** The ids of deleted conversations, so that a save from a tab that has one
+ *  open does not store it again (src/lib/chat/conversationSave). */
+export const deletedConversation = pgTable(
+    'deleted_conversation',
+    {
+        id: text('id').primaryKey(),
+        userId: text('user_id')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        deletedAt: timestamp('deleted_at', { withTimezone: true }).defaultNow().notNull(),
+    },
+    (table) => [index('deleted_conversation_user_idx').on(table.userId)],
+);
+
 /**
  * The account a harness conversation (`agentSessionId`) belongs to, which the
  * Studio proxy (src/lib/studio/studioProxy) reads in its `admit` hook, after
@@ -69,7 +83,12 @@ export type ConversationRow = typeof conversation.$inferSelect;
  * Once written, the owner stays, so a save by another account, or the owner's save
  * naming a different harness conversation, leaves it as it was. Deleting the
  * account sets `userId` to null and keeps the row, so the conversation
- * belongs to nobody and the proxy refuses every call about it.
+ * belongs to nobody and the proxy refuses every call about it. The daily
+ * erasure (db/conversation-erase.ts) does the same once the owner has no saved
+ * conversation naming it for a day, asks the harness to erase it, and sets
+ * `erasedAt` once the harness holds nothing under the id. `unsavedAt` is when
+ * a run first found it unsaved, and `queuedAt` when one first found it with no
+ * owner.
  */
 export const studioSessionOwner = pgTable(
     'studio_session_owner',
@@ -77,6 +96,9 @@ export const studioSessionOwner = pgTable(
         agentSessionId: text('agent_session_id').primaryKey(),
         userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
         createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+        unsavedAt: timestamp('unsaved_at', { withTimezone: true }),
+        queuedAt: timestamp('queued_at', { withTimezone: true }),
+        erasedAt: timestamp('erased_at', { withTimezone: true }),
     },
     (table) => [index('studio_session_owner_user_idx').on(table.userId)],
 );

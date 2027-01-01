@@ -227,6 +227,12 @@ test("More Info says of a card's data what its slot does, in the words of the pa
         assert.deepEqual([stale.live, viewOn(on('current')).live], lines, name);
         assert.equal(rows.find(({ label }) => label === 'Data through')?.value, '2022', name);
 
+        assert.equal(
+            viewOn(on({ ended: '2027-03-03T09:00:00Z' })).live,
+            'Data through 2022 · no longer updates · last checked 3 Mar 2027',
+            name,
+        );
+
         // Newer data is building, or the page does not know the slot's freshness.
         for (const canvas of [on('pending'), on(null), undefined]) {
             assert.equal(viewOn(canvas).live, null, name);
@@ -264,4 +270,14 @@ test('a stale card says so on its face, unless the canvas says it of every card'
     ]);
     assert.deepEqual(faces('stale', 'stale'), [null, null]);
     assert.deepEqual(faces('current', 'current'), [null, null]);
+
+    const [march, april] = [{ ended: '2027-03-03T09:00:00Z' }, { ended: '2027-04-05T09:00:00Z' }];
+    const lines = ['3 Mar 2027', '5 Apr 2027'].map(
+        (day) => `Data through 2023 · no longer updates · last checked ${day}`,
+    );
+
+    assert.deepEqual(faces(march, 'current'), [lines[0], null]);
+    assert.deepEqual(faces(march, 'stale'), [lines[0], null]);
+    assert.deepEqual(faces(march, march), [null, null]);
+    assert.deepEqual(faces(march, april), lines);
 });

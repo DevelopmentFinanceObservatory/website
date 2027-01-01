@@ -4,6 +4,7 @@ import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { namedWithdrawal } from '../search/withdrawn.ts';
 import { SHARE_CALL_DEADLINE_MS } from '../share/readBudgets.ts';
+import { freshnessOf, type SlotFreshness } from '../share/servedCard.ts';
 import type { ShareMode } from './shareMode.ts';
 import { shareForViewer, type ShareKind } from './sharePrune.ts';
 import {
@@ -138,12 +139,13 @@ export type ServedEntry = {
 /** A slot's card as dfo-apis drew it on the frame the slot serves, or on
  *  the frame the read named: the component read's body, with `freshness`,
  *  the frame the card is drawn on (the body's `frame`, the identity the
- *  share's history lists, null for a note), and the reply's `ETag` and
- *  `Cache-Control`. `body` and `frame` are null when dfo-apis answered 304
- *  to the `If-None-Match` it was sent. */
+ *  share's history lists, null for a note), its `freshness`, and the reply's
+ *  `ETag` and `Cache-Control`. `body`, `frame` and `freshness` are null when
+ *  dfo-apis answered 304 to the `If-None-Match` it was sent. */
 export type SlotCard = {
     body: Record<string, unknown> | null;
     frame: FrameRef | null;
+    freshness: SlotFreshness | null;
     etag: string | null;
     cacheControl: string | null;
 };
@@ -671,12 +673,17 @@ export const readSlotCard = async (
     const cacheControl = res.headers.get('cache-control');
 
     if (res.status === 304) {
-        return { body: null, frame: null, etag, cacheControl };
+        return { body: null, frame: null, freshness: null, etag, cacheControl };
     }
 
     const body = await json(res);
 
-    return { body, frame: frameOf(body['frame']), etag, cacheControl };
+    const stated = body['freshness'];
+    const freshness = freshnessOf(
+        stated === 'ended' ? { ended: res.headers.get('x-dfo-checked-at') } : stated,
+    );
+
+    return { body, frame: frameOf(body['frame']), freshness, etag, cacheControl };
 };
 
 /** The rows behind slot `slot`'s card on the frame the slot serves, or on

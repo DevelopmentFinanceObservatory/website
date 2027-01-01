@@ -184,6 +184,10 @@ The run then replaces the BigQuery table `conversation` with every row of the Po
 
 A Cloud Run Job named by `LIBRARY_SHARE_CHECK_JOB_WEBSITE` (`dfo-dev-website-staging-library-share-check` in dev, `dfo-prod-website-library-share-check` in production) reads every published Library artifact's share from dfo-apis once a day. It runs the website image with the command `node dist/check-library-shares.cjs` (`db/check-library-shares.ts`, bundled by `pnpm build:check-library-shares`). infra defines the Job in both environments, with its Scheduler trigger and the alert on its failure line, so `build-migrate-deploy.yml` points it at each new image after the service update and fails when the variable is empty. It runs as the runtime service account with the `WEBSITE_DB_*` settings and `SEARCH_API_BASE`. `docs/development.md` ("Library share check") lists what it reads and logs.
 
+## Conversation erasure
+
+A Cloud Run Job named by `CONVERSATION_ERASE_JOB_WEBSITE` runs `node dist/erase-conversations.cjs` once a day, which erases deleted Studio conversations from the harness (`docs/development.md`, "Conversation erasure"). infra defines the Job in dev and production with its Scheduler trigger and alert, and gives it `--apply` only where erasing is approved. It needs a harness that serves `POST /api/studio/erase`, so deploy dfo-ai first.
+
 ## Shares left for cleanup
 
 Each signed-in owner's share in dfo-apis has its write token in `share_token`. When the website cannot take such a share down, it writes the share id, the owner, the token and dfo-apis' refusal code to `share_cleanup` and logs `share_cleanup_recorded` with the share id at error level. Two paths write a row: an account deletion whose take-down dfo-apis refuses with a `write_token_*` code (`takeDownUserShares` in `src/lib/chat/apisShares.ts`), and a new share whose token could not be stored and whose take-down failed too (`createOwnedShare`). The share stays public until an operator takes it down. The rows outlive the user. `share_cleanup_recorded` is the alert hook, so alert on that text and keep it unchanged in the code. A row the website could not write is logged as `share_cleanup_not_recorded`, with the share id, and needs the same take-down.
@@ -216,7 +220,7 @@ Before the deploy, the `tip` job compares the commit with the tip of `v2`. An ol
 
 The deploy job runs only when the repository variable `DEPLOY_V2` equals `true` and the ref is `refs/heads/v2`. A repository admin sets `DEPLOY_V2` once the `v2` GitHub Environment exists with its vars and secrets. Until then a push to `v2` skips the deploy with a green run. `v2` is the environment's only deployment branch.
 
-The `v2` environment holds the same names as the table under "GitHub vars and secrets", except `LIBRARY_SHARE_CHECK_JOB_WEBSITE` and `EXPORT_JOB_WEBSITE`, which v2 leaves unset: v2 has no Library share check Job and no event export Job. For `environment: v2` the workflow skips the Library share check step and leaves its name out of the configuration check. An empty name in dev or production still fails the check.
+The `v2` environment holds the same names as the table under "GitHub vars and secrets", except `LIBRARY_SHARE_CHECK_JOB_WEBSITE`, `CONVERSATION_ERASE_JOB_WEBSITE` and `EXPORT_JOB_WEBSITE`, which v2 leaves unset: v2 has none of those Jobs. For `environment: v2` the workflow skips the steps of the first two and leaves their names out of its configuration check. An empty name in dev or production still fails the check.
 
 | Name                  | Kind   | Who provides it                  |
 | --------------------- | ------ | -------------------------------- |
@@ -285,6 +289,7 @@ vars, so the `infra` foundation outputs slot into both repos the same way.
 | `MIGRATE_JOB_WEBSITE`             | var    | `dfo-dev-website-staging-migrate` (dev)                                                     | infra (migration Cloud Run Job)                 |
 | `EXPORT_JOB_WEBSITE`              | var    | `dfo-prod-website-export` (production only)                                                 | infra (event export Cloud Run Job)              |
 | `LIBRARY_SHARE_CHECK_JOB_WEBSITE` | var    | `dfo-dev-website-staging-library-share-check` (dev)                                         | infra (Library share check Cloud Run Job)       |
+| `CONVERSATION_ERASE_JOB_WEBSITE`  | var    | `dfo-dev-website-staging-conversation-erase` (dev)                                          | infra (conversation erasure Cloud Run Job)      |
 
 The service names above are the ones infra defines; whatever appears in
 its `website` stack outputs goes in this var verbatim.

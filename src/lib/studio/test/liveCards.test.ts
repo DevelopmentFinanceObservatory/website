@@ -890,6 +890,22 @@ test('the live note says the data may not be the latest only when every drawn ca
     assert.equal(note({ a: page, b: failed }, 'stale'), older);
     assert.equal(note({ a: page }, 'stale', null), 'Data may not be the latest');
     assert.equal(note({ a: page, b: filled('pending') }, 'current'), 'Live data through 2023');
+    // A slot nothing updates says so, with the UTC day its figures were last checked.
+    const ended = { ended: '2027-03-03T23:30:00+00:00' };
+    const over = 'Data through 2023 · no longer updates · last checked 3 Mar 2027';
+
+    assert.equal(note({ a: page }, ended), over);
+    assert.equal(note({ a: page, b: filled({ ended: '2027-03-03T01:00:00Z' }) }, ended), over);
+    assert.equal(
+        note({ a: page, b: filled({ ended: null }) }, ended),
+        'Data through 2023 · no longer updates',
+    );
+    assert.equal(note({ a: page }, { ended: 'not a date' }, null), 'No longer updates');
+    assert.equal(note({ a: page }, ended, null), 'No longer updates · last checked 3 Mar 2027');
+    assert.equal(note({ a: page, b: filled('stale') }, ended), older);
+    assert.equal(note({ a: page, b: filled('current') }, ended), 'Live data through 2023');
+    // One that failed may still update.
+    assert.equal(note({ a: page, b: failed }, ended), older);
     // A failed card draws nothing, so its slot says nothing of the data shown.
     assert.equal(note({ a: failed }, 'stale', null), 'Live data');
 });

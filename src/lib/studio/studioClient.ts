@@ -697,7 +697,8 @@ const readRefusal = async (
 
 /** Whether a refusal says the harness holds no conversation under the id it
  *  names (404 `not_found` at `/conversation_id`): the harness session behind
- *  the page is gone. The proxy's own 404 carries no pointer. */
+ *  the page is gone. The proxy answers the same for one whose owner was taken
+ *  off, and its other 404s carry no pointer. */
 export const isSessionGone = ({
     status,
     error,

@@ -398,6 +398,7 @@ bundles:
     pnpm build:export-events
     pnpm build:erase-old-shares
     pnpm build:check-library-shares
+    pnpm build:erase-conversations
     pnpm build:backfill-card-cites
     pnpm build:collect-identity-references
     scripts/check-bundles.sh

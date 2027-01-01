@@ -567,6 +567,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             held_back_runs: true,
             gaps_known: true,
             years_with_data: true,
+            recent_years: true,
         } satisfies MemberSet<Coverage>,
     ],
     [
@@ -575,6 +576,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         {
             start_year: true,
             end_year: true,
+            reported_share: true,
+            source_name: true,
             partial: true,
             served: true,
             source: true,
@@ -796,6 +799,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             kind: true,
             id: true,
             label: true,
+            party_kind: true,
             coverage: true,
             rows: true,
             rows_exact: true,
@@ -991,6 +995,9 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             whole_value: true,
             unit: true,
             unit_label: true,
+            currency: true,
+            price_basis: true,
+            base_year: true,
             measurementMethod: true,
             measurementMethod_label: true,
             provenance: true,
@@ -1009,6 +1016,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         {
             id: true,
             kind: true,
+            share_code: true,
             revision: true,
             view: true,
             title: true,
@@ -1019,7 +1027,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             problems: true,
             layout: true,
             live: true,
-            share_code: true,
             drawn_on: true,
             history: true,
             revisions: true,
@@ -1029,6 +1036,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             warnings: true,
             payload: true,
             description: true,
+            citation: true,
             cite_as: true,
             links: true,
         } satisfies MemberSet<Component>,
@@ -1039,6 +1047,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         {
             id: true,
             kind: true,
+            share_code: true,
             revision: true,
             view: true,
             title: true,
@@ -1048,7 +1057,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             items: true,
             layout: true,
             live: true,
-            share_code: true,
             revisions: true,
             published: true,
             listed: true,
@@ -1083,7 +1091,9 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
     [
         'Component payload',
         schemaAt('Component', 'properties', 'payload'),
-        { rows: true, ordinal: true } satisfies MemberSet<NonNullable<Component['payload']>>,
+        { rows: true, ordinal: true, change: true } satisfies MemberSet<
+            NonNullable<Component['payload']>
+        >,
     ],
     [
         'ComponentSource',
@@ -1311,7 +1321,7 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
             sector: true,
             region: true,
             measure_basis: true,
-            provider: true,
+            flow_scope: true,
             donor: true,
             recipient: true,
         } satisfies Values<RuleAxis>,
@@ -1319,7 +1329,7 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     [
         'Edit whole axis',
         schemaAt('EditWhole', 'properties', 'axis'),
-        { provider: true, donor: true, recipient: true } satisfies Values<EditWhole['axis']>,
+        { flow_scope: true, donor: true, recipient: true } satisfies Values<EditWhole['axis']>,
     ],
     [
         'Warning severity',

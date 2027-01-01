@@ -113,6 +113,19 @@ test('a Studio call counts once and a rate-limited turn writes no owner row', as
     assert.equal((await turn('conv-ben')).status, 429);
     assert.deepEqual(await conversationOwners('conv-ben'), []);
 
+    // One whose owner was taken off is refused in the harness's words, on
+    // which the page goes on as a fork (isSessionGone).
+    await admin.query('delete from limit_counter');
+    await admin.query(`update studio_session_owner set user_id = null`);
+
+    const gone = await turn('conv-ana');
+
+    assert.equal(gone.status, 404);
+    assert.partialDeepStrictEqual(await gone.json(), {
+        error: 'not_found',
+        pointer: '/conversation_id',
+    });
+
     // A body the proxy refuses itself is counted before it is read.
     for (const [body, status] of [
         ['{', 400],

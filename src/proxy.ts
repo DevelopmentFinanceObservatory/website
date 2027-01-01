@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import type { SharesBackend } from '@/lib/chat/apisShares';
 import { legacyShareReadPolicy, withdrawnComponentPage } from '@/lib/components/shareReadPolicy';
-import { setApisCaller } from '@/lib/proxy/caller';
+import { countedBucket, setApisCaller } from '@/lib/proxy/caller';
 import { searchApiBase } from '@/lib/searchApi';
 import { dataPageNoindex, NOINDEX_HEADER } from '@/lib/crawl';
 import { docsCorpusSetting, docsUnconfiguredResponse } from '@/lib/docs/source/setting';
@@ -141,7 +141,8 @@ export const proxy = async (request: NextRequest) => {
             return searchApiBase();
         },
         fetch: apisFetch,
-        nameCaller: (headers) => setApisCaller(headers, request.headers, 'website'),
+        nameCaller: (headers) =>
+            setApisCaller(headers, request.headers, 'website', undefined, countedBucket),
         signal: request.signal,
     };
     const legacy = await legacyShareReadPolicy(

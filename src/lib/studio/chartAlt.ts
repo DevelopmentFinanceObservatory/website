@@ -13,10 +13,10 @@
  * back to the title alone, which is the minimum the ticket asks for.
  */
 
-import { type ChartWidget, firstCreditName } from '../chat/widgets.ts';
+import { chartUnit, type ChartWidget, firstCreditName } from '../chat/widgets.ts';
 
 import { legendLabels } from './seriesLabels.ts';
-import { compact, shownUnit } from './statFace.ts';
+import { figureText, shownUnit } from './statFace.ts';
 
 // Series read out in full before the rest are counted. Past this a listener
 // is being read a spreadsheet, not a description.
@@ -63,6 +63,7 @@ const seriesLine = (
     values: (number | null)[],
     categories: string[],
     several: boolean,
+    unit: string | null,
 ): string | null => {
     const reach = span(values, categories);
 
@@ -75,12 +76,12 @@ const seriesLine = (
     // One point, or a series that never moves off its category, reads as a
     // value rather than a journey.
     if (reach.from === reach.to) {
-        return `${name}${compact(reach.first)} in ${reach.from}`;
+        return `${name}${figureText(reach.first, unit)} in ${reach.from}`;
     }
 
     return several
-        ? `${name}${compact(reach.first)} in ${reach.from} to ${compact(reach.last)} in ${reach.to}`
-        : `${name}from ${compact(reach.first)} in ${reach.from} to ${compact(reach.last)} in ${reach.to}`;
+        ? `${name}${figureText(reach.first, unit)} in ${reach.from} to ${figureText(reach.last, unit)} in ${reach.to}`
+        : `${name}from ${figureText(reach.first, unit)} in ${reach.from} to ${figureText(reach.last, unit)} in ${reach.to}`;
 };
 
 /** What a screen reader is told the chart shows. */
@@ -121,6 +122,7 @@ export const chartAlt = (widget: ChartWidget, line: boolean): string => {
                     entry.values,
                     categories,
                     named.length > 1,
+                    chartUnit(widget),
                 ) ?? [],
         );
     const rest = named.length - SERIES_READ;

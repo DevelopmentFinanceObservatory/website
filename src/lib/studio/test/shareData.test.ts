@@ -1306,6 +1306,11 @@ const creditedTo = (body: ReturnType<typeof slotBody>, label: string) => ({
 });
 
 const drawn = () => Response.json(slotBody(1, DATASET_FRAME));
+const endedSlot = () =>
+    Response.json(
+        { ...slotBody(1, DATASET_FRAME), freshness: 'ended' },
+        { headers: { 'x-dfo-checked-at': '2027-03-03T09:00:00+00:00' } },
+    );
 
 for (const [label, mode, slug, reply, body] of [
     [
@@ -1924,7 +1929,7 @@ test('the Library page builds the embed text the route answers, from its own car
         credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
     };
     const libraryCsv = `${LIBRARY_PAGE}/data.csv`;
-    const [refused] = undrawn;
+    const [refused, empty] = undrawn;
     const failed = () =>
         Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 });
     const withStored = recordOf({
@@ -1964,6 +1969,76 @@ test('the Library page builds the embed text the route answers, from its own car
                 links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
                 complete: true,
             },
+        ],
+        [
+            'a live card share nothing updates any more',
+            recordOf({ kind: 'card', mode: 'live' }),
+            endedSlot,
+            citedBy(null),
+            {
+                lines: [SOURCE_LINE],
+                links: [PAGE_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+                complete: true,
+            },
+        ],
+        [
+            'a live canvas with one card nothing updates any more',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : drawn()),
+            citedBy('library-page'),
+            { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a live canvas with one card nothing updates any more and one with nothing to draw yet',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : empty()),
+            citedBy('library-page'),
+            { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a live canvas with one card nothing updates any more and one refused',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : refused()),
+            citedBy('library-page', [oecd, oecd]),
+            {
+                lines: ['Sources: World Development Indicators (CC BY 4.0) and OECD CRS.'],
+                links: [LIBRARY_LATEST],
+                complete: true,
+            },
+        ],
+        [
+            'a live canvas with one card nothing updates any more and one with no slot',
+            recordOf({
+                mode: 'live',
+                slots: [1],
+                widgets: [slotted('c1', 1), { kind: 'chart', id: 'c2', turn: 1, chartType: 'bar' }],
+            }),
+            endedSlot,
+            citedBy('library-page'),
+            { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a live canvas with one card nothing updates any more and one unread',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : failed()),
+            citedBy('library-page'),
+            { lines: [], links: [LIBRARY_LATEST], complete: false },
         ],
         [
             'a live canvas whose refused card a stored citation credits',
