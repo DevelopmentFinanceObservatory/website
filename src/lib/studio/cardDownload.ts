@@ -21,7 +21,7 @@ import { COMPONENT_ID } from '../components/paths.ts';
 import { pause } from '../pause.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { DATASET_FORMATS, type DatasetFormat } from '../search/searchClient.ts';
-import { BUNDLE_FORMAT, FILE_WAIT_MS } from '../search/versionRequest.ts';
+import { BUNDLE_FORMAT, FILE_WAIT_MS, OVER_ANONYMOUS_CAP } from '../search/versionRequest.ts';
 import {
     namedWithdrawal,
     THIS_VERSION_WITHDRAWN,
@@ -223,7 +223,6 @@ const UNMATCHED = 'The file did not match the card, so it was not served.';
 const REFUSALS: Record<string, string | { retry: string; final: string }> = {
     // The site's proxy counts a day's downloads, by address among others.
     allowance_exhausted: "Today's downloads from this network are used up. Try again tomorrow.",
-    unauthenticated: 'Sign in to download this file.',
     not_found: 'This card has no rows to download.',
     frame_unavailable: UNAVAILABLE,
     version_unknown: UNAVAILABLE,
@@ -249,15 +248,23 @@ const isFormatRefusal = (code: string | null, format: DatasetFormat | undefined)
 /** What a refusal's sentence depends on beside its code: the format asked for,
  *  whether the card is on a live share, and whether a retry can outlive the refusal
  *  (refusalRetryable), as it can a call that got no whole answer. */
-type RefusalContext = { format?: DatasetFormat; live?: boolean; retryable?: boolean };
+type RefusalContext = {
+    format?: DatasetFormat;
+    live?: boolean;
+    retryable?: boolean;
+    /** The API's narrower reason for the code. */
+    cause?: unknown;
+};
 
 /** The sentence shown when a card's download fails, by refusal code. A
  *  code with no sentence of its own asks for a retry only where one can
  *  succeed. */
 export const cardDownloadMessage = (
     code: string | null,
-    { format, live = false, retryable = true }: RefusalContext = {},
+    { format, live = false, retryable = true, cause }: RefusalContext = {},
 ): string => {
+    if (cause === OVER_ANONYMOUS_CAP) return 'Sign in to download this file.';
+
     if (code && STALE_CODES.has(code)) {
         return live ? STALE_LIVE : UNAVAILABLE;
     }
@@ -352,6 +359,7 @@ export const fetchDataFile = async (
             format,
             live,
             retryable: refusalRetryable(body, res.status),
+            cause: body?.['cause'],
         });
     }
 

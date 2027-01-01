@@ -156,6 +156,7 @@ for (const [status, code] of [
 test('cardDownloadMessage: a refused format is named, and only where the format is at fault', () => {
     assert.match(cardDownloadMessage('request_invalid', { format: 'xlsx' }), /Excel/);
     assert.match(cardDownloadMessage('format_unavailable', { format: 'parquet' }), /Parquet/);
+    assert.doesNotMatch(cardDownloadMessage('unauthenticated'), /Sign in/);
     assert.doesNotMatch(cardDownloadMessage('request_invalid', { format: 'parquet' }), /Excel/);
 });
 

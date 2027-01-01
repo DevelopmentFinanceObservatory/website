@@ -49,6 +49,9 @@ export type VersionFile = FileDigest;
  *  of this format can arrive as the bundle. */
 export const BUNDLE_FORMAT = 'csv';
 
+/** The cause of the 401 that refuses a build too large for a visitor who is not signed in. */
+export const OVER_ANONYMOUS_CAP = 'build_over_anonymous_cap';
+
 /** Which file of a version a download wants: the viewer's format and bundle
  *  choice, or the `sha256:<hex>` digest of a file captured earlier. */
 export type FileChoice = { format: string; bundle: boolean } | { digest: string };

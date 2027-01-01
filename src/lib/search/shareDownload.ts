@@ -43,6 +43,7 @@ import {
     type VersionFacts,
     type VersionFile,
     type VersionPathError,
+    OVER_ANONYMOUS_CAP,
 } from './versionRequest.ts';
 import {
     isWithdrawal,
@@ -363,8 +364,6 @@ const withTimeout = (signal: AbortSignal | undefined, ms: number): AbortSignal =
 
 const busy = (): DownloadAnswer =>
     reply(503, 'The Datasets API is busy. Try again shortly.', BUSY_RETRY_AFTER_S);
-
-const OVER_ANONYMOUS_CAP = 'build_over_anonymous_cap';
 
 /** The answer to a `/v2` refusal of the visitor the read names: a 429 of their
  *  minute or daily allowance, with its `Retry-After`, or the 401 of a build too
