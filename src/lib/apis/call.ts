@@ -1,7 +1,8 @@
 /**
  * Where a module that calls dfo-apis receives a reply. A test run installs an observer
  * (src/lib/test/replyCheck.ts), which reads each reply against the pinned contract, and production
- * installs none. A reply on a path the contract does not declare passes unchecked.
+ * installs none. A reply on a path the contract does not declare passes unchecked,
+ * save under `/internal/presentation/*`.
  *
  * No DOM or Node dependency, so the browser bundle and `node --test` both import it.
  */

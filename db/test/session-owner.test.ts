@@ -431,7 +431,7 @@ test('migration 0027 holds its lock from the clear until the index is built', as
 /**
  * Account deletion locks `user`, then `conversation` through its cascade. Migration
  * 0027_studio_session_owner adds a foreign key to `user`, so a clear that locked `conversation`
- * alone would wait on `user` while a deletion waits on it, a deadlock.
+ * alone would wait on `user` while a deletion waits on `conversation`, a deadlock.
  */
 test('migration 0027 and an account deletion lock their tables in one order', async (t) => {
     const { database, migrateRest } = await migratedTo(t, through26);

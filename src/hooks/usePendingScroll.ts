@@ -2,6 +2,10 @@
 
 import { type RefObject, useEffect, useRef } from 'react';
 
+/**
+ * Call the returned function just before the state update. The element scrolls into view once `deps`
+ * change, so it lands on the new content.
+ */
 export const usePendingScroll = (ref: RefObject<HTMLElement | null>, deps: unknown[]) => {
     const pending = useRef(false);
 

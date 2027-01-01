@@ -86,7 +86,8 @@ export type RunState = {
     failure: RunFailure | null;
     route: Route | null;
     actions: Record<number, PartAction>;
-    /** A later action that is loading or failed leaves the part it replaced in place. */
+    /** The last part an action answered, by part index. A later action that is loading or failed
+     *  leaves it in place. */
     answered: Record<number, Part>;
     previews: Record<SpecId, PreviewRows>;
 };

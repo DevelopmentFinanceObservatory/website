@@ -4,10 +4,10 @@ import type { StudioShareRequest } from './shareMode.ts';
 import { studioShareBody, type StudioShareBody } from './sharePayload.ts';
 
 /**
- * A snapshot whose frame has aged out of retention is made once more with every card stored. Every
- * other refusal passes through: a revoked or quarantined frame must not publish its saved values,
- * and a derived frame whose recipe is still being written may pin on a later ask. A snapshot past a
- * component page's limits is stored too.
+ * A canvas or conversation snapshot refused because a frame has aged out of retention is made once
+ * more with every card stored. Every other refusal passes through: a revoked or quarantined frame
+ * must not publish its saved values, and a derived frame whose recipe is still being written may
+ * pin on a later ask. A snapshot past a component page's limits is stored too.
  */
 export const makeStudioShare = async <T>(
     request: StudioShareRequest,

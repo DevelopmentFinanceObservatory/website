@@ -30,6 +30,7 @@ export const fetchDaySalt = (db: SaltDb, day: string): Promise<Buffer> =>
     db.transaction(async (tx) => {
         // One get-or-create at a time across every server, so a call for an earlier day cannot pass
         // the later-day check on a snapshot taken before another server's newer day committed.
+        // A server that stalls with the lock costs the others a null key after 2 s.
         await tx.execute(sql`set local lock_timeout = '2s'`);
         await tx.execute(sql`select pg_advisory_xact_lock(${SALT_LOCK})`);
         await tx.execute(sql`

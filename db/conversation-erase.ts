@@ -26,13 +26,14 @@ import { conversation, studioSessionOwner } from './schema.ts';
 export const SUMMARY_EVENT = 'conversation_erase_summary';
 export const FAILURE_EVENT = 'conversation_erase_failed';
 
-// A conversation that a run this long ago found unsaved counts as deleted: the day between two
-// runs, less their drift. A turn claims its owner row before the page's first save.
+// A conversation that a run at least this long ago found unsaved counts as deleted: the day between
+// two runs, less their drift. A turn claims its owner row before the page's first save.
 const UNSAVED_HOURS = 20;
 
 // Lets a turn that the proxy admitted just before the owner went reach the harness.
 const SETTLED_HOURS = 1;
 
+// At most the harness's cap (`MAX_ERASED_CONVERSATIONS` in dfo-ai).
 const BATCH = 25;
 
 const REQUEST_TIMEOUT_MS = 120_000;

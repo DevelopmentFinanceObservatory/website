@@ -1457,8 +1457,7 @@ span.slotMarked {
     }
 }
 
-// A heading menu's trigger that a fact's Change scrolls to first (`menuReveal.ts`) lands below the
-// fixed site header.
+// A heading menu's trigger that is scrolled into view lands below the fixed site header.
 .menuAnchor {
     scroll-margin-top: rem(100);
 }

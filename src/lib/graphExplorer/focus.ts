@@ -657,8 +657,9 @@ export const termKindWords = (model: Model, term: UsageTerm | undefined): string
 };
 
 /**
- * Names the kind and where the origin sits, such as "Property in the UN System Data Commons", so
- * two terms with one label read apart. Null for a dataset the model lacks.
+ * A term the model has no node for has its kind followed by where its origin sits, such as
+ * "Property in the UN System Data Commons", so two terms with one label read apart. Null for a
+ * dataset the model lacks.
  */
 export function centreHeading(
     model: Model,

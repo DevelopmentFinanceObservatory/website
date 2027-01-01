@@ -173,6 +173,7 @@ const underReference = (node: PageTree.Node, titles: Map<string, string>): PageT
 const text = (value: unknown): string | undefined =>
     typeof value === 'string' && value.trim() ? value.trim() : undefined;
 
+// Fumadocs' title falls back to the operationId, which reads as code.
 export const pageTitle = (page: ApiReferencePage): string => {
     const props = page.data.getOpenAPIPageProps();
     const [item] = props.operations ?? [];

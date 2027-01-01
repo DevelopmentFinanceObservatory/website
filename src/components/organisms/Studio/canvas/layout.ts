@@ -69,6 +69,7 @@ export const SPAN_MAX: Record<Widget['kind'], { w: number; h: number }> = {
     text: { w: 24, h: FITTED_ROWS_MAX },
 };
 
+// Three key numbers of this width and their gaps fit on a 46-cell line.
 export const KEY_NUMBER_START_W = 14;
 
 // Rows of empty space a table or a note may have at its foot, so the bottoms of a row can line up.

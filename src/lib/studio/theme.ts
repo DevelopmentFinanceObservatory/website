@@ -29,6 +29,7 @@ export type StudioTheme = {
     overrides: Partial<ThemeTokens>;
 };
 
+// The same colour as `$color-grid-bg-light`. No theme changes the canvas background.
 const CANVAS_BG = '#f7f7ee';
 
 const OUTLINE_FACE = 0.6;
@@ -354,6 +355,8 @@ export type ThemeDerived = ThemeTokens & {
     series: SeriesPair[];
 };
 
+/** `face` is the card face when the host paints another than the theme's, and the text contrast is
+ *  measured against it. */
 export const deriveTheme = (theme: StudioTheme, face?: string): ThemeDerived => {
     const preset = presetOf(theme);
     const resolved = resolveTokens(theme);

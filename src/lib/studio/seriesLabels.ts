@@ -1,7 +1,7 @@
 /**
  * Legend names for a chart's series. WHO and UN indicators spell the whole query out in every
- * series name, with one value telling them apart, so as they come they leave the plot no room, and
- * truncated they read identically.
+ * series name, with one value telling them apart. Shown whole, a few of those names leave the plot
+ * no room, and truncated they read identically.
  *
  * A label is parts joined by " / ", each with an optional "[key=value, ...]" list. A whole part or
  * entry that every series has at the same position is dropped. Text inside one is never cut, so a

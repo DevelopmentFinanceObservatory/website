@@ -77,6 +77,7 @@ const REFRESH_DEADLINE_MS = 75_000;
 // much at most.
 const PAGE_DEADLINE_MS = 4_000;
 
+// Shorter than a snapshot's, since the browser can fill a live card on current data as well.
 const LIVE_PAGE_DEADLINE_MS = 1_500;
 
 const LIVE_FILL_DEADLINE_MS = 10_000;
@@ -768,7 +769,8 @@ export type SlotCheck = (
     pin: SlotPin | null,
 ) => Promise<Failure | null>;
 
-/** Asking again about any other refusal will not change that the card has no data to serve. */
+/** Any other refusal is a 404 `not_found`: the card has no data to serve, and asking again will not
+ *  change that. */
 export const refusalFailure = ({ code, status }: { code: string; status?: number }): Failure =>
     PASSED_REFUSALS.some((passed) => passed === status)
         ? { code, status, retryable: false }

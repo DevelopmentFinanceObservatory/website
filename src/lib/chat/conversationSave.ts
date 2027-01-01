@@ -158,9 +158,9 @@ export type Stored = 'saved' | 'behind' | 'deleted';
  * Writes only the parts the save says its page `changed`, so a tab left open leaves what another
  * tab saved. A document with no `changed` replaces the stored one. One page's older snapshot that
  * arrives last changes nothing and still succeeds.
- * A save that writes the row gives the harness conversation it names an owner in the same
- * transaction, and a refused one claims nothing. A save naming a harness conversation nobody owns
- * is stored as a fork. A conversation its owner deleted is not stored again.
+ * A save that writes the row gives the harness conversation it names an owner, if it has none, in
+ * the same transaction, and a refused one claims nothing. A save naming a harness conversation
+ * nobody owns is stored as a fork. A conversation its owner deleted is not stored again.
  */
 export const saveConversation = async <TSchema extends Record<string, unknown>>(
     db: SaveDb<TSchema>,
@@ -168,6 +168,7 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
     { changed, ...document }: ConversationSave,
 ): Promise<Stored> =>
     db.transaction(async (tx) => {
+        // The lock makes another save of the row wait until this one is written.
         const [stored] = changed
             ? await tx
                   .select({ data: conversation.data })
@@ -224,6 +225,8 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
 
         if (written.length === 0) return answer;
 
+        // Read after the insert, which waits for a deletion under way, so the record of that deletion
+        // is seen.
         const deleted = await tx
             .select({ id: deletedConversation.id })
             .from(deletedConversation)

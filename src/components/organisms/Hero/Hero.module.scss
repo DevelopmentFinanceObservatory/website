@@ -142,10 +142,10 @@ $hero-text-stagger: 0.09s;
     justify-content: flex-start;
 
     // Each layer extends past the next by the same amount on both open sides: this one by 34 past
-    // `.inner`, `.inner` by 36 past `.core`. Change a height and the width follows, or the panels
-    // look lopsided. Absolutely positioned, so the percentage inside `band-offset()` reads the
-    // hero's width. In the layers below it would read their parent's, so each takes the offset from
-    // the parent that already has it.
+    // `.inner`, `.inner` by 36 past `.core`. A changed height needs the same change to the width, or
+    // the panels look lopsided. Absolutely positioned, so the percentage inside `band-offset()`
+    // reads the hero's width. In the layers below it would read their parent's, so each takes the
+    // offset from the parent that already has it.
     width: calc(#{rem(780)} + #{band-offset()});
     height: rem(430);
     background-color: var(--color-hero-wrapper);

@@ -13,8 +13,8 @@ export const VARIANT_COOKIE = 'studio_variant';
 export const variantOf = (value: string | undefined): StudioVariant =>
     value === 'classic' ? 'classic' : 'prompt';
 
-/** Off unless set, since every prompt request sends `hold_removals`, which a harness without it
- *  refuses. */
+/** Off for any value but these, since every prompt request sends `hold_removals`, which a harness
+ *  without it refuses. */
 export const promptEnabled = (value: string | undefined): boolean =>
     ['true', '1', 'on', 'yes'].includes(value?.trim().toLowerCase() ?? '');
 

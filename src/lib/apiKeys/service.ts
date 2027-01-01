@@ -365,6 +365,7 @@ export const createKeyService = ({
 
         accountQuota: quotaOf,
 
+        // The caller of each `admin` function has passed the admin gate. None checks it here.
         async adminList(email?: string): Promise<AdminKey[]> {
             const needle = email?.trim();
             const rows = await db

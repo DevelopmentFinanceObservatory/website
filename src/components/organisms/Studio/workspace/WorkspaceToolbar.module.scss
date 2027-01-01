@@ -75,8 +75,7 @@
     overflow: hidden;
 
     // Overflow clips at the padding edge, so the padding keeps descenders
-    // visible
-    // at the 0.9 line-height, and the margins cancel it.
+    // visible at the 0.9 line-height, and the margins cancel it.
     padding: 0.2em 0;
     margin-block: -0.2em;
     font: inherit;

@@ -67,7 +67,8 @@ export type SavedConversation = {
     // into another conversation drops both.
     saveWriter?: string;
     saveSeq?: number;
-    // The writer and number of the save that last wrote the session part. The server sets it.
+    // The writer and number of the save that last wrote the session part, which the server sets. In a
+    // save on its way, those of the session part the page opened.
     sessionSave?: [writer: string, seq: number];
 };
 

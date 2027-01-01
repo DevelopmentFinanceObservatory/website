@@ -478,8 +478,8 @@ export type AnswerEntityRequest = {
     text: string;
     role?: 'provider' | 'recipient' | 'place' | 'creditor' | 'debtor';
     members?: boolean;
-    /** True for an entity the question leaves out. Only a source's publisher is subtracted: for any
-     *  other entity the answer warns `query_qualifier_dropped`. */
+    /** True for an entity the question leaves out. A source's publisher leaves its source out. Any
+     *  other entity is not subtracted, and the answer warns `query_qualifier_dropped`. */
     exclude?: boolean;
 } & ({ node?: NodeId; name?: never } | { node?: never; name?: string });
 

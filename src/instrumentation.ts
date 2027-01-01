@@ -18,6 +18,7 @@ export async function register(): Promise<void> {
         return;
     }
 
+    // Sentry first, so that it catches a failure in the setup below.
     await import('../sentry.server.config');
 
     const { registerRequestLogging } = await import('./lib/proxy/requestLog');

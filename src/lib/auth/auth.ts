@@ -157,6 +157,8 @@ export const auth = betterAuth({
             }
         }),
     },
+    // `nextCookies()` goes last, as Better Auth asks, so that server actions and route handlers can
+    // set the session cookie.
     plugins: [...(emailOptions?.plugins ?? []), apiKeyPlugin(), nextCookies()],
 });
 

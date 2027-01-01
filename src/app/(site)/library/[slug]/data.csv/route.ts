@@ -12,8 +12,8 @@ type Context = { params: Promise<{ slug: string }> };
 export const dynamic = 'force-dynamic';
 
 // GET /library/<slug>/data.csv?card=&component_id=&revision=&spec_id=&content_version=
-// The first chart's file without `card`. The four pin values name a card and frame, and without
-// them it is the frame the slot serves. robots.txt leaves the route open while it closes /api/.
+// The first chart's file without `card`. The last four values name a card and frame, and without
+// them the file is on the frame the slot serves. robots.txt leaves the route open while it closes /api/.
 export const GET = async (request: NextRequest, { params }: Context) => {
     const view = await libraryView();
     const found = view === null ? null : await artifactBySlug((await params).slug);

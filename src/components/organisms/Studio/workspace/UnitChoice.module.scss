@@ -125,9 +125,8 @@
 
     gap: rem(10);
 
-    // Dimmed like a disabled button while its unit applies, but
-    // `aria-disabled`, so
-    // focus stays on it.
+    // Dimmed like a disabled button while its unit applies, but with
+    // `aria-disabled`, so focus stays on it.
     > button[aria-disabled="true"] {
         pointer-events: none;
         opacity: 0.45;

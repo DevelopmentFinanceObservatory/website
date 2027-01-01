@@ -685,8 +685,8 @@ const firstOfEachKey = (entries: ViewEntry[], seen = new Set<string>()): ViewEnt
         return true;
     });
 
-/** `partless` is for a declined answer, whose callout offers only asks. A no_data part's
- *  `alternatives` are its readings, and its refusal's are its edits. */
+/** `partless` is for a declined answer, whose callout offers only asks. `alternatives` are the
+ *  options and readings to offer: for a part, its own and its refusal's (`partAlternatives`). */
 export const refusalCallout = (
     refusal: Refusal,
     { partless = false, alternatives = refusal.alternatives ?? [] } = {},

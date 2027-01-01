@@ -9,7 +9,7 @@
     font-size: clamp(15px, calc(11px + 1vw), 18px);
 }
 
-// The whole viewport is the board's scroll container, since CanvasWidgets expects its parent to
+// The whole viewport is the board's scroll container, since Whiteboard expects its parent to
 // scroll.
 .sheet {
     position: fixed;

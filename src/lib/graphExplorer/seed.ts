@@ -311,6 +311,7 @@ export function seedsYml(name: string, columns: readonly SeedColumn[]): string {
 
 export type SeedQuery = {
     readonly dataset: string | null;
+    /** Null when the URL has no drop list, so the dataset's default applies. */
     readonly dropped: readonly string[] | null;
     readonly added: readonly string[];
 };

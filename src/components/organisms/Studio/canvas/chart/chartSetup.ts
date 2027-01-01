@@ -716,6 +716,8 @@ export const buildChartOptions = (
     return {
         responsive: true,
         maintainAspectRatio: false,
+        // On touch the tooltip comes on a tap, because a finger dragging across the plot pans the
+        // sheet.
         events: (touch
             ? ['click', 'mouseout']
             : [

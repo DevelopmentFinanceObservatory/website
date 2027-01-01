@@ -783,7 +783,8 @@ export type PlanPage = {
  * Each step's state comes from the activity lines that name it, whether or not the turn has a
  * reply: the harness sends a line for each step that finished or stopped, and none for a step the
  * run never reached. A plan with no such lines (a conversation rebuilt from the harness, an older
- * save) leaves its steps `unknown`. The answer step reads `in the reply` when no step drew a card.
+ * save) leaves its steps `unknown`. The answer step reads `in the reply` when no step drew a card,
+ * unless it failed or did not run.
  */
 export const planPageOf = (input: SessionInput, turn: number): PlanPage | null => {
     const turns = turnsOf(input);

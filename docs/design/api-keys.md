@@ -17,8 +17,8 @@ On the API the site takes these steps before the rate limit (`src/lib/proxy/acce
 
 1. Read the key from `Authorization: Bearer dfo_…` or `X-API-Key`. A value that does not start with `dfo_` is no key. Two different keys in one call get 400.
 2. Check the key's signed tag. A made-up key gets 401 with no database read and no count.
-3. Look up the SHA-256 hash, in a cache of about 60 seconds and then in the `apikey` table. A deleted key gets 401, and the call counts against its address.
-4. Count the call against the account's per-minute limit, then the key's daily cap if it has one, then the account's daily quota. A refusal stops the count, so one capped key cannot lock out the account's other keys. A valid key is never charged to its address.
+3. Look up the SHA-256 hash, in a cache of about 60 seconds and then in the `apikey` table. A deleted key gets 401. Where the site counts the call, it counts against the address.
+4. Count the call, except on `/v2/*`, where dfo-apis counts it. The count is against the account's per-minute limit, then the key's daily cap if it has one, then the account's daily quota. A refusal stops the count, so one capped key cannot lock out the account's other keys. A valid key is never charged to its address.
 
 ## Limits
 
@@ -49,6 +49,7 @@ Any client can load a page and get a token, so a token proves nothing about the 
 - **Limits belong to the account.** More keys, or a key deleted and made again, buy no more calls. So creating a key needs no throttle, and the cap of 5 keys (`API_KEYS_MAX_PER_ACCOUNT`) is housekeeping.
 - **The format is fixed:** `dfo_k_`, 32 random letters, an 8-character signed tag, and a 6-character checksum. Partners hold keys in it, and the SDKs check it. The checksum catches a mistyped key. The tag proves that the key was made here, which the checksum cannot, since this repository is public.
 - **The key is shown once.** Only its hash is stored. Neither the key nor the hash is logged, and request headers stay off Sentry events.
+- **A refusal does not say whether a key ever existed.** Unknown, deleted, and made-up keys get the same 401.
 - **No key in a query string,** because it leaks into access logs, browser history, and referrers.
 - **Revoking deletes the key.** Better Auth's API key plugin lets an owner switch a disabled key back on, so disabling is no revocation. There is no rotate action: create a key, then delete the old one.
 - **The check fails open.** While the key store cannot be reached, a key in the cache works until its entry expires, and any other call goes through as anonymous. Availability matters more than one account's limits during an outage.

@@ -708,6 +708,8 @@ export const useChat = (
         },
         [lists],
     );
+    // component_id → the revision the page has. A card-scoped turn sends both, and the contract
+    // rejects a stale revision.
     const revisionsRef = useRef(restoreCardRevisions(initial));
     // The harness's latest canvas manifest as this page saw it, whose ids are the harness cards the
     // canvas shows. A share's copy has no session, so it shows the canvas it was saved with.
@@ -1595,8 +1597,9 @@ export const useChat = (
             // the harness ends it, so the request counts as in flight and queued sends wait until
             // the conversation is free. A caller that ends the turn itself keeps the frames. A Stop
             // before the request left, or while it waits on another stream, sends nothing more.
-            // After that, the harness is asked to cancel the turn as soon as it has named it
-            // (stopAction).
+            // A Stop after the request left asks the harness to cancel the turn as soon as it has
+            // named it (stopAction), and only once: a second cancel on a switch would end the stream
+            // before the harness re-offers the plan.
             const halt = () => {
                 if (stopped || generationRef.current !== generation) {
                     return;
@@ -3131,8 +3134,8 @@ export const useChat = (
             }
 
             // A turn streaming elsewhere may have a later title than the stored one, so the read's
-            // title is left. A turn no stream has stored its title, and a resume does not send it
-            // again.
+            // title is left. A turn that no stream holds has stored its title, and a resume does not
+            // send the title again.
             if (read.title && !(read.turn?.status === 'running' && read.turn.lease_live)) {
                 onTitleRef.current?.(read.title, false);
             }

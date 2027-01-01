@@ -1,7 +1,7 @@
 /**
  * Checks every reply a test serves for a contract path, or for any path under `SCOPES`, against the
  * pinned strict contract (src/lib/search/v2/test/fixtures/runtime-openapi.strict.json). A path in
- * scope that no template matches is a violation at any status. It leaves unchecked the query
+ * scope that no template matches is a violation at any status. The check leaves out the query
  * string, bodies of other media types than JSON, a body whose read fails, and the events of a
  * stream, which the contract gives no schema but a string.
  *

@@ -732,6 +732,7 @@ export const placesOptionsOf = (
     };
 };
 
+// A wider span would make the years picker list thousands of years.
 const FIRST_OFFER_YEAR = 1900;
 const LAST_OFFER_YEAR = 2200;
 

@@ -36,6 +36,7 @@ export const adminFrom = (
         ? { id: user.id, email: user.email }
         : null;
 
+/** The key plugin's limit on a name. */
 export const MAX_LABEL_LENGTH = 32;
 
 export const parseLabel = (value: unknown): string | null => {

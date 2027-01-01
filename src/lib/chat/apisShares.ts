@@ -140,6 +140,7 @@ const MAX_TITLE = 300;
 const FIRST_HISTORY_PAGE = 100;
 const HISTORY_PAGE = 500;
 
+// The id comes from the viewer's URL, so only an id in dfo-apis' form reaches a path.
 const sharePath = (id: string): string => {
     if (!SHARE_ID.test(id)) {
         throw new SharesError('not_found', { status: 404 });
@@ -211,6 +212,8 @@ const refusalOf = async (
         ? 'frame_unavailable'
         : shareRefusal(status, body?.['code'], body?.['cause']);
     if (ownerWrite && res.status === 404 && (code === 'not_found' || code === 'share_not_found')) {
+        // A missing route answers the same 404, so only the share store's `share_not_found` cause
+        // proves that the share is gone.
         const gone = code === 'not_found' && body?.['cause'] === 'share_not_found';
         return new SharesError(gone ? 'share_not_found' : 'backend_refused', { status: 404 });
     }
@@ -319,7 +322,9 @@ const json = async (res: Response): Promise<Record<string, unknown>> => {
 
     try {
         body = asRecord(JSON.parse(text));
-    } catch {}
+    } catch {
+        // A body that is not JSON, such as a proxy's page, is refused below.
+    }
 
     if (!body) {
         throw new SharesError('backend_invalid');
@@ -726,6 +731,7 @@ export const ownerShareWrite = async (
     }
 
     if (action === 'snapshot') {
+        // A missing or hidden viewer record says nothing about the write token, so the token stays.
         const record = await readShare(backend, shareId);
         if (!record) return 'not_found';
         if (!SWITCHABLE_KINDS.includes(record.kind)) return 'unsupported_kind';

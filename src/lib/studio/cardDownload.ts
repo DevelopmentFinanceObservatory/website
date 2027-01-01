@@ -203,7 +203,7 @@ const STALE_CODES = new Set(['frame_expired', 'frame_not_served']);
 const STALE_LIVE =
     "This version of the card's data is no longer available. Reload the page for the newest data.";
 
-// The routes of old cards refuse as `request_invalid` a cell that Excel cannot have.
+// The routes of old cards refuse as `request_invalid` a cell that Excel cannot hold.
 const isFormatRefusal = (code: string | null, format: DatasetFormat | undefined): boolean =>
     code === 'format_unavailable' || (code === 'request_invalid' && format === 'xlsx');
 

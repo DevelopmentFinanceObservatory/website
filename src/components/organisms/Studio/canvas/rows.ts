@@ -458,10 +458,11 @@ export const setWidth = (state: RowsState, id: string, w: number): RowsState => 
     return fit(sized, id, report);
 };
 
-// A card's choices from `before` over its measurement in `now`. At the same width a card does not
-// report again, so a content card keeps its present fit and takes the earlier pad within its
-// present band, and a shape card takes its earlier height within that band. At another width a card
-// takes its earlier size whole and reports again.
+// A card's choices from `before` over its measurement in `now`. At the same width a content card
+// does not report again, so it keeps its present fit and takes the earlier pad within its present
+// band. A shape card takes its earlier height within that band, since one that measures again
+// keeps its present height when that is near its need. At another width a card takes its earlier
+// size whole and reports again.
 const restoredSize = (now: CardSize, before: CardSize): CardSize => {
     if (now.w !== before.w) return before;
     const next: CardSize = { ...withoutLine(now), ...lineState(before) };

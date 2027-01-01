@@ -129,7 +129,7 @@ const SourceDetail = ({ dcid, doc, now }: { dcid: string; doc: SourceDoc; now: s
     // block below is hidden when its data is missing, so the page never shows an empty heading.
     const { details, license, scope_and_units: scope, methodology, usage } = doc;
     // The origin registry's name for the publisher when the catalogue admits this source, else the
-    // graph's. The hero drops the publisher when this page's node is the publisher's.
+    // graph's. The hero drops the publisher when this page's node is the publisher's own.
     const publisher = details.source?.label ?? details.publisher;
     const origin = sourceOriginLine(
         dcid,

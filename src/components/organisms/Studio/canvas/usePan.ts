@@ -118,6 +118,7 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>, column = fals
     }, []);
 
     const flyTo = (cy: number, viewHeight: number) => {
+        // A lingering glide's frame loop would fight the smooth scroll.
         stopGlide();
         scrollerOf(boardRef)?.scrollTo({ top: cy - viewHeight / 2, behavior: 'smooth' });
     };

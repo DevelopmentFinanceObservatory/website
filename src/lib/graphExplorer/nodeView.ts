@@ -173,7 +173,7 @@ export function boxGaps(box: FocusBox, id: string, completeness: Completeness): 
     return role ? classListGaps(id, completeness) : [];
 }
 
-/** The declared properties can be `capped`, and those narrower classes use, `descendants`. */
+/** `capped` when declared properties are cut, `descendants` when those of narrower classes are. */
 export function classListGaps(id: string, completeness: Completeness): readonly ListGap[] {
     if (completeness.state === 'complete') return [];
     if (completeness.state === 'unresolved') return ['unresolved'];
@@ -270,9 +270,11 @@ export const needsNodeView = (full: Model, centre: Centre): boolean =>
     centre.kind === 'node' && full.node(centre.id)?.declared_by !== 'dfo';
 
 /**
- * A term the DFO document lacks draws from its centre's model once the node view lands. Until then,
- * or after a failure or refusal, it draws from the full model, unresolved, when something else
- * names it, and otherwise waits or shows the refusal alone.
+ * A term DFO does not declare draws from its centre's model once the node view lands. Until then, or
+ * after a failure or refusal, a term the DFO document has draws from the full model, unresolved. A
+ * term it lacks waits for the view, and draws from the full model after a failure. After a refusal
+ * it does so only when a usage document or terms list names it, and otherwise the refusal shows
+ * alone.
  *
  * `state` is null before the view's load starts, and `lastFailure` stays on show while a retry
  * loads.

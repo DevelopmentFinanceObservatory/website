@@ -254,11 +254,12 @@ const jobName = (table: Table, jobId: string): string =>
  * Never rejects, and takes at most `timeoutMs + cancelTimeoutMs + confirmTimeoutMs`.
  *
  * A small file (up to about 512 KiB) fits in the socket buffers, so the end of its read says
- * nothing of the send. The load is `kept`, with no cancel, only when the request cannot have
- * reached BigQuery whole or BigQuery refused it: 401 or 403, or 400 or 404 with a job id that then
- * reads as unknown. An aborted upload may create its job after a cancel that BigQuery refused with
- * a 404, so while the last cancel was refused that way, each read that finds the job running sends
- * another. Every error whose job may exist names the job, so it can be read or cancelled by hand.
+ * nothing of the send. Unless its job is read as failed, the load is `kept`, with no cancel, only
+ * when the request cannot have reached BigQuery whole or BigQuery refused it: 401 or 403, or 400 or
+ * 404 with a job id that then reads as unknown. An aborted upload may create its job after a cancel
+ * that BigQuery refused with a 404, so while the last cancel was refused that way, each read that
+ * finds the job running sends another. Every error whose job may exist names the job, so it can be
+ * read or cancelled by hand.
  */
 export const loadWithin = async ({
     table,

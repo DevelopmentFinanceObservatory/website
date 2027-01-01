@@ -79,7 +79,10 @@ export type MergeEntry = StudioExample & {
 
 const exampleKey = ({ kind, text }: StudioExample) => JSON.stringify([kind, text]);
 
-/** A text in `before` with no last time that the build lacks already has its row: left out. */
+/**
+ * Leaves out a text in `before` that has no last time and that the build does not offer: it was
+ * dropped after the export first ran, so the table already has its row.
+ */
 export const mergeEntries = (
     offered: readonly StudioExample[],
     before: readonly OfferedBefore[] = OFFERED_BEFORE_EXPORT,

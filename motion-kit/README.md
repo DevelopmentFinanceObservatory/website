@@ -116,7 +116,7 @@ What a capture changes:
 | `store/modules/<file>.json`   | Each file above as a Motion store document, ready to send                                                                                                        |
 | `preview.html`                | The film played in a browser. Not a module                                                                                                                       |
 
-The film's stylesheet has no motion. The manifest keeps the app's own, read in Chrome, as `animations`, `keyframes`, and `transitions`, and `animate` cues play it.
+The film's stylesheet has no `@font-face`, so the film loads Outfit and DM Mono itself. It has no motion either. The manifest keeps the app's own, read in Chrome, as `animations`, `keyframes`, and `transitions`, and `animate` cues play it.
 
 Open `preview.html` from disk to play and scrub the film. `?t=9.5` opens it at a time, and `?state=typed` at a captured state. It stands in for Motion's stage, so check the published film in Motion before you share it.
 

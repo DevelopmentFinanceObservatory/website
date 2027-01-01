@@ -1,4 +1,5 @@
-// The plugin leaves a sheet without Tailwind directives as it is, and so the site's SCSS.
+// The plugin leaves a sheet without Tailwind directives as it is, so the site's SCSS passes through
+// unchanged.
 const config = {
     plugins: {
         '@tailwindcss/postcss': {},
