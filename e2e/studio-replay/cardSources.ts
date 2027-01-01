@@ -283,7 +283,7 @@ export const CARD_SOURCES: Regression[] = [
 
         await slot.hover();
 
-        const grip = (await slot.locator('[data-nowave][data-no-drag]').boundingBox())!;
+        const grip = (await slot.locator('span[data-no-drag]:not([data-note])').boundingBox())!;
         const x = grip.x + grip.width / 2;
         const y = grip.y + grip.height / 2;
 
