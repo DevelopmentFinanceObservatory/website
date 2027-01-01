@@ -542,18 +542,6 @@ test('loadSourceDoc refuses a dcid whose segment could redirect the read, withou
 /** A source root as a v2 browse page lists it. */
 const sourceRoot = (id: string) => ({ id, kind: 'source', label: id, origin: 'dfo' });
 
-/** `entry` as `/v2` states it, with the origin of each dataset and provenance. */
-function v2Entry(entry: SourceCatalogueEntry) {
-    const origin = entry.data_commons.id;
-    const datasets = entry.datasets.map((dataset) => ({
-        ...dataset,
-        origin,
-        provenances: dataset.provenances.map((provenance) => ({ ...provenance, origin })),
-    }));
-
-    return { ...entry, datasets };
-}
-
 test('v2 source pages walk all source roots and keep catalogue card metadata', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now });
     process.env.V2_GRAPH_ENABLED = 'true';
@@ -571,14 +559,12 @@ test('v2 source pages walk all source roots and keep catalogue card metadata', a
                 ? json({
                       mode: 'browse',
                       kind: 'source',
-                      items: [{ ...sourceRoot(WFP.source.ref), catalogue: v2Entry(WFP) }],
+                      items: [{ ...sourceRoot(WFP.source.ref), catalogue: WFP }],
                   })
                 : json({
                       mode: 'browse',
                       kind: 'source',
-                      items: [
-                          { ...sourceRoot(WORLD_BANK.source.ref), catalogue: v2Entry(WORLD_BANK) },
-                      ],
+                      items: [{ ...sourceRoot(WORLD_BANK.source.ref), catalogue: WORLD_BANK }],
                       next_page_token: 'rest',
                   });
         }),
