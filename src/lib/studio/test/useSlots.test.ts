@@ -1392,6 +1392,24 @@ test('a board saved with a chart held under its least width opens with every car
     assert.deepEqual((await widthsOf([[['k'], ['w']]]))[0], [15, 0, 22]);
 });
 
+test('a card the saved rows do not name opens at its saved size', async () => {
+    const { initialLayout } = apart(['a', 'b'], 9);
+    const hook = ghostBoard({
+        widgets: [card('a', 1), card('b', 1)],
+        coming: [],
+        initialLayout,
+        initialOrder: [[['a']]],
+    });
+
+    await hook.settle();
+
+    const { rows, size } = hook.result().slots.rows;
+
+    assert.deepEqual(rows.flat(2), ['a', 'b']);
+    assert.deepEqual([size['b']?.w, size['b']?.h], [14, 9]);
+    hook.unmount();
+});
+
 test('on a phone every card and outline fills the column, a fading one too', async () => {
     // Its title and legend leave its plot little of the height a key number of
     // another question is raised to, so the packer narrows it.

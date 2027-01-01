@@ -10,6 +10,7 @@ import {
     deleteSavedConversation,
     readSavedConversation,
     saveConversation,
+    type Stored,
     sessionOwners,
 } from './conversationSave';
 import type { SavedConversation } from './history';
@@ -74,7 +75,7 @@ export const claimConversationOwner = (
 
 /** Insert, or write what the page changed; see saveConversation for that and who a harness conversation
  *  belongs to. */
-export const upsertConversation = (userId: string, saved: ConversationSave): Promise<boolean> =>
+export const upsertConversation = (userId: string, saved: ConversationSave): Promise<Stored> =>
     saveConversation(db, userId, saved);
 
 export const deleteConversation = (userId: string, id: string): Promise<void> =>

@@ -39,23 +39,27 @@ export const fetchConversation = async (id: string): Promise<SavedConversation |
 };
 
 /** What came of a save: `deleted` when the conversation was deleted, in
- *  another tab or on another device, so the site stores it no more. */
-export type SaveOutcome = 'saved' | 'failed' | 'deleted';
+ *  another tab or on another device, so the site stores it no more, and
+ *  `behind` when all of it was saved but the session part, since another page
+ *  wrote a newer one (withChanges). */
+export type SaveOutcome = 'saved' | 'behind' | 'failed' | 'deleted';
 
-// Later saves wait for this one, so one that never answers is given up.
-const SAVE_TIMEOUT_MS = 30_000;
+// Later saves wait for this one, so one that never answers is given up. A large one gets the time a
+// slow uplink (16 characters a millisecond, about 128 kbit/s) needs to send it.
+const saveTimeout = (body: string) => 30_000 + Math.ceil(body.length / 16);
 
 export const pushConversation = async (saved: ConversationSave): Promise<SaveOutcome> => {
     try {
+        const body = JSON.stringify(saved);
         const res = await fetch(`/api/conversations/${encodeURIComponent(saved.id)}`, {
             method: 'PUT',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(saved),
-            signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
+            body,
+            signal: AbortSignal.timeout(saveTimeout(body)),
         });
 
         if (res.ok) {
-            return 'saved';
+            return ((await res.json()) as { behind?: boolean }).behind ? 'behind' : 'saved';
         }
 
         console.warn('History save failed', res.status);

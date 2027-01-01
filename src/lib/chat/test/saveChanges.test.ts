@@ -19,32 +19,74 @@ const opened: SavedConversation = {
     layout: {},
 };
 
-test('a save that changed any of the session writes all of it, and none of the marks', () => {
-    // Another tab left the lost session, began a new one, and noted a card.
-    const stored: SavedConversation = {
-        ...opened,
-        sessionId: 'new',
-        messages: opened.messages.map((message) => ({ ...message, inherited: true as const })),
-        localIds: ['card-1'],
-        notes: { 'card-1': 'Mine' },
-    };
-    const sent: SavedConversation = {
-        ...opened,
-        messages: [...opened.messages, { role: 'bot', text: 'Here.' }],
-    };
-    const merged = withChanges(stored, sent, changesOf(opened, sent));
+// The stored copy after a save of `next` by a page that opened `base`.
+const after = (stored: SavedConversation, base: SavedConversation, next: SavedConversation) => {
+    const { saved, behind } = withChanges(
+        stored,
+        { ...next, sessionSave: base.sessionSave },
+        changesOf(base, { ...next, sessionSave: base.sessionSave }),
+    );
 
-    assert.deepEqual(JSON.parse(JSON.stringify(merged)), {
-        ...sent,
+    return { saved: JSON.parse(JSON.stringify(saved)) as SavedConversation, behind };
+};
+
+// A page's save number `saveSeq`.
+const by = (saveWriter: string, saveSeq: number) => ({ saveWriter, saveSeq });
+const turns = (turnCount: number) => ({
+    turnCount,
+    messages: Array.from({ length: turnCount }, (_, at) => ({
+        role: 'user' as const,
+        text: `Question ${at + 1}`,
+        turn: at + 1,
+    })),
+});
+
+test('a page writes the session part over the one it opened or wrote, and no newer one', () => {
+    const base = { ...opened, ...by('first', 3), sessionSave: ['first', 3] as [string, number] };
+    const answered = after(base, base, { ...base, ...turns(2), ...by('ours', 1) });
+
+    assert.equal(answered.behind, false);
+    assert.deepEqual([answered.saved.turnCount, answered.saved.sessionSave], [2, ['ours', 1]]);
+
+    // Its next save counts a refunded turn out, and the answer to the last may not have arrived.
+    const refunded = after(answered.saved, base, { ...base, sessionId: null, ...by('ours', 2) });
+
+    assert.deepEqual([refunded.behind, refunded.saved.sessionId], [false, null]);
+
+    // The other tab left the lost session, began a new one of four turns, and noted a card.
+    const theirs = after(base, base, {
+        ...base,
+        ...turns(4),
+        ...by('theirs', 1),
+        sessionId: 'new',
         notes: { 'card-1': 'Mine' },
-    });
+        withheld: { turns: [2], askedFrom: { '/a': 3 } },
+    }).saved;
+
+    for (const change of [
+        { canvas: { compositionId: 'c', revision: 2, ids: [] } as never, titles: { a: 'Aid' } },
+        { titles: { a: 'Aid' }, withheld: { turns: [1], askedFrom: { '/b': 2 } } },
+        { ...turns(2), titles: { a: 'Aid' } },
+    ]) {
+        const { saved, behind } = after(theirs, base, { ...base, ...change, ...by('ours', 1) });
+
+        assert.equal(behind, !('withheld' in change));
+        assert.deepEqual(saved, {
+            ...theirs,
+            ...by('ours', 1),
+            titles: { a: 'Aid' },
+            ...('withheld' in change && {
+                withheld: { turns: [2, 1], askedFrom: { '/a': 3, '/b': 2 } },
+            }),
+        });
+    }
 });
 
 test('a map that goes from absent to empty is written, and back', () => {
     const empty = { ...opened, mine: {} };
 
-    assert.deepEqual(withChanges(opened, empty, changesOf(opened, empty)).mine, {});
-    assert.equal(withChanges(empty, opened, changesOf(empty, opened)).mine, undefined);
+    assert.deepEqual(withChanges(opened, empty, changesOf(opened, empty)).saved.mine, {});
+    assert.equal(withChanges(empty, opened, changesOf(empty, opened)).saved.mine, undefined);
 });
 
 test('a list that repeats a part costs no more than the part', { timeout: 5_000 }, () => {
@@ -69,7 +111,7 @@ test('a list that repeats a part costs no more than the part', { timeout: 5_000 
 test('saves go one at a time, the latest of those waiting next, with what a failed one may have left', async () => {
     const sent: { save: ConversationSave; answer: (outcome: SaveOutcome) => void }[] = [];
     const settled = () => new Promise((resolve) => setImmediate(resolve));
-    const save = createSaveQueue(
+    const { save } = createSaveQueue(
         { ...opened, notes: {} },
         (each) => new Promise((answer) => sent.push({ save: each, answer })),
     );
@@ -101,4 +143,33 @@ test('saves go one at a time, the latest of those waiting next, with what a fail
     await settled();
     assert.deepEqual(sent[3]!.save.changed, []);
     assert.deepEqual(await Promise.all(outcomes), ['failed', 'failed', 'failed']);
+});
+
+test('a page behind another says so with every save until it opens the newer document, with its own marks', async () => {
+    const answers: SaveOutcome[] = ['behind', 'behind'];
+    const sent: ConversationSave[] = [];
+    const { save, over } = createSaveQueue(
+        { ...opened, sessionSave: ['first', 1] },
+        async (each) => {
+            sent.push(each);
+
+            return answers[sent.length - 1]!;
+        },
+    );
+    const page = { ...opened, ...turns(2), ...by('ours', 1) };
+
+    await save(page);
+    await save(page);
+    assert.deepEqual(
+        sent.map((each) => [each.sessionSave, each.changed]),
+        [
+            [['first', 1], [['session']]],
+            [['first', 1], [['session']]],
+        ],
+    );
+
+    const newer: SavedConversation = { ...opened, ...turns(4), sessionSave: ['theirs', 1] };
+    const { turnCount, notes } = over(newer, { ...page, notes: { a: 'Late' } });
+
+    assert.deepEqual([turnCount, notes], [4, { a: 'Late' }]);
 });

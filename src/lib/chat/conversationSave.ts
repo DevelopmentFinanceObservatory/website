@@ -3,7 +3,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { forkOf } from './fork.ts';
 import type { SavedConversation } from './history.ts';
-import { type ConversationSave, hasChanges, withChanges } from './saveChanges.ts';
+import { type ConversationSave, hasChanges, sessionSaveOf, withChanges } from './saveChanges.ts';
 
 import { isConversationId } from '../studio/studioAccess.ts';
 
@@ -184,6 +184,9 @@ const keepsName = sql`coalesce(
 )`;
 const keptName = sql`coalesce(${kept} ->> 'typed', ${sent} ->> 'written', ${conversation.title})`;
 
+/** What saveConversation did: `behind` when it left the session part another page wrote since. */
+export type Stored = 'saved' | 'behind' | 'deleted';
+
 /**
  * Insert `userId`'s saved conversation, or write to the stored one the parts the
  * save says its page `changed` (withChanges), so a tab left open leaves what
@@ -200,13 +203,13 @@ const keptName = sql`coalesce(${kept} ->> 'typed', ${sent} ->> 'written', ${conv
  * save refused because the id is another account's, or because it is older,
  * claims nothing. A save naming a harness conversation nobody owns is stored
  * naming none, as a fork (forkOf). A conversation its owner deleted is not stored again, and
- * the answer is then false.
+ * the answer is then `deleted`.
  */
 export const saveConversation = async <TSchema extends Record<string, unknown>>(
     db: SaveDb<TSchema>,
     userId: string,
     { changed, ...document }: ConversationSave,
-): Promise<boolean> =>
+): Promise<Stored> =>
     db.transaction(async (tx) => {
         // The lock holds another save of the row until this one is written.
         const [stored] = changed
@@ -216,10 +219,14 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
                   .where(and(eq(conversation.id, document.id), eq(conversation.userId, userId)))
                   .for('update')
             : [];
-        const saved =
+        const { saved, behind } =
             changed && stored
                 ? withChanges(stored.data as SavedConversation, document, changed)
-                : document;
+                : {
+                      saved: { ...document, sessionSave: sessionSaveOf(document) },
+                      behind: false,
+                  };
+        const answer = behind ? 'behind' : 'saved';
         const values = {
             id: saved.id,
             userId,
@@ -261,7 +268,7 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
             })
             .returning({ id: conversation.id });
 
-        if (written.length === 0) return true;
+        if (written.length === 0) return answer;
 
         // Read after the insert, which waits for a deletion under way, so the
         // record of that deletion is seen.
@@ -273,7 +280,7 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
         if (deleted.length > 0) {
             await tx.delete(conversation).where(eq(conversation.id, saved.id));
 
-            return false;
+            return 'deleted';
         }
 
         if (saved.sessionId) {
@@ -293,7 +300,7 @@ export const saveConversation = async <TSchema extends Record<string, unknown>>(
             }
         }
 
-        return true;
+        return answer;
     });
 
 /**

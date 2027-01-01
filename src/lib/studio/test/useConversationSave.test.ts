@@ -182,12 +182,24 @@ test('a reopened board and its next save hold every part of the board', async (t
     // A save refused because the conversation was deleted says so, until the page opens another.
     t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 410 }));
     t.mock.method(console, 'warn', () => {});
-    assert.equal(hook.result().deleted, false);
+    assert.equal(hook.result().notice, null);
     hook.result().flush();
     await hook.settle();
-    assert.equal(hook.result().deleted, true);
+    assert.equal(hook.result().notice, 'deleted');
     hook.result().track('conv-2', {});
     await hook.settle();
-    assert.equal(hook.result().deleted, false);
+    assert.equal(hook.result().notice, null);
+
+    // One that met a newer session part asks for it, and says so until the reader goes on.
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true, behind: true }));
+    hook.result().flush();
+    await hook.settle();
+    assert.deepEqual(hook.result().behind, { id: 'conv-2' });
+    hook.result().track('conv-2', {});
+    await hook.settle();
+    assert.deepEqual([hook.result().behind, hook.result().notice], [null, 'behind']);
+    hook.result().goOn();
+    await hook.settle();
+    assert.equal(hook.result().notice, null);
     hook.unmount();
 });

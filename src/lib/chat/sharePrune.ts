@@ -11,7 +11,7 @@ export type ShareKind = 'conversation' | 'canvas' | 'card' | 'search';
 // stores the fields marked true and no other, so a request cannot carry extra
 // fields into the table. Keyed by the type, so a new field fails to compile
 // until it is listed here. The owner page's save order (`saveWriter`,
-// `saveSeq`) stays out of a share.
+// `saveSeq`, `sessionSave`) stays out of a share.
 const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     id: true,
     sessionId: true,
@@ -46,6 +46,7 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     withheld: true,
     saveWriter: false,
     saveSeq: false,
+    sessionSave: false,
 };
 
 const savedFields = (saved: SavedConversation): SavedConversation => ({

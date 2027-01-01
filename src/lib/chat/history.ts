@@ -111,6 +111,9 @@ export type SavedConversation = {
     // copy into another conversation (forkOf, pruneForShare) drops both.
     saveWriter?: string;
     saveSeq?: number;
+    // The writer and number of the save that last wrote the session part (saveChanges.ts). In a save
+    // on its way, those of the session part the page opened. The server sets it.
+    sessionSave?: [writer: string, seq: number];
 };
 
 export type ShareMark = {

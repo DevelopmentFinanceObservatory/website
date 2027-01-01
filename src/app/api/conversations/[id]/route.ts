@@ -81,7 +81,9 @@ export const PUT = async (request: Request, { params }: Params) => {
         );
     }
 
-    if (!(await upsertConversation(user.id, body))) {
+    const stored = await upsertConversation(user.id, body);
+
+    if (stored === 'deleted') {
         return problem({
             status: 410,
             code: 'conversation_deleted',
@@ -90,7 +92,7 @@ export const PUT = async (request: Request, { params }: Params) => {
         });
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, behind: stored === 'behind' });
 };
 
 export const DELETE = async (_request: Request, { params }: Params) => {

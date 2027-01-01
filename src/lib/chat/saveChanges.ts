@@ -12,7 +12,7 @@ export const MAX_SAVE_CHANGES = 10_000;
 
 // The fields that describe one state of the harness session. Messages of one session beside the id
 // of another count turns the session never held, so they are written together.
-const SESSION = 'session';
+export const SESSION = 'session';
 const SESSION_FIELDS: readonly string[] = [
     'sessionId',
     'componentRefs',
@@ -25,10 +25,25 @@ const SESSION_FIELDS: readonly string[] = [
     'owedRemovals',
     'graceIds',
     'graceTurn',
-    'withheld',
 ] satisfies (keyof SavedConversation)[];
 
-// The reader's marks, whose entries stand alone: a map by card id, or a list of cards or card ids.
+// The document with the two parts of `withheld` as fields of their own, so each merges by entry.
+const flat = ({ withheld, ...rest }: SavedConversation) => ({
+    ...rest,
+    withheldTurns: withheld?.turns ?? [],
+    withheldFrom: withheld?.askedFrom ?? {},
+});
+const unflat = ({
+    withheldTurns: turns,
+    withheldFrom: askedFrom,
+    ...rest
+}: ReturnType<typeof flat>): SavedConversation => ({
+    ...rest,
+    withheld: turns.length > 0 ? { turns, askedFrom } : undefined,
+});
+
+// The marks on a conversation, whose entries stand alone: a map by card id or address, or a list of
+// cards, card ids or turns.
 const MARKS: ReadonlySet<string> = new Set([
     'views',
     'ratios',
@@ -42,7 +57,9 @@ const MARKS: ReadonlySet<string> = new Set([
     'textCards',
     'pinnedIds',
     'removedIds',
-] satisfies (keyof SavedConversation)[]);
+    'withheldTurns',
+    'withheldFrom',
+] satisfies (keyof ReturnType<typeof flat>)[]);
 
 // What every save sets.
 const stampOf = ({ id, updatedAt, saveWriter, saveSeq }: SavedConversation) => ({
@@ -51,6 +68,13 @@ const stampOf = ({ id, updatedAt, saveWriter, saveSeq }: SavedConversation) => (
     saveWriter,
     saveSeq,
 });
+
+/** What `sessionSave` holds once `saved` writes the session part. */
+export const sessionSaveOf = ({
+    saveWriter,
+    saveSeq,
+}: SavedConversation): SavedConversation['sessionSave'] =>
+    saveWriter === undefined || saveSeq === undefined ? undefined : [saveWriter, saveSeq];
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null;
@@ -77,8 +101,8 @@ export const changesOf = (
     next: SavedConversation,
     also: readonly SaveChange[] = [],
 ): SaveChange[] => {
-    const from: Record<string, unknown> = { ...base };
-    const to: Record<string, unknown> = { ...next };
+    const from: Record<string, unknown> = flat(base);
+    const to: Record<string, unknown> = flat(next);
     const stamp = stampOf(next);
 
     const parts = Object.keys({ ...from, ...to }).flatMap((field): SaveChange[] => {
@@ -99,20 +123,34 @@ export const changesOf = (
     return [...new Map([...parts, ...also].map((part) => [JSON.stringify(part), part])).values()];
 };
 
-/** `stored` with the `changed` parts of `sent`, so what another page saved in the others stays. */
+/**
+ * `stored` with the `changed` parts of `sent`, so what another page saved in the others stays. The
+ * session part is written only over the one the page opened (`sent.sessionSave`) or over one the
+ * page wrote. Otherwise another page wrote it since, it stays, and `behind` is true.
+ */
 export const withChanges = (
     stored: SavedConversation,
     sent: SavedConversation,
     changed: readonly SaveChange[],
-): SavedConversation => {
-    const from: Record<string, unknown> = { ...sent };
-    const merged: SavedConversation & Record<string, unknown> = { ...stored };
+): { saved: SavedConversation; behind: boolean } => {
+    const from: Record<string, unknown> = flat(sent);
+    const merged: ReturnType<typeof flat> & Record<string, unknown> = flat(stored);
+    const last = stored.sessionSave;
+    const current =
+        same(last, sent.sessionSave) || (last !== undefined && last[0] === sent.saveWriter);
+    let behind = false;
 
     for (const [part, changes] of Map.groupBy(changed, ([name]) => name)) {
         const given = from[part];
 
         if (part === SESSION) {
+            behind = !current;
+
+            if (behind) continue;
+
             for (const field of SESSION_FIELDS) merged[field] = from[field];
+
+            merged.sessionSave = sessionSaveOf(sent);
         } else if (!isObject(given) || changes.some(([, entry]) => entry === undefined)) {
             merged[part] = given;
         } else {
@@ -129,7 +167,7 @@ export const withChanges = (
         }
     }
 
-    return { ...merged, ...stampOf(sent) };
+    return { saved: { ...unflat(merged), ...stampOf(sent) }, behind };
 };
 
 /** Whether `changed` is absent or a list of at most MAX_SAVE_CHANGES parts. */

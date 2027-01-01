@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CanvasDocument } from './useCanvasDocument';
 import type { useChat } from './useChat';
 import type { SavedBoard } from '../canvas/useSlots';
+import type { SaveNoticeKind } from '../workspace/SaveNotice';
 
 import type { CardLayout, ReaderMarks, SavedConversation } from '@/lib/chat/history';
 import { pushConversation } from '@/lib/chat/historyClient';
@@ -157,8 +158,12 @@ export const useConversationSave = ({
     // Callers waiting on a conversation's next save (whenSaved).
     const [waiters] = useState(createSaveWaiters);
     const queueRef = useRef(createSaveQueue(undefined, pushConversation));
-    // The conversation a save was refused for, since it was deleted.
-    const [deletedId, setDeletedId] = useState<string | null>(null);
+    // What a save met that the reader is told (SaveNotice).
+    const [met, setMet] = useState<{ id: string; notice: SaveNoticeKind } | null>(null);
+    // The conversation whose session part another page wrote since this one
+    // opened it, until this page opens that one. A new object for each save
+    // that finds it so.
+    const [behind, setBehind] = useState<{ id: string } | null>(null);
 
     const persistNow = useCallback(() => {
         const saved = buildSnapshot();
@@ -166,10 +171,14 @@ export const useConversationSave = ({
         if (saved) {
             const answered = waiters.sending(saved.id);
 
-            void queueRef.current(saved).then((outcome) => {
-                answered(outcome === 'saved');
+            void queueRef.current.save(saved).then((outcome) => {
+                answered(outcome === 'saved' || outcome === 'behind');
 
-                if (outcome === 'deleted') setDeletedId(saved.id);
+                if (outcome === 'deleted' || outcome === 'behind') {
+                    setMet({ id: saved.id, notice: outcome });
+                }
+
+                if (outcome === 'behind') setBehind({ id: saved.id });
             });
         }
     }, [buildSnapshot, waiters]);
@@ -374,14 +383,30 @@ export const useConversationSave = ({
             padsRef.current = pads;
             mineRef.current = mine;
             setOpened({ id, layout, order, pads, mine });
+            setBehind(null);
             waiters.track(id);
         },
         [waiters],
     );
 
+    // `newer`, the document the server holds, with what this page changed and
+    // has not saved.
+    const over = useCallback(
+        (newer: SavedConversation): SavedConversation => {
+            const page = buildSnapshot();
+
+            return page ? queueRef.current.over(newer, page) : newer;
+        },
+        [buildSnapshot],
+    );
+    // The reader read the notice of a newer session part and went on.
+    const goOn = useCallback(() => setMet((now) => (now?.notice === 'behind' ? null : now)), []);
+
     return {
-        /** Whether the open conversation was deleted elsewhere, so it is not saved. */
-        deleted: opened.id !== null && opened.id === deletedId,
+        notice: met !== null && met.id === opened.id ? met.notice : null,
+        behind: behind !== null && behind.id === opened.id ? behind : null,
+        over,
+        goOn,
         openedLayout: opened.layout,
         openedOrder: opened.order,
         openedPads: opened.pads,

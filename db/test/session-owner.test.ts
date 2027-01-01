@@ -618,14 +618,14 @@ test('a deleted conversation stays deleted when another tab saves it', async (t)
         { id: 'user-ana', name: 'Ana', email: 'ana@example.org' },
         { id: 'user-ben', name: 'Ben', email: 'ben@example.org' },
     ]);
-    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), true);
+    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), 'saved');
 
     // Another account's delete removes nothing and records nothing.
     await deleteSavedConversation(db, 'user-ben', 'conv-ana');
-    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), true);
+    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), 'saved');
 
     await deleteSavedConversation(db, 'user-ana', 'conv-ana');
-    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), false);
+    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), 'deleted');
     assert.deepEqual(await ids(), []);
 
     // A save that waits for a deletion under way sees it once it lands.
@@ -645,7 +645,7 @@ test('a deleted conversation stays deleted when another tab saves it', async (t)
     await deleting.query('commit');
     deleting.release();
 
-    assert.equal(await late, false);
+    assert.equal(await late, 'deleted');
     assert.deepEqual(await ids(), []);
 });
 
@@ -714,6 +714,35 @@ test('a save from a tab left open keeps what another tab saved', async (t) => {
         textCards: [text('text-1', 'edited'), text('text-2'), text('text-3')],
         shownRows: { 'card-2': 5 },
     });
+
+    // The other tab moved on to a new harness conversation. The tab left open
+    // pins a card, which its canvas holds, and then finds withdrawn data.
+    const page = (saveWriter: string, next: Partial<SavedConversation>) => {
+        const sent = { ...opened, ...next, saveWriter, saveSeq: 1 };
+
+        return saveConversation(db, 'user-ana', { ...sent, changed: changesOf(opened, sent) });
+    };
+
+    assert.equal(await page('theirs', { sessionId: 'harness-2', turnCount: 4 }), 'saved');
+    assert.equal(
+        await page('ours', { canvas: { compositionId: 'c' } as never, ratios: { 'card-1': 2 } }),
+        'behind',
+    );
+    assert.equal(await page('ours', { withheld: { turns: [1], askedFrom: {} } }), 'saved');
+
+    const [kept] = await db.select().from(conversation);
+    const { turnCount, canvas, ratios, withheld } = kept?.data as SavedConversation;
+
+    assert.deepEqual(
+        { turnCount, canvas, ratios, withheld },
+        {
+            turnCount: 4,
+            canvas: undefined,
+            ratios: { 'card-1': 2 },
+            withheld: { turns: [1], askedFrom: {} },
+        },
+    );
+    assert.equal(kept?.turnCount, 4);
 });
 
 test('a save from a tab that missed a rename leaves the name the reader chose last', async (t) => {
