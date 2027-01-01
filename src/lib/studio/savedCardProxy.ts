@@ -7,6 +7,8 @@ import { forward, type ForwardOptions } from '../proxy/forward';
 import { requestInvalidProblem } from '../proxy/problem';
 import { searchApiBase } from '../searchApi';
 
+import { bundleOf } from './slotCards';
+
 export const forwardSavedCard = async (
     req: NextRequest,
     options: Pick<
@@ -29,18 +31,22 @@ export const savedCardFile = async (
     const query = req.nextUrl.searchParams;
     const parsedRevision = savedRevision(revision);
     const format = query.get('format') ?? 'csv';
-    const bundle = query.get('bundle') ?? 'true';
+    const bundle = bundleOf(query);
 
     if (
         parsedRevision === undefined ||
         !['csv', 'xlsx', 'parquet'].includes(format) ||
-        !['true', 'false'].includes(bundle) ||
+        bundle === undefined ||
         query.size !== Number(query.has('format')) + Number(query.has('bundle'))
     ) {
         return requestInvalidProblem('A saved card download needs a revision, format and bundle.');
     }
 
-    const file = new URLSearchParams({ revision: String(parsedRevision), format, bundle });
+    const file = new URLSearchParams({
+        revision: String(parsedRevision),
+        format,
+        bundle: String(bundle),
+    });
 
     return forwardSavedCard(req, {
         target: new URL(`${legacyDrawingDataPath(id)}?${file}`, searchApiBase()).href,

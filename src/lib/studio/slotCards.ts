@@ -729,6 +729,10 @@ const BUNDLE_VALUES = new Map([
     ...['0', 'false', 'f', 'no', 'n', 'off'].map((value) => [value, false] as const),
 ]);
 
+/** The `bundle` a data file's query names, true where it names none, undefined for no boolean. */
+export const bundleOf = (query: URLSearchParams): boolean | undefined =>
+    BUNDLE_VALUES.get((query.get('bundle') ?? 'true').toLowerCase());
+
 /** The 400 `request_invalid` of a query that names some of the pin values
  *  and not the others (`slotPinOfQuery` null). */
 export const pinInvalidResponse = (): Response =>
@@ -1133,7 +1137,7 @@ export const slotDataResponse = async (
         );
     }
 
-    const bundle = BUNDLE_VALUES.get((query.get('bundle') ?? 'true').toLowerCase());
+    const bundle = bundleOf(query);
 
     if (bundle === undefined) {
         return requestInvalidProblem('Give bundle as true or false.', undefined, NO_STORE);

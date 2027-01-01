@@ -7,6 +7,7 @@ import test, { type TestContext } from 'node:test';
 import '../../test/nextCacheStub.ts';
 import { problemReply } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
+import { slotRead } from '../../studio/test/fixtures/component-read.ts';
 import { setEnv, withMetadata } from '../../test/siteProof.ts';
 import contract from '../route-tombstones.json' with { type: 'json' };
 
@@ -109,23 +110,25 @@ test('a cited file address redirects to the stored file', async (t) => {
 test('a file that is not stored is written by v2 for a dataset version, and is gone for a result', async (t) => {
     serve(t, () => problemReply(404, 'version_unknown'));
 
-    for (const [query, format] of [
-        ['', 'bundle'],
-        ['?format=xlsx&bundle=false', 'xlsx'],
-        ['?bundle=false&layout=frame', 'frame'],
+    const v2 = `/v2/datasets/${spec}/versions/${cv}/data`;
+
+    for (const [query, written] of [
+        ['', `/api/version-download/${spec}/${cv}`],
+        ['?format=xlsx&bundle=False', `${v2}?format=xlsx`],
     ]) {
         const answer = await get(`/api/datasets/${spec}/${cv}/file${query}`);
 
         assert.equal(answer.status, 302);
-        assert.equal(
-            answer.headers.get('location'),
-            `/v2/datasets/${spec}/versions/${cv}/data?format=${format}`,
-        );
+        assert.equal(answer.headers.get('location'), written);
     }
 
     for (const path of [
         `/api/datasets/${spec}/${cv}/files/${digest}`,
+        // v2 writes no bundle of another format, and no frame under these names.
+        `/api/datasets/${spec}/${cv}/file?format=parquet`,
+        `/api/datasets/${spec}/${cv}/file?bundle=false&layout=frame`,
         `/api/datasets/derived/${ops}/${ocv}/file`,
+        `/api/datasets/${ops}/${ocv}/file`,
         `/api/datasets/exports/${exported}`,
     ]) {
         const answer = await get(path);
@@ -149,6 +152,11 @@ test('withdrawn data stays closed at its file addresses, and a failed read can b
         assert.equal(answer.status, 410, path);
         assert.equal((await answer.json()).code, 'version_withdrawn');
     }
+
+    reply = () => problemReply(403, 'licence_not_redistributable');
+    const forbidden = await get(`/api/datasets/exports/${exported}`);
+
+    assert.equal(forbidden.status, 410);
 
     reply = () => problemReply(503, 'service_unavailable');
     const failed = await get(`/api/datasets/${spec}/${cv}/file`);
@@ -205,7 +213,9 @@ test("a share slot's data address gives the rows of a card that its page shows, 
                   { headers: { 'cache-control': 'no-store' } },
               )
             : contractExempt(
-                  new Response('rows', { headers: { 'content-type': 'text/csv' } }),
+                  path === `${share}/slots/1`
+                      ? Response.json(slotRead(card, 2, frame))
+                      : new Response('rows', { headers: { 'content-type': 'text/csv' } }),
                   'only the relay of the body is tested',
               ),
     );
@@ -216,9 +226,17 @@ test("a share slot's data address gives the rows of a card that its page shows, 
     assert.equal(open.headers.get('access-control-allow-origin'), '*');
     assert.equal(calls.at(-1), `${share}/slots/1/data?format=json&bundle=false`);
 
+    const frameOnly = await get(
+        `/api/presentation/shares/Ab3dEf7h/slots/1/data?spec_id=${spec}&content_version=${cv}`,
+    );
+
+    assert.equal(frameOnly.status, 200);
+    assert.match(calls.at(-1) ?? '', new RegExp(`component_id=${card}&revision=2`));
+
     calls.length = 0;
     const closed = await get('/api/presentation/shares/Ab3dEf7h/slots/2/data?format=csv');
 
-    assert.equal(closed.status, 404);
+    assert.equal(closed.status, 410);
+    assert.equal((await closed.json()).code, 'route_removed');
     assert.ok(calls.every((path) => !path.includes('/data')));
 });

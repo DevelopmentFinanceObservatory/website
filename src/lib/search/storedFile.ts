@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server';
 
 import { limitHeaders, type LimitScope } from '@/lib/proxy/access';
 import { apisCall } from '@/lib/apis/call';
+import { asRecord } from '@/lib/asRecord';
 import { apisFirstPartyFetch } from '@/lib/apisAuth';
 import { countAnonymous } from '@/lib/proxy/forward';
 import {
@@ -122,10 +123,15 @@ const readStoredFile = async (member: string, signal?: AbortSignal): Promise<Fil
             ? AbortSignal.any([signal, AbortSignal.timeout(VERSION_READ_TIMEOUT_MS)])
             : AbortSignal.timeout(VERSION_READ_TIMEOUT_MS),
     }).catch(() => null);
-    if (response?.status === 404 || response?.status === 409 || response?.status === 410) {
+    if (response && [403, 404, 409, 410].includes(response.status)) {
         const body: unknown = await response.json().catch(() => null);
         const replacement = response.status === 410 && versionReplacement(body);
         if (replacement) return { status: 410, message: THIS_VERSION_REPLACED, ...replacement };
+
+        // Any other 403 refuses the site's own proof, which says nothing of the file.
+        if (response.status === 403 && asRecord(body)?.code !== 'licence_not_redistributable') {
+            return { status: 502, message: 'The file could not be read' };
+        }
 
         return isWithdrawnRefusal(body)
             ? { status: 410, message: THIS_VERSION_WITHDRAWN }

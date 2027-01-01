@@ -13,9 +13,9 @@ import {
     type FileResult,
 } from '@/lib/search/storedFile';
 import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
-import { cachedSlotCheck } from '@/lib/share/cachedReads';
+import { cachedShareCards, cachedSlotCheck } from '@/lib/share/cachedReads';
 import { savedCardFile } from '@/lib/studio/savedCardProxy';
-import { slotDataResponse } from '@/lib/studio/slotCards';
+import { bundleOf, slotDataResponse } from '@/lib/studio/slotCards';
 
 import { datasetReadAllowOrigin } from './datasetCors';
 import { legacyRoute } from './legacyRoutes';
@@ -37,27 +37,34 @@ type Rendering = Parameters<typeof readStoredRendering>[1];
 /** The rendering a version 1 file address names, or null for one with any other selection. */
 const renderingOf = (query: URLSearchParams): Rendering | null => {
     const format = query.get('format') ?? 'csv';
-    const bundle = query.get('bundle') ?? 'true';
+    const bundle = bundleOf(query);
     const layout = query.get('layout');
 
     if (
         (format !== 'csv' && format !== 'xlsx' && format !== 'parquet') ||
-        (bundle !== 'true' && bundle !== 'false') ||
+        bundle === undefined ||
         (layout !== null && layout !== 'frame') ||
         [...query.keys()].some((name) => !['format', 'bundle', 'layout'].includes(name))
     ) {
         return null;
     }
 
-    return { format, bundle: bundle === 'true', frame: layout !== null };
+    return { format, bundle, frame: layout !== null };
 };
 
-const versionData = (
+/** Where v2 writes the rendering of a version again, or null for one that it does not write. */
+const versionFile = (
     specId: string,
     contentVersion: string,
     { format, bundle, frame }: Rendering,
-): string =>
-    `/v2/datasets/${specId}/versions/${contentVersion}/data?format=${bundle ? 'bundle' : frame ? 'frame' : format}`;
+): string | null => {
+    if (frame) return null;
+
+    if (!bundle) return `/v2/datasets/${specId}/versions/${contentVersion}/data?format=${format}`;
+
+    // This address falls back to the CSV of a version that has no bundle.
+    return format === 'csv' ? `/api/version-download/${specId}/${contentVersion}` : null;
+};
 
 const datasetFile = async (
     req: NextRequest,
@@ -90,11 +97,9 @@ const datasetFile = async (
         return allowance.refusal;
     }
 
-    const derived =
-        path === CITED_FILE_PATHS.derivedFile || path === CITED_FILE_PATHS.derivedDigest;
     const version = () => ({
-        specId: value(derived ? 'ops' : 'dataset'),
-        contentVersion: value(derived ? 'ocv' : 'version'),
+        specId: value('ops') || value('dataset'),
+        contentVersion: value('ocv') || value('version'),
     });
     const read = (): Promise<FileResult> => {
         if (path === CITED_FILE_PATHS.export) return readStoredExport(value('id'), req.signal);
@@ -123,24 +128,45 @@ const datasetFile = async (
     if (file.status === 502) return unreachableProblem(file.message, headers);
 
     // The API can write a dataset version again in another format. A computed result it cannot.
-    return rendering && !derived
-        ? redirect(versionData(version().specId, version().contentVersion, rendering))
-        : null;
+    const { specId, contentVersion } = version();
+    const written =
+        rendering && specId.startsWith('spec_')
+            ? versionFile(specId, contentVersion, rendering)
+            : null;
+
+    return written === null ? null : redirect(written);
 };
 
 const slotFile = async (req: NextRequest, id: string, slot: string): Promise<Response> => {
     const query = new URLSearchParams(req.nextUrl.searchParams);
+    const { shares } = slotDepsFor(req.headers);
+
+    // Version 1 took a frame without its card, which is then the card the slot shows.
+    if (query.has('spec_id') && query.has('content_version') && !query.has('component_id')) {
+        const share = await cachedShareCards(shares, id).catch(() => null);
+
+        if (!share) return unreachableProblem('The share could not be read.', {});
+
+        const shown = share.slotCards.find((page) => String(page.slot) === slot)?.target?.card;
+
+        if (shown) {
+            query.set('component_id', shown.component_id);
+            query.set('revision', String(shown.revision));
+        }
+    }
 
     query.set('slot', slot);
     if (!query.has('format')) query.set('format', 'json');
     if (!query.has('bundle')) query.set('bundle', 'false');
 
-    const answer = await slotDataResponse(slotDepsFor(req.headers), id, query, cachedSlotCheck(id));
+    const answer = await slotDataResponse({ shares }, id, query, cachedSlotCheck(id));
 
     answer.headers.set('Access-Control-Allow-Origin', '*');
 
     return answer;
 };
+
+const found = (answer: Response): Response | null => (answer.status === 404 ? null : answer);
 
 /**
  * The file behind a version 1 data address, or null for any other address and for a file that is
@@ -163,10 +189,12 @@ export const citedFile = async (req: NextRequest): Promise<Response | null> => {
         case CITED_FILE_PATHS.export:
             return datasetFile(req, matched.row.path, value);
         case CITED_FILE_PATHS.slot:
-            return SHARE_ID.test(value('id')) ? slotFile(req, value('id'), value('id2')) : null;
+            return SHARE_ID.test(value('id'))
+                ? found(await slotFile(req, value('id'), value('id2')))
+                : null;
         case CITED_FILE_PATHS.card:
             return LEGACY_CARD_ID.test(value('id'))
-                ? savedCardFile(req, value('id'), value('revision'))
+                ? found(await savedCardFile(req, value('id'), value('revision')))
                 : null;
         default:
             return null;
