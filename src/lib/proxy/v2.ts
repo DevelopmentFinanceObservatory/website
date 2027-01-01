@@ -70,6 +70,14 @@ export const V2_TIMEOUTS = {
     streamMs: ROUTE_4_STREAM_MS,
 };
 
+// The `/v2` paths whose contract operation reads no Authorization (`x-reads-headers`).
+const NO_CREDENTIAL =
+    /^(?:|\/openapi\.json|\/graph\/.*|\/datasets\/[^/]+(?:\/versions(?:\/[^/]+)?)?)$/;
+
+/** `path` is below `/v2`. */
+export const readsCredential = (method: string, path: string): boolean =>
+    (method !== 'GET' && method !== 'HEAD') || !NO_CREDENTIAL.test(path);
+
 const readSessionUser = async (headers: Headers): Promise<string | null> => {
     const { auth } = await import('@/lib/auth/auth');
 
@@ -87,7 +95,7 @@ export const signedInUser = async (headers: Headers): Promise<string | null> =>
 
 type GatewayOptions = Pick<
     ForwardOptions,
-    'requireVisitor' | 'identityEncoding' | 'firstParty' | 'body' | 'admit'
+    'requireVisitor' | 'identityEncoding' | 'firstParty' | 'body' | 'admit' | 'ignoresCredential'
 >;
 
 const publicAnswer = async (req: NextRequest, answer: Promise<Response>): Promise<Response> => {
@@ -142,6 +150,7 @@ export const forwardSearchRestore = (
 
     return forwardGateway(req, '/internal/search/restore', {
         firstParty: true,
+        ignoresCredential: true,
         // Bounds work on invalid compressed links before the Search API has a request to count.
         admit: async () => (await countAnonymous(req, 'api', { daily: false })).refusal ?? null,
         body: prepare,
@@ -151,6 +160,7 @@ export const forwardSearchRestore = (
 export const forwardSearchCatalogue = (req: NextRequest): Promise<Response> =>
     forwardGateway(req, '/internal/search/catalogue', {
         firstParty: true,
+        ignoresCredential: true,
     });
 
 export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promise<Response> => {
@@ -165,6 +175,7 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
     }
 
     return forwardGateway(req, `/v2${rest}`, {
+        ignoresCredential: !readsCredential(req.method, rest),
         requireVisitor: req.method === 'POST' && segments[0] === 'components',
         identityEncoding:
             segments[0] === 'components' &&
@@ -186,5 +197,5 @@ export const forwardCitation = (
 
     return rest === undefined
         ? publicAnswer(req, v2DotSegmentProblem())
-        : forwardGateway(req, `/v${rest}`);
+        : forwardGateway(req, `/v${rest}`, { ignoresCredential: true });
 };

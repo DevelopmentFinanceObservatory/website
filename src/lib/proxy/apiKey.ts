@@ -50,6 +50,42 @@ export const readApiKey = (headers: Headers): KeyRead => {
     return key.length > MAX_KEY_LENGTH ? { kind: 'too-long' } : { kind: 'key', key };
 };
 
+/** What a `/v2` call presents, by the contract's `x-request-checks.credentials`. */
+export type CredentialRead =
+    | KeyRead
+    | { kind: 'repeated'; header: 'Authorization' | 'X-API-Key' }
+    | { kind: 'malformed' }
+    // A bearer token that is not a key.
+    | { kind: 'token' };
+
+// Cloud Run checks the identity token of a call to a private service, and hands the service the
+// token with this in place of its signature. It belongs to the deployment, as a Basic password does.
+const PLATFORM_TOKEN = /\.SIGNATURE_REMOVED_BY_GOOGLE$/;
+
+/**
+ * Names a value that readApiKey passes over, so the gateway refuses it. A repeated header arrives
+ * joined with commas, which no key or token holds. Node keeps only the first of two Authorization
+ * headers, so the site sees that repeat only where a proxy before it joined them.
+ */
+export const readCredential = (headers: Headers): CredentialRead => {
+    const alias = headers.get(API_KEY_HEADER)?.trim() ?? '';
+    const authorization = headers.get('authorization')?.trim() ?? '';
+    const token = authorization.match(BEARER)?.[1]?.trim() ?? '';
+    const bearer = PLATFORM_TOKEN.test(token) ? '' : token;
+
+    if (alias.includes(',')) return { kind: 'repeated', header: 'X-API-Key' };
+
+    if (bearer.includes(',')) return { kind: 'repeated', header: 'Authorization' };
+
+    if (alias && bearer && alias !== bearer) return { kind: 'conflict' };
+
+    if ((alias && !hasKeyPrefix(alias)) || (!token && carriesKey(authorization))) {
+        return { kind: 'malformed' };
+    }
+
+    return bearer && !hasKeyPrefix(bearer) ? { kind: 'token' } : readApiKey(headers);
+};
+
 /** Anywhere in the value and whatever the scheme, so the proxy never passes a key on. */
 export const carriesKey = (value: string): boolean => /(?:^|[^A-Za-z0-9_])dfo_/.test(value);
 

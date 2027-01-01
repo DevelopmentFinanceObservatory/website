@@ -133,9 +133,30 @@ export const invalidKeyProblem = (headers?: Record<string, string>): Response =>
     });
 
 export const conflictingKeysProblem = (): Response =>
-    requestInvalidProblem(
-        'The Authorization bearer and X-API-Key carry different API keys. Send one key.',
-    );
+    problem({
+        status: 400,
+        code: 'request_invalid',
+        detail: 'The Authorization bearer and X-API-Key carry different API keys. Send one key.',
+        retryable: false,
+        extra: { parameter: 'X-API-Key' },
+    });
+
+export const repeatedCredentialProblem = (header: string): Response =>
+    problem({
+        status: 400,
+        code: 'request_invalid',
+        detail: `Send one ${header} header.`,
+        retryable: false,
+        extra: { parameter: header },
+    });
+
+export const foreignTokenProblem = (): Response =>
+    problem({
+        status: 401,
+        code: 'unauthorized',
+        detail: 'The Authorization bearer is not an API key. Send a key that starts with dfo_k_, or leave it off to call without one.',
+        retryable: false,
+    });
 
 const limitedProblem = (
     { limit, reset }: { limit: number; reset: number },
@@ -274,6 +295,7 @@ const V2_CODES: Record<string, { code: string; action: V2Action }> = {
     request_invalid: { code: 'request_invalid', action: 'fix' },
     unsupported_media_type: { code: 'unsupported_media_type', action: 'fix' },
     transient_unavailable: { code: 'upstream_error', action: 'retry' },
+    service_unavailable: { code: 'upstream_unavailable', action: 'retry' },
     unauthorized: { code: 'unauthenticated', action: 'fix' },
 };
 
@@ -332,6 +354,7 @@ export const v2ProblemOf = async (answer: Response): Promise<Response> => {
             retry_after: retryAfter >= 0 ? retryAfter : V2_DEFAULT_RETRY_AFTER,
         }),
         ...(typeof body.pointer === 'string' && { pointer: body.pointer }),
+        ...(typeof body.parameter === 'string' && { parameter: body.parameter }),
         ...(typeof body.trace_id === 'string' && { trace_id: body.trace_id }),
     };
 

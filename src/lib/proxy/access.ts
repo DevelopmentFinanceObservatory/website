@@ -25,13 +25,15 @@
  */
 import {
     conflictingKeysProblem,
+    foreignTokenProblem,
     cookielessLimitedProblem,
     anonymousDailyProblem,
     dailyQuotaProblem,
     invalidKeyProblem,
     rateLimitedProblem,
+    repeatedCredentialProblem,
 } from './problem.ts';
-import { readApiKey } from './apiKey.ts';
+import { readApiKey, readCredential } from './apiKey.ts';
 import {
     accountDailyCounterKey,
     addressCounterKey,
@@ -355,8 +357,9 @@ export const decideAccess = async (
 };
 
 /**
- * For a call whose upstream counts it (the `/v2` gateway): keys are checked as `decideAccess` does,
- * and nothing is counted.
+ * For a call whose upstream counts it (the `/v2` gateway), so nothing is counted here. The
+ * credential is checked while `keys` is on, by the contract's `x-request-checks.credentials`. With
+ * `ignoresCredential`, on a route that reads none, a bad one leaves the call anonymous.
  */
 export const identifyCaller = async (
     deps: Pick<AccessDeps, 'verifier' | 'tagValid'>,
@@ -364,10 +367,12 @@ export const identifyCaller = async (
         surface,
         keys,
         headers,
+        ignoresCredential = false,
     }: {
         surface: Surface | undefined;
         keys: boolean;
         headers: Headers;
+        ignoresCredential?: boolean;
     },
 ): Promise<Access> => {
     const anonymous: Identity = { kind: 'anonymous' };
@@ -376,22 +381,29 @@ export const identifyCaller = async (
         return { identity: anonymous };
     }
 
-    const read = readApiKey(headers);
+    const refused = (refusal: Response, outcome?: KeyOutcome): Access => ({
+        identity: anonymous,
+        ...(outcome && { outcome }),
+        ...(!ignoresCredential && { refusal }),
+    });
+    const read = readCredential(headers);
 
-    if (read.kind === 'none') {
-        return { identity: anonymous };
-    }
-
-    if (read.kind === 'conflict') {
-        return { refusal: conflictingKeysProblem(), identity: anonymous };
-    }
-
-    if (read.kind === 'too-long') {
-        return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };
+    switch (read.kind) {
+        case 'none':
+            return { identity: anonymous };
+        case 'repeated':
+            return refused(repeatedCredentialProblem(read.header));
+        case 'conflict':
+            return refused(conflictingKeysProblem());
+        case 'token':
+            return refused(foreignTokenProblem());
+        case 'malformed':
+        case 'too-long':
+            return refused(invalidKeyProblem(), 'invalid');
     }
 
     if (!deps.tagValid(read.key)) {
-        return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'forged' };
+        return refused(invalidKeyProblem(), 'forged');
     }
 
     const found =
@@ -404,9 +416,8 @@ export const identifyCaller = async (
         };
     }
 
-    if (found.kind === 'unavailable') {
-        return { identity: anonymous, outcome: 'unavailable' };
-    }
-
-    return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };
+    // dfo-apis checks a key that could not be checked here.
+    return found.kind === 'unavailable'
+        ? { identity: anonymous, outcome: 'unavailable' }
+        : refused(invalidKeyProblem(), 'invalid');
 };

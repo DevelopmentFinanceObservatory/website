@@ -7,6 +7,7 @@ import '../../test/serverModules.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -682,17 +683,109 @@ const V2_HEADER_TABLE = {
     },
 };
 
-test("/v2: a caller's X-API-Key and Authorization never reach dfo-apis, a repeated one included", async () => {
-    fresh();
+const KEY_A = `dfo_k_${'a'.repeat(46)}`;
+const KEY_B = `dfo_k_${'b'.repeat(46)}`;
+const BAD_CREDENTIALS: [
+    name: string,
+    headers: Record<string, string>,
+    status: number,
+    code: string,
+    parameter?: string,
+][] = [
+    ['an X-API-Key that is no key', { 'x-api-key': 'not-a-key' }, 401, 'invalid_api_key'],
+    ['a key without Bearer', { authorization: KEY_A }, 401, 'invalid_api_key'],
+    ['a bearer that is no key', { authorization: 'Bearer e30.e30.sig' }, 401, 'unauthenticated'],
+    [
+        'a repeated X-API-Key',
+        { 'x-api-key': `${KEY_A}, ${KEY_A}` },
+        400,
+        'request_invalid',
+        'X-API-Key',
+    ],
+    [
+        'an Authorization that a proxy joined from two',
+        { authorization: 'Bearer one, Bearer two' },
+        400,
+        'request_invalid',
+        'Authorization',
+    ],
+    [
+        'two different keys',
+        { authorization: `Bearer ${KEY_A}`, 'x-api-key': KEY_B },
+        400,
+        'request_invalid',
+        'X-API-Key',
+    ],
+    [
+        'a key beside another token',
+        { authorization: 'Bearer e30.e30.sig', 'x-api-key': KEY_B },
+        400,
+        'request_invalid',
+        'X-API-Key',
+    ],
+];
 
-    await call('/search/resolve', {
-        'x-api-key': 'not-a-dfo-key',
-        authorization: 'Bearer caller-token, Bearer other-token',
-    });
+test('/v2: a bad credential is refused where the contract reads one, and ignored elsewhere', async () => {
+    for (const [name, headers, status, code, parameter] of BAD_CREDENTIALS) {
+        fresh();
+        const refused = await call('/search/resolve', headers);
+        const body = await refused.json();
 
-    assert.equal(seen.length, 1);
-    assert.equal(seen[0]!.headers['x-api-key'], undefined);
-    assert.equal(seen[0]!.headers.authorization, undefined);
+        assert.deepEqual(
+            [refused.status, body.code, body.parameter],
+            [status, code, parameter],
+            name,
+        );
+        assert.equal(seen.length, 0, name);
+
+        await call('/graph/node', headers, 'GET');
+        assert.equal(seen.length, 1, name);
+        assert.equal(seen[0]!.headers['x-api-key'], undefined);
+        assert.equal(seen[0]!.headers.authorization, undefined);
+    }
+});
+
+test("/v2: the deployment's own Authorization is no credential of the caller's", async () => {
+    for (const authorization of [
+        'Basic dXNlcjpwYXNz',
+        'Bearer e30.e30.SIGNATURE_REMOVED_BY_GOOGLE',
+    ]) {
+        fresh();
+        await call('/search/resolve', { authorization });
+        assert.equal(seen.length, 1);
+        assert.equal(seen[0]!.headers.authorization, undefined);
+    }
+});
+
+test('/v2: readsCredential follows x-reads-headers in the contract', async () => {
+    const { readsCredential } = await import('../v2.ts');
+    const { paths } = JSON.parse(
+        readFileSync(
+            new URL('../../search/v2/test/fixtures/runtime-openapi.strict.json', import.meta.url),
+            'utf8',
+        ),
+    ) as { paths: Record<string, Record<string, { 'x-reads-headers'?: string[] }>> };
+    let checked = 0;
+
+    for (const [path, operations] of Object.entries(paths)) {
+        // /v2/mcp has its own route on the site.
+        if (!/^\/v2(?:\/|$)/.test(path) || path === '/v2/mcp') continue;
+
+        for (const [method, operation] of Object.entries(operations)) {
+            const reads = operation['x-reads-headers'];
+
+            if (!reads) continue;
+
+            checked += 1;
+            assert.equal(
+                readsCredential(method.toUpperCase(), path.slice('/v2'.length)),
+                reads.includes('Authorization'),
+                `${method} ${path}`,
+            );
+        }
+    }
+
+    assert.ok(checked > 10);
 });
 
 test('/v2: the gateway passes exactly this header table', async () => {
