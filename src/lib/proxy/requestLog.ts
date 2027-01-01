@@ -4,7 +4,7 @@ import { IncomingMessage, ServerResponse } from 'node:http';
 import { isBotAgent, requestAgent, type Agent } from '../bot.ts';
 import { LIMIT_TIER_HEADER, type LimitTier } from './access.ts';
 import { accountFor } from './account.ts';
-import { requestCaller } from './caller.ts';
+import { countedCaller, requestCaller } from './caller.ts';
 import { DOCS_PLAYGROUND_LOG_SOURCE, DOCS_PLAYGROUND_PATH } from './playground.ts';
 
 /**
@@ -21,8 +21,9 @@ import { DOCS_PLAYGROUND_LOG_SOURCE, DOCS_PLAYGROUND_PATH } from './playground.t
  * `path` is the request target as it arrived at `http.server.request.start`,
  * without its query string, with dot segments resolved, or `/:unparsable` for
  * a target that is not origin-form, `*`, or an http or https URL that
- * parses. `caller` is the
- * same `ip:<digest>` the /mcp proxy sends as x-dfo-caller (see caller.ts).
+ * parses. `caller` is the `ip:<digest>` of the client address (see caller.ts):
+ * on an /mcp line the one the route sends as x-dfo-caller (countedCaller), so
+ * the line joins the MCP server's own, and requestCaller's on any other.
  * `bot` is true when the User-Agent header is missing, empty or one isbot
  * flags. `agent` and `agent_name` say what sent the request (requestAgent in
  * src/lib/bot.ts). `prerender` is true for a document request with `Sec-Purpose:
@@ -364,7 +365,7 @@ export const logRequest = (request: IncomingMessage, response: ResponseMetadata)
                 playgroundTarget:
                     path === DOCS_PLAYGROUND_PATH ? playgroundTargetOf(request.url ?? '/') : null,
             },
-            requestCaller(headers),
+            isMcpPath(path) ? countedCaller(headers) : requestCaller(headers),
             response,
         );
 

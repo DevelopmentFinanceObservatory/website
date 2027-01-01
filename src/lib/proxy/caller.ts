@@ -242,10 +242,10 @@ const COUNTED_IPV6_BLOCK = 56;
 /**
  * The bucket a caller dfo-apis counts by address falls in: an IPv6 address
  * by its /56 (COUNTED_IPV6_BLOCK), as dfo-apis keys it. The `/v2` gateway's
- * anonymous caller, a Studio visitor's `ip:` key and a Studio guest's prompt
- * allowance all fold by it, so one visitor holds one allowance however it
- * reaches dfo-apis. /api/v1 calls, rate limits and request logs keep the
- * /64 (limiterBucket).
+ * anonymous caller, an MCP client's or Studio visitor's `ip:` key and a Studio
+ * guest's prompt allowance all fold by it, so one visitor holds one allowance
+ * however it reaches dfo-apis. /api/v1 calls, rate limits and the request log
+ * lines of other paths than /mcp keep the /64 (limiterBucket).
  */
 export const countedBucket: CallerBucket = (address) => foldAddress(address, COUNTED_IPV6_BLOCK);
 
