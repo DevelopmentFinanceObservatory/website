@@ -15,7 +15,12 @@ import {
 import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { cachedSlotCheck, freshShareCards } from '@/lib/share/cachedReads';
 import { savedCardFile } from '@/lib/studio/savedCardProxy';
-import { bundleOf, slotDataResponse } from '@/lib/studio/slotCards';
+import {
+    bundleOf,
+    readFailureResponse,
+    refusalFailure,
+    slotDataResponse,
+} from '@/lib/studio/slotCards';
 
 import { datasetReadAllowOrigin } from './datasetCors';
 import { legacyRoute } from './legacyRoutes';
@@ -98,24 +103,27 @@ const datasetFile = async (
             ? readStoredRendering(version(), rendering, req.signal)
             : readExactHistoricalFile({ ...version(), digest: value('digest') }, req.signal);
     };
-    const file = await read();
     const redirect = (location: string) =>
         new Response(null, { status: 302, headers: { ...headers, Location: location } });
+    const answerOf = (file: FileResult): Response | null => {
+        if ('url' in file) return redirect(file.url);
 
-    if ('url' in file) return redirect(file.url);
+        if (file.status === 410) {
+            return problem({
+                status: 410,
+                code: file.code ?? VERSION_WITHDRAWN,
+                detail: file.message,
+                retryable: false,
+                headers,
+                ...(file.next && { extra: { action: 'fix', next: file.next } }),
+            });
+        }
 
-    if (file.status === 410) {
-        return problem({
-            status: 410,
-            code: file.code ?? VERSION_WITHDRAWN,
-            detail: file.message,
-            retryable: false,
-            headers,
-            ...(file.next && { extra: { action: 'fix', next: file.next } }),
-        });
-    }
+        return file.status === 502 ? unreachableProblem(file.message, headers) : null;
+    };
+    const stored = answerOf(await read());
 
-    if (file.status === 502) return unreachableProblem(file.message, headers);
+    if (stored) return stored;
 
     const { specId, contentVersion } = version();
 
@@ -130,14 +138,10 @@ const datasetFile = async (
 
     if (rendering.format !== 'csv') return null;
 
-    const answer = await versionDownloadResponse(
-        req,
-        version(),
-        (kept, signal) => readStoredRendering(kept, { ...rendering, bundle: false }, signal),
-        headers,
+    return (
+        found(await versionDownloadResponse(req, version(), headers)) ??
+        answerOf(await readStoredRendering(version(), { ...rendering, bundle: false }, req.signal))
     );
-
-    return found(answer);
 };
 
 const slotFile = async (req: NextRequest, id: string, slot: string): Promise<Response> => {
@@ -156,9 +160,7 @@ const slotFile = async (req: NextRequest, id: string, slot: string): Promise<Res
             query.set('component_id', shown.component_id);
             query.set('revision', String(shown.revision));
         } else if (share.refused) {
-            // Without the frame, the read answers why the share shows nothing.
-            query.delete('spec_id');
-            query.delete('content_version');
+            return readFailureResponse(refusalFailure(share.refused));
         } else {
             return new Response(null, { status: 404 });
         }
@@ -168,11 +170,7 @@ const slotFile = async (req: NextRequest, id: string, slot: string): Promise<Res
     if (!query.has('format')) query.set('format', 'json');
     if (!query.has('bundle')) query.set('bundle', 'false');
 
-    const answer = await slotDataResponse({ shares }, id, query, cachedSlotCheck(id));
-
-    answer.headers.set('Access-Control-Allow-Origin', '*');
-
-    return answer;
+    return slotDataResponse({ shares }, id, query, cachedSlotCheck(id));
 };
 
 /**
@@ -195,10 +193,15 @@ export const citedFile = async (req: NextRequest): Promise<Response | null> => {
         case CITED_FILE_PATHS.derivedDigest:
         case CITED_FILE_PATHS.export:
             return datasetFile(req, matched.row.path, value);
-        case CITED_FILE_PATHS.slot:
-            return SHARE_ID.test(value('id'))
-                ? found(await slotFile(req, value('id'), value('id2')))
-                : null;
+        case CITED_FILE_PATHS.slot: {
+            if (!SHARE_ID.test(value('id'))) return null;
+
+            const answer = await slotFile(req, value('id'), value('id2'));
+
+            answer.headers.set('Access-Control-Allow-Origin', '*');
+
+            return found(answer);
+        }
         case CITED_FILE_PATHS.card:
             return LEGACY_CARD_ID.test(value('id'))
                 ? found(await savedCardFile(req, value('id'), value('revision')))

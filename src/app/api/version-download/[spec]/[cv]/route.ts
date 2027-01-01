@@ -40,7 +40,7 @@ export const GET = async (
     return versionDownloadResponse(
         req,
         { specId: spec, contentVersion: cv },
-        readHistoricalVersionDownload,
         allowance.headers,
+        readHistoricalVersionDownload,
     );
 };

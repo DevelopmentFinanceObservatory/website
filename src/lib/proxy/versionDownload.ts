@@ -26,8 +26,8 @@ const withHeaders = (response: Response, headers: Record<string, string>): Respo
 export const versionDownloadResponse = async (
     req: NextRequest,
     { specId, contentVersion }: HistoricalVersion,
-    archived: (version: HistoricalVersion, signal?: AbortSignal) => Promise<FileResult>,
     headers: Record<string, string>,
+    archived?: (version: HistoricalVersion, signal?: AbortSignal) => Promise<FileResult>,
 ): Promise<Response> => {
     const answer = await serveVersionDownload({
         base: searchApiBase(),

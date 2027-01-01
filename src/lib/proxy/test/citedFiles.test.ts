@@ -110,6 +110,7 @@ test('a cited file address redirects to the stored file', async (t) => {
 test('an address of a bundle that is not stored gives the bundle of v2, and the CSV of a version v2 does not know', async (t) => {
     const facts = `/v2/datasets/${spec}/versions/${cv}`;
     let known = true;
+    let refusal: [number, string] = [404, 'version_unknown'];
     const calls: string[] = serve(t, (path) => {
         if (path === facts && known) {
             const bundle = { href: `${facts}/data?format=bundle`, state: 'stored' };
@@ -124,6 +125,8 @@ test('an address of a bundle that is not stored gives the bundle of v2, and the 
                 headers: { Location: signed, 'cache-control': 'no-store' },
             });
         }
+
+        if (path === facts) return problemReply(...refusal);
 
         return calls.at(-1)?.endsWith('bundle=false')
             ? file()
@@ -145,6 +148,9 @@ test('an address of a bundle that is not stored gives the bundle of v2, and the 
         `${facts}/data?format=bundle`,
     ]);
     known = false;
+    refusal = [410, 'version_expired'];
+    assert.equal((await reads()).at(-1), `${stored}/download?format=csv&bundle=false`);
+    refusal = [404, 'version_unknown'];
     assert.deepEqual(await reads(), [
         `${stored}/download?format=csv&bundle=true`,
         facts,
@@ -285,7 +291,7 @@ test("a share slot's data address gives the rows of a card that its page shows, 
 });
 
 test('a slot address that names a frame alone answers as its share does where it shows no card', async (t) => {
-    const query = `?spec_id=${spec}&content_version=${cv}`;
+    const query = `?spec_id=${spec}&content_version=${cv}&revision=2`;
     let code = 'version_withdrawn';
 
     serve(t, () => problemReply(code === 'not_found' ? 404 : 410, code));
