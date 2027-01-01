@@ -158,9 +158,41 @@ export const invalidKeyProblem = (headers?: Record<string, string>): Response =>
 
 /** A 400 `request_invalid` problem document: two different keys on one call. */
 export const conflictingKeysProblem = (): Response =>
-    requestInvalidProblem(
-        'The Authorization bearer and X-API-Key carry different API keys. Send one key.',
-    );
+    problem({
+        status: 400,
+        code: 'request_invalid',
+        detail: 'The Authorization bearer and X-API-Key carry different API keys. Send one key.',
+        retryable: false,
+        extra: { parameter: 'X-API-Key' },
+    });
+
+/** A 400 `request_invalid` problem document: `header` was sent more than once. */
+export const repeatedCredentialProblem = (header: string): Response =>
+    problem({
+        status: 400,
+        code: 'request_invalid',
+        detail: `Send one ${header} header.`,
+        retryable: false,
+        extra: { parameter: header },
+    });
+
+/** A 401 `unauthorized` problem document: the bearer token is not an API key. */
+export const foreignTokenProblem = (): Response =>
+    problem({
+        status: 401,
+        code: 'unauthorized',
+        detail: 'The Authorization bearer is not an API key. Send a key that starts with dfo_k_, or leave it off to call without one.',
+        retryable: false,
+    });
+
+/** A 503 `service_unavailable` problem document: the API key could not be checked. */
+export const uncheckedKeyProblem = (): Response =>
+    problem({
+        status: 503,
+        code: 'service_unavailable',
+        detail: 'The API key could not be checked. Try again shortly.',
+        retryable: true,
+    });
 
 // A 429 `rate_limited` problem document whose detail ends with `more`.
 const limitedProblem = (
@@ -322,9 +354,10 @@ export type V2Action = 'retry' | 'fix' | 'stop';
 
 /**
  * The `/v2` code and action of each code the proxy refuses with, as the v2
- * contract's problem registry lists them. Two proxy codes take the v2 name
- * of the same refusal: `transient_unavailable` is `upstream_error` and
- * `unauthorized` is `unauthenticated`.
+ * contract's problem registry lists them. Three proxy codes take the v2 name
+ * of the same refusal: `transient_unavailable` is `upstream_error`,
+ * `service_unavailable` is `upstream_unavailable` and `unauthorized` is
+ * `unauthenticated`.
  */
 const V2_CODES: Record<string, { code: string; action: V2Action }> = {
     allowance_exhausted: { code: 'allowance_exhausted', action: 'retry' },
@@ -334,6 +367,7 @@ const V2_CODES: Record<string, { code: string; action: V2Action }> = {
     request_invalid: { code: 'request_invalid', action: 'fix' },
     unsupported_media_type: { code: 'unsupported_media_type', action: 'fix' },
     transient_unavailable: { code: 'upstream_error', action: 'retry' },
+    service_unavailable: { code: 'upstream_unavailable', action: 'retry' },
     unauthorized: { code: 'unauthenticated', action: 'fix' },
 };
 
@@ -367,7 +401,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * its own `/v2` problems: `type` under V2_TYPE_BASE and a `title` from the
  * code, the v2 code with its `action` in place of `retryable`, and, on a
  * `retry` problem, `retry_after` from Retry-After (1 without one).
- * `detail`, `pointer` and `trace_id` stay; `upstream_status` and any other
+ * `detail`, `pointer`, `parameter` and `trace_id` stay; `upstream_status` and any other
  * member the v2 Problem schema lacks go. Status stays as it is, and so do
  * the headers, except `Cache-Control: no-store` and, on a `retry` problem, a
  * `Retry-After` the answer lacks, and on a 401 the `invalid_token` challenge
@@ -403,6 +437,7 @@ export const v2ProblemOf = async (answer: Response): Promise<Response> => {
             retry_after: retryAfter >= 0 ? retryAfter : V2_DEFAULT_RETRY_AFTER,
         }),
         ...(typeof body.pointer === 'string' && { pointer: body.pointer }),
+        ...(typeof body.parameter === 'string' && { parameter: body.parameter }),
         ...(typeof body.trace_id === 'string' && { trace_id: body.trace_id }),
     };
 

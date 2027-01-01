@@ -86,14 +86,16 @@
  */
 import {
     conflictingKeysProblem,
+    foreignTokenProblem,
     cookielessLimitedProblem,
     anonymousDailyProblem,
     dailyQuotaProblem,
     invalidKeyProblem,
-    problem,
     rateLimitedProblem,
+    repeatedCredentialProblem,
+    uncheckedKeyProblem,
 } from './problem.ts';
-import { readApiKey } from './apiKey.ts';
+import { readApiKey, readCredential } from './apiKey.ts';
 import {
     accountDailyCounterKey,
     addressCounterKey,
@@ -468,14 +470,15 @@ export const decideAccess = async (
 };
 
 /**
- * Who a call is, with nothing counted: the identity of a call whose upstream
- * counts it (the `/v2` gateway, where dfo-apis counts every caller the site
- * names). A key is checked as `decideAccess` checks it, on a surface that
- * honours keys while `keys` is on: a forged or invalid key, a key past its
- * length cap or two conflicting keys answer the same refusal, a valid key is
- * the account's, and a store that cannot answer leaves the call anonymous
- * (outcome `unavailable`). Any other call is anonymous. No allowance, rate
- * header or tier is set, since none was counted.
+ * Who a `/v2` call is: the identity of a call whose upstream counts it (the
+ * `/v2` gateway, where dfo-apis counts every caller the site names). The one
+ * credential it carries is checked while `keys` is on, by the contract's
+ * `x-request-checks.credentials` (readCredential): a repeated header or two
+ * different credentials answer 400, a key that is malformed, forged or
+ * invalid and a token that is no key 401, and a key that could not be checked
+ * 503. A valid key is the account's. With `ignoresCredential`, on a route that
+ * reads none, a credential that would be refused leaves the call anonymous.
+ * `keyLimits` counts a valid key's call against its account.
  */
 export const identifyCaller = async (
     deps: Pick<AccessDeps, 'verifier' | 'tagValid'>,
@@ -484,11 +487,13 @@ export const identifyCaller = async (
         keys,
         headers,
         keyLimits,
+        ignoresCredential = false,
     }: {
         surface: Surface | undefined;
         keys: boolean;
         headers: Headers;
         keyLimits?: KeyLimits;
+        ignoresCredential?: boolean;
     },
 ): Promise<Access> => {
     const anonymous: Identity = { kind: 'anonymous' };
@@ -497,22 +502,29 @@ export const identifyCaller = async (
         return { identity: anonymous };
     }
 
-    const read = readApiKey(headers);
+    const refused = (refusal: Response, outcome?: KeyOutcome): Access => ({
+        identity: anonymous,
+        ...(outcome && { outcome }),
+        ...(!ignoresCredential && { refusal }),
+    });
+    const read = readCredential(headers);
 
-    if (read.kind === 'none') {
-        return { identity: anonymous };
-    }
-
-    if (read.kind === 'conflict') {
-        return { refusal: conflictingKeysProblem(), identity: anonymous };
-    }
-
-    if (read.kind === 'too-long') {
-        return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };
+    switch (read.kind) {
+        case 'none':
+            return { identity: anonymous };
+        case 'repeated':
+            return refused(repeatedCredentialProblem(read.header));
+        case 'conflict':
+            return refused(conflictingKeysProblem());
+        case 'token':
+            return refused(foreignTokenProblem());
+        case 'malformed':
+        case 'too-long':
+            return refused(invalidKeyProblem(), 'invalid');
     }
 
     if (!deps.tagValid(read.key)) {
-        return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'forged' };
+        return refused(invalidKeyProblem(), 'forged');
     }
 
     const found =
@@ -527,20 +539,7 @@ export const identifyCaller = async (
         };
     }
 
-    if (found.kind === 'unavailable') {
-        return {
-            identity: anonymous,
-            outcome: 'unavailable',
-            ...(keyLimits && {
-                refusal: problem({
-                    status: 503,
-                    code: 'service_unavailable',
-                    detail: 'The API key verifier is unavailable.',
-                    retryable: true,
-                }),
-            }),
-        };
-    }
-
-    return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };
+    return found.kind === 'unavailable'
+        ? refused(uncheckedKeyProblem(), 'unavailable')
+        : refused(invalidKeyProblem(), 'invalid');
 };
