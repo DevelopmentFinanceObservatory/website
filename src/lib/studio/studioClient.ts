@@ -53,10 +53,9 @@ import { uuid } from '../uuid.ts';
 export const STOP_GRACE_MS = 10_000;
 
 /**
- * How long the page waits on a stop of a plan-card switch. The harness reads
- * a stopped switch's stream on for up to its `SWITCH_REOFFER_SECONDS` (10 s)
- * to re-offer the plan, so this grace is that window plus 5 s for the
- * re-offer to arrive. A shorter one would close the stream on a live pause.
+ * How long the page waits on a stop of a plan-card switch. The harness can
+ * take 5 s to read the Stop on another instance, then re-offers the plan on the
+ * same stream. A grace shorter than that would close the stream on a live pause.
  */
 export const SWITCH_STOP_GRACE_MS = 15_000;
 

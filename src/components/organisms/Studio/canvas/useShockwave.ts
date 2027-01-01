@@ -32,7 +32,7 @@ type UseShockwaveArgs = {
     origin: { x: number; y: number };
     view: BoardView;
     theme: ThemeDerived;
-    // A one-card share is a still: no arrival wave, no click ripple.
+    // A one-card share is a still: no arrival wave.
     enabled: boolean;
 };
 
