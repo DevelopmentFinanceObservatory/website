@@ -86,6 +86,20 @@
     }
 }
 
+// Why a saved conversation did not open, with the way to ask again.
+.unopened {
+    @include flex(row, center, center);
+    @include font-size(14px, 1.3);
+
+    gap: rem(12);
+    font-family: var(--font-outfit);
+    color: var(--color-red);
+
+    &:not(:empty) {
+        margin-bottom: rem(20);
+    }
+}
+
 .tabs {
     @include flex(row, center, center);
 
@@ -215,7 +229,7 @@
     animation: stage-out 0.35s $ease-out both;
 }
 
-@for $i from 1 through 7 {
+@for $i from 1 through 8 {
     .stage.stageOut.stageOut.stageOut > *:nth-child(#{$i}) {
         animation-delay: #{($i - 1) * 40}ms;
     }

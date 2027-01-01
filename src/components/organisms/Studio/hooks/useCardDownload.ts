@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useStudioVariant } from './studioContext';
 
 import type { DownloadSheetState } from '@/components/organisms/DataSearch/DatasetDownload';
+import { useLeaveSignal } from '@/hooks/useLeaveSignal';
 import type { CardRef, Widget } from '@/lib/chat/widgets';
 import { downloadBlob } from '@/lib/download';
 import { track } from '@/lib/events/client';
@@ -15,6 +16,7 @@ import {
     cardDownloadMessage,
     fetchCardData,
     PINNED_FIRST_CHOICE,
+    servedOptions,
     type SharedCardAddress,
 } from '@/lib/studio/cardDownload';
 
@@ -41,8 +43,12 @@ export const useCardDownload = (
     const [downloading, setDownloading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const variant = useStudioVariant();
+    const leaveSignal = useLeaveSignal();
+    const bundleOffered = servedOptions(ref, { format, bundle: true }, shared).bundle;
 
     const download = async () => {
+        const signal = leaveSignal();
+
         setDownloading(true);
         setError(null);
 
@@ -50,13 +56,13 @@ export const useCardDownload = (
             const { blob, fileName } = await fetchCardData(
                 ref,
                 { format, bundle },
-                { shared, fileBase: page?.fileBase },
+                { shared, signal, fileBase: page?.fileBase },
             );
 
             downloadBlob(blob, fileName);
             const props = {
                 format,
-                bundle,
+                bundle: bundle && bundleOffered,
                 kind,
                 cardId: ref.component_id,
                 shared: shared !== null,
@@ -69,6 +75,8 @@ export const useCardDownload = (
                     : { ...props, source: 'card', variant }) satisfies StudioDownloadProps,
             );
         } catch (caught) {
+            if (signal.aborted) return;
+
             setError(
                 caught instanceof CardDownloadError ? caught.message : cardDownloadMessage(null),
             );
@@ -82,6 +90,7 @@ export const useCardDownload = (
         openOptions: setOptionsOpen,
         format,
         setFormat,
+        bundleOffered,
         bundle,
         toggleBundle: () => setBundle((prev) => !prev),
         downloading,

@@ -4,19 +4,24 @@ import { getUser } from '@/lib/auth/session';
 import {
     COMPONENT_ID,
     LEGACY_CARD_ID,
-    componentBundleHref,
     componentCsvHref,
+    componentFileHref,
     savedRevision,
 } from '@/lib/components/paths';
 import { forward } from '@/lib/proxy/forward';
 import { dotSegmentProblem, notFoundProblem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { isForwardablePath } from '@/lib/proxy/surfaces';
+import { DATASET_FORMATS } from '@/lib/search/searchClient';
+import { BUNDLE_FORMAT } from '@/lib/search/versionRequest';
 import { searchApiBase } from '@/lib/searchApi';
+import { cardDataOptionsOf } from '@/lib/studio/cardDownload';
 import { savedCardFile } from '@/lib/studio/savedCardProxy';
 import { visitorToken } from '@/lib/tokens/visitor';
 
+const FORMATS = DATASET_FORMATS.map(({ id }) => id).join(', ');
+
 // Legacy exports come from the original card revision. A native card has its CSV
-// selection and the bundle stored with the version it was drawn on.
+// selection, and the bundle, Excel and Parquet files of the version it was drawn on.
 export const GET = async (
     req: NextRequest,
     { params }: { params: Promise<{ id: string; revision: string }> },
@@ -31,23 +36,29 @@ export const GET = async (
 
     const canonical = COMPONENT_ID.test(id);
     const parsedRevision = savedRevision(revision);
-    const query = req.nextUrl.searchParams;
+    const options = cardDataOptionsOf(req.nextUrl.searchParams);
 
     if (canonical) {
         if (
             parsedRevision === undefined ||
-            query.get('format') !== 'csv' ||
-            !['true', 'false'].includes(query.get('bundle') ?? '') ||
-            [...query.keys()].some((key) => key !== 'format' && key !== 'bundle') ||
-            query.size !== 2
+            !options ||
+            (options.bundle && options.format !== BUNDLE_FORMAT)
         ) {
-            return requestInvalidProblem('A component download takes CSV or its version bundle.');
+            return requestInvalidProblem(
+                `A component download takes a revision and a format (${FORMATS}), with bundle=true for CSV only.`,
+            );
         }
 
-        if (query.get('bundle') === 'true') {
+        if (options.bundle || options.format !== 'csv') {
             return new Response(null, {
                 status: 307,
-                headers: { Location: componentBundleHref(id, parsedRevision) },
+                headers: {
+                    Location: componentFileHref(
+                        id,
+                        parsedRevision,
+                        options.bundle ? undefined : options.format,
+                    ),
+                },
             });
         }
 

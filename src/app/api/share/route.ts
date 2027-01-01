@@ -3,12 +3,12 @@ import { after, NextResponse, type NextRequest } from 'next/server';
 import { getUser } from '@/lib/auth/session';
 import { SharesError } from '@/lib/chat/apisShares';
 import { makeStudioShare } from '@/lib/chat/makeStudioShare';
-import { sharesRefusal } from '@/lib/chat/shareRefusal';
+import { sharesReadFailure, sharesRefusal } from '@/lib/chat/shareRefusal';
 import { readStudioShareRequest, shareCreateProps } from '@/lib/chat/shareMode';
-import { getShare, makeShare, slotDepsFor } from '@/lib/chat/shareStore';
+import { getShare, makeShare, ownLinks, slotDepsFor } from '@/lib/chat/shareStore';
 import { buildStudioShare, readShareJson, studioShareRefusal } from '@/lib/chat/studioShare';
 import type { MadeShare } from '@/lib/components/sharePages';
-import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
+import { problem, requestInvalidProblem, unauthorizedProblem } from '@/lib/proxy/problem';
 import { logAccount } from '@/lib/proxy/requestLog';
 import { track, userWho } from '@/lib/events/track';
 import { createSearchVersionShare } from '@/lib/search/createVersionShare';
@@ -102,6 +102,35 @@ const shareSearch = async (body: unknown, headers: Headers) => {
     );
 
     return NextResponse.json(created);
+};
+
+// The most links one read asks for.
+const MAX_LINKS = 100;
+
+// GET /api/share?id=<id>&id=<id>… → { links: [{ id, shareCode?, mode? }] }
+// Which of these shares are in force and the signed-in caller's to remove
+// (DELETE /api/share/<id>), for the Share dialog's list of a conversation's links.
+export const GET = async (request: NextRequest) => {
+    const user = await getUser();
+
+    if (!user) return unauthorizedProblem();
+
+    const ids = request.nextUrl.searchParams.getAll('id');
+
+    if (!ids.length || ids.length > MAX_LINKS) {
+        return requestInvalidProblem(`Give 1 to ${MAX_LINKS} ids.`);
+    }
+
+    try {
+        return NextResponse.json(
+            { links: await ownLinks(request.headers, { ids, userId: user.id }) },
+            { headers: { 'Cache-Control': 'no-store' } },
+        );
+    } catch (error) {
+        if (error instanceof SharesError) return sharesReadFailure(error);
+
+        throw error;
+    }
 };
 
 // The moment a new snapshot is of: the share row's `createdAt`, since its

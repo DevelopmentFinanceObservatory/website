@@ -14,6 +14,8 @@ export type DownloadSheetState = {
     openOptions: (open: boolean) => void;
     format: DatasetFormat;
     setFormat: (format: DatasetFormat) => void;
+    /** Whether the chosen format comes in a bundle. */
+    bundleOffered: boolean;
     bundle: boolean;
     toggleBundle: () => void;
     downloading: boolean;
@@ -60,7 +62,7 @@ const DatasetDownload = ({
     const choices = {
         formatLabel:
             DATASET_FORMATS.find((entry) => entry.id === state.format)?.label ?? state.format,
-        bundle: state.bundle,
+        bundle: state.bundle && state.bundleOffered,
     };
     const label = downloadButtonLabel({
         ...choices,

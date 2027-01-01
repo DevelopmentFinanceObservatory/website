@@ -7,6 +7,7 @@ import {
     type SetStateAction,
     useCallback,
     useEffect,
+    useEffectEvent,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -26,6 +27,7 @@ import { useCanvasDocument } from './useCanvasDocument';
 import { type ChatMessage, useChat } from './useChat';
 import { useConversationSave } from './useConversationSave';
 import { useLandingHistory } from './useLandingHistory';
+import { useSavedRead } from './useSavedRead';
 import { useLiveCards } from './useLiveCards';
 import { type TidyButton, useTidyButton } from './useTidyButton';
 import { type Opening, openingOf, useWithdrawnCards } from './useWithdrawnCards';
@@ -447,6 +449,9 @@ export const useStudio = ({
     const leaveTimer = useRef(0);
 
     const doc = useCanvasDocument(sharedSaved);
+    // What the reader begins, a question or New Chat, drops the read under way.
+    const savedRead = useSavedRead();
+    const { read: readSaved, drop: dropRead } = savedRead;
     // The guest canvas restored after sign-in whose first save has not landed.
     // The harness state read answers 404 until it does, so the page reads no
     // state meanwhile.
@@ -573,6 +578,7 @@ export const useStudio = ({
         }
 
         track('studio.prompt', { ...event, variant });
+        dropRead();
         setAskedFrom((turn) => Math.min(turn, latestTurn(conversation.messages) + 1));
         run();
 
@@ -694,7 +700,11 @@ export const useStudio = ({
         initialMine: sharedSaved?.mine,
         withdrawn: { settled, withhold, mark },
     });
-    const { buildSnapshot } = save;
+    const { buildSnapshot, goOn } = save;
+
+    useEffect(() => {
+        if (askedFrom < Infinity) goOn();
+    }, [askedFrom, goOn]);
 
     // A guest leaving the page, most often for the sign-in the wall points
     // at, takes the canvas with them: the snapshot waits in this tab, and
@@ -788,7 +798,12 @@ export const useStudio = ({
     // A guest canvas restored after sign-in (`fromGuest`) has no owner until
     // its first save claims it, and before then the harness state read
     // answers 404, so the restore reads the harness once that save lands.
-    const openSaved = (stored: SavedConversation, fromGuest = false) => {
+    // `held` is the document the server holds, when the page opens another.
+    const openSaved = (
+        stored: SavedConversation,
+        fromGuest = false,
+        held: SavedConversation | undefined = fromGuest ? undefined : stored,
+    ) => {
         // A fork's inherited turns and cards are marked as such (openedSave).
         const saved = openedSave(stored);
 
@@ -801,7 +816,7 @@ export const useStudio = ({
 
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
         logRefusedDescriptions(saved.widgets);
-        save.track(saved.id, saved.layout, saved.order, saved.pads, saved.mine);
+        save.track(saved.id, saved.layout, saved.order, saved.pads, saved.mine, held);
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);
@@ -839,8 +854,27 @@ export const useStudio = ({
             chat.reattach();
         }
 
-        enterWorkspace();
+        if (mode !== 'workspace') enterWorkspace();
     };
+
+    // Another tab wrote a newer session part, so this page opens that one.
+    // A turn of this page ends first: reattach then reads it back from the
+    // harness when both tabs are on one harness conversation.
+    const { behind } = save;
+    const busy =
+        chat.thinking || !!chat.plan?.live || chat.clarify !== null || chat.queued.length > 0;
+    const openNewer = useEffectEvent((stored: SavedConversation) =>
+        openSaved(save.over(stored), false, stored),
+    );
+
+    useEffect(() => {
+        if (!behind || busy) return;
+
+        // After a read that fails, the next save finds it again.
+        void readSaved(behind.id, openNewer);
+
+        return dropRead;
+    }, [behind, busy, readSaved, dropRead]);
 
     // Signed in, with a guest canvas waiting in this tab, Studio reopens it
     // instead of the empty landing. A guest gets back only the canvas they put
@@ -898,6 +932,7 @@ export const useStudio = ({
         openId,
         disabled: !account,
         onOpen: openSaved,
+        savedRead,
     });
 
     // Back to the landing: flush an account's pending save so the canvas
@@ -907,6 +942,7 @@ export const useStudio = ({
         onLeaveRef.current?.();
         onLeaveRef.current = undefined;
         endSession();
+        dropRead();
         if (account) save.flush();
 
         save.track(null, {});
@@ -916,6 +952,7 @@ export const useStudio = ({
         setArrival(null);
         setQuery('');
         setFollowDraft('');
+        setEditTarget(null);
         setChatCollapsed(false);
         setChatTab('chat');
         doc.reset();

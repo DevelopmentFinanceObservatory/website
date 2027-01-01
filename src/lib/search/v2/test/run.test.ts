@@ -454,24 +454,26 @@ test('askChangesPart: a base or a one-part request changes a part; a question or
 });
 
 test('canRetry: a problem is sent again only when its action is retry', () => {
-    const problem = (action: 'retry' | 'fix' | 'stop') => ({
+    const problem = (action: 'retry' | 'fix' | 'stop', code = 'rate_limited') => ({
         kind: 'problem' as const,
-        problem: { type: 'about:blank', code: 'rate_limited', action, status: 429 },
+        problem: { type: 'about:blank', code, action, status: 429 },
         status: 429,
     });
 
     assert.equal(canRetry(problem('retry')), true);
+    assert.equal(canRetry(problem('retry', 'allowance_exhausted')), false);
     assert.equal(canRetry(problem('fix')), false);
     assert.equal(canRetry(problem('stop')), false);
     assert.equal(canRetry({ kind: 'transport', code: 'cut', message: 'cut' }), true);
 });
 
-test('canRetryPreview: every failed preview can be asked for again but one of withdrawn data', () => {
+test('canRetryPreview: every failed preview can be asked for again but one of withdrawn data or a spent allowance', () => {
     for (const [code, action, again] of [
         ['version_expired', 'fix', true],
         ['version_replaced', 'fix', true],
         ['request_invalid', 'stop', true],
         ['version_withdrawn', 'stop', false],
+        ['allowance_exhausted', 'retry', false],
     ] as const) {
         const problem = { type: 'about:blank', code, action, status: 410 };
 

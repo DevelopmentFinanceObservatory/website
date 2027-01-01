@@ -220,6 +220,11 @@ export type LiveCanvas = {
     retry: (cardId: string) => void;
 };
 
+/** What a live canvas knows of how current its cards are. */
+type CardFreshness = Pick<LiveCanvas, 'states'> & {
+    served: Record<string, Pick<ServedCard, 'freshness'>>;
+};
+
 type Ended = Extract<SlotFreshness, object>;
 
 /** What one card a canvas fills in the browser is told about itself. Absent
@@ -280,7 +285,7 @@ export const isLiveCanvas = (canvas: LiveCanvas | undefined): canvas is LiveCanv
  *  when it draws none or the slot's read did not say. A card the page drew
  *  has its freshness in `served`; one the browser filled, in its state. */
 export const cardFreshnessOf = (
-    { states, served }: Pick<LiveCanvas, 'states' | 'served'>,
+    { states, served }: CardFreshness,
     cardId: string,
 ): SlotFreshness | null => {
     const state = states[cardId];
@@ -297,7 +302,7 @@ export const cardFreshnessOf = (
  *  the date when they share it, or that they may not be the latest. A card the note
  *  does not cover says it on its own face (`faceStaleLine`). A failed card
  *  draws nothing, but may still update, and one still loading may prove current. */
-const canvasStaleness = (live: Pick<LiveCanvas, 'states' | 'served'>): 'stale' | Ended | null => {
+const canvasStaleness = (live: CardFreshness): 'stale' | Ended | null => {
     const shown = Object.keys(live.states)
         .filter((id) => live.states[id].status !== 'error')
         .map((id) => cardFreshnessOf(live, id));
@@ -317,14 +322,10 @@ const canvasStaleness = (live: Pick<LiveCanvas, 'states' | 'served'>): 'stale' |
 };
 
 /** Whether no card a live canvas has drawn is from a slot that is up to date. */
-export const isStaleCanvas = (live: Pick<LiveCanvas, 'states' | 'served'>): boolean =>
-    canvasStaleness(live) !== null;
+export const isStaleCanvas = (live: CardFreshness): boolean => canvasStaleness(live) !== null;
 
 /** Whether the canvas's one note says of `freshness` what the card itself would. */
-export const noteCovers = (
-    live: Pick<LiveCanvas, 'states' | 'served'>,
-    freshness: SlotFreshness,
-): boolean => {
+export const noteCovers = (live: CardFreshness, freshness: SlotFreshness): boolean => {
     const staleness = canvasStaleness(live);
 
     return isEnded(freshness)
@@ -386,7 +387,7 @@ export const refusedUpdateText = (
  * render and the browser's agree.
  */
 export const liveNote = (
-    live: Pick<LiveCanvas, 'createdAt' | 'states' | 'served'>,
+    live: CardFreshness & Pick<LiveCanvas, 'createdAt'>,
     through?: string | null,
 ): string => {
     const written = live.createdAt ? new Date(live.createdAt) : null;

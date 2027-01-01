@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { DEFAULT_THEME } from '../studio/theme.ts';
 import { asRecord } from '../asRecord.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
+import { LIVE_CARD_TITLE } from '../chat/sharePayload.ts';
 import type { CardRef, Widget } from '../chat/widgets.ts';
 import {
     ComponentError,
@@ -77,12 +78,13 @@ const shortened = (value: string, limit: number): string => {
 };
 
 /** A page's own title and text. A create takes a title of 1 character or more, so an untitled page
- *  names none. A title too long for a component, as one taken from a long question is, heads the
- *  page shortened and stands in full in its text. */
+ *  names none, and neither does a live share of one card, which its card heads. A title too long
+ *  for a component, as one taken from a long question is, heads the page shortened and stands in
+ *  full in its text. */
 const pageHead = (title: string): { title?: string; text?: string } => {
     const line = oneLine(title);
 
-    if (!line) return {};
+    if (!line || line === LIVE_CARD_TITLE) return {};
     if (fits(line, TITLE_MAX_CHARS)) return { title: line };
 
     return {
@@ -378,9 +380,14 @@ const itemRefusal = (error: unknown, items: PageDraft['items']): unknown => {
 export type MadeShare = { id: string; shareCode?: string };
 
 /** The item a page is created with for `entry`, saved as it is unless the share follows the `latest`
- *  data. */
+ *  data. Studio makes each chart on one version of its dataset, so a data card follows the data only
+ *  as a `live` item. A note has none to follow. */
 const pageItemOf = (entry: Placed | Note, latest: boolean): PageItem => {
-    const item: PageItem & { on?: string } = { ...entry, ...(latest ? {} : { saved: true }) };
+    const item: PageItem & { on?: string } = {
+        ...entry,
+        ...(!latest && { saved: true as const }),
+        ...(latest && 'from' in entry && { live: true as const }),
+    };
 
     delete item.on;
 

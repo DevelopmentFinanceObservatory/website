@@ -139,7 +139,8 @@ const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
                         />
                         <p className={styles.caption}>
                             of {data.quota.dailyLimit.toLocaleString('en-GB')} calls today across
-                            all your keys · resets 00:00 UTC
+                            all your keys · resets 00:00 UTC. Searches, charts and new datasets
+                            count. Reading a dataset, its rows or its files does not.
                         </p>
                     </div>
 

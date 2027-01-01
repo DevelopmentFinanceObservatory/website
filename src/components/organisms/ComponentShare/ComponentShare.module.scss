@@ -141,14 +141,13 @@ $key-number-width: 20 * 24px;
 
     thead th,
     time,
-    .downloads,
+    .downloads a,
     summary {
         white-space: nowrap;
     }
 
     .downloads {
-        flex-wrap: nowrap;
-        gap: rem(16);
+        gap: 0 rem(16);
     }
 }
 
@@ -224,6 +223,11 @@ $key-number-width: 20 * 24px;
     gap: 0.5rem 1.5rem;
     padding: 0;
     list-style: none;
+}
+
+// Out of the layout while it says nothing, and there for a screen reader to watch.
+.fileStatus:empty {
+    position: absolute;
 }
 
 .chart,

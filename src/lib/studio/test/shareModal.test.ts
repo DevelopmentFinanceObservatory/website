@@ -15,7 +15,7 @@ import type { ReactElement, ReactNode } from 'react';
 type Props = Record<string, unknown> & { children?: ReactNode; ref?: { current: unknown } };
 
 const COMPONENT_PATHS =
-    /^(?:\.\/PublishPanel|@\/components\/(?:atoms\/(?:Button\/Button|Icon\/Icon)|molecules\/(?:Modal\/Modal|SegmentedTabs\/SegmentedTabs)))$/;
+    /^(?:\.\/(?:EarlierLinks|PublishPanel)|@\/components\/(?:atoms\/(?:Button\/Button|Icon\/Icon)|molecules\/(?:Modal\/Modal|SegmentedTabs\/SegmentedTabs)))$/;
 const HOOKS: Record<string, string> = {
     '../hooks/studioContext': 'export const useStudioVariant = () => null;',
     '../hooks/useCopied': 'export const useCopied = () => ({});',
@@ -111,14 +111,21 @@ test.before(async () => {
     ShareModal = built.exports.default;
 });
 
-/** Every element drawn under `node`. A component's own drawing is left out. */
+/** Every element drawn under `node`, in the dialog's own components too. */
 const elementsOf = (node: ReactNode): ReactElement<Props>[] => {
     if (Array.isArray(node)) return node.flatMap(elementsOf);
     if (typeof node !== 'object' || node === null || !('props' in node)) return [];
 
     const element = node as ReactElement<Props>;
 
-    return [element, ...elementsOf(element.props.children)];
+    return [
+        element,
+        ...elementsOf(
+            typeof element.type === 'function'
+                ? (element.type as (props: Props) => ReactNode)(element.props)
+                : element.props.children,
+        ),
+    ];
 };
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
@@ -151,6 +158,7 @@ const opened = async (t: TestContext, guest: boolean) => {
                     offerLive: true,
                     createShare: async () => ({ id: 'Live0006', cards: [] }),
                     guest,
+                    marks: [],
                     snapshot: () => null,
                 }),
             );

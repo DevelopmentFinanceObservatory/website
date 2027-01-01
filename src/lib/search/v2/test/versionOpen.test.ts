@@ -8,8 +8,9 @@ import test from 'node:test';
 
 import { readVersionShareRequest } from '../../versionShare.ts';
 import {
+    csvColumnsHref,
     datasetLinkHref,
-    latestFileHref,
+    latestFile,
     openLinkOf,
     openVersion,
     openVersions,
@@ -394,19 +395,53 @@ test('a version offers no file whose link is no path or http address', () => {
     );
 });
 
+test('a CSV link names the optional columns kept, and the whole file where all are', () => {
+    const csv = files(SPEC, CV).csv.href;
+    const optional = ['unit_label', 'financingRecipient_code'];
+    const columns = (...kept: string[]) =>
+        new URL(csvColumnsHref(csv, optional, kept), 'https://x').searchParams;
+
+    assert.equal(csvColumnsHref(csv, optional, optional), csv);
+    assert.deepEqual(Object.fromEntries(columns('unit_label')), {
+        format: 'csv',
+        columns: 'unit_label',
+    });
+    assert.equal(columns().get('columns'), 'value');
+});
+
 test("a part's download requests the latest version and opens the file the facts list", async () => {
     const { calls, fetchImpl } = api(() =>
         storedVersionReply({ id: CV, dataset: SPEC, files: files(SPEC, CV) }),
     );
 
     assert.equal(
-        await latestFileHref(SPEC, 'xlsx', { base: '', fetchImpl }),
+        (await latestFile(SPEC, 'xlsx', { base: '', fetchImpl })).open,
         `/v2/datasets/${SPEC}/versions/${CV}/data?format=xlsx`,
     );
     assert.deepEqual(calls, [`POST /v2/datasets/${SPEC}/versions`]);
-    await assert.rejects(latestFileHref(SPEC, 'bundle', { base: '', fetchImpl }), {
+    await assert.rejects(latestFile(SPEC, 'bundle', { base: '', fetchImpl }), {
         code: 'file_pending',
     });
+});
+
+test('a spent allowance is said in the words of the site, with what an account changes', () => {
+    const said = (guest: boolean, allowance?: string, retry_after?: number) =>
+        versionFailureText(
+            Object.assign(new Error('the API says'), {
+                code: 'allowance_exhausted',
+                retryable: true,
+                problem: { retry_after, params: { allowance } },
+            }),
+            guest,
+        );
+    const build = said(false, 'build', 40_000);
+
+    assert.match(build, /datasets.*00:00 UTC/);
+    assert.match(said(false, 'model_spend', 90), /searches.*2 minutes/);
+    assert.match(said(false), /00:00 UTC/);
+    assert.equal(said(true, 'build', 40_000).startsWith(`${build} Sign in`), true);
+    // An account has the same limit on charts.
+    assert.equal(said(true, 'component_writes'), said(false, 'component_writes'));
 });
 
 test('a failed download says when to try again, once, and only where that can help', () => {
@@ -421,12 +456,6 @@ test('a failed download says when to try again, once, and only where that can he
         ['The store failed.', retry, 'The store failed. Try again in a minute.'],
         ['the limit is used', after(60), 'the limit is used. Try again in a minute.'],
         ['the limit is used', after(61), 'the limit is used.'],
-        [
-            "today's builds are used",
-            after(40_000, 'allowance_exhausted'),
-            "today's builds are used. Try again tomorrow.",
-        ],
-        ['All used.', { ...retry, code: 'allowance_exhausted' }, 'All used. Try again tomorrow.'],
         ['The store failed.', { retryable: false }, 'The store failed.'],
         ['writing failed; retry', retry, 'writing failed; retry.'],
         ['Not ready. Try again in 30 seconds.', retry, 'Not ready. Try again in 30 seconds.'],
@@ -434,7 +463,7 @@ test('a failed download says when to try again, once, and only where that can he
     ] as const) {
         const error = Object.assign(new Error(message), fields);
 
-        assert.equal(versionFailureText(error), said);
+        assert.equal(versionFailureText(error, false), said);
     }
 });
 

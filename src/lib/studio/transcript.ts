@@ -69,12 +69,15 @@ export const heldTurns = (messages: readonly ChatMessage[]): number =>
     Math.max(0, ...promptTurns(messages).values());
 
 /**
- * The `since` to read the harness's state with: the turn before the lowest
- * one the transcript lacks, so a turn another tab ran comes back, else the
+ * The `since` to read the harness's state with: 0 for a transcript whose
+ * prompts are keyed against every turn (isUnkeyedSave), else the turn before
+ * the lowest one the transcript lacks, so a turn another tab ran comes back, else the
  * turn before the latest, so that turn comes back too when it closed after
  * the page left with its reply still empty.
  */
 export const readSince = (messages: readonly ChatMessage[]): number => {
+    if (isUnkeyedSave(messages)) return 0;
+
     const held = new Set(promptTurns(messages).values());
     const latest = heldTurns(messages);
     let lacking = 1;
@@ -453,9 +456,9 @@ export const UNSENT_NOTE = '_This message was not sent._';
 /**
  * The transcript against a state read whose turns, closed and open, are
  * `turns`. The page's own prompts saved before their streams named their
- * turns are matched, in order, against the turns after the latest the
- * transcript holds: each takes the first turn after the one the prompt
- * before it took whose record is its own (recordsOwnPrompt: the same card
+ * turns are matched, in order, against the turns between those the prompts
+ * around them hold: each takes the first turn after the one the prompt
+ * before it holds or took whose record is its own (recordsOwnPrompt: the same card
  * change for an edit prompt, else the text, or the text after a fork's recap
  * on turn 1). A turn a prompt passes over is another tab's, which the merge
  * inserts (mergeClosedTurns), and a turn from another tab with the same
@@ -469,39 +472,38 @@ export const withReadPrompts = (
     messages: ChatMessage[],
     turns: readonly RecordedPrompt[],
 ): ChatMessage[] => {
-    const held = heldTurns(messages);
-    // A prompt ahead of one that holds a turn came before that turn, so no
-    // later turn can be its own.
-    const lastHeldAt = Math.max(-1, ...promptTurns(messages).keys());
-    const later = turns
-        .filter((turn) => turn.turn_index > held)
-        .sort((a, b) => a.turn_index - b.turn_index);
+    const held = [...promptTurns(messages)];
+    const ordered = [...turns].sort((a, b) => a.turn_index - b.turn_index);
     const confirmed = new Map<number, number>();
     const unsent = new Set<number>();
-    // The position in `later` of the first turn the next prompt may take.
-    let from = 0;
+    // The latest turn a prompt so far holds or took.
+    let after = 0;
 
     for (const [at, message] of messages.entries()) {
-        if (!isOwnPrompt(message) || message.harnessTurn !== undefined) {
+        if (!isOwnPrompt(message)) {
             continue;
         }
 
-        const match =
-            at > lastHeldAt
-                ? later.findIndex(
-                      (turn, k) =>
-                          k >= from &&
-                          (recordsOwnPrompt(turn, message) ||
-                              (turn.turn_index === 1 &&
-                                  recordsText(afterRecap(turn.user_message) ?? '', message.text))),
-                  )
-                : -1;
+        if (message.harnessTurn !== undefined) {
+            after = Math.max(after, message.harnessTurn);
+            continue;
+        }
 
-        if (match === -1) {
+        const before = held.find(([other]) => other > at)?.[1] ?? Infinity;
+        const match = ordered.find(
+            (turn) =>
+                turn.turn_index > after &&
+                turn.turn_index < before &&
+                (recordsOwnPrompt(turn, message) ||
+                    (turn.turn_index === 1 &&
+                        recordsText(afterRecap(turn.user_message) ?? '', message.text))),
+        );
+
+        if (match === undefined) {
             unsent.add(at);
         } else {
-            confirmed.set(at, later[match]!.turn_index);
-            from = match + 1;
+            confirmed.set(at, match.turn_index);
+            after = match.turn_index;
         }
     }
 

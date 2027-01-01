@@ -99,10 +99,10 @@ export type SavedConversation = {
     titles?: Record<string, string>;
     // User notes on data cards (menu → Add Note), by widget id.
     notes?: Record<string, string>;
-    // Where the transcript was shared (Chat + Canvas): what came after the
-    // share is only in the owner's copy — the chat shows a "beyond this
-    // point" marker there (see shareMarkAfter). A share is a snapshot;
-    // nothing after it ever reaches the link.
+    // The links made from the conversation, which the Share dialog lists.
+    // Where the transcript was shared (Chat + Canvas), what came after the
+    // share is only in the owner's copy, and the chat shows a "beyond this
+    // point" marker there (see shareMarkAfter). No share holds them.
     shareMarks?: ShareMark[];
     // The writer that built this snapshot (a random id minted once per
     // useConversationSave mount) and the snapshot's sequence number from it.
@@ -111,12 +111,19 @@ export type SavedConversation = {
     // copy into another conversation (forkOf, pruneForShare) drops both.
     saveWriter?: string;
     saveSeq?: number;
+    // The writer and number of the save that last wrote the session part (saveChanges.ts). In a save
+    // on its way, those of the session part the page opened. The server sets it.
+    sessionSave?: [writer: string, seq: number];
 };
 
 export type ShareMark = {
     messageIndex: number;
     shareId: string;
     at: number;
+    // A link to the canvas or to one card, with the card's title. Absent for
+    // Chat + Canvas, the one kind with a marker in the chat.
+    kind?: 'canvas' | 'card';
+    title?: string;
     // User messages (prompts and answers) the share held — where the marker
     // goes (see shareMarkAfter). Optional: marks from before this didn't
     // have it.

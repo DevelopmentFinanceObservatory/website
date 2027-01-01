@@ -17,8 +17,11 @@
  */
 
 import type { CardRef, FrameRef, Widget } from '../chat/widgets.ts';
+import { COMPONENT_ID } from '../components/paths.ts';
+import { pause } from '../pause.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
-import type { DatasetFormat } from '../search/searchClient.ts';
+import { DATASET_FORMATS, type DatasetFormat } from '../search/searchClient.ts';
+import { BUNDLE_FORMAT, FILE_WAIT_MS } from '../search/versionRequest.ts';
 import {
     namedWithdrawal,
     THIS_VERSION_WITHDRAWN,
@@ -29,6 +32,32 @@ import { type ServedCard, servedPin } from '../share/servedCard.ts';
 import { type LiveCardState, liveFailureKind } from './liveCards.ts';
 
 export type CardDataOptions = { format: DatasetFormat; bundle: boolean };
+
+/** The file a card's data route is asked for, a bundled CSV by default, or null for a query it does
+ *  not take. */
+export const cardDataOptionsOf = (query: URLSearchParams): CardDataOptions | null => {
+    const format = DATASET_FORMATS.find(({ id }) => id === (query.get('format') ?? 'csv'))?.id;
+    const bundle = query.get('bundle') ?? 'true';
+
+    return format &&
+        ['true', 'false'].includes(bundle) &&
+        query.size === Number(query.has('format')) + Number(query.has('bundle'))
+        ? { format, bundle: bundle === 'true' }
+        : null;
+};
+
+/** `options` as the card of `ref` can be served: the bundle of a dataset version holds its CSV, so any
+ *  other format comes alone. The card of an old share or save has a bundle for every format. */
+export const servedOptions = (
+    ref: CardRef,
+    { format, bundle }: CardDataOptions,
+    shared: SharedCardAddress | null = null,
+): CardDataOptions => ({
+    format,
+    bundle:
+        bundle &&
+        (shared !== null || !COMPONENT_ID.test(ref.component_id) || format === BUNDLE_FORMAT),
+});
 
 /** The revision a card's Download Data exports, or null for a text card and
  *  a card saved before cards kept their revision. */
@@ -185,6 +214,8 @@ export const attachmentName = (header: string | null, fallback: string): string 
 
 const UNAVAILABLE = 'The data behind this card is no longer available.';
 
+const NO_FILE = "This card's data cannot be made into a file.";
+
 const UNMATCHED = 'The file did not match the card, so it was not served.';
 
 // The export route's refusals, in the user's terms. One with two sentences
@@ -194,8 +225,9 @@ const REFUSALS: Record<string, string | { retry: string; final: string }> = {
     allowance_exhausted: "Today's downloads from this network are used up. Try again tomorrow.",
     not_found: 'This card has no rows to download.',
     frame_unavailable: UNAVAILABLE,
-    request_invalid:
-        "This card's data cannot be written as Excel. Download it as CSV or Parquet instead.",
+    version_unknown: UNAVAILABLE,
+    file_pending: 'This file is taking too long to prepare. Try again in a minute.',
+    rate_limited: 'Too many requests. Try again in a minute.',
     internal_error: { retry: `${UNMATCHED} Try again later.`, final: UNMATCHED },
     backend_timeout: 'The data took too long to prepare. Try again.',
 };
@@ -208,17 +240,22 @@ const STALE_CODES = new Set(['frame_expired', 'frame_not_served']);
 const STALE_LIVE =
     "This version of the card's data is no longer available. Reload the page for the newest data.";
 
-/** What a refusal's sentence depends on beside its code: whether the card is
- *  on a live share, and whether a retry can outlive the refusal
+// The refusals of one format. The routes of old cards refuse as `request_invalid` a cell that Excel
+// cannot hold.
+const isFormatRefusal = (code: string | null, format: DatasetFormat | undefined): boolean =>
+    code === 'format_unavailable' || (code === 'request_invalid' && format === 'xlsx');
+
+/** What a refusal's sentence depends on beside its code: the format asked for,
+ *  whether the card is on a live share, and whether a retry can outlive the refusal
  *  (refusalRetryable), as it can a call that got no whole answer. */
-type RefusalContext = { live?: boolean; retryable?: boolean };
+type RefusalContext = { format?: DatasetFormat; live?: boolean; retryable?: boolean };
 
 /** The sentence shown when a card's download fails, by refusal code. A
  *  code with no sentence of its own asks for a retry only where one can
  *  succeed. */
 export const cardDownloadMessage = (
     code: string | null,
-    { live = false, retryable = true }: RefusalContext = {},
+    { format, live = false, retryable = true }: RefusalContext = {},
 ): string => {
     if (code && STALE_CODES.has(code)) {
         return live ? STALE_LIVE : UNAVAILABLE;
@@ -230,9 +267,15 @@ export const cardDownloadMessage = (
         return live ? WITHDRAWN_TEXT : THIS_VERSION_WITHDRAWN;
     }
 
+    if (isFormatRefusal(code, format)) {
+        const { label } = DATASET_FORMATS.find(({ id }) => id === format) ?? {};
+
+        return label ? `This card's data has no ${label} file. Choose another format.` : NO_FILE;
+    }
+
     const sentence = (code && REFUSALS[code]) || {
         retry: 'Download unavailable right now. Try again.',
-        final: "This card's data cannot be made into a file.",
+        final: NO_FILE,
     };
 
     return typeof sentence === 'string' ? sentence : sentence[retryable ? 'retry' : 'final'];
@@ -249,43 +292,64 @@ export class CardDownloadError extends Error {
     }
 }
 
-const extensionOf = ({ format, bundle }: CardDataOptions): string => (bundle ? 'zip' : format);
+// The least time between two asks for a file, doubled after each.
+const FIRST_SPACING_MS = 2_000;
+const LAST_SPACING_MS = 16_000;
+
+export type DataFile = { blob: Blob; fileName: string };
 
 /**
- * Fetch a card's rows as a file: the rows of revision `ref`, or, when
- * `shared` names the card on a share, the rows its slot serves. The file is
- * read whole, since a card is capped at 24 series of 500 points or 2,000
- * table rows. Any answer but a served file throws `CardDownloadError`, so a
+ * Fetch the file at `url`, named as its `Content-Disposition` names it, else
+ * `fallbackName`. Any answer but a served file throws `CardDownloadError`, so a
  * refusal's body cannot be saved as the file. A body that stops before its
  * end, as a streamed share file does when the connection drops, throws one
- * with no code, the failure a retry can outlive. The file is named as the
- * answer's `Content-Disposition` names it. With `fileBase`, a shared card's
- * route names the file `fileBase` with the format's extension, as a Library
- * card's Download link names it (`pinnedDownloadHref`).
+ * with no code, the failure a retry can outlive. A file still being written is
+ * asked for again when the answer says it will be ready, and a call over the
+ * rate limit when the limit resets, each time less often, since each call
+ * counts, for FILE_WAIT_MS at most. An abort of `signal` ends that wait, and a file already on its way is
+ * still served.
  */
-export const fetchCardData = async (
-    ref: CardRef,
-    options: CardDataOptions,
+export const fetchDataFile = async (
+    url: string,
     {
-        shared,
+        format,
+        live = false,
+        fallbackName,
         signal,
-        fileBase,
-    }: { shared?: SharedCardAddress | null; signal?: AbortSignal; fileBase?: string } = {},
-): Promise<{ blob: Blob; fileName: string }> => {
-    const res = await fetch(
-        shared ? sharedCardDataUrl(shared, options, fileBase) : cardDataUrl(ref, options),
-        {
-            signal,
-        },
-    );
+        sleep = pause,
+        now = Date.now,
+    }: {
+        format: DatasetFormat;
+        live?: boolean;
+        fallbackName: string;
+        signal?: AbortSignal;
+        sleep?: typeof pause;
+        now?: () => number;
+    },
+): Promise<DataFile> => {
+    const until = now() + FILE_WAIT_MS;
+    // /s/<id>/download words a refusal as text for any other client.
+    const ask = () => fetch(url, { headers: { Accept: 'application/problem+json, */*' } });
+    let res = await ask();
+    let spacing = FIRST_SPACING_MS;
 
-    if (!res.ok) {
+    while (!res.ok) {
         const body = namedWithdrawal(
             (await res.json().catch(() => null)) as Record<string, unknown> | null,
         );
+        const code = typeof body?.['code'] === 'string' ? body['code'] : null;
+        const wait = Number(res.headers.get('retry-after')) * 1000;
 
-        throw new CardDownloadError(typeof body?.['code'] === 'string' ? body['code'] : null, {
-            live: shared?.live ?? false,
+        if ((code === 'file_pending' || res.status === 429) && wait > 0 && now() + wait <= until) {
+            await sleep(Math.max(wait, Math.min(spacing, until - now())), signal);
+            spacing = Math.min(spacing * 2, LAST_SPACING_MS);
+            res = await ask();
+            continue;
+        }
+
+        throw new CardDownloadError(code, {
+            format,
+            live,
             retryable: refusalRetryable(body, res.status),
         });
     }
@@ -294,19 +358,52 @@ export const fetchCardData = async (
 
     try {
         blob = await res.blob();
-    } catch (error) {
-        if (signal?.aborted) {
-            throw error;
-        }
-
-        throw new CardDownloadError(null, { live: shared?.live ?? false });
+    } catch {
+        throw new CardDownloadError(null, { live });
     }
 
     return {
         blob,
-        fileName: attachmentName(
-            res.headers.get('content-disposition'),
-            `${ref.component_id}.r${ref.revision}.${extensionOf(options)}`,
-        ),
+        fileName: attachmentName(res.headers.get('content-disposition'), fallbackName),
     };
+};
+
+/** The name of a card's file whose answer gives none. */
+export const cardFileName = (ref: CardRef, options: CardDataOptions): string =>
+    `${ref.component_id}.r${ref.revision}.${options.bundle ? 'zip' : options.format}`;
+
+/**
+ * Fetch a card's rows as a file (fetchDataFile): the rows of revision `ref`,
+ * or, when `shared` names the card on a share, the rows its slot serves. The
+ * file is read whole, since a card is capped at 24 series of 500 points or
+ * 2,000 table rows. With `fileBase`, a shared card's route names the file
+ * `fileBase` with the format's extension, as a Library card's Download link
+ * names it (`pinnedDownloadHref`).
+ */
+export const fetchCardData = (
+    ref: CardRef,
+    chosen: CardDataOptions,
+    {
+        shared = null,
+        fileBase,
+        ...wait
+    }: {
+        shared?: SharedCardAddress | null;
+        fileBase?: string;
+        signal?: AbortSignal;
+        sleep?: typeof pause;
+        now?: () => number;
+    } = {},
+): Promise<DataFile> => {
+    const options = servedOptions(ref, chosen, shared);
+
+    return fetchDataFile(
+        shared ? sharedCardDataUrl(shared, options, fileBase) : cardDataUrl(ref, options),
+        {
+            ...wait,
+            format: options.format,
+            live: shared?.live,
+            fallbackName: cardFileName(ref, options),
+        },
+    );
 };
