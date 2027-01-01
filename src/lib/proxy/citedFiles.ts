@@ -20,6 +20,7 @@ import { bundleOf, slotDataResponse } from '@/lib/studio/slotCards';
 import { datasetReadAllowOrigin } from './datasetCors';
 import { legacyRoute } from './legacyRoutes';
 import { problem, unreachableProblem } from './problem';
+import { versionDownloadResponse } from './versionDownload';
 
 /** The version 1 addresses that people cite or keep for a data file, as the contract writes them. */
 export const CITED_FILE_PATHS = {
@@ -52,20 +53,8 @@ const renderingOf = (query: URLSearchParams): Rendering | null => {
     return { format, bundle, frame: layout !== null };
 };
 
-/** Where v2 writes the rendering of a version again, or null for one that it does not write. */
-const versionFile = (
-    specId: string,
-    contentVersion: string,
-    { format, bundle, frame }: Rendering,
-): string | null => {
-    if (frame) return null;
-
-    if (!bundle) return `/v2/datasets/${specId}/versions/${contentVersion}/data?format=${format}`;
-
-    return format === 'csv'
-        ? `/v2/datasets/${specId}/versions/${contentVersion}/data?format=bundle`
-        : null;
-};
+/** `answer`, or null for a 404, which the retired route's 410 stands for. */
+const found = (answer: Response): Response | null => (answer.status === 404 ? null : answer);
 
 const datasetFile = async (
     req: NextRequest,
@@ -105,19 +94,9 @@ const datasetFile = async (
     const read = async (): Promise<FileResult> => {
         if (path === CITED_FILE_PATHS.export) return readStoredExport(value('id'), req.signal);
 
-        if (!rendering) {
-            return readExactHistoricalFile({ ...version(), digest: value('digest') }, req.signal);
-        }
-
-        const stored = await readStoredRendering(version(), rendering, req.signal);
-
-        // A version kept for its citations can have its CSV alone.
-        return 'status' in stored &&
-            stored.status === 404 &&
-            rendering.format === 'csv' &&
-            rendering.bundle
-            ? readStoredRendering(version(), { ...rendering, bundle: false }, req.signal)
-            : stored;
+        return rendering
+            ? readStoredRendering(version(), rendering, req.signal)
+            : readExactHistoricalFile({ ...version(), digest: value('digest') }, req.signal);
     };
     const file = await read();
     const redirect = (location: string) =>
@@ -138,14 +117,27 @@ const datasetFile = async (
 
     if (file.status === 502) return unreachableProblem(file.message, headers);
 
-    // The API can write a dataset version again in another format. A computed result it cannot.
     const { specId, contentVersion } = version();
-    const written =
-        rendering && specId.startsWith('spec_')
-            ? versionFile(specId, contentVersion, rendering)
-            : null;
 
-    return written === null ? null : redirect(written);
+    // v2 writes a dataset version again in each format, but no computed result and no frame layout.
+    if (!rendering || rendering.frame || !specId.startsWith('spec_')) return null;
+
+    if (!rendering.bundle) {
+        return redirect(
+            `/v2/datasets/${specId}/versions/${contentVersion}/data?format=${rendering.format}`,
+        );
+    }
+
+    if (rendering.format !== 'csv') return null;
+
+    const answer = await versionDownloadResponse(
+        req,
+        version(),
+        (kept, signal) => readStoredRendering(kept, { ...rendering, bundle: false }, signal),
+        headers,
+    );
+
+    return found(answer);
 };
 
 const slotFile = async (req: NextRequest, id: string, slot: string): Promise<Response> => {
@@ -182,8 +174,6 @@ const slotFile = async (req: NextRequest, id: string, slot: string): Promise<Res
 
     return answer;
 };
-
-const found = (answer: Response): Response | null => (answer.status === 404 ? null : answer);
 
 /**
  * The file behind a version 1 data address, or null for any other address and for a file that is

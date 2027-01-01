@@ -5,7 +5,7 @@ import test, { type TestContext } from 'node:test';
 
 // Before the modules under test, which load next/cache.
 import '../../test/nextCacheStub.ts';
-import { problemReply } from '../../test/contractBodies.ts';
+import { CACHE, problemReply, versionFacts } from '../../test/contractBodies.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 import { slotRead } from '../../studio/test/fixtures/component-read.ts';
 import { setEnv, withMetadata } from '../../test/siteProof.ts';
@@ -107,15 +107,47 @@ test('a cited file address redirects to the stored file', async (t) => {
     }
 });
 
-test('a version stored without a bundle gives its CSV where the address asks for a bundle', async (t) => {
-    const calls: string[] = serve(t, () =>
-        calls.at(-1)?.endsWith('bundle=true') ? problemReply(404, 'version_unknown') : file(),
-    );
-    const answer = await get(`/api/datasets/${spec}/${cv}/file`);
+test('an address of a bundle that is not stored gives the bundle of v2, and the CSV of a version v2 does not know', async (t) => {
+    const facts = `/v2/datasets/${spec}/versions/${cv}`;
+    let known = true;
+    const calls: string[] = serve(t, (path) => {
+        if (path === facts && known) {
+            const bundle = { href: `${facts}/data?format=bundle`, state: 'stored' };
 
-    assert.equal(answer.headers.get('location'), signed);
-    assert.deepEqual(calls, [
+            return Response.json(versionFacts({ dataset: spec, id: cv, files: { bundle } }), {
+                headers: { 'cache-control': CACHE.short },
+            });
+        }
+        if (path === `${facts}/data`) {
+            return new Response(null, {
+                status: 302,
+                headers: { Location: signed, 'cache-control': 'no-store' },
+            });
+        }
+
+        return calls.at(-1)?.endsWith('bundle=false')
+            ? file()
+            : problemReply(404, 'version_unknown');
+    });
+    const reads = async () => {
+        calls.length = 0;
+        const answer = await get(`/api/datasets/${spec}/${cv}/file`);
+
+        assert.equal(answer.headers.get('location'), signed);
+        assert.equal(answer.headers.get('access-control-allow-origin'), '*');
+
+        return calls;
+    };
+
+    assert.deepEqual(await reads(), [
         `${stored}/download?format=csv&bundle=true`,
+        facts,
+        `${facts}/data?format=bundle`,
+    ]);
+    known = false;
+    assert.deepEqual(await reads(), [
+        `${stored}/download?format=csv&bundle=true`,
+        facts,
         `${stored}/download?format=csv&bundle=false`,
     ]);
 });
@@ -125,10 +157,7 @@ test('a file that is not stored is written by v2 for a dataset version, and is g
 
     const v2 = `/v2/datasets/${spec}/versions/${cv}/data`;
 
-    for (const [query, written] of [
-        ['', `${v2}?format=bundle`],
-        ['?format=xlsx&bundle=False', `${v2}?format=xlsx`],
-    ]) {
+    for (const [query, written] of [['?format=xlsx&bundle=False', `${v2}?format=xlsx`]]) {
         const answer = await get(`/api/datasets/${spec}/${cv}/file${query}`);
 
         assert.equal(answer.status, 302);
@@ -137,6 +166,7 @@ test('a file that is not stored is written by v2 for a dataset version, and is g
 
     for (const path of [
         `/api/datasets/${spec}/${cv}/files/${digest}`,
+        `/api/datasets/${spec}/${cv}/file`,
         // v2 writes no bundle of another format, and no frame under these names.
         `/api/datasets/${spec}/${cv}/file?format=parquet`,
         `/api/datasets/${spec}/${cv}/file?bundle=false&layout=frame`,
