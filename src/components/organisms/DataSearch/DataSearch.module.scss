@@ -1456,8 +1456,3 @@ span.slotMarked {
         border: 0;
     }
 }
-
-// A heading menu's trigger that is scrolled into view lands below the fixed site header.
-.menuAnchor {
-    scroll-margin-top: rem(100);
-}

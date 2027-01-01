@@ -66,8 +66,7 @@ export const stopMenuFieldTypeahead = (event: React.KeyboardEvent<HTMLElement>):
 
 /** One popover shell for every editable slot in the sentence. `marked` flags a slot that still
  *  needs a decision. `open` makes the menu controlled, so something outside the trigger can open
- *  it. `anchor` lets a fact's Change scroll to the trigger first. A token with nothing to pick
- *  passes `about` with no children. */
+ *  it. A token with nothing to pick passes `about` with no children. */
 export const SlotMenu = ({
     label,
     title,
@@ -75,7 +74,6 @@ export const SlotMenu = ({
     ariaLabel,
     open,
     onOpenChange,
-    anchor,
     about,
     children,
 }: {
@@ -85,7 +83,6 @@ export const SlotMenu = ({
     ariaLabel: string;
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
-    anchor?: string;
     about?: React.ReactNode;
     children?: React.ReactNode;
 }) => {
@@ -98,12 +95,7 @@ export const SlotMenu = ({
                     role="button"
                     tabIndex={0}
                     aria-label={ariaLabel}
-                    className={classNames(
-                        styles.slot,
-                        marked && styles.slotMarked,
-                        anchor && styles.menuAnchor,
-                    )}
-                    data-menu-anchor={anchor}
+                    className={classNames(styles.slot, marked && styles.slotMarked)}
                 >
                     {label}
                 </span>
