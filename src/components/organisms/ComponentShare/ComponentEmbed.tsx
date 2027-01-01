@@ -13,6 +13,7 @@ import {
     boardCardsOf,
     CardFiles,
     cardId,
+    liveLineOf,
     refusedLineOf,
     rowTable,
     withWidgets,
@@ -141,6 +142,7 @@ export const componentEmbedOf = (
             citeAs,
         },
         component: {
+            line: liveLineOf(shown),
             reasons,
             unavailable: cards.unavailable,
             files,

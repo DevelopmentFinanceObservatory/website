@@ -305,8 +305,6 @@ export const refusedLineOf = ({ chart, staleReason, warnings }: Component): stri
 // What a stale card says of itself.
 const staleLineOf = (card: Component): string => refusedLineOf(card) ?? staleTextOf([card]);
 
-const isLive = (share: Component): boolean => componentRecordOf(share).mode === 'live';
-
 // A line on how current the data is.
 const DataNote = ({ children, stale = true }: { children: string; stale?: boolean }) => (
     <p className={styles.stale}>
@@ -316,12 +314,19 @@ const DataNote = ({ children, stale = true }: { children: string; stale?: boolea
     </p>
 );
 
-const drawnCards = (items: Component['items']): Component[] =>
-    items.filter((item) => typeof item !== 'string').filter(({ kind }) => isDrawn(kind));
+const drawnCards = (share: Component): Component[] =>
+    (share.kind === 'page' ? share.items : [share])
+        .filter((item) => typeof item !== 'string')
+        .filter(({ kind }) => isDrawn(kind));
 
-// The line a live share says above its cards, the one its embed has under them, or nothing.
-const LiveLine = ({ share }: { share: Component }) => {
-    const cards = drawnCards(share.kind === 'page' ? share.items : [share]);
+/** The line a live share says once of its cards that follow their data, above them on its page and
+ *  under them in its embed, and whether all of those may be out of date. Null where no card follows
+ *  its data. */
+export const liveLineOf = (share: Component): { text: string; stale: boolean } | null => {
+    const cards = drawnCards(share).filter((card) => card.drawnVersion && !card.sourceVersion);
+
+    if (componentRecordOf(share).mode !== 'live' || cards.length === 0) return null;
+
     const live = {
         createdAt: share.createdAt,
         states: Object.fromEntries(
@@ -335,21 +340,19 @@ const LiveLine = ({ share }: { share: Component }) => {
         ),
     };
 
-    return (
-        isLive(share) &&
-        cards.length > 0 && (
-            <DataNote stale={isStaleCanvas(live)}>{liveNote(live, throughOf(cards))}</DataNote>
-        )
-    );
+    return { text: liveNote(live, throughOf(cards)), stale: isStaleCanvas(live) };
 };
 
-// The data cards of a share when it says once, above them, that they may not be the latest: several,
-// or those of a live share, every one of them stale and none for a cause of its own. Otherwise null,
-// and each stale card says it itself.
-const staleTogether = (share: Component): Component[] | null => {
-    const cards = drawnCards(share.kind === 'page' ? share.items : [share]);
+const LiveLine = ({ line }: { line: ReturnType<typeof liveLineOf> }) =>
+    line && <DataNote stale={line.stale}>{line.text}</DataNote>;
 
-    return cards.length > (isLive(share) ? 0 : 1) &&
+// The data cards of a share when it says once, above them, that they may not be the latest: several,
+// or those of a share with a live line, every one of them stale and none for a cause of its own.
+// Otherwise null, and each stale card says it itself.
+const staleTogether = (share: Component): Component[] | null => {
+    const cards = drawnCards(share);
+
+    return cards.length > (liveLineOf(share) ? 0 : 1) &&
         cards.every((card) => card.stale && !refusedLineOf(card))
         ? cards
         : null;
@@ -609,6 +612,7 @@ const Page = ({ component }: { component: Component }) => {
     const { warnings, items } = withKeepingOnce(component);
     const cards = component.layout && boardCardsOf({ items, problems: component.problems });
     const board = component.layout && cards && boardOf(component.layout, cards.widgets);
+    const line = liveLineOf(component);
     const together = staleTogether(component);
     const staleAbove = together !== null;
     const column = <Items items={items} share={component} staleAbove={staleAbove} />;
@@ -618,8 +622,8 @@ const Page = ({ component }: { component: Component }) => {
             <h1>{component.title ?? 'Shared page'}</h1>
             {component.text && <p className={styles.text}>{component.text}</p>}
             <Warnings warnings={warnings} />
-            <LiveLine share={component} />
-            {together && !isLive(component) && <DataNote>{staleTextOf(together)}</DataNote>}
+            <LiveLine line={line} />
+            {together && !line && <DataNote>{staleTextOf(together)}</DataNote>}
             {cards && board ? (
                 <SharedBoard
                     cards={cards}
@@ -665,7 +669,7 @@ export const ComponentShare = ({ component }: { component: Component }) => {
         <Page component={shown} />
     ) : (
         <Frame component={shown}>
-            <LiveLine share={shown} />
+            <LiveLine line={liveLineOf(shown)} />
             <Card component={shown} share={shown} staleAbove={staleTogether(shown) !== null} />
         </Frame>
     );

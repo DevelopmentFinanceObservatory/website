@@ -11,6 +11,7 @@ import { componentOf, type Component } from '../../../lib/components/client.ts';
 import { SPAN_DEFAULT } from '../../../components/organisms/Studio/canvas/layout.ts';
 import { DATASET_FORMATS } from '../../../lib/search/searchClient.ts';
 import { warningsOf } from '../../../lib/search/v2/warnings.ts';
+import type { componentEmbedOf as ComponentEmbedOf } from '../../../components/organisms/ComponentShare/ComponentEmbed.tsx';
 import type { CardInfo, ChartWidget } from '../../../lib/chat/widgets.ts';
 import { DEFAULT_THEME, deriveTheme } from '../../../lib/studio/theme.ts';
 
@@ -22,6 +23,7 @@ let opened: string | null = null;
 // Whether the More Info of a card in the column is open, which the card's own state holds.
 let columnInfo = false;
 let ComponentShare: FunctionComponent<{ component: Component }>;
+let componentEmbedOf: typeof ComponentEmbedOf;
 let ComponentEmbed: FunctionComponent<{
     component: Component;
     citeAs: string;
@@ -106,6 +108,7 @@ test.before(async () => {
         exports: {} as {
             ComponentShare: typeof ComponentShare;
             ComponentEmbed: typeof ComponentEmbed;
+            componentEmbedOf: typeof ComponentEmbedOf;
         },
     };
 
@@ -114,7 +117,7 @@ test.before(async () => {
         built,
         built.exports,
     );
-    ({ ComponentShare, ComponentEmbed } = built.exports);
+    ({ ComponentShare, ComponentEmbed, componentEmbedOf } = built.exports);
 });
 
 const common = { revision: 1, published: true, created_at: '2026-12-17T00:00:00Z' };
@@ -992,7 +995,7 @@ test('a card that may not be the latest says so on its face, and a page only whe
             id: `comp_0000000000000000000000001${index}`,
             kind: 'key_number',
             title: `Card ${index + 1}`,
-            source: { version: 'cv_a1' },
+            source: { dataset: { id: 'spec_a1' } },
             select: { intent: { type: 'key_number' } },
             drawn_on: { version: 'cv_a1', stale: true },
             payload: { rows: [row] },
@@ -1057,7 +1060,12 @@ test('a card that may not be the latest says so on its face, and a page only whe
     const current = { ...second!, stale: false };
     const older = 'Data through 2022 · may not be the latest';
     const written = 'titles and notes written 17 Dec 2026';
-    const cases: [Component['items'], string, (string | null)[]][] = [
+    const fixed = { ...second!, stale: false, sourceVersion: 'cv_a1' };
+    const cases: [Component['items'], string | null, (string | null)[]][] = [
+        // Cards that stay on their versions beside one that follows its data, and alone.
+        [[{ ...first!, stale: false }, fixed], `Live data through 2022 · ${written}`, [null, null]],
+        [[first!, fixed], `${older} · ${written}`, [older, null]],
+        [[fixed, fixed], null, [null, null]],
         [[first!, current], `Live data through 2022–2023 · ${written}`, [older, null]],
         [[first!], `${older} · ${written}`, [null]],
         [
@@ -1077,6 +1085,11 @@ test('a card that may not be the latest says so on its face, and a page only whe
     try {
         for (const [items, above, faces] of cases) {
             assert.deepEqual(said(items, false), [above, faces]);
+            // The embed has the same line.
+            assert.equal(
+                componentEmbedOf({ ...page, items, layout: null }, '').component.line?.text ?? null,
+                above,
+            );
 
             mounted = true;
             assert.deepEqual(said(items, true), [
@@ -1113,17 +1126,22 @@ test('a card that may not be the latest says so on its face, and a page only whe
     }
 
     // A page of cards that stay on their versions has no such line.
-    const fixed = renderToStaticMarkup(
+    const snapshot = renderToStaticMarkup(
         createElement(ComponentShare, { component: { ...page, live: false, items: [current] } }),
     );
 
-    assert.doesNotMatch(fixed, /data-live-note|titles and notes written/);
+    assert.doesNotMatch(snapshot, /data-live-note|titles and notes written/);
 
-    // A card shared alone says it on its face too, and one that was not drawn beside its values.
+    // A card shared alone says it once, above it, and one that was not drawn beside its values.
     const alone = (component: Component) =>
         renderToStaticMarkup(createElement(ComponentShare, { component }));
 
-    assert.ok(alone(first!).split('data-page=""')[1]?.includes(older));
+    assert.deepEqual(
+        alone(first!)
+            .split('data-page=""')
+            .map((part) => part.includes(older)),
+        [true, false],
+    );
     assert.match(alone({ ...first!, chart: null }), /dotStale.*Data may not be the latest/);
 });
 
