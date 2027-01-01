@@ -687,8 +687,8 @@ export type Problem = {
     action: Action;
     retry_after?: number;
     /** A sub-code that narrows `code`, such as `file_pending` under
-     *  `service_unavailable` or `build_over_anonymous_cap` under
-     *  `unauthenticated`; any code can gain a cause. */
+     *  `service_unavailable`, `build_over_anonymous_cap` under
+     *  `unauthenticated` or `spend_share_spent` under `allowance_exhausted`; any code can gain a cause. */
     cause?: string;
     pointer?: string;
     parameter?: string;
@@ -720,8 +720,8 @@ export type ProblemParams = {
     /** On a refused write of a page: the problem of each item at fault, in page
      *  order. */
     items?: ItemProblem[];
-    /** On `allowance_exhausted`: the daily allowance that is spent, by its name
-     *  in the limits of GET /v2, such as `component_writes`. */
+    /** On `allowance_exhausted`: the allowance that is spent, by its name in the
+     *  limits of GET /v2, such as `component_writes`, or `model_spend`. */
     allowance?: string;
     rows_estimated?: number;
     cap?: number;
@@ -1036,6 +1036,10 @@ export type FrameRow = {
     whole_value?: number | null;
     unit?: string | null;
     unit_label?: string | null;
+    currency?: string | null;
+    /** `current` or `constant`. */
+    price_basis?: string | null;
+    base_year?: number | null;
     measurementMethod?: string | null;
     measurementMethod_label?: string | null;
     provenance?: string | null;

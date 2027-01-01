@@ -1456,9 +1456,12 @@ const AMOUNTS: ReadonlyMap<string, string> = new Map([
 
 /** The columns of a row (FrameRow) that say something of its value. Every
  *  other one but the period is a dimension, which tells series apart. */
-const VALUE_FACTS: ReadonlySet<string> = new Set([
+export const VALUE_FACTS: ReadonlySet<string> = new Set([
     ...AMOUNTS.keys(),
     'unit',
+    'currency',
+    'price_basis',
+    'base_year',
     'measurementMethod',
     'provenance',
     'status',
@@ -1495,7 +1498,7 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
         key.endsWith(LABEL_SUFFIX) ? key.slice(0, -LABEL_SUFFIX.length) : key;
     const varies = (key: string) =>
         page.items.length < 2 ||
-        (unsettled && !VALUE_FACTS.has(key) && !single.has(name(key))) ||
+        (unsettled && !VALUE_FACTS.has(name(key)) && !single.has(name(key))) ||
         new Set(page.items.map((row) => columnIdentity(row, key))).size > 1;
     const amountHeading = (key: string) => {
         const heading = AMOUNTS.get(key);
