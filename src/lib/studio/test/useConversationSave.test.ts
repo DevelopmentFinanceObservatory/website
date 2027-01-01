@@ -195,9 +195,10 @@ test('a reopened board and its next save hold every part of the board', async (t
     hook.result().flush();
     await hook.settle();
     assert.deepEqual(hook.result().behind, { id: 'conv-2' });
+    assert.equal(hook.result().notice, 'behind');
     hook.result().track('conv-2', {});
     await hook.settle();
-    assert.deepEqual([hook.result().behind, hook.result().notice], [null, 'behind']);
+    assert.deepEqual([hook.result().behind, hook.result().notice], [null, 'opened']);
     hook.result().goOn();
     await hook.settle();
     assert.equal(hook.result().notice, null);

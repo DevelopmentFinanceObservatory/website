@@ -3,7 +3,13 @@ import Image from 'next/image';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { CanvasNote } from '@/components/organisms/Studio/canvas/LiveNote';
-import { type Component, hasDrawing, isDrawn, type ItemFault } from '@/lib/components/client';
+import {
+    type Component,
+    componentRecordOf,
+    hasDrawing,
+    isDrawn,
+    type ItemFault,
+} from '@/lib/components/client';
 import { boardOf } from '@/lib/components/pageBoard';
 import {
     sharedComponentBundleHref,
@@ -19,7 +25,7 @@ import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
 import { cardFileName } from '@/lib/studio/cardDownload';
 import { cardDataDates, dataThroughText } from '@/lib/studio/dataThrough';
 import { cardDescription, legacySources } from '@/lib/studio/infoPanel';
-import { refusedUpdateText, staleText } from '@/lib/studio/liveCards';
+import { isStaleCanvas, liveNote, refusedUpdateText, staleText } from '@/lib/studio/liveCards';
 import { type Figure, figureCell, shownUnit } from '@/lib/studio/statFace';
 import { cellText } from '@/lib/studio/tableView';
 import { httpUrl } from '@/lib/structuredData';
@@ -281,10 +287,12 @@ const withSources = (chart: SharedWidget): SharedWidget => {
     return { ...chart, info: { ...info, sources } };
 };
 
+const throughOf = (cards: readonly Component[]): string | null =>
+    dataThroughText(cards.map(({ chart }) => cardDataDates(chart?.info).dataThrough));
+
 // What is said of `cards`, each of which may not be the latest, in the words of the live note of a
 // Studio canvas, with the period their data runs through.
-const staleTextOf = (cards: readonly Component[]): string =>
-    staleText(dataThroughText(cards.map(({ chart }) => cardDataDates(chart?.info).dataThrough)));
+const staleTextOf = (cards: readonly Component[]): string => staleText(throughOf(cards));
 
 // Why a later version of a card was not used, for a cause this site has words for, or null. A warning
 // of the version drawn names the same cause where its own figures have the fault.
@@ -297,23 +305,52 @@ export const refusedLineOf = ({ chart, staleReason, warnings }: Component): stri
 // What a stale card says of itself.
 const staleLineOf = (card: Component): string => refusedLineOf(card) ?? staleTextOf([card]);
 
-const StaleNote = ({ children }: { children: string }) => (
+const isLive = (share: Component): boolean => componentRecordOf(share).mode === 'live';
+
+// A line on how current the data is.
+const DataNote = ({ children, stale = true }: { children: string; stale?: boolean }) => (
     <p className={styles.stale}>
-        <CanvasNote stale className={styles.staleLine}>
+        <CanvasNote stale={stale} className={styles.staleLine}>
             {children}
         </CanvasNote>
     </p>
 );
 
-// The data cards of a page when it says once, above them, that they may not be the latest: several,
-// every one of them stale and none for a cause of its own. Otherwise null, and each stale card says it
-// itself.
-const staleTogether = (items: Component['items']): Component[] | null => {
-    const cards = items
-        .filter((item) => typeof item !== 'string')
-        .filter(({ kind }) => isDrawn(kind));
+const drawnCards = (items: Component['items']): Component[] =>
+    items.filter((item) => typeof item !== 'string').filter(({ kind }) => isDrawn(kind));
 
-    return cards.length > 1 && cards.every((card) => card.stale && !refusedLineOf(card))
+// The line a live share says above its cards, the one its embed has under them, or nothing.
+const LiveLine = ({ share }: { share: Component }) => {
+    const cards = drawnCards(share.kind === 'page' ? share.items : [share]);
+    const live = {
+        createdAt: share.createdAt,
+        states: Object.fromEntries(
+            cards.map((_, at) => [at, { status: 'ready', outcome: 'page' } as const]),
+        ),
+        served: Object.fromEntries(
+            cards.map(({ stale }, at) => [
+                at,
+                { freshness: stale ? ('stale' as const) : ('current' as const) },
+            ]),
+        ),
+    };
+
+    return (
+        isLive(share) &&
+        cards.length > 0 && (
+            <DataNote stale={isStaleCanvas(live)}>{liveNote(live, throughOf(cards))}</DataNote>
+        )
+    );
+};
+
+// The data cards of a share when it says once, above them, that they may not be the latest: several,
+// or those of a live share, every one of them stale and none for a cause of its own. Otherwise null,
+// and each stale card says it itself.
+const staleTogether = (share: Component): Component[] | null => {
+    const cards = drawnCards(share.kind === 'page' ? share.items : [share]);
+
+    return cards.length > (isLive(share) ? 0 : 1) &&
+        cards.every((card) => card.stale && !refusedLineOf(card))
         ? cards
         : null;
 };
@@ -369,7 +406,7 @@ const Card = ({
             {!known && !image && <p>{id}</p>}
             {!component.chart?.info && <Warnings warnings={component.warnings} />}
             {component.stale && !staleAbove && !component.chart && (
-                <StaleNote>{staleLineOf(component)}</StaleNote>
+                <DataNote>{staleLineOf(component)}</DataNote>
             )}
             <Undrawn component={component} />
             {kind !== 'note' && (
@@ -554,7 +591,7 @@ const DataAndDownloads = ({ items, share, staleAbove }: ItemsProps) => {
                                             </ul>
                                         )}
                                         {item.stale && !staleAbove && !item.chart && (
-                                            <StaleNote>{staleLineOf(item)}</StaleNote>
+                                            <DataNote>{staleLineOf(item)}</DataNote>
                                         )}
                                         <Undrawn component={item} />
                                     </td>
@@ -572,7 +609,7 @@ const Page = ({ component }: { component: Component }) => {
     const { warnings, items } = withKeepingOnce(component);
     const cards = component.layout && boardCardsOf({ items, problems: component.problems });
     const board = component.layout && cards && boardOf(component.layout, cards.widgets);
-    const together = staleTogether(items);
+    const together = staleTogether(component);
     const staleAbove = together !== null;
     const column = <Items items={items} share={component} staleAbove={staleAbove} />;
 
@@ -581,7 +618,8 @@ const Page = ({ component }: { component: Component }) => {
             <h1>{component.title ?? 'Shared page'}</h1>
             {component.text && <p className={styles.text}>{component.text}</p>}
             <Warnings warnings={warnings} />
-            {together && <StaleNote>{staleTextOf(together)}</StaleNote>}
+            <LiveLine share={component} />
+            {together && !isLive(component) && <DataNote>{staleTextOf(together)}</DataNote>}
             {cards && board ? (
                 <SharedBoard
                     cards={cards}
@@ -627,7 +665,8 @@ export const ComponentShare = ({ component }: { component: Component }) => {
         <Page component={shown} />
     ) : (
         <Frame component={shown}>
-            <Card component={shown} share={shown} />
+            <LiveLine share={shown} />
+            <Card component={shown} share={shown} staleAbove={staleTogether(shown) !== null} />
         </Frame>
     );
 };

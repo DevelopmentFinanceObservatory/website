@@ -5,6 +5,7 @@ import styles from './SaveNotice.module.scss';
 const NOTICES = {
     deleted: 'This conversation was deleted, so new changes here are not saved.',
     behind: 'This conversation changed in another tab. That version replaces this one as soon as no answer is under way here.',
+    opened: 'This conversation changed in another tab, and that version is open here.',
 };
 
 export type SaveNoticeKind = keyof typeof NOTICES;

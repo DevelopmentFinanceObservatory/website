@@ -1033,17 +1033,21 @@ test('a card that may not be the latest says so on its face, and a page only whe
             }),
         );
         const [above, ...faces] = html.split('data-page=""');
-        const line = (part = '') => /[^<>]*may not be the latest/.exec(part)?.[0] ?? null;
+        const line = (part = '') =>
+            /[^<>]*(?:may not be the latest|Live data)[^<>]*/.exec(part)?.[0] ?? null;
         const board = /<pre>(.*)<\/pre>/.exec(html)?.[1].replaceAll('&quot;', '"');
 
-        // Every line has the caution's dot, and no dot is the green of live data.
+        // Every line on old data has the caution's dot, and the page's line on live data the green.
         assert.equal(
             html.split('may not be the latest').length,
             html.split('class="dot dotStale"').length +
                 (board?.split('may not be').length ?? 1) -
                 1,
         );
-        assert.doesNotMatch(html, /class="dot"/);
+        assert.equal(
+            html.split('class="dot"').length,
+            above.split(/Live data through [\d–]+ · titles and notes written 17 Dec 2026/).length,
+        );
 
         return [
             line(above.split('<pre>')[0]),
@@ -1052,12 +1056,20 @@ test('a card that may not be the latest says so on its face, and a page only whe
     };
     const current = { ...second!, stale: false };
     const older = 'Data through 2022 · may not be the latest';
-    const both = 'Data through 2022–2023 · may not be the latest';
-    const cases: [Component['items'], string | null, (string | null)[]][] = [
-        [[first!, current], null, [older, null]],
-        [[first!], null, [older]],
-        [[first!, second!], both, [null, null]],
-        [[{ ...first!, stale: false }, current], null, [null, null]],
+    const written = 'titles and notes written 17 Dec 2026';
+    const cases: [Component['items'], string, (string | null)[]][] = [
+        [[first!, current], `Live data through 2022–2023 · ${written}`, [older, null]],
+        [[first!], `${older} · ${written}`, [null]],
+        [
+            [first!, second!],
+            `Data through 2022–2023 · may not be the latest · ${written}`,
+            [null, null],
+        ],
+        [
+            [{ ...first!, stale: false }, current],
+            `Live data through 2022–2023 · ${written}`,
+            [null, null],
+        ],
     ];
 
     Object.assign(globalThis, { window: { matchMedia: () => ({ matches: false }) } });
@@ -1099,6 +1111,13 @@ test('a card that may not be the latest says so on its face, and a page only whe
     } finally {
         columnInfo = false;
     }
+
+    // A page of cards that stay on their versions has no such line.
+    const fixed = renderToStaticMarkup(
+        createElement(ComponentShare, { component: { ...page, live: false, items: [current] } }),
+    );
+
+    assert.doesNotMatch(fixed, /data-live-note|titles and notes written/);
 
     // A card shared alone says it on its face too, and one that was not drawn beside its values.
     const alone = (component: Component) =>
@@ -1195,7 +1214,7 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
     // A card that could not be drawn says it beside its values.
     assert.match(draw({ ...frozen, chart: null }), /an update that was not used/);
 
-    // On a page where every card is stale each says its own, since the causes differ.
+    // On a page where every card is stale the page says so, and each card its own cause.
     const page = componentOf({
         ...common,
         id: 'comp_00000000000000000000000001',
@@ -1211,7 +1230,7 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
         items: [frozen, card({ stale: true })],
     }).split('data-page=""');
 
-    assert.ok(!above.includes('not used') && !above.includes('may not be the latest'));
+    assert.ok(!above.includes('not used') && above.includes(note));
     assert.ok(faces[0]?.includes(why));
     assert.ok(faces[1]?.includes(note));
 

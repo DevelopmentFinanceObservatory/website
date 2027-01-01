@@ -159,7 +159,7 @@ export const useConversationSave = ({
     const [waiters] = useState(createSaveWaiters);
     const queueRef = useRef(createSaveQueue(undefined, pushConversation));
     // What a save met that the reader is told (SaveNotice).
-    const [met, setMet] = useState<{ id: string; notice: SaveNoticeKind } | null>(null);
+    const [met, setMet] = useState<{ id: string; notice: 'deleted' | 'behind' } | null>(null);
     // The conversation whose session part another page wrote since this one
     // opened it, until this page opens that one. A new object for each save
     // that finds it so.
@@ -402,9 +402,15 @@ export const useConversationSave = ({
     // The reader read the notice of a newer session part and went on.
     const goOn = useCallback(() => setMet((now) => (now?.notice === 'behind' ? null : now)), []);
 
+    const newer = behind !== null && behind.id === opened.id ? behind : null;
+    const told: SaveNoticeKind | null = met !== null && met.id === opened.id ? met.notice : null;
+
+    // Once the page opens the newer document, the notice says so.
+    const notice: SaveNoticeKind | null = told === 'behind' && newer === null ? 'opened' : told;
+
     return {
-        notice: met !== null && met.id === opened.id ? met.notice : null,
-        behind: behind !== null && behind.id === opened.id ? behind : null,
+        notice,
+        behind: newer,
         over,
         goOn,
         openedLayout: opened.layout,
