@@ -7,6 +7,7 @@ import styles from '../DataSearch.module.scss';
 import { PreviewGrid } from './PartView';
 
 import Button from '@/components/atoms/Button/Button';
+import { useLeaveSignal } from '@/hooks/useLeaveSignal';
 import { downloadFile } from '@/lib/download';
 import {
     datasetLinkHref,
@@ -39,14 +40,19 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
         { phase: 'idle' } | { phase: 'loading' } | { phase: 'failed'; text: string }
     >({ phase: 'idle' });
     const [copied, setCopied] = useState(false);
+    const leaveSignal = useLeaveSignal();
 
     const download = async (format: VersionDownloadLink['format']) => {
+        const signal = leaveSignal();
+
         setState({ phase: 'loading' });
 
         try {
-            downloadFile(await latestFileHref(dataset, format));
+            downloadFile(await latestFileHref(dataset, format, { signal }));
             setState({ phase: 'idle' });
         } catch (error) {
+            if (signal.aborted) return;
+
             setState({ phase: 'failed', text: versionFailureText(error) });
         }
     };

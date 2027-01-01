@@ -20,6 +20,7 @@ import { componentShareCsv } from '../components/shareCsv.ts';
 import { SPAN_DEFAULT } from '../../components/organisms/Studio/canvas/layout.ts';
 import { faceCaveatsOf } from '../studio/liveCards.ts';
 import { tableUnit } from '../studio/tableFit.ts';
+import { LIVE_CARD_TITLE } from '../chat/sharePayload.ts';
 import { componentPageDraft, createComponentShare } from '../components/sharePages.ts';
 import {
     CACHE,
@@ -265,6 +266,27 @@ test('a page and the charts of its cards come from one first-party read', async 
     }
 
     assert.equal(errors.mock.callCount(), 0);
+});
+
+test('a page of one card is headed by it, unless its author gave it a title', async () => {
+    const card = drawnItem(ITEM);
+    const drawnBy = 'Gross disbursements to Nigeria for health, 2010 to 2024';
+    const headed = async (title: string | undefined, items: object[]) => {
+        const { backend } = drawingBackend(() => drawingJson({ ...PAYLOAD, title, items }));
+        const page = await readSharedComponent(backend, backend, ID);
+
+        return page && page !== 'withdrawn' && page.title;
+    };
+
+    for (const [title, items, expected] of [
+        [LIVE_CARD_TITLE, [card], drawnBy],
+        [undefined, [card], drawnBy],
+        [LIVE_CARD_TITLE, [{ ...card, title: 'Its own' }], 'Its own'],
+        ['A report', [card], 'A report'],
+        [undefined, [card, drawnItem(LAST)], null],
+    ] as const) {
+        assert.equal(await headed(title, [...items]), expected, String(title));
+    }
 });
 
 // How dfo-apis resolves a table and a key number over one value, by the kind of the card.
@@ -621,7 +643,7 @@ test('a share is one create of its cards in canvas order, each with the note of 
     const shown = { from: ITEM, revision: 3, view: 'line' };
 
     for (const [label, share, items] of [
-        ['live', shareOf(true), [note, shown]],
+        ['live', shareOf(true), [note, { ...shown, live: true }]],
         [
             'fixed',
             shareOf(false),
@@ -637,7 +659,7 @@ test('a share is one create of its cards in canvas order, each with the note of 
                 notes: { chart: 'My note' },
                 views: { chart: 'chart-table' },
             }),
-            [note, { ...shown, title: 'My title', view: 'table', note: 'My note' }],
+            [note, { ...shown, title: 'My title', view: 'table', note: 'My note', live: true }],
         ],
     ] as const) {
         const { backend, creates } = shareBackend();
@@ -667,7 +689,7 @@ test('a share is one create of its cards in canvas order, each with the note of 
     assert.deepEqual(creates[0]?.body, {
         kind: 'page',
         title: 'Share',
-        items: [note, shown],
+        items: [note, { ...shown, live: true }],
         layout: [
             { place: 'new_line', width: 14, height: 7 },
             { place: 'new_line', width: 30, height: 25 },
@@ -853,9 +875,10 @@ test('native shares reject omitted cards and what a page cannot hold before a wr
         );
     }
     // The API refuses an empty title, so the page is sent without one.
-    assert.deepEqual(componentPageDraft({ ...base, title: '' }), {
-        items: [{ from: ITEM, revision: 1, on: 'chart', view: 'line' }],
-    });
+    for (const title of ['', LIVE_CARD_TITLE])
+        assert.deepEqual(componentPageDraft({ ...base, title }), {
+            items: [{ from: ITEM, revision: 1, on: 'chart', view: 'line' }],
+        });
     assert.deepEqual(componentPageDraft({ ...base, title: 'é'.repeat(120) }), {
         title: 'é'.repeat(120),
         items: [{ from: ITEM, revision: 1, on: 'chart', view: 'line' }],

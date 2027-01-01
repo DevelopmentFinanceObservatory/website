@@ -1,4 +1,5 @@
 import { asRecord } from '../asRecord.ts';
+import { LIVE_CARD_TITLE } from '../chat/sharePayload.ts';
 import type { TextWidget, Widget } from '../chat/widgets.ts';
 import type { LiveFactSummary } from '../studio/liveBackend.ts';
 import { widgetFromLiveCard } from '../studio/liveCards.ts';
@@ -132,10 +133,27 @@ export const readDrawnComponent = async (
     return component;
 };
 
+/** The title a component draws, its own or its drawing's. */
+export const drawnTitle = ({ title, chart }: Pick<Component, 'title' | 'chart'>): string =>
+    title || (chart && widgetTitle(chart)) || '';
+
+/** `page` headed by the title its one card draws, where it has none of its own. A live share of one
+ *  card is stored with LIVE_CARD_TITLE, which names nothing. */
+const headedByCard = (page: Component): Component => {
+    const [card] = page.items;
+
+    if (page.items.length !== 1 || (page.title && page.title !== LIVE_CARD_TITLE)) return page;
+
+    const title = typeof card === 'object' ? drawnTitle(card) : '';
+
+    return { ...page, title: title || null };
+};
+
 /**
  * Published component `id` with its charts, `withdrawn` when dfo-apis says it or its data was
  * taken back (`isWithdrawal`), or null when it is missing, private, or past its keeping. Any other
- * failed read throws. `drawings` is `backend` with the site's proof (`readDrawnComponent`).
+ * failed read throws. A page of one card is headed by it (`headedByCard`). `drawings` is `backend`
+ * with the site's proof (`readDrawnComponent`).
  */
 export const readSharedComponent = async (
     backend: ComponentBackend,
@@ -143,7 +161,9 @@ export const readSharedComponent = async (
     id: string,
 ): Promise<Component | 'withdrawn' | null> => {
     try {
-        return await readDrawnComponent(drawings, id);
+        const component = await readDrawnComponent(drawings, id);
+
+        return component && headedByCard(component);
     } catch (error) {
         if (isWithdrawal(error)) return 'withdrawn';
         if (!(error instanceof ComponentError)) throw error;
@@ -151,7 +171,9 @@ export const readSharedComponent = async (
 
         // A card too large to send with its chart can still be read as rows.
         if (error.code === 'select_limit_exceeded') {
-            return (await readComponent(backend, id))?.component ?? null;
+            const read = await readComponent(backend, id);
+
+            return read && headedByCard(read.component);
         }
 
         throw error;

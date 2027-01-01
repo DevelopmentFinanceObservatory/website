@@ -5,9 +5,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CanvasDocument } from './useCanvasDocument';
 import type { useChat } from './useChat';
 import type { SavedBoard } from '../canvas/useSlots';
+import type { SaveNoticeKind } from '../workspace/SaveNotice';
 
 import type { CardLayout, ReaderMarks, SavedConversation } from '@/lib/chat/history';
 import { pushConversation } from '@/lib/chat/historyClient';
+import { createSaveQueue } from '@/lib/chat/saveQueue';
 import { savedTitle } from '@/lib/chat/sessionTitle';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
 import { CANVAS_EMPTY_CODE, isEmptyCanvasShare } from '@/lib/chat/sharePrune';
@@ -155,8 +157,13 @@ export const useConversationSave = ({
 
     // Callers waiting on a conversation's next save (whenSaved).
     const [waiters] = useState(createSaveWaiters);
-    // The conversation a save was refused for, since it was deleted.
-    const [deletedId, setDeletedId] = useState<string | null>(null);
+    const queueRef = useRef(createSaveQueue(undefined, pushConversation));
+    // What a save met that the reader is told (SaveNotice).
+    const [met, setMet] = useState<{ id: string; notice: 'deleted' | 'behind' } | null>(null);
+    // The conversation whose session part another page wrote since this one
+    // opened it, until this page opens that one. A new object for each save
+    // that finds it so.
+    const [behind, setBehind] = useState<{ id: string } | null>(null);
 
     const persistNow = useCallback(() => {
         const saved = buildSnapshot();
@@ -164,10 +171,14 @@ export const useConversationSave = ({
         if (saved) {
             const answered = waiters.sending(saved.id);
 
-            void pushConversation(saved).then((outcome) => {
-                answered(outcome === 'saved');
+            void queueRef.current.save(saved).then((outcome) => {
+                answered(outcome === 'saved' || outcome === 'behind');
 
-                if (outcome === 'deleted') setDeletedId(saved.id);
+                if (outcome === 'deleted' || outcome === 'behind') {
+                    setMet({ id: saved.id, notice: outcome });
+                }
+
+                if (outcome === 'behind') setBehind({ id: saved.id });
             });
         }
     }, [buildSnapshot, waiters]);
@@ -354,7 +365,8 @@ export const useConversationSave = ({
         [publicSnapshot, addShareMark],
     );
 
-    // Start tracking a conversation: a fresh id (new prompt) or a saved one.
+    // Start tracking a conversation: a fresh id (new prompt) or a saved one,
+    // with the document the server holds (`stored`).
     const track = useCallback(
         (
             id: string | null,
@@ -362,21 +374,45 @@ export const useConversationSave = ({
             order?: string[][][],
             pads?: Record<string, number>,
             mine?: ReaderMarks,
+            stored?: SavedConversation,
         ) => {
             conversationIdRef.current = id;
+            queueRef.current = createSaveQueue(stored, pushConversation);
             layoutRef.current = layout;
             orderRef.current = order;
             padsRef.current = pads;
             mineRef.current = mine;
             setOpened({ id, layout, order, pads, mine });
+            setBehind(null);
             waiters.track(id);
         },
         [waiters],
     );
 
+    // `newer`, the document the server holds, with what this page changed and
+    // has not saved.
+    const over = useCallback(
+        (newer: SavedConversation): SavedConversation => {
+            const page = buildSnapshot();
+
+            return page ? queueRef.current.over(newer, page) : newer;
+        },
+        [buildSnapshot],
+    );
+    // The reader read the notice of a newer session part and went on.
+    const goOn = useCallback(() => setMet((now) => (now?.notice === 'behind' ? null : now)), []);
+
+    const newer = behind !== null && behind.id === opened.id ? behind : null;
+    const told: SaveNoticeKind | null = met !== null && met.id === opened.id ? met.notice : null;
+
+    // Once the page opens the newer document, the notice says so.
+    const notice: SaveNoticeKind | null = told === 'behind' && newer === null ? 'opened' : told;
+
     return {
-        /** Whether the open conversation was deleted elsewhere, so it is not saved. */
-        deleted: opened.id !== null && opened.id === deletedId,
+        notice,
+        behind: newer,
+        over,
+        goOn,
         openedLayout: opened.layout,
         openedOrder: opened.order,
         openedPads: opened.pads,

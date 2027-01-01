@@ -48,7 +48,8 @@ type SharedDrawingArgs = [
 
 const sharedComponentHref = (
     file: 'data.csv' | 'download',
-    ...[page, item, version, slot]: SharedDrawingArgs
+    [page, item, version, slot]: SharedDrawingArgs,
+    format?: string,
 ): string =>
     `/s/${encodeURIComponent(page.shareCode ?? page.id)}/${file}?${new URLSearchParams({
         page_revision: String(page.revision),
@@ -56,18 +57,25 @@ const sharedComponentHref = (
         revision: String(item.revision),
         content_version: version,
         ...(slot === undefined ? {} : { slot: String(slot) }),
+        ...(format === undefined ? {} : { format }),
     })}`;
 
 export const sharedComponentCsvHref = (...args: SharedDrawingArgs): string =>
-    sharedComponentHref('data.csv', ...args);
+    sharedComponentHref('data.csv', args);
 
 export const sharedComponentBundleHref = (...args: SharedDrawingArgs): string =>
-    sharedComponentHref('download', ...args);
+    sharedComponentHref('download', args);
+
+/** The `format` file of the version a shared drawing is on, alone. */
+export const sharedComponentFileHref = (format: string, ...args: SharedDrawingArgs): string =>
+    sharedComponentHref('download', args, format);
 
 export const componentPagesEnabled = (): boolean => process.env.V2_COMPONENTS_ENABLED === 'true';
 
-export const componentBundleHref = (id: string, revision: number, version?: string): string =>
+/** The file of the dataset version behind a component revision: the version's bundle, or in `format`
+ *  that file alone. */
+export const componentFileHref = (id: string, revision: number, format?: string): string =>
     `/s/${encodeURIComponent(id)}/download?${new URLSearchParams({
         revision: String(revision),
-        ...(version === undefined ? {} : { version }),
+        ...(format === undefined ? {} : { format }),
     })}`;

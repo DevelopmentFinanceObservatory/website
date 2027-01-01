@@ -144,15 +144,63 @@ test('a reopened board and its next save hold every part of the board', async (t
     await share('conversation', 'snapshot');
     assert.deepEqual(shared, ['canvas', 'conversation']);
 
+    // A save of a conversation opened from the server names what the page changed since then, and
+    // one made while it is on its way follows it.
+    const changes: unknown[] = [];
+    let land = () => {};
+
+    t.mock.method(globalThis, 'fetch', async (_: unknown, init?: RequestInit) => {
+        changes.push((JSON.parse(String(init?.body)) as { changed?: unknown }).changed);
+        await new Promise<void>((resolve) => (land = resolve));
+
+        return new Response('{}');
+    });
+
+    const save = async (notes: Record<string, string>) => {
+        args.doc = { conversationTitle: {}, notes } as unknown as Args['doc'];
+        hook.rerender();
+        hook.result().flush();
+        await hook.settle();
+    };
+
+    args.doc = { conversationTitle: {}, notes: { a: 'One' } } as unknown as Args['doc'];
+    hook.rerender();
+    hook.result().track('conv-1', {});
+
+    const stored = hook.result().buildSnapshot()!;
+
+    hook.result().track('conv-1', {}, undefined, undefined, undefined, stored);
+    await save({ a: 'One', b: 'Two' });
+    await save({ a: 'One' });
+    assert.equal(changes.length, 1);
+    land();
+    await hook.settle(20);
+    assert.deepEqual(changes, [[['notes', 'b']], [['notes', 'b']]]);
+    land();
+    await hook.settle(20);
+
     // A save refused because the conversation was deleted says so, until the page opens another.
     t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 410 }));
     t.mock.method(console, 'warn', () => {});
-    assert.equal(hook.result().deleted, false);
+    assert.equal(hook.result().notice, null);
     hook.result().flush();
     await hook.settle();
-    assert.equal(hook.result().deleted, true);
+    assert.equal(hook.result().notice, 'deleted');
     hook.result().track('conv-2', {});
     await hook.settle();
-    assert.equal(hook.result().deleted, false);
+    assert.equal(hook.result().notice, null);
+
+    // One that met a newer session part asks for it, and says so until the reader goes on.
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true, behind: true }));
+    hook.result().flush();
+    await hook.settle();
+    assert.deepEqual(hook.result().behind, { id: 'conv-2' });
+    assert.equal(hook.result().notice, 'behind');
+    hook.result().track('conv-2', {});
+    await hook.settle();
+    assert.deepEqual([hook.result().behind, hook.result().notice], [null, 'opened']);
+    hook.result().goOn();
+    await hook.settle();
+    assert.equal(hook.result().notice, null);
     hook.unmount();
 });

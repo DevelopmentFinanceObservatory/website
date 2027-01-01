@@ -7,6 +7,7 @@ import {
     type SetStateAction,
     useCallback,
     useEffect,
+    useEffectEvent,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -40,6 +41,7 @@ import type { SlotPin } from '@/lib/chat/apisShares';
 import { isHarnessCard, withUnheldShownCards } from '@/lib/chat/canvas';
 import { openedSave } from '@/lib/chat/fork';
 import type { SavedConversation } from '@/lib/chat/history';
+import { fetchConversation } from '@/lib/chat/historyClient';
 import { liveTitle } from '@/lib/chat/sessionTitle';
 import type { ShareKind } from '@/lib/chat/shareStore';
 import type { Widget } from '@/lib/chat/widgets';
@@ -708,7 +710,11 @@ export const useStudio = ({
         initialMine: sharedSaved?.mine,
         withdrawn: { settled, withhold, mark },
     });
-    const { buildSnapshot } = save;
+    const { buildSnapshot, goOn } = save;
+
+    useEffect(() => {
+        if (askedFrom < Infinity) goOn();
+    }, [askedFrom, goOn]);
 
     // A guest leaving the page, most often for the sign-in the wall points
     // at, takes the canvas with them: the snapshot waits in this tab, and
@@ -814,7 +820,12 @@ export const useStudio = ({
     // A guest canvas restored after sign-in (`fromGuest`) has no owner until
     // its first save claims it, and before then the harness state read
     // answers 404, so the restore reads the harness once that save lands.
-    const openSaved = (stored: SavedConversation, fromGuest = false) => {
+    // `held` is the document the server holds, when the page opens another.
+    const openSaved = (
+        stored: SavedConversation,
+        fromGuest = false,
+        held: SavedConversation | undefined = fromGuest ? undefined : stored,
+    ) => {
         // A fork's inherited turns and cards are marked as such (openedSave).
         const saved = openedSave(stored);
 
@@ -827,7 +838,7 @@ export const useStudio = ({
 
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
         logRefusedDescriptions(saved.widgets);
-        save.track(saved.id, saved.layout, saved.order, saved.pads, saved.mine);
+        save.track(saved.id, saved.layout, saved.order, saved.pads, saved.mine, held);
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);
@@ -865,8 +876,36 @@ export const useStudio = ({
             chat.reattach();
         }
 
-        enterWorkspace();
+        if (mode !== 'workspace') enterWorkspace();
     };
+
+    // Another tab wrote a newer session part, so this page opens that one.
+    // A turn of this page ends first: reattach then reads it back from the
+    // harness when both tabs are on one harness conversation.
+    const { behind } = save;
+    const busy =
+        chat.thinking || !!chat.plan?.live || chat.clarify !== null || chat.queued.length > 0;
+    const openNewer = useEffectEvent((stored: SavedConversation) =>
+        openSaved(save.over(stored), false, stored),
+    );
+
+    useEffect(() => {
+        if (!behind || busy) return;
+
+        let here = true;
+
+        fetchConversation(behind.id).then(
+            (stored) => {
+                if (here && stored) openNewer(stored);
+            },
+            // The next save finds it again.
+            (error: unknown) => console.warn('studio: the newer save did not load', error),
+        );
+
+        return () => {
+            here = false;
+        };
+    }, [behind, busy]);
 
     // Signed in, with a guest canvas waiting in this tab, Studio reopens it
     // instead of the empty landing. A guest gets back only the canvas they put

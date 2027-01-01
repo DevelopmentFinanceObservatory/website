@@ -95,6 +95,7 @@ type Query = { get(name: string): string | null; has(name: string): boolean };
 
 const FORMAT_IDS: readonly string[] = DATASET_FORMATS.map((format) => format.id);
 const PLAIN_CSV: FileRendering = { format: 'csv', bundle: false };
+const BUNDLED_CSV: FileRendering = { format: 'csv', bundle: true };
 const PART_SHAPE = /^\d+$/;
 
 const refused = (status: 400 | 404 | 410, message: string): ShareDownload => ({
@@ -810,6 +811,7 @@ const awaitOperation = async ({
 const VERSION_READ_TIMEOUT_MS = 20_000;
 const FILE_PENDING = 'The file is still being written. Try again in a minute.';
 const NO_VERSION = 'No such version.';
+const NO_FORMAT = 'This version has no file in this format. Choose another format.';
 // How long a live link waits on a build of the latest version, inside one
 // request, as a share's capture does.
 const LATEST_VERSION_DEADLINE_MS = 50_000;
@@ -858,6 +860,8 @@ const serveFileLink = async ({
         return reply(503, FILE_PENDING, dataRes.headers.get('Retry-After') ?? BUSY_RETRY_AFTER_S);
     }
 
+    if (dataRes?.status === 422) return reply(422, NO_FORMAT);
+
     if (dataRes?.status === 404 || dataRes?.status === 410) {
         const body: unknown = await dataRes.json().catch(() => null);
         const replacement = dataRes.status === 410 && versionReplacement(body);
@@ -903,12 +907,14 @@ const citeBundleBeforeRedirect = async (
  * captured digest takes the bundle when its CSV matches, or the exact artifact
  * from the facts or archive. A fixed version without a digest uses its own CSV
  * when there is no bundle. A pending bundle keeps its wait, and a refused download
- * keeps its failure.
+ * keeps its failure. `rendering` names another file of a fixed version, which
+ * nothing stands in for.
  */
 export const serveVersionDownload = async ({
     base,
     specId,
     version,
+    rendering = BUNDLED_CSV,
     artifactDigest,
     exactFile,
     archivedVersionFile,
@@ -919,6 +925,7 @@ export const serveVersionDownload = async ({
     base: string;
     specId: string;
     version: string;
+    rendering?: FileRendering;
     artifactDigest?: string;
     exactFile?: (
         target: HistoricalVersion & { digest: string },
@@ -989,7 +996,7 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    const bundle = fileFor({ format: 'csv', bundle: true }, facts);
+    const chosen = fileFor(rendering, facts);
     const serve = async (file: VersionFile, name: string) =>
         citeBundleBeforeRedirect(
             await serveFileLink({ file, read, withdrawn: STORED_WITHDRAWN, log }),
@@ -1008,18 +1015,19 @@ export const serveVersionDownload = async ({
         const captured = fileFor({ digest }, facts);
         if (captured.kind === 'absent') return archivedFile(artifactDigest);
         if (captured.kind === 'pending') return reply(503, FILE_PENDING, captured.retryAfter);
-        if (digest !== keepDigest(facts) || bundle.kind === 'absent') {
+        if (digest !== keepDigest(facts) || chosen.kind === 'absent') {
             return serve(captured.file, captured.name);
         }
     }
 
-    // The link knows whether a pending bundle with no estimated wait can be served.
-    const listed = facts.files?.bundle;
-    if (bundle.kind === 'pending' && listed?.href && listed.ready_in === undefined) {
-        return serve(listed, bundle.name);
+    // The link knows whether a pending file with no estimated wait can be served.
+    if (chosen.kind === 'pending' && chosen.file.href && chosen.file.ready_in === undefined) {
+        return serve(chosen.file, chosen.name);
     }
-    if (bundle.kind === 'pending') return reply(503, FILE_PENDING, bundle.retryAfter);
-    if (bundle.kind === 'absent') {
+    if (chosen.kind === 'pending') return reply(503, FILE_PENDING, chosen.retryAfter);
+    if (chosen.kind === 'absent') {
+        if (chosen.name !== 'bundle') return reply(422, NO_FORMAT);
+
         // Without a capture digest, the exact version read binds the CSV, including
         // a legacy pair the API redirects to an exact kept version.
         const dataset = facts.dataset?.id;
@@ -1043,7 +1051,7 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    return serve(bundle.file, bundle.name);
+    return serve(chosen.file, chosen.name);
 };
 
 /**

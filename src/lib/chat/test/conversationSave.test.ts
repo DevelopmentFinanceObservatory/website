@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import type { SavedConversation } from '../history.ts';
 import { MAX_CONVERSATION_ID_CHARS } from '../../studio/studioAccess.ts';
+import { MAX_SAVE_CHANGES } from '../saveChanges.ts';
 import {
     isSaveableConversation,
     MAX_SAVE_WRITER_CHARS,
@@ -99,6 +100,22 @@ for (const [name, sessionTitle, expected] of [
     test(`a save with ${name} is ${expected ? 'kept' : 'refused'}`, () => {
         assert.equal(
             isSaveableConversation('conv-1', { ...saved('conv-1', null), sessionTitle } as never),
+            expected,
+        );
+    });
+}
+
+for (const [name, changed, expected] of [
+    ['a field and an entry', [['messages'], ['notes', 'card-1']], true],
+    ['nothing', [], true],
+    ['more parts than it takes', Array(MAX_SAVE_CHANGES + 1).fill(['theme']), false],
+    ['parts that are not a list', 'notes', false],
+    ['an entry of a field that holds none', [['messages', 'card-1']], false],
+    ['a part with no name', [[]], false],
+] as const) {
+    test(`a save that changed ${name} is ${expected ? 'kept' : 'refused'}`, () => {
+        assert.equal(
+            isSaveableConversation('conv-1', { ...saved('conv-1', null), changed } as never),
             expected,
         );
     });
