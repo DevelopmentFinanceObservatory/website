@@ -4,6 +4,7 @@
  * `SpecId`, an edit as `Edit`, an ask as `AnswerRequest`).
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { datasetRef } from '../../../test/contractBodies.ts';
@@ -31,6 +32,7 @@ import {
     whyRows,
     type Callout,
     type ViewAction,
+    VALUE_FACTS,
 } from '../view.ts';
 import { warningText } from '../warnings.ts';
 import { datasetRequest } from '../run.ts';
@@ -909,6 +911,39 @@ test('a preview table drops the columns every row shares and keeps the period an
         ['2024', '94,393,367'],
     ]);
     assert.equal(previewTable({ items: [row('2024', 1)] }).columns.length, 6);
+});
+
+test('every column the contract declares for a row, but its variable, period and value, says something of the value', () => {
+    const { components } = JSON.parse(
+        readFileSync(new URL('./fixtures/runtime-openapi.strict.json', import.meta.url), 'utf8'),
+    ) as { components: { schemas: { FrameRow: { properties: Record<string, unknown> } } } };
+    const declared = Object.keys(components.schemas.FrameRow.properties)
+        .map((column) => column.replace(/_label$/, ''))
+        .filter((column) => !['stat_var', 'time_period', 'value'].includes(column));
+
+    assert.deepEqual([...VALUE_FACTS].toSorted(), [...new Set(declared)].toSorted());
+});
+
+test('a preview short of the result shows no fact of the value that its rows share', () => {
+    const row = (time_period: string) => ({
+        stat_var: 'Amount',
+        financingRecipient: 'country/KEN',
+        time_period,
+        value: 60,
+        unit: 'CurrencyUSD',
+        unit_label: 'Constant 2023 US dollars',
+        currency: 'USD',
+        price_basis: 'constant',
+        base_year: 2023,
+        provenance: 'provenance/CRS',
+        provenance_label: 'OECD CRS',
+    });
+    const table = previewTable({ items: [row('2022'), row('2023')], next_page_token: 'next' });
+
+    assert.deepEqual(
+        table.columns.map(({ key }) => key),
+        ['time_period', 'stat_var', 'financingRecipient', 'value'],
+    );
 });
 
 test('a preview short of the result names its place and variable though the rows it shows share them', () => {

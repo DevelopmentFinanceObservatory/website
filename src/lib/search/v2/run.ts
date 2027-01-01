@@ -73,10 +73,12 @@ export type RunFailure =
  * Whether the reader may send a failed request again as it was: a problem
  * says so by its `action`, `retry` (`fix` and `stop` are not sent again as
  * they were), and a failure with no problem, a cut stream or a network
- * error, may be retried.
+ * error, may be retried. A spent allowance is back only after its
+ * `retry_after`, an hour or a day.
  */
 export const canRetry = (failure: RunFailure): boolean =>
-    failure.kind !== 'problem' || failure.problem.action === 'retry';
+    failure.kind !== 'problem' ||
+    (failure.problem.action === 'retry' && failure.problem.code !== 'allowance_exhausted');
 
 /** Whether asking again cannot help: the problem's `action` is `stop`. */
 export const isFinal = (failure: RunFailure): boolean =>

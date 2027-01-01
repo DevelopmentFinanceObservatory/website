@@ -458,13 +458,14 @@ test('askChangesPart: a base or a one-part request changes a part; a question or
 });
 
 test('canRetry: a problem is sent again only when its action is retry', () => {
-    const problem = (action: 'retry' | 'fix' | 'stop') => ({
+    const problem = (action: 'retry' | 'fix' | 'stop', code = 'rate_limited') => ({
         kind: 'problem' as const,
-        problem: { type: 'about:blank', code: 'rate_limited', action, status: 429 },
+        problem: { type: 'about:blank', code, action, status: 429 },
         status: 429,
     });
 
     assert.equal(canRetry(problem('retry')), true);
+    assert.equal(canRetry(problem('retry', 'allowance_exhausted')), false);
     assert.equal(canRetry(problem('fix')), false);
     assert.equal(canRetry(problem('stop')), false);
     assert.equal(canRetry({ kind: 'transport', code: 'cut', message: 'cut' }), true);
