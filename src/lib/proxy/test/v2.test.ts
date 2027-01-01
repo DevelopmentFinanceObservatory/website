@@ -799,7 +799,7 @@ test('/v2: a bad credential is refused where the contract reads one, and ignored
         );
         assert.equal(seen.length, 0, name);
 
-        await call('/datasets/spec_a', headers, 'GET');
+        await call('/graph/node', headers, 'GET');
         assert.equal(seen.length, 1, name);
         assert.equal(seen[0]!.headers['x-api-key'], undefined);
         assert.equal(seen[0]!.headers.authorization, undefined);
