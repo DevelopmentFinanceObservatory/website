@@ -522,10 +522,11 @@ export const isCodeOfPage = async (
     (await readComponent(backend, id, { throwWithdrawn: true }))?.component.shareCode === code;
 
 /** An item of a page to create: a note, or component `from` at its `revision`, shown with the
- *  words and view given here. A `saved` item stays as it is when the page is made, and any other
+ *  words and view given here. A `saved` item stays as it is when the page is made. A `live` one
+ *  follows its component's dataset, as a copy where the component stays on one version. Any other
  *  follows its component. */
 export type PageItem =
-    | ComponentShownRequest
+    | (ComponentShownRequest & { live?: true })
     | (Pick<ComponentItemRequest, 'title' | 'saved'> & { kind: 'note'; text: string });
 
 export type NewPage = {
@@ -559,6 +560,47 @@ export const createPage = async (
         ),
         componentStoredOf,
     );
+
+/** Which of the component pages `ids` the caller owns and keeps published, from their own listing. */
+export const ownPages = async (
+    backend: ComponentBackend,
+    ids: readonly string[],
+    token: string,
+): Promise<ComponentStored[]> => {
+    const sought = new Set(ids);
+    const pages: ComponentStored[] = [];
+    let next: string | null = null;
+
+    while (sought.size > 0) {
+        const query = new URLSearchParams({
+            owner: 'me',
+            page_size: '500',
+            ...(next !== null && { page_token: next }),
+        });
+        const body = await replyBody(
+            await send(backend, `/v2/components?${query}`, {}, token),
+            (value) => {
+                const listing = asRecord(value);
+
+                return Array.isArray(listing?.items) ? { ...listing, items: listing.items } : null;
+            },
+        );
+
+        for (const item of body.items as unknown[]) {
+            if (!sought.delete(String(asRecord(item)?.id))) continue;
+
+            const page = componentStoredOf(item);
+
+            if (page?.published) pages.push(page);
+        }
+
+        next = text((body as Record<string, unknown>).next_page_token);
+
+        if (next === null) break;
+    }
+
+    return pages;
+};
 
 /** Fixes the caller's own page `id` to the data it shows, or withdraws it. False when there is no
  *  such page. */

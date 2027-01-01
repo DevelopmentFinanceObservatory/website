@@ -73,20 +73,23 @@ export type RunFailure =
  * Whether the reader may send a failed request again as it was: a problem
  * says so by its `action`, `retry` (`fix` and `stop` are not sent again as
  * they were), and a failure with no problem, a cut stream or a network
- * error, may be retried.
+ * error, may be retried. A spent allowance is back only after its
+ * `retry_after`, an hour or a day.
  */
 export const canRetry = (failure: RunFailure): boolean =>
-    failure.kind !== 'problem' || failure.problem.action === 'retry';
+    failure.kind !== 'problem' ||
+    (failure.problem.action === 'retry' && failure.problem.code !== 'allowance_exhausted');
 
 /** Whether asking again cannot help: the problem's `action` is `stop`. */
 export const isFinal = (failure: RunFailure): boolean =>
     failure.kind === 'problem' && failure.problem.action === 'stop';
 
 /** Whether the reader may ask for a preview again: always but for withdrawn
- *  data. A new ask starts at the dataset's latest version (route 8), so one
+ *  data and a spent allowance. A new ask starts at the dataset's latest version (route 8), so one
  *  refused for an expired or replaced version can succeed. */
 export const canRetryPreview = (failure: RunFailure): boolean =>
-    failure.kind !== 'problem' || failure.problem.code !== VERSION_WITHDRAWN;
+    failure.kind !== 'problem' ||
+    ![VERSION_WITHDRAWN, 'allowance_exhausted'].includes(failure.problem.code);
 
 /** The dataset route 5 stored for an edit: the members this module reads. */
 export type StoredDataset = { id?: SpecId; sentence?: string };

@@ -6,6 +6,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import {
     deleteShareToken,
     fenceShareTokens,
+    heldShares,
     ownsShare,
     putShareToken,
     readShareToken,
@@ -75,6 +76,11 @@ test('share write tokens', async (t) => {
     assert.equal(await ownsShare(db, owner), true);
     assert.equal(await ownsShare(db, other), false);
     assert.equal(await ownsShare(db, { shareId: owner.shareId, userId: null }), false);
+
+    const asked = [owner.shareId, 'Zz9yXw8v'];
+
+    assert.deepEqual(await heldShares(db, { userId: 'owner', shareIds: asked }), [owner.shareId]);
+    assert.deepEqual(await heldShares(db, { userId: 'other', shareIds: asked }), []);
 
     await deleteShareToken(db, other);
     assert.equal(await readShareToken(db, owner), 'shw_two');

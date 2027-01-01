@@ -194,19 +194,25 @@ const sameSide = (left: UnitSide, right: UnitSide): boolean => {
     return identity(left) === identity(right);
 };
 
-// A unit's price basis and whose prices deflated it, where the unit says:
-// "constant 2024 prices, donor prices".
-const priceWords = (unit: SimpleUnit): string | null => {
-    if (!unit.prices) {
-        return null;
-    }
+// A unit's price basis and whose prices deflated it, where the unit says and its
+// `label` does not: "constant 2024 prices, donor prices". The API's own labels
+// state them ("Constant 2024 US dollars, donor prices").
+const priceWords = (unit: SimpleUnit, label: string): string => {
+    const named = label.toLowerCase();
 
-    const prices =
-        unit.prices === 'constant' && unit.base_year !== undefined
-            ? `constant ${unit.base_year} prices`
-            : `${unit.prices} prices`;
-
-    return unit.deflation_basis ? `${prices}, ${unit.deflation_basis} prices` : prices;
+    return [
+        unit.prices &&
+            !named.includes(unit.prices) &&
+            (unit.prices === 'constant' && unit.base_year !== undefined
+                ? `constant ${unit.base_year} prices`
+                : `${unit.prices} prices`),
+        unit.prices &&
+            unit.deflation_basis &&
+            !named.includes(`${unit.deflation_basis} prices`) &&
+            `${unit.deflation_basis} prices`,
+    ]
+        .filter(Boolean)
+        .join(', ');
 };
 
 // One side of a composed unit, its price basis in brackets so the words stay
@@ -217,9 +223,8 @@ const sideWords = (side: UnitSide, value?: number): string => {
         return side.label;
     }
 
-    const prices = priceWords(side);
-
     const label = shownUnit(side.label, value) ?? side.label;
+    const prices = priceWords(side, label);
 
     return prices ? `${label} (${prices})` : label;
 };
@@ -236,9 +241,8 @@ export const unitWords = (unit: DescriptionUnit): string => {
             : `${sideWords(unit.numerator)} per ${sideWords(unit.denominator, 1)}`;
     }
 
-    const prices = priceWords(unit);
-
     const label = shownUnit(unit.label) ?? unit.label;
+    const prices = priceWords(unit, label);
 
     return prices ? `${label}, ${prices}` : label;
 };

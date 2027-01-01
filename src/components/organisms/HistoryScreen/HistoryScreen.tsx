@@ -302,8 +302,9 @@ const HistoryScreen = () => {
                 <div className={styles.confirm}>
                     <p className={styles.confirmCopy}>
                         Remove <strong>{confirming?.title}</strong> from your history? The
-                        conversation and its canvas are deleted; share links you already created
-                        keep working (they&apos;re frozen copies).
+                        conversation and its canvas are deleted. The links you shared from it keep
+                        working, and you can no longer remove them: to take one down, use the
+                        conversation&apos;s Share dialog first.
                     </p>
                     <button type="button" className={styles.danger} onClick={remove}>
                         Remove canvas

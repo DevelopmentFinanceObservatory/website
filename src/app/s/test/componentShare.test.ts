@@ -9,7 +9,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { componentOf, type Component } from '../../../lib/components/client.ts';
 import { SPAN_DEFAULT } from '../../../components/organisms/Studio/canvas/layout.ts';
+import { DATASET_FORMATS } from '../../../lib/search/searchClient.ts';
 import { warningsOf } from '../../../lib/search/v2/warnings.ts';
+import type { componentEmbedOf as ComponentEmbedOf } from '../../../components/organisms/ComponentShare/ComponentEmbed.tsx';
 import type { CardInfo, ChartWidget } from '../../../lib/chat/widgets.ts';
 import { DEFAULT_THEME, deriveTheme } from '../../../lib/studio/theme.ts';
 
@@ -21,6 +23,7 @@ let opened: string | null = null;
 // Whether the More Info of a card in the column is open, which the card's own state holds.
 let columnInfo = false;
 let ComponentShare: FunctionComponent<{ component: Component }>;
+let componentEmbedOf: typeof ComponentEmbedOf;
 let ComponentEmbed: FunctionComponent<{
     component: Component;
     citeAs: string;
@@ -105,6 +108,7 @@ test.before(async () => {
         exports: {} as {
             ComponentShare: typeof ComponentShare;
             ComponentEmbed: typeof ComponentEmbed;
+            componentEmbedOf: typeof ComponentEmbedOf;
         },
     };
 
@@ -113,7 +117,7 @@ test.before(async () => {
         built,
         built.exports,
     );
-    ({ ComponentShare, ComponentEmbed } = built.exports);
+    ({ ComponentShare, ComponentEmbed, componentEmbedOf } = built.exports);
 });
 
 const common = { revision: 1, published: true, created_at: '2026-12-17T00:00:00Z' };
@@ -346,6 +350,36 @@ test('a card Studio draws has one heading, its first source and every gap on its
     for (const text of ['WDI', 'CRS', 'No data for 2019', 'No data for 2021']) {
         assert.equal(panel?.split(`>${text}<`).length, 2, text);
     }
+});
+
+test('a card links each format a Studio card offers, and the bundle', () => {
+    const html = rendered({
+        ...drawn('table', [row]),
+        links: { version_data: '/v2/datasets/spec_a1/versions/cv_a1/data?format=csv' },
+    });
+    const links = [...html.matchAll(/<a href="([^"]*)" download="">([^<]*)/g)].map(
+        ([, href, name]) => [
+            name,
+            new URLSearchParams(href!.split('?')[1]!.replaceAll('&amp;', '&')).get('format'),
+        ],
+    );
+
+    assert.deepEqual(links, [
+        ...DATASET_FORMATS.map(({ id, label }) => [`Data (${label})`, id === 'csv' ? null : id]),
+        ['Version bundle', null],
+    ]);
+    // By the id, since the code answers with a redirect to it.
+    const page = rendered({
+        ...common,
+        id: 'comp_00000000000000000000000008',
+        kind: 'page',
+        live: true,
+        share_code: 'Code1234',
+        items: [drawn('table', [row])],
+    });
+
+    assert.match(page, /\/s\/comp_00000000000000000000000008\/data\.csv/);
+    assert.doesNotMatch(page, /Code1234/);
 });
 
 test('a card whose rows were not all read says so, and shows no table and no CSV link', () => {
@@ -823,7 +857,8 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
     };
     const written = 'titles and notes written 17 Dec 2026';
 
-    for (const component of [card(), pageOf([card()])]) {
+    // The place a card has on its page, as a share of one card states, holds no frame of its own.
+    for (const component of [card(), pageOf([card()]), pageOf([card()], ['new_line'])]) {
         const { html, board, foot } = embed(component);
 
         assert.equal(board, null);
@@ -839,8 +874,6 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
     assert.deepEqual(embed(pageOf(two, ['new_line', 'beside'])).board.initialOrder, [
         [['card-1'], ['card-2']],
     ]);
-    // One laid out card is a board too, at the size its author gave it.
-    assert.equal(embed(pageOf([card()], ['new_line'])).board.initialLayout['card-1'].w, 30);
 
     // Bare rows are a table, a citation its words, and an item with nothing its box.
     const bare = componentOf(drawn('table', [row]));
@@ -962,7 +995,7 @@ test('a card that may not be the latest says so on its face, and a page only whe
             id: `comp_0000000000000000000000001${index}`,
             kind: 'key_number',
             title: `Card ${index + 1}`,
-            source: { version: 'cv_a1' },
+            source: { dataset: { id: 'spec_a1' } },
             select: { intent: { type: 'key_number' } },
             drawn_on: { version: 'cv_a1', stale: true },
             payload: { rows: [row] },
@@ -1003,17 +1036,21 @@ test('a card that may not be the latest says so on its face, and a page only whe
             }),
         );
         const [above, ...faces] = html.split('data-page=""');
-        const line = (part = '') => /[^<>]*may not be the latest/.exec(part)?.[0] ?? null;
+        const line = (part = '') =>
+            /[^<>]*(?:may not be the latest|Live data)[^<>]*/.exec(part)?.[0] ?? null;
         const board = /<pre>(.*)<\/pre>/.exec(html)?.[1].replaceAll('&quot;', '"');
 
-        // Every line has the caution's dot, and no dot is the green of live data.
+        // Every line on old data has the caution's dot, and the page's line on live data the green.
         assert.equal(
             html.split('may not be the latest').length,
             html.split('class="dot dotStale"').length +
                 (board?.split('may not be').length ?? 1) -
                 1,
         );
-        assert.doesNotMatch(html, /class="dot"/);
+        assert.equal(
+            html.split('class="dot"').length,
+            above.split(/Live data through [\d–]+ · titles and notes written 17 Dec 2026/).length,
+        );
 
         return [
             line(above.split('<pre>')[0]),
@@ -1022,12 +1059,25 @@ test('a card that may not be the latest says so on its face, and a page only whe
     };
     const current = { ...second!, stale: false };
     const older = 'Data through 2022 · may not be the latest';
-    const both = 'Data through 2022–2023 · may not be the latest';
+    const written = 'titles and notes written 17 Dec 2026';
+    const fixed = { ...second!, stale: false, sourceVersion: 'cv_a1' };
     const cases: [Component['items'], string | null, (string | null)[]][] = [
-        [[first!, current], null, [older, null]],
-        [[first!], null, [older]],
-        [[first!, second!], both, [null, null]],
-        [[{ ...first!, stale: false }, current], null, [null, null]],
+        // Cards that stay on their versions beside one that follows its data, and alone.
+        [[{ ...first!, stale: false }, fixed], `Live data through 2022 · ${written}`, [null, null]],
+        [[first!, fixed], `${older} · ${written}`, [older, null]],
+        [[fixed, fixed], null, [null, null]],
+        [[first!, current], `Live data through 2022–2023 · ${written}`, [older, null]],
+        [[first!], `${older} · ${written}`, [null]],
+        [
+            [first!, second!],
+            `Data through 2022–2023 · may not be the latest · ${written}`,
+            [null, null],
+        ],
+        [
+            [{ ...first!, stale: false }, current],
+            `Live data through 2022–2023 · ${written}`,
+            [null, null],
+        ],
     ];
 
     Object.assign(globalThis, { window: { matchMedia: () => ({ matches: false }) } });
@@ -1035,6 +1085,11 @@ test('a card that may not be the latest says so on its face, and a page only whe
     try {
         for (const [items, above, faces] of cases) {
             assert.deepEqual(said(items, false), [above, faces]);
+            // The embed has the same line.
+            assert.equal(
+                componentEmbedOf({ ...page, items, layout: null }, '').component.line?.text ?? null,
+                above,
+            );
 
             mounted = true;
             assert.deepEqual(said(items, true), [
@@ -1070,11 +1125,23 @@ test('a card that may not be the latest says so on its face, and a page only whe
         columnInfo = false;
     }
 
-    // A card shared alone says it on its face too, and one that was not drawn beside its values.
+    // A page of cards that stay on their versions has no such line.
+    const snapshot = renderToStaticMarkup(
+        createElement(ComponentShare, { component: { ...page, live: false, items: [current] } }),
+    );
+
+    assert.doesNotMatch(snapshot, /data-live-note|titles and notes written/);
+
+    // A card shared alone says it once, above it, and one that was not drawn beside its values.
     const alone = (component: Component) =>
         renderToStaticMarkup(createElement(ComponentShare, { component }));
 
-    assert.ok(alone(first!).split('data-page=""')[1]?.includes(older));
+    assert.deepEqual(
+        alone(first!)
+            .split('data-page=""')
+            .map((part) => part.includes(older)),
+        [true, false],
+    );
     assert.match(alone({ ...first!, chart: null }), /dotStale.*Data may not be the latest/);
 });
 
@@ -1165,7 +1232,7 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
     // A card that could not be drawn says it beside its values.
     assert.match(draw({ ...frozen, chart: null }), /an update that was not used/);
 
-    // On a page where every card is stale each says its own, since the causes differ.
+    // On a page where every card is stale the page says so, and each card its own cause.
     const page = componentOf({
         ...common,
         id: 'comp_00000000000000000000000001',
@@ -1181,7 +1248,7 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
         items: [frozen, card({ stale: true })],
     }).split('data-page=""');
 
-    assert.ok(!above.includes('not used') && !above.includes('may not be the latest'));
+    assert.ok(!above.includes('not used') && above.includes(note));
     assert.ok(faces[0]?.includes(why));
     assert.ok(faces[1]?.includes(note));
 

@@ -199,6 +199,11 @@
     font-family: var(--font-outfit);
     color: var(--color-charcoal);
     cursor: pointer;
+
+    &:has(:disabled) {
+        cursor: default;
+        opacity: 0.5;
+    }
 }
 
 .dataList {
@@ -214,6 +219,17 @@
     flex-wrap: wrap;
     gap: rem(10);
     padding: rem(6) rem(6) rem(6) rem(10);
+    border: 1px solid var(--color-sage-light);
+    border-radius: rem(8);
+}
+
+// One earlier link: what it shows, then its buttons or the question before its
+// removal.
+.linkRow {
+    @include flex(column, flex-start, stretch);
+
+    gap: rem(8);
+    padding: rem(8) rem(10);
     border: 1px solid var(--color-sage-light);
     border-radius: rem(8);
 }

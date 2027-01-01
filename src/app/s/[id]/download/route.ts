@@ -5,6 +5,9 @@ import { orFileOfCode, sharesBackendFor } from '@/lib/chat/shareStore';
 import { readComponent } from '@/lib/components/client';
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
 import { readSharedBundle } from '@/lib/components/shareDrawing';
+import { problem, type ProblemStatus } from '@/lib/proxy/problem';
+import { refusalRetryable } from '@/lib/search/refusalRetryable';
+import { DATASET_FORMATS } from '@/lib/search/searchClient';
 import { getSearchShare } from '@/lib/search/storedSearchShare';
 import {
     acceptsHtml,
@@ -29,15 +32,28 @@ import {
     resolveRetiredArtifact,
 } from '@/lib/search/storedFile';
 import { pinVersionOnce } from '@/lib/search/versionPin';
-import { isWithdrawal, THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
+import { isWithdrawal, THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
 import { endCallerOf } from '@/lib/search/versionShare';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
 import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { searchApiBase } from '@/lib/searchApi';
+import { cardDataOptionsOf } from '@/lib/studio/cardDownload';
 import { mintDownloadCitationToken } from '@/lib/tokens/sign';
 import { visitorToken } from '@/lib/tokens/visitor';
 
+const FORMATS = DATASET_FORMATS.map(({ id }) => id).join(', ');
+// The code of each refusal, for a client that reads problem documents.
+const REFUSAL_CODES: Partial<Record<number, { status: ProblemStatus; code: string }>> = {
+    400: { status: 400, code: 'request_invalid' },
+    404: { status: 404, code: 'version_unknown' },
+    409: { status: 409, code: 'version_changed' },
+    410: { status: 410, code: VERSION_WITHDRAWN },
+    422: { status: 422, code: 'format_unavailable' },
+    429: { status: 429, code: 'rate_limited' },
+    502: { status: 502, code: 'transient_unavailable' },
+    503: { status: 503, code: 'file_pending' },
+};
 const EVERY_RESPONSE = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
 const NOT_PREPARED = 'The dataset could not be prepared. Open the share to download it.';
 // The 429 text, by whose count refused the click (downloadAllowance's scope).
@@ -74,22 +90,32 @@ type Redirect = (status: 302 | 303, location: string) => Response;
 // a missing or non-search share or an unknown part, 400 for a bad query, 429 past the `api` allowance, 503 with
 // `Retry-After` when busy, and the door's own 400 or 422 passed on; 502 when
 // the door, or the share store, fails otherwise. Every body is plain text
-// that links back to the share, and every link is a path, because on Cloud
+// that links back to the share, or for a component a problem document where the
+// client takes one, and every link is a path, because on Cloud
 // Run the request's origin is the container's bind address.
 export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
     const { id } = await params;
     const allowance = await downloadAllowance(req);
 
-    const reply: Reply = (status, text, headers = {}, successor) =>
-        new Response(shareDownloadText(id, text, successor), {
-            status,
-            headers: {
-                ...allowance.headers,
-                ...EVERY_RESPONSE,
-                'Content-Type': 'text/plain; charset=utf-8',
-                ...headers,
-            },
-        });
+    const readsProblems =
+        COMPONENT_ID.test(id) && req.headers.get('accept')?.includes('application/problem+json');
+
+    const reply: Reply = (status, text, headers = {}, successor) => {
+        const sent = { ...allowance.headers, ...EVERY_RESPONSE, ...headers };
+        const refusal = readsProblems && REFUSAL_CODES[status];
+
+        return refusal
+            ? problem({
+                  ...refusal,
+                  detail: text,
+                  retryable: refusalRetryable(null, status),
+                  headers: sent,
+              })
+            : new Response(shareDownloadText(id, text, successor), {
+                  status,
+                  headers: { 'Content-Type': 'text/plain; charset=utf-8', ...sent },
+              });
+    };
     const redirect: Redirect = (status, location) =>
         new Response(null, {
             status,
@@ -166,11 +192,29 @@ const serve = async ({
             : undefined;
 
     if (componentPagesEnabled() && COMPONENT_ID.test(id)) {
+        const format = query.get('format');
+        const rendering =
+            format === null
+                ? undefined
+                : cardDataOptionsOf(new URLSearchParams({ format, bundle: 'false' }));
+
+        if (rendering === null || query.getAll('format').length > 1) {
+            return {
+                kind: 'reply',
+                status: 400,
+                text: `Choose a format of ${FORMATS}, or none for the bundle.`,
+            };
+        }
+
         if (query.has('page_revision')) {
+            const named = new URLSearchParams(query);
+
+            named.delete('format');
+
             const drawing = await readSharedBundle(
                 { ...sharesBackendFor(headers), signal },
                 id,
-                query,
+                named,
             );
 
             if (!drawing) {
@@ -185,6 +229,7 @@ const serve = async ({
                 base: searchApiBase(),
                 specId: drawing.dataset,
                 version: drawing.version,
+                rendering,
                 cite,
                 signal,
             });
@@ -198,7 +243,7 @@ const serve = async ({
             !/^[1-9][0-9]{0,9}$/.test(revision) ||
             query.getAll('revision').length !== 1 ||
             query.getAll('version').length > 1 ||
-            [...query.keys()].some((key) => key !== 'revision' && key !== 'version')
+            [...query.keys()].some((key) => !['revision', 'version', 'format'].includes(key))
         ) {
             return {
                 kind: 'reply',
@@ -232,6 +277,7 @@ const serve = async ({
             base: searchApiBase(),
             specId: dataset,
             version,
+            rendering,
             cite,
             signal,
         });

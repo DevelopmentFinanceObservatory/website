@@ -492,9 +492,9 @@ const seatExpected = (
 };
 
 // Feeds the widgets on the canvas to the rows: replacements take their old
-// card's place, a card that names a standing placeholder takes its place,
-// the first card of a turn that announced none takes its expected card's,
-// cards gone leave, a new save loads, the rest and new placeholders arrive,
+// card's place, cards gone leave, a card that names a standing placeholder
+// takes its place, the first card of a turn that announced none takes its
+// expected card's, a new save loads, the rest and new placeholders arrive,
 // and placeholders that left `coming` leave. Arriving before the departed
 // placeholders leave keeps a turn whose placeholder ids change in one
 // update in its place, since the turn always has a member. The lines all this
@@ -544,6 +544,10 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     const takePlace = (from: string, card: NewCard, sameKind: boolean) => {
         const { w } = rows.size[from];
 
+        if (loose.delete(from)) {
+            loose.add(card.id);
+        }
+
         if (sameKind && takesWidth(ctx, card.id, w)) {
             rows = rename(rows, from, card.id);
 
@@ -582,6 +586,32 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         z[to] = z[from] ?? nextZ++;
         replaced.add(to);
         cardsChanged = true;
+    }
+
+    // Cards gone leave before any line is packed, since packing reads every
+    // card of a line.
+    const gone = Object.keys(rows.size).filter((id) => !byId[id] && !ghosts[id]);
+
+    if (gone.length) {
+        const { rects } = rectsOf(rows, cols, { column });
+
+        cardsChanged = true;
+
+        for (const id of gone) {
+            const widget = prev.widgets[id];
+
+            if (widget) {
+                leaving[id] = {
+                    slot: { ...rects[id], z: 0, widget, leaving: true },
+                    origin: originOf(rows, id),
+                    size: { w: rows.size[id].w, h: rows.size[id].h },
+                    at,
+                };
+            }
+
+            loosen(rows, id);
+            rows = remove(rows, id);
+        }
     }
 
     // A card that names a placeholder of its turn standing in the rows takes
@@ -642,30 +672,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         delete ghosts[key];
         ghostsChanged = true;
         cardsChanged = true;
-    }
-
-    const gone = Object.keys(rows.size).filter((id) => !byId[id] && !ghosts[id]);
-
-    if (gone.length) {
-        const { rects } = rectsOf(rows, cols, { column });
-
-        cardsChanged = true;
-
-        for (const id of gone) {
-            const widget = prev.widgets[id];
-
-            if (widget) {
-                leaving[id] = {
-                    slot: { ...rects[id], z: 0, widget, leaving: true },
-                    origin: originOf(rows, id),
-                    size: { w: rows.size[id].w, h: rows.size[id].h },
-                    at,
-                };
-            }
-
-            loosen(rows, id);
-            rows = remove(rows, id);
-        }
     }
 
     for (const id of Object.keys(leaving)) {

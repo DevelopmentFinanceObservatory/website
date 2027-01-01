@@ -31,7 +31,7 @@ import { useStreamedWords } from '../../../hooks/useStreamedText';
 import GuestWall from '../../../GuestWall';
 import CharCount from '../../../prompt/CharCount';
 import ClarifyPicker from '../../../workspace/ClarifyPicker';
-import DeletedNotice from '../../../workspace/DeletedNotice';
+import SaveNotice from '../../../workspace/SaveNotice';
 import PlanModal from '../../../workspace/PlanModal';
 import { useEscape, usePromptShell } from '../shellContext';
 
@@ -680,7 +680,9 @@ const PromptDock = () => {
             data-focus={state.focus || undefined}
         >
             {/* Outside the box, which focus mode hides. */}
-            {model.save.deleted && <DeletedNotice className={styles.deleted} />}
+            {model.save.notice && (
+                <SaveNotice kind={model.save.notice} className={styles.saveNotice} />
+            )}
             {tween.snapshot}
             {view.pills && question && (
                 <DockPills

@@ -54,10 +54,11 @@ const noop = () => undefined;
 const NO_NOTES: Record<string, string> = {};
 const NO_VIEWS: NonNullable<SavedConversation['views']> = {};
 
-/** What the embed of a component says that no share does, by card id: why a stale card was not
- *  updated (`reasons`), what a card with nothing to draw says in its box, the files More Info
+/** What the embed of a component says that no share does: its live line (`liveLineOf`), and by card
+ *  id why a stale card was not updated (`reasons`), what a card with nothing to draw says in its box, the files More Info
  *  lists, and the cards that stand at the height of their content. */
 export type EmbedParts = {
+    line: { text: string; stale: boolean } | null;
     reasons: Record<string, string>;
     unavailable: Record<string, string>;
     files: Record<string, ReactNode>;
@@ -558,8 +559,10 @@ const EmbedView = ({
         );
     };
     const single = kind === 'card' ? widgets[0] : undefined;
-    const noted = isLiveCanvas(live);
-    const dataThrough = noted ? liveDataThrough(widgets, live) : null;
+    const canvasLine = isLiveCanvas(live)
+        ? { text: liveNote(live, liveDataThrough(widgets, live)), stale: isStaleCanvas(live) }
+        : null;
+    const line = component ? component.line : canvasLine;
     const reasons = component?.reasons;
     const drawnReasons = new Set(
         shared.drawn.filter((id) => shared.served[id]).map((id) => reasons?.[id]),
@@ -567,8 +570,8 @@ const EmbedView = ({
     // The reason every data card drawn shares, which the strip gives for them all.
     const [reason] = drawnReasons.size === 1 ? drawnReasons : [];
     const staleLines = reason ? undefined : reasons;
-    const note = noted ? (reason ?? liveNote(live, dataThrough)) : null;
-    const stale = noted && isStaleCanvas(live);
+    const note = line && (reason ?? line.text);
+    const stale = line?.stale ?? false;
     const unavailable = component?.unavailable;
     const singleState = single && cardLiveOf(live, single.id)?.state;
 
@@ -600,7 +603,7 @@ const EmbedView = ({
         },
         title: single ? (saved.titles?.[single.id] ?? widgetTitle(single)) : '',
     });
-    const strip = noted && !hostDraws;
+    const strip = line !== null && !hostDraws;
 
     useNoteStripReserve(rootRef, strip);
 

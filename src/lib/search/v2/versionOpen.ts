@@ -44,10 +44,12 @@ import {
     requestVersionFacts,
     requestVersionFile,
     type RequestVersionOptions,
+    type VersionDownload,
     type VersionPathError,
 } from '../versionRequest.ts';
 import { isWithdrawn } from '../withdrawn.ts';
 
+import { spentAllowanceText } from '../problemText.ts';
 import { DatasetsRequestError } from './datasets.ts';
 import type { PreviewRows, ShownPart } from './run.ts';
 import type { Coverage, DatasetRef, FileDigest, NextRequest, Problem, Warning } from './types.ts';
@@ -280,6 +282,8 @@ export type OpenVersionOptions = {
     base?: string;
     signal?: AbortSignal;
     fetchImpl?: Fetch;
+    /** Whether the reader is signed out, for the limit a refusal names. */
+    guest?: boolean;
 } & Pick<RequestVersionOptions, 'sleep' | 'now' | 'deadlineMs'>;
 
 const DATASET_HREF = /^\/v2\/datasets\/([^/?#]+)(?:[/?#]|$)/;
@@ -457,7 +461,8 @@ const openTarget = async (
             failure:
                 code === VERSION_WITHDRAWN
                     ? null
-                    : (error instanceof Error && error.message) || UNREAD,
+                    : ((problem && spentAllowanceText(problem, options.guest ?? false)) ??
+                      ((error instanceof Error && error.message) || UNREAD)),
         };
     }
 };
@@ -507,6 +512,18 @@ export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDown
         return file && href ? [{ format, label, href, pending: !fileReady(file) }] : [];
     });
 
+/** The address of the CSV at `href` with the `kept` ones of its `optional`
+ *  columns: `href` itself, the whole file, where all are kept. The API adds the
+ *  columns every CSV has, so `value` alone asks for no optional one. */
+export const csvColumnsHref = (
+    href: string,
+    optional: readonly string[],
+    kept: readonly string[],
+): string =>
+    kept.length === optional.length
+        ? href
+        : `${href}${href.includes('?') ? '&' : '?'}${new URLSearchParams({ columns: kept.join(',') || 'value' })}`;
+
 export type SeriesRow = { label: string; unit: string | null; points: string; latest: string };
 
 const pointText = (point: SeriesPoint | undefined, unit: Series['unit']): string =>
@@ -550,23 +567,23 @@ const fileChoice = (format: VersionDownloadLink['format']) => ({
 });
 
 /**
- * The address the browser downloads for `format` in the latest version of
- * `dataset`: requestVersionFile's `open`, the route 11 link the facts list
- * (fileFor), which answers 302 to the signed storage URL. A refusal rejects
+ * The file of `format` in the latest version of `dataset`. The browser
+ * downloads its `open`, the route 11 link the facts list (fileFor), which
+ * answers 302 to the signed storage URL. A refusal rejects
  * with a VersionPathError: route 8's, `file_pending` for a file not written
  * yet, or `format_unavailable` for one the version does not list.
  */
-export const latestFileHref = async (
+export const latestFile = (
     dataset: string,
     format: VersionDownloadLink['format'],
     options: RequestVersionOptions = {},
-): Promise<string> =>
-    (await requestVersionFile(dataset, fileChoice(format), { base: SEARCH_BASE, ...options })).open;
+): Promise<VersionDownload> =>
+    requestVersionFile(dataset, fileChoice(format), { base: SEARCH_BASE, ...options });
 
 /** What a failed read or download of a version says (refusalSentence). */
-export const versionFailureText = (error: unknown): string =>
+export const versionFailureText = (error: unknown, guest: boolean): string =>
     error instanceof Error && error.message
-        ? refusalSentence(error)
+        ? refusalSentence(error, guest)
         : 'The data could not be read.';
 
 /** One definite part of a v2 answer a share names, with the `cv_` its

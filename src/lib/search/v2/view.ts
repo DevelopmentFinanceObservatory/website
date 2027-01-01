@@ -1380,11 +1380,10 @@ const cellText = (value: unknown): string | null => {
 
 /** A column key as a heading: financingRecipient and time_period read
  *  "Financing recipient" and "Time period", and observationAbout reads "Place",
- *  the site's word for it. */
-const columnLabel = (key: string): string => {
-    if (key === 'observationAbout') return 'Place';
-
+ *  the site's word for it, as does the start of a column beside it. */
+export const columnLabel = (key: string): string => {
     const words = key
+        .replace(/^observationAbout(?=_|$)/, 'place')
         .replaceAll('_', ' ')
         .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
         .toLowerCase();
@@ -1454,11 +1453,34 @@ const AMOUNTS: ReadonlyMap<string, string> = new Map([
     ['whole_value', 'Whole'],
 ]);
 
+/** What a file's columns beside another column are named after it with, where a
+ *  row reads the same without them (`droppable_columns` in dfo-apis). */
+const OPTIONAL_SUFFIXES = [LABEL_SUFFIX, '_code', '_code_system', '_party_class'] as const;
+
+/** The columns of a file with `columns` that a CSV can leave out, in the file's
+ *  order: those named after another column of it, and a share's two amounts. A
+ *  column with a label of its own is one the rows are by, and stays. */
+export const optionalColumns = (columns: readonly string[]): string[] => {
+    const names = new Set(columns);
+
+    return columns.filter(
+        (name) =>
+            !names.has(`${name}${LABEL_SUFFIX}`) &&
+            (AMOUNTS.has(name) ||
+                OPTIONAL_SUFFIXES.some(
+                    (suffix) => name.endsWith(suffix) && names.has(name.slice(0, -suffix.length)),
+                )),
+    );
+};
+
 /** The columns of a row (FrameRow) that say something of its value. Every
  *  other one but the period is a dimension, which tells series apart. */
-const VALUE_FACTS: ReadonlySet<string> = new Set([
+export const VALUE_FACTS: ReadonlySet<string> = new Set([
     ...AMOUNTS.keys(),
     'unit',
+    'currency',
+    'price_basis',
+    'base_year',
     'measurementMethod',
     'provenance',
     'status',
@@ -1495,7 +1517,7 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
         key.endsWith(LABEL_SUFFIX) ? key.slice(0, -LABEL_SUFFIX.length) : key;
     const varies = (key: string) =>
         page.items.length < 2 ||
-        (unsettled && !VALUE_FACTS.has(key) && !single.has(name(key))) ||
+        (unsettled && !VALUE_FACTS.has(name(key)) && !single.has(name(key))) ||
         new Set(page.items.map((row) => columnIdentity(row, key))).size > 1;
     const amountHeading = (key: string) => {
         const heading = AMOUNTS.get(key);

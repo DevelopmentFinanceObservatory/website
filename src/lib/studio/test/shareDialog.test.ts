@@ -11,6 +11,7 @@ import type { SavedConversation } from '../../chat/history.ts';
 import type { ShareMode, StudioShareKind } from '../../chat/shareMode.ts';
 import {
     canvasLinkText,
+    earlierLinks,
     guestLinkText,
     openShareLink,
     readShareAnswer,
@@ -536,6 +537,39 @@ test("a link is removed through the owner's DELETE, and one already gone counts 
         assert.equal(await removeShare(fetcher, 'Live0006'), outcome, `${status} ${outcome}`);
         assert.deepEqual(requests, ['DELETE /api/share/Live0006']);
     }
+});
+
+test("the earlier links are the recorded ones the site says are the owner's, newest first", async () => {
+    const marks = [
+        { shareId: 'Chat0001', at: 1, messageIndex: 2 },
+        { shareId: 'Gone0002', at: 2, messageIndex: 2, kind: 'canvas' as const },
+        { shareId: 'page_3', at: 3, messageIndex: 2, kind: 'card' as const, title: 'Aid' },
+    ];
+    const read = (body: unknown, status = 200) => {
+        const asked: string[] = [];
+
+        return {
+            asked,
+            links: earlierLinks(async (input) => {
+                asked.push(String(input));
+
+                return Response.json(body, { status });
+            }, marks),
+        };
+    };
+    const { asked, links } = read({
+        links: [{ id: 'Chat0001' }, { id: 'page_3', shareCode: 'Ab3dEf7h', mode: 'live' }],
+    });
+
+    assert.deepEqual(
+        (await links)?.map(({ shareId, address, mode }) => [shareId, address, mode]),
+        [
+            ['page_3', 'Ab3dEf7h', 'live'],
+            ['Chat0001', 'Chat0001', 'snapshot'],
+        ],
+    );
+    assert.deepEqual(asked, ['/api/share?id=page_3&id=Gone0002&id=Chat0001']);
+    assert.equal(await read({ code: 'unauthorized' }, 401).links, null);
 });
 
 test("a live link is made a snapshot through the owner's PATCH", async () => {

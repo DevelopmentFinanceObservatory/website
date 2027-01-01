@@ -155,9 +155,9 @@ export const slotCanvas = (
     return { slots, widgets };
 };
 
-// The title a live card share gets when its sharer set none. The page title
-// and the embed's title come from the share, and a live card's own title is
-// withheld from the page with its data, so it stays out of them too.
+// The title a live card share gets when its sharer set none. A live card's own
+// title comes with its data, so its component page is headed by the card
+// (`headedByCard` in components/shareChart.ts).
 export const LIVE_CARD_TITLE = 'Live card';
 
 /** The title of a Studio share: a card share's own title, else the

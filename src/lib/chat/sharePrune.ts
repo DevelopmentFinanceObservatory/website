@@ -11,7 +11,7 @@ export type ShareKind = 'conversation' | 'canvas' | 'card' | 'search';
 // stores the fields marked true and no other, so a request cannot carry extra
 // fields into the table. Keyed by the type, so a new field fails to compile
 // until it is listed here. The owner page's save order (`saveWriter`,
-// `saveSeq`) stays out of a share.
+// `saveSeq`, `sessionSave`) stays out of a share.
 const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     id: true,
     sessionId: true,
@@ -42,10 +42,12 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     textCards: true,
     titles: true,
     notes: true,
-    shareMarks: true,
+    // Each names another of the conversation's links.
+    shareMarks: false,
     withheld: true,
     saveWriter: false,
     saveSeq: false,
+    sessionSave: false,
 };
 
 const savedFields = (saved: SavedConversation): SavedConversation => ({
@@ -99,7 +101,6 @@ const onlyCards = (
         componentRefs: [],
         messages: [],
         activity: [],
-        // The marks name the conversation's own share links.
         shareMarks: undefined,
         withheld: undefined,
         widgets,
@@ -224,9 +225,12 @@ const holdsCards = (list: unknown): boolean => Array.isArray(list) && list.lengt
  * a slot that draws none of them reads as empty. Three shares come back as the
  * object given: a conversation share, whose transcript shows every card, a
  * search share, and one whose payload lists no card, as the SDK makes them,
- * since its author put every slot there and nothing was taken off.
+ * since its author put every slot there and nothing was taken off. None keeps
+ * the `shareMarks` an older share can hold, which name its owner's other links.
  */
-export const shareForViewer = <Share extends StoredShare>(share: Share): Share => {
+export const shareForViewer = <Share extends StoredShare>(stored: Share): Share => {
+    const { shareMarks, ...unmarked } = asRecord(stored.payload) ?? {};
+    const share = shareMarks === undefined ? stored : { ...stored, payload: unmarked };
     const payload = asRecord(share.payload);
 
     if (
