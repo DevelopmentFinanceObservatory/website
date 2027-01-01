@@ -70,6 +70,7 @@ export const V2_HEADERS: HeaderPass = {
         'idempotency-key',
         'prefer',
         'content-encoding',
+        'x-dfo-write-token',
     ],
     response: [
         ...CONDITIONAL_CORS_HEADERS.response,

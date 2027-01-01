@@ -13,6 +13,7 @@ import {
     versionReplacement,
     type VersionReplacement,
 } from '@/lib/search/withdrawn';
+import type { DatasetFormat } from '@/lib/search/searchClient';
 import { searchApiBase } from '@/lib/searchApi';
 
 /**
@@ -106,7 +107,14 @@ const readHistoricalFile = async (
     if (!/^(?:spec|ops)_[a-z0-9]+$/.test(specId) || !/^o?cv_[a-z0-9]+$/.test(contentVersion)) {
         return { status: 404, message: 'No stored file for this version' };
     }
-    const path = `/internal/presentation/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}/${member}`;
+    return readStoredFile(
+        `datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}/${member}`,
+        signal,
+    );
+};
+
+const readStoredFile = async (member: string, signal?: AbortSignal): Promise<FileResult> => {
+    const path = `/internal/presentation/${member}`;
     const base = searchApiBase();
     const response = await apisCall(apisFirstPartyFetch, `${base}${path}`, {
         cache: 'no-store',
@@ -160,6 +168,23 @@ export const readHistoricalVersionDownload = (
     version: HistoricalVersion,
     signal?: AbortSignal,
 ): Promise<FileResult> => readHistoricalFile(version, 'download', signal);
+
+/** The file stored for a version in one rendering, 404 when none is. */
+export const readStoredRendering = async (
+    version: HistoricalVersion,
+    { format, bundle, frame }: { format: DatasetFormat; bundle: boolean; frame: boolean },
+    signal?: AbortSignal,
+): Promise<FileResult> => {
+    const query = new URLSearchParams({ format, bundle: String(bundle) });
+
+    if (frame) query.set('layout', 'frame');
+
+    return readHistoricalFile(version, `download?${query}`, signal);
+};
+
+/** The file a version 1 export stored. */
+export const readStoredExport = (id: string, signal?: AbortSignal): Promise<FileResult> =>
+    readStoredFile(`exports/${encodeURIComponent(id)}`, signal);
 
 /** Resolve a retired public artifact link through the private exact-file reader. */
 export const resolveRetiredArtifact = async (

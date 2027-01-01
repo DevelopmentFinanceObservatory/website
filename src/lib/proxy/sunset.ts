@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 
 import { asRecord } from '../asRecord.ts';
+import { citedFile } from './citedFiles.ts';
 import { legacyRoute } from './legacyRoutes.ts';
 import { retiredRoute } from './retiredRoutes.ts';
 
@@ -80,10 +81,14 @@ export function withLegacyNotice(req: NoticeRequest, answer: Response): Response
     });
 }
 
-/** Apply the configured legacy notices to both upstream replies and local refusals. */
+/** Answer a retired address, with the file it named where one is stored, or run `handle`, and add
+ *  the configured legacy notices. */
 export function legacyApi<Args extends unknown[]>(
     handle: (req: NextRequest, ...rest: Args) => Response | Promise<Response>,
 ): (req: NextRequest, ...rest: Args) => Promise<Response> {
     return async (req, ...rest) =>
-        withLegacyNotice(req, retiredRoute(req) ?? (await handle(req, ...rest)));
+        withLegacyNotice(
+            req,
+            (await citedFile(req)) ?? retiredRoute(req) ?? (await handle(req, ...rest)),
+        );
 }

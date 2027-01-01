@@ -2,7 +2,10 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 
+import { legacyDrawingDataPath, savedRevision } from '../components/paths';
 import { forward, type ForwardOptions } from '../proxy/forward';
+import { requestInvalidProblem } from '../proxy/problem';
+import { searchApiBase } from '../searchApi';
 
 export const forwardSavedCard = async (
     req: NextRequest,
@@ -15,4 +18,32 @@ export const forwardSavedCard = async (
     reply.headers.set('cache-control', 'private, no-store');
 
     return reply;
+};
+
+/** The file of a saved card's revision, in the format and bundle the query names. */
+export const savedCardFile = async (
+    req: NextRequest,
+    id: string,
+    revision: string,
+): Promise<Response> => {
+    const query = req.nextUrl.searchParams;
+    const parsedRevision = savedRevision(revision);
+    const format = query.get('format') ?? 'csv';
+    const bundle = query.get('bundle') ?? 'true';
+
+    if (
+        parsedRevision === undefined ||
+        !['csv', 'xlsx', 'parquet'].includes(format) ||
+        !['true', 'false'].includes(bundle) ||
+        query.size !== Number(query.has('format')) + Number(query.has('bundle'))
+    ) {
+        return requestInvalidProblem('A saved card download needs a revision, format and bundle.');
+    }
+
+    const file = new URLSearchParams({ revision: String(parsedRevision), format, bundle });
+
+    return forwardSavedCard(req, {
+        target: new URL(`${legacyDrawingDataPath(id)}?${file}`, searchApiBase()).href,
+        unreachable: 'The saved card data is unreachable.',
+    });
 };

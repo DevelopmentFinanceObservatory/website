@@ -361,6 +361,12 @@ test(
             'attachment; filename="saved.csv"',
         );
 
+        const cited = await siteGet(
+            `/api/presentation/components/${card}/revisions/3/data?format=csv&bundle=false`,
+        );
+        assert.equal(cited.status(), 200);
+        assert.equal(cited.headers()['content-disposition'], 'attachment; filename="saved.csv"');
+
         const moved = await siteGet(`/api/datasets/${dataset}/${version}`, {
             maxRedirects: 0,
         });
@@ -369,7 +375,6 @@ test(
         for (const path of [
             `/api/v1/datasets/${dataset}/${version}?format=csv`,
             '/api/graph/documentation/dc/base/WDI',
-            `/api/presentation/components/${card}/revisions/3/data?format=csv`,
         ]) {
             const gone = await siteGet(path);
             assert.equal(gone.status(), 410, path);

@@ -666,6 +666,7 @@ test('/v2: the Origin and Content-Encoding a POST checks go up, and Cache-Tag an
 const V2_HEADER_TABLE = {
     up: {
         'if-match': '"read-before-edit"',
+        'x-dfo-write-token': 'shw_held',
         'idempotency-key': 'A-caller_key-0123456789',
         'if-none-match': '"v1"',
         origin: 'https://site.test',
