@@ -156,6 +156,44 @@ test('each deleted conversation is erased, and no other', async (t) => {
     assert.deepEqual(await run(true), none);
 });
 
+test('a run cut short by a conversation that fails has sent every other', async (t) => {
+    const database = await createTestDatabase();
+    t.after(() => database.teardown());
+
+    await applyMigrations(database.migratorPool(), {
+        migrationsFolder: path.resolve(import.meta.dirname, '../migrations'),
+        runtimeDbUser: database.runtimeUser,
+        migratorDbUser: database.migratorUser,
+    });
+
+    const db = drizzle(database.runtimePool());
+    const ids = Array.from({ length: 30 }, (_, index) => `deleted-${index + 10}`);
+    const sent = new Set<string>();
+    const deadline = new AbortController();
+
+    await db.insert(studioSessionOwner).values(ids.map((id) => ({ agentSessionId: id })));
+    await assert.rejects(
+        eraseConversations(
+            db,
+            async (batch) => {
+                batch.forEach((id) => sent.add(id));
+
+                if (batch.length === 1) {
+                    deadline.abort();
+                }
+
+                assert.ok(!batch.includes('deleted-10'), 'the harness failed');
+                deadline.signal.throwIfAborted();
+
+                return { erased: batch, absent: [], busy: [] };
+            },
+            { apply: true, signal: deadline.signal },
+        ),
+        { name: 'AbortError' },
+    );
+    assert.deepEqual([...sent].sort(), ids);
+});
+
 test('migration 0038 gives a save without an owner row its owner', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
