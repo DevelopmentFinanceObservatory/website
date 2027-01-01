@@ -14,9 +14,7 @@ import {
 export const SEND_CODE_PATH = '/email-otp/send-verification-otp';
 export const CODE_SIGN_IN_PATH = '/sign-in/email-otp';
 
-// The emailOTP plugin also serves email verification, password reset and
-// change of email. None of them applies here, and each would be another way
-// to send mail, so only sending a sign-in code and signing in with it stay.
+// None of these emailOTP features applies here, and each would be another way to send mail.
 const UNUSED_CODE_PATHS = [
     '/email-otp/check-verification-otp',
     '/email-otp/verify-email',
@@ -28,7 +26,6 @@ const UNUSED_CODE_PATHS = [
 ];
 
 export type EmailSignInDeps = {
-    /** Sends one message (lib/mail/send's sendMail on the site, which sends through the SES API deployed and SMTP locally). */
     sendMail: (message: {
         from: string;
         to: string;
@@ -36,26 +33,14 @@ export type EmailSignInDeps = {
         text: string;
         html: string;
     }) => Promise<void>;
-    /** Counts one send against the caps (./codeLimit's takeCodeAllowance on the site). */
     takeAllowance: (keys: CodeLimitKey[]) => Promise<Allowance>;
-    /** Where Turnstile tokens are checked, when not Cloudflare's own URL. */
     siteVerifyURL?: string;
 };
 
-/**
- * The Better Auth plugins and disabled paths for email-code sign-in (see
- * ./emailSignIn). A code is only sent after a Turnstile check passes (the
- * captcha plugin, which runs before any hook), for sign-in, never to a
- * throwaway domain, and within the per-inbox and per-network caps in
- * ./codeLimit. A code lasts CODE_MINUTES, takes three wrong tries, and is
- * stored encrypted under the auth secret. A send the mail transport (SES or
- * SMTP) refuses answers CODE_NOT_SENT.
- */
+/** The Turnstile check runs before any hook. Codes are stored encrypted under the auth secret. */
 export const emailSignInOptions = (config: EmailSignInConfig, deps: EmailSignInDeps) => {
-    // emailOTP awaits the send but logs and drops its error, then answers
-    // success. The send records its request here and the guard's after
-    // hook turns that into CODE_NOT_SENT. Requests reach the endpoint
-    // through the /api/auth route, so each send has one.
+    // emailOTP logs and drops a send's error, then answers success. The send records its request
+    // here and the guard's after hook turns that into CODE_NOT_SENT.
     const unsent = new WeakSet<Request>();
     let warnedNoClientIp = false;
 
@@ -80,7 +65,7 @@ export const emailSignInOptions = (config: EmailSignInConfig, deps: EmailSignInD
                             });
                         }
 
-                        // Anything else is refused by the endpoint's own validation.
+                        // The endpoint's own validation refuses anything else.
                         if (typeof email !== 'string') {
                             return;
                         }
@@ -145,9 +130,8 @@ export const emailSignInOptions = (config: EmailSignInConfig, deps: EmailSignInD
                             ...signInCodeMessage(otp),
                         });
                     } catch (error) {
-                        // Log the error fields, not its message, since a refusal quotes the
-                        // recipient. SMTP errors carry code, responseCode and command. AWS
-                        // errors carry AccessDenied or MessageRejected in name.
+                        // The message is not logged, since a refusal quotes the recipient. AWS
+                        // errors have AccessDenied or MessageRejected in name.
                         const { name, code, responseCode, command } = error as {
                             name?: string;
                             code?: string;

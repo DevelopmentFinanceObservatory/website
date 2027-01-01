@@ -22,8 +22,6 @@ import type { OwedRemoval } from '@/lib/studio/owedRemovals';
 import { DEFAULT_THEME, type StudioTheme } from '@/lib/studio/theme';
 import { uuid } from '@/lib/uuid';
 
-// The stored card shapes, by card id: plot ratios, ranking row pitches and
-// the body rows a table shows.
 export type CardShapes = {
     ratios: Record<string, number>;
     pitches: Record<string, number>;
@@ -31,51 +29,35 @@ export type CardShapes = {
 };
 
 /**
- * Everything on the canvas that ISN'T the chat: which cards are pinned or
- * removed, per-card views / titles / notes, the user's text cards, the
- * theme, the conversation's title and its share points. Saved with the
- * conversation; reset for a new one; loaded from a saved one. Which harness
- * cards the canvas shows is the harness manifest's (canvasWidgetsOf).
+ * Everything on the canvas that is not the chat. Which harness cards the canvas shows is the
+ * harness manifest's to say (canvasWidgetsOf).
  */
 export const useCanvasDocument = (initial?: SavedConversation) => {
-    // `pinnedIds` are the cards the harness keeps when the model clears the
-    // canvas. `localIds` are the cards the harness never held, such as a
-    // fork's inherited cards. `removedIds` are the local and text cards the
-    // user took off the canvas. The harness's manifest decides for its own.
+    // `pinnedIds` are the cards the harness keeps when the model clears the canvas. `localIds` are
+    // the cards the harness never had, such as a fork's inherited cards. `removedIds` are the local
+    // and text cards the user took off the canvas.
     const [marks, setMarks] = useState<CardMarks>({
         pinnedIds: initial?.pinnedIds ?? [],
         removedIds: initial?.removedIds ?? [],
         localIds: initial?.localIds ?? [],
     });
     const { pinnedIds, removedIds, localIds } = marks;
-    // A save from before the manifest decided the canvas keeps the grace set
-    // its canvas was drawn with, as loaded (legacyCanvasWidgetsOf).
+    // A save from before the manifest decided the canvas keeps the grace set its canvas was drawn
+    // with (legacyCanvasWidgetsOf).
     const [grace, setGrace] = useState<{ ids: string[]; turn: number }>({
         ids: initial?.graceIds ?? [],
         turn: initial?.graceTurn ?? 0,
     });
-    // Per-card visualisation from the kebab switcher (chart↔table↔line) —
-    // drives the filters/tabs and is saved with the conversation.
     const [views, setViews] = useState<Record<string, CardView>>(initial?.views ?? {});
-    // The plot ratio a height asked of a chart card set (ChartCard), by
-    // widget id, saved with the conversation like the view.
     const [ratios, setRatios] = useState<Record<string, number>>(initial?.ratios ?? {});
-    // A ranking's row pitch, set the same way, by widget id, and saved the
-    // same way.
     const [pitches, setPitches] = useState<Record<string, number>>(initial?.pitches ?? {});
-    // The body rows a table card shows, by widget id, saved the same way.
     const [shownRows, setShownRowsMap] = useState<Record<string, number>>(initial?.shownRows ?? {});
-    // User-authored text cards (Add Text Card) — local, turn-independent,
-    // they stay on the canvas until removed.
     const [textCards, setTextCards] = useState<TextWidget[]>(initial?.textCards ?? []);
-    // Renamed card titles (menu → Edit Title) and user notes (menu → Add
-    // Note), by widget id.
     const [titles, setTitles] = useState<Record<string, string>>(initial?.titles ?? {});
     const [notes, setNotes] = useState<Record<string, string>>(initial?.notes ?? {});
-    // Canvas theme (Customize drawer) — per conversation.
     const [theme, setTheme] = useState<StudioTheme>(initial?.theme ?? DEFAULT_THEME);
-    // The conversation's names, shown in the header, and how many times a running turn has
-    // replaced the harness's title, which tells the top bar which changes to animate.
+    // `titleWrites` counts how many times a running turn has replaced the harness's title, which
+    // tells the top bar which changes to animate.
     const [{ conversationTitle, titleWrites }, setTitleState] = useState<{
         conversationTitle: SessionTitle;
         titleWrites: number;
@@ -84,13 +66,9 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         (next: SessionTitle) => setTitleState((prev) => ({ ...prev, conversationTitle: next })),
         [],
     );
-    // Chat + Canvas share points (see ShareMark).
     const [shareMarks, setShareMarks] = useState<ShareMark[]>([]);
-    // Cards that replaced another in its slot, new id → old id: the canvas
-    // moves the old card's place and size to the new one.
     const [replacedIds, setReplacedIds] = useState<Record<string, string>>({});
 
-    // A fresh canvas (a new prompt from the landing).
     const reset = useCallback(() => {
         setMarks({ pinnedIds: [], removedIds: [], localIds: [] });
         setGrace({ ids: [], turn: 0 });
@@ -107,7 +85,6 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         setReplacedIds({});
     }, [putTitle]);
 
-    // A saved conversation, exactly as it was left.
     const load = useCallback(
         (saved: SavedConversation) => {
             setMarks({
@@ -131,9 +108,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [putTitle],
     );
 
-    // The reader's own name for the conversation, or null to go back to the
-    // harness's. The latest choice wins, even over one stamped by a device
-    // whose clock runs ahead.
+    // The reader's name for the conversation, or null to go back to the harness's. The latest
+    // choice wins, even over one stamped by a device whose clock runs ahead.
     const setConversationTitle = useCallback(
         (text: string | null) =>
             setTitleState((prev) => ({
@@ -147,9 +123,8 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [],
     );
 
-    // A title the harness wrote, which shows unless the reader typed one.
-    // `streamed` is true for a title a running turn sent and false for one from
-    // a state read.
+    // A title the harness wrote, which shows unless the reader typed one. `streamed` is true for a
+    // title a running turn sent and false for one from a state read.
     const takeWrittenTitle = useCallback(
         (text: string, streamed: boolean) =>
             setTitleState((prev) =>
@@ -191,18 +166,15 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [setPinnedIds],
     );
 
-    // Cards the harness turned out never to hold (useChat's localCards):
-    // `shown` ones stay on the canvas and `hidden` ones go off it.
     const addLocalIds = useCallback(
         (shown: readonly string[], hidden: readonly string[] = []) =>
             setMarks((prev) => withLocalCards(prev, shown, hidden)),
         [],
     );
 
-    // The harness cards' pins as the harness's manifest has them, with the
-    // pins of the cards only the page holds kept. Which cards those are is
-    // read from the state this update writes, so local cards added earlier
-    // in the same render keep their pins.
+    // Takes the manifest's pins for the harness cards and keeps the pins of the cards only the page
+    // has. Those cards are read from the state this update writes, so local cards added earlier in
+    // the same render keep their pins.
     const takeHarnessPins = useCallback(
         (pins: readonly string[], widgets: readonly { id: string }[]) =>
             setMarks((prev) => withManifestPins(prev, pins, widgets)),
@@ -214,9 +186,6 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [setPinnedIds],
     );
 
-    // A card the harness redrew under a new id (see cardReplace): its pin,
-    // grace, removal, view, ratio, pitch, rows shown, title and note move to
-    // the new id.
     const renameWidget = useCallback(
         (from: string, to: string) => {
             setPinnedIds((prev) => renameId(prev, from, to));
@@ -237,7 +206,6 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [setPinnedIds, setRemovedIds],
     );
 
-    // A local card off the canvas (card menu → Remove).
     const removeWidget = useCallback(
         (id: string) => {
             setRemovedIds((prev) => [...prev, id]);
@@ -246,13 +214,11 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [setRemovedIds, unpin],
     );
 
-    // Chat chip → Add: a removed local card is un-removed.
     const addWidget = useCallback(
         (id: string) => setRemovedIds((prev) => prev.filter((other) => other !== id)),
         [setRemovedIds],
     );
 
-    // Add or edit a text card (an empty title falls back to "Text Card").
     const upsertTextCard = useCallback((id: string | null, title: string, body: string) => {
         const safeTitle = title || 'Text Card';
 
@@ -268,7 +234,6 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [],
     );
 
-    // A shape is clamped to its band before it is stored.
     const setRatio = useCallback(
         (id: string, ratio: number) => setRatios((prev) => ({ ...prev, [id]: clampRatio(ratio) })),
         [],
@@ -279,15 +244,12 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [],
     );
 
-    // A whole number of rows, at least one. The card clamps it to its own
-    // row count.
     const setShownRows = useCallback(
         (id: string, rows: number) =>
             setShownRowsMap((prev) => ({ ...prev, [id]: Math.max(1, Math.round(rows)) })),
         [],
     );
 
-    // Tidy's Undo: the shapes from before the press, put back whole.
     const restoreShapes = useCallback((shapes: CardShapes) => {
         setRatios(shapes.ratios);
         setPitches(shapes.pitches);
@@ -299,7 +261,6 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [],
     );
 
-    // Back to the title the card draws.
     const removeTitle = useCallback(
         (id: string) =>
             setTitles((prev) =>
@@ -330,9 +291,6 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         [],
     );
 
-    // What the canvas shows, through the same rule a share's live checks
-    // use, from the harness canvas the chat last saw, less the harness cards
-    // owed removal (owedRemovals.ts).
     const visibleWidgets = useCallback(
         (
             chatWidgets: TurnWidget[],
@@ -368,7 +326,6 @@ export const useCanvasDocument = (initial?: SavedConversation) => {
         notes,
         theme,
         conversationTitle,
-        // The name it shows, or null while it is unnamed.
         conversationName: nameOf(conversationTitle),
         titleWrites,
         shareMarks,

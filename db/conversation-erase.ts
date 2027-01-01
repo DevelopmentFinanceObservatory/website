@@ -19,36 +19,26 @@ import { asRecord } from '../src/lib/asRecord.ts';
 import { conversation, studioSessionOwner } from './schema.ts';
 
 /**
- * The erasure of deleted conversations from the harness, which keeps its own
- * copy of each one (db/erase-conversations.ts runs it daily). A harness
- * conversation is due once nobody can open it: its account was deleted, or its
- * owner has had no saved conversation naming it for a day. docs/development.md
- * ("Conversation erasure") describes the run.
+ * Erases from the harness each conversation nobody can open: its account was deleted, or its owner
+ * has had no save naming it for a day. See docs/development.md ("Conversation erasure").
  */
 
-/** The event name of the run's last line, its counts. */
 export const SUMMARY_EVENT = 'conversation_erase_summary';
-/** The event name of the line a run that stopped early logs. */
 export const FAILURE_EVENT = 'conversation_erase_failed';
 
-// How long before a run an earlier one must have found a conversation unsaved
-// for it to count as deleted: the day between two runs, less their drift. A
-// turn claims its owner row before the page's first save.
+// A conversation that a run this long ago found unsaved counts as deleted: the day between two
+// runs, less their drift. A turn claims its owner row before the page's first save.
 const UNSAVED_HOURS = 20;
 
-// How long a conversation must have had no owner before `absent` settles it.
-// The proxy admits no turn after the owner goes, and one admitted just before
-// reaches the harness well within this.
+// Lets a turn that the proxy admitted just before the owner went reach the harness.
 const SETTLED_HOURS = 1;
 
-// At most the harness's own cap (`MAX_ERASED_CONVERSATIONS`).
 const BATCH = 25;
 
 const REQUEST_TIMEOUT_MS = 120_000;
 
 export type Erased = { erased: string[]; absent: string[]; busy: string[] };
 
-/** Asks the harness to erase `ids`, or with `dryRun` what it would erase. */
 export type EraseInHarness = (ids: string[], dryRun: boolean) => Promise<Erased>;
 
 type Db = Pick<NodePgDatabase, 'select' | 'update'>;
@@ -56,8 +46,7 @@ type Db = Pick<NodePgDatabase, 'select' | 'update'>;
 const idsOf = (value: unknown): string[] =>
     Array.isArray(value) && value.every((id) => typeof id === 'string') ? value : [];
 
-/** The harness's erase route (`POST /api/studio/erase` in dfo-ai). It throws on
- *  a refusal, and on an answer that does not account for each id once. */
+/** Throws on a refusal, and on an answer that does not account for each id once. */
 export const eraseInHarness =
     ({
         base,
@@ -107,7 +96,6 @@ export const eraseInHarness =
 
 const hoursAgo = (hours: number) => sql`now() - make_interval(hours => ${hours})`;
 
-// Owned, and named by no saved conversation of its owner's.
 const unsaved = (db: Db): SQL =>
     sql`(${and(
         isNotNull(studioSessionOwner.userId),
@@ -124,9 +112,8 @@ const unsaved = (db: Db): SQL =>
         ),
     )})`;
 
-// Bring the queue up to date: one unsaved since an earlier run loses its owner,
-// so the proxy refuses any further turn of it, and one newly unsaved is noted
-// (a save clears the note, saveConversation). One without an owner joins.
+// One unsaved since an earlier run loses its owner, so the proxy refuses further turns. One newly
+// unsaved is only noted, and a save clears the note.
 const updateQueue = async (db: Db): Promise<void> => {
     const { unsavedAt, queuedAt, userId } = studioSessionOwner;
 
@@ -145,10 +132,8 @@ const updateQueue = async (db: Db): Promise<void> => {
 };
 
 export type EraseCounts = {
-    /** The conversations sent to the harness. */
     due: number;
-    /** Those with an owner who has no save of them. An erasing run sends them
-     *  once a later run finds them unsaved too. */
+    /** With an owner but no save. An erasing run sends them once a later run finds the same. */
     unsaved: number;
     erased: number;
     absent: number;
@@ -157,13 +142,10 @@ export type EraseCounts = {
 };
 
 /**
- * One run. With `apply` it updates the queue (updateQueue), then has the
- * harness erase every conversation without an owner that is not marked erased.
- * The mark goes on when the harness holds nothing under an id that had no owner
- * at an earlier run, so a turn on its way to the harness as the owner went is
- * caught. Without `apply` it writes nothing in either database, and counts the
- * unsaved conversations as due too. A batch that fails is sent again one
- * conversation at a time, so one the harness cannot erase holds up no other.
+ * Without `apply` it writes nothing, and counts the unsaved conversations as due too. A
+ * conversation is marked erased only when the harness has nothing under it and it had no owner at
+ * an earlier run, so a turn on its way to the harness as the owner went is caught. A failed batch
+ * is sent again one by one.
  */
 export const eraseConversations = async (
     db: Db,

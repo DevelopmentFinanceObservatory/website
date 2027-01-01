@@ -77,7 +77,6 @@ test('meterTurn gives a prompt back only for a turn that did not start', async (
     const spends =
         (refusal: ToolError | null = null) =>
         async () => ({ receipt: refusal ? null : receipt, refusal });
-    // The turn the harness answers with `status` once the prompt is admitted.
     const answers = (status: number) => async (admit: () => Promise<Response | null>) =>
         (await admit()) ?? new Response(null, { status });
 

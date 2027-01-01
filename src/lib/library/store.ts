@@ -22,14 +22,9 @@ import { db, libraryLookupDb } from '@/lib/db';
 import { uuid } from '@/lib/uuid';
 
 /**
- * The Library's artifacts, read from the website's own tables (db/schema.ts,
- * `library_artifact`), newest first, each with its topics by name, and the
- * writes behind publishing, editing and withdrawing one. The writes trust
- * their caller: ./admin.ts checks who asks and narrows what they send.
- *
- * Every read names its columns, so the share's write token reaches only
- * `artifactShare` and stays out of pages and the props they hand the
- * browser.
+ * The Library's artifacts in the website's tables. The writes trust their caller: ./admin.ts checks
+ * who asks and narrows what they send. Every read names its columns, so the share's write token
+ * reaches only `artifactShare` and stays out of pages and the props they hand the browser.
  */
 
 const topicsOf = async (
@@ -81,7 +76,6 @@ const selectArtifacts = () => db.select(ARTIFACT_COLUMNS).from(libraryArtifact);
 
 type ArtifactRow = Awaited<ReturnType<typeof selectArtifacts>>[number];
 
-// The check constraints on `kind` and `mode` hold the values to these.
 const toArtifact = (row: ArtifactRow, topics: string[]): LibraryArtifact => ({
     id: row.id,
     slug: row.slug,
@@ -104,7 +98,6 @@ const toArtifact = (row: ArtifactRow, topics: string[]): LibraryArtifact => ({
 
 const live = isNull(libraryArtifact.withdrawnAt);
 
-/** Every artifact on show, newest first. Withdrawn ones are left out. */
 export const listArtifacts = async (): Promise<LibraryArtifact[]> => {
     const rows = await selectArtifacts().where(live).orderBy(desc(libraryArtifact.publishedAt));
     const topics = await topicsOf(rows.map((row) => row.id));
@@ -112,24 +105,18 @@ export const listArtifacts = async (): Promise<LibraryArtifact[]> => {
     return rows.map((row) => toArtifact(row, topics.get(row.id) ?? []));
 };
 
-/** The slugs of the artifacts on show, for the sitemap. */
 export const librarySlugs = async (): Promise<string[]> =>
     (await db.select({ slug: libraryArtifact.slug }).from(libraryArtifact).where(live)).map(
         (row) => row.slug,
     );
 
-/** The artifact on show that holds a share, as `publishedArtifactOfShare`
- *  reads it. */
 export type PublishedShare = { slug: string; cardCites: LibraryCardCite[] };
 
-/** What the address `/library/<slug>` shows. */
 export type ArtifactAtSlug =
     | { status: 'published'; artifact: LibraryArtifact }
     | { status: 'withdrawn'; artifact: WithdrawnArtifact };
 
-/** The artifact published under `slug`, withdrawn or not, or null when no
- *  artifact ever had it. One read per request, however many readers (the
- *  page and its metadata). */
+/** Null when no artifact ever had the slug. One read per request, however many readers. */
 export const artifactBySlug = cache(async (slug: string): Promise<ArtifactAtSlug | null> => {
     const [row] = await selectArtifacts().where(eq(libraryArtifact.slug, slug));
 
@@ -158,17 +145,10 @@ export const artifactBySlug = cache(async (slug: string): Promise<ArtifactAtSlug
     };
 });
 
-/** How many replacements a withdrawn artifact's address follows to reach a
- *  published one. A longer chain, or a loop of withdrawn artifacts, links
- *  nowhere. */
+/** A longer chain, or a loop of withdrawn artifacts, links nowhere. */
 export const REPLACEMENT_HOPS = 5;
 
-/**
- * The artifact withdrawn artifact `id`'s address links to: down the chain of
- * `replaced_by`, the first published one, within `REPLACEMENT_HOPS`
- * steps. Null when none is named or none in reach is published. Read on each
- * request, so a replacement withdrawn later hands on to its own.
- */
+/** Read on each request, so a replacement withdrawn later hands on to its replacement. */
 export const replacementOf = async (id: string): Promise<Replacement | null> => {
     const { rows } = await db.execute<Replacement>(sql`
         with recursive chain (id, replaced_by, withdrawn_at, slug, title, hops) as (
@@ -189,7 +169,6 @@ export const replacementOf = async (id: string): Promise<Replacement | null> => 
     return rows[0] ?? null;
 };
 
-/** The artifacts on show, by title, for an admin naming a replacement. */
 export const replacementChoices = async (): Promise<ReplacementChoice[]> =>
     db
         .select({ id: libraryArtifact.id, title: libraryArtifact.title })
@@ -197,7 +176,6 @@ export const replacementChoices = async (): Promise<ReplacementChoice[]> =>
         .where(live)
         .orderBy(asc(libraryArtifact.title));
 
-/** Whether artifact `id` is on show. */
 export const isArtifactPublished = async (id: string): Promise<boolean> =>
     (
         await db
@@ -206,13 +184,11 @@ export const isArtifactPublished = async (id: string): Promise<boolean> =>
             .where(and(eq(libraryArtifact.id, id), live))
     ).length > 0;
 
-/** The slug of the artifact on show that share `shareId` draws, or null when
- *  none does: no artifact holds the share, or the one that does is
- *  withdrawn. A share backs at most one artifact
- *  (`library_artifact_share_id_idx`). It reads the slug alone, for a reader
- *  that needs only the address (`citableAddressOf`). One read per request,
- *  however many readers (a share page and its card citations), on the
- *  bounded lookup pool (`libraryLookupDb`), whose statements stop at 400 ms. */
+/**
+ * Null when no artifact has the share, or the one that does is withdrawn. A share backs at most one
+ * artifact (`library_artifact_share_id_idx`). One read per request, on the bounded lookup pool,
+ * whose statements stop at 400 ms.
+ */
 export const publishedSlugOfShare = cache(async (shareId: string): Promise<string | null> => {
     const [row] = await libraryLookupDb
         .select({ slug: libraryArtifact.slug })
@@ -222,13 +198,7 @@ export const publishedSlugOfShare = cache(async (shareId: string): Promise<strin
     return row?.slug ?? null;
 });
 
-/** The artifact on show that share `shareId` draws, by its slug and the
- *  citations it stored for its cards (`cardCites`), or null when none does:
- *  no artifact holds the share, or the one that does is withdrawn. A share
- *  backs at most one artifact (`library_artifact_share_id_idx`). For the
- *  embed text, which reads the stored citations (`citedShareOf`). One read
- *  per request, on the bounded lookup pool (`libraryLookupDb`), whose
- *  statements stop at 400 ms. */
+/** As `publishedSlugOfShare`, with the stored citations. */
 export const publishedArtifactOfShare = cache(
     async (shareId: string): Promise<PublishedShare | null> => {
         const [row] = await libraryLookupDb
@@ -240,14 +210,10 @@ export const publishedArtifactOfShare = cache(
     },
 );
 
-// Locks the rows of `id` and of `replacedBy` until the transaction ends, in
-// id order so two writers lock them in the same order, and answers whether
-// `replacedBy` is another artifact on show. A row on show holds no
-// replacement (the `library_artifact_replaced_by_withdrawn` check), and a
-// pointer is written only to a row on show under this lock, so no chain of
-// replacements comes back to where it started. Two withdrawals naming each
-// other at once wait in turn, and the second meets the first's artifact
-// withdrawn.
+// Locks both rows until the transaction ends, in id order so two writers lock them in the same
+// order, and answers whether `replacedBy` is another artifact on show. A row on show has no
+// replacement (the `library_artifact_replaced_by_withdrawn` check), and a pointer is written only
+// to a row on show under this lock, so no chain of replacements comes back to where it started.
 const lockReplacement = async (
     tx: Tx,
     id: string,
@@ -268,13 +234,7 @@ const lockReplacement = async (
     };
 };
 
-/**
- * Points withdrawn artifact `id`'s address at `replacedBy`, or at nothing
- * with null. `replacedBy` must be another artifact on show when the write
- * commits, which the write checks under a lock on both rows
- * (`lockReplacement`). Answers the slug, `not_found` for an id no withdrawn
- * artifact has, or `replacement_unavailable`.
- */
+/** `replacedBy` must be another artifact on show when the write commits. */
 export const setReplacement = (
     id: string,
     replacedBy: string | null,
@@ -301,24 +261,14 @@ export const setReplacement = (
         return row ?? ('not_found' as const);
     });
 
-/** What a publish with `publishKey`, and with `slug` when the publisher
- *  chose one, meets before it makes a share. */
 export type PublishTarget = {
-    /** The artifact an earlier try with the key made, withdrawn or not, or
-     *  null when none did. A withdrawn artifact has no title left, so `title`
-     *  is empty and `withdrawn` is true. */
+    /** An earlier try's artifact. A withdrawn one has no title left, so `title` is empty. */
     earlier: { slug: string; title: string; withdrawn: boolean } | null;
-    /** Whether another artifact, withdrawn ones included, holds `slug`.
-     *  False when `earlier` holds it. */
+    /** Withdrawn artifacts count. False when `earlier` has the slug. */
     slugHeld: boolean;
 };
 
-/**
- * Reads the artifact a publish key made and the holder of a chosen slug in
- * one statement, so both come from one snapshot. An earlier try that holds
- * the slug is `earlier` and leaves `slugHeld` false, however its commit
- * interleaves with this publish.
- */
+/** One statement and so one snapshot, so a slug an earlier try has never reads as `slugHeld`. */
 export const publishTarget = async (
     publishKey: string,
     slug?: string | null,
@@ -344,15 +294,12 @@ export const publishTarget = async (
     };
 };
 
-/** Every topic's label, by name. */
 export const listTopics = async (): Promise<string[]> =>
     (await db.select({ label: libraryTopic.label }).from(libraryTopic))
         .map((row) => row.label)
         .sort((a, b) => a.localeCompare(b, 'en'));
 
-/** Adds a topic, and answers false when one has that label in any case.
- *  The unique index on `lower(label)` decides, so two adds of one label at
- *  once make one topic. */
+/** The unique index on `lower(label)` decides, so two adds at once make one topic. */
 export const addTopic = async (label: string): Promise<boolean> =>
     (
         await db
@@ -364,8 +311,7 @@ export const addTopic = async (label: string): Promise<boolean> =>
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-// Files the artifact under exactly `labels`. False when one of them is not a
-// topic, and the transaction is then the caller's to roll back.
+// False when a label is not a topic, and the caller must then roll the transaction back.
 const setTopics = async (tx: Tx, artifactId: string, labels: string[]): Promise<boolean> => {
     const topics =
         labels.length > 0
@@ -401,9 +347,7 @@ const orUnknownTopic = async <T>(work: Promise<T>): Promise<T | 'unknown_topic'>
     }
 };
 
-// Whether the error is Postgres' unique_violation on the slug index, which
-// two publishes of one slug raise when they read the taken slugs at the
-// same moment. Drizzle wraps the driver's error in `cause`.
+// Two publishes of one slug at once raise this. Drizzle wraps the driver's error in `cause`.
 const isSlugTaken = (error: unknown): boolean =>
     typeof error === 'object' &&
     error !== null &&
@@ -417,13 +361,8 @@ const isSlugTaken = (error: unknown): boolean =>
             value.constraint === 'library_artifact_slug_idx',
     );
 
-/** An artifact to publish. It holds the publisher's text and the share the
- *  Library made for it with that share's owner token. */
 export type ArtifactInsert = ArtifactText & {
-    /** The id every try of one publish sends. */
     publishKey: string;
-    /** The slug the publisher chose, in `slugOf` form. Without it the slug
-     *  is made from the title. */
     slug?: string;
     shareId: string;
     shareWriteToken: string;
@@ -441,18 +380,12 @@ type Inserted =
     | 'slug_taken';
 
 /**
- * Publishes an artifact under the slug its publisher chose, or else under a
- * slug made from its title, with a number after it when that slug is taken.
- * A slug counts as taken while any artifact holds it, withdrawn ones
- * included. Answers the slug and title with `created: true`,
- * `unknown_topic`, or `slug_taken` when another artifact holds the chosen
- * slug, which gets no number.
+ * A slug counts as taken while any artifact has it, withdrawn ones included. A slug made from the
+ * title then gets a number after it, and a chosen one answers `slug_taken`.
  *
- * When an artifact with the same `publishKey` exists, it answers that one's
- * slug and stored title with `created: false` and stores nothing, so the
- * share in `input` is the caller's to take down. When another publish takes
- * the slug first, the insert runs again, up to three times, and a chosen
- * slug then answers `slug_taken`.
+ * When an artifact with the same `publishKey` exists, it answers that one with `created: false` and
+ * stores nothing, so the share in `input` is the caller's to take down. When another publish takes
+ * the slug first, the insert runs again, up to three times.
  */
 export const insertArtifact = async (
     input: ArtifactInsert,
@@ -484,8 +417,7 @@ const insertOnce = (input: ArtifactInsert, publishedBy: string): Promise<Inserte
             let slug: string;
 
             if (chosen) {
-                // The holder may be an earlier try of this publish, which
-                // the insert below answers.
+                // The holder may be an earlier try of this publish, which the insert below answers.
                 const [holder] = await tx
                     .select({ publishKey: libraryArtifact.publishKey })
                     .from(libraryArtifact)
@@ -508,8 +440,8 @@ const insertOnce = (input: ArtifactInsert, publishedBy: string): Promise<Inserte
 
             const id = uuid();
 
-            // A publish with this key that commits first wins, and this
-            // insert then waits for it and does nothing.
+            // When a publish with this key commits first, this insert waits for it and does
+            // nothing.
             const [made] = await tx
                 .insert(libraryArtifact)
                 .values({ id, slug, publishedBy, ...fields })
@@ -543,13 +475,9 @@ const insertOnce = (input: ArtifactInsert, publishedBy: string): Promise<Inserte
     );
 
 /**
- * Changes an artifact's text and topics, while the row is at `revision`, and
- * moves it to the next one, which it answers with. Its slug stays, since the URL is what readers
- * cite. `updated_at` moves to the database's clock only when a text field
- * changes, so the page's "Text updated" means the text changed; a change of
- * topics alone leaves it. Answers `artifact_changed` when another edit moved
- * the row on since `revision` was read, and `not_found` for an id no
- * artifact on show has.
+ * Applies only while the row is at `revision`, and answers `artifact_changed` otherwise. The slug
+ * stays, since the URL is what readers cite. `updated_at` moves only when a text field changes, so
+ * the page's "Text updated" means the text changed.
  */
 export const updateArtifact = (
     id: string,
@@ -598,10 +526,6 @@ export const updateArtifact = (
         }),
     );
 
-/** The text, topics, revision, mode and share of artifact `id` while it is
- *  on show, else null. The edit route checks the fields an edit changes
- *  against them, answers a stale edit with them, and checks a live
- *  artifact's cards through its share. */
 export const artifactText = (
     id: string,
 ): Promise<(ArtifactText & { revision: number; mode: ArtifactMode; shareId: string }) | null> =>
@@ -621,7 +545,6 @@ export const artifactText = (
                 .from(libraryArtifact)
                 .where(and(eq(libraryArtifact.id, id), live));
 
-            // The check constraint on `mode` holds it to ArtifactMode.
             return row
                 ? {
                       ...row,
@@ -633,12 +556,9 @@ export const artifactText = (
         { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
 
-/** An artifact's slug and the share the Library made for it, with that
- *  share's owner token. */
 export type ArtifactShare = { slug: string; shareId: string; shareWriteToken: string };
 
-/** The share of artifact `id`, while its row holds the share's token, else
- *  null. Only the withdrawal reads the token. */
+/** Null once the row has no token. Only the withdrawal reads the token. */
 export const artifactShare = async (id: string): Promise<ArtifactShare | null> => {
     const [row] = await db
         .select({
@@ -652,7 +572,6 @@ export const artifactShare = async (id: string): Promise<ArtifactShare | null> =
     return row?.shareWriteToken ? { ...row, shareWriteToken: row.shareWriteToken } : null;
 };
 
-/** Whether an artifact on show holds the share `shareId`. */
 export const isShareHeld = async (shareId: string): Promise<boolean> =>
     (
         await db
@@ -661,7 +580,6 @@ export const isShareHeld = async (shareId: string): Promise<boolean> =>
             .where(and(eq(libraryArtifact.shareId, shareId), live))
     ).length > 0;
 
-/** Whether artifact `id` is withdrawn. False for an id no artifact has. */
 export const isArtifactWithdrawn = async (id: string): Promise<boolean> =>
     (
         await db
@@ -671,37 +589,22 @@ export const isArtifactWithdrawn = async (id: string): Promise<boolean> =>
     ).length > 0;
 
 /**
- * Withdraws an artifact and drops its share token, in one statement. Call it
- * only once the share is gone from dfo-apis or its `share_cleanup` record
- * has committed (./withdraw.ts), since the token is the only way to take the
+ * Withdraws an artifact and drops its share token. Call it only once the share is gone from
+ * dfo-apis or its `share_cleanup` record has committed, since the token is the only way to take the
  * share down again.
  *
- * The database erases what it published: the
- * `library_artifact_erase_withdrawn` trigger (db/migrations/0033) blanks the
- * title and description, clears the content title, content, sources and
- * steps, and deletes the topic links of any row written with `withdrawn_at`
- * set, so every writer erases, an older release's included. This sets
- * `withdrawn_at` and leaves the erasure to that trigger, which keeps one
- * definition of what withdrawal erases.
+ * The `library_artifact_erase_withdrawn` trigger erases the text, sources, steps and topics of any
+ * row written with `withdrawn_at` set, so every writer erases, an older release's included.
  *
- * The row keeps its id, slug, kind, mode, dates, publisher, share id and
- * publish key. The slug stays taken, so a cited URL keeps naming this
- * artifact, and the address says it was withdrawn and when. The publish key
- * makes a retried publish answer `artifact_withdrawn`. The share id names
- * the share an operator looks up. Lists, the sitemap and edits leave the row
- * out.
+ * The slug stays taken, so a cited URL keeps naming this artifact. The publish key makes a retried
+ * publish answer `artifact_withdrawn`.
  *
- * `replacedBy` names the artifact its address then links to. It must be
- * another artifact on show when the withdrawal commits, which the
- * withdrawal checks under a lock on both rows (`lockReplacement`). The
- * share is settled by then, so a replacement that fails the check is left
- * out and the withdrawal goes ahead: `replacement` is `refused`, and an
- * admin names another from the withdrawn page (`setReplacement`). It is
- * `set` when the pointer was stored and `none` when none was named.
+ * A `replacedBy` that is not on show when the withdrawal commits is left out and the withdrawal
+ * goes ahead, since the share is settled by then: `replacement` is `refused`, and an admin names
+ * another from the withdrawn page.
  *
- * Answers the slug and `replacement`, or `not_found` for an id no artifact
- * has and for one whose token is gone, a withdrawn one included. A
- * withdrawn row that holds a token keeps its first withdrawal date.
+ * Answers `not_found` for a row whose token is gone. A withdrawn row that has a token keeps its
+ * first withdrawal date.
  */
 export const withdrawArtifact = (
     id: string,

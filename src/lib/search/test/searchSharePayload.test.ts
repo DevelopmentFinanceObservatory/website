@@ -4,7 +4,6 @@ import test from 'node:test';
 import type { ShareRecord } from '../../chat/apisShares.ts';
 import { searchShareOf } from '../searchSharePayload.ts';
 
-/** One part as a stored payload holds it. */
 const part = (partIndex: number, specId: string, rest: Record<string, unknown> = {}) => ({
     part_index: partIndex,
     spec_id: specId,
@@ -109,7 +108,6 @@ test('a share of another kind, or a payload with no parts, is no search share', 
     assert.equal(searchShareOf({ ...record({ parts: [] }), kind: 'canvas' }), null);
     assert.equal(searchShareOf(record({ query: 'q' })), null);
     assert.equal(searchShareOf(record({ parts: [{ part_index: 0 }] })), null);
-    // A payload with no query reads the title, as the old table's rows did.
     assert.equal(searchShareOf(record({ parts: [] }, 'live'))?.query, 'aid to Kenya');
 });
 

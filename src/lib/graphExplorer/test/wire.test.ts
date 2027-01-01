@@ -1,7 +1,3 @@
-/**
- * `wire.ts`: each guard accepts the served document and refuses one whose
- * shape has moved, naming the member.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -18,7 +14,6 @@ import {
 } from '../wire.ts';
 import { baseUsageBody, schemaBody, usageBody, termsBody } from './fixtures.ts';
 
-/** The record at `path` in a parsed document; fails the test when there is none. */
 const at = (body: unknown, path: (string | number)[]): Record<string, unknown> => {
     let value = body;
     for (const key of path) {
@@ -50,7 +45,6 @@ test('the schema guard refuses a node with a member removed or retyped', () => {
     at(retyped, ['nodes', 0]).sub_class_of = 'Thing';
     refuses(readSchema, retyped, 'schema.nodes[0].sub_class_of');
 
-    // Every origin id reads, and one this page does not know passes for the screens to word.
     for (const origin of ['dfo', 'base', 'un_system', 'some_new_origin']) {
         const declared = schemaBody();
         at(declared, ['nodes', 0]).declared_by = origin;
@@ -118,7 +112,6 @@ test('the terms guard refuses a term with a member removed', () => {
     refuses(readTerms, body, 'terms.terms[0].types');
 });
 
-/** A terms body whose every row is a Class, each `[ref, declared_by]`. */
 const listOf = (rows: [string, string | null][]) => ({
     generation: null,
     terms: rows.map(([ref, declaredBy]) => ({
@@ -169,12 +162,10 @@ test('the outside list holds one row per ref, the base row winning, and UN rows 
         ['Topic', 'base'],
         ['Amount', 'base'],
     ]);
-    // With the base list off, failed or not served, the UN rows stand alone.
     assert.deepEqual(rows({ un, baseLoading: false }), [
         ['Topic', 'un_system'],
         ['undata/AGE', 'un_system'],
     ]);
-    // While the base list loads, a shared ref such as Topic must not read as UN first.
     assert.deepEqual(rows({ un, baseLoading: true }), []);
 });
 
@@ -196,7 +187,6 @@ test("the usage guard reads an outside document's terms and unresolved denominat
     const outside = readUsage(baseUsageBody());
     assert.equal(outside.terms?.length, 8);
     assert.equal(outside.provenances[0]?.patterns[1]?.measurement_denominator_unresolved, true);
-    // The DFO document omits `terms`.
     assert.equal(readUsage(usageBody()).terms, undefined);
 
     const unlabelled = baseUsageBody();
@@ -218,7 +208,6 @@ test("the usage guard reads an outside document's terms and unresolved denominat
     refuses(readUsage, repeated, 'usage.terms[8].ref');
 });
 
-/** A node view body: the fixture schema's first node at the centre, the next two as neighbours. */
 const nodeViewBody = (): unknown => {
     const nodes = at(schemaBody(), []).nodes;
     assert.ok(Array.isArray(nodes));

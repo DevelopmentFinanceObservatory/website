@@ -7,21 +7,17 @@ import styles from './MessageFeedback.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';
 
-// What a thumbs-down can be about (the design's pills). Several may be true
-// of one answer, so they toggle independently.
 const REASONS = ['Incorrect', 'Wrong data', "Didn't follow instructions"] as const;
 
 const THANKS = 'Thank you. Your feedback helps our tools improve.';
 
-// How long the thank-you stays before the row goes quiet again.
 const NOTICE_MS = 5000;
 
 type Rating = 'up' | 'down' | null;
 
 /**
- * Which answers this browser has already rated. The vote itself lives in the
- * feedback table server-side; this is only so a reopened conversation still
- * shows the thumb the user pressed, rather than asking again.
+ * Which answers this browser has already rated, so a reopened conversation still shows the thumb
+ * the user pressed. The vote itself is in the feedback table on the server.
  */
 const storageKey = (id: string) => `dfo-feedback:${location.pathname}#${id}`;
 const listeners = new Set<() => void>();
@@ -44,7 +40,7 @@ const writeRating = (id: string, rating: Rating) => {
             localStorage.removeItem(storageKey(id));
         }
     } catch {
-        // Storage unavailable (private window) — the vote still sends.
+        // Storage unavailable (a private window). The vote still sends.
     }
 
     listeners.forEach((listener) => listener());
@@ -59,17 +55,11 @@ const subscribe = (listener: () => void) => {
 };
 
 /**
- * The actions under a bot answer: copy it, or rate it. A thumbs-up is the
- * whole vote and sends on the spot; a thumbs-down opens the reasons and a
- * free-text box, and sends when the user is done with them. The thank-you
- * fades on its own — the pressed thumb is what remains.
- *
- * Everything goes to /api/feedback as one message — the same door the
- * site-wide feedback form posts to.
+ * The actions under a bot answer: copy it, or rate it. A thumbs-up sends at once, and a thumbs-down
+ * opens the reasons and a free-text box first. Everything goes to /api/feedback as one message, as
+ * the site-wide feedback form does.
  */
 const MessageFeedback = ({ text, id }: { text: string; id: string }) => {
-    // Null on the server and through hydration, then whatever this browser
-    // remembers for this answer.
     const rating = useSyncExternalStore(
         subscribe,
         () => readRating(id),
@@ -78,9 +68,7 @@ const MessageFeedback = ({ text, id }: { text: string; id: string }) => {
     const [reasons, setReasons] = useState<string[]>([]);
     const [note, setNote] = useState('');
     const [copied, setCopied] = useState(false);
-    // The follow-up box is open only between a thumbs-down and its send.
     const [asking, setAsking] = useState(false);
-    // The thank-you line, shown for a moment after a vote lands.
     const [notice, setNotice] = useState(false);
 
     useEffect(() => {
@@ -98,8 +86,7 @@ const MessageFeedback = ({ text, id }: { text: string; id: string }) => {
             `Studio chat feedback: ${vote === 'up' ? 'thumbs up' : 'thumbs down'}`,
             picked.length > 0 && `Reasons: ${picked.join(', ')}`,
             comment.trim() && `Comment: ${comment.trim()}`,
-            // The answer itself, so the report can be read without hunting
-            // for the conversation.
+            // The answer itself, so the report can be read without hunting for the conversation.
             `\nAnswer:\n${text.slice(0, 2000)}`,
         ].filter(Boolean);
 
@@ -121,7 +108,6 @@ const MessageFeedback = ({ text, id }: { text: string; id: string }) => {
     };
 
     const rate = (vote: 'up' | 'down') => {
-        // Pressing the same thumb again takes the vote back.
         if (rating === vote) {
             writeRating(id, null);
             setAsking(false);
@@ -136,7 +122,6 @@ const MessageFeedback = ({ text, id }: { text: string; id: string }) => {
         setNotice(true);
         setAsking(vote === 'down');
 
-        // A thumbs-up has nothing to add, so it is already the whole report.
         if (vote === 'up') {
             send('up', [], '');
         }

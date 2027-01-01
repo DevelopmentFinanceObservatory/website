@@ -9,31 +9,22 @@ import styles from './FeedbackWidget.module.scss';
 import Icon from '@/components/atoms/Icon/Icon';
 import { useScrollFrame } from '@/hooks/useScrollFrame';
 
-// How long the thank-you stays before the panel closes itself.
 const DONE_MS = 2500;
 
-/**
- * The site-wide feedback tab: a charcoal badge on the bottom edge (the
- * design's Feedback-Badge) that slides a short form open above itself. The
- * form posts to /api/feedback — the same door the chat's thumbs use — and
- * carries the page it was sent from, so a report can be placed without the
- * sender describing where they were. `className` places the widget on a
- * page that needs it elsewhere.
- */
+/** The site-wide feedback tab. It posts the form to /api/feedback with the page it was sent from,
+ *  so that a report can be placed without the sender describing where they were. */
 const FeedbackWidget = ({ className }: { className?: string }) => {
     const [open, setOpen] = useState(false);
     const panelRef = useRef<HTMLDivElement>(null);
     const [message, setMessage] = useState('');
-    // Optional: where a reply can go. Sent as-is; the route validates it.
     const [email, setEmail] = useState('');
     // Bots fill this in; people never see it.
     const [website, setWebsite] = useState('');
     const [sending, setSending] = useState(false);
     const [sent, setSent] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    // Over a dark section (the same `data-nav-dark` sections the header
-    // flips on) the badge and the form go light, probed where the badge
-    // sits: the bottom edge, at the right.
+    // Over a section with `data-nav-dark` the badge and the form go light, probed where the badge
+    // sits.
     const pathname = usePathname();
     const [light, setLight] = useState(false);
 
@@ -60,8 +51,8 @@ const FeedbackWidget = ({ className }: { className?: string }) => {
 
     useScrollFrame(themeProbe);
 
-    // Sections that mount after navigation (Suspense, client-only pages)
-    // don't scroll — re-probe when the document's structure changes.
+    // Sections that mount after navigation (Suspense, client-only pages) do not scroll, so this
+    // probes again when the document's structure changes.
     useEffect(() => {
         let frame = 0;
         const observer = new MutationObserver(() => {
@@ -77,7 +68,6 @@ const FeedbackWidget = ({ className }: { className?: string }) => {
         };
     }, [themeProbe]);
 
-    // Escape closes the panel, like the site's other overlays.
     useEffect(() => {
         if (!open) {
             return;
@@ -90,9 +80,8 @@ const FeedbackWidget = ({ className }: { className?: string }) => {
         return () => window.removeEventListener('keydown', onKey);
     }, [open]);
 
-    // A click anywhere else closes the panel, like the search page's own
-    // share box. The badge is left out, so its click toggles rather than
-    // closing here and reopening on the click that follows.
+    // The badge is left out, so that its click toggles, where closing here would reopen on the
+    // click that follows.
     useEffect(() => {
         if (!open) {
             return;
@@ -117,7 +106,6 @@ const FeedbackWidget = ({ className }: { className?: string }) => {
         return () => document.removeEventListener('pointerdown', onPointerDown);
     }, [open]);
 
-    // The thank-you closes on its own, and the form starts clean next time.
     useEffect(() => {
         if (!sent) {
             return;

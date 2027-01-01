@@ -1,8 +1,6 @@
 /**
- * The Share dialog's Remove link control (`ShareModal`), pressed as its owner
- * would. The dialog is bundled with its children stubbed and called as a
- * function, its state, effects and refs kept here between draws, since the
- * repository has no DOM for tests.
+ * The dialog is bundled with its children stubbed and called as a function, with its state, effects
+ * and refs kept here between draws, since the repository has no DOM for tests.
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -29,7 +27,6 @@ const HOOKS: Record<string, string> = {
 let slots: unknown[] = [];
 let at = 0;
 let effects: (() => void)[] = [];
-// Whether a state was set since the last draw.
 let stale = false;
 
 const nodeRequire = createRequire(import.meta.url);
@@ -111,7 +108,6 @@ test.before(async () => {
     ShareModal = built.exports.default;
 });
 
-/** Every element drawn under `node`, in the dialog's own components too. */
 const elementsOf = (node: ReactNode): ReactElement<Props>[] => {
     if (Array.isArray(node)) return node.flatMap(elementsOf);
     if (typeof node !== 'object' || node === null || !('props' in node)) return [];
@@ -130,7 +126,6 @@ const elementsOf = (node: ReactNode): ReactElement<Props>[] => {
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-/** The dialog opened on a card by its owner, or by a guest, once its link is made. */
 const opened = async (t: TestContext, guest: boolean) => {
     slots = [];
 
@@ -195,9 +190,7 @@ const opened = async (t: TestContext, guest: boolean) => {
             await settled();
             draw();
         },
-        /** What took the focus on the last press. */
         focused: () => focused?.props,
-        /** The words of each paragraph, and whether the link can be copied. */
         said: () => drawn.flatMap(({ type, props }) => (type === 'p' ? [props.children] : [])),
         described: (label: string) =>
             drawn.find(

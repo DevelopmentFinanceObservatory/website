@@ -1,9 +1,3 @@
-/**
- * The docs layout's scoped base sheets (scripts/scope-docs-css.mts): the
- * committed files match what the installed tailwindcss and fumadocs-ui give,
- * and no rule in them matches an element outside [data-docs-scope] and
- * Fumadocs' search panel.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -24,9 +18,8 @@ test('the committed scoped sheets match the installed packages', () => {
     }
 });
 
-// A selector stays inside the docs layout when it is the wrapper or the
-// search panel itself, or when its subject is a descendant of either. A
-// sibling combinator after them (`+`, `~`) reaches elements outside.
+// A selector stays inside when it is the wrapper or the search panel, or when its subject is a
+// descendant of either. A sibling combinator after them (`+`, `~`) reaches elements outside.
 const insideScope = (selector: string): boolean =>
     selector === '[data-docs-scope]' ||
     selector === ':where(#fd-search-dialog-content)' ||
@@ -51,10 +44,9 @@ test('every preflight and Fumadocs base selector matches only the docs wrapper, 
     assert.deepEqual(outside, []);
 });
 
-// docs.css hides the drawer's close button and moves its overlay with
-// selectors on fumadocs-ui's markup, which no prop or slot reaches. They
-// follow this version; after an upgrade, check the phone drawer and update
-// the version here and in the docs.css comment.
+// docs.css hides the drawer's close button and moves its overlay with selectors on fumadocs-ui's
+// markup, which no prop or slot reaches. After an upgrade, check the phone drawer and update the
+// version here and in the docs.css comment.
 test('fumadocs-ui is the version the drawer selectors in docs.css follow', () => {
     const { version } = JSON.parse(
         readFileSync(

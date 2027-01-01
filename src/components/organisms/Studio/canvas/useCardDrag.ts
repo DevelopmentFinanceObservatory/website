@@ -16,20 +16,12 @@ import {
 } from './rows';
 
 /**
- * Drag-to-rearrange (see cardPress.ts for which presses drag). A press lifts
- * the card only after a short move, so it can be a click on what it landed
- * on. Heavy-object drag: mass shows in POSITION. The card trails the pointer
- * through a viscous follow and catches up (FOLLOW per frame), and leans
- * slightly AGAINST its own motion around the grab point.
- * Everything is critically damped, with no spring and no oscillation. Held
- * near the scroller's top or bottom edge for EDGE_DWELL_MS, the sheet
- * auto-scrolls. The scrolled distance counts toward the drag.
+ * Drag-to-rearrange (cardPress.ts says which presses drag). A press lifts the card only after a
+ * short move, so it can be a click on what it landed on. The card trails the pointer and leans
+ * against its motion, with no spring.
  *
- * The target is the rows' place under the grab point as the card is drawn
- * (`dragTarget`, from the card's own place, or `columnTarget` on a board
- * drawn in one column), so the marker the board shows at the previewed place
- * agrees with the card, and the drop is the last previewed target. Escape
- * puts the card back.
+ * The target is the rows' place under the grab point of the card as drawn, so the marker agrees
+ * with the card, and the drop is the last previewed target.
  */
 const FOLLOW = 0.18;
 const TILT_PER_VELOCITY = 0.75;
@@ -41,7 +33,6 @@ export type Drag = {
     dx: number;
     dy: number;
     tilt: number;
-    // Where the card lands if it is dropped now. The board previews it.
     target: DropTarget | null;
 };
 
@@ -53,14 +44,8 @@ type UseCardDragArgs = {
     rows: RowsState;
     cols: number;
     update: (change: (rows: RowsState) => RowsState) => void;
-    // A grab lifts the card above everything (the sheet's z counter).
     raise: (id: string) => void;
-    // The ids currently on the sheet: a card can't stay grabbed while it's
-    // being replaced.
     widgetIds: Set<string>;
-    // The board is drawn in one column. A touch scrolls the canvas and never
-    // drags a card (cardPress.ts), and a mouse or pen drop is read from the
-    // column (columnTarget).
     column?: Column;
 };
 
@@ -80,18 +65,11 @@ export const useCardDrag = ({
     column = false,
 }: UseCardDragArgs) => {
     const [drag, setDrag] = useState<Drag | null>(null);
-    // Where the card is held, relative to its slot — the rotation/scale pivot.
-    // Persists after release so the settle animation keeps the same origin.
     const [grab, setGrab] = useState<{ id: string; x: number; y: number } | null>(null);
-    // The card's rect when it was lifted.
     const [held, setHeld] = useState<Rect | null>(null);
     const heldRef = useRef<Rect | null>(null);
-    // The press that may become a drag; `lifted` once it has moved far
-    // enough to pick the card up. The grab point is measured at the press.
     const startRef = useRef<{
         id: string;
-        // The card box the press came down on, which captures the pointer on
-        // lift.
         box: HTMLElement;
         pointerId: number;
         pointerType: string;
@@ -102,26 +80,18 @@ export const useCardDrag = ({
         scrollTop: number;
         lifted: boolean;
     } | null>(null);
-    // Live mirror of the drag state — pointerup handlers can lag a render
-    // behind the frame loop, so the commit reads the ref, not the state.
+    // pointerup handlers can lag a render behind the frame loop, so the commit reads this ref
+    // instead of the state.
     const dragRef = useRef<Drag | null>(null);
     const pointRef = useRef({ x: 0, y: 0 });
-    // Heavy-body state: the card's smoothed position (it trails the raw
-    // pointer delta), its previous x (for velocity) and the current lean.
     const posRef = useRef({ x: 0, y: 0 });
     const prevXRef = useRef(0);
     const tiltRef = useRef(0);
     const rafRef = useRef(0);
-    // When the pointer entered an edge zone, null while outside one.
     const edgeSinceRef = useRef<number | null>(null);
-    // The drop target the drawn card last resolved to.
     const targetRef = useRef<DropTarget | null>(null);
-    // The frame loop and the release read the latest board.
     const boardStateRef = useRef({ rows, cols, CELL, column });
-    // Removes the window listeners that follow a press until it lifts.
     const unwatchRef = useRef<(() => void) | null>(null);
-    // The window listeners lift through this render's `lift`, which reads
-    // this render's slots.
     const liftRef = useRef<(event: PointerEvent) => void>(() => undefined);
 
     // A layout effect, so the re-aim below reads this render's rows.
@@ -154,15 +124,12 @@ export const useCardDrag = ({
         [unwatch],
     );
 
-    // The grabbed card vanished (taken off the canvas) → let go.
     useEffect(() => {
         if (startRef.current && !widgetIds.has(startRef.current.id)) {
             cancel();
         }
     }, [widgetIds, cancel]);
 
-    // Escape drops nothing. The card goes back to its place and the others
-    // close up again, since the rows never changed.
     const lifted = !!drag;
 
     useEffect(() => {
@@ -183,7 +150,6 @@ export const useCardDrag = ({
         return () => window.removeEventListener('keydown', onKey, { capture: true });
     }, [lifted, cancel]);
 
-    // The target under the grab point of the card as drawn.
     const aim = (start: NonNullable<typeof startRef.current>): DropTarget | null => {
         const now = boardStateRef.current;
         const from = heldRef.current;
@@ -196,8 +162,8 @@ export const useCardDrag = ({
             col: from.col + (posRef.current.x + start.grabX) / now.CELL,
             row: from.row + (posRef.current.y + start.grabY) / now.CELL,
         };
-        // One column is drawn from the rows without changing them, so its
-        // target is read from the column and named in the rows.
+        // One column is drawn from the rows without changing them, so its target is read from the
+        // column and named in the rows.
         const next = now.column
             ? columnTarget(now.rows, start.id, point, targetRef.current, now.cols, now.column)
             : dragTarget(now.rows, start.id, point, targetRef.current, now.cols);
@@ -209,11 +175,9 @@ export const useCardDrag = ({
         return targetRef.current;
     };
 
-    // One frame loop for the whole drag: applies edge auto-scroll, then the
-    // heavy-body step. The raw target is the pointer delta plus however far
-    // the sheet has scrolled since grab (auto-scroll and wheel both slide the
-    // sheet under a stationary pointer); the card approaches it viscously and
-    // leans against its own smoothed velocity.
+    // One frame loop for the whole drag. The raw target is the pointer delta plus however far the
+    // sheet has scrolled since the grab, since auto-scroll and the wheel both slide the sheet under
+    // a still pointer.
     const frame = (time: number) => {
         const start = startRef.current;
 
@@ -252,7 +216,6 @@ export const useCardDrag = ({
 
         tiltRef.current += (lean - tiltRef.current) * TILT_EASE;
 
-        // Fully at rest → snap flush so the numbers stop churning.
         if (
             Math.abs(targetX - posRef.current.x) < 0.5 &&
             Math.abs(targetY - posRef.current.y) < 0.5 &&
@@ -287,16 +250,14 @@ export const useCardDrag = ({
     };
 
     const startDrag = (id: string) => (event: React.PointerEvent<HTMLElement>) => {
-        // The board's pan handler reads the same decision, so a drag press
-        // needs no stopPropagation. The press is left uncaptured and
-        // unprevented until it lifts, so the content under it gets its click.
+        // The board's pan handler reads the same decision, so a drag press needs no
+        // stopPropagation. The press is left uncaptured and unprevented until it lifts, so the
+        // content under it gets its click.
         if (event.button !== 0 || cardPressAction(event, !!column) !== 'drag') {
             return;
         }
 
         const scroller = scrollerOf(boardRef);
-        // The pivot is the exact point being held, measured against the card
-        // the pointer came down on.
         const slotRect = event.currentTarget.getBoundingClientRect();
 
         unwatch();
@@ -314,9 +275,8 @@ export const useCardDrag = ({
         };
         pointRef.current = { x: event.clientX, y: event.clientY };
 
-        // The window follows the press until it lifts. A press near the
-        // card's edge that heads outward leaves the box before it has moved
-        // far enough, and the box would hear no more of it.
+        // The window follows the press until it lifts, because a press near the card's edge that
+        // heads outward leaves the box before it has moved far enough.
         const onMove = (move: PointerEvent) => {
             const start = startRef.current;
 
@@ -324,7 +284,6 @@ export const useCardDrag = ({
                 return;
             }
 
-            // A release the window missed, outside the browser.
             if (move.buttons === 0) {
                 cancel();
 
@@ -353,16 +312,13 @@ export const useCardDrag = ({
         };
     };
 
-    // A single mouse press that may drag selects no text. A double click
-    // selects a word.
     const holdSelection = (event: React.MouseEvent) => {
         if (startRef.current && !startRef.current.lifted && event.detail < 2) {
             event.preventDefault();
         }
     };
 
-    // Picks the card up once the press has moved far enough. From here the
-    // card holds the pointer, so the moves and the release stay with it.
+    // From here the card captures the pointer, so the moves and the release stay with it.
     const lift = (event: PointerEvent) => {
         const start = startRef.current;
 
@@ -386,7 +342,6 @@ export const useCardDrag = ({
         prevXRef.current = 0;
         tiltRef.current = 0;
         edgeSinceRef.current = null;
-        // The grabbed card rides above everything it crosses — and stays there.
         raise(start.id);
         dragRef.current = { id: start.id, dx: 0, dy: 0, tilt: 0, target: targetRef.current };
         setDrag(dragRef.current);
@@ -398,13 +353,9 @@ export const useCardDrag = ({
         liftRef.current = lift;
     });
 
-    // The rows the target's indices count in. A drag changes the rows only
-    // at its drop, so rows that change while a card is held changed under
-    // it (a card or a placeholder arriving, landing or leaving), and a held
-    // target may name another place. It is resolved afresh, with no
-    // hysteresis, against the new rows, and written to the drag the board
-    // previews before the browser paints, so no frame aims at the place the
-    // old indices named.
+    // A drag changes the rows only at its drop. When they change while a card is held, the target
+    // may name another place, so it is resolved afresh, with no hysteresis, before the browser
+    // paints.
     const rowList = rows.rows;
 
     useLayoutEffect(() => {
@@ -428,13 +379,10 @@ export const useCardDrag = ({
     const moveDrag = (event: React.PointerEvent<HTMLElement>) => {
         const start = startRef.current;
 
-        // Before the lift the window listeners in startDrag follow the press.
         if (!start?.lifted || event.pointerId !== start.pointerId) {
             return;
         }
 
-        // The frame loop reads pointer positions per frame and derives the
-        // acceleration itself — the handler only records where the pointer is.
         pointRef.current = { x: event.clientX, y: event.clientY };
     };
 
@@ -444,8 +392,8 @@ export const useCardDrag = ({
 
         cancel();
 
-        // One commit drops the lift and moves the card to the previewed
-        // place, so its translate transition runs from where it was let go.
+        // One commit drops the lift and moves the card, so its translate transition runs from where
+        // it was let go.
         if (commit && current && target) {
             update((prev) => moveTo(prev, current.id, target));
         }
@@ -454,10 +402,7 @@ export const useCardDrag = ({
     return {
         drag,
         grab,
-        // The card's rect when it was lifted. Its translate is this rect
-        // plus the drag offset.
         held: drag ? held : null,
-        // Read by frame-lag-safe checks (the arrival scroll skips a busy user).
         isDragging: () => !!startRef.current?.lifted,
         startDrag,
         holdSelection,

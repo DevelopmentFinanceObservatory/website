@@ -1,6 +1,3 @@
-/**
- * `codes.ts`: the upstream address a `/codes/{code}` request forwards to.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

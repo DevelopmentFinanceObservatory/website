@@ -5,7 +5,6 @@ import Spinner from '@/components/atoms/Spinner/Spinner';
 import type { OriginSwitch } from '@/lib/graphExplorer/explore';
 import { BUILDING, waitText, type Loadable } from '@/lib/graphExplorer/load';
 
-/** What is loading: the DFO model, or the terms list behind one origin switch. */
 type Subject = 'model' | OriginSwitch;
 
 const WORDS: Readonly<Record<Subject, { loading: string; failed: string }>> = {
@@ -21,18 +20,13 @@ const WORDS: Readonly<Record<Subject, { loading: string; failed: string }>> = {
 };
 
 type LoadStatusProps = {
-    /** The document's state while it is not ready. */
     state: Exclude<Loadable<unknown>, { status: 'ready' }>;
     onRetry: () => void;
     subject?: Subject;
 };
 
-/** The screen while a document loads, waits before a retry, or has failed. */
 const LoadStatus = ({ state, onRetry, subject = 'model' }: LoadStatusProps) => {
     if (state.status === 'failed') {
-        // Each line says something the other does not: a heading naming the
-        // build reads with the full message, one naming the document with
-        // what went wrong.
         const building = state.reason === 'build_timeout';
         return (
             <div className={styles.status} role="alert">

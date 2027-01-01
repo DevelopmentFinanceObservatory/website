@@ -1,8 +1,6 @@
 /**
- * The redirects and rewrites `next start` applies, read from next.config.ts by
- * Next's own loader, so a test or script sees the routes the server sees.
- * Loading takes up to five seconds on a cold cache, most of it Next compiling
- * the config.
+ * Uses Next's own config loader, so a test or script sees the routes `next start` applies. Loading
+ * takes up to five seconds on a cold cache.
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';

@@ -9,14 +9,8 @@ import postcss, {
 
 import type { SheetSource } from './snapshot.ts';
 
-/**
- * A captured page's stylesheets cut down to the rules its states use, with
- * their URLs inlined and their root and interaction selectors pointed at
- * what the fragment holds instead. `filmCss` does the rest.
- */
+/** Cuts a captured page's stylesheets to the rules its states use. `filmCss` does the rest. */
 
-// Pseudo-elements never match an element; a rule that styles one is used
-// when its element is.
 const PSEUDO_ELEMENT =
     /::?(?:before|after|first-line|first-letter)(?![\w-])|::[\w-]+(?:\([^()]*\))?/g;
 
@@ -27,11 +21,7 @@ const HAS_INTERACTION = new RegExp(INTERACTION.source);
 
 const NOT = /:not\(([^()]*)\)/g;
 
-/**
- * The selector the browser tests to decide whether a rule is used: the
- * selector without pseudo-elements, with interaction states counted as
- * met, since any state of an element a film shows may be animated to.
- */
+/** Interaction states count as met, since a film may animate to any of them. */
 export const usageSelector = (selector: string): string => {
     const met = selector
         .replace(NOT, (whole, inner: string) => (HAS_INTERACTION.test(inner) ? ':where(*)' : whole))
@@ -43,11 +33,6 @@ export const usageSelector = (selector: string): string => {
     return met === '' || /[>+~]$/.test(met) ? `${met}*` : met;
 };
 
-/**
- * The selector as it applies to the fragment: `html` and `:root` become
- * `[data-mk-html]`, `body` becomes `[data-mk-body]`, and each interaction
- * state the mark `snapshotPage` sets.
- */
 export const fragmentSelector = (selector: string): string =>
     selector
         .replace(/(?<![\w.#:[-]):root(?![\w-])/g, '[data-mk-html]')
@@ -79,7 +64,6 @@ const styleRules = (root: Root): Rule[] => {
 
 export type ParsedSheet = { source: SheetSource; root: Root };
 
-/** The sheet parsed, inside `@media` when its owner names a media list. */
 export const parseSheet = (source: SheetSource): ParsedSheet => {
     const root = postcss.parse(source.text, { from: undefined });
 
@@ -93,7 +77,6 @@ export const parseSheet = (source: SheetSource): ParsedSheet => {
     return { source, root };
 };
 
-/** Every usage selector the sheets' style rules test. */
 export const usageSelectors = (sheets: ParsedSheet[]): string[] => [
     ...new Set(
         sheets.flatMap(({ root }) =>
@@ -108,7 +91,6 @@ const removeEmpty = (container: Container) => {
             if (node.nodes) {
                 removeEmpty(node);
 
-                // A block at-rule with nothing left in it does nothing.
                 if (!node.nodes.length) {
                     node.remove();
                 }
@@ -118,11 +100,8 @@ const removeEmpty = (container: Container) => {
 };
 
 /**
- * The sheets' rules that `used` says a state uses, as one stylesheet with
- * fragment selectors. `@font-face` and `@import` go (the film names its own
- * faces and fetches nothing), and an `@import` is reported in `dropped`.
- * Every other `url()` is passed to `inline`, which returns a `data:` URL or
- * null to drop the declaration (also reported).
+ * The film fetches nothing, so `@font-face` and `@import` go. `inline` returns a `data:` URL, or
+ * null to drop the declaration. `dropped` reports such a declaration, and each `@import`.
  */
 export const pageCss = async ({
     sheets,

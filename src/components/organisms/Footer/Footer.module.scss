@@ -3,8 +3,6 @@
 @use "breakpoints" as *;
 
 .footer {
-    // Section-scoped button theme.
-
     --color-yellow-800: var(--color-media-bg);
     --color-yellow-800-hover: var(--color-popup);
     --text-fill-bg: var(--color-charcoal);
@@ -22,7 +20,6 @@
     box-shadow: 0 rem(-24) rem(60) rgb(54 54 54 / 35%);
 }
 
-// The data page's dark canvas meets the footer directly — no seam shadow.
 .flat {
     box-shadow: none;
 }
@@ -38,9 +35,6 @@
 
 .dfoWatermark {
     position: absolute;
-
-    // Low enough that the wordmark's top clears the CTA's Contact us button
-    // (the overflow crops whatever bleeds past the footer's bottom edge).
     bottom: rem(-140);
     left: rem(-30);
     z-index: 0;
@@ -55,22 +49,20 @@
     }
 }
 
-// The stroked pass underneath… (overflow stays visible: the stroke is
-// centred on the path, so at the glyphs' tops its outer half pokes past
-// the viewBox — the svg's default hidden overflow was clipping the O.)
+// The stroke is centred on the path, so at the glyphs' tops its outer half passes the viewBox,
+// where the svg's default hidden overflow would clip the O.
 .dfoStroke {
     overflow: visible;
 }
 
 .dfoStroke path {
-    // Filled with the footer color so the letters cover the map underneath.
     fill: var(--color-charcoal);
     stroke: var(--color-stone);
     stroke-width: 0.08;
 }
 
-// …and the fill-only pass on top: it swallows every stroke that runs
-// inside the letters, leaving one continuous outline around the wordmark.
+// This fill-only pass on top hides every stroke that runs inside the letters, leaving one
+// continuous outline around the wordmark.
 .dfoFill {
     position: absolute;
     inset: 0;
@@ -126,8 +118,6 @@
 .columns {
     display: flex;
     gap: rem(45);
-
-    // Bottom-aligns with the CTA block (its height minus the columns block).
     margin-top: rem(52);
 }
 
@@ -162,8 +152,8 @@
         font-family: var(--font-dm-mono);
         font-weight: 300;
 
-        // Net-light holds 4.5:1 on the charcoal face (7.7) and on the map
-        // strokes that cross the text (5.5). Stone-light and sage fall below it.
+        // Net-light holds 4.5:1 on the charcoal face (7.7) and on the map strokes that cross the
+        // text (5.5). Stone-light and sage fall below it.
         color: var(--color-net-light);
         text-decoration: none;
         letter-spacing: -0.01em;
@@ -177,9 +167,8 @@
     }
 }
 
-// The column takes its width from its content (`.left` never shrinks), so
-// the attribution has to carry the same cap the CTA above it does — a line
-// of this length would otherwise widen the whole footer and run off the
+// The column takes its width from its content (`.left` never shrinks), so the attribution needs the
+// same cap as the CTA above it, or a line of this length would widen the footer and run off the
 // page.
 .attribution {
     max-width: rem(510);
@@ -243,8 +232,6 @@
         padding-inline: var(--page-gutter);
     }
 
-    // The desktop drop (clearing the CTA button) is far too deep for the
-    // narrow wordmark here — it was vanishing under the footer's edge.
     .dfoWatermark {
         bottom: rem(-40);
     }
@@ -267,8 +254,7 @@
         padding-block: rem(56) calc(#{rem(24)} + env(safe-area-inset-bottom));
     }
 
-    // At the phone's rendering scale the 0.08 hairline lands under a pixel —
-    // scaled up hard so the wordmark's shared outline reads clearly.
+    // At the phone's rendering scale the 0.08 hairline is under a pixel.
     .dfoStroke path {
         stroke-width: 0.4;
     }

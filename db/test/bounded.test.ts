@@ -27,55 +27,40 @@ type JobState = { status: { state: string; errorResult?: { reason: string } } };
 const RUNNING: JobState = { status: { state: 'RUNNING' } };
 const DONE: JobState = { status: { state: 'DONE' } };
 const FAILED: JobState = { status: { state: 'DONE', errorResult: { reason: 'stopped' } } };
-// BigQuery's answer for a job id it does not know.
 const NOT_FOUND = 'not found';
 
 const never = () => new Promise<never>(() => undefined);
 const reject = async () => Promise.reject(new Error('boom'));
-// A request that failed with no answer from BigQuery, as Node's error with `code`.
 const failWith = (code: string) => async () =>
     Promise.reject(Object.assign(new Error(code), { code }));
-// BigQuery's answer to a job insert it refuses, as the client's ApiError.
 const refuse = (code: number) => async () =>
     Promise.reject(Object.assign(new Error('Refused'), { code }));
 
 type Fake = {
-    /** The request headers with credentials: a rejection is a failure before any request. */
+    /** A rejection is a failure before any request. */
     auth?: () => Promise<unknown>;
-    /**
-     * BigQuery's answer to the upload once its body has ended: a rejection
-     * is a client error before the job.
-     */
+    /** A rejection is a client error before the job. */
     upload?: () => Promise<unknown>;
-    /** The upload takes no bytes, as over a stalled connection. */
     stall?: boolean;
-    /** The upload fails on its first bytes, as over a reset connection. */
     failWrite?: boolean;
-    /** The file the load sends, FILE unless given. */
     file?: string;
-    /** The client's wait for the created job. */
     promise?: () => Promise<unknown>;
     cancel?: () => Promise<unknown>;
-    /** How long each read of the job's state takes, 0 unless given. */
+    /** 0 unless given. */
     readMs?: number;
-    /** The job id's states, read by read, the last repeated. */
+    /** The states, read by read, the last repeated. */
     states?: (JobState | typeof NOT_FOUND | 'hang')[];
-    /** The job's state once BigQuery accepted a cancel, when the cancel stops it. */
     afterCancel?: JobState;
     /**
-     * The wall clock stands still while timers run, as on a loaded runner
-     * whose timers fire before Date.now() reaches their due time.
+     * The wall clock stands still while timers run, as on a loaded runner whose timers fire before
+     * `Date.now()` reaches their due time.
      */
     frozenWallClock?: boolean;
 };
 
 /**
- * A table and an upload (`send`) whose load runs as `fake` says, the calls
- * they get (`load`, `abort` of its upload, `cancel`, `state`), and the job
- * ids the upload was given and the table looked up. Its upload stream emits
- * `job` and `complete` as loadUpload's does. `read` resolves once the file
- * piped into the upload has ended, failed, or paused on a full upload, when
- * no more of it is read before the upload moves.
+ * `read` resolves once the file piped into the upload has ended, failed, or paused on a full
+ * upload, when no more of it is read before the upload moves.
  */
 const fakeTable = ({
     auth = async () => new Headers({ authorization: 'Bearer token' }),
@@ -184,18 +169,14 @@ const fakeTable = ({
 
 const BOUNDS = { timeoutMs: 40, cancelTimeoutMs: 20, confirmTimeoutMs: 60, pollMs: 5 };
 
-// Each step has its own bound, so one call never outlasts their sum.
 const SLOT_MS = BOUNDS.timeoutMs + BOUNDS.cancelTimeoutMs + BOUNDS.confirmTimeoutMs;
 
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /**
- * loadWithin over `fake`'s table and upload, on mocked timers and wall
- * clock that stand still until the upload's file read is done (fakeTable),
- * so no bound passes while a real read of the file is pending however slow
- * the machine. They then move 1 ms per turn of the event loop until the
- * load settles, which must be within SLOT_MS. Returns the load, the calls
- * and job ids, and the mocked ms it took.
+ * The mocked timers and wall clock stand still until the upload's file read is done, so no bound
+ * passes while a real read is pending, however slow the machine. They then move 1 ms per turn of
+ * the event loop until the load settles, which must be within `SLOT_MS`.
  */
 const loadOnMockedClock = async (
     t: TestContext,
@@ -209,8 +190,8 @@ const loadOnMockedClock = async (
         apis: fake.frozenWallClock ? ['setTimeout'] : ['setTimeout', 'Date'],
         ...(fake.frozenWallClock ? {} : { now: start }),
     });
-    // loadWithin and the fake hold node:timers/promises' setTimeout as an
-    // ES module binding, which follows the mock only once synced.
+    // `loadWithin` and the fake have `setTimeout` of node:timers/promises as an ES module binding,
+    // which follows the mock only once synced.
     syncBuiltinESMExports();
 
     const wallClock = fake.frozenWallClock ? t.mock.method(Date, 'now', () => start) : undefined;
@@ -248,7 +229,6 @@ const loadOnMockedClock = async (
 
 const count = (calls: string[], call: string) => calls.filter((made) => made === call).length;
 
-// A file the loads can send. A file that cannot be read sends nothing.
 const FILE = path.join(os.tmpdir(), `bounded-test-${randomBytes(4).toString('hex')}.ndjson`);
 // A file larger than a stalled upload's buffers, so it is never read to its end.
 const LARGE_FILE = `${FILE}.large`;
@@ -529,7 +509,6 @@ test(
                 assert.equal(load.outcome, outcome);
                 assert.ok('error' in load && load.error instanceof Error);
 
-                // An unknown outcome names the job it leaves to reconcile.
                 if (outcome === 'unknown') {
                     assert.ok(load.error.message.includes(`job p:EU.${jobIds.created}`));
                 }
@@ -560,7 +539,6 @@ test(
                         return refuse(404)();
                     }
 
-                    // BigQuery stops the job but never answers the cancel.
                     states.splice(0, states.length, DONE);
                     return never();
                 },
@@ -577,8 +555,8 @@ test(
     "a small file's upload past its bound, unanswered by a server that reads none of it, is unknown",
     { timeout: 5_000 },
     async () => {
-        // The real client against a server that takes the connection and
-        // never reads the upload or answers it, and knows no job id.
+        // The server takes the connection, never reads the upload or answers it, and knows no job
+        // id.
         const requests: string[] = [];
         const server = http.createServer((request, response) => {
             requests.push(`${request.method} ${request.url?.split('?')[0]?.split('/').at(-1)}`);
@@ -599,7 +577,6 @@ test(
             const bigquery = new BigQuery({
                 projectId: 'p',
                 apiEndpoint: `http://127.0.0.1:${port}`,
-                // Credentials that never leave the process.
                 authClient: {
                     getRequestHeaders: async () => new Headers({ authorization: 'Bearer token' }),
                 } as never,
@@ -610,7 +587,6 @@ test(
             // The client took the file whole before any of it was read, so
             // the send may have completed.
             assert.equal(load.outcome, 'unknown');
-            // The upload started, then its job id was cancelled.
             assert.equal(requests[0], 'POST jobs');
             assert.ok(requests.includes('POST cancel'));
         } finally {
@@ -624,7 +600,6 @@ test(
     'an upload past its bound before its body ended closes its connection to a server that stopped reading',
     { timeout: 5_000 },
     async () => {
-        // The server takes the upload's connection and stops reading it.
         const uploads: http.IncomingMessage[] = [];
         const server = http.createServer((request) => {
             if (request.url?.startsWith('/upload/')) {
@@ -650,9 +625,8 @@ test(
             assert.equal(load.outcome, 'kept');
             assert.equal(uploads.length, 1);
 
-            // The server reads again, so it sees what the client did to the
-            // connection: closed, before this test closes anything, or the
-            // rest of the body arriving on it.
+            // The server reads again, so it sees whether the client closed the connection or the
+            // rest of the body arrives on it.
             const upload = uploads[0]!;
             const closed = new Promise<boolean>((resolve) =>
                 upload.socket.once('close', () => resolve(true)),
@@ -682,7 +656,6 @@ test(
 
         for (const [label, status, outcome] of cases) {
             await t.test(label, async () => {
-                // BigQuery as the upload and the job reads see it.
                 const requests: string[] = [];
                 let insert: { jobReference?: { jobId?: string; location?: string } } = {};
                 let file = '';
@@ -773,11 +746,6 @@ test(
     },
 );
 
-/**
- * A local BigQuery that answers every upload with its job and each read of
- * that job with `readJob`'s answer, after `readMs`, and accepts every
- * cancel. `requests` lists each request's method and path, as it arrives.
- */
 const jobServer = async ({ readJob, readMs = 0 }: { readJob: JobState; readMs?: number }) => {
     const requests: string[] = [];
     let jobReference: unknown;
@@ -830,8 +798,8 @@ test(
     'an upload destroyed while a read of its job is in flight leaves no unhandled rejection when the read fails',
     { timeout: 5_000 },
     async (t) => {
-        // The read answers 100 ms after the upload is destroyed, with a job
-        // DONE with an error, which the client reports as a failed read.
+        // The read answers after the upload is destroyed, with a job DONE with an error, which the
+        // client reports as a failed read.
         const bigquery = await jobServer({ readJob: FAILED, readMs: 120 });
         const rejections: unknown[] = [];
         const onRejection = (reason: unknown) => rejections.push(reason);
@@ -877,7 +845,6 @@ test(
         const returned = reads();
 
         assert.equal(load.outcome, 'unknown');
-        // The client reads a job it waits on every 500 ms.
         await sleep(700);
         assert.equal(reads(), returned);
     },
@@ -962,7 +929,6 @@ test(
 );
 
 test('exportBigQuery queries its dataset by default, in the location it is given, else in the one the dataset names', async (t) => {
-    /** A client whose dataset names `named`, and the calls it gets. */
     const client = (named?: string) => {
         const calls: unknown[] = [];
         const bigquery = {
@@ -1037,12 +1003,10 @@ test('exportBigQuery queries its dataset by default, in the location it is given
 });
 
 /**
- * A TCP proxy to the test Postgres that forwards until told to stall, then
- * holds every byte in both directions, as a network that stops answering
- * without closing the connection. `stall(at)` stalls from the first client
- * message holding `at`, before it reaches the server, and `stall(at,
- * { after: true })` once that message has reached it, so its answer is
- * held. `stall()` stalls at once. `resume()` forwards everything held.
+ * A TCP proxy to the test Postgres that, once stalled, keeps every byte in both directions, as a
+ * network that stops answering without closing the connection. `stall(at)` stalls from the first
+ * client message containing `at`, before it reaches the server, and `stall(at, { after: true })`
+ * once that message has reached it, so its answer is kept back.
  */
 const stallProxy = async (target: { host: string; port: number }) => {
     let trigger: { at: string; after: boolean } | null = null;

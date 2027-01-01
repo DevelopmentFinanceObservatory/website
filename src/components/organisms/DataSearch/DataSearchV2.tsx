@@ -77,19 +77,10 @@ const failureText = (failure: RunFailure | null, guest: boolean): string =>
         ? problemText(failure.problem, { fallback: 'The search failed.', guest })
         : 'The search could not be completed. Try again.';
 
-/**
- * The search page (`/data`), which asks the API's v2 answer (route 4). It
- * shows the idle prompt, the interpretation skeleton while the parts stream,
- * each part with its menus and preview, the callouts and candidate cards, a
- * declined answer's callout, and the failed state. The Studio route offers
- * Studio or moves to it, with the trace id of route 4's `accepted` event.
- * Every data read is on the `/v2` version path
- * (src/lib/search/v2/versionOpen): a definite part downloads its dataset's
- * latest version's files and copies its permalink (PartVersionActions), the
- * answer shares its parts' datasets and versions, and a share, a version
- * link or a dataset permalink opens as its versions' facts (OpenedLinkView).
- * An edited permalink (`s`) restores its saved edits through the site.
- */
+/** The search page (`/data`), which asks the API's v2 answer (route 4). Every data read is on the
+ *  `/v2` version path (`src/lib/search/v2/versionOpen`). The hand-off to Studio passes the trace id
+ *  of route 4's `accepted` event. An edited permalink (`s`) restores its saved edits through the
+ *  site. */
 const DataSearchV2 = ({
     catalogue,
     guest,
@@ -135,10 +126,8 @@ const DataSearchV2 = ({
     const [draft, setDraft] = useState('');
     const sectionRef = useReveal<HTMLElement>(12, [phase, promptEpoch]);
 
-    // Remember the URL input this page last ran or wrote.
     const startedRef = useRef<string | null>(null);
 
-    // Writes the question's URL, marked as run so the `?q=` effect leaves it.
     const writeQuery = (text: string) => {
         startedRef.current = `q:${text}`;
         window.history.replaceState(
@@ -153,7 +142,6 @@ const DataSearchV2 = ({
         writeQuery(text);
     };
 
-    // An ask with a question of its own puts that question in the URL.
     const act = (index: number, action: ViewAction, editKind: EditKind) => {
         if (action.kind === 'ask' && action.request.question !== undefined) {
             writeQuery(action.request.question);
@@ -162,7 +150,6 @@ const DataSearchV2 = ({
         search.act(index, action, editKind);
     };
 
-    // The homepage's `via` is read and stripped.
     const submitRef = useRef(submit);
     useEffect(() => {
         submitRef.current = submit;
@@ -195,8 +182,8 @@ const DataSearchV2 = ({
         submitRef.current(q, source);
     }, [editedLink, searchParams]);
 
-    // An unmount aborts the run, so a mount after it runs `?q=` again: Strict
-    // Mode's rehearsal of the unmount, then its second mount.
+    // An unmount aborts the run, so a mount after it runs `?q=` again, as Strict Mode's rehearsal
+    // does.
     useEffect(
         () => () => {
             startedRef.current = null;
@@ -216,10 +203,10 @@ const DataSearchV2 = ({
         startNewRef.current = startNew;
     });
 
-    // Get Data in the header navigates to a bare /data, which leaves this
-    // page mounted. A query string going from something to nothing is that
-    // navigation, and the page starts new. The page's own writes that clear
-    // the URL reset first, so the phase is idle by the time they show here.
+    // Get Data in the header navigates to a bare /data, which leaves this page mounted. A query
+    // string going from something to nothing is that navigation, and the page starts new. The
+    // page's writes that clear the URL reset first, so the phase is idle by the time they show
+    // here.
     const prevSearchRef = useRef(searchParams.toString());
     useEffect(() => {
         const current = searchParams.toString();
@@ -232,10 +219,9 @@ const DataSearchV2 = ({
         }
     }, [searchParams, phase, search.startingPoint]);
 
-    // The automatic move: once `interpretation` gives the route (autoMove),
-    // before any part arrives, this history entry becomes the question's
-    // `routing=off` URL (moveBackHref), so Back lands on the data search, and
-    // StudioMove's hold arms once `searchParams` shows the rewrite.
+    // The automatic move: before any part arrives, this history entry becomes the question's
+    // `routing=off` URL (`moveBackHref`), so that Back lands on the data search. StudioMove's hold
+    // arms once `searchParams` shows the rewrite.
     const autoMove = search.autoMove;
     const rewritten = routingOffFor(searchParams, query);
     useEffect(() => {
@@ -268,8 +254,8 @@ const DataSearchV2 = ({
     const interpreted = search.stream.interpretation?.parts ?? [];
     const declined = search.declined;
     const studioOffered = offerRoute !== null;
-    // An answer whose data was all withdrawn is not handed to Studio. Until
-    // it is whole, a part still to come may hold data.
+    // An answer whose data was all withdrawn is not handed to Studio. Until it is whole, a part
+    // still to come may hold data.
     const allWithdrawn =
         phase === 'answered' &&
         search.parts.length > 0 &&
@@ -286,8 +272,6 @@ const DataSearchV2 = ({
             ),
     );
 
-    // Share: the definite parts on screen and the versions their previews
-    // were drawn from (src/lib/search/versionShare).
     const sharedParts = sharedVersionParts(search.parts, search.previews);
     const createShare: CreateSearchShare = async (mode) => {
         const result = await postVersionShare(versionShareBody(mode, query, sharedParts));
@@ -547,9 +531,7 @@ const DataSearchV2 = ({
                                                     Share
                                                 </Button>
                                             )}
-                                            {/* A definite answer hands its datasets to Studio, as
-                                            the v1 panel's Studio button does; a route that
-                                            offers Studio shows its own card instead. */}
+                                            {/* A route that offers Studio shows its card instead. */}
                                             {sharedParts.length > 0 && onStudio && (
                                                 <Button variant="outline" onClick={onStudio}>
                                                     Studio

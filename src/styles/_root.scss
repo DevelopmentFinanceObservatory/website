@@ -5,9 +5,8 @@
     --app-height: 100svh;
     --page-gutter: #{rem(32)};
 
-    // The design's own width. The root font is 1.25vw up to $size-hd, so
-    // below that ceiling this is exactly 100vw and the band is the window;
-    // past it the window only adds gutters (QA-74).
+    // The design's width. The root font is 1.25vw up to $size-hd, so below that ceiling this is
+    // exactly 100vw; past it the window only adds gutters.
 
     --page-max: #{rem(1280)};
     --color-lime: #{$color-lime};
@@ -37,10 +36,6 @@
     --color-gray-1800-hover: #{$color-gray-1800-hover};
     --color-gray-2650: #{$color-gray-2650};
     --color-sage-dark: #{$color-sage-dark};
-
-    // Hover companion of --color-yellow-800: sections that remap the base
-    // remap this one alongside (stone→stone-hover, whites→popup).
-
     --color-yellow-800-hover: #{$color-sage};
     --color-gray-2700-hover: #{$color-gray-2600};
     --color-yellow-stat: #{$color-yellow-stat};

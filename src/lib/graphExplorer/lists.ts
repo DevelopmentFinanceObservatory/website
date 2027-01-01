@@ -1,30 +1,17 @@
-/**
- * The rules the start screen, the Show pills, the scoped list's dataset
- * columns and the focus panel's bars share: datasets most used first, the
- * first entries of a long list with a way to see the rest, and the origin
- * tag on each entry.
- */
 import type { OriginSwitch } from './explore.ts';
 import type { Servable } from './load.ts';
 import type { Model } from './model.ts';
 import type { ProvenanceUsage, SchemaTerm, SchemaUsage } from './wire.ts';
 
-/** How many entries a long list shows before its "All N" control. */
 export const LIST_HEAD = 8;
 
-/** The entries a list shows, and whether it holds more than its head. */
 export type ListHead<TItem> = {
     readonly shown: readonly TItem[];
     readonly total: number;
-    /** True when the list holds more than LIST_HEAD entries, so it offers "All N". */
     readonly long: boolean;
 };
 
-/**
- * The first `head` entries of `items`, or all of them when `open` or when
- * there are no more than `head`. An entry `keep` names past the head joins
- * the end, so a chosen dataset's pill stays on show.
- */
+/** An entry `keep` names past the head joins the end, so a chosen dataset's pill stays on show. */
 export function listHead<TItem>(
     items: readonly TItem[],
     {
@@ -39,19 +26,11 @@ export function listHead<TItem>(
     return { shown: [...items.slice(0, head), ...rest], total: items.length, long };
 }
 
-/**
- * The most rows a list puts on screen at once, once open or filtered. A
- * longer list shows its first rows and a note saying how many it holds.
- */
 export const LIST_CEILING = 60;
 
-/** The first matches of a list on show, and how many entries match in all. */
 export type Matches<TItem> = { readonly hits: readonly TItem[]; readonly total: number };
 
-/**
- * The first `limit` entries of `items` that `matches` keeps, in list order,
- * and how many it keeps in all. With no `matches`, every entry is kept.
- */
+/** The first `limit` entries that `matches` keeps, and how many it keeps in all. */
 export function firstMatches<TItem>(
     items: readonly TItem[],
     matches: ((item: TItem) => boolean) | null = null,
@@ -68,11 +47,7 @@ export function firstMatches<TItem>(
     return { hits, total };
 }
 
-/**
- * A filter keeping the entries any of whose `texts` holds `text`, ignoring
- * case and surrounding space, or null for blank text, which keeps every
- * entry.
- */
+/** Ignores case and surrounding space. Null for blank text, which keeps every entry. */
 export const textFilter = <TItem>(
     text: string,
     texts: (item: TItem) => readonly string[],
@@ -82,17 +57,12 @@ export const textFilter = <TItem>(
     return (item) => texts(item).some((each) => each.toLowerCase().includes(needle));
 };
 
-/** A filter over terms by label or dcid (textFilter). */
 export const termFilter = (
     model: Pick<Model, 'label'>,
     text: string,
 ): ((id: string) => boolean) | null => textFilter(text, (id: string) => [id, model.label(id)]);
 
-/**
- * A long list as a screen shows it: its head (listHead), and the entries on
- * show, at most `limit` of those `matches` keeps (firstMatches). Closed, the
- * head is on show; open, the whole list up to the ceiling.
- */
+/** Closed, the head is on show. Open, the whole list up to the ceiling. */
 export const listOnShow = <TItem>(
     items: readonly TItem[],
     {
@@ -105,17 +75,11 @@ export const listOnShow = <TItem>(
     return { head, shown: firstMatches(head.shown, matches, limit) };
 };
 
-/** What a filtered list says under its rows (filterNote). */
 export type FilterNote =
     | { readonly kind: 'noMatch'; readonly text: string }
     | { readonly kind: 'ceiling'; readonly then: string };
 
-/**
- * The note under a list with a filter box, from its filter `text` and the
- * matches on show: that nothing matches a non-blank filter, or, past the
- * ceiling, how to reach the rest. Null when every match is on show, and for
- * a blank filter over an empty list.
- */
+/** Null when every match is on show, and for a blank filter over an empty list. */
 export const filterNote = (text: string, matches: Matches<unknown>): FilterNote | null => {
     const blank = text.trim() === '';
     if (matches.total === 0) return blank ? null : { kind: 'noMatch', text: text.trim() };
@@ -123,11 +87,7 @@ export const filterNote = (text: string, matches: Matches<unknown>): FilterNote 
     return { kind: 'ceiling', then: blank ? 'Filter to find the rest.' : 'Type more to narrow.' };
 };
 
-/**
- * The head of a list of datasets' entries, as listHead gives it, keeping
- * the entry of the filtered dataset (`dataset`, null for none) past the
- * head, so the bars show the dataset the reader chose.
- */
+/** Keeps the filtered dataset's entry past the head, so the bars show the reader's choice. */
 export const datasetHead = <TItem extends { readonly dataset: string }>(
     items: readonly TItem[],
     { open, dataset }: { open: boolean; dataset: string | null },
@@ -139,7 +99,7 @@ export const datasetHead = <TItem extends { readonly dataset: string }>(
 
 const byUseCache = new WeakMap<Model, readonly ProvenanceUsage[]>();
 
-/** The model's datasets, most StatVars first, then by label. Computed once per model. */
+/** Most StatVars first, then by label. Computed once per model. */
 export function datasetsByUse(model: Model): readonly ProvenanceUsage[] {
     const held = byUseCache.get(model);
     if (held !== undefined) return held;
@@ -155,13 +115,8 @@ export function datasetsByUse(model: Model): readonly ProvenanceUsage[] {
     return sorted;
 }
 
-/** A scoped list's count column: its dataset and the column's index in the list's `columns`. */
 export type ListColumn = { readonly dataset: ProvenanceUsage; readonly index: number };
 
-/**
- * A scoped list's count columns, most StatVars first as datasetsByUse
- * orders them, so the table and its CSV file share one order.
- */
 export const columnsByUse = (model: Model, columns: readonly string[]): readonly ListColumn[] => {
     const columnAt = new Map(columns.map((dataset, index) => [dataset, index]));
     return datasetsByUse(model).flatMap((dataset) => {
@@ -170,11 +125,7 @@ export const columnsByUse = (model: Model, columns: readonly string[]): readonly
     });
 };
 
-/**
- * The model's datasets for the start screen: the DFO's first, then those
- * from outside, each group as datasetsByUse orders it. The switches add the
- * outside datasets to the list without pushing the DFO's past its head.
- */
+/** The DFO's datasets first, so outside ones never push them past the head. */
 export const datasetsDfoFirst = (
     model: Model,
     outside: OutsideUsage,
@@ -186,16 +137,10 @@ export const datasetsDfoFirst = (
         : [...dfo, ...byUse.filter((dataset) => datasetOrigin(dataset, outside) !== null)];
 };
 
-/** True for an origin outside the DFO that a list tags: base Data Commons or the UN System. */
 const isOutsideOrigin = (origin: string | null): boolean =>
     origin === 'base' || origin === 'un_system';
 
-/**
- * The kinds of thing for the start screen, as datasetsDfoFirst orders the
- * datasets: those with no outside origin tag first, then the tagged ones,
- * each group in the order given. `origin` reads a term's origin as
- * termOrigin does.
- */
+/** Kinds with no outside origin first, each group in the order given. */
 export const kindsDfoFirst = <TKind extends { readonly classId: string }>(
     kinds: readonly TKind[],
     origin: (id: string) => string | null,
@@ -205,10 +150,8 @@ export const kindsDfoFirst = <TKind extends { readonly classId: string }>(
     return [...kinds.filter((kind) => !outside.includes(kind)), ...outside];
 };
 
-/** The outside usage documents loaded, by the origin each describes. */
 export type OutsideUsage = { readonly base?: SchemaUsage; readonly un?: SchemaUsage };
 
-/** The outside usage documents that have landed, from each one's load state. */
 export const landedUsage = (
     states: Readonly<Record<OriginSwitch, Servable<SchemaUsage> | null>>,
 ): OutsideUsage => {
@@ -227,13 +170,7 @@ const provenancesOf = (document: SchemaUsage): ReadonlySet<ProvenanceUsage> => {
     return set;
 };
 
-/**
- * The origin a dataset comes from, as a node's `declared_by`: `base` or
- * `un_system` for an entry of that outside usage document, null for a DFO
- * dataset. A model keeps each document's own entry objects, and the first
- * document listing a ref wins, so a ref the DFO document also lists reads as
- * DFO.
- */
+/** Null for a DFO dataset, and for a ref that the DFO document also lists. */
 export const datasetOrigin = (
     dataset: ProvenanceUsage,
     outside: OutsideUsage,
@@ -245,7 +182,6 @@ export const datasetOrigin = (
 
 const termRefs = new WeakMap<SchemaUsage, ReadonlySet<string>>();
 
-/** The refs a usage document's `terms` name, gathered once per document. */
 const usageTermRefs = (document: SchemaUsage): ReadonlySet<string> => {
     let refs = termRefs.get(document);
     if (refs === undefined) {
@@ -265,26 +201,19 @@ const termIndex = (outside: readonly SchemaTerm[]): ReadonlyMap<string, SchemaTe
     return index;
 };
 
-/** The row the loaded terms lists hold for a ref, or undefined. */
 export const outsideTerm = (outside: readonly SchemaTerm[], id: string): SchemaTerm | undefined =>
     termIndex(outside).get(id);
 
-/** What a term's origin is read from beside the schema: the outside usage documents and terms lists loaded. */
 export type TermSources = {
     readonly usage: OutsideUsage;
     readonly terms: readonly SchemaTerm[];
 };
 
 /**
- * The origin declaring a term, as a node's `declared_by`: the schema
- * node's, else the loaded terms lists' row's, else, for a ref no loaded
- * terms list holds, that of the outside usage document whose `terms` name
- * it (base before UN, as the terms lists rank them), else null. A usage
- * document's `terms` say which datasets use a term, and a UN dataset may
- * use a base property, so a terms list's row outranks them. The usage
- * documents load on every visit and name the UN series StatVars are
- * about, which no terms list holds, so a series carries its tag whatever
- * the switches say.
+ * The origin declaring a term: the schema node's, else the terms lists' row's, else that of the
+ * outside usage document whose `terms` name it, base before UN. A terms list's row outranks a usage
+ * document because a UN dataset may use a base property. The usage documents load on every visit
+ * and name UN series that no terms list has, so a series has its tag whatever the switches say.
  */
 export const termOrigin = (
     model: Pick<Model, 'node'>,

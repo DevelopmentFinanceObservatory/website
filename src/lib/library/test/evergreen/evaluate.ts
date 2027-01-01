@@ -1,15 +1,8 @@
 /**
- * Complete artifacts in the shape the publish route reads. Each set is a
- * file of artifacts (title, description, section heading and section text)
- * and a labelled file holding each artifact's sentences, split as the routes
- * split them, each labelled evergreen or not. eval-candidates.json and
- * eval-additions.json, labelled in eval-labelled.json and
- * eval-additions-labelled.json, are part of the dev set the thresholds are
- * fitted on, with labelled.json (./fit.ts). holdout-candidates.json,
- * labelled in holdout-labelled.json, is the held-out set, which no fit
- * reads. `node scripts/fit-evergreen.mjs` sends every artifact exactly as
- * the publish route does and records the answers, and the replay tests
- * replay the recordings in CI.
+ * eval-candidates.json and eval-additions.json, with labelled.json (./fit.ts), are the dev set the
+ * thresholds are fitted on. holdout-candidates.json is the held-out set, which no fit reads. `node
+ * scripts/fit-evergreen.mjs` sends every artifact as the publish route does and records the
+ * answers.
  */
 
 import {
@@ -57,7 +50,6 @@ const fail = (file: string, index: number, shape: string): never => {
     throw new Error(`${file} entry ${index} is not ${shape}.`);
 };
 
-/** eval-candidates.json, narrowed. Throws on an entry that is not one. */
 export const readEvalArtifacts = (raw: unknown): EvalArtifact[] =>
     (Array.isArray(raw) ? raw : fail('eval-candidates.json', -1, 'a list')).map(
         (entry: unknown, index) => {
@@ -85,7 +77,6 @@ export const readEvalArtifacts = (raw: unknown): EvalArtifact[] =>
         },
     );
 
-/** eval-labelled.json, narrowed. Throws on an entry that is not one. */
 export const readEvalLabelled = (raw: unknown): EvalLabelled[] =>
     (Array.isArray(raw) ? raw : fail('eval-labelled.json', -1, 'a list')).map(
         (entry: unknown, index) => {
@@ -125,7 +116,6 @@ export const readEvalLabelled = (raw: unknown): EvalLabelled[] =>
         },
     );
 
-/** eval-recorded.json, narrowed. Throws when it is not one. */
 export const readEvalRecorded = (raw: unknown): EvalRecorded => {
     const shape = '{ model, artifacts: [{ id, requests: [{ digest, answers }] }] }';
 
@@ -150,10 +140,8 @@ export const readEvalRecorded = (raw: unknown): EvalRecorded => {
 };
 
 /**
- * The requests the publish route sends for `artifact`, one per candidate,
- * each with its digest. The text is narrowed by `readArtifactText`, as the
- * route narrows it. Throws when the artifact is not valid publish text or
- * runs past `MAX_CANDIDATES`, since the route would send nothing for it.
+ * The text is narrowed by `readArtifactText`, as the route narrows it. Throws when the artifact is
+ * not valid publish text or runs past `MAX_CANDIDATES`, since the route would send nothing for it.
  */
 export const evalRequests = (artifact: EvalArtifact) => {
     const read = readArtifactText({ ...artifact, topics: [] });
@@ -175,8 +163,6 @@ export const evalRequests = (artifact: EvalArtifact) => {
     });
 };
 
-/** `artifact`'s sentences as the routes split them, which the labelled
- *  files label. */
 export const evalSentences = (artifact: EvalArtifact): Omit<EvalSentence, 'label'>[] =>
     evalRequests(artifact).map(({ candidate }) => ({
         pointer: `/${candidate.field}`,
@@ -186,19 +172,15 @@ export const evalSentences = (artifact: EvalArtifact): Omit<EvalSentence, 'label
     }));
 
 export type EvalReplay = {
-    /** Sentences labelled evergreen that a refusal falls on, as `id pointer start`. */
+    /** As `id pointer start`. */
     falseBlocks: string[];
-    /** Sentences labelled not evergreen with no refusal. */
     misses: string[];
-    /** Artifacts with a recorded request `decide` found unanswered. */
     unanswered: string[];
 };
 
 const key = (id: string, at: { pointer: string; start: number }) =>
     `${id} ${at.pointer} ${at.start}`;
 
-/** What the route's decision at `thresholds` does with every recorded
- *  artifact. */
 export const evalReplay = (
     artifacts: readonly EvalArtifact[],
     labelled: readonly EvalLabelled[],

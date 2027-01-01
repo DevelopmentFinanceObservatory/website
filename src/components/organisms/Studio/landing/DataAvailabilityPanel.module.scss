@@ -16,7 +16,6 @@
     letter-spacing: -0.01em;
 }
 
-// The catalogue's counts, two to a row, each with its label over its value.
 .facts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -49,9 +48,6 @@
     letter-spacing: -0.01em;
 }
 
-// The Sources page's publishers, one per line. The name links to the page
-// with that publisher picked, and the dataset count sits at the end of the
-// line.
 .sources {
     @include flex(column, flex-start, stretch);
 
@@ -91,8 +87,6 @@
     color: var(--color-stone);
 }
 
-// The ways on, one under the other: the Sources page, then a canvas on
-// the question. The link and the button share one style.
 .actions {
     @include flex(column, flex-start, stretch);
 

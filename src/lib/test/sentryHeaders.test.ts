@@ -1,8 +1,6 @@
 /**
- * API keys never reach Sentry. An error and a sampled transaction from a
- * keyed request go through the site's Sentry options under the Node and the
- * Edge SDK (fixtures/sentryEmit.ts), and no `dfo_` text may appear in any
- * event or span. Each runtime runs in its own process, since Sentry is global.
+ * API keys must never reach Sentry: no `dfo_` text may appear in any event or span. Each SDK runs
+ * in a separate process, since Sentry is global.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

@@ -12,11 +12,6 @@ import {
 } from '@/lib/studio/unitChoice';
 import type { UnitChoice, UnitOffer } from '@/lib/studio/wire';
 
-/**
- * The unit picker's choices: the currency and, for constant prices, the base
- * year as native selects, and the price basis as radios. Every pick lands on
- * a unit the offer serves (`unitChoice.ts`).
- */
 const UnitPick = ({
     offer,
     unit,

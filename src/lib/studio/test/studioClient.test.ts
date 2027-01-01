@@ -1,7 +1,3 @@
-/**
- * `fetchComponentRevision`: the payload of a revision, or null with a logged
- * reason when the read fails.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -181,7 +177,6 @@ test('cancelTurn names its turn, and a turn the conversation moved past stopped 
             'stopped',
             [4, undefined],
         ],
-        // Any other refusal goes no further.
         [
             'another refusal',
             4,
@@ -189,8 +184,6 @@ test('cancelTurn names its turn, and a turn the conversation moved past stopped 
             'unanswered',
             [4],
         ],
-        // A cancel that met the turn's claim mid-way names the same turn,
-        // and goes once more.
         [
             'the same turn moved',
             4,
@@ -465,8 +458,6 @@ test('runApplyChoice: a chip posts the harness fixture request, with no message'
 
 test('runApplyUnit: a card pick posts the harness fixture request, with no message', async (t) => {
     const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(''));
-    // The harness's wire fixtures, copied: the card the frame draws, in turn
-    // 2, moved to current Kenyan shillings.
     const read = (name: string): unknown =>
         JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
     const request = read('request-16-turn-apply-unit.json') as TurnRequest;
@@ -574,14 +565,11 @@ test('whileBusy: a turn refused 409 while another stream holds the conversation 
 
     assert.equal(fetch.mock.callCount(), 2);
     assert.deepEqual(waits, [4000]);
-    // The page holds no stream from the busy answer until the second send.
     assert.deepEqual(busy, [4, null]);
     assert.deepEqual(refusals, []);
-    // The refusal's detail becomes no frame, so it cannot become the reply.
     assert.deepEqual(frames, [{ event: 'message.complete', seq: 3, text: 'The answer.' }]);
 });
 
-// The harness's answer while another stream holds the conversation.
 const busyAnswer = (seconds: number) =>
     Response.json(
         {
@@ -607,7 +595,6 @@ test('whileBusy: a Stop while a send waits on another stream ends the wait, send
         onBusyWait: (seconds) => {
             waits.push(seconds);
 
-            // The user presses Stop as the wait begins.
             if (seconds !== null) {
                 action = admission.stop(true);
 
@@ -647,7 +634,6 @@ test('whileBusy: Stop cancels a turn the harness admitted at once, one on its wa
 
     t.mock.method(globalThis, 'fetch', async () => answers.shift()!);
 
-    // What Stop would do at each point the stream reports.
     const stops: [string, StopAction][] = [];
     const stop = (at: string) =>
         stops.push([at, stopAction({ phase: admission.phase(), metered: true })]);
@@ -677,7 +663,6 @@ test('whileBusy: Stop cancels a turn the harness admitted at once, one on its wa
         ['turn index', cancels],
         ['frame', cancels],
     ]);
-    // A free request ended before it left had no prompt to give back.
     assert.equal(stopAction({ phase: 'unsent', metered: false }).refunded, false);
 });
 
@@ -697,13 +682,11 @@ test("watchAdmission: a carried-on turn's Stop cancels that turn at once, and a 
         refunded: false,
     });
 
-    // The `done` that ends the stream after a hand-off to another turn.
     admission.handlers.onFrame({ event: 'done', seq: -1, trace_id: '', composition: null });
     assert.deepEqual(changes, []);
 });
 
 test("watchAdmission: a Stop's deferred cancel names the turn the harness admitted", () => {
-    // The turn index each deferred action came with.
     const changes: [StopAction['cancel'], number | null][] = [];
     const admission = watchAdmission(
         { onFrame: () => {} },
@@ -771,8 +754,6 @@ for (const [name, answer, change] of [
             { sleep: async (_ms, signal) => signal?.throwIfAborted() },
         ).catch((error: Error) => error.name);
 
-        // Stop before the response arrives: no cancel yet, no refund, and
-        // the request stays open.
         assert.deepEqual(admission.stop(true), {
             cancel: 'on-admit',
             abort: 'after-grace',
@@ -814,7 +795,6 @@ test('whileBusy: any other refusal reaches onRefusal once and is not retried', a
     assert.deepEqual(statuses, [409]);
 });
 
-// The harness's answers for a conversation stored before `/v2` datasets.
 const convertingAnswer = (seconds: number) =>
     Response.json(
         {
@@ -922,8 +902,6 @@ test('runPlaceOptions: a converting conversation is read once more after its wai
     });
 });
 
-// The harness's answer for a conversation id its store does not hold
-// (`_unknown_conversation_response`), and the proxy's own problem documents.
 const unknownConversation = {
     error: 'not_found',
     retry: 'do_not_retry',
@@ -1302,8 +1280,6 @@ test('a stream-starting request carries hold_removals only when asked, else the 
         await runInterrupt('conv', 'i1', { decision: 'approve' }, handlers, undefined, hold);
         await runResume('conv', 3, handlers, undefined, hold);
     };
-    // The bodies a page sends without hold_removals, with the years change as
-    // the contract names it.
     const features = ['unit_question', 'multi_select', 'session_title'];
     const production = [
         {

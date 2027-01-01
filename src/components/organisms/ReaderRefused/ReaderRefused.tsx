@@ -8,11 +8,6 @@ type ReaderRefusedProps = {
     reason: 'email_not_verified' | 'domain_not_allowed';
 };
 
-/**
- * What a signed-in visitor the Graph Explorer refuses sees: who they are
- * signed in as, why they are refused, and a way to sign out and back in
- * with another account.
- */
 const ReaderRefused = ({ email, reason }: ReaderRefusedProps) => (
     <main className={styles.section}>
         <div className={styles.box}>

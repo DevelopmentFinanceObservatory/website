@@ -21,13 +21,11 @@ import {
     type OpenColumns,
 } from '@/lib/graphExplorer/model';
 
-/** The list's open property columns, each with its width in characters, and each member's cell. */
 type Columns = {
     readonly cell: OpenColumns['cell'];
     readonly list: readonly { readonly property: string; readonly width: number }[];
 };
 
-/** A member's cell per open property, right-aligned so the columns line up at every depth. */
 const Cells = ({ id, columns }: { id: string; columns: Columns }) => {
     const model = useModel();
     if (columns.list.length === 0) return null;
@@ -48,14 +46,6 @@ const Cells = ({ id, columns }: { id: string; columns: Columns }) => {
     );
 };
 
-/**
- * A value's code, its link and its open property cells, dimmed when the
- * filter's dataset does not use it. The code is left out when no member of
- * the list has one. The branch marker, code, link and count of narrower
- * values form the name column, indented inside it by `depth`, so every row's
- * name column has the same edges and stays in view while the columns scroll
- * sideways.
- */
 const Head = ({
     id,
     lensDataset,
@@ -93,7 +83,6 @@ const Head = ({
     );
 };
 
-/** What a reader does to reach the members past the ceiling of an unfiltered list. */
 const FILTER_FOR_REST = 'Filter to find the rest.';
 
 type BranchProps = {
@@ -104,10 +93,6 @@ type BranchProps = {
     depth: number;
 };
 
-/**
- * A member and, once its branch is opened, its narrower members up to the
- * ceiling. A closed branch renders none of them.
- */
 const Branch = ({ node, lensDataset, columns, codes, depth }: BranchProps) => {
     const [open, setOpen] = useState(false);
 
@@ -163,7 +148,6 @@ const Branch = ({ node, lensDataset, columns, codes, depth }: BranchProps) => {
     );
 };
 
-/** The head row over the list: "Name", then each open property's name over its column. */
 const FieldHeads = ({ columns }: { columns: Columns }) => {
     const model = useModel();
     if (columns.list.length === 0) return null;
@@ -190,12 +174,8 @@ const FieldHeads = ({ columns }: { columns: Columns }) => {
     );
 };
 
-/**
- * The heads and rows in a region that scrolls sideways inside the panel,
- * with the name column held at its left edge. The rows keep room for a
- * readable name beside every column, so the columns line up under their
- * heads however many there are.
- */
+/** The rows keep room for a readable name beside every column, so the columns line up under their
+ *  heads however many there are. */
 const Table = ({ columns, children }: { columns: Columns; children: ReactNode }) => (
     <div className={styles.table}>
         <div className={classNames(styles.rows, columns.list.length > 0 && styles.columned)}>
@@ -207,16 +187,9 @@ const Table = ({ columns, children }: { columns: Columns; children: ReactNode })
 
 type ValueTreeProps = {
     listId: string;
-    /** The dataset of the filter, whose unused values are dimmed; null for none. */
     lensDataset: string | null;
 };
 
-/**
- * A value list's members as a tree by narrower values, each branch closed
- * until opened, with a column per open property the members carry, and a box
- * that filters by name, code, other name, open property value or the label of
- * a value it refers to into a flat list of matches.
- */
 const ValueTree = ({ listId, lensDataset }: ValueTreeProps) => {
     const model = useModel();
     const [filter, setFilter] = useState('');

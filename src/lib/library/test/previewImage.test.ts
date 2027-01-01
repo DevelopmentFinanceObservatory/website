@@ -1,8 +1,6 @@
 /**
- * Draws the link-preview image (`library/[slug]/opengraph-image.tsx`) and reads
- * its pixels. The route is bundled with esbuild, and only its database lookup,
- * its check for withdrawn data and its fonts' loader, which reads by paths
- * beside the source, are replaced.
+ * The route is bundled with esbuild, and only its database lookup, its check for withdrawn data and
+ * its fonts' loader, which reads by paths beside the source, are replaced.
  */
 
 import assert from 'node:assert/strict';
@@ -85,7 +83,6 @@ const fonts = await Promise.all(
     })),
 );
 
-/** The first and last columns of the image that differ from its ground. */
 const inkSpan = async (title: string, source: string): Promise<[number, number]> => {
     stubs.previewStubs = {
         artifact: { kind: 'chart', title, sources: [{ name: source }] },

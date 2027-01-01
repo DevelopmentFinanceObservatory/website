@@ -4,23 +4,16 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import styles from './DeleteAccountModal.module.scss';
-// The modals' shared field styles (label / input) — same face everywhere.
 import form from '@/components/organisms/Studio/modals/TextCardModal.module.scss';
 
 import Modal from '@/components/molecules/Modal/Modal';
 import { useSiteNavigate } from '@/hooks/useSiteNavigate';
 import { deleteUser } from '@/lib/auth/client';
 
-// What the user types to confirm — there is no password to ask for.
+// Typed to confirm, since there is no password to ask for.
 const CONFIRM_WORD = 'DELETE';
 
-/**
- * Delete account — the house panel with the consequences spelled out and a
- * typed confirmation. Accounts are social-only, so Better Auth guards the
- * deletion with session freshness instead of a password: a sign-in from
- * long ago has to be renewed first, and the page says so.
- * On success the session is gone; we land on the homepage.
- */
+/** Accounts have no password, so deletion needs a fresh session: renew an old sign-in first. */
 type DeleteAccountModalProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -57,7 +50,7 @@ const DeleteAccountModal = ({ open, onOpenChange }: DeleteAccountModalProps) => 
             return;
         }
 
-        // The account (and its session) is gone — home, with the header re-read.
+        // The session is gone with the account, so the header is read again.
         onOpenChange(false);
         navigate('/');
         router.refresh();

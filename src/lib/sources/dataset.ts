@@ -1,14 +1,9 @@
 /**
- * A source page's schema.org `Dataset` block. The block states the fields
- * the documentation types: the name, a description, the publisher as creator
- * and publisher, the licence, and the years and places covered. Each comes
- * from a field of the document, and an empty field leaves its property out.
- * `url` is the page of the catalogue Dataset the source belongs to. The
- * publisher's page, the data URLs, the attribution text and the import date
- * stay in the page's own text: the document leaves open which URL identifies
- * the dataset or is a file, Google reads Dataset.citation as a related
- * academic work, and `license.last_update` is the date DFO imported the data.
- *
+ * A source page's schema.org `Dataset` block. An empty field leaves its property out.
+ * The publisher's page, the data URLs, the attribution text and the import date stay in the page's
+ * text: the document leaves open which URL identifies the dataset or is a file, Google reads
+ * `Dataset.citation` as a related academic work, and `license.last_update` is the date DFO imported
+ * the data.
  * No `@/` imports, so `node --test` can load it.
  */
 
@@ -46,19 +41,16 @@ export type SourceDataset = {
     };
 };
 
-// "1970-2033" or "2021": the forms the graph writes years covered in.
 const YEARS = /^(\d{4})(?:\s*[-–]\s*(\d{4}))?$/;
 
-// The graph joins several licence URLs in one field with commas, and a URL
-// can hold a comma of its own, so a list splits only where the next URL
-// starts.
+// The graph joins several licence URLs with commas, and a URL can have a comma of its own, so a
+// list splits only where the next URL starts.
 const httpUrls = (value: string | null | undefined): string[] =>
     (value ?? '')
         .split(/,(?=\s*https?:)/i)
         .map((part) => httpUrl(part.trim()))
         .filter((url): url is string => !!url);
 
-// An ISO 8601 interval for the years covered, or nothing for another form.
 const temporalCoverageOf = (years: string | null): string | undefined => {
     const match = years?.trim().match(YEARS);
 
@@ -75,12 +67,8 @@ const licenceOfDoc = ({ license }: SourceDoc): Licence | string[] | undefined =>
 
 const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
 
-/**
- * The source's own description when it is long enough for a Dataset.
- * Otherwise a sentence built from its name, publisher and years covered,
- * followed by the short description when there is one. Either is clipped to
- * `DESCRIPTION_MAX`.
- */
+/** The source's own description when it is long enough for a Dataset, else a sentence from its
+ *  name, publisher and years covered with any short description after it. */
 const descriptionOf = (name: string, publisher: string | null, doc: SourceDoc): string => {
     const own = doc.details.description?.trim() ?? '';
 
@@ -99,12 +87,8 @@ const descriptionOf = (name: string, publisher: string | null, doc: SourceDoc): 
     return clip(sentences.join(' '), DESCRIPTION_MAX);
 };
 
-/**
- * The Dataset block of the source page for `datasetRef`, the page's
- * canonical reference (see `loadDatasetRef`). Null when there is no
- * reference, so the page states one identity or none, and when the document
- * has no name, which Google requires.
- */
+/** Null when there is no canonical reference, so the page states one identity or none, and when the
+ *  document has no name, which Google requires. */
 export const sourceDataset = (datasetRef: string | null, doc: SourceDoc): SourceDataset | null => {
     const { details, scope_and_units: scope } = doc;
     const name = details.name_of_source?.trim();
@@ -113,7 +97,6 @@ export const sourceDataset = (datasetRef: string | null, doc: SourceDoc): Source
         return null;
     }
 
-    // The publisher the page shows: the origin registry's name, else the graph's.
     const publisherName = (details.source?.label ?? details.publisher)?.trim() || null;
     const publisher: Organization | undefined = publisherName
         ? { '@type': 'Organization', name: publisherName }

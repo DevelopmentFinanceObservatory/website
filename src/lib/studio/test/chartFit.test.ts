@@ -1,8 +1,4 @@
-/**
- * `chartFit.ts`: a chart card's height in cells from its shape and chrome,
- * and how a ranking's category names wrap. The px figures were
- * measured at a 23.390625 px cell on a 22-cell card.
- */
+/** The px figures were measured at a 23.390625 px cell on a 22-cell card. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -62,8 +58,6 @@ test('the view decides the shape: rows for the bars of a horizontal chart only',
     assert.deepEqual(plotShape(chart(24, 1, false), false), { kind: 'ratio', ratio: PLOT_RATIO });
 });
 
-// A card's own shape replaces the default in its view, and a stored one
-// outside its band is read at the nearer end.
 const OWN_SHAPES: [
     name: string,
     horizontal: boolean,
@@ -251,9 +245,7 @@ test('a chart is estimated with the lines its long names wrap to', () => {
     const extra = (long: ChartWidget, short: ChartWidget, line: boolean) =>
         estimatedRows(long, line, 22) - estimatedRows(short, line, 22);
 
-    // Two legend rows of three 13 px lines and a gap, 75 px over the one line.
     assert.equal(extra(named(programme), named(String), true), 4);
-    // Names on one line each keep the one-line budget.
     assert.equal(
         extra(
             named((at) => `Country ${at}`),
@@ -262,7 +254,6 @@ test('a chart is estimated with the lines its long names wrap to', () => {
         ),
         0,
     );
-    // Six rows of three 9.6 px lines and a 4 px gap, 1.64 cells, in place of six cells.
     assert.equal(extra(ranked(programme), ranked(String), false), 4);
 });
 
@@ -277,11 +268,9 @@ test('a chart is estimated at the least height the page measures', () => {
         info: source('OECD headline ODA (net flows to 2017, grant equivalents from 2018)'),
     };
 
-    // Its title and source take two lines each at 22 cells, 6.45 cells of chrome.
     assert.equal(least(line, true, 22), 13);
     assert.equal(least({ ...line, title: 'ODA', info: source('OECD DAC1') }, true, 22), 12);
 
-    // One line each, 5.03 cells of chrome.
     const ranking = (rows: number, more?: object) => ({
         ...chart(rows, 1, true),
         title: 'G7 member ODA (grant equivalents), 2025',
@@ -292,7 +281,6 @@ test('a chart is estimated at the least height the page measures', () => {
     assert.equal(least(ranking(10), false, 28), 16);
     assert.equal(least(ranking(7, { leftOut: ['No figures for Italy.'] }), false, 28), 15);
 
-    // Under a left-out line a source takes the lines its name wraps to.
     const named = (sourceName: string) => ({
         ...ranking(7),
         info: source(sourceName, { leftOut: ['No figures for Italy.'] }),
@@ -336,8 +324,6 @@ test('a ratio plot rounds to the nearest cell', () => {
 const RANKING: PlotShape = { kind: 'rows', rows: 10, pitch: ROW_PITCH };
 const RATIO: PlotShape = { kind: 'ratio', ratio: PLOT_RATIO };
 
-// A height that already fits is kept. Any other gives way to the canonical
-// one, which is also the answer for a card with no height yet.
 const KEPT: [
     name: string,
     shape: PlotShape,

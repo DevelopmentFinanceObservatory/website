@@ -10,9 +10,6 @@ import Icon from '@/components/atoms/Icon/Icon';
 import { docsAssistants } from '@/lib/docs/layout/openIn';
 import type { DocsAction } from '@/lib/events/docsAction';
 
-// Ghost buttons on the page colour with a hairline, at the chrome size the
-// Open menu's items share. The copy button and the menu's chevron join into
-// one split button.
 const GHOST =
     'inline-flex h-8 items-center gap-1.5 border border-(--color-net-mid) bg-transparent text-sm font-medium text-fd-foreground transition-colors duration-100 hover:bg-(--color-pointed) data-popup-open:bg-(--color-pointed)';
 const BUTTON = `${GHOST} rounded-md px-2.5`;
@@ -31,9 +28,9 @@ const fetchTwin = async (markdownUrl: string): Promise<string> => {
     return response.text();
 };
 
-// The twin is fetched inside the ClipboardItem, so Safari keeps the click's
-// permission to write while the request runs. A browser without
-// ClipboardItem (Firefox before 127) writes the text once it arrives.
+// The twin is fetched inside the ClipboardItem, so Safari keeps the click's permission to write
+// while the request runs. A browser without ClipboardItem (Firefox before 127) writes the text once
+// it arrives.
 const copyMarkdown = async (markdownUrl: string): Promise<void> => {
     if (typeof ClipboardItem === 'undefined') {
         await navigator.clipboard.writeText(await fetchTwin(markdownUrl));
@@ -84,8 +81,8 @@ const PROMPT_NOTE: Record<DocsCopyState, string> = {
     failed: 'Could not copy',
 };
 
-// Gemini takes no prompt in its URL (openIn.ts): the click copies the prompt
-// and the link opens a new chat to paste it into.
+// Gemini takes no prompt in its URL (`openIn.ts`), so the click copies the prompt and the link
+// opens a new chat to paste it into.
 const CopyAndOpenItem = ({
     href,
     prompt,
@@ -117,16 +114,9 @@ const CopyAndOpenItem = ({
     );
 };
 
-/**
- * The title row of a docs page: `lead` (the page's h1) at the start, and the
- * page actions at the end, level with the title's first line. The
- * actions are one split button: Copy page, which copies the page's Markdown
- * twin, joined to a chevron that opens the Open menu, which hands the page to
- * Claude, ChatGPT or Gemini, or opens the twin. `twinUrl` is the twin's
- * absolute URL on the public site, which the assistants fetch. A page with a
- * feed (`feedUrl`) adds a button that opens it. Below 660 px the actions
- * move under the title.
- */
+/** The title row of a docs page: `lead` (the page's h1), then the page actions. `twinUrl` is the
+ *  absolute URL of the page's Markdown twin on the public site, since the assistants fetch it.
+ *  `feedUrl` adds a button that opens the page's feed. */
 const DocsPageActions = ({
     markdownUrl,
     twinUrl,

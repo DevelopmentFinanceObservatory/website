@@ -6,8 +6,7 @@ import { keysEnabled } from '@/lib/proxy/keysSwitch';
 import { ACCOUNT_DAILY_LIMIT, KEYED_LIMIT } from '@/lib/proxy/rateLimit';
 import { userSubject } from '@/lib/tokens/subject';
 
-// POST /api/internal/api-keys/introspect { hash } → { known, … }, for dfo-apis
-// alone (lib/apiKeys/introspection has the rules).
+// For dfo-apis alone (lib/apiKeys/introspection has the rules).
 
 export const POST = createIntrospection({
     settings: () => introspectionSettings(process.env),

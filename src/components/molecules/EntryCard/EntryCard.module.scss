@@ -51,7 +51,7 @@
     }
 }
 
-// Above the card's link, so its own links take their clicks.
+// Above the card's link, so its links take their clicks.
 .footer {
     position: relative;
     z-index: 1;
@@ -85,8 +85,7 @@
     letter-spacing: -0.01em;
 }
 
-// Phone: the head's meta ("Expected: Q3 2026", a vote button) drops under
-// the title when the two don't share the width.
+// The head's meta drops under the title when the two do not share the width.
 @include breakpoint(phone) {
     .head {
         flex-wrap: wrap;

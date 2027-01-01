@@ -28,8 +28,6 @@ const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
 const cite = (title: string) => ({ sources: [title], title, credits: [] });
 
-// A canvas share whose page shows the data cards `ids` in this order, with
-// a note between the first two.
 const shareOf = (id: string, ids: string[]) => ({
     id,
     kind: 'canvas',
@@ -61,8 +59,6 @@ const document = (body: object) => () =>
     Response.json(body, { headers: { 'cache-control': CACHE.short } });
 const HEALTHY = document(SERVICE);
 
-// dfo-apis answering each share by `answers`, and the root of /v2 by
-// `control`, recording the shares read.
 const backendOf = (
     answers: Record<string, () => Promise<Response> | Response>,
     control: () => Response = HEALTHY,
@@ -211,13 +207,11 @@ test("a write names each published row's citations by its share's cards, and ski
         assert.deepEqual((await stored(admin, id))?.card_cites, cites);
     }
 
-    // A second run finds every written row keyed, and reads no share for it.
     read.length = 0;
 
     assert.equal((await run(runtime, backend, true)).outcomes.ok, 'keyed');
     assert.equal(read.includes('Shok0000'), false);
 
-    // A run that leaves only permanent states unnamed succeeds.
     await admin.query(`delete from library_artifact where id in ('fewer', 'dupes', 'broken')`);
 
     const settled = await run(runtime, backend, true);
@@ -235,7 +229,6 @@ test('a row whose citations change after they are read is left as the other writ
     await insert('raced', [cite('Debt'), cite('Spend')]);
 
     const { backend } = backendOf({
-        // The row is written while its share is read.
         Shraced0: async () => {
             await admin.query('update library_artifact set card_cites = $1::jsonb where id = $2', [
                 JSON.stringify(theirs),
@@ -288,11 +281,9 @@ test('a run whose base URL misses the Presentation API refuses before reading an
 
     const shares = { Shok0000: () => Response.json(shareOf('Shok0000', ['c1', 'c2'])) };
 
-    // dfo-apis' answer for a path it has no route for, and a proxy's page.
     for (const control of [
         () => contractExempt(problemReply(404, 'not_found'), 'a path with no route'),
         () => contractExempt(new Response('<html>OK</html>', { status: 200 }), "a proxy's page"),
-        // Another service's health document.
         () => contractExempt(Response.json({ status: 'ok' }), 'no service document'),
     ]) {
         const { backend, read } = backendOf(shares, control);
@@ -307,7 +298,6 @@ test('a run whose base URL misses the Presentation API refuses before reading an
         assert.deepEqual((await stored(admin, 'ok'))?.card_cites, [cite('Debt'), cite('Spend')]);
     }
 
-    // A healthy control lets the same run write.
     const { backend } = backendOf(shares);
 
     assert.deepEqual((await run(runtime, backend, true)).outcomes, { ok: 'written' });
@@ -325,7 +315,6 @@ test('the run checks the service document, and reads shares with the first-party
         Shgone00: () => problemReply(410, 'version_withdrawn'),
     };
 
-    // The control's reply is checked against the contract like any other /v2 reply.
     const broken = backendOf(shares, document({ ...SERVICE, stability: undefined }));
 
     assert.equal((await run(runtime, broken.backend, true)).code, 1);

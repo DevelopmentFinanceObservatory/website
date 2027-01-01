@@ -5,13 +5,10 @@ type Env = Record<string, string | undefined>;
 const isSet = (value: string | undefined): boolean => Boolean(value?.trim());
 
 /**
- * What stops the site from calling dfo-apis as `env` sets it, or null.
- *
- * At the public address (`APIS_PUBLIC_ADDRESS`) dfo-apis knows a visitor only
- * by the caller the site names, so without the caller settings every visitor
- * would share the allowance of the site's own address. With one half of the
- * Cloudflare Access credential apisAuth.ts sends neither, and Access refuses
- * every call.
+ * What stops the site from calling dfo-apis, or null. At the public address dfo-apis knows a
+ * visitor only by the caller the site names, so without the caller settings every visitor would
+ * share the allowance of the site's address. With one half of the Cloudflare Access credential
+ * apisAuth.ts sends neither, and Access refuses every call.
  */
 export const apisAddressProblem = (env: Env): string | null => {
     if (isSet(env.APIS_ACCESS_CLIENT_ID) !== isSet(env.APIS_ACCESS_CLIENT_SECRET)) {

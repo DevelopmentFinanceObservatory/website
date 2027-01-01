@@ -24,9 +24,8 @@ import {
 } from '@/lib/studio/tableFit';
 import { repeatedNames, sortOrder, type TableSort } from '@/lib/studio/tableView';
 
-// The px an element takes in the card's column: its used height (fractional,
-// where offsetHeight rounds and getBoundingClientRect takes in the lift
-// transform) and its vertical margins.
+// The used height, fractional where `offsetHeight` rounds and `getBoundingClientRect` takes in the
+// lift transform, and the vertical margins.
 const blockHeight = (element: Element | null): number => {
     if (!element) {
         return 0;
@@ -41,29 +40,14 @@ const blockHeight = (element: Element | null): number => {
     );
 };
 
-// A data table: sticky checkered header, numbers right-aligned in tabular
-// figures. Shared text sits in a caption above, each header sorts its
-// column, and a name repeated down a run of rows shows once.
-//
-// The card shows the first `shown` body rows (tableFit's rowsShown), and a
-// control under them shows every row or goes back to fewer (showControl).
-// The count is the card's shape, as a ranking's row pitch is. A height
-// asked of the card (`ask`, in cells) becomes the most rows that fit it,
-// reported through `onShown` with a settled fit that echoes the ask
-// (shownFit). Without `onShown` (a read-only sheet) the count lives in the
-// card and starts at `shown`. The card's height is its rows' need plus a
-// spare in whole cells. The spare is what an answered ask leaves under the
-// last row, or the cells the loaded height (`loadedCells`) holds over the
-// need at the first measurement with fonts ready, up to CONTENT_PAD. A new
-// width or a press on the control sets it to 0. A table with no more rows
-// than TABLE_ROWS_FLOOR has one height, and may carry CONTENT_PAD rows at
-// its foot.
-//
-// The card measures its blocks and asks the sheet for that many cells
-// through `onFit` (lib/studio/tableFit estimates it at spawn). Nothing
-// scrolls up and down inside it. A table wider than the card scrolls
-// sideways with its first column held in place and a fade on the right edge
-// while more columns lie beyond it.
+// The card shows the first `shown` body rows, and a control under them shows every row or fewer. A
+// height asked of the card (`ask`, in cells) becomes the most rows that fit it, reported through
+// `onShown` with a settled fit that echoes the ask. Without `onShown` (a read-only sheet) the count
+// lives in the card and starts at `shown`.
+// The card's height is its rows' need plus a spare in whole cells: what an answered ask leaves
+// under the last row, or what the loaded height (`loadedCells`) has over the need at the first
+// measurement with fonts ready, up to `CONTENT_PAD`. A new width or a press on the control sets the
+// spare to 0.
 const TableCard = ({
     widget,
     widthCells,
@@ -76,28 +60,24 @@ const TableCard = ({
 }: {
     widget: TableWidget;
     widthCells: number;
-    // The height the card holds from a save, absent on a card that has
-    // fitted (a change of view mounts the table with none).
+    // Absent on a card that has fitted (a change of view mounts the table with none).
     loadedCells?: number;
     onFit: (report: FitReport) => void;
     shown?: number;
-    // `by` names who set the count: a reader's press on the control, or the
-    // card's answer to an ask.
+    // `by` names who set the count: a reader's press on the control, or the card's answer to an
+    // ask.
     onShown?: (rows: number, by: 'press' | 'ask') => void;
     ask?: number;
 } & CardExtras) => {
     const { view } = useMemo(() => tableDisplay(widget), [widget]);
     const total = view.rows.length;
     const [sort, setSort] = useState<TableSort | null>(null);
-    // The count picked here, which follows `shown` when that changes (a
-    // save, an undo).
+    // The count picked here, which follows `shown` when that changes (a save, an undo).
     const [picked, setPicked] = useState(shown);
     const [lastShown, setLastShown] = useState(shown);
-    // The count "Show all" was pressed at, which "Show fewer" goes back to.
     const [fewer, setFewer] = useState<number | null>(null);
-    // The last count the card sent through `onShown`. A `shown` that differs
-    // from it comes from outside the card (an undo, a load), and clears the
-    // count "Show fewer" goes back to.
+    // The last count the card sent through `onShown`. A `shown` that differs from it comes from
+    // outside the card (an undo, a load), and clears the count "Show fewer" goes back to.
     const [sent, setSent] = useState<number | null>(null);
 
     if (shown !== lastShown) {
@@ -129,15 +109,13 @@ const TableCard = ({
         [onShown],
     );
 
-    // The cells the card carries under its last row (shownFit). It is the
-    // fit's own output, so it stays out of the measuring token.
+    // The cells under the card's last row (`shownFit`). It is the fit's output, so it stays out of
+    // the measuring token.
     const spareRef = useRef(0);
-    // The height the card loaded with, which sets the spare once, at the
-    // first measurement with fonts ready. Null once that has happened, or
+    // The height the card loaded with, which sets the spare once. Null once that has happened, or
     // once an ask, a press or a new width has set the spare first.
     const loadedRef = useRef<number | null>(loadedCells ?? null);
 
-    // The width of the last measurement. A new width sets the spare to 0.
     const measuredWidthRef = useRef<number | null>(null);
 
     const cardRef = useRef<HTMLElement>(null);
@@ -148,8 +126,8 @@ const TableCard = ({
     const moreRef = useRef<HTMLButtonElement>(null);
     const fontsReady = useFontsReady();
 
-    // The table's own height in place of its wrap's, which is the slot's
-    // leftover. Every other block keeps its own height whatever the card's.
+    // The table's height in place of its wrap's, which is the slot's leftover. Every other block
+    // keeps its height whatever the card's.
     const measure = useCallback(
         (card: HTMLElement, cell: number): Fit | null => {
             const frame = frameRef.current;
@@ -169,8 +147,8 @@ const TableCard = ({
 
             for (const child of card.children) {
                 if (child !== frame) {
-                    // The caption and "Show all" pull into their gaps by negative
-                    // margins. The foot's auto margin is spare space and is left out.
+                    // The caption and "Show all" pull into their gaps by negative margins. The
+                    // foot's auto margin is spare space and is left out.
                     px +=
                         child === captionRef.current || child === moreRef.current
                             ? blockHeight(child)
@@ -178,13 +156,12 @@ const TableCard = ({
                 }
             }
 
-            // A sideways scrollbar takes its own height under the table.
             const scrollbar =
                 wrap.scrollWidth > wrap.clientWidth ? wrap.offsetHeight - wrap.clientHeight : 0;
 
             px += table.offsetHeight + scrollbar;
 
-            // A fifth of a cell of slack absorbs fluid rounding (see TextCard).
+            // A fifth of a cell of slack absorbs fluid rounding.
             const cells = (at: number) => Math.max(1, Math.ceil(at / cell - 0.2));
 
             if (total <= TABLE_ROWS_FLOOR) {
@@ -193,11 +170,9 @@ const TableCard = ({
                 return contentFit(rows, rows + CONTENT_PAD);
             }
 
-            // The height at another count. A shown row has its own height and a
-            // hidden one is priced from its labels (rowPx), in the root's
-            // scale, since a phone's cell shrinks on its own. The control's
-            // block comes and goes with showControl. An absent control is taken
-            // at its design size.
+            // The height at another count. A shown row has its measured height and a hidden one is
+            // priced from its labels (`rowPx`), in the root's scale, since a phone's cell shrinks
+            // by itself. An absent control is taken at its design size.
             const scale =
                 (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
             const more = moreRef.current;
@@ -246,8 +221,8 @@ const TableCard = ({
                 { ask, held: loadedRef.current ?? undefined, spare: spareRef.current },
             );
 
-            // Until the fonts are ready the loaded height is held and the
-            // spare is not set, since the fallback face measures differently.
+            // Until the fonts are ready the loaded height stays and the spare is not set, since the
+            // fallback face measures differently.
             if (ask !== undefined || fontsReady) {
                 spareRef.current = fit.spare;
                 loadedRef.current = null;
@@ -263,11 +238,9 @@ const TableCard = ({
         [total, count, fewer, ask, widthCells, fontsReady, pick, view, order, repeated],
     );
 
-    // One value per set of measuring inputs. Sorting changes which rows show
-    // and which names repeat, and rows differ in height, so the order is one.
-    // So are the count, the control and the ask: a new count measures again
-    // and a new ask is answered. A view switch remounts the card (see
-    // CardBody).
+    // One value per set of measuring inputs. The order is one, since sorting changes which rows
+    // show and which names repeat, and rows differ in height. A view switch remounts the card
+    // (CardBody), so the view is not.
     const token = useMemo(
         () => ({
             widget,
@@ -297,10 +270,9 @@ const TableCard = ({
 
     useFittedRows({ cardRef, widthCells, token, measure, onFit });
 
-    // The header strip is ONE checkered weave across all sticky cells: each
-    // th shifts its tile origin left by its own offset, so the seams line
-    // up. Measured after layout and on every resize of the card. Sorting
-    // reorders rows only, so the column offsets hold.
+    // The header strip is one weave across all sticky cells: each `th` shifts its tile origin left
+    // by its offset. Measured after layout and on every resize. Sorting reorders rows only, so the
+    // offsets stay true.
     const headRef = useRef<HTMLTableRowElement>(null);
 
     useEffect(() => {
@@ -323,8 +295,6 @@ const TableCard = ({
         return () => observer.disconnect();
     }, [view]);
 
-    // Whether more columns lie to the right of what the wrap shows, and the
-    // height of its sideways scrollbar, which the fade stops above.
     const [fade, setFade] = useState<{ right: boolean; scrollbar: number }>({
         right: false,
         scrollbar: 0,
@@ -361,7 +331,6 @@ const TableCard = ({
         };
     }, []);
 
-    // A first press sorts up, a second down.
     const sortBy = (column: number) =>
         setSort((current) => ({
             column,
@@ -408,10 +377,8 @@ const TableCard = ({
                                             <button
                                                 type="button"
                                                 className={styles.sort}
-                                                // A chart shown as a table
-                                                // leaves its names' header
-                                                // blank. The aria-label names
-                                                // the column.
+                                                // A chart shown as a table leaves its names' header
+                                                // blank, so the aria-label names the column.
                                                 aria-label={
                                                     column
                                                         ? undefined
@@ -437,16 +404,15 @@ const TableCard = ({
                                     {view.rows[rowIndex]!.map((cell, cellIndex) => (
                                         <td
                                             key={cellIndex}
-                                            // The label may be a short
-                                            // form, so the title holds the
+                                            // The label may be a short form, so the title has the
                                             // whole one.
                                             title={
                                                 cell.full ??
                                                 (cellIndex === 0 ? cell.text : undefined)
                                             }
                                         >
-                                            {/* A name repeating the row above is hidden from
-                                                the eye only, so each row still reads whole. */}
+                                            {/* A name repeating the row above is hidden from the
+                                                eye only, so that each row still reads whole. */}
                                             {cellIndex === 0 ? (
                                                 <span
                                                     className={

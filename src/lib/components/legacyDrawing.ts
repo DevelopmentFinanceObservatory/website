@@ -8,8 +8,6 @@ import {
 } from './client.ts';
 import { COMPONENT_ID, LEGACY_CARD_ID, legacyDrawingPath, savedRevision } from './paths.ts';
 
-/** The reply must name the exact original card and revision. A canonical component id can
- * name an original card through its mapping. */
 export const legacyDrawingOf = (
     value: unknown,
     id: string,
@@ -34,7 +32,6 @@ export const legacyDrawingOf = (
         : null;
 };
 
-/** Read an original drawing through the first-party route and surface its refusal to the caller. */
 export const readLegacyDrawing = async (
     backend: ComponentBackend,
     id: string,

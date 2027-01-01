@@ -22,13 +22,6 @@ const africa = { label: 'Africa', ref: 'africa', entity_type: 'Continent', total
 
 type StoredRef = { identity: object; entity_groups: object | null };
 
-/**
- * Each case migrates a database through `from`, stores `rows` as shares of
- * that state hold them, then applies every later migration. `entity_groups`
- * ends in the `entity_groups` column with each group's node under `ref`, a
- * filled column keeps its value, and the rest of the identity, and every
- * row without the member, stays as it was.
- */
 const cases: { name: string; from: number; rows: StoredRef[]; groups: (object | null)[] }[] = [
     {
         name: 'migration 0013 moves entity_groups from the identity to its column',
@@ -84,7 +77,6 @@ for (const { name, from, rows: stored, groups } of cases) {
         await migrate(start);
 
         const pool = database.adminPool();
-        // A database at migration 0010 has no `entity_groups` column.
         const columns = from < 12 ? ['identity'] : ['identity', 'entity_groups'];
 
         await pool.query(

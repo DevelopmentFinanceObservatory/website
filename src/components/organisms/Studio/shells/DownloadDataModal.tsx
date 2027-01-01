@@ -4,7 +4,6 @@ import CardDownload from '@/components/organisms/CardDownload/CardDownload';
 import Modal from '@/components/molecules/Modal/Modal';
 import { sharedCardAddress } from '@/lib/studio/cardDownload';
 
-/** Download Data for the card the model names (`panels.downloadWidget`). */
 const DownloadDataModal = () => {
     const {
         shared,

@@ -14,7 +14,6 @@ test('a preview card names every source whole while they fit', () => {
     assert.equal(previewText(TITLE, []).sources, '');
     assert.equal(previewText(TITLE, ['OECD DAC1', NAME]).sources, `OECD DAC1 · ${NAME}`);
 
-    // A longer list steps the sources down, then the title, before a name goes.
     const steps = [1, 2, 3, 4].map((count) => previewText(LONG_TITLE, names(count)));
 
     assert.ok(steps.every(({ sources }, at) => sources === names(at + 1).join(' · ')));
@@ -27,6 +26,5 @@ test('a list too long for a preview card ends in the count of the names left out
     const [, shown, left] = /^(.*) \+(\d+)\u00a0more$/.exec(sources)!;
 
     assert.equal(shown, names(12 - Number(left)).join(' · '));
-    // One name stays whole however long it is.
     assert.equal(previewText(TITLE, [NAME.repeat(9)]).sources, NAME.repeat(9));
 });

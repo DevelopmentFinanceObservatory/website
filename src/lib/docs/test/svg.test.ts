@@ -1,8 +1,6 @@
 /**
- * The figure SVG sanitiser: what it writes back for a page, and which files
- * it accepts and refuses. The accept and refuse cases sit in
- * fixtures/svg-cases.json, which the docs repository runs through its own
- * port of the sanitiser.
+ * The cases in fixtures/svg-cases.json are also run by the docs repository, through its port of the
+ * sanitiser.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

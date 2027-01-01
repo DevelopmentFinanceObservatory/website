@@ -4,7 +4,6 @@ import test from 'node:test';
 import { clarifyFromFrame, multiAnswer } from '../clarify.ts';
 import type { ElicitationQuestion, ElicitationRequest, LegacyElicitationRequest } from '../wire.ts';
 
-/** A minimal well-formed question, overridden per test. */
 function question(fields: Partial<ElicitationQuestion>): ElicitationQuestion {
     return {
         id: 'q1',
@@ -15,7 +14,6 @@ function question(fields: Partial<ElicitationQuestion>): ElicitationQuestion {
     };
 }
 
-/** A one-question frame whose question and pause flags are overridden per test. */
 function frame(
     fields: Partial<ElicitationQuestion>,
     pause: Partial<ElicitationRequest> = { skippable: true },
@@ -29,7 +27,6 @@ function frame(
     };
 }
 
-/** A legacy single-question frame, overridden per test. */
 function legacy(fields: Partial<LegacyElicitationRequest>): LegacyElicitationRequest {
     return {
         event: 'elicitation.request',

@@ -100,7 +100,6 @@ test('an answer once hidden stays hidden, and one asked after it shows, at every
 
     await page.settle();
 
-    // A share made before the check answers waits for it.
     const share = page.result().settled();
     const recap = await page.result().settled(1);
 
@@ -139,7 +138,6 @@ test('an answer once hidden stays hidden, and one asked after it shows, at every
         later.unmount();
     }
 
-    // The answer to a plan that waited in turn 2 shows.
     const paused = { ...first, withheld: { turns: [1, 2] } };
     let since: { opening: Hook.Opening | null; asked: number } = {
         opening: openingOf(paused),
@@ -163,14 +161,12 @@ test('an answer once hidden stays hidden, and one asked after it shows, at every
         answered,
     );
 
-    // A new conversation takes nothing from the one before it.
     since = { opening: null, asked: Infinity };
     carriedOn.rerender();
     await carriedOn.settle();
     assert.equal((await carriedOn.result().settled()).turns.size, 0);
     carriedOn.unmount();
 
-    // The card moves to another version before the check answers.
     let held = conversation(OLD, ['It was 9.88.']);
     const opening = openingOf(held);
     const moving = renderHook(() =>
@@ -191,7 +187,6 @@ test('an answer once hidden stays hidden, and one asked after it shows, at every
     assert.deepEqual(moving.result().unavailable, {});
     moving.unmount();
 
-    // A second withdrawal hides the answers given since the first one.
     gone = [OLD, NEW];
 
     const again = open(

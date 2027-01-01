@@ -2,23 +2,15 @@ import type { ChartWidget } from '../chat/widgets';
 import { formatPeriod } from './period.ts';
 
 /**
- * Bars over a single period compare named things, not moments: the series ARE
- * the categories. Transposed, the names run down the side and the value axis
- * carries the amount, so nothing is encoded twice — one period means a colour
- * per series would stand for nothing, and the card draws a single colour once
- * there is one series. The period moves into the title, where a constant
- * belongs.
- *
- * The platform resolves this shape itself on an entity-mode chart, handing us
- * the plot already transposed; `transposedPeriod` names that period, and the
- * chart only needs marking. Without it the fact-summary sketch is tested the
- * same way and transposed here.
- *
- * `periods` and `transposedPeriod` are the platform's own strings
- * ("2015/2024"), whatever the chart's categories show.
- *
- * `horizontal` is always set, so a chart redrawn from a fresh payload loses
- * the shape as readily as it gains it.
+ * Bars over a single period compare named things, so the series are the categories. Transposed, the
+ * names run down the side in a single colour, since a colour per series would stand for nothing,
+ * and the period moves into the title.
+ * The platform transposes an entity-mode chart itself and `transposedPeriod` names its period, so
+ * that chart only needs marking. The fact-summary sketch comes without it and is transposed here.
+ * `periods` and `transposedPeriod` are the platform's own strings ("2015/2024"), whatever the
+ * categories show.
+ * `horizontal` is always set, so a chart redrawn from a fresh payload can lose the shape as well as
+ * gain it.
  */
 export const comparison = (
     chart: ChartWidget,
@@ -51,8 +43,8 @@ export const comparison = (
     };
 };
 
-// A period arrives as "2015/2024"; titles write it that way, with a dash or
-// with "to", and any of the three already states it.
+// A title may write the period as "2015/2024", with a dash or with "to", and each already states
+// it.
 const titled = (title: string, period: string): string => {
     const worded = period.replace('/', ' to ');
 

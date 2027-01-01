@@ -154,29 +154,23 @@ test('bundle pin cites with the website credential, after matching the stored di
     createStatus = 201;
     assert.equal((await pin()).status, 204);
     assert.deepEqual(calls, [FACTS, '/v2/components']);
-    // The retry repeats the first try's create.
     assert.equal(keys.length, 2);
     assert.equal(keys[0], createHash('sha256').update(bodies[0]!).digest('base64url'));
     assert.equal(keys[1], keys[0]);
 
-    // A refused credential is logged as such and left for a later download.
     const logged = t.mock.method(console, 'error', () => {});
     createStatus = 401;
     assert.equal((await pin()).status, 502);
-    // The first two calls are the 201's above.
     assert.deepEqual(calls.splice(0), [FACTS, '/v2/components', FACTS, '/v2/components']);
     assert.match(
         String((logged.mock.calls.at(-1)!.arguments[1] as { cause?: unknown }).cause),
         /citation credential \(401\)/,
     );
 
-    // A permanent version is cited already, so no create is sent.
     retention = 'permanent';
     assert.equal((await pin()).status, 204);
     assert.deepEqual(calls, [FACTS]);
 
-    // The browser takes a 4xx as final, so a withdrawn version is asked once.
-    // One with a successor was withdrawn too, and that successor is another version.
     for (const [code, detail] of [
         ['version_withdrawn', WITHDRAWN_TEXT],
         ['version_replaced', THIS_VERSION_WITHDRAWN],

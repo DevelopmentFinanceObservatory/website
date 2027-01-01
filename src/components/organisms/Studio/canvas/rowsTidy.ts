@@ -22,39 +22,29 @@ import {
 } from './rows.ts';
 
 /**
- * The packer, which gives every board its lines. A board is a run of lines in
- * reading order. Each line ends at the board's right edge and its cells share a
- * bottom, except a line its cards cannot fill, such as a last line still
- * filling. Each line is a row of the state.
+ * The packer, which cuts a board into lines. Each line ends at the board's right edge and its cells
+ * share a bottom, except a line its cards cannot fill. Widths and heights come from the cards'
+ * content and the view alone, so the same cards in the same order give the same lines.
  *
- * `insertCards` puts new cards at the end of their question. `packRows` cuts
- * the cards of the rows named into lines and gives each its width and the
- * height its line is expected to stand at. `levelRows` evens a line once every
- * card of it has measured itself at that width. Widths and heights are taken
- * from the cards' content and the view alone, so the same cards in the same
- * order give the same lines. Tidy packs every row, the reader's too. A row
- * holding a card the reader moved or resized (`mine`) is otherwise left alone.
- * Each function returns the state it was given when nothing changes.
+ * `insertCards` places new cards, `packRows` sets widths and expected heights, and `levelRows`
+ * evens a line once every card of it has measured itself. A row with a card the reader moved or
+ * resized (`mine`) is left alone except by Tidy. Each function returns the state it was given when
+ * nothing changes.
  */
 
 export type TidySizing = {
-    // The width the card starts at, within `min` and `max`.
     start: number;
-    // The widths the card may take in its view.
     min: number;
     max: number;
-    // The heights the card is estimated to take at a width.
     bandAt: (w: number) => Band;
 };
 
 export type TidyContext = {
     cols: number;
-    // What the card, or a placeholder's card, reads as.
     kind: (id: string) => Widget['kind'];
-    // The question the card answers. Undefined stands for one of its own.
     turnOf: (id: string) => number | undefined;
-    // The widths and heights open to a card now `w` wide. Null for a
-    // sparkline, which keeps its width.
+    // The widths and heights open to a card now `w` wide. Null for a sparkline, which keeps its
+    // width.
     sizing: (id: string, w: number) => TidySizing | null;
 };
 
@@ -67,11 +57,10 @@ const STACK_OVER = 8; // how many rows a stack may stand over the tallest its ne
 const RAISE_MOST = 5; // the most rows a small card is raised over the height it needs
 const RAISE_PAIR = 7; // the same for a key number alone with a chart of its own question
 const SNAP = 2; // how far an edge moves to meet one of the line above
-// The narrowest start width and its gap. A lone card with less than this left
-// beside it fills its line, since no other card can follow it there.
+// The narrowest start width and its gap. A lone card with less than this beside it fills its line,
+// since no other card can follow it there.
 const LEAST_ROOM = KEY_NUMBER_START_W + GAP;
 
-// What packing knows of a card.
 type Card = {
     id: string;
     kind: Widget['kind'];
@@ -83,15 +72,12 @@ type Card = {
     bandAt: (w: number) => Band;
 };
 
-// One card or a stack, whose cards share one width.
 type Cell = { cards: Card[]; start: number; min: number; max: number };
 type Line = { cells: Cell[]; widths: number[] };
 
-// The narrowest a card is packed.
 const leastWidth = ({ start, min }: TidySizing, small: boolean) =>
     Math.min(start, Math.max(min, small ? 0 : Math.ceil(LEAST_WIDTH_SHARE * start)));
 
-/** Whether the packer may give the card the width `w`, which it now has. */
 export const takesWidth = (ctx: TidyContext, id: string, w: number): boolean => {
     const sizing = ctx.sizing(id, w);
     return !sizing || (w >= leastWidth(sizing, isSmallKind(ctx.kind(id))) && w <= sizing.max);
@@ -108,13 +94,11 @@ const cardOf = (state: RowsState, ctx: TidyContext, id: string): Card => {
         return { id, kind, small, turn, start: w, min: w, max: w, bandAt: () => tidyBand(size) };
     }
     const { start, max } = sizing;
-    // How far the card's measured height is from its estimate, which holds at
-    // its other widths too. A small card shorter than its estimate saved a line
-    // of text at that width alone.
+    // How far the card's measured height is from its estimate, which is taken to hold at its other
+    // widths. A small card shorter than its estimate saved a line of text at that width alone.
     const measured = size.flex && size.fitAt === size.w ? tidyBand(size) : null;
     const error = measured ? measured.min - sizing.bandAt(size.w).min : 0;
     const off = small ? Math.max(0, error) : error;
-    // The same widths are costed on many candidate lines.
     const bands = new Map<number, Band>();
     const bandAt = (w: number) => {
         const known = bands.get(w);
@@ -132,7 +116,6 @@ const cardOf = (state: RowsState, ctx: TidyContext, id: string): Card => {
     return { id, kind, small, turn, start, min, max: Math.max(start, max), bandAt };
 };
 
-// A cell of `cards`, or null when no width suits them all.
 const cellOf = (cards: Card[]): Cell | null => {
     const min = Math.max(...cards.map((card) => card.min));
     const max = Math.min(...cards.map((card) => card.max));
@@ -145,16 +128,12 @@ const cellOf = (cards: Card[]): Cell | null => {
     };
 };
 
-// The band of cards standing one under the other.
 const stackBand = (bands: Band[]): Band => {
     const total = (key: keyof Band) =>
         bands.reduce((sum, band) => sum + band[key], 0) + GAP * (bands.length - 1);
     return { min: total('min'), max: total('max'), ideal: total('ideal') };
 };
 
-// The height of a line whose cells have these bands. A tall cell comes down to
-// where the others can reach, and past their bands no further than its own
-// least height, which the others are then raised to.
 const lineHeight = (bands: Band[]): number => {
     const lo = Math.max(...bands.map((band) => band.min));
     const hi = Math.min(...bands.map((band) => band.max));
@@ -165,14 +144,11 @@ const lineHeight = (bands: Band[]): number => {
 
 const bandOf = ({ cards }: Cell, w: number) => stackBand(cards.map((card) => card.bandAt(w)));
 
-// How many of the first cards of `run` are small cards of one question.
 const smallRun = (run: Card[]): number => {
     const end = run.findIndex((card) => !card.small || card.turn !== run[0].turn);
     return end < 0 ? run.length : end;
 };
 
-// The first small cards of one question in `run` that can stand within `over`
-// rows of the tallest `tall` can be. One card is no stack.
 const stackBeside = (run: Card[], tall: Card | undefined, over: number) => {
     if (!tall) return [];
     const room = tall.bandAt(tall.start).max + over;
@@ -185,8 +161,6 @@ const stackBeside = (run: Card[], tall: Card | undefined, over: number) => {
     return count > 1 ? run.slice(0, count) : [];
 };
 
-// The cards of a line grouped into cells, with the small cards on one side of
-// each taller card stacked.
 const stacked = (cards: Card[], side: 'before' | 'after', over: number): Card[][] => {
     const cells: Card[][] = [];
     let i = 0;
@@ -203,9 +177,6 @@ const stacked = (cards: Card[], side: 'before' | 'after', over: number): Card[][
     return cells;
 };
 
-// The ways to set `cards` on one line. Each card has a cell of its own, or the
-// small cards stack on one side of the taller ones, within their height or a
-// little over it. A taller card is then raised, which lineCost charges for.
 const formsOf = (cards: Card[]): Cell[][] =>
     [
         cards.map((card) => [card]),
@@ -220,8 +191,6 @@ const formsOf = (cards: Card[]): Cell[][] =>
 
 const sum = (list: number[]) => list.reduce((total, each) => total + each, 0);
 
-// The weight each cell shares a line by. Cells of one kind weigh the same, so
-// they come out the same width to a cell. A table's columns set its own.
 const weightsOf = (cells: Cell[]): number[] => {
     const alike = (cell: Cell) => cells.filter((o) => o.cards[0].kind === cell.cards[0].kind);
     return cells.map((cell) => {
@@ -231,8 +200,6 @@ const weightsOf = (cells: Cell[]): number[] => {
     });
 };
 
-// Shares `total` cells out by weight, each cell within its widths. The cells
-// left over go to the left.
 const shareOut = (cells: Cell[], total: number): number[] => {
     const weights = weightsOf(cells);
     const widths = cells.map((cell) => cell.min);
@@ -249,11 +216,9 @@ const shareOut = (cells: Cell[], total: number): number[] => {
     return widths;
 };
 
-// The widths that set `cells` on one line of `cols`, or null when they do not
-// fit. They end at the view's edge when their widest widths reach it. Cells
-// that cannot reach it, and a lone card another can still follow, keep their
-// start widths. A lone card too wide for the view keeps its start width, and
-// the board draws it at `cols`.
+// The widths that set `cells` on one line of `cols`, or null when they do not fit. Cells that
+// cannot reach the view's edge, and a lone card another can still follow, keep their start widths.
+// A lone card too wide for the view does too, and the board draws it at `cols`.
 const widthsFor = (cells: Cell[], cols: number): number[] | null => {
     const room = cols - GAP * (cells.length - 1);
     const starts = cells.map((cell) => cell.start);
@@ -263,7 +228,6 @@ const widthsFor = (cells: Cell[], cols: number): number[] | null => {
     return (fills && !open) || sum(starts) > room ? shareOut(cells, room) : starts;
 };
 
-// Whether the line is one key number and one chart that answer one question.
 const isPair = (cells: Cell[]): boolean => {
     const cards = cells.flatMap((cell) => cell.cards);
     return (
@@ -274,23 +238,19 @@ const isPair = (cells: Cell[]): boolean => {
     );
 };
 
-// The most rows a line may raise its small cards.
 const raiseOf = (cells: Cell[]): number => (isPair(cells) ? RAISE_PAIR : RAISE_MOST);
 
-// The tallest a cell of small cards is raised to at `w`. Other cells have no
-// such limit.
 const reachOf = (cell: Cell, w: number, raise = RAISE_MOST): number =>
     cell.cards[0].small ? bandOf(cell, w).ideal + raise * cell.cards.length : Infinity;
 
-// Whether the line would raise a small card past its reach.
 const stretches = (cells: Cell[], widths: number[], raise = raiseOf(cells)): boolean => {
     const height = lineHeight(cells.map((cell, c) => bandOf(cell, widths[c])));
     return cells.some((cell, c) => height > reachOf(cell, widths[c], raise));
 };
 
-// `widths` with the tallest cells narrowed until no small card is stretched,
-// since a narrower chart is a lower one. With `fills` the small cards take the
-// cells it gives up. Null where that does not reach.
+// `widths` with the tallest cells narrowed until no small card is stretched, since a narrower chart
+// is a lower one. With `fills` the small cards take the cells it gives up. Null where that does not
+// reach.
 const lowered = (
     cells: Cell[],
     widths: number[],
@@ -313,12 +273,11 @@ const lowered = (
     return next;
 };
 
-// The widths that set `cells` on one line of `cols` with no small card
-// stretched: those of widthsFor, narrowed where they must be, then those with
-// the small cards no wider than they start, where their words wrap and they need
-// more height, and short of that widths near the start widths, whose line ends
-// early. A key number and its question's chart are raised past RAISE_MOST only where that alone sets them on
-// one line. Null where nothing does.
+// The widths that set `cells` on one line of `cols` with no small card stretched, or null. It tries
+// widthsFor narrowed where needed, then small cards no wider than they start, where their words
+// wrap and they need more height, then widths near the start widths, whose line ends early. A key
+// number and its question's chart are raised past RAISE_MOST only where that alone sets them on one
+// line.
 const widthsOf = (cells: Cell[], cols: number): number[] | null => {
     const widths = widthsFor(cells, cols);
     if (!widths || cells.length === 1) return widths;
@@ -336,12 +295,10 @@ const widthsOf = (cells: Cell[], cols: number): number[] | null => {
     return within(RAISE_MOST) ?? (isPair(cells) ? within(RAISE_PAIR) : null);
 };
 
-// How far a line reaches.
 const lengthOf = (widths: number[]) => sum(widths) + GAP * (widths.length - 1);
 
-// What a line costs, in empty cells. It adds up the sheet the line takes (so
-// height leads), the space past its last card, and the space a card is raised
-// by past its own band.
+// What a line costs, in empty cells: the sheet it takes (so height leads), the space past its last
+// card, and the space a card is raised by past its band.
 const lineCost = (cells: Cell[], widths: number[], cols: number): number => {
     const bands = cells.map((cell, c) => bandOf(cell, widths[c]));
     const height = lineHeight(bands);
@@ -353,14 +310,11 @@ const lineCost = (cells: Cell[], widths: number[], cols: number): number => {
     );
 };
 
-// Whether a line from `from` to `end` starts a question beside another's cards
-// and leaves the rest of it for the next line.
 const splits = (cards: Card[], from: number, end: number) =>
     end < cards.length &&
     cards[end].turn === cards[end - 1].turn &&
     cards[from].turn !== cards[end - 1].turn;
 
-// Cuts `cards`, in order, into the lines of least total cost.
 const packLines = (cards: Card[], cols: number): Line[] => {
     type Best = { cost: number; from: number; line: Line | null };
     const best: Best[] = [{ cost: 0, from: 0, line: null }];
@@ -387,13 +341,11 @@ const packLines = (cards: Card[], cols: number): Line[] => {
     return lines;
 };
 
-// The right edges of a line's cells.
 const edgesOf = (widths: number[]): number[] => {
     let x = -GAP;
     return widths.map((w) => (x += GAP + w));
 };
 
-// The lines `row` is drawn on at `cols`.
 const drawnLines = (state: RowsState, row: string[][], cols: number): string[][][] => {
     const { rects } = rectsOf({ ...state, rows: [row] }, cols);
     const lines: string[][][] = [];
@@ -405,15 +357,14 @@ const drawnLines = (state: RowsState, row: string[][], cols: number): string[][]
     return lines;
 };
 
-// The right edges of the last line `row` is drawn on at `cols`.
 const edgesUnder = (state: RowsState, row: string[][] | undefined, cols: number): number[] => {
     const line = row && drawnLines(state, row, cols).at(-1);
     return line ? edgesOf(line.map((cell) => Math.max(...cell.map((id) => state.size[id].w)))) : [];
 };
 
-// The widths of a line that does not reach the edge of the view, with each
-// cell's right edge moved to the nearest of `above` within SNAP cells. Widths
-// that would stretch a small card are left as they were.
+// The widths of a line that does not reach the edge of the view, with each right edge moved to the
+// nearest of `above` within SNAP cells. Widths that would stretch a small card are left as they
+// were.
 const snapped = ({ cells, widths }: Line, above: number[], cols: number): number[] => {
     if (lengthOf(widths) >= cols) return widths;
     let x = 0;
@@ -430,9 +381,6 @@ const snapped = ({ cells, widths }: Line, above: number[], cols: number): number
     return stretches(cells, next) ? widths : next;
 };
 
-// The height of each card of a stack that stands `height` rows tall. Within
-// the cards' bands the difference is shared by the room each has, and past
-// them the rest is shared evenly.
 const stackHeights = (bands: Band[], height: number): number[] => {
     const whole = stackBand(bands);
     const diff = clamp(height, whole.min, whole.max) - whole.ideal;
@@ -445,8 +393,6 @@ const stackHeights = (bands: Band[], height: number): number[] => {
     );
 };
 
-// Shares `amount` whole rows in proportion to `room`, largest remainder
-// first, ties to the card lower in the stack.
 const shareByRoom = (amount: number, room: number[]) => {
     const total = sum(room);
     if (!amount || !total) return room.map(() => 0);
@@ -468,9 +414,9 @@ const shareByRoom = (amount: number, room: number[]) => {
 
 const sameRow = (a: string[][], b: string[][]) => JSON.stringify(a) === JSON.stringify(b);
 
-// The widths a line already stands at, or null when it is new. A line the
-// packer filled keeps them while its cards may have them, so a card that came
-// out a little wider than its placeholder's guess moves nothing beside it.
+// The widths a line already stands at, or null when it is new. A line the packer filled keeps them
+// while its cards may have them, so a card a little wider than its placeholder's guess moves
+// nothing beside it.
 const standsAt = (
     state: RowsState,
     { cells }: Line,
@@ -488,7 +434,6 @@ const standsAt = (
     return taken && lengthOf(widths) === cols && !stretches(cells, widths) ? widths : null;
 };
 
-/** Whether the packed line of `id` would stand a small card too tall. */
 export const isStretched = (state: RowsState, ctx: TidyContext, id: string): boolean => {
     const row = state.rows.find((each) => holds(each, (o) => o === id));
     if (!row || isReaders(state, row)) return false;
@@ -504,13 +449,9 @@ export const isStretched = (state: RowsState, ctx: TidyContext, id: string): boo
     );
 };
 
-// The height cards take one under the other.
 const stackedHeight = (sizes: CardSize[]): number =>
     sum(sizes.map((size) => shownHeight(size) + GAP)) - GAP;
 
-// Sets a line's widths, and the height each card is expected to stand at. A
-// line already laid with these cards and widths keeps its heights too, unless a
-// small card took the place of a taller one.
 const layLine = (
     state: RowsState,
     { cells, widths }: Line,
@@ -545,7 +486,6 @@ const layLine = (
     return next;
 };
 
-// The height a line stands at.
 const standing = (state: RowsState, row: string[][]): number =>
     Math.max(...row.map((cell) => stackedHeight(cell.map((id) => state.size[id]))));
 
@@ -553,9 +493,8 @@ const isReaders = (state: RowsState, row: string[][]) =>
     row.some((cell) => cell.some((id) => state.size[id].mine));
 
 /**
- * Packs the rows that hold a card of `ids`, or every row, for the view width
- * `ctx.cols`. Rows that follow one another are cut into lines as one run. A
- * row that is the reader's keeps its place and ends the run before it.
+ * Packs the rows with a card of `ids`, or every row. Rows that follow one another are cut into
+ * lines as one run. A row that is the reader's keeps its place and ends the run before it.
  */
 export const packRows = (
     state: RowsState,
@@ -590,10 +529,9 @@ export const packRows = (
 };
 
 /**
- * Tidy, at the view width `ctx.cols`. It drops every size and place the reader
- * chose but the order, and packs the whole board. A card keeps a height or a
- * row count they chose where its line has room for it, so one they resized is
- * marked `tidied`.
+ * Tidy. It drops every size and place the reader chose but the order, and packs the whole board. A
+ * card keeps a height or a row count they chose where its line has room for it, so one they resized
+ * is marked `tidied`.
  */
 export const tidyWidths = (state: RowsState, ctx: TidyContext): RowsState => {
     let next = state;
@@ -608,11 +546,6 @@ export const tidyWidths = (state: RowsState, ctx: TidyContext): RowsState => {
     return packRows(next, ctx);
 };
 
-/**
- * The cards of the row at `r` and of the rows after it, to the end of the
- * question its last card answers. They are packed together when that row loses
- * a card or a card of it takes another width.
- */
 export const followers = (
     rows: string[][][],
     r: number,
@@ -627,11 +560,10 @@ export const followers = (
 };
 
 /**
- * Makes room on each line the reader changed since `before`. A card that no
- * longer fits beside theirs keeps its place, and the line's other cards narrow,
- * down to their least widths. A card the reader resized keeps its width, and
- * one they moved narrows last. Cards that cannot fit even so run onto another
- * line. As the reader's card narrows again the others take back their widths.
+ * Makes room on each line the reader changed since `before`. The line's other cards narrow, down to
+ * their least widths. A card the reader resized keeps its width, and one they moved narrows last.
+ * Cards that cannot fit even so run onto another line. As the reader's card narrows again the
+ * others take back their widths.
  */
 export const giveWay = (state: RowsState, ctx: TidyContext, before: RowsState): RowsState => {
     const { cols } = ctx;
@@ -681,8 +613,6 @@ export const giveWay = (state: RowsState, ctx: TidyContext, before: RowsState): 
     return next;
 };
 
-// The cards that gave way keep the widths they gave way to, and are levelled to
-// the reader's card once they have measured themselves.
 const gaveWay = (state: RowsState): RowsState => {
     let next = state;
     for (const [id, { gave, ...size }] of Object.entries(state.size)) {
@@ -692,10 +622,8 @@ const gaveWay = (state: RowsState): RowsState => {
 };
 
 /**
- * Closes the lines a reader's change broke, once they let go. The line their
- * card stands on keeps its cards, which give way to it (giveWay). The cards it
- * pushed onto another line leave the row, and they and each row of `before`
- * that lost a card are packed again.
+ * Closes the lines a reader's change broke, once they let go. Cards pushed onto another line leave
+ * the row, and they and each row of `before` that lost a card are packed again.
  */
 export const settleRows = (
     changed: RowsState,
@@ -709,7 +637,6 @@ export const settleRows = (
         const lines = drawnLines(state, row, ctx.cols);
         const pushed = lines.filter((line) => !isReaders(state, line));
         loose.push(...pushed.map((line) => line[0][0]));
-        // The reader's lines of a row stay one row where nothing parts them.
         return pushed.length ? lines : [row];
     });
     const rowOf = (id: string) => rows.findIndex((row) => holds(row, (o) => o === id));
@@ -729,8 +656,8 @@ const holds = (row: string[][], test: (id: string) => boolean) =>
     row.some((cell) => cell.some(test));
 
 /**
- * Hands each line with a card the reader moved or resized over to them. Its
- * other cards keep their sizes, and it is not levelled.
+ * Hands each line with a card the reader moved or resized over to them. Such a line is not
+ * levelled.
  */
 export const releaseRows = (state: RowsState): RowsState => {
     let next = state;
@@ -744,13 +671,10 @@ export const releaseRows = (state: RowsState): RowsState => {
     return next;
 };
 
-// Whether the packer laid the row as a line that ends at the view's edge.
 const isFull = (state: RowsState, row: string[][], cols: number): boolean =>
     row.flat().every((id) => state.size[id].packed) &&
     lengthOf(row.map((cell) => Math.max(...cell.map((id) => state.size[id].w)))) === cols;
 
-// The first cell of `run` for a line `height` tall. Small cards of one question
-// stack until they reach it, and none is made where they cannot.
 const besideOf = (run: Card[], height: number): Cell | null => {
     for (let count = 1; count <= (run[0].small ? smallRun(run) : 1); count++) {
         const cell = cellOf(run.slice(0, count));
@@ -761,9 +685,8 @@ const besideOf = (run: Card[], height: number): Cell | null => {
     return null;
 };
 
-// The new cells that fit on the reader's line `row` beside its cards, with the
-// width of each. A line whose card the reader resized takes none, and one too
-// tall for the small cards takes none of those.
+// The new cells that fit on the reader's line `row` beside its cards. A line whose card the reader
+// resized takes none, and one too tall for the small cards takes none of those.
 const fitBeside = (state: RowsState, row: string[][], cards: Card[], cols: number): Line => {
     const none: Line = { cells: [], widths: [] };
     const sized = holds(row, (id) => state.size[id].mine === 'sized');
@@ -783,13 +706,11 @@ const fitBeside = (state: RowsState, row: string[][], cards: Card[], cols: numbe
 };
 
 /**
- * Puts one question's new cards on the board, unpacked, and names the cards
- * whose rows are then to be packed. They go after the question's last card, or
- * where it has none after the row of `anchor`, the card it was asked about, or
- * at the end. They join the row they follow while it is still filling. After a
- * line that is full they open a row, so its cards stay where they are. After a
- * reader's, those that fit beside its cards take the room there and its height,
- * and the rest open a row.
+ * Puts one question's new cards on the board, unpacked, and names the cards whose rows are then to
+ * be packed. They go after the question's last card, else after the row of `anchor`, the card it
+ * was asked about, else at the end. They join a row that is still filling, take the room beside a
+ * reader's cards where they fit, and otherwise open a row, so the cards of a full line stay where
+ * they are.
  */
 export const insertCards = (
     state: RowsState,
@@ -850,11 +771,6 @@ export const insertCards = (
     return { state: { ...state, size, rows }, joined: rows[host].flat() };
 };
 
-/**
- * Takes the cards of one question out of the rows and packs them as one run at
- * the place of the first of them in reading order. A card the reader sized
- * keeps its size.
- */
 export const gather = (state: RowsState, ids: string[], ctx: TidyContext): RowsState => {
     const set = new Set(ids);
     const order = readingOrder(state.rows).filter((id) => set.has(id));
@@ -880,8 +796,6 @@ export const gather = (state: RowsState, ids: string[], ctx: TidyContext): RowsS
         { ...ctx, sizing: (id, w) => (sized(id) ? null : ctx.sizing(id, w)) },
         set,
     );
-    // A line that holds a card the reader sized is not levelled, so its cards
-    // stand at their own heights.
     for (const row of next.rows.filter((each) => holds(each, (id) => set.has(id) && sized(id)))) {
         for (const id of row.flat()) {
             next = withSize(next, id, sized(id) ? state.size[id] : withoutLine(next.size[id]));
@@ -891,10 +805,9 @@ export const gather = (state: RowsState, ids: string[], ctx: TidyContext): RowsS
     return packRows(next, ctx, new Set(thinned.filter((id) => !set.has(id))));
 };
 
-// The heights packing may give a card at the width it was measured at. A shape
-// card goes no lower than its `tidyMin`, so a table keeps every row it shows. A
-// content card carries at most CONTENT_PAD rows over its need. A card that has
-// not reported is fixed at its own height, whatever its line's.
+// The heights packing may give a card at the width it was measured at. A shape card goes no lower
+// than its `tidyMin`, so a table keeps every row it shows. A card that has not reported is fixed at
+// its height, whatever its line's.
 const tidyBand = (size: CardSize): Band => {
     const { flex } = size;
     if (!flex) {
@@ -909,9 +822,8 @@ const tidyBand = (size: CardSize): Band => {
     return { min: flex.min, max, ideal: Math.min(max, Math.max(flex.min, flex.ideal)) };
 };
 
-// Each card's height on one line, from the cards' bands alone. A line of one
-// cell has nothing to level against, so a card keeps a height inside its band
-// and takes its ideal from outside it.
+// A line of one cell has nothing to level against, so a card keeps a height inside its band and
+// takes its ideal from outside it.
 const rowTargets = (state: RowsState, row: string[][]): Map<string, number> => {
     const targets = new Map<string, number>();
     const theirs = row.filter((cell) => cell.some((id) => !state.size[id].packed));
@@ -941,8 +853,6 @@ const rowTargets = (state: RowsState, row: string[][]): Map<string, number> => {
     return targets;
 };
 
-// Gives a card its height on its line. Within its band a shape card receives an
-// ask and a content card a pad, and past it the slot is raised around the card.
 const stand = (state: RowsState, id: string, h: number): RowsState => {
     const size = state.size[id];
     if (!size.flex) return state;
@@ -954,11 +864,6 @@ const stand = (state: RowsState, id: string, h: number): RowsState => {
         : next;
 };
 
-/**
- * Evens the heights inside each row, or only the rows at the indexes given,
- * from each card's `flex` alone, so a levelled row levelled again is left as it
- * is. A card with no `flex` yet is left alone.
- */
 export const levelRows = (state: RowsState, rows?: number[]): RowsState => {
     let next = state;
     for (const r of rows ?? state.rows.keys()) {
@@ -968,9 +873,9 @@ export const levelRows = (state: RowsState, rows?: number[]): RowsState => {
 };
 
 /**
- * The indexes of the rows to level: those the packer laid whose every card has
- * measured itself at its width. On the reader's line that is so of the cards
- * the packer put beside theirs, which alone are levelled.
+ * The indexes of the rows to level: those the packer laid whose every card has measured itself at
+ * its width. On the reader's line only the cards the packer put beside theirs count, and those
+ * alone are levelled.
  */
 export const measuredRows = (state: RowsState): number[] =>
     state.rows.flatMap((row, r) =>
@@ -984,9 +889,8 @@ export const measuredRows = (state: RowsState): number[] =>
     );
 
 /**
- * Marks as the reader's each line of `ids` whose widths are neither those its
- * cards start at nor those the packer gives a line of that length. It is for a
- * save that does not hold the marks.
+ * Marks as the reader's each line of `ids` whose widths are neither those its cards start at nor
+ * those the packer gives a line of that length. It is for a save without the marks.
  */
 export const claimSizedRows = (
     state: RowsState,

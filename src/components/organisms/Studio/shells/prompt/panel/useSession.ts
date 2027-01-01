@@ -7,9 +7,8 @@ import { overviewOf, type SessionInput } from '@/lib/studio/sessionView';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 /**
- * The session panel's inputs from the Studio model. A streaming reply's
- * words stay out of the model (replyStream.ts), so the overview rebuilds on
- * new steps, cards and turns and not on each word of a reply.
+ * A streaming reply's words stay out of the model (replyStream.ts), so the overview rebuilds on new
+ * steps, cards and turns and not on each word of a reply.
  */
 export const useSession = () => {
     const model = useStudioModel();

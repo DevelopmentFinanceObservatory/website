@@ -8,15 +8,7 @@ import { isLayoutEventName, layoutEventProblem } from '@/lib/events/studioLayout
 import { track, userWho } from '@/lib/events/track';
 import { problem, requestInvalidProblem } from '@/lib/proxy/problem';
 
-/**
- * Usage-event intake (POST /api/events) for the browser side of
- * src/lib/events. Body: `{ name, props?, visitorId?, page? }`. The name must
- * be one the site's pages send (BROWSER_EVENT_NAMES); the Prompt layout's
- * events take only their listed members (STUDIO_LAYOUT_EVENTS); props are
- * capped so a stray payload can't bloat the table. Answers 204 for an event taken, and a problem document
- * (`request_invalid`, `payload_too_large`) for one refused; the page never
- * waits on either, and the route answers once the event is written.
- */
+/** Takes only names the site's pages send, with capped props. The page never waits on it. */
 const MAX_ID = 64;
 const MAX_PAGE = 300;
 
@@ -58,9 +50,7 @@ export const POST = async (request: Request) => {
     // A failed or stalled session read records the event as a signed-out one.
     const session = await boundedLookup(getSession, null, 'events: session read');
 
-    // Awaited, so the insert finishes while the request still holds the
-    // instance's CPU: Cloud Run throttles an instance once its response is sent.
-    // The page sends with keepalive and never waits on the answer.
+    // Awaited, since Cloud Run throttles an instance's CPU once its response is sent.
     await track(name, props, {
         ...userWho(session?.user),
         visitorId: clip(body?.visitorId, MAX_ID),

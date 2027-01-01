@@ -1,8 +1,3 @@
-/**
- * The chips after an answer: a `suggestions` frame split into prompt
- * follow-ups and `apply_choice` chips, and the transcript after the harness
- * refuses a chip.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

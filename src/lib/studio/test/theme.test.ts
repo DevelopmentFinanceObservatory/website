@@ -1,8 +1,6 @@
 /**
- * `theme.ts`: every palette carries ten distinct series colours, so a chart
- * of up to ten series never draws two the same, and the first eight stay the
- * colours saved charts were drawn in. Muted text and captions read at
- * 4.5:1 on every card face, and an outline's label on the outline's.
+ * Every palette has ten distinct series colours, so a chart of up to ten series never draws two the
+ * same. Text reads at 4.5:1 on every card face, and an outline's label on the outline's.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -79,8 +77,7 @@ test('a palette spun off a custom accent has ten of its own', () => {
 
         const bases = palette.slice(0, CHART_LINES).map(([base]) => base);
 
-        // A dark or grey accent used to collapse into seven shades of
-        // itself — the same bug the presets were fixed for (QA-84).
+        // A dark or grey accent must not collapse into shades of itself.
         assert.ok(closest(bases) > 12, `${accent} gave two colours ${closest(bases)} apart`);
     }
 });
@@ -204,7 +201,6 @@ test('muted text and captions hold 4.5:1 on their card', () => {
     }
 });
 
-// The card's face as an outline shows it, thinned over the canvas's #f7f7ee.
 const outlineFace = (derived: ReturnType<typeof deriveTheme>): string => {
     const share = parseFloat(themeVars(derived)['--th-outline-face']!) / 100;
     const at = (hex: string, i: number) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
@@ -233,9 +229,7 @@ test('an outline’s label holds 4.5:1 on the outline, and is the house stone on
 });
 
 test('the default caption darkens to the floor and keeps its cool grey', () => {
-    // #abb4b7 scaled toward black, on white and on the showcase face.
     assert.equal(deriveTheme(DEFAULT_THEME).caption, '#727779');
     assert.equal(deriveTheme(DEFAULT_THEME, '#f6f6e8').caption, '#6c7173');
-    // Muted already clears the floor and stays the house stone.
     assert.equal(deriveTheme(DEFAULT_THEME, '#f6f6e8').muted, '#5e5e52');
 });

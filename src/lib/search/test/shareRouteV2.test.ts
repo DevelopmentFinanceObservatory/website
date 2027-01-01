@@ -1,8 +1,6 @@
 /**
- * POST /api/share (src/app/api/share/route.ts) for a v2 answer's share
- * (`identity_version: 2`), stored through createSearchVersionShare. The route is
- * bundled with its platform and store modules stubbed, and its request readers
- * are the real ones.
+ * The route is bundled with its platform and store modules stubbed, and its request readers are the
+ * real ones.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -108,7 +106,6 @@ const share = (body = shareBody()) =>
         }),
     );
 
-// What createSearchVersionShare throws for the 'refused on route 8' query.
 const failWith = (failure: Error) => {
     (globalThis as { shareRouteFailure?: Error }).shareRouteFailure = failure;
 };

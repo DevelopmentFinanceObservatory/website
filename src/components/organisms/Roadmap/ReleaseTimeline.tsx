@@ -19,15 +19,11 @@ export const formatReleaseDate = (iso: string): string =>
 
 type ReleaseTimelineProps = {
     releases: ReleaseEntry[];
-    // The track's categories, for the chips under each card.
     groups: RoadmapGroupChip[];
     onOpen: (release: ReleaseEntry) => void;
     onFilter: (group: RoadmapGroup) => void;
 };
 
-// The released items, newest first, grouped by year. Each card links to its
-// release's permalink and opens the release panel in place; its category
-// chips link to the Released view filtered to that category.
 const ReleaseTimeline = ({ releases, groups, onOpen, onFilter }: ReleaseTimelineProps) => {
     if (releases.length === 0) {
         return <p className={styles.empty}>No releases here yet.</p>;

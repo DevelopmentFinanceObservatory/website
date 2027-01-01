@@ -33,8 +33,7 @@ const card = (overrides: Partial<DisclosedCard> = {}): DisclosedCard => ({
     ...overrides,
 });
 
-// Each row: what a card is, the card, and the fields of its disclosure the
-// row checks, or null when the card is left out.
+// The expected fields are null when the card is left out.
 for (const [label, input, expected] of [
     [
         'takes the title the share saved, and captions the table by it',
@@ -108,7 +107,6 @@ for (const [label, input, expected] of [
     });
 }
 
-// Each row: what the heading names, the heading, the window and the summary.
 for (const [label, heading, window, expected] of [
     [
         'the same years as a span',

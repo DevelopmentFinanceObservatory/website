@@ -6,8 +6,6 @@
     width: 100%;
 }
 
-// The field on the dark ground is a shade darker than the hero, with a thin
-// lighter edge that turns light while the list is open.
 .field {
     @include flex(row, flex-start, center);
 
@@ -24,8 +22,8 @@
         border-color: var(--color-stone-light);
     }
 
-    // The list is open only while the field has focus, so this rule comes
-    // after :focus-within, at the same specificity, to win over it.
+    // The list is open only while the field has focus, so this rule comes after `:focus-within`, at
+    // the same specificity, to win over it.
     &.fieldOpen {
         border-color: var(--color-bg);
     }
@@ -58,8 +56,7 @@
     }
 }
 
-// The cross that clears the field, at its right while it holds text or
-// picks. Its selector outranks the Button atom's layout and hover rules.
+// This selector outranks the Button atom's layout and hover rules.
 .search .field .clear {
     --plain-color: var(--color-stone-light);
 
@@ -75,8 +72,6 @@
         --plain-color: var(--color-bg);
     }
 
-    // The cross brightens on hover, at full opacity.
-
     @media (hover: hover) {
         &:hover {
             --plain-color: var(--color-bg);
@@ -86,8 +81,7 @@
     }
 }
 
-// The publishers under the field, over whatever follows the hero. The
-// component sets top, left and width from the field's place on screen.
+// The component sets top, left and width from the field's place on screen.
 .list {
     position: fixed;
     z-index: $z-header + 2; // over the feedback widget ($z-header + 1) and the footer
@@ -138,7 +132,6 @@
     min-width: 0;
 }
 
-// The tick's place, kept while unpicked so the names line up.
 .mark {
     @include flex(row, center, center);
 

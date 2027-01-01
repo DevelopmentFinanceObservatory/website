@@ -1,9 +1,6 @@
 @use "mixins" as *;
 @use "../../textFloor" as *;
 
-// The card page of the session panel. It sits inside the panel's root, which
-// sets the type roles and the `--sp-*` colours.
-
 .page {
     display: contents;
 }
@@ -14,8 +11,6 @@
     line-height: rem(16);
     letter-spacing: -0.02em;
 }
-
-// ---- origin
 
 .origin {
     display: flex;
@@ -67,8 +62,6 @@
     padding: 0 rem(8);
 }
 
-// ---- actions
-
 .actions {
     display: flex;
     flex-direction: column;
@@ -82,7 +75,6 @@
     gap: rem(4);
 }
 
-// Three buttons share the row in equal parts, whatever their labels.
 .share {
     flex: 1 1 0;
     justify-content: center;
@@ -118,20 +110,16 @@
     padding: rem(8) rem(4) 0;
 }
 
-// ---- what it measures
-
 .measures {
     margin-top: rem(2);
 }
 
-// A value wraps at spaces; a single word longer than the column breaks only
-// when nothing else fits.
 .value {
     overflow-wrap: break-word;
 }
 
-// `Change` floats at the right of the value's first line (Pairs' action
-// slot). Its hit area reaches 24 px without moving the line.
+// `Change` floats at the right of the value's first line (Pairs' action slot). Its hit area reaches
+// 24 px without moving the line.
 .change {
     @extend %mono;
 
@@ -152,9 +140,8 @@
     }
 }
 
-// An open picker is marked by its frame and by the link's `aria-expanded`;
-// the link keeps the closed colour, which passes 4.5:1 on every ground it
-// sits on, and takes the frame's colour in its underline.
+// The open link keeps the closed colour, which passes 4.5:1 on every ground it sits on, and takes
+// the frame's colour in its underline.
 .changeOpen {
     text-decoration-color: var(--color-sage-dark);
     text-decoration-thickness: 2px;
@@ -193,13 +180,10 @@
     color: var(--color-red);
 }
 
-// ---- the picker
-
-// The frame never outgrows the visible panel, so `Apply` stays in view: the
-// choices scroll inside it (`.placeList`) and the foot stays put. The open
-// picker carries the selected card's mark (Whiteboard), 2 px of sage, and
-// `--sp-run` marks what is running. The padding gives up the border's second
-// pixel, so the frame keeps its size.
+// The frame never outgrows the visible panel, so `Apply` stays in view and the choices scroll
+// inside it (`.placeList`). Its border is the selected card's mark (Whiteboard), 2 px of sage,
+// since `--sp-run` marks what is running. The padding gives up the border's second pixel, so the
+// frame keeps its size.
 .picker {
     display: flex;
     flex-direction: column;
@@ -221,8 +205,6 @@
     justify-content: flex-end;
     gap: rem(6);
 
-    // The shared Button's label follows the site's sizing; the panel's floor
-    // applies to it here.
     > button,
     > button * {
         font-size: rem-floor(11);
@@ -294,7 +276,6 @@
     }
 }
 
-// Two selects side by side: From and To.
 .yearsPick {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -336,8 +317,6 @@
     border-radius: rem(4);
 }
 
-// About eight rows of 24 px show before the list scrolls, fewer where the
-// frame's own cap is lower.
 .placeList {
     display: flex;
     flex: 1 1 auto;
@@ -361,8 +340,6 @@
     line-height: rem(16);
     color: var(--color-red);
 }
-
-// ---- notes, sources, cite, made
 
 .subLabel {
     @extend %mono;
@@ -452,7 +429,6 @@
     gap: rem(8);
 }
 
-// The fold's list shows only while the fold is open.
 .made[hidden] {
     display: none;
 }
@@ -498,10 +474,9 @@
 }
 
 @media (pointer: coarse) {
-    // The picker's own controls reach 40 px. The shared Button clips its
-    // overflow, so `Cancel` and `Apply` grow to 40 px high themselves; the
-    // segment's buttons stand outside its clip and take the same layer as
-    // the panel's other controls.
+    // The shared Button clips its overflow, so `Cancel` and `Apply` grow to 40 px high themselves.
+    // The segment's buttons stand outside its clip and take the same layer as the panel's other
+    // controls.
     .pickerFoot > button {
         min-height: 40px;
     }

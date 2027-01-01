@@ -1,8 +1,4 @@
-/**
- * What a crawler is told: robots.txt keeps it off the routes for programs
- * only, so it can read the `noindex` on the routes that carry one, and the
- * sitemap lists pages it may fetch and index.
- */
+/** robots.txt must not block a route that has a `noindex`, since a crawler has to read it. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -36,8 +32,6 @@ const blocked = (path: string): boolean => {
     });
 };
 
-// The X-Robots-Tag next.config.ts sends for a path, matched the way Next
-// matches a header rule's `source`.
 const robotsHeader = (path: string): string | undefined =>
     noindexHeaders()
         .filter((rule) => getPathMatch(rule.source)(path) !== false)
@@ -89,7 +83,6 @@ test('/data says noindex in its headers exactly where its metadata does', () => 
         'q=aid+to+Ghana',
     ]) {
         const params = new URLSearchParams(search);
-        // The page's searchParams, as Next builds them from the URL.
         const query = searchParamsToUrlQuery(params);
 
         assert.deepEqual(dataPageQuery(params), query, search);

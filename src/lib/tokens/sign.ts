@@ -16,9 +16,8 @@ type TokenContext =
     | { tier: 'first-party'; sub: string; scopes: readonly Scope[] };
 type Signer = { key: KeyObject; kid: string; issuer: string; audience: string };
 
-/** Whether this server has the settings that sign visitor tokens. `register()`
- *  (src/instrumentation.ts) refuses a production start without them or with a key that cannot sign
- *  (visitorTokensProblem), so only a local server can lack them, and its calls then carry no token. */
+/** A production start is refused without these settings (`visitorTokensProblem`), so only a local
+ *  server can lack them, and its calls then have no token. */
 export const visitorTokensConfigured = (): boolean =>
     Boolean(process.env.DFO_TOKEN_SIGNING_KEY && process.env.DFO_TOKEN_ISSUER?.trim());
 
@@ -60,8 +59,8 @@ const parsedKey = (source: string): Pick<Signer, 'key' | 'kid'> => {
     return { key: createPrivateKey({ key: { kty, crv, x, y, d }, format: 'jwk' }), kid };
 };
 
-/** The key read from `source`. A parse error quotes the text around the
- *  fault, so every failure throws one fixed message and no `cause`. */
+/** A parse error quotes the text around the fault, so every failure throws one fixed message and no
+ *  `cause`. */
 const readKey = (source: string): Pick<Signer, 'key' | 'kid'> => {
     try {
         return parsedKey(source);
@@ -92,9 +91,7 @@ const signingKey = (): Signer => {
 
 const ecdsa = (key: KeyObject) => ({ key, dsaEncoding: 'ieee-p1363' }) as const;
 
-/** Why this server cannot sign visitor tokens, or null when it can: a setting is unset, the key does
- *  not parse, or a signature it makes does not verify against its own public half. The sentence
- *  quotes no part of the key. */
+/** Null when the server can sign. The sentence quotes no part of the key. */
 export const visitorTokensProblem = (): string | null => {
     if (!visitorTokensConfigured()) return TOKENS_UNCONFIGURED;
 

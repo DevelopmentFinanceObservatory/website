@@ -5,12 +5,9 @@ import CardHead from './CardHead';
 import styles from './LivePlaceholder.module.scss';
 import type { CardExtras } from './types';
 
-/**
- * A card with nothing to draw, as a card of a shared page whose data was
- * withdrawn is. It fills the box it is given and measures nothing, so the board
- * holds the size its author gave it. `extras` gives its owner the card's menu,
- * without what needs the data.
- */
+/** A card with nothing to draw, such as one of a shared page whose data was withdrawn. It measures
+ *  nothing, so the board keeps the size its author gave it. `extras` gives its owner the card's
+ *  menu, without what needs the data. */
 const UnavailableCard = ({
     title,
     message,

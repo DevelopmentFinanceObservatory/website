@@ -23,15 +23,13 @@ import { type Withheld, withholdWithdrawn } from '@/lib/studio/withdrawnCards';
 type UseConversationSaveArgs = {
     chat: ReturnType<typeof useChat>;
     doc: CanvasDocument;
-    // A shared view is read-only, so there is nothing to save and nowhere to
-    // save it.
     readOnly: boolean;
     initialLayout?: CardLayout;
     initialOrder?: string[][][];
     initialPads?: Record<string, number>;
     initialMine?: ReaderMarks;
-    // What withdrawn data hides (useWithdrawnCards): once every check has
-    // answered, as found so far, and what a save keeps of it.
+    // What withdrawn data hides (useWithdrawnCards): `settled` resolves once every check has
+    // answered, `withhold` leaves out what was found so far, and `mark` is what a save keeps of it.
     withdrawn: {
         settled: () => Promise<Withheld>;
         withhold: (saved: SavedConversation) => SavedConversation;
@@ -39,8 +37,6 @@ type UseConversationSaveArgs = {
     };
 };
 
-// The board a conversation opens with. The canvas reads it once each time
-// its `layout` object changes.
 type OpenedBoard = {
     layout: CardLayout;
     order?: string[][][];
@@ -48,15 +44,12 @@ type OpenedBoard = {
     mine?: ReaderMarks;
 };
 
-// No share was made, for a reason a second try may outlive.
 const SHARE_FAILED: ShareMint = { refusal: { code: 'failed' } };
 
 /**
- * The conversation as one saveable document (history save, share snapshot):
- * transcript, widgets, activity, the canvas document and the board's rows
- * and card sizes. Saves are debounced and keyed by a conversation id minted
- * on the first send; a Chat + Canvas share marks the transcript so everything
- * after stays private.
+ * The conversation as one saveable document. Saves are debounced and keyed by a conversation id
+ * minted on the first send. A Chat + Canvas share marks the transcript so everything after stays
+ * private.
  */
 export const useConversationSave = ({
     chat,
@@ -82,8 +75,6 @@ export const useConversationSave = ({
     }));
     const saveTimer = useRef(0);
     const { snapshot: takeChatSnapshot, withStreamedReply } = chat;
-    // The latest saveable state, refreshed by effect (the save fires from a
-    // timer, so it can't read render-time values).
     const snapshotRef = useRef<{
         messages: typeof chat.messages;
         widgets: typeof chat.widgets;
@@ -109,8 +100,8 @@ export const useConversationSave = ({
         >;
     } | null>(null);
 
-    // This page's writer id and snapshot sequence number, by which the
-    // server keeps an older save that lands last from changing anything.
+    // This page's writer id and snapshot sequence number, by which the server keeps an older save
+    // that lands last from changing anything.
     const [saveStamp] = useState(() => createSaveStamp());
 
     const buildSnapshot = useCallback((): SavedConversation | null => {
@@ -125,8 +116,6 @@ export const useConversationSave = ({
         return {
             id,
             ...takeChatSnapshot(),
-            // Full text — the header clamps visually (two lines); only a
-            // runaway prompt is cut, and well past what the header shows.
             ...savedTitle(snap.doc.conversationTitle, firstUser.text),
             updatedAt: Date.now(),
             ...saveStamp(),
@@ -155,14 +144,11 @@ export const useConversationSave = ({
         };
     }, [takeChatSnapshot, withStreamedReply, saveStamp]);
 
-    // Callers waiting on a conversation's next save (whenSaved).
     const [waiters] = useState(createSaveWaiters);
     const queueRef = useRef(createSaveQueue(undefined, pushConversation));
-    // What a save met that the reader is told (SaveNotice).
     const [met, setMet] = useState<{ id: string; notice: 'deleted' | 'behind' } | null>(null);
-    // The conversation whose session part another page wrote since this one
-    // opened it, until this page opens that one. A new object for each save
-    // that finds it so.
+    // The conversation whose session part another page wrote since this one opened it, until this
+    // page opens that one. A new object for each save that finds it so.
     const [behind, setBehind] = useState<{ id: string } | null>(null);
 
     const persistNow = useCallback(() => {
@@ -192,7 +178,6 @@ export const useConversationSave = ({
         saveTimer.current = window.setTimeout(persistNow, 600);
     }, [persistNow, readOnly]);
 
-    // Send the debounced save at once, for a page leaving the canvas.
     const flush = useCallback(() => {
         window.clearTimeout(saveTimer.current);
         persistNow();
@@ -200,20 +185,15 @@ export const useConversationSave = ({
 
     useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
-    // The prompts the last snapshot held, and how many carry their harness
-    // turn. A turn's stream changes the transcript faster than the save
-    // debounce, so a new prompt, and the turn index its stream names, are
-    // saved at once, keyed on the harness's index.
+    // The prompts the last snapshot had, and how many have their harness turn. A turn's stream
+    // changes the transcript faster than the save debounce, so a new prompt, and the turn index its
+    // stream names, are saved at once.
     const promptsRef = useRef(0);
-    // When the reader last chose a name. A new choice is saved at once too,
-    // since a stream holds the debounce back.
     const namedRef = useRef<number>(undefined);
 
-    // Any change worth keeping (a message, a widget, a pin) refreshes the
-    // snapshot and queues a save. A layout effect, so the snapshot takes a
-    // commit's transcript in the same commit phase as the reply store drops
-    // the text that transcript took (useChat's prune): no save timer runs
-    // between them, so a save holds that text once, in one of the two.
+    // A layout effect, so the snapshot takes a commit's transcript in the same commit phase as the
+    // reply store drops the text that transcript took (useChat's prune). No save timer runs between
+    // them, so a save has that text once.
     useLayoutEffect(() => {
         snapshotRef.current = {
             messages: chat.messages,
@@ -262,8 +242,6 @@ export const useConversationSave = ({
         chat.messages,
         chat.widgets,
         chat.activity,
-        // The harness canvas and the removals owed it ride in the chat's
-        // snapshot (takeChatSnapshot).
         chat.canvas,
         chat.owedRemovals,
         doc.pinnedIds,
@@ -286,7 +264,6 @@ export const useConversationSave = ({
         scheduleSave,
     ]);
 
-    // Card moves/resizes come straight from the canvas.
     const handleLayoutChange = useCallback(
         ({ layout, order, pads, mine }: SavedBoard) => {
             layoutRef.current = layout;
@@ -298,17 +275,14 @@ export const useConversationSave = ({
         [scheduleSave],
     );
 
-    // Share: a public copy of what's on screen (the header's Share for the
-    // whole thing, a card's menu for one card). A snapshot keeps the values
-    // it was made with. A live canvas or card redraws them when it opens.
+    // A public copy of what is on screen, for the whole canvas or one card. A snapshot keeps the
+    // values it was made with. A live canvas or card redraws them when it opens.
     const { addShareMark } = doc;
     const shareSnapshot = useCallback((): SavedConversation | null => {
         const saved = buildSnapshot();
 
         return saved && withhold(saved);
     }, [buildSnapshot, withhold]);
-    // The same once every check for withdrawn data has answered, as a share or
-    // a Library publish sends it.
     const publicSnapshot = useCallback(async (): Promise<SavedConversation | null> => {
         const saved = buildSnapshot();
 
@@ -344,9 +318,6 @@ export const useConversationSave = ({
                 });
                 const answer = readShareAnswer(res.ok, await res.json().catch(() => null));
 
-                // The conversation keeps every link made from it. A Chat +
-                // Canvas one also marks the transcript: everything after
-                // this point stays private (the link is a snapshot).
                 if ('id' in answer) {
                     const made: ShareMark = {
                         messageIndex: saved.messages.length,
@@ -367,9 +338,9 @@ export const useConversationSave = ({
                     if (conversationIdRef.current === saved.id) {
                         addShareMark(made);
                     } else if (!readOnly) {
-                        // The reader opened another conversation meanwhile, so
-                        // the link alone goes to the saved copy of this one.
-                        // With no stamp, it puts no later save of it out of date.
+                        // The reader opened another conversation meanwhile, so the link alone goes
+                        // to the saved copy of this one. With no stamp, it puts no later save of it
+                        // out of date.
                         void pushConversation({
                             ...saved,
                             updatedAt: made.at,
@@ -389,8 +360,6 @@ export const useConversationSave = ({
         [publicSnapshot, addShareMark, readOnly],
     );
 
-    // Start tracking a conversation: a fresh id (new prompt) or a saved one,
-    // with the document the server holds (`stored`).
     const track = useCallback(
         (
             id: string | null,
@@ -413,8 +382,6 @@ export const useConversationSave = ({
         [waiters],
     );
 
-    // `newer`, the document the server holds, with what this page changed and
-    // has not saved.
     const over = useCallback(
         (newer: SavedConversation): SavedConversation => {
             const page = buildSnapshot();
@@ -423,13 +390,11 @@ export const useConversationSave = ({
         },
         [buildSnapshot],
     );
-    // The reader read the notice of a newer session part and went on.
     const goOn = useCallback(() => setMet((now) => (now?.notice === 'behind' ? null : now)), []);
 
     const newer = behind !== null && behind.id === opened.id ? behind : null;
     const told: SaveNoticeKind | null = met !== null && met.id === opened.id ? met.notice : null;
 
-    // Once the page opens the newer document, the notice says so.
     const notice: SaveNoticeKind | null = told === 'behind' && newer === null ? 'opened' : told;
 
     return {
@@ -448,8 +413,6 @@ export const useConversationSave = ({
         handleLayoutChange,
         createShare,
         track,
-        // Resolves true once a save of conversation `id` lands, false if a
-        // save of it fails or the page tracks another conversation first.
         whenSaved: waiters.wait,
         conversationId: () => conversationIdRef.current,
     };

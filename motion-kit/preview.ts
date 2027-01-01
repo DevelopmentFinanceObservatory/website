@@ -1,22 +1,8 @@
 /**
- * `preview.html`, written beside a film's modules: one page that mounts the
- * film in a stand-in for Motion's stage and plays it from its cue sheet, so a
- * film can be checked in a browser before its modules go to Motion. It holds
- * every module inline and opens from disk.
- *
- * The stand-in implements the part of Motion's `kit` that the runtime and
- * the film's scenes call: `stage`, `module`, `json`, `css`, `h`, `el`,
- * `seg`, `lerp`, the `eo`, `ei`, `eio` and `eob` eases and `typist`. A
- * scene's own timing is absent: the page plays the cue sheet from 0 to the
- * runtime's `end`, when its last cue or camera hold ends. `?t=4.2` opens it
- * paused at 4.2 s, and `?state=typed` opens a captured page's state. A
- * capture whose camera keys name states (`in`) also plays as the film,
- * switching to each state at its first key, as the film's scenes would.
- *
- * The stylesheet carries no `@font-face`, since a Motion film loads its
- * fonts itself, so the page embeds Outfit and DM Mono from `@fontsource`
- * and mounts the film once every face has loaded: text then wraps, and the
- * camera measures, as in the film.
+ * `preview.html` plays the film from its cue sheet in a stand-in for only the part of Motion's
+ * `kit` that the film calls. `?t=4.2` opens it paused at 4.2 s, and `?state=typed` opens a captured
+ * page's state. A Motion film loads its fonts itself, so the page embeds the faces and mounts the
+ * film once every face has loaded.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -25,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 
 import type { Module } from './build.ts';
 
-// The faces the app's stylesheet uses, as the film's fonts load them.
 const FACES = [
     ...[300, 400, 500, 600, 700, 800].map((weight) => ({
         family: 'Outfit',
@@ -50,7 +35,6 @@ const faces = () =>
         })),
     );
 
-// Escapes `<` so no module text can close the inline script.
 const inline = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
 
 export const previewHtml = async (title: string, modules: Module[]): Promise<string> => {

@@ -1,12 +1,4 @@
-/**
- * `requestVersionFile` (versionRequest.ts), the download path,
- * driven through the site's own `/v2/*` gateway
- * against a mock dfo-apis: the version request (route 8) with `Prefer: wait`,
- * its 202 and the job read (route 12) until it is done, the version's facts
- * (route 10), and the file href (route 11) answering 302 to storage. A version
- * the request finds stored answers its facts at once, and a refusal or a
- * failed job throws the problem's code.
- */
+/** The requests go through the site's `/v2/*` gateway against a mock dfo-apis. */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
@@ -54,8 +46,7 @@ const facts = (fileList: Record<string, unknown>) =>
         files: fileList,
     });
 
-// The mock dfo-apis. `mode` picks route 8's answer; the job reads answer
-// running once, then the outcome `jobOutcome` names.
+// `mode` picks route 8's answer. The job reads answer running once, then `jobOutcome`.
 let mode: 'build' | 'stored' | 'refused' | 'no-location' = 'build';
 let jobOutcome: 'succeeded' | 'failed' | 'cancelled' = 'succeeded';
 let jobReads = 0;
@@ -63,12 +54,9 @@ const jobProblem = problemBody(422, 'population_empty', {
     detail: 'No rows.',
     next: [{ method: 'GET', href: `/v2/datasets/${SPEC}` }],
 });
-// The files a stored version's facts list (route 8's 200).
 let storedFiles: Record<string, unknown> = files('stored');
-// The files a built version's facts list (route 10, after a job).
 let builtFiles: Record<string, unknown> = files();
 const NO_LOCATION = 'a 202 with no Location proves the client refuses a job it cannot follow';
-// Where the csv link (route 11) redirects.
 let csvLocation = STORAGE;
 const seen: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[] = [];
 
@@ -135,7 +123,6 @@ const upstream = createServer((req, res) => {
                 );
             }
 
-            // A status the site does not know, final by `done`.
             return json(
                 200,
                 jobBody({ id: JOB, dataset: SPEC, status: jobOutcome, problem: jobProblem }),
@@ -176,7 +163,6 @@ accessDeps.admit = async () => ({
 });
 accessDeps.hitAddress = async () => ({ allowed: true, limit: 300, remaining: 299, reset: 30 });
 
-// The browser's fetch of a same-origin path, answered by the site's gateway.
 const throughGateway = async (url: string, init: RequestInit = {}): Promise<Response> => {
     const { pathname } = new URL(url, 'http://site.test');
     const method = (init.method ?? 'GET') as 'GET' | 'POST';
@@ -214,12 +200,9 @@ test('a download requests the version, follows its job to the facts, and opens t
 
     assert.deepEqual(download, {
         version: CV,
-        // The id of the dataset ref the facts name.
         dataset: SPEC,
         name: 'csv',
         file: files().csv,
-        // Route 10's facts say the file is stored, so the browser opens its
-        // link, and the site reads it for nothing first.
         open: `${VERSION}/data?format=csv`,
         keep: `sha256:${CSV_SHA}`,
     });
@@ -313,8 +296,6 @@ test('a refused version request and a failed job throw the problem code', async 
         { code: 'population_empty', status: 422 },
     );
 
-    // A job in a status the site does not know is final by `done`, and
-    // refuses with its problem.
     fresh();
     jobOutcome = 'cancelled';
 
@@ -373,7 +354,6 @@ test('a reply whose body the site cannot read refuses with its status, at every 
         [[reply(200, { id: CV })], 200, 'The version request'],
         [[accepted(null)], 202, 'The version request'],
         [[accepted(running), reply(200, null)], 200, 'The job read'],
-        // A result of another kind has a link that is no version's, so it is not followed.
         [
             [accepted(running), reply(200, { done: true, result: { ...result, kind: 'export' } })],
             200,
@@ -474,7 +454,6 @@ test('fileFor by digest finds the file captured under it, and nothing else', () 
         kind: 'absent',
         name: 'sha256:cc',
     });
-    // Route 10 always links a written file, so a linkless one is absent.
     const linkless = { files: { csv: { sha256: 'aa', state: 'stored' } } } as unknown as Parameters<
         typeof fileFor
     >[1];
@@ -489,7 +468,6 @@ test('fileReady opens a linked file marked stored, and no other', () => {
     for (const [file, ready] of [
         [{ href: 'h', state: 'stored' }, true],
         [{ href: 'h', state: 'pending' }, false],
-        // A state the site does not know reads as pending.
         [{ href: 'h', state: 'archived' }, false],
         [{ href: '', state: 'stored' }, false],
     ] as const) {
@@ -563,7 +541,6 @@ test('a format the version does not list refuses 422 format_unavailable, with no
             error.status === 422 && error.code === 'format_unavailable' && !('retryAfter' in error),
     );
 
-    // An unlisted bundle names the switch that drops it.
     fresh();
     mode = 'stored';
 
@@ -641,7 +618,6 @@ test('a job read that answers succeeded past the deadline is refused job_deadlin
             return queued();
         }
 
-        // The read takes longer than the whole deadline.
         clock += 2_000;
 
         return Response.json(
@@ -663,7 +639,6 @@ test('a job read that answers succeeded past the deadline is refused job_deadlin
         ),
         { status: 504, code: 'job_deadline', retryable: true },
     );
-    // The facts are never read.
     assert.deepEqual(reads, [`/v2/datasets/${SPEC}/versions`, `/v2/jobs/${JOB}`]);
 });
 
@@ -735,7 +710,6 @@ test('a download waits as long as the facts say a file takes, and refuses one th
     );
     assert.ok(clock > 60_000 && clock <= FILE_WAIT_MS, String(clock));
 
-    // A caller's deadline runs from the request, not from the facts.
     fresh();
     mode = 'stored';
     storedFiles = pending(30);

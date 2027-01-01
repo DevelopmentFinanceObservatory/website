@@ -1,7 +1,3 @@
-/**
- * `dockView.ts`: the Prompt dock's context row, sheet, pills, cap and quiet
- * send, from the chat state and the reader's sheet choice.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -49,7 +45,6 @@ const input = (over: Partial<DockInput> = {}): DockInput => ({
     ...over,
 });
 
-// An answered first question that drew one card, with two suggestions.
 const charted = input({
     messages: [
         ask('Aid to Kenya', 1),
@@ -229,7 +224,6 @@ test('a selected card makes the question that drew it the subject, and shows as 
         assert.deepEqual([view.question?.turn, view.row, view.about, view.pills], expected, name);
     }
 
-    // Read answer on the older question opens that question's reply.
     assert.deepEqual(
         (({ question, sheet }) => [question?.turn, sheet])(
             dockView({ ...two, editTarget: target, sheet: 'open', sheetTurn: 1 }),
@@ -274,10 +268,7 @@ test('an answer in words on an empty canvas stays open with the higher cap until
         [folded.sheet, folded.row?.kind, folded.cap, folded.pills],
         ['none', 'folded', 'normal', true],
     );
-    // A fold made on another question does not carry.
     assert.equal(dockView({ ...words, sheet: 'folded', sheetTurn: 7 }).sheet, 'reply');
-    // Once the canvas holds a card the usual rules apply: no cards from
-    // this question, so it is open, but no longer held.
     assert.deepEqual(
         [dockView({ ...words, canvasCards: 1 }).held, dockView({ ...words, canvasCards: 1 }).cap],
         [false, 'normal'],
@@ -289,7 +280,6 @@ test('a streaming reply opens at its first words and folds when its first card l
 
     assert.equal(dockView({ ...streaming, messages: [ask('Q', 1), reply('')] }).sheet, 'none');
     assert.equal(dockView(streaming).sheet, 'reply');
-    // Words held in the reply store open it too.
     assert.equal(
         dockView({ ...streaming, messages: [ask('Q', 1), reply('')], streamed: true }).sheet,
         'reply',
@@ -364,7 +354,6 @@ test('a clarifying question and a waiting plan take the sheet', () => {
 
     assert.deepEqual([view.sheet, view.planOpen, view.cap], ['plan', true, 'plan']);
     assert.equal(dockView({ ...waiting, planFolded: planKey(1, 2) }).planOpen, false);
-    // A new version opens again.
     assert.equal(dockView({ ...waiting, planFolded: planKey(1, 1) }).planOpen, true);
 });
 
@@ -412,10 +401,6 @@ test('a card change is silent: status while it runs, the earlier view after, its
     assert.deepEqual(done, dockView(charted));
     assert.equal(done.questions.length, 1);
 
-    // Refused before its turn ran (the prompt is refunded), or failed in its
-    // stream: either way the failure is the row, with no sheet, and the
-    // answer's pills stay.
-    // A selected card leaves the failure in place.
     for (const prompt of [{ ...edit, refunded: true as const }, edit]) {
         for (const editTarget of [null, { id: 'c', title: 'Aid chart' }]) {
             const refused = dockView({
@@ -498,7 +483,6 @@ test('Step n of m names the plan step the newest running line runs, when the lin
         ...approved(4),
         steps: ['s1', 's2', 's3', 's4'].map((id) => ({ id, label: id })),
     };
-    // Seven lines after the approval: each names its plan step, or none.
     const entry = (
         lines: [string | undefined, 'running' | 'complete'][],
         planVersionId?: string,
@@ -550,8 +534,6 @@ test('Step n of m names the plan step the newest running line runs, when the lin
         ]),
         2,
     );
-    // Seven lines on four steps: the count would sit at 4 from the fourth
-    // line; the named step stays at 3 until s4 runs.
     assert.equal(
         step([
             ['s1', 'complete'],
@@ -564,7 +546,6 @@ test('Step n of m names the plan step the newest running line runs, when the lin
         ]),
         3,
     );
-    // A line naming a step the plan lacks leaves n where it was.
     assert.equal(
         step([
             ['s2', 'complete'],
@@ -572,7 +553,6 @@ test('Step n of m names the plan step the newest running line runs, when the lin
         ]),
         2,
     );
-    // An approved plan without step ids counts lines.
     assert.equal(
         planStep(
             approved(4),
@@ -637,7 +617,6 @@ test('the running label drops trailing dots and ellipses and falls back to the w
     assert.equal(runningLabel('Searching datasets...'), runningLabel('Searching datasets'));
     assert.equal(runningLabel('Reading…'), runningLabel('Reading'));
     assert.equal(runningLabel(null), WORKING);
-    // A turn opens on the harness's first step, so the label holds when it arrives.
     assert.equal(runningLabel(OPENING), runningLabel('Reading your question'));
 });
 
@@ -762,7 +741,6 @@ test('a second clarifying question lists the turn earlier clarifications with th
     assert.deepEqual(dockView(input({ messages, clarify: true })).clarified, [
         { asked: first, answer: 'Current prices' },
     ]);
-    // Only while a clarifying question waits.
     assert.deepEqual(dockView(input({ messages })).clarified, []);
 });
 

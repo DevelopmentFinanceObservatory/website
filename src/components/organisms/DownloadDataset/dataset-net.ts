@@ -1,5 +1,4 @@
-// A constellation of squares linked by distance, stirred by a
-// virtual cursor on a wavy infinity path. Hex colors on purpose (canvas, no CSS vars).
+// Hex colours on purpose: a canvas takes no CSS variables.
 
 import {
     NetNode,
@@ -14,7 +13,6 @@ import {
 const COLORS = ['#79796B', '#D8D8CA', '#B4B4A6'];
 const NET_LINK_RGB = '178,178,164';
 const NET_LINK_ALPHA = 0.24;
-// Alpha levels a link can take with its length.
 const LINK_LEVELS = 10;
 
 export interface DatasetNetConfig {
@@ -58,10 +56,8 @@ interface VirtualCursor {
     ty: number;
 }
 
-/**
- * Starts the constellation in `canvasEl`, sized to `innerEl`. The loop runs
- * only while `innerEl` is on screen and the tab is visible.
- */
+/** Starts the constellation in `canvasEl`, sized to `innerEl`. The loop runs only while `innerEl`
+ *  is on screen and the tab is visible. */
 export function startDatasetNet(
     innerEl: HTMLElement,
     canvasEl: HTMLCanvasElement,
@@ -117,7 +113,6 @@ export function startDatasetNet(
             ? getSpawnRange()
             : { minX: 0, maxX: w, minY: 0, maxY: h };
         const x = rand(spawn.minX, spawn.maxX);
-        // Triangular distribution: density peaks mid-section, thins out near its edges.
         const y = spawn.minY + ((Math.random() + Math.random()) / 2) * (spawn.maxY - spawn.minY);
 
         return {
@@ -341,8 +336,8 @@ export function startDatasetNet(
     const resizeObserver = new ResizeObserver(() => {
         resize();
 
-        // No loop runs under reduced motion, so the still frame is redrawn
-        // by hand whenever the section changes size.
+        // No loop runs under reduced motion, so the still frame is redrawn here whenever the
+        // section changes size.
         if (reducedMotion) {
             draw();
         }
@@ -404,8 +399,8 @@ export function startDatasetNet(
         linkBatches.stroke(context);
     }
 
-    // The squares are small and rarely touch, so they paint grouped by
-    // colour: one fillStyle per colour per frame.
+    // Painted grouped by colour, which the squares allow because they are small and rarely touch:
+    // one fillStyle per colour per frame.
     const nodesByColor = COLORS.map((color) => ({
         color,
         nodes: nodes.filter((n) => n.color === color),
@@ -428,8 +423,6 @@ export function startDatasetNet(
         drawNodes();
     }
 
-    // Under reduced motion the field is one still frame: the squares sit at
-    // their home spots and nothing drifts.
     if (reducedMotion) {
         draw();
 

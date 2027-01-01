@@ -1,8 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The Download options dialog: Format and Include as stacked sections, each
-// under a hairline, inside the Modal's scrolling body.
 .options {
     @include flex(column, flex-start, stretch);
 
@@ -29,13 +27,10 @@
     letter-spacing: -0.02em;
 }
 
-// The pill spans the dialog: the tabs component sizes to its labels, the
-// wrapper stretches it.
 .tabs > * {
     width: 100%;
 }
 
-// A checkbox row: a visible box, the name, and a quiet detail line.
 .check {
     @include flex(row, flex-start, flex-start);
 
@@ -54,7 +49,6 @@
         border-radius: rem(2);
     }
 
-    // A switch this format does not offer: shown, dimmed, and inert.
     &[aria-disabled="true"] {
         opacity: 0.5;
         cursor: default;

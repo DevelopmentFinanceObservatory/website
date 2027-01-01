@@ -4,12 +4,8 @@ import { CardData } from '@/components/organisms/CardData/CardData';
 import type { ShareRecord } from '@/lib/chat/apisShares';
 import type { ShareChartData } from '@/lib/studio/shareData';
 
-/**
- * The data behind a share's cards, below the Studio canvas: one disclosure
- * per data card, in page order (`CardData`), as server HTML. The heading
- * names the share's kind: "this card" for a card share, "these cards" for a
- * canvas or conversation. Nothing renders when no card has data.
- */
+/** The data behind a share's cards: one disclosure per data card, in page order, as server HTML.
+ *  Nothing renders when no card has data. */
 export const ShareData = ({
     kind,
     cards,

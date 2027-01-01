@@ -1,9 +1,3 @@
-/**
- * run.ts: the run reducer over every stream fixture in fixtures/streams.ts,
- * the Studio route read from `interpretation` before any part, how an
- * action's part shows in place, and the requests each action sends, checked
- * against the contract's schemas.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -48,8 +42,6 @@ const QUESTION = 'ODA from France to Kenya';
 const started = (request: AnswerRequest = { question: QUESTION }): RunState =>
     runReducer(IDLE_RUN, { type: 'start', request });
 
-/** Read `fixture`'s transcript, sending each event and the end to the
- *  reducer as useSearchRunV2 does; every state along the way. */
 const runOver = async (fixture: StreamFixture) => {
     let state = started();
     const states: RunState[] = [state];
@@ -84,7 +76,6 @@ test('runReducer: every stream fixture ends as its transcript ends', async () =>
     for (const [name, fixture] of allFixtures) {
         const { state, states } = await runOver(fixture);
 
-        // interpreting until `interpretation`, interpreted until the end.
         const phases = states.map((each) => each.phase);
         const interpretedAt = fixture.events.findIndex((e) => e.event === 'interpretation') + 1;
         assert.ok(
@@ -259,7 +250,6 @@ test('a part action shows its part in place of the answer part at its index', ()
     state = runReducer(state, { type: 'partAnswered', index: 0, part: described });
     assert.deepEqual(shownParts(state)[0], { index: 0, part: described });
 
-    // A late answer for an action no longer loading changes nothing.
     const settled = state;
     state = runReducer(state, {
         type: 'partFailed',
@@ -311,11 +301,9 @@ test('addresses: route 7 and route 11 take their parameters in the query', () =>
 
     const rows = new URL(rowsHref('spec_a', 'cv_b'), 'https://x');
     assert.equal(rows.pathname, '/v2/datasets/spec_a/versions/cv_b/data');
-    // A preview reads the rows it shows, and no more.
     assert.deepEqual(Object.fromEntries(rows.searchParams), { format: 'json', page_size: '10' });
 });
 
-/** A fetch that answers every request with `body` as JSON, status 200. */
 const answering = (body: unknown) => {
     const answer: (url: string, init?: RequestInit) => Promise<Response> = async () =>
         Response.json(body);
@@ -323,7 +311,7 @@ const answering = (body: unknown) => {
     return apisReplies(answer);
 };
 
-/** A fetch whose `body` the contract refuses, to prove a read rejects it. */
+/** Proves that a read rejects a `body` the contract refuses. */
 const malformed = (body: unknown) => async (url: string, init?: RequestInit) =>
     contractExempt(await answering(body)(url, init), 'a malformed body proves the read rejects it');
 
@@ -435,7 +423,6 @@ test('a second action that fails leaves the part the first one answered', () => 
     state = runReducer(state, { type: 'partDataset', index: 0, dataset: 'spec_x' });
     state = runReducer(state, { type: 'partAnswered', index: 0, part: described });
     state = runReducer(state, { type: 'partEdit', index: 0 });
-    // While the edit loads, and once it fails, the described part shows.
     assert.equal(shownParts(state)[0]?.part, described);
 
     const failure = { kind: 'transport', code: 'network', message: 'down' } as const;

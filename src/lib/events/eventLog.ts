@@ -1,6 +1,3 @@
-// The log half of src/lib/events, in its own module (no db or server-only imports) so
-// src/lib/test/events-log.test.ts can exercise it under plain node.
-
 export type EventLogEntry = {
     severity: 'INFO';
     message: 'event';
@@ -11,12 +8,8 @@ export type EventLogEntry = {
 };
 
 /**
- * The log entry for one usage event. It holds the event's name, props and
- * page, and whether a user was signed in; it holds no `userId` and no
- * `visitorId`, so the log cannot link events to a person. `page` keeps the
- * path alone, as the request log line does: feedback sends its page with
- * the query string. Props carry the clipped query text, and the entry lives
- * as long as the log bucket's retention.
+ * Has no `userId` and no `visitorId`, so the log cannot link events to a person. `page` keeps the
+ * path alone, since feedback sends its page with the query string.
  */
 export const eventLogEntry = (
     name: string,
@@ -32,10 +25,8 @@ export const eventLogEntry = (
 });
 
 /**
- * Write the event as one JSON line on stdout, which Cloud Logging stores as
- * a structured entry, so an event joins the dfo-apis resolve line by the
- * `traceId` in its props. Never throws: a logging fault must not fail the
- * request.
+ * One JSON line on stdout, which Cloud Logging stores as a structured entry. Never throws: a
+ * logging fault must not fail the request.
  */
 export const logEvent = (
     name: string,

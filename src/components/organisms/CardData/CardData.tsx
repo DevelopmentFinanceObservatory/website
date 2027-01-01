@@ -12,18 +12,9 @@ import {
     type CardDownload,
 } from '@/lib/share/cardDisclosure';
 
-/**
- * One shared card's data, under a share's page and a Library artifact's
- * page, as server HTML: a disclosure headed `heading` and the periods the
- * table spans where `heading` names other years or none (`cardDataSummary`),
- * holding the card's lead, source line, a note, its download
- * and its table, where it has each. A table cut to the page's row budget
- * says so in the note, since it can run to thousands of pixels, and that
- * the download has every row. With `downloadInRow`, the page shows the
- * card's download elsewhere and the disclosure shows none. `downloadName`
- * names the card in the download's accessible name, and `source` names the
- * page in its download event.
- */
+/** One shared card's data as server HTML, in a disclosure. A table cut to the page's row budget
+ *  says so in the note. With `downloadInRow`, the page shows the card's download elsewhere, and the
+ *  disclosure shows none. */
 export const CardData = ({
     data,
     heading,

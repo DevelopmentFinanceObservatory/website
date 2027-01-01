@@ -10,21 +10,14 @@ import Icon from '@/components/atoms/Icon/Icon';
 export type FilterMenuOption = { value: string; label: string; count: number };
 
 type FilterMenuProps = {
-    // The trigger's label: what the filter covers with nothing picked ("All Types").
+    // What the filter covers with nothing picked ("All Types").
     label: string;
     options: readonly FilterMenuOption[];
     selected: readonly string[];
     onChange: (next: string[]) => void;
 };
 
-/**
- * A filter of any number of values: a chip that names it, with the count of
- * values picked riding its corner, and a menu of the values with a tick each
- * and how many items carry it. Picking a value keeps the menu open for the
- * next one, and "Clear" unpicks them all. `options` holds every picked
- * value, so the caller lists one no item carries (from a stale link) with
- * its name and a count of 0, and it can be unticked.
- */
+/** `options` must include every picked value, one from a stale link too, so it can be cleared. */
 const FilterMenu = ({ label, options, selected, onChange }: FilterMenuProps) => {
     const toggle = (value: string) =>
         onChange(

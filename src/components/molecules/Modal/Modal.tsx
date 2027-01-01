@@ -13,38 +13,25 @@ export type ModalProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     title: string;
-    // Extra controls in the head, left of the close button (e.g. Reset).
     actions?: ReactNode;
-    // 'panel' docks to the right edge (the Customize drawer, Text Card);
-    // 'center' floats mid-screen (confirmations, forms).
+    // 'panel' docks to the right edge, 'center' floats mid-screen.
     placement?: 'panel' | 'center';
     // Panels size to their content instead of stretching to the page bottom.
     fit?: boolean;
-    // Pinned under the scrolling body (a dialog's main action). The body
-    // then shades its edges while more of it lies beyond them.
+    // Pinned under the scrolling body.
     footer?: ReactNode;
-    // Move focus into the dialog when it opens (Radix's first tabbable
-    // element). Off, focus stays on the control that opened it, which suits
-    // a drawer opened beside the content it edits; a keyboard user then
-    // cannot Tab into the dialog until they click it.
+    // Off suits a drawer beside the content it edits, but a keyboard user then cannot Tab into the
+    // dialog until they click it.
     autoFocus?: boolean;
-    // A CSS selector for the element inside the dialog that takes focus when
-    // it opens, in place of the first tabbable element (the close button).
+    // A selector for what takes focus on open, in place of the close button.
     initialFocus?: string;
-    // The element that takes focus on close when the one that opened the
-    // dialog has left the page, as a canvas card's source line does when
-    // its card moves over the dim.
+    // Takes focus on close when the opener has left the page, as a moved card's source line does.
     returnFocus?: () => HTMLElement | null | undefined;
     className?: string;
     children: ReactNode;
 };
 
-/**
- * The house dialog shell (Radix Dialog): a dimming overlay (click to close),
- * white face on the canvas' rounded corners, title row with optional
- * actions + close, scrollable body, optional pinned footer. One component
- * for drawers and centered dialogs alike.
- */
+/** The house dialog shell, for drawers and centred dialogs alike. */
 const Modal = ({
     open,
     onOpenChange,
@@ -59,17 +46,14 @@ const Modal = ({
     className,
     children,
 }: ModalProps) => {
-    // The element focused when the dialog opened, which takes focus back on
-    // close. Radix returns focus to a Dialog.Trigger, and these dialogs open
-    // from plain buttons, so without this focus falls to the page body.
+    // These dialogs open from plain buttons, not a Dialog.Trigger, so Radix returns no focus.
     const openerRef = useRef<HTMLElement | null>(null);
-    // The dialog's content, where a HoverPopup inside it renders its popup.
+    // Where a HoverPopup inside the dialog renders its popup.
     const [content, setContent] = useState<HTMLDivElement | null>(null);
 
     return (
         <Dialog.Root open={open} onOpenChange={onOpenChange}>
             <Dialog.Portal>
-                {/* The dim covers everything; clicking it closes the dialog. */}
                 <Dialog.Overlay className={styles.overlay} />
                 <Dialog.Content
                     ref={setContent}
@@ -80,8 +64,7 @@ const Modal = ({
                         className,
                     )}
                     onOpenAutoFocus={(event) => {
-                        // The body means the opener left the page as the
-                        // dialog opened.
+                        // The body means the opener left the page as the dialog opened.
                         openerRef.current =
                             document.activeElement instanceof HTMLElement &&
                             document.activeElement !== document.body

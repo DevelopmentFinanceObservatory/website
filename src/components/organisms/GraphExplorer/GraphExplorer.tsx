@@ -42,7 +42,6 @@ import {
     routeCentre,
 } from '@/lib/graphExplorer/nodeView';
 
-/** The line naming a filtered dataset the model lacks, with a way to clear the filter. */
 const UnknownFilter = ({ id, onClear }: { id: string; onClear: () => void }) => (
     <p className={styles.filterNote} role="status">
         <span>
@@ -58,7 +57,6 @@ const UnknownFilter = ({ id, onClear }: { id: string; onClear: () => void }) => 
     </p>
 );
 
-/** The line over a view drawn unfiltered while an outside usage document that may hold the filtered dataset loads. */
 const AwaitedFilter = ({ id }: { id: string }) => (
     <p className={styles.filterNote} role="status">
         <Spinner size={16} label="Loading" />
@@ -95,17 +93,9 @@ const Missing = ({
     </div>
 );
 
-/**
- * A scoped list. A class the DFO document declares lists from the scoped
- * model. Any other class lists from the model its node view builds, as its
- * centred view draws: a class the document holds lists from the full model
- * until the view lands, and a class it lacks waits for the view or shows
- * the refusal. The list says what its node view leaves out
- * (classListGaps). A scope the model it lists from holds no class or value
- * list for reads as missing, unless the view's failure or refusal already
- * says why. After Try Again, the list's title or the refusal takes focus
- * (`useRetryFocus`).
- */
+/** A class the DFO document declares lists from the scoped model, and any other class from the
+ *  model its node view builds. Of those, a class the document has lists from the full model until
+ *  the view lands, and a class it lacks waits for the view or shows the refusal. */
 const ListScreen = ({
     scope,
     show,
@@ -175,19 +165,10 @@ const ListScreen = ({
     }
 };
 
-/**
- * The Explore screen: the top bar over one view chosen by the URL. The model
- * loads once; until it is ready the view shows its progress or its failure.
- * The start screen and the lists read the scoped model, so the origin
- * switches widen them. A centred term or dataset reads the full model, so
- * its view shows every model's use of it whatever the switches say. The
- * dataset filter is checked against every dataset loaded, so a dataset the
- * reader names in `?show=` filters whatever the switches say. A dataset
- * named in `?dataset=` that the full model lacks waits while an outside
- * usage document loads. One named in `?show=` leaves the view unfiltered,
- * with a line saying so, on every view that reads the filter. Either reads
- * as missing only once each document has settled.
- */
+/** The start screen and the lists read the scoped model, so the origin switches widen them. A
+ *  centred term or dataset reads the full model, and the dataset filter is checked against every
+ *  dataset loaded, whatever the switches say. A dataset named in the URL that the full model lacks
+ *  reads as missing only once each outside usage document has settled. */
 const GraphExplorer = () => {
     const navigation = useExploreState();
     const data = useExplorerData();
@@ -199,7 +180,6 @@ const GraphExplorer = () => {
     const fromHistory = useRef(false);
     const viewKey = exploreQuery({ view, ...NO_CARRIED });
 
-    // The back and forward buttons move the view without `go`, which scrolls to the top.
     useEffect(() => {
         const onPopState = () => {
             fromHistory.current = true;
@@ -215,7 +195,7 @@ const GraphExplorer = () => {
         window.scrollTo({ top: 0, behavior: 'instant' });
     }, [viewKey]);
 
-    // A view that is still loading draws its heading later, so the debt is watched in the DOM.
+    // A view that is still loading draws its heading later, so this watches the DOM for it.
     useEffect(() => {
         const main = mainRef.current;
         if (main === null) return;
@@ -274,7 +254,6 @@ const GraphExplorer = () => {
                                         <ViewLoading id={awaited} waiting={null} />
                                     ) : (
                                         <>
-                                            {/* The start screen reads no filter, so it says nothing of a filter dataset that is loading. */}
                                             {awaitedFilter !== null && view.kind !== 'start' && (
                                                 <AwaitedFilter id={awaitedFilter} />
                                             )}

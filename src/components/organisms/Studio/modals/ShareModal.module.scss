@@ -10,14 +10,11 @@
 .tabs {
     @include flex(row, flex-start, center);
 
-    // The pill spans the dialog: the tabs component sizes to its labels,
-    // the wrapper stretches it.
     > * {
         width: 100%;
     }
 }
 
-// Four tabs, with Publish, fit the panel on one line at a closer spacing.
 .tabsClose button {
     padding-inline: rem(6);
     white-space: nowrap;
@@ -32,8 +29,6 @@
     letter-spacing: -0.01em;
 }
 
-// The reason Chat + Canvas has no mode choice, quieter than the copy above
-// it.
 .note {
     @include font-size(12px, 1.35);
 
@@ -42,8 +37,7 @@
     letter-spacing: -0.01em;
 }
 
-// A live link's progress, and why there is none. The element stays in the
-// page while it is empty, taking no room, so its first line is announced.
+// The element stays in the page while it is empty, taking no room, so its first line is announced.
 .status {
     @include font-size(13px, 1.35);
 
@@ -53,13 +47,10 @@
     letter-spacing: -0.01em;
 
     &:empty {
-        // The dialog's own gap, taken back.
         margin-top: rem(-16);
     }
 }
 
-// The question before a removal, with its answers. The margin leaves the
-// dialog's own space under it when it is scrolled into view.
 .question {
     @include flex(column, flex-start, stretch);
 
@@ -67,7 +58,6 @@
     scroll-margin-block: rem(20);
 }
 
-// Buttons on a row of their own, each at its own width.
 .actions {
     @include flex(row, flex-start, center);
 
@@ -85,7 +75,6 @@
     border-radius: rem(6);
 }
 
-// The link / snippet box: mono text, dark Copy square flush right.
 .box {
     @include flex(row, space-between, center);
 
@@ -183,8 +172,6 @@
     color: var(--color-stone);
 }
 
-// Data tab: the file choice every card's Download uses, then one row per
-// card, its Download on the right and a refusal under it.
 .dataOptions {
     @include flex(column, flex-start, stretch);
 
@@ -223,8 +210,6 @@
     border-radius: rem(8);
 }
 
-// One earlier link: what it shows, then its buttons or the question before its
-// removal.
 .linkRow {
     @include flex(column, flex-start, stretch);
 
@@ -237,8 +222,7 @@
 .dataTitle {
     @include font-size(12px, 1.3);
 
-    // Up to two lines: titles share a long prefix, so the tail is what tells
-    // rows apart.
+    // Up to two lines: titles share a long prefix, so the tail is what tells rows apart.
     display: -webkit-box;
     flex: 1;
     min-width: 0;

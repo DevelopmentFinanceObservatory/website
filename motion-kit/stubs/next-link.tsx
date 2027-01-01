@@ -1,9 +1,7 @@
 import type { AnchorHTMLAttributes } from 'react';
 
-// Link's own props, which an anchor does not take.
 const LINK_PROPS = new Set(['prefetch', 'replace', 'scroll', 'shallow', 'locale']);
 
-/** `next/link` for a render outside Next: a plain anchor. */
 const Link = ({
     href,
     ...rest

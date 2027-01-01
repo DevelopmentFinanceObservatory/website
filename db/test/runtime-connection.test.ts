@@ -3,10 +3,8 @@ import test from 'node:test';
 import { isCloudSqlConfigured, resolveRuntimeConnection } from '../connection.ts';
 
 /**
- * Pure resolver logic only -- no DB needed. Cloud SQL over PSC can't be
- * exercised locally at all, so this is the only automated coverage
- * `resolveRuntimeConnection` gets; everything else is dev soak after
- * merge.
+ * Cloud SQL over PSC cannot run locally, so this is the only automated cover of
+ * `resolveRuntimeConnection`.
  */
 test('resolveRuntimeConnection', async (t) => {
     await t.test('returns the cloud-sql kind when fully configured', () => {

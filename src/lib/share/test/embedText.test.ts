@@ -22,7 +22,6 @@ const card = (overrides: Partial<EmbedTextCard> = {}): EmbedTextCard => ({
     ...overrides,
 });
 
-// A canvas card that credits `credits`.
 const crediting = (...credits: EmbedCredit[]): EmbedTextCard =>
     card({ credits, lead: null, sourceLine: null, csvHref: null });
 

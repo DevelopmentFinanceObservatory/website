@@ -4,9 +4,7 @@ import type { ConversationSave } from './saveChanges';
 import type { ConversationMeta } from '@/lib/chat/conversationSearch';
 
 /**
- * Browser side of the account history: the /api/conversations calls the
- * Studio makes. All best-effort — a failed save is logged, never surfaced as
- * a blocking error (the canvas keeps working; the next change retries).
+ * Best-effort: a failed save is logged and never blocks the Studio, and the next change retries.
  */
 
 export type { ConversationMeta };
@@ -24,7 +22,7 @@ export const fetchHistory = async (q?: string): Promise<ConversationMeta[]> => {
     return body.conversations ?? [];
 };
 
-/** The account's saved conversation `id`, null when it has none. Throws when the answer does not say. */
+/** Null when the account has no such conversation, and throws when the answer does not say. */
 export const fetchConversation = async (
     id: string,
     signal?: AbortSignal,
@@ -45,14 +43,10 @@ export const fetchConversation = async (
     return ((await res.json()) as { conversation: SavedConversation }).conversation;
 };
 
-/** What came of a save: `deleted` when the conversation was deleted, in
- *  another tab or on another device, so the site stores it no more, and
- *  `behind` when all of it was saved but the session part, since another page
- *  wrote a newer one (withChanges). */
+/** `behind` is a save stored without its session part, since another page wrote a newer one. */
 export type SaveOutcome = 'saved' | 'behind' | 'failed' | 'deleted';
 
-// Later saves wait for this one, so one that never answers is given up. A large one gets the time a
-// slow uplink (16 characters a millisecond, about 128 kbit/s) needs to send it.
+// Later saves wait for this one. A large one gets the time a slow uplink (about 128 kbit/s) needs.
 const saveTimeout = (body: string) => 30_000 + Math.ceil(body.length / 16);
 
 export const pushConversation = async (saved: ConversationSave): Promise<SaveOutcome> => {

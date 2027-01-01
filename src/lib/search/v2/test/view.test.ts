@@ -1,8 +1,3 @@
-/**
- * The v2 view over every generated v2 fixture: each surface builds for every
- * part, and every action it offers fits the contract (a dataset id as
- * `SpecId`, an edit as `Edit`, an ask as `AnswerRequest`).
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -41,10 +36,6 @@ import { generatedAnswers } from './fixtureTypes.ts';
 import { assertSchema } from './runFixtures.ts';
 
 const answers = generatedAnswers as Record<string, Answer>;
-
-// ---------------------------------------------------------------------------
-// Tier 1
-// ---------------------------------------------------------------------------
 
 const assertAction = (action: ViewAction | null, where: string) => {
     if (!action) return;
@@ -137,7 +128,6 @@ test('a withdrawn reading is marked on its own card, and the part lists no line 
         warnings: [gone],
     };
 
-    // The reading's own warning is enough: the part may repeat it or not.
     for (const answer of [part, { ...part, warnings: undefined }]) {
         assert.deepEqual(
             candidateCards(answer)?.cards.map(({ label, withdrawn }) => [label, withdrawn]),
@@ -148,10 +138,8 @@ test('a withdrawn reading is marked on its own card, and the part lists no line 
         );
         assert.deepEqual(whyRows(answer), []);
     }
-    // With no card marked, the part's own line stays.
     assert.equal(whyRows({ ...part, candidates: [part.candidates[1]!] }).length, 1);
 
-    // One check covers every reading, so its failure is said once, wherever it stands.
     const failed = (id: string): Warning => ({
         code: 'withdrawal_check_failed',
         severity: 'warn',
@@ -221,7 +209,6 @@ test('scope options group by axis, and only an inactive option with an edit is o
     assert.equal(source?.options[0]?.available, false);
     assert.equal(source?.options[0]?.reason, 'no_data_at_place');
 
-    // Beside a refusal of the dataset's unit, the rows that edit the dataset go.
     const other = { ...unit!.options[1]!, action: { kind: 'dataset', dataset: 'spec_b' } as const };
 
     assert.deepEqual(datasetScope({ axis: 'unit', options: [...unit!.options, other] }).options, [
@@ -234,8 +221,6 @@ test('scope options group by axis, and only an inactive option with an edit is o
     );
 });
 
-/** Part 0 of the generated folded-units fixture, which lists rule-axis and
- *  source scope options. */
 const foldedPart = (): Part =>
     structuredClone(answers['unit-conversion.unitAidFolded.json']?.parts[0]) as Part;
 
@@ -495,7 +480,6 @@ test('a filter that leaves no row says so only once every page is read', () => {
 
     assert.equal(emptyFilterNote([], page), 'no_match');
     assert.equal(emptyFilterNote([], { next: 'p2', loadingMore: true }), 'reading');
-    // A page that failed may hold the option.
     assert.equal(emptyFilterNote([], { next: 'p2', loadingMore: false }), null);
     assert.equal(emptyFilterNote(['Uganda'], page), null);
 });
@@ -516,7 +500,6 @@ test('Why rows list the axes a definite part leaves open, then its licence', () 
         ],
     );
     assert.equal(whyRows(part).at(-1)?.kind, 'licence');
-    // An axis the definition binds to several codes varies too, and is not open.
     assert.ok(part.status === 'definite');
     const open_axes = (part.open_axes ?? []).map((axis, at) =>
         at === 0 ? { ...axis, bound: true } : axis,
@@ -663,7 +646,6 @@ test("an entity picker row posts route 7's add or remove as given, else its set 
         Uganda: { kind: 'edit', edit: edit('add') },
         Tanzania: { kind: 'edit', edit: edit('pick') },
     });
-    // The current entity with no remove offers nothing, not its own pick.
     assert.equal(
         pickerOptions(
             'recipient',
@@ -672,7 +654,6 @@ test("an entity picker row posts route 7's add or remove as given, else its set 
         )[0]?.action,
         null,
     );
-    // An option of a kind the contract does not list shows its label alone.
     assert.deepEqual(
         pickerOptions('recipient', [{ kind: 'region', id: 'r/1', label: 'East' }], []).map(
             (row) => [row.label, row.meta, row.action],
@@ -819,7 +800,6 @@ test("a catalogue question's callout keeps the place its next reads, in place of
         })?.catalogue,
         { place: null },
     );
-    // Another listing of nodes, or a page of the sources, is no whole catalogue.
     for (const query of ['kind=place', 'kind=source&page_size=5', 'page_token=t&kind=source']) {
         assert.equal(
             answerCallout({
@@ -878,7 +858,6 @@ test('a CSV can leave out what names another column, and no column the rule does
         [
             ...['stat_var_label', 'part_value', 'whole_value', 'financingRecipient_label'],
             ...['financingRecipient_code', 'financingRecipient_code_system'],
-            // The class has a label of its own, so the rows are by it and it stays.
             ...['financingRecipient_party_class_label', 'unit_label'],
         ],
     );
@@ -985,7 +964,6 @@ test('a preview short of the result names its place and variable though the rows
 
     assert.deepEqual(keys({ items, next_page_token: 'next' }), named);
     assert.deepEqual(keys({ items, next_page_token: 'next', total: { series: 2 } }), named);
-    // One series, or every row on the page: the rows cannot differ further on.
     for (const page of [
         { items, next_page_token: 'next', total: { series: 1 } },
         { items, total: { rows: 2, series: 2 } },
@@ -993,7 +971,6 @@ test('a preview short of the result names its place and variable though the rows
         assert.deepEqual(keys(page), ['time_period', 'value']);
     }
 
-    // One variable over several places: its column drops and the place stays.
     const part = { coverage: { rows: 500, series: 9 }, members: { count: 4, served: 1 } };
 
     assert.deepEqual(keys({ items, next_page_token: 'next', total: partTotal(part) }), [
@@ -1001,10 +978,8 @@ test('a preview short of the result names its place and variable though the rows
         'observationAbout_label',
         'value',
     ]);
-    // A last page is whole, whatever row count the answer estimated.
     assert.deepEqual(keys({ items, total: partTotal(part) }), ['time_period', 'value']);
 
-    // A version's facts preview gives its rows' labels alone, and no page token.
     const facts = previewTable({
         items: ['1960', '1961'].map((period) => ({
             period,
@@ -1096,7 +1071,6 @@ test('a preview table shows a variable by its name, and by its id where it has n
         ['Amount_A'],
         ['Amount_B'],
     ]);
-    // Two variables of one name are told apart by their ids.
     assert.deepEqual(variables([row('Amount_A', 'Aid'), row('Amount_B', 'Aid')]), [
         ['Aid (Amount_A)'],
         ['Aid (Amount_B)'],

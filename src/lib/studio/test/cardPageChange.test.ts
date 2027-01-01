@@ -1,7 +1,3 @@
-/**
- * `cardPageChange.ts`: when a change the card page sent arrived, and when a
- * redraw of the card may move focus.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -15,8 +11,8 @@ import {
     type TurnMessage,
 } from '../cardPageChange.ts';
 
-// Card A's unit change runs as turn 3. The reader changes A's years while it
-// runs, so the years change waits in the queue, sent after turn 3.
+// The reader changes A's years while A's unit change runs as turn 3, so the years change waits in
+// the queue.
 const unitTurn: TurnMessage[] = [
     { role: 'user', text: 'Ask', turn: 1 },
     { role: 'bot', text: 'Answer' },
@@ -24,8 +20,6 @@ const unitTurn: TurnMessage[] = [
     { role: 'bot', text: '' },
 ];
 const years: SentChange = { card: 'A', key: 'years', since: latestTurn(unitTurn) };
-// The queue sends the years change to B, which the unit change drew in A's
-// place, as turn 4.
 const yearsTurn: TurnMessage = {
     role: 'user',
     text: '2015 to 2024',
@@ -39,14 +33,11 @@ test('latestTurn reads the latest prompt turn, 0 for none', () => {
 });
 
 test('a queued change waits while another turn replaces its card and the queue sends it', () => {
-    // The unit change drew B: the years change waits in the queue.
     assert.equal(sentArrived(years, ['B', 'A'], unitTurn, [3]), false);
-    // The queue sent it in the same render, and B is the unit change's card.
     const drained = [...unitTurn, yearsTurn, { role: 'bot' as const, text: '' }];
 
     assert.equal(sentTurn(years, ['B', 'A'], drained), 4);
     assert.equal(sentArrived(years, ['B', 'A'], drained, [3]), false);
-    // Turn 4 drew C in B's place.
     assert.equal(sentArrived(years, ['C', 'B', 'A'], drained, [3, 4]), true);
 });
 

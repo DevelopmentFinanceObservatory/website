@@ -104,12 +104,10 @@ const CREATE_BODY: CreateShareBody = {
     payload: null,
 };
 
-// The fence read of an account no deletion holds: its user row comes back.
 const unfencedSelect = () => ({
     from: () => ({ where: () => ({ limit: async () => [{ id: 'owner' }] }) }),
 });
 
-// dfo-apis' form of a client-minted write token.
 const WRITE_TOKEN = /^shw_[A-Za-z0-9_-]{22}$/;
 
 test('a create names the caller, sends the body under a minted token, and returns the id and token', async () => {
@@ -140,7 +138,6 @@ test('a create names the caller, sends the body under a minted token, and return
         payload: { widgets: [] },
     });
 
-    // Every create mints its own token.
     await createShare(backend, CREATE_BODY);
     assert.notEqual((calls[1]?.body as Record<string, unknown>)['write_token'], token);
 
@@ -176,7 +173,6 @@ test('every call runs under its own deadline, so a timed-out create is tried aga
             return CREATED(call);
         }
 
-        // The first try's deadline passes.
         return Promise.reject(new DOMException('The operation timed out.', 'TimeoutError'));
     });
 
@@ -185,15 +181,13 @@ test('every call runs under its own deadline, so a timed-out create is tried aga
     assert.ok(calls.every(({ signal }) => signal instanceof AbortSignal && !signal.aborted));
     assert.notEqual(calls[0]?.signal, calls[1]?.signal);
 
-    // A read has its deadline too.
     await readShare(backend, 'Ab3dEf7h').catch(() => null);
     assert.ok(calls[2]?.signal instanceof AbortSignal);
 });
 
 test('a share whose token cannot be kept is taken down with that token, and a retryable failure thrown', async () => {
-    // The account holds no fence when the create starts, then only the
-    // token write is reached: it fails, or another user's row holds the id
-    // or the account is being deleted, so no row comes back.
+    // The token write fails, or another user's row has the id or the account is being deleted, so
+    // no row comes back.
     const writes: [string, () => unknown][] = [
         [
             'write fails',
@@ -208,7 +202,6 @@ test('a share whose token cannot be kept is taken down with that token, and a re
             }),
         ],
     ];
-    // A second try mints a new id, so the site answers it as passing.
     const thrown = { name: 'SharesError', code: 'token_not_kept', retryable: true };
 
     for (const [name, insert] of writes) {
@@ -238,7 +231,6 @@ test('a cleanup row that cannot be written keeps the retryable token_not_kept', 
             : CREATED(call),
     );
     let inserts = 0;
-    // The token write stores nothing, then the cleanup row's write fails.
     const insert = () =>
         ++inserts === 1
             ? { select: () => ({ onConflictDoUpdate: () => ({ returning: async () => [] }) }) }
@@ -275,7 +267,6 @@ test('a create is sent at most twice, and a refusal of the request or a spent al
         [refusal(500, 'internal_error', false), 1],
         [refusal(429, 'allowance_exhausted', true), 1],
         [refusal(413, 'payload_too_large', false), 1],
-        // A frame that a new draw can replace refuses this body every time.
         [
             () =>
                 Response.json(
@@ -562,7 +553,6 @@ test('a slot nothing updates is read with the time dfo-apis last checked it', as
         const { freshness } = await readSlotCard(backend, 'Ab3dEf7h', 1);
 
         assert.deepEqual(freshness, { ended: checkedAt });
-        // The browser reads the same freshness from the refresh route's JSON.
         assert.deepEqual(freshnessOf(JSON.parse(JSON.stringify(freshness))), freshness);
     }
 });
@@ -609,8 +599,6 @@ test("a slot file's call deadline covers its whole body unless the read streams 
     });
 
     const settle = () => new Promise((resolve) => setImmediate(resolve));
-    // A body that sends its headers and then stalls, and errors when the
-    // call's signal aborts, as fetch's does.
     const { backend, calls } = backendOf(({ signal }) =>
         contractExempt(
             new Response(

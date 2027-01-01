@@ -40,17 +40,11 @@ export function sizeCanvas(
 }
 
 /**
- * Calls `frame` once per animation frame while `target` overlaps the viewport,
- * `sizedEl` (when given) has a non-zero rendered size, and the tab is visible,
- * and calls nothing otherwise, so a net costs no main thread while nobody can
- * see it. `sizedEl` covers a canvas host that CSS hides with `display: none`
- * at some widths: its size drops to zero and the loop stops, and it starts
- * again when a resize brings the host back. The clock handed to `frame`
- * excludes the spans where `target` was off screen or `sizedEl` had no size,
- * so a net resumes from the frame it stopped on; a hidden tab does not stop
- * the clock, as with a bare requestAnimationFrame. `onReturn` runs when
- * `target` comes back after leaving the viewport entirely. Returns the stop
- * function.
+ * Calls `frame` once per animation frame while `target` overlaps the viewport, `sizedEl` (when
+ * given) has a non-zero rendered size, and the tab is visible, so a net costs no main thread while
+ * nobody can see it. `sizedEl` covers a canvas host that CSS hides with `display: none` at some
+ * widths. `onReturn` runs when `target` comes back after leaving the viewport entirely. Returns the
+ * stop function.
  */
 export function runWhileSeen(
     target: Element,
@@ -60,13 +54,12 @@ export function runWhileSeen(
 ): () => void {
     let handle = 0;
     let onScreen = false;
-    // A ResizeObserver reports nothing for an element that starts at zero
-    // size, so an observed host counts as unsized until its first report.
+    // A ResizeObserver reports nothing for an element that starts at zero size, so an observed host
+    // counts as unsized until its first report.
     let sized = sizedEl === undefined;
     let wasOut = false;
-    // The net's clock: frame time minus every unseen span. It stands still
-    // while `target` is off screen or `sizedEl` has no size, so the first frame after the reader
-    // scrolls back repeats the last time. Hidden-tab pauses keep it running.
+    // The net's clock: frame time minus every unseen span, so a net resumes from the frame it
+    // stopped on. Hidden-tab pauses keep it running.
     let clock = performance.now();
     let offset = 0;
     let resuming = true;
@@ -144,16 +137,13 @@ export function runWhileSeen(
 }
 
 export type LinkBatches = {
-    /** Queues a segment at `strength` (0 to 1) of the full alpha. */
     add: (strength: number, x1: number, y1: number, x2: number, y2: number) => void;
-    /** Strokes every queued level, then empties the queues. */
     stroke: (context: CanvasRenderingContext2D) => void;
 };
 
 /**
- * Collects line segments into a fixed number of alpha levels and strokes each
- * level as one path, so a frame makes at most `levels` stroke calls however
- * many links it draws. The style strings are built once.
+ * One path per alpha level, so a frame makes at most `levels` stroke calls however many links it
+ * draws.
  */
 export function createLinkBatches(rgb: string, maxAlpha: number, levels: number): LinkBatches {
     const styles = Array.from(

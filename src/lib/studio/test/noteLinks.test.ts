@@ -74,7 +74,6 @@ test('one bound applies to the encoded target, in linkTarget and when read back'
         `https://imf.org/${'a'.repeat(total - 'https://imf.org/'.length - parens)}${'()'.repeat(parens / 2)}`;
     const roundTrip = (href: string) => noteParts(noteText([{ text: 'x', href }]));
 
-    // 2040 characters plus four parentheses encoded is 2048, so it is kept and read back whole.
     const kept = linkTarget(pad(2040, 4))!;
 
     assert.equal(kept.length, 2040);
@@ -82,7 +81,6 @@ test('one bound applies to the encoded target, in linkTarget and when read back'
         { text: 'x', href: kept.replace(/\(/g, '%28').replace(/\)/g, '%29') },
     ]);
 
-    // 2046 characters with four parentheses encodes to 2054, so it is refused up front.
     assert.equal(linkTarget(pad(2046, 4)), null);
 
     // Reading bounds the part after the scheme. 2048 characters there read as

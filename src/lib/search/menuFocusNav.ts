@@ -1,12 +1,5 @@
-/** Pure "what comes next" half of the keyboard mechanism that
- *  onMenuContentKeyDownCapture (menuContentKeys.ts) applies to the DOM:
- *  Radix's roving focus only cycles menuitem rows, so a field the menu also
- *  renders (a filter box, "Replace phrase") is invisible to it, and its
- *  typeahead search fights a field the user is typing into. Kept pure over
- *  an ordered stop list so it's unit-testable without a real DOM. */
+/** The pure half of menuContentKeys.ts, so it can be tested without a DOM. */
 
-/** One focusable stop in DOM order. Only 'filter' is a typing-redirect and
- *  open-focus target. 'field' still joins the arrow-key loop. */
 export type MenuFocusKind = 'row' | 'filter' | 'field';
 
 const STEP_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
@@ -15,12 +8,11 @@ export function isMenuFocusNavKey(key: string): boolean {
     return STEP_KEYS.has(key);
 }
 
-/** loop matches whatever loop prop this menu's own Content/SubContent passes
- *  Radix. A non-looping menu's ArrowDown past the last stop is a no-op,
- *  matching Radix's own behavior. Home/End are a field's own business
- *  whenever one has focus. Only a row (or nothing, -1) hands them to this
- *  function. currentIndex of -1 treats ArrowDown as entering from above the
- *  first stop and ArrowUp as entering from below the last. */
+/**
+ * `loop` must match the `loop` prop this menu's Content or SubContent passes Radix. Home and End
+ * belong to a field that has focus, so only a row (or nothing, -1) hands them here. From -1,
+ * ArrowDown enters at the first stop and ArrowUp at the last.
+ */
 export function nextMenuFocusIndex(
     kinds: MenuFocusKind[],
     currentIndex: number,
@@ -47,9 +39,7 @@ export function nextMenuFocusIndex(
     return raw >= 0 && raw < kinds.length ? raw : null;
 }
 
-/** Typing a character while a ROW has focus redirects to the menu's filter
- *  instead of Radix's default typeahead. null leaves the keystroke alone
- *  when a field already has focus or the menu has no filter. */
+/** Instead of Radix's typeahead. Null when a field has focus or the menu has no filter. */
 export function filterRedirectIndex(kinds: MenuFocusKind[], currentIndex: number): number | null {
     if (currentIndex < 0 || kinds[currentIndex] !== 'row') return null;
 

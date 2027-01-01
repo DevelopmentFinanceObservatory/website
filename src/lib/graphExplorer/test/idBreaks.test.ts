@@ -1,4 +1,3 @@
-/** `idBreaks.ts`: where an id may wrap. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -19,7 +18,6 @@ test('an id may wrap after each "/", "." and "_", and between camelCase words', 
         'Consumption',
         'Basis',
     ]);
-    // A run of capitals or digits stays whole.
     assert.deepEqual(idPieces('IDSCreditorTypeRDB'), ['IDSCreditor', 'Type', 'RDB']);
     assert.deepEqual(idPieces('CurrencyUSD'), ['Currency', 'USD']);
     assert.equal(idPieces('a_bC/c.d').join(''), 'a_bC/c.d');

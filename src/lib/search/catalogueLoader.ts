@@ -1,15 +1,10 @@
 /**
- * The search catalogue, read on the server for /data and the homepage (see
- * catalogue.ts for what it holds). The endpoint sends Cache-Control
- * max-age=300, and the read is cached for the same period, so a page reaches
- * the API at most every five minutes however many people open it.
- *
+ * The search catalogue, read on the server and cached for the 300 s of the endpoint's max-age.
  * Server-only, without a `server-only` import so `node --test` can load it.
- * A failed read logs a warning and returns null, and the page renders
- * without counts or examples rather than failing. The cache keeps no failed
- * read, so this module remembers a failure itself for FAILURE_TTL_MS: while
- * the endpoint is down, the API sees one read a minute per server instance
- * rather than one per render.
+ *
+ * A failed read returns null, and the page renders without counts or examples. The cache keeps no
+ * failed read, so this module remembers a failure itself for FAILURE_TTL_MS: while the endpoint is
+ * down, the API sees one read a minute per server instance rather than one per render.
  */
 
 import { unstable_cache } from 'next/cache.js';
@@ -32,11 +27,9 @@ const CATALOGUE_PATH = '/internal/search/catalogue';
 let failedAt: number | null = null;
 
 /**
- * The endpoint's body, cached for REVALIDATE_SECONDS. Only a
- * 200 body is stored. Any other answer throws, and a throw leaves the cache
- * untouched. The cache sits around the call because Next's fetch cache keys
- * on the request headers, and the apis token (apisAuth.ts) changes at every
- * refresh. The fetch itself is `no-store`.
+ * Only a 200 body is stored, since a throw leaves the cache untouched. The cache sits around the
+ * call because Next's fetch cache keys on the request headers, and the apis token (apisAuth.ts)
+ * changes at every refresh.
  */
 const cachedCatalogueRead = unstable_cache(
     async (): Promise<unknown> => {
@@ -71,7 +64,6 @@ const readCatalogue = async (): Promise<SearchCatalogue | null> => {
     }
 };
 
-/** The whole catalogue, or null when the API does not serve one. */
 export const loadSearchCatalogue = async (): Promise<SearchCatalogue | null> => {
     if (failedAt !== null && Date.now() - failedAt < FAILURE_TTL_MS) {
         return null;

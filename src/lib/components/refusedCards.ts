@@ -1,21 +1,13 @@
 import { asRecord } from '../asRecord.ts';
 import { limitsText } from './pageLimits.ts';
 
-/**
- * The cards of a share that dfo-apis refuses, and why, as the site's refusal carries them.
- *
- * No server or path-alias dependency, so the Share dialog and `node --test` import it.
- */
+/** No server or path-alias dependency, so the Share dialog and `node --test` import it. */
 
-/** The problem code of a share dfo-apis refuses for some of its cards, whose `cards` lists them.
- *  Its `dataWithdrawn` is true when the share names withdrawn data outside those cards too. */
 export const CARDS_REFUSED_CODE = 'share_cards_refused';
 
-/** The problem code of a share dfo-apis refuses for withdrawn data it ties to no stored card. */
 export const DATA_WITHDRAWN_CODE = 'share_data_withdrawn';
 
-/** What the site says of that refusal, for a chat with its canvas or for the canvas or a card. The
- *  data of a chat can be behind an answer, an earlier card or a card on the canvas. */
+/** The data of a chat can be behind an answer, an earlier card or a card on the canvas. */
 export const dataWithdrawnText = (chat: boolean): string =>
     chat
         ? 'Data behind this chat was withdrawn, so it cannot be shared. The canvas alone can be shared if none of its cards uses that data.'
@@ -31,23 +23,17 @@ const CAUSES = [
     'refused',
 ] as const;
 
-/** Why a card cannot be shared. `unavailable`: its component or its data was withdrawn or is not
- *  public. `unpublished`: its component is the owner's own and is not published. `changed`: the
- *  component has another revision than the canvas shows. `copy_changed`: so has the component of a
- *  card the canvas copied from a share, which a reload keeps as it is. `rows`: it draws more rows
- *  than a component takes. `note_and_text`: its owner's note and its own text are over a component's
- *  text together, a page limit (`PageLimit`) that is told here beside other refusals. `refused`: any
- *  other refusal of the card. */
+/** `unavailable`: withdrawn or not public. `unpublished`: the owner's own and not published.
+ *  `changed`: another revision than the canvas shows. `copy_changed`: the same for a card copied
+ *  from a share, which a reload keeps as it is. `rows`: more rows than a component takes.
+ *  `note_and_text`: the note and the card's text are together over the text limit. */
 export type RefusedCause = (typeof CAUSES)[number];
 
-/** A refused card by its id on the canvas. */
 export type RefusedCard = { cause: RefusedCause; id: string };
 
-/** A refused card as the refusal carries it, with the title the card's owner sees. `offCanvas` is a
- *  card of a shared chat that its owner took off the canvas. */
+/** `offCanvas` is a card of a shared chat that its owner took off the canvas. */
 export type NamedRefusal = { cause: RefusedCause; title: string; offCanvas?: true };
 
-/** The cards a refusal's `cards` member names. */
 export const readRefusedCards = (value: unknown): NamedRefusal[] =>
     (Array.isArray(value) ? value : []).flatMap((entry): NamedRefusal[] => {
         const { cause, title, offCanvas } = asRecord(entry) ?? {};
@@ -75,13 +61,10 @@ const REASONS: Record<Exclude<RefusedCause, 'note_and_text'>, string> = {
 const OFF_CANVAS =
     'It is off the canvas but still part of the chat. Share the canvas alone to leave it out.';
 
-/** The cards of a refusal. `dataWithdrawn` says that the share names withdrawn data outside its cards
- *  too, so a share without them would be refused as well. In a chat this is often the data of the
- *  same cards, since the chat names each card a step made. */
+/** `dataWithdrawn` says that the share names withdrawn data outside its cards too, so a share
+ *  without them would be refused as well. */
 export type CardsRefusal = { cards: NamedRefusal[]; dataWithdrawn?: true };
 
-/** What the refusal says of each refused card, and of the withdrawn data named outside them. `chat` is a
- *  share of a chat with its canvas. */
 export const refusedCardsText = ({ cards, dataWithdrawn }: CardsRefusal, chat: boolean): string => {
     const named = cards.map(
         ({ cause, title, offCanvas }) =>

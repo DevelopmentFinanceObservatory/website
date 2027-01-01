@@ -5,10 +5,8 @@ import { useEffect, useState } from 'react';
 import { siteHref } from '@/lib/site';
 
 /**
- * Whether LIBRARY_ENABLED is on, asked of the running server at GET
- * /api/library/enabled. A page prerendered at build time carries the build's
- * environment, so the answer comes in the browser. Null until it arrives,
- * and when the request fails.
+ * Asked in the browser, because a prerendered page has the build's environment. Null until the
+ * answer arrives.
  */
 export const useLibraryEnabled = (): boolean | null => {
     const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -27,7 +25,7 @@ export const useLibraryEnabled = (): boolean | null => {
                     setEnabled(body.enabled === true);
                 }
             } catch {
-                // Aborted on unmount, or unreachable: the answer stays null.
+                // Aborted on unmount, or unreachable, so the answer stays null.
             }
         };
 

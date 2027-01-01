@@ -2,15 +2,9 @@ import 'server-only';
 
 import { readFile } from 'node:fs/promises';
 
-/*
- * Outfit, the site's typeface, for the link-preview cards ImageResponse
- * draws, from the @fontsource package the layout loads. Each file is read
- * through a literal `new URL(..., import.meta.url)`, so the build copies
- * just that file beside the server bundle, where the standalone server
- * (deploy/Dockerfile), which has no node_modules/@fontsource, reads it. A
- * URL held in a variable makes Turbopack trace the whole project into the
- * output.
- */
+/* A literal `new URL(..., import.meta.url)` has the build copy just that file beside the server
+   bundle, since the standalone server has no node_modules/@fontsource. A URL held in a variable
+   makes Turbopack trace the whole project into the output. */
 const readOutfit400 = () =>
     readFile(
         new URL(
@@ -30,8 +24,7 @@ type CardFont = { name: 'Outfit'; data: Buffer; weight: 400 | 500; style: 'norma
 
 let loaded: Promise<CardFont[]> | null = null;
 
-/** The fonts, read on the first call. A failed read is forgotten, so the
- *  next card tries again. */
+/** A failed read is forgotten, so the next card tries again. */
 export const cardFonts = (): Promise<CardFont[]> => {
     loaded ??= Promise.all([readOutfit400(), readOutfit500()])
         .then(([regular, medium]): CardFont[] => [

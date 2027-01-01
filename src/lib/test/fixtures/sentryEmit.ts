@@ -1,12 +1,8 @@
 /**
- * Sends one error and one transaction from a keyed request through Sentry,
- * set up with the site's options and a fake transport, and prints every
- * envelope it would have sent as JSON. Run in its own process per runtime by
- * src/lib/test/sentryHeaders.test.ts: plain `node` loads the Node SDK, and
- * `node --conditions=edge-light` loads the Edge one.
- *
- * SENTRY_EMIT_DEFAULTS=1 leaves the site's integrations out, so the test can
- * show that the probe catches the leak it guards against.
+ * Prints every envelope Sentry would have sent for one error and one transaction from a keyed
+ * request. sentryHeaders.test.ts runs it in a separate process per runtime: plain `node` loads the
+ * Node SDK, and `node --conditions=edge-light` the Edge one. SENTRY_EMIT_DEFAULTS=1 leaves the
+ * site's integrations out, so the test can show that the probe catches the leak it guards against.
  */
 import { createRequire } from 'node:module';
 
@@ -45,14 +41,12 @@ const headers = {
     'user-agent': 'sentry-probe/1',
 };
 
-// The error path: onRequestError in src/instrumentation.ts.
 Sentry.captureRequestError(
     new Error('probe error'),
     { path: '/api/v1/probe', method: 'GET', headers },
     { routerKind: 'App Router', routePath: '/api/v1/[...path]', routeType: 'route' },
 );
 
-// The transaction path: a sampled request with no error.
 Sentry.withIsolationScope((scope) => {
     scope.setSDKProcessingMetadata({
         normalizedRequest: { url: 'http://localhost/api/v1/probe', method: 'GET', headers },

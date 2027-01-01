@@ -4,13 +4,10 @@ import { RefObject, useEffect } from 'react';
 
 import { travelProgress } from '@/utils/scroll';
 
-// Per-frame lerp factor: the displayed progress chases the scroll target, so
-// the fill trails the scroll a touch instead of tracking it 1:1.
+// Share of the remaining distance covered each frame, so the fill trails the scroll slightly.
 const SMOOTHING = 0.12;
 const EPSILON = 0.0005;
 
-// Drives --fill-progress on the ref element from its scroll travel, smoothed.
-// The rAF loop runs only while the value is still catching up.
 export function useFillProgress(ref: RefObject<HTMLElement | null>, enabled: boolean) {
     useEffect(() => {
         if (!enabled) {
@@ -32,7 +29,7 @@ export function useFillProgress(ref: RefObject<HTMLElement | null>, enabled: boo
 
             const target = travelProgress(el.getBoundingClientRect(), window.innerHeight);
 
-            // First frame snaps (no sweep-in on load); afterwards chase the target.
+            // The first frame snaps, so the fill does not sweep in on load.
             current = current === null ? target : current + (target - current) * SMOOTHING;
 
             if (Math.abs(target - current) < EPSILON) {

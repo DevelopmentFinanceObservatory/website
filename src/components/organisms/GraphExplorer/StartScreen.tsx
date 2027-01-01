@@ -11,15 +11,6 @@ import { useExplorerData } from './useExplorerData';
 
 import { datasetsDfoFirst, kindsDfoFirst, landedUsage, listHead } from '@/lib/graphExplorer/lists';
 
-/**
- * The start screen over the scoped model: the datasets with their StatVar
- * counts, the DFO's first and then those the switches add, each group most
- * StatVars first, the kinds of thing their figures are about with how many
- * datasets use each, untagged kinds first and then base and UN ones, each
- * group most used first, and one way to list every property the DFO
- * declares. Each long list shows its first entries and "All N", and
- * each entry from outside the DFO carries its origin tag.
- */
 const StartScreen = () => {
     const model = useModel();
     const origins = useListOrigins(model);

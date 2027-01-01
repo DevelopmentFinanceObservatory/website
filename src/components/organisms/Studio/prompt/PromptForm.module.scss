@@ -4,8 +4,8 @@
 .prompt {
     @include flex(row, space-between, center);
 
-    // Positioned: paints ABOVE static neighbours — the plan's "Shall we
-    // proceed?" bar tucks its lower band underneath.
+    // Positioned so it paints above static neighbours: the plan's "Shall we proceed?" bar tucks its
+    // lower band underneath.
     position: relative;
     gap: rem(10);
     width: 100%;
@@ -17,23 +17,17 @@
     border-radius: rem(10);
 }
 
-// A growing field: the bar keeps its resting height as a floor and the
-// textarea inside sets the rest. Both stay centred on each other, so at one
-// line the bar is indistinguishable from the plain input it replaced — the
-// field is half the submit's height, and aligning either to an edge would
-// leave them visibly off each other.
+// The bar's resting height is the floor and the textarea inside sets the rest. Both stay centred,
+// because the field is half the submit's height and aligning either to an edge would leave them
+// visibly off each other.
 .promptGrow {
     height: auto;
     min-height: rem(48);
 
-    // field-sizing sizes the box to its text in CSS, so the height follows
-    // late web fonts and width changes as well as typing. Long questions are
-    // expected, so the field grows to five lines and scrolls past that. The
-    // padding holds the font's overhang (outfit-overhang), or every one-line
-    // field would draw a scrollbar, and sits at both ends so the text stays
-    // centred in the bar.
-    // A browser without field-sizing grows the field through
-    // useGrowFallback, under the same cap.
+    // field-sizing makes the height follow late web fonts and width changes as well as typing. The
+    // padding covers the font's overhang (outfit-overhang), or every one-line field would draw a
+    // scrollbar. A browser without field-sizing grows the field through useGrowFallback, under the
+    // same cap.
     .promptInput {
         --prompt-input-pad: #{outfit-overhang()};
 
@@ -43,8 +37,8 @@
         resize: none;
         overflow-y: auto;
 
-        // An empty field sizes to its placeholder, which wraps in the
-        // narrow chat panel. It rests at one line, the placeholder clipped.
+        // An empty field sizes to its placeholder, which wraps in the narrow chat panel, so it is
+        // capped at one line.
         &:placeholder-shown {
             max-height: calc(1lh + 2 * var(--prompt-input-pad));
             overflow-y: hidden;
@@ -52,8 +46,6 @@
     }
 }
 
-// Text sits rem(10) from the border (the container's own padding) and the
-// flex gap keeps it clear of the submit button on the right.
 .promptInput {
     @include font-size(14px, 1.1);
 
@@ -100,8 +92,6 @@
     rotate: -90deg;
 }
 
-// Inside the chat panel. Unlike the landing (dark placeholder by design),
-// the follow-up hint reads as a quiet gray — typed text stays charcoal.
 .chatPrompt {
     margin-bottom: 0;
 

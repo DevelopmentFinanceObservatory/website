@@ -22,33 +22,16 @@ import {
     withoutRows,
 } from './load-upload.ts';
 
-/**
- * The export Job's clients (db/export-events.ts), every call on them bounded
- * in time: ExportDb for Postgres, whose pool bounds each statement, and
- * ExportBigQuery for BigQuery, which bounds each call and load itself. The
- * export modules reach Postgres and BigQuery only through these, as
- * eslint.config.mjs enforces.
- */
+/** The export modules reach Postgres and BigQuery only through here (eslint.config.mjs). */
 
 export type { TableField };
 
-/**
- * How long past its server-side bound a statement or a BigQuery query may
- * run before the Job stops waiting for it, for a connection that stalls
- * where the server's timeout cannot reach it.
- */
+/** For a connection that stalls where the server's timeout cannot reach it. */
 export const QUERY_GRACE_MS = 5_000;
 
-/** How long an export pool waits for a connection, its checkout included. */
 export const CONNECTION_TIMEOUT_MS = 30_000;
 
-/**
- * A pool of one connection for one export phase. Postgres stops each of its
- * statements at `statementMs` (`statement_timeout`), and the Job stops
- * waiting for any of them, a BEGIN or COMMIT included, `graceMs` later
- * (`query_timeout`), whether or not the server can still answer. A
- * connection not made in `connectionMs` fails the call that asked for it.
- */
+/** The client gives up `graceMs` after the server's bound, whether or not the server can answer. */
 export const exportPool = (
     env: Record<string, string | undefined>,
     {
@@ -64,20 +47,12 @@ export const exportPool = (
         connectionTimeoutMillis: connectionMs,
     });
 
-/** An export phase's database, each statement bounded by its pool (exportPool). */
 export type ExportDb = {
-    /** One statement on a pooled connection. */
     query<T>(sql: string, params?: unknown[]): Promise<T[]>;
-    /** `read`'s statements in one REPEATABLE READ READ ONLY transaction. */
     snapshot<T>(read: (query: ExportDb['query']) => Promise<T>): Promise<T>;
 };
 
-/**
- * The ExportDb over `pool`. A call that fails returns its connection with
- * the error, which destroys it: a statement the Job stopped waiting for is
- * still in flight on it, and a failed snapshot leaves its transaction open.
- * The next call opens a new connection.
- */
+/** A failed call destroys its connection, which may have a statement or transaction open. */
 export const exportDb = (pool: Pool): ExportDb => ({
     async query(sql, params) {
         // pool.query returns its client with any error.
@@ -104,67 +79,41 @@ export const exportDb = (pool: Pool): ExportDb => ({
     },
 });
 
-/** How long one BigQuery query may run on the server (`jobTimeoutMs`). */
 const BIGQUERY_TIMEOUT_MS = 2 * 60_000;
 
-/**
- * How long the Job waits for one BigQuery call, a query or a table read or
- * create, before it gives up on it: BIGQUERY_TIMEOUT_MS plus the grace.
- * The client bounds each HTTP attempt, retries it, and polls a query until
- * its job ends, so nothing bounds a call as a whole.
- */
+/** The client retries and polls without an overall limit, so this bounds a call as a whole. */
 const BIGQUERY_CALL_MS = BIGQUERY_TIMEOUT_MS + QUERY_GRACE_MS;
 
-/** The most one BigQuery query may bill (`maximumBytesBilled`). */
 export const MAX_BYTES_BILLED = 1e9;
 
-/** How long one BigQuery load may run, upload included. */
 export const LOAD_TIMEOUT_MS = 2 * 60_000;
 
-/** How long the cancel of a load past its timeout is waited for. */
 export const CANCEL_TIMEOUT_MS = 10_000;
 
-/**
- * How long the final state of a load past its timeout is read for, after
- * its cancel. BigQuery cancels a job on a best-effort basis, so a cancelled
- * load can still have replaced its table.
- */
+/** BigQuery's cancel is best-effort, so a cancelled load can still have replaced its table. */
 export const CONFIRM_TIMEOUT_MS = 20_000;
 
-/** How often the final state of such a load is read. */
 const CONFIRM_POLL_MS = 2_000;
 
-/**
- * The most one load can take from its start to its outcome (loadWithin):
- * 120 s for the load, 10 s for its cancel, and 20 s to confirm its job's
- * final state, 150 s.
- */
+/** The most one load can take from its start to its outcome: 150 s. */
 export const LOAD_SLOT_MS = LOAD_TIMEOUT_MS + CANCEL_TIMEOUT_MS + CONFIRM_TIMEOUT_MS;
 
 /**
  * What a load left in its table, as far as BigQuery confirms it.
- * `replaced`: the job is DONE without an error, and `late` says when that
- * was confirmed: null when the client reported it in time, `failure` after
- * the client reported a failure, `timeout` after the load's timeout and its
- * cancel. `kept`: the job is DONE with an error, or the load created no job
- * (loadWithin lists when). `unknown`: anything else, such as a job still
- * running, a job id BigQuery does not know after a whole request that got no
- * answer, or a state that cannot be read.
+ * - `replaced`: the job is DONE without an error. `late` says when that was confirmed: null in
+ *   time, `failure` after the client reported a failure, `timeout` after the load's timeout and
+ *   cancel.
+ * - `kept`: the job is DONE with an error, or the load created no job.
+ * - `unknown`: anything else, such as a job still running or a state that cannot be read.
  */
 export type Load =
     | { outcome: 'replaced'; late: null | 'timeout' | 'failure' }
     | { outcome: 'kept' | 'unknown'; error: Error };
 
-/** A load that did not replace its table. */
 export type FailedLoad = Extract<Load, { error: Error }>;
 
-/** What `within` resolves to when `work` is still running at `ms`. */
 export const TIMED_OUT = Symbol('timed out');
 
-/**
- * `work`'s outcome, or TIMED_OUT once `ms` pass with `work` left running.
- * The timer is cleared when `work` settles first.
- */
 export const within = async <T>(work: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> => {
     const timer = new AbortController();
 
@@ -183,22 +132,15 @@ export const within = async <T>(work: Promise<T>, ms: number): Promise<T | typeo
 const messageOf = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
 
-/** The HTTP status a client error carries, as the BigQuery client's ApiError `code`. */
 const httpStatus = (error: unknown): number | undefined =>
     typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'number'
         ? error.code
         : undefined;
 
-/**
- * The statuses of a job insert BigQuery refused for its caller: a request
- * it did not authenticate or authorise creates no job.
- */
+/** BigQuery creates no job for a request it did not authenticate or authorise. */
 const UNAUTHORISED = new Set([401, 403]);
 
-/**
- * The codes of a request that never reached BigQuery: its host was not
- * found, or no connection to it could be made, so no byte of it was sent.
- */
+/** The codes of a request that never reached BigQuery. */
 const UNCONNECTED = new Set([
     'ENOTFOUND',
     'EAI_AGAIN',
@@ -214,16 +156,11 @@ const unconnected = (error: unknown): boolean =>
     typeof error.code === 'string' &&
     UNCONNECTED.has(error.code);
 
-/**
- * The statuses of a job insert BigQuery answered and refused, whose job id
- * still has to read as unknown before the table counts as kept.
- */
+/** The table counts as `kept` only when the job id then reads as unknown. */
 const REFUSED = new Set([400, 404]);
 
 /**
- * One read of a job's state: DONE without an error (`replaced`) or with one
- * (`kept`), not yet DONE (`running`), an id BigQuery does not know
- * (`absent`), or a read that failed otherwise (`unreadable`).
+ * `kept`: DONE with an error. `absent`: BigQuery knows no such id. `unreadable`: the read failed.
  */
 const readState = async (
     job: Job,
@@ -242,13 +179,9 @@ const readState = async (
 };
 
 /**
- * The job's final state, read every `pollMs` until it is DONE or `ms`
- * pass: `kept` when the job failed, since a failed WRITE_TRUNCATE load
- * leaves its table as it was, `replaced` when it succeeded, and `unknown`
- * when no read by `ms` found it DONE, with no read after one left
- * unanswered at `ms`. `onRunning` runs after each read that
- * finds the job running, given half the time left, and when it says it
- * acted the job is read again at once, in the other half.
+ * A failed WRITE_TRUNCATE load leaves its table as it was, so it is `kept`. `onRunning` runs after
+ * each read that finds the job running, given half the time left. When it says that it acted the
+ * job is read again at once.
  */
 const finalState = async (
     job: Job,
@@ -265,9 +198,8 @@ const finalState = async (
             return state;
         }
 
-        // A read still unanswered when its timer ends has spent the time
-        // left, though Date.now() can still read short of `until`: a timer
-        // runs on the event loop's cached clock, which lags Date.now().
+        // A timer runs on the event loop's cached clock, which lags Date.now(), so Date.now() can
+        // read short of `until` here.
         if (state === TIMED_OUT) {
             return 'unknown';
         }
@@ -290,11 +222,7 @@ const finalState = async (
     }
 };
 
-/**
- * One cancel of `job`, waited for at most `ms`: what BigQuery answered, and
- * whether it knew no job of that id then (a 404), so the job, created
- * later, has had no cancel.
- */
+/** `absent`: BigQuery knew no job of that id (a 404), so a job created later has had no cancel. */
 const cancelJob = async (job: Job, ms: number): Promise<{ answer: string; absent: boolean }> => {
     const answer = await within(
         job.cancel().then(
@@ -318,62 +246,19 @@ const cancelJob = async (job: Job, ms: number): Promise<{ answer: string; absent
     };
 };
 
-/**
- * The job `jobId` of `table`'s project and location, as BigQuery's own
- * reference `project:location.job` (`bq show -j` takes it), within its
- * sentence of a load's error.
- */
+/** BigQuery's reference `project:location.job`, which `bq show -j` takes. */
 const jobName = (table: Table, jobId: string): string =>
     `job ${table.dataset.projectId}:${table.location === undefined ? '' : `${table.location}.`}${jobId}`;
 
 /**
- * Loads `file` into `table` under a job id of its own, and resolves with
- * what BigQuery confirms the load left in the table (Load), read for that
- * job id in the table's location. It never rejects.
+ * Never rejects, and takes at most `timeoutMs + cancelTimeoutMs + confirmTimeoutMs`.
  *
- * The job's insert and its file go in one request (`send`, loadUpload by
- * default), which BigQuery acts on only once it has the whole body, and the
- * body ends only once the file has been read to its end. Nothing shows what
- * the request has sent before BigQuery answers, and the request and the
- * kernel take in a file of up to about 512 KiB whole before the server reads
- * any of it, the size set by the socket buffers, so the read of such a file
- * ends at once and says nothing of the send. A request that never
- * connected, or that BigQuery refused for its caller, created no job either.
- * So, with `kept` at once and no cancel:
- *
- * - a file that cannot be read, or request headers with credentials that
- *   cannot be had within `timeoutMs`, which the request needs before it
- *   sends any byte;
- * - an upload that fails, or that BigQuery has not answered by
- *   `timeoutMs`, before the file was read to its end, whose request is
- *   aborted, which closes its connection;
- * - an upload whose host was not found or refused the connection
- *   (UNCONNECTED);
- * - a job insert BigQuery answered with a 401 or 403, or with a 400 or 404
- *   when its job id then reads as unknown to BigQuery.
- *
- * A request that failed in any other way after its body ended, such as a
- * connection reset, may have reached BigQuery whole, so:
- *
- * - Its job's state is read until `timeoutMs` from the start, since the job
- *   may still be running or not yet created.
- * - A load with no confirmed final state at `timeoutMs`, whether its client
- *   is still waiting or failed earlier, is cancelled, the cancel waited for
- *   at most `cancelTimeoutMs`, and the job's state then read for at most
- *   `confirmTimeoutMs`. An upload still unanswered then is aborted first.
- *   One aborted after its body ended may have reached BigQuery whole and
- *   create its job after a cancel BigQuery refused with a 404, so while the
- *   last cancel was refused that way, each read in those
- *   `confirmTimeoutMs` that finds the job running sends another, waited for
- *   at most half the time left, and the job is read again once it is
- *   answered or that half passes. A job with no confirmed final state by
- *   then is `unknown`, including one BigQuery creates after the last read.
- *
- * The error of every outcome whose job may exist names the job (jobName),
- * so its log line is enough to read or cancel it later.
- *
- * One call thus takes at most `timeoutMs + cancelTimeoutMs +
- * confirmTimeoutMs`, LOAD_SLOT_MS by default.
+ * A small file (up to about 512 KiB) fits in the socket buffers, so the end of its read says
+ * nothing of the send. The load is `kept`, with no cancel, only when the request cannot have
+ * reached BigQuery whole or BigQuery refused it: 401 or 403, or 400 or 404 with a job id that then
+ * reads as unknown. An aborted upload may create its job after a cancel that BigQuery refused with
+ * a 404, so while the last cancel was refused that way, each read that finds the job running sends
+ * another. Every error whose job may exist names the job, so it can be read or cancelled by hand.
  */
 export const loadWithin = async ({
     table,
@@ -392,7 +277,6 @@ export const loadWithin = async ({
     cancelTimeoutMs?: number;
     confirmTimeoutMs?: number;
     pollMs?: number;
-    /** The upload's stream, which emits `job` and `complete` as loadUpload's does. */
     send?: (request: LoadRequest) => Writable;
 }): Promise<Load> => {
     const deadline = Date.now() + timeoutMs;
@@ -400,9 +284,7 @@ export const loadWithin = async ({
     const named = jobName(table, jobId);
     let headers: Headers;
 
-    // The request needs its credentials before it sends any byte, so a load
-    // whose file or credentials fail here, or whose credentials take past
-    // the deadline, sent nothing.
+    // The request needs its credentials before it sends any byte, so nothing was sent.
     try {
         await fs.stat(file);
 
@@ -428,9 +310,7 @@ export const loadWithin = async ({
 
     try {
         const job = table.bigQuery.job(jobId, { location: table.location });
-        // BigQuery answered the insert with a job.
         let inserted = false;
-        // The file was read to its end, so the pipe ended the request's body.
         let sourceEnded = false;
         const upload = send({ table, metadata, jobId, headers });
         const source = createReadStream(file);
@@ -442,8 +322,7 @@ export const loadWithin = async ({
             upload.on('job', () => {
                 inserted = true;
             });
-            // The upload emits `complete` once the job is DONE without an
-            // error, and fails on a job DONE with one.
+            // The upload emits `complete` only for a job DONE without an error.
             upload.on('complete', () => resolve());
             upload.on('error', (error) => reject(withoutRows(error)));
         });
@@ -454,7 +333,6 @@ export const loadWithin = async ({
         load.catch(() => undefined);
 
         let failure: { error: unknown } | undefined;
-        // An upload aborted at the timeout after its body ended.
         let aborted = false;
 
         try {
@@ -462,8 +340,7 @@ export const loadWithin = async ({
                 return { outcome: 'replaced', late: null };
             }
 
-            // The upload's request is aborted, or with its job inserted, its
-            // reads of the job stop: the cancel and the reads below own it.
+            // Ends the upload's request or its reads of the job, which the code below takes over.
             source.destroy();
             upload.destroy();
 
@@ -489,14 +366,11 @@ export const loadWithin = async ({
                 outcome: 'kept',
                 error: new Error(`load failed: ${messageOf(error)}`, { cause: error }),
             });
-            // A job read DONE with an error, which its error names.
             const keptJob = (): Load => ({
                 outcome: 'kept',
                 error: new Error(`load failed: ${messageOf(error)}, ${named}`, { cause: error }),
             });
 
-            // An incomplete or unconnected request, or one refused for its
-            // caller, creates no job.
             if (
                 !inserted &&
                 (!sourceEnded || unconnected(error) || UNAUTHORISED.has(httpStatus(error) ?? 0))
@@ -555,10 +429,7 @@ export const loadWithin = async ({
     }
 };
 
-/**
- * What `load` left in its table. A load that rejects broke its contract
- * after it may have sent a request, so its table is `unknown`.
- */
+/** A load that rejects may have sent its request, so its table is `unknown`. */
 export const settleLoad = async (load: () => Promise<Load>): Promise<Load> => {
     try {
         return await load();
@@ -570,30 +441,18 @@ export const settleLoad = async (load: () => Promise<Load>): Promise<Load> => {
     }
 };
 
-/** The export's BigQuery dataset, each call bounded in time. */
 export type ExportBigQuery = {
-    /** The dataset's location, where every query and load job runs and is read back. */
     location: string;
     tableExists(table: string): Promise<boolean>;
     createTable(table: string, options: TableMetadata): Promise<void>;
-    /** The table's schema fields, none for a table without a schema. */
     tableFields(table: string): Promise<TableField[]>;
-    /**
-     * A query's rows, with the dataset as its default, so it names the
-     * dataset's tables alone. Its job stops on the server past 2 minutes or
-     * MAX_BYTES_BILLED.
-     */
+    /** The dataset is the query's default, so it names the dataset's tables alone. */
     query<T>(sql: string, params?: Record<string, string>): Promise<T[]>;
-    /** Loads `file` into `table` (loadWithin). Never rejects. */
+    /** Never rejects. */
     load(table: string, file: string, metadata: LoadConfiguration): Promise<Load>;
 };
 
-/**
- * The ExportBigQuery over the dataset `datasetId` in `location`, where each
- * query and load runs and is read back. Without `location` it reads the
- * dataset's own once, in one bounded call, and throws when that gives none.
- * Every call but `load` throws once `callMs` pass with it unanswered.
- */
+/** Without `location` it reads the dataset's, and throws when there is none. */
 export const exportBigQuery = async ({
     projectId,
     datasetId,
@@ -629,7 +488,6 @@ export const exportBigQuery = async ({
         );
     }
 
-    // Each table of the dataset takes its location, and each load with it.
     const dataset = bigquery.dataset(datasetId, { location: datasetLocation });
 
     return {

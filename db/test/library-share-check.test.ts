@@ -47,8 +47,7 @@ const FILLED: Slot[] = [
     { slot: 3, card: null },
 ];
 
-// A canvas whose payload draws a chart from slot 1 and a text card. Slot 2
-// holds a card the payload does not draw, and slot 3 is empty.
+// Slot 2 has a card the payload does not draw, and slot 3 is empty.
 const record = ({
     id = SHARE,
     mode = 'live',
@@ -70,9 +69,7 @@ const record = ({
     created_at: '2026-11-01T10:00:00Z',
 });
 
-// dfo-apis' slot card: the recorded component read of a dataset chart,
-// drawn on `drawnOn`. `undrawable` keeps the envelope and empties the
-// component it resolves.
+// `undrawable` keeps the envelope and empties the component it resolves.
 const card = ({ undrawable = false, drawnOn = DATASET_FRAME } = {}) => {
     const body = slotRead('cmp_a0000000', 2, DATASET_FRAME, drawnOn);
 
@@ -108,7 +105,6 @@ const DEFAULTS: { [route in Route]: (shareId: string) => Answer } = {
     data: () => rows(3),
 };
 
-// A request dfo-apis never answers, which ends when its signal aborts.
 const hung = (signal: AbortSignal | null | undefined): Promise<Response> =>
     new Promise((_, reject) => {
         if (signal?.aborted) {
@@ -118,9 +114,7 @@ const hung = (signal: AbortSignal | null | undefined): Promise<Response> =>
         signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
     });
 
-// A dfo-apis answering each route by `answers`, or by DEFAULTS. Each answer
-// is told the slot, how many times this URL was read before, and the share.
-// A request whose signal has aborted fails, as fetch's does.
+// Each answer is told the slot, how many times this URL was read before, and the share.
 const backendOf = (answers: Answers = {}) => {
     const reads: string[] = [];
     const backend: SharesBackend = {
@@ -158,7 +152,6 @@ const backendOf = (answers: Answers = {}) => {
     return { backend, reads: () => [...reads] };
 };
 
-// A body that starts and then fails: `name` is the error the read meets.
 const brokenBody = (name: 'TimeoutError' | 'TypeError') =>
     new Response(
         new ReadableStream({
@@ -335,7 +328,6 @@ test('each read is classified by what dfo-apis answers', async (t) => {
         {
             name: 'a card the canvas hides is not read, beside a shown card that fails',
             answers: {
-                // An older live card the latest turn replaced holds no slot.
                 share: () =>
                     Response.json(
                         record({
@@ -631,9 +623,6 @@ const artifact = (n: number): LiveArtifact => ({
     mode: 'live',
 });
 
-// Runs the check over `artifacts` against `answers`, with a clock that
-// moves 5 ms each time it is read. `onWait` runs when the run waits to read
-// again.
 const run = async (
     artifacts: LiveArtifact[],
     answers: Answers,
@@ -668,7 +657,6 @@ const summaryOf = (lines: Record<string, unknown>[]) => {
 };
 
 test('a retryable failure is read again, alone, and the second read stands', async () => {
-    // Slot 1's card is drawable on its second read only.
     const { code, reads, lines, waits } = await run([artifact(1)], {
         card: (_slot, before) => (before === 0 ? problem(404, 'frame_unavailable', true) : card()),
     });
@@ -742,7 +730,6 @@ test('a failure that remains is logged per failure and fails the run', async () 
 
     assert.equal(code, 1);
 
-    // Two workers finish in either order.
     const failures = lines
         .filter((line) => line['event'] === FAILURE_EVENT)
         .toSorted((a, b) => String(a['artifact']).localeCompare(String(b['artifact'])));
@@ -774,7 +761,6 @@ test('a failure that remains is logged per failure and fails the run', async () 
         })),
     );
 
-    // No line carries a share id.
     assert.ok(lines.every((line) => !/Share00\d/.test(JSON.stringify(line))));
 
     const summary = summaryOf(lines);
@@ -865,7 +851,6 @@ test('a run past its deadline logs what it left unfinished, then its summary', a
                 data: () => problem(404, 'frame_unavailable', false),
             }),
             abortOnWait: true,
-            // Both failures met before the deadline stand.
             outcomes: [
                 ['artifact-1', 'failed', 'frame_unavailable'],
                 ['artifact-1', 'failed', 'frame_unavailable'],
@@ -1115,7 +1100,6 @@ test('a native Library page validates the expanded component rows and reports an
     const artifact = { ...ARTIFACT, shareId: id };
 
     assert.deepEqual((await checkArtifact(backend, artifact)).failures, []);
-    // The page's own `live` is checked, so a page of notes is too.
     for (note of [false, true]) {
         for (live of [true, false]) {
             assert.deepEqual(
@@ -1128,7 +1112,6 @@ test('a native Library page validates the expanded component rows and reports an
         }
     }
 
-    // `live` counts an unavailable item, so its page's mode is checked too.
     available = false;
     for (live of [true, false]) {
         assert.deepEqual((await checkArtifact(backend, artifact)).failures, [
@@ -1157,7 +1140,6 @@ test('a native Library page validates the expanded component rows and reports an
         ]);
     }
 
-    // An item whose fault may pass is read again.
     live = true;
     problem = { code: 'service_unavailable', action: 'retry' };
     assert.deepEqual(
@@ -1169,7 +1151,6 @@ test('a native Library page validates the expanded component rows and reports an
         [['transient', 'service_unavailable', true]],
     );
 
-    // An empty page reads false whatever its mode.
     empty = true;
     assert.deepEqual(
         (await checkArtifact(backend, artifact)).failures.map(({ code }) => code),

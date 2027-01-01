@@ -17,30 +17,20 @@ import { previewHtml } from './preview.ts';
 import { CELL, DEFAULT_VIEWPORT, ROOT_FONT_SIZE, readSpec, type Viewport } from './spec.ts';
 import { missingClasses, type Source, stateClasses, type StyleModules } from './stateClasses.ts';
 
-/**
- * The generator: bundles render.tsx with esbuild (SCSS modules, SVGR icons
- * and Next stubs as the app's build would resolve them), renders the spec,
- * compiles the stylesheet the markup needs and writes the film's modules.
- */
-
 export const KIT = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(KIT, '..');
 const STYLES = join(REPO, 'src/styles');
 const MASKS = join(REPO, 'src/assets/masks');
 export const FONTS = join(REPO, 'node_modules/@fontsource/outfit/files');
 
-/** The largest module the film's store takes. */
 export const MODULE_LIMIT = 200 * 1024;
 
 const requireHere = createRequire(import.meta.url);
 
-// --- esbuild plugins ----------------------------------------------------------
-
 const compileScss = (path: string): string =>
     compile(path, { loadPaths: [STYLES], style: 'expanded' }).css;
 
-// `*.module.scss` as CSS modules (esbuild's local-css: deterministic names
-// from the file name and the class); any other `.scss` as global CSS.
+// esbuild's local-css makes deterministic names from the file name and the class.
 const scssPlugin: Plugin = {
     name: 'scss',
     setup(bundle) {
@@ -52,10 +42,7 @@ const scssPlugin: Plugin = {
     },
 };
 
-// `*.svg` imported from code becomes a React component through SVGR with
-// svgo.config.cjs, as next.config.ts sets it up. A stylesheet's url() and
-// the mask files stay data URLs. SVGR comes from @svgr/webpack's own
-// dependencies, the copy the app's build uses.
+// As next.config.ts does for an imported `*.svg`. SVGR comes from the copy that @svgr/webpack uses.
 type SvgrTransform = (
     code: string,
     config: Record<string, unknown>,
@@ -102,9 +89,7 @@ const svgPlugin = (): Plugin => {
     };
 };
 
-// Every SCSS module the bundle imports goes through a wrapper that records
-// its class map under its path from the repo root, so stateClasses.ts can
-// name the classes the components toggle as the bundle hashed them.
+// Records each SCSS module's class map, so stateClasses.ts can name the hashed classes.
 const STYLE_MODULES = '__motionKitStyleModules';
 
 const styleModulesPlugin: Plugin = {
@@ -154,17 +139,11 @@ const stubPlugin: Plugin = {
     },
 };
 
-// --- the renderer -------------------------------------------------------------
-
 type Renderer = Pick<
     typeof import('./render.tsx'),
     'renderStudio' | 'layoutDefaultChart' | 'stepLines'
 >;
 
-/** render.tsx bundled for Node and loaded, with the CSS its imports pulled
- *  in (every module of every component in the bundle), the class map of
- *  each SCSS module, the app's TSX sources in the bundle and the kit's own
- *  sources in it. */
 export const loadRenderer = async (): Promise<{
     renderer: Renderer;
     moduleCss: string;
@@ -235,11 +214,8 @@ export const loadRenderer = async (): Promise<{
     }
 };
 
-// The app's globals (main.scss) without the fluid root size: the fragment
-// sits at a 16 px root.
+// Without the fluid root size: the fragment sits at a 16 px root.
 const globalCss = (): string => dropRootFontSize(compileScss(join(STYLES, 'main.scss')));
-
-// --- outputs ------------------------------------------------------------------
 
 export type Module = { name: string; kind: 'css' | 'html' | 'json' | 'js'; text: string };
 
@@ -251,19 +227,15 @@ export type Generated = {
 
 const bytes = (text: string) => Buffer.byteLength(text);
 
-// The names a Motion film's store takes for a module, and the most its
-// modules may hold together.
+// What a Motion film's store takes: a module's name, and the size of all modules together.
 const MODULE_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const FILM_LIMIT = 2 * 1024 * 1024;
 
-/** A module as the film's store holds it, the document the limit applies to. */
+/** The document the store's limit applies to. */
 const storeDocument = ({ kind, text }: Pick<Module, 'kind' | 'text'>) =>
     JSON.stringify({ kind, text });
 
-/** The film's stylesheet as one `dfo-ui.css` module, or `dfo-ui-1.css`,
- *  `dfo-ui-2.css` and so on when its store document passes the module
- *  limit. Refuses
- *  a stylesheet that points outside the film. */
+/** One `dfo-ui.css`, or numbered parts past the limit. Refuses a sheet with outside URLs. */
 export const cssModules = (css: string): Module[] => {
     const leaks = externalUrls(css);
 
@@ -271,8 +243,7 @@ export const cssModules = (css: string): Module[] => {
         throw new Error(`motion-kit: the CSS points outside the film: ${leaks.join(', ')}`);
     }
 
-    // A piece's text costs its JSON-escaped bytes, without the quotes, on
-    // top of the wrapper an empty document takes.
+    // In JSON-escaped bytes, without the quotes, on top of an empty document's wrapper.
     const pieces = splitCss(
         css,
         MODULE_LIMIT - bytes(storeDocument({ kind: 'css', text: '' })),
@@ -293,18 +264,13 @@ export const manifestModule = (manifest: Record<string, unknown>): Module => ({
 });
 
 /**
- * Writes `files` plus the runtime as `shared.js` to `target`, each as a
- * file and as a Motion store document under `store/modules/`, after
- * checking each module's name and store document, and their total, against
- * what a film's store takes, and
- * `preview.html` to play them (`preview.ts`). Replaces a previous film at
- * `target`; refuses a non-empty directory without a `manifest.json`.
+ * Checks each module against what a film's store takes. Replaces a previous film at `target`, and
+ * refuses a non-empty directory without a `manifest.json`.
  */
 export const writeFilm = async (target: string, files: Module[]): Promise<Module[]> => {
     const modules: Module[] = [
         ...files,
-        // Motion runs a film's shared.js once before any scene: the runtime
-        // that mounts and animates the fragment.
+        // Motion runs a film's shared.js once before any scene.
         {
             name: 'shared.js',
             kind: 'js',
@@ -363,14 +329,12 @@ export const writeFilm = async (target: string, files: Module[]): Promise<Module
     return modules;
 };
 
-/** A checked cue sheet as the film's `cues.json`. */
 export const cuesModule = (cues: CueSheet): Module => ({
     name: 'cues.json',
     kind: 'json',
     text: `${JSON.stringify(cues, null, 2)}\n`,
 });
 
-/** The JSON file at `path`, with the path in the error when it does not parse. */
 export const readJson = async (path: string): Promise<unknown> => {
     const text = await readFile(path, 'utf8');
 
@@ -383,7 +347,6 @@ export const readJson = async (path: string): Promise<unknown> => {
     }
 };
 
-/** The cue sheet beside the spec, `<spec>.cues.json`, or null without one. */
 export const cuesBeside = async (specPath: string): Promise<unknown> => {
     const path = join(dirname(specPath), `${basename(specPath, extname(specPath))}.cues.json`);
 
@@ -398,11 +361,6 @@ export const cuesBeside = async (specPath: string): Promise<unknown> => {
     }
 };
 
-/**
- * In Chrome, the fragment under the stylesheet with its motion kept: the
- * app's motion as data (motion.ts), and the cues whose `sel` finds nothing
- * inside their hook.
- */
 const inspectFragment = async ({
     browser,
     viewport,
@@ -446,8 +404,7 @@ const inspectFragment = async ({
     }
 };
 
-// In-page links lead nowhere in a film; `#` keeps them links for `:link`
-// and `[href]`, as a capture leaves them.
+// In-page links lead nowhere in a film. `#` keeps them links for `:link` and `[href]`.
 const inertLinks = (html: string): string =>
     html.replace(/(<a\s(?:[^>]*\s)?href=")(?!#|data:)[^"]*"/g, '$1#"');
 
@@ -458,16 +415,13 @@ export const generate = async ({
 }: {
     specPath: string;
     outDir?: string;
-    // A running browser to read the motion in; one is launched and closed
-    // when absent.
     browser?: Browser;
 }): Promise<Generated> => {
     const spec = readSpec(await readJson(specPath));
     const rawCues = await cuesBeside(specPath);
     const viewport = spec.viewport ?? DEFAULT_VIEWPORT;
     const target = outDir ?? join(KIT, 'dist', basename(specPath, extname(specPath)));
-    // The activity log prints clock times in the process's zone; UTC makes
-    // the markup the same on every machine.
+    // The activity log prints clock times in the process's zone.
     process.env.TZ = 'UTC';
 
     const { renderer, moduleCss, styleModules, sources, kitSources } = await loadRenderer();
@@ -501,7 +455,6 @@ export const generate = async ({
         cues,
     }).finally(() => own?.close());
 
-    // Once the motion is read, the keyframe names an `animate` cue plays.
     if (cues) {
         readCues(cues, rendered.hooks, {
             states: Object.keys(rendered.states),

@@ -1,11 +1,7 @@
 import { loadSources } from '@/lib/sources/graph';
 import { publisherOptions } from '@/lib/sources/search';
 
-// Serves the drawer's sources from the Sources page's cards (cached an hour,
-// a failure remembered for 15 s, concurrent reads shared) as the page's
-// publisher list with no query (publisherOptions). A failed read answers 503,
-// so the drawer can tell it from an empty list and reads again when it next
-// opens.
+// 503 on a failed read, so the drawer can tell it from an empty list and reads again.
 export const GET = async () => {
     try {
         return Response.json({ sources: publisherOptions(await loadSources(), '') });

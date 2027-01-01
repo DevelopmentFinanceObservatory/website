@@ -35,11 +35,7 @@ const actions = {
     setAccountDailyLimit: adminSetDailyLimit,
 };
 
-/**
- * The operators' view of accounts and their API keys. Admins are the
- * signed-in users whose verified email is in ADMIN_EMAILS; anyone else gets
- * the 404 page (requireAdmin). The actions check the gate again.
- */
+/** Anyone whose verified email is not in ADMIN_EMAILS gets the 404 page (requireAdmin). */
 const AdminApiKeysPage = async ({
     searchParams,
 }: {

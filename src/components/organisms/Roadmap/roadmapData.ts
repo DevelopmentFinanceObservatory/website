@@ -1,24 +1,14 @@
-/**
- * The Roadmap page content, built from the roadmap of the docs corpus version
- * the site serves (src/lib/roadmap): the tracks in tab order, each with its
- * categories and its entries, split into the upcoming stages and the
- * released timeline.
- */
-
 import type { RoadmapData } from '@/lib/roadmap/corpusRoadmap';
 
-// The hero tabs: one per track.
 export type RoadmapArea = string;
 
-// The filter chips: each track brings its own categories. They carry no
-// colour of their own, so the chips take the house palette in order.
+// The corpus gives the categories no colour, so the chips take the house palette in order.
 export type RoadmapGroup = string;
 
 const CHIP_COLORS = ['#5fe9c9', '#5cb6ff', '#ff7b5a', '#7ee36b', '#b8c0ff', '#fdeb82'];
 
 export type RoadmapGroupChip = { id: RoadmapGroup; label: string; color: string };
 
-// Upcoming: how far along an entry is — the three sections of the view.
 export type RoadmapStage = 'development' | 'planned' | 'consideration';
 
 export const ROADMAP_STAGES: { id: RoadmapStage; label: string }[] = [
@@ -40,7 +30,6 @@ export type UpcomingEntry = {
     stage: RoadmapStage;
     title: string;
     text: string;
-    // "Q3 2026", from the track's sortable "2026-Q3".
     expected?: string;
 };
 
@@ -48,7 +37,6 @@ export type ReleaseEntry = {
     id: string;
     area: RoadmapArea;
     groups: RoadmapGroup[];
-    // ISO date; the timeline groups by year and prints "June 12, 2026".
     date: string;
     title: string;
     text: string;
@@ -61,8 +49,6 @@ const quarter = (sortable?: string): string | undefined => {
     return match ? `${match[2]} ${match[1]}` : sortable;
 };
 
-/** What the page draws: the tabs, each tab's chips, and the entries of every
- *  track, upcoming soonest first and released in track order. */
 export type RoadmapView = {
     areas: { id: RoadmapArea; label: string }[];
     groupsByArea: Record<RoadmapArea, RoadmapGroupChip[]>;

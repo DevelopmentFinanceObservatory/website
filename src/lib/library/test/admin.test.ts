@@ -17,12 +17,7 @@ import {
 // Types only: the modules load after ../../test/serverModules.ts below.
 import type { LibraryAdminDeps, LibraryStore } from '../admin.ts';
 
-/**
- * The handlers behind /api/library (../admin.ts) against the migrated tables
- * as the runtime role, with a stand-in dfo-apis that makes and takes down
- * shares, and stand-ins for the session, the caches and `after`. Every
- * artifact here is a snapshot, so no evergreen check calls TypeSafe.
- */
+/** Every artifact here is a snapshot, so no evergreen check calls TypeSafe. */
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../../../../db/migrations');
 const SITE = 'https://site.example';
@@ -39,8 +34,6 @@ type CreateBody = {
 
 let shareCount = 0;
 
-// dfo-apis' share routes: a create answers an id no other create has, and a
-// take-down answers `takeDownStatus`.
 const fakeApis = () => {
     const created: (CreateBody & { id: string })[] = [];
     const takenDown: { id: string; token: string | null }[] = [];
@@ -213,8 +206,6 @@ test('library admin handlers', async (t) => {
         (await sql.query<{ n: number }>('select count(*)::int as n from library_artifact')).rows[0]
             .n;
 
-    // The real store, with the methods a case names replaced, a stand-in
-    // dfo-apis, and a record of what the handlers expire and defer.
     const depsFor = (patch: Partial<LibraryStore> = {}, signedIn = 'a@one.org') => {
         const apis = fakeApis();
         const cleanup: string[] = [];
@@ -324,11 +315,8 @@ test('library admin handlers', async (t) => {
             assert.ok(gone);
             assert.notEqual(await store.withdrawArtifact(gone.id, null), 'not_found');
 
-            // An earlier try, a held slug or a missing topic seen at the
-            // first read refuses before a share is made, as do cards that
-            // differ from the cards the share shows. The first three met only
-            // at the insert, as a publish racing another meets them, refuse
-            // after.
+            // A cause the first read shows refuses before a share is made. A cause that only the
+            // insert meets, when a publish races another, refuses after.
             const noEarlier = {
                 publishTarget: async () => ({ earlier: null, slugHeld: false }),
             };
@@ -477,7 +465,6 @@ test('library admin handlers', async (t) => {
             };
             const pages = new Map<string, string>();
             const withdrawn: string[] = [];
-            // dfo-apis' components: a page for each idempotency key.
             const fetcher: typeof fetch = async (input, init) => {
                 const { pathname } = new URL(String(input));
                 const id = pathname.split('/').at(-1)!;
@@ -504,7 +491,6 @@ test('library admin handlers', async (t) => {
                         status: made ? 201 : 200,
                         headers: {
                             etag: '"0e"',
-                            // A create and its retry both name the page they made.
                             ...(key && { location: `/v2/components/${pages.get(key)}` }),
                         },
                     },
@@ -539,13 +525,10 @@ test('library admin handlers', async (t) => {
 
             assert.equal(first.status, 201, JSON.stringify(first.body));
 
-            // The other try read no earlier artifact, made the same page and lost
-            // the insert.
             assert.equal((await publish(key, unread)).status, 200);
             assert.equal(pages.size, 1);
             assert.deepEqual(withdrawn, []);
 
-            // A page no artifact holds is still taken down.
             await assert.rejects(
                 publish(nextKey(), {
                     insertArtifact: async () => {
@@ -580,11 +563,9 @@ test('library admin handlers', async (t) => {
         );
     });
 
-    // The publish's store write fails, and from then on the dfo-apis
-    // backend cannot be built, so the take-down fails before any request.
-    // The share is recorded for cleanup with that failure as its reason, or,
-    // when the record fails too, logged as not recorded; either way the
-    // publish fails with its own error.
+    // From the failed store write on, the dfo-apis backend cannot be built, so the take-down fails
+    // before any request. The share is recorded for cleanup, or logged when the record fails too,
+    // and the publish fails with the store write's error.
     for (const recordFails of [false, true]) {
         await t.test(
             `a take-down whose backend cannot be built ${recordFails ? 'is logged when its cleanup record fails' : 'records the share for cleanup'}`,
@@ -667,7 +648,6 @@ test('library admin handlers', async (t) => {
         assert.equal(opened.status, 200);
 
         const text = { ...opened.body, description: 'Changed.' };
-        // Another edit lands between this one's read and its write.
         const racing = {
             updateArtifact: async (...args: Parameters<typeof store.updateArtifact>) => {
                 await store.updateArtifact(

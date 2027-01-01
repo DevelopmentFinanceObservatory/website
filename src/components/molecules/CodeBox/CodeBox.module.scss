@@ -1,7 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// Code / URL box: mono text, Copy square (and a quiet "View Docs") at right.
 .codeBox {
     @include flex(row, space-between, flex-start);
 

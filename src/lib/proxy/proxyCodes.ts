@@ -1,13 +1,11 @@
 /**
- * The codes the website proxy raises itself, as `GET /codes/{code}` answers
- * them. A problem document's `type` for such a code is `/codes/<code>`, and
- * the API's registry does not hold it, so src/app/codes/[code]/route.ts
- * answers here before it forwards. The body has the shape of the API's
- * code registry entry, which its `/codes/{code}` route answers.
+ * The codes the website proxy raises itself, which the API's registry lacks, so
+ * src/app/codes/[code]/route.ts answers here before it forwards. The body has the shape of the
+ * API's code registry entry.
  *
- * `proxy-codes.json` is the client contract's file of the same name, copied
- * from apis at the commit in `contract-source.json`. The clients ship the
- * statuses. The website also serves the descriptions.
+ * `proxy-codes.json` is the client contract's file of the same name, copied from apis at the commit
+ * in `contract-source.json`.
+ *
  * Kept apart from the route so `node --test` can load it.
  */
 import { TITLES } from './problem.ts';
@@ -43,5 +41,4 @@ const ENTRIES: ReadonlyMap<string, CodeRegistryEntry> = new Map(
     contract.codes.map((proxyCode) => [proxyCode.code, entry(proxyCode)]),
 );
 
-/** The registry entry for a code the proxy raises, or undefined for any other code. */
 export const proxyCodeEntry = (code: string): CodeRegistryEntry | undefined => ENTRIES.get(code);

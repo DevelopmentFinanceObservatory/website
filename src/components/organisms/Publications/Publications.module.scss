@@ -26,8 +26,6 @@
     letter-spacing: -0.01em;
 }
 
-// --- Report rows ------------------------------------------------------------
-
 .list {
     @include flex(column, flex-start, stretch);
 
@@ -53,7 +51,6 @@
     }
 }
 
-// The text column: rem(516) from the design; everything inside spans it.
 .body {
     flex: 0 1 rem(516);
     min-width: 0;
@@ -74,7 +71,7 @@
     font-family: var(--font-outfit);
     font-weight: 300;
 
-    // Design's one-off byline gray (no token holds it).
+    // No token has the design's byline grey.
     color: #9e9f98;
     letter-spacing: -0.01em;
 }
@@ -88,10 +85,6 @@
     letter-spacing: -0.01em;
 }
 
-// --- The cover --------------------------------------------------------------
-
-// The design handoff's SVG plate at its design size (280×400; the artwork's
-// 397 viewBox stretches the last 3px invisibly).
 .cover {
     flex-shrink: 0;
     width: rem(280);
@@ -100,9 +93,8 @@
     border-radius: rem(2);
 }
 
-// Below desktop the rem base is the tablet/phone design width, so the
-// desktop row (280 + 40 + 516 = 836) would overflow — the row tightens on
-// tablet and stacks on phone.
+// Below desktop the rem base is the tablet or phone design width, so the desktop row (280 + 40 +
+// 516 = 836) would overflow.
 @include breakpoint(not-desktop) {
     .list {
         max-width: none;

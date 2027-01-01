@@ -1,8 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// A touch wider than the house centred dialog: a plan's summary is a
-// paragraph.
 .modal {
     width: rem(560);
 }
@@ -41,8 +39,6 @@
     letter-spacing: -0.02em;
 }
 
-// --- The steps: a dot rail, folded to labels --------------------------------
-
 .rail {
     @include flex(column, flex-start, stretch);
 
@@ -52,8 +48,6 @@
     list-style: none;
 }
 
-// Each step draws a hollow dot, and a line runs from under it to the next.
-// The answer step's dot is filled.
 .step {
     position: relative;
     padding-left: rem(24);
@@ -148,8 +142,6 @@
     letter-spacing: -0.031em;
 }
 
-// --- The planner's other decisions ------------------------------------------
-
 .others {
     @include flex(column, flex-start, stretch);
     @include font-size(11px, 1.4);
@@ -168,8 +160,6 @@
         color: var(--color-charcoal);
     }
 }
-
-// --- Footer -----------------------------------------------------------------
 
 .proceed {
     @include flex(row, space-between, center);

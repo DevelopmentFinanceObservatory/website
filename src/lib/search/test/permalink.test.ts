@@ -49,7 +49,6 @@ const parsedEdit: PermalinkEdit = {
     },
 };
 
-// A multi-select Apply's own identity edit: several dcids for one role.
 const multiEntityEdit: PermalinkEdit = {
     part: 0,
     variableText: 'ODA to recipients',

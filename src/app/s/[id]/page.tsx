@@ -30,19 +30,15 @@ export const generateMetadata = async ({ params }: SharePageProps): Promise<Meta
     const { id } = await params;
     const row = COMPONENT_ID.test(id) ? await getComponentShare(id) : await getShareForPage(id);
 
-    // A share link is unlisted: anyone holding it can read it, nobody
-    // should find it in a search.
+    // A share link is unlisted: anyone with it can read it, nobody should find it in a search.
     return {
         title: row?.title ? `${row.title} — DFO Studio` : 'DFO Studio',
         robots: { index: false, follow: false },
     };
 };
 
-// Counted here, server-side, with no identifier and nothing stored on the
-// device, so it needs no consent. The event holds who viewed the share
-// (`viewer`: owner, other, signed_out or unknown) and `internal_eng`, read from the domain of the session's
-// verified email, and leaves off the user id (src/lib/events/shareView).
-// `incoming` is read during render: inside after() headers() throws.
+// No identifier and nothing stored on the device, so this needs no consent. `incoming` is read
+// during render: inside after() headers() throws.
 const recordOpen = (
     incoming: Headers,
     { id, kind, mode }: Pick<ShareRecord, 'id' | 'kind' | 'mode'>,
@@ -50,7 +46,7 @@ const recordOpen = (
     const host = refererHost(incoming.get('referer'));
 
     after(async () => {
-        // The session is read here, after the response, so the render does not wait on it.
+        // The session is read after the response, so the render does not wait on it.
         const { props, who } = await shareViewEvent({
             shareId: id,
             props: { kind, mode, host },
@@ -64,16 +60,9 @@ const recordOpen = (
     });
 };
 
-// A public share: the Studio, read-only, on the share dfo-apis holds. No
-// account needed to look. Its data cards are drawn here from their slots,
-// a snapshot's on the frames its record pins and a live share's on current
-// data through the loader's cache, and a card not drawn in time is filled
-// in the browser (src/lib/studio/slotCards). Below the Studio, the data
-// section shows each drawn card's values as server HTML
-// (src/lib/studio/shareData), from the same view the Studio gets, so one
-// load per card draws both. It is awaited with the Studio, outside any
-// Suspense boundary, so its HTML arrives in place in the document instead
-// of streamed into a hidden element.
+// A card not drawn in time is filled in the browser (src/lib/studio/slotCards). The data section is
+// awaited outside any Suspense boundary, so its HTML arrives in place in the document instead of
+// streamed into a hidden element.
 const SharePage = async ({ params }: SharePageProps) => {
     const { id } = await params;
     if (COMPONENT_ID.test(id)) {
@@ -91,8 +80,7 @@ const SharePage = async ({ params }: SharePageProps) => {
     const row = await getShareForPage(id);
 
     if (!row) {
-        // The proxy serves a component page under its code, and leaves the request here when its
-        // check fails.
+        // The proxy serves a component page under its code, unless its check fails.
         const page = await pageIdOfCode(await headers(), id);
 
         if (page) redirect(`/s/${page}`);
@@ -105,15 +93,13 @@ const SharePage = async ({ params }: SharePageProps) => {
     // Scheduled before the redirect below, which throws.
     recordOpen(incoming, row);
 
-    // A search result opens on the search page itself, which loads the
-    // share's references and replays (or reads back) the data.
+    // The search page loads the share's references and replays (or reads back) the data.
     if (row.kind === 'search') {
         redirect(`/data?share=${row.id}`);
     }
 
     const deps = slotDepsFor(incoming);
-    // A live card read that misses the page runs on after the response to
-    // fill the cache the next view reads.
+    // A live read that misses the page runs on after the response, to fill the cache.
     const [view, citeAs] = await Promise.all([
         readRecordView(deps, row, { readLive: true, waitUntil: after }),
         citableAddressOf(row.id),

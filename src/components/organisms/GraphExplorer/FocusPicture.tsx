@@ -19,30 +19,20 @@ import {
 } from '@/lib/graphExplorer/focus';
 
 type FocusPictureProps = {
-    /** The centre: what it is, its name (the page's heading) and a line under it. */
     kind: string;
-    /** The centre's heading, which a screen may move focus to. */
     headingRef?: React.Ref<HTMLHeadingElement>;
     name: React.ReactNode;
     sub: string | null;
     boxes: readonly FocusBox[];
-    /** The class whose scoped list a box with `more: 'list'` opens. */
     listClass: string | null;
-    /** How many properties the class declares that no dataset uses yet. */
     unused: number;
-    /** The chosen dataset of the filter, or null. */
     lensDataset: string | null;
     lensLabel: string | null;
-    /** Opens a box's full list in the panel. */
     onOpen: (key: string) => void;
 };
 
 type Heads = readonly [End | null, End | null];
 
-/**
- * One half of a join's line. `wide` and `stacked` place its arrowhead, if any,
- * in each layout.
- */
 const Segment = ({
     wide,
     stacked,
@@ -65,21 +55,16 @@ const Segment = ({
     />
 );
 
-/** Whether the half of a join at the centre's end has a head pointing at the centre. */
 const pointsAtCentre = (heads: Heads, boxFirst: boolean): boolean =>
     boxFirst ? heads[1] === 'end' : heads[0] === 'start';
 
 const intoCentre = (box: FocusBox, boxFirst: boolean): boolean =>
     pointsAtCentre(headsOf(linkShape(box.via), boxFirst), boxFirst);
 
-/**
- * The line between a box and the centre, with its words. In the wide layout
- * `boxFirst` says whether the box sits above or left of the join, and with
- * `meetsCentre` the centre draws the rest of the line to its card, so a join
- * that points at the centre leaves its head to that line. In the stacked
- * layout every join runs from the spine on the left to its box. A chain's
- * dashed line carries a dot at its midpoint.
- */
+/** The line between a box and the centre. In the wide layout `boxFirst` says whether the box sits
+ *  above or left of the join. With `meetsCentre` the centre draws the rest of the line, so a join
+ *  that points at the centre leaves its head to that line. In the stacked layout every join runs
+ *  from the spine to its box. */
 const Join = ({
     box,
     vertical,
@@ -117,7 +102,6 @@ const Join = ({
     );
 };
 
-/** What the two kinds of line mean, for the kinds the picture draws. */
 const Legend = ({ boxes }: { boxes: readonly FocusBox[] }) => {
     const shapes = boxes.map((box) => linkShape(box.via));
     const solid = shapes.some((shape) => !shape.dashed);
@@ -144,7 +128,6 @@ const Legend = ({ boxes }: { boxes: readonly FocusBox[] }) => {
     );
 };
 
-/** One box: its title, its first entries, and "All N" when it holds more. */
 const Box = ({
     box,
     listClass,
@@ -192,15 +175,8 @@ const Box = ({
     );
 };
 
-/**
- * The focus picture: the centre with its boxes around it, broader terms
- * above, what it is used with on the left, what it connects to on the right
- * and narrower terms below, each box joined to the centre by a labelled
- * arrow, with a legend for the kinds of line under it. Under the right-hand
- * boxes of a class, a link to its scoped list counts the properties it
- * declares that no dataset uses yet. On a narrow screen it is one column in
- * that reading order, each box joined to a spine that runs to the centre.
- */
+/** Broader terms sit above the centre, what it is used with on the left, what it connects to on the
+ *  right, and narrower terms below. */
 const FocusPicture = ({
     kind,
     headingRef,
@@ -213,8 +189,8 @@ const FocusPicture = ({
     const on = (side: Side) => boxes.filter((box) => box.side === side);
     const [up, left, right, down] = (['up', 'left', 'right', 'down'] as const).map(on);
     const unusedClass = unused > 0 ? shared.listClass : null;
-    // A lone box above or below sits over or under the card's middle, so the
-    // centre's line can carry its join to the card. Two or more sit to the sides.
+    // A lone box above or below sits over or under the card's middle, so the centre's line can draw
+    // its join to the card. Two or more sit to the sides.
     const [lineUp, lineDown] = [up, down].map((group) => group.length === 1);
 
     return (

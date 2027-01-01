@@ -20,8 +20,7 @@
     animation: item-in 0.5s $ease-out both;
     animation-delay: calc(var(--i, 0) * 0.07s);
 
-    // The rail: from this dot down to the next one (through a year row too);
-    // none after the last.
+    // The rail: from this dot down to the next one, none after the last.
     &:not(:last-child)::before {
         position: absolute;
         top: rem(13);
@@ -65,8 +64,6 @@
     border-radius: rem(4);
 }
 
-// The year row: the year in bold where the entries start, the rail running
-// straight through; rem(50) of air above and below (plus the row gap).
 .year {
     position: relative;
     display: grid;
@@ -98,8 +95,6 @@
 }
 
 @include breakpoint(phone) {
-    // Dot + date on one row, the entry under the date (right of the rail,
-    // which keeps running from dot to dot).
     .timeline {
         grid-template-columns: auto minmax(0, 1fr);
     }

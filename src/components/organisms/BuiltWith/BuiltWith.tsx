@@ -52,8 +52,7 @@ const BuiltWith = () => {
     const cardRefs = useRef<(HTMLElement | null)[]>([]);
     const reducedMotion = usePrefersReducedMotion();
 
-    // The watermark is physically below the first card, but it must show up FIRST —
-    // it rides the section's entry instead of its own viewport position.
+    // The watermark is below the first card but must show first, so it follows the section's entry.
     const watermarkIn = useInView(sectionRef);
 
     const parallax = useCallback(() => {

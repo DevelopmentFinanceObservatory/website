@@ -1,33 +1,16 @@
 /**
- * The values each data card (a chart, table or key number) of a Library
- * artifact draws, for the artifact page's own HTML (a lead, source line,
- * table and schema.org `Dataset` block per card, each where the card has
- * one) and its CSV route (`/library/<slug>/data.csv`).
+ * The values each data card of a Library artifact draws, for the artifact page's HTML and its CSV
+ * route (`/library/<slug>/data.csv`).
  *
- * Two kinds of cache entry hold what dfo-apis serves, both under the share's
- * tag (`shareCacheTag`), which a take-down or a switch to snapshot made
- * through the site expires. The share's cards (`cachedShareCards`) are
- * defined in src/lib/share/cachedReads.ts. Each card's load
- * (`cachedCardLoad`) is cached per share, slot, card and frame, for
- * `REVALIDATE_SECONDS`. A snapshot's card is keyed by the frame its record
- * pins and a live card by `live`, so a snapshot never reads a live entry.
- * dfo-apis confirms each entry by its ETag before it draws, so a withdrawn
- * card is not drawn. While dfo-apis gives no verdict, the entry draws for an
- * hour from its read.
+ * The share's cards (`cachedShareCards`) and each card's load (`cachedCardLoad`) are cached under
+ * the share's tag, which a take-down or a switch to snapshot made through the site expires. A
+ * snapshot's card is keyed by the frame its record pins and a live card by `live`, so a snapshot
+ * never reads a live entry. dfo-apis confirms each entry by its ETag before it draws, so a
+ * withdrawn card is not drawn. While dfo-apis gives no verdict, the entry draws for an hour from
+ * its read.
  *
- * The page draws each table from its card's load. Its data download
- * reads the share's data route (`slotDataResponse`) pinned to the card and
- * frame that load drew, and its Dataset block names the CSV route on the
- * same pin, which serves the file through that route. Both
- * routes check the pin through these entries (`cachedSlotCheck`), so a
- * snapshot card's download reads its file, and its card conditionally, once
- * the page has drawn it. Either
- * file holds the page's values from any server, whatever the slot serves by
- * then. Each card is read on its own, so a card that fails, or is slow, leaves the others'
- * tables standing. The page waits `PAGE_DEADLINE_MS` for the reads and
- * renders without the tables still missing, while those reads run on, until
- * `FILL_DEADLINE_MS` after the batch started, to fill the cache for the next
- * request.
+ * Each download is pinned to the card and frame the page drew, so the file has the page's values
+ * from any server, whatever the slot serves by then.
  *
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
@@ -90,14 +73,9 @@ import {
 } from '../structuredData.ts';
 import { artifactPath, type LibraryArtifact } from './artifact.ts';
 
-// The share read, then its slots four at a time through `loadCards`' gate,
-// so a canvas of nine data cards takes the share read and three waves. A slot
-// read can start dfo-apis' check of a live slot for newer data, its slow
-// path. The page gives the reads 1.5 s and renders without the tables still
-// missing after that.
+// A slot read can start dfo-apis' slow check for newer data, so the page does not wait for all.
 const PAGE_DEADLINE_MS = 1_500;
 
-// As long as the page's link-preview image and its rows.
 const OPEN_CACHE = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
 
 type ChartArtifact = Pick<
@@ -105,7 +83,6 @@ type ChartArtifact = Pick<
     'slug' | 'shareId' | 'title' | 'description' | 'sources'
 >;
 
-// A Library artifact as its page reads it (`libraryPageData`).
 type PageArtifact = ChartArtifact & Pick<LibraryArtifact, 'kind' | 'cardCites' | 'cardDates'>;
 
 type Source = { '@type': 'Dataset'; name: string; url?: string; license?: Licence };
@@ -128,13 +105,7 @@ type Dataset = {
     distribution: { '@type': 'DataDownload'; encodingFormat: 'text/csv'; contentUrl: string };
 };
 
-/**
- * What one card of a share draws, as dfo-apis serves its slot: the card's
- * payload id, its place on the page, the slot, the card and the frame its
- * read drew (null for a live read that names none), the card the page holds
- * for the slot (`ShareCard.held`), and the card's facts (`cardFactsOf`)
- * under the title the share saved for it.
- */
+/** `frame` is null for a live read that names none. */
 export type SlotChart = CardFacts & {
     id: string;
     position: number;
@@ -144,27 +115,18 @@ export type SlotChart = CardFacts & {
     held: Widget;
 };
 
-/** A chart as the page shows it: `dateModified` falls back to a snapshot's
- *  making when the card names no date, and `live` is the share's mode. */
+/** `dateModified` falls back to a snapshot's making when the card names no date. */
 export type ShownChart = SlotChart & { dateModified: string | null; live: boolean };
 
 /**
- * What the page shows of one data card: its disclosure (`cardDisclosureOf`)
- * with the Library's name, download and Dataset block on top. The Dataset
- * block describes the CSV, so it stands only where the CSV holds the table's
- * periods and no others.
+ * The Dataset block describes the CSV, so it needs the table and the CSV to have the same periods.
  */
 export type LibraryChartData = CardDisclosure & {
-    // The chart's name, which the page shows beside its table when it shows
-    // more than one; null otherwise.
     label: string | null;
-    // The card's data download (`CardDataDownload`), with the name the CSV
-    // route gives the card's file (`csvFileBase`); null where `csvHref` is.
     download: CardDownload | null;
     dataset: Dataset | null;
 };
 
-// Quarter and half-year labels become ISO 8601 month bounds in the metadata.
 const monthBound = (period: string, end: boolean): string => {
     const match = /^(\d{4})-(Q[1-4]|H[12])$/.exec(period);
 
@@ -181,9 +143,7 @@ const monthBound = (period: string, end: boolean): string => {
 
 export { isReadFailure };
 
-// A card's date, else, for a snapshot, whose slots keep their frames, the
-// day the share was made. A live slot's own date would take a read of the
-// share's history, which the page does not make.
+// A live slot's date would take a read of the share's history, which the page skips.
 const shownChart = (chart: SlotChart, share: ShareCards): ShownChart => ({
     ...chart,
     dateModified: chart.dataDate ?? (isoDate(share.snapshotAt) ? share.snapshotAt : null),
@@ -191,8 +151,6 @@ const shownChart = (chart: SlotChart, share: ShareCards): ShownChart => ({
     live: share.snapshotAt === null,
 });
 
-// The chart `card`'s load draws, under the title the share saved for it,
-// or null for a load that draws none.
 const chartOf = (card: ShareCard, load: CardLoad): SlotChart | null => {
     const facts = load.state === 'drawn' ? cardFactsOf(load.widget) : null;
 
@@ -210,20 +168,16 @@ const chartOf = (card: ShareCard, load: CardLoad): SlotChart | null => {
         : null;
 };
 
-// Whether dfo-apis refused the card because its data was withdrawn.
 const isWithdrawnLoad = (load: CardLoad): boolean =>
     load.state === 'refused' && load.code === VERSION_WITHDRAWN;
 
-// Whether dfo-apis refused the whole share because its data was withdrawn.
 const isWithdrawnShare = ({ refused }: ShareCards): boolean => refused?.code === VERSION_WITHDRAWN;
 
-// Whether the artifact showed a data card when it was published. A canvas can
-// hold notes alone, so its kind does not tell.
+// A canvas can have notes alone, so its kind does not tell.
 const publishedData = ({ kind, cardCites, cardDates }: PageArtifact): boolean =>
     cardCites.length > 0 || cardDates.length > 0 || (kind !== 'canvas' && kind !== 'data');
 
-// Card `card`'s load, cached (`cachedCardLoad`), with every call bounded by
-// `signal`, and a cached card confirmed by the time `confirm` aborts.
+// `confirm` bounds the confirmation of a cached card, and `signal` every call.
 const cardLoadOf = (
     backend: SharesBackend,
     shareId: string,
@@ -240,13 +194,7 @@ type DescriptionParts = {
     single: boolean;
 };
 
-/**
- * For an artifact of one chart, the Library description when it is long
- * enough for a Dataset. Otherwise one built from the chart, which names the
- * measure, the places or series, the period, the sources and the artifact's
- * title. Either is clipped to `DESCRIPTION_MAX`. Each chart of a canvas gets its own built
- * description, since the Library's describes the whole canvas.
- */
+/** Built from the chart when the Library's description is too short or covers a whole canvas. */
 const datasetDescription = (
     artifact: ChartArtifact,
     chart: SlotChart,
@@ -272,17 +220,11 @@ const datasetDescription = (
     return clip(sentences.join(' '), DESCRIPTION_MAX);
 };
 
-/** The name, without its extension, of the data file of the chart at
- *  `position` on the artifact `slug` names: the slug for an artifact of one
- *  chart (`single`), else the slug and the chart's place on the page. */
 const csvFileBase = (slug: string, position: number, { single }: { single: boolean }): string =>
     single ? slug : `${slug}-${position}`;
 
-// The sources `chart` credits: its own; else the artifact's, when the
-// artifact is that one chart and DFO did not compute it, since a computed
-// artifact's stored sources can name its inputs; else none. The line, the
-// description, `isBasedOn` and the licence all read this one list. A
-// source's page on this site is named on `origin`.
+// The artifact's sources stand in only for a one-chart artifact that DFO did not compute, since a
+// computed artifact's can name its inputs.
 const chartSourcesOf = (
     chart: ShownChart,
     artifact: ChartArtifact,
@@ -318,9 +260,7 @@ const chartSourcesOf = (
     });
 };
 
-// The Dataset block of `chart`, shown as `data` under `name`, whose CSV
-// `data.csvHref` names; null where the CSV holds more than the table's
-// periods (`rowsCoverFile`) or the card has no CSV.
+// Null where the CSV has more than the table's periods or the card has no CSV.
 const datasetOf = (
     data: CardDisclosure,
     chart: ShownChart,
@@ -365,19 +305,7 @@ const datasetOf = (
     };
 };
 
-/**
- * What the page shows of the Library charts drawn from `charts`, in their
- * order (`cardDisclosureOf`): each chart's lead and source line, and, where
- * its values make rows, their table, cut to the page's row budget, and,
- * where its read named a frame, its pinned download and Dataset block. A
- * chart with nothing to show is left out. The CSV route's address is
- * `data.csv` for an artifact of one chart (`single`), and
- * `data.csv?card=<id>` for each chart of an artifact with more, pinned to
- * the card and frame the rows are drawn on. The chart of a card share names
- * its Dataset by the artifact's title. Each chart of a canvas is named by
- * its own title, or by the artifact's title and its place on the page when
- * it has none. With `labelled`, the table carries that name too.
- */
+/** A chart with nothing to show is left out. */
 export const libraryChartsOf = (
     charts: readonly ShownChart[],
     artifact: ChartArtifact,
@@ -438,11 +366,7 @@ export const libraryChartsOf = (
     });
 };
 
-/** What the Library page reads of its artifact (`libraryPageData`): whether
- *  dfo-apis withdrew all the data it shows, what it shows of each data card,
- *  what dfo-apis answered for each, whether nothing updates them any more
- *  (`ended`), and the text after the share's embed
- *  frame, null when the share's read failed or ran late. */
+/** `ended` says that nothing updates the cards any more. */
 export type LibraryPageData = {
     withdrawn: boolean;
     charts: LibraryChartData[];
@@ -466,31 +390,20 @@ type PageReadOptions = {
 };
 
 /**
- * What the page shows of each data card a Library artifact shows (`libraryChartsOf`), from each card's
- * load (`cachedCardLoad`), in page order, and from the same loads the text after the share's embed
- * frame, cited as `cited` says (`embedTextFor`, which the share's embed text route answers too). Each
- * table is cut to the rows `withRowBudget` keeps. A card with no rows, no lead and no source line has
- * nothing to show and is left out. The charts are empty when the share shows no data card, the
- * share's read fails, or it is not done in `deadlineMs`, and leave out a card whose own read fails or
- * is not done by then. A card whose read failed or ran late leaves the text short and not
- * `complete`. The text is null without `cited`, and when the share's read failed or ran late. A read
- * that misses the deadline goes on to fill the cache, until `fillMs` after its batch started, and
- * `waitUntil` receives it so the server keeps running it after the response. A read still queued at
- * `fillMs` makes no request. `seenRevision` is a revision of the share's record a caller has seen,
- * and the cards come from a share entry no older (`cachedShareCards`). `drawn` is what dfo-apis
- * answered for each card, which its citation reads (`cardCitations`), empty when the share's read
- * failed or was late.
+ * What the page shows of each data card, and from the same loads the text after the share's embed
+ * frame, cited as `cited` says. A card whose read fails or is not done in `deadlineMs` is left out,
+ * and leaves the text not `complete`. Late reads go on to fill the cache until `fillMs` after their
+ * batch started, and `waitUntil` keeps the server running them after the response. `seenRevision`
+ * is a revision of the share's record a caller has seen, and the share entry read is no older.
  *
- * `withdrawn` is true when dfo-apis refused the share, or every data card it shows, as withdrawn.
- * Notes do not count. A stored card dfo-apis withdrew reads as a note, so an artifact published
- * with data (`publishedData`) on a share with no data card left has lost it all. No answer is not
- * a withdrawal.
+ * `withdrawn` is true when dfo-apis refused the share, or every data card it shows, as withdrawn. A
+ * stored card dfo-apis withdrew reads as a note, so an artifact published with data on a share with
+ * no data card left has lost it all. No answer is not a withdrawal.
  *
  * Two answers stand only in the share's record, so a view that got it from the cache reads it once
- * more within `deadlineMs`: whether a card with no slot is withdrawn, and the title the share saved
- * for a card whose slot left the frame it was shared on, which dfo-apis leaves out once that frame
- * is withdrawn. Without that second answer the cached record stands, and a card that moved takes
- * the title it is served with.
+ * more within `deadlineMs`: whether a card with no slot is withdrawn, and the saved title of a card
+ * whose slot left the frame it was shared on, which dfo-apis leaves out once that frame is
+ * withdrawn.
  */
 export const libraryPageData = async (
     backend: SharesBackend,
@@ -528,7 +441,6 @@ export const libraryPageData = async (
         const share = await Promise.race([shareRead, late]);
 
         if (share === 'late') {
-            // The share's read and then its cards' run on to fill the cache.
             waitUntil?.(
                 shareRead
                     .then(async ({ cards }) => {
@@ -547,7 +459,6 @@ export const libraryPageData = async (
             return NOTHING_READ;
         }
 
-        // The share's record as dfo-apis holds it now, or null with no answer in time.
         const readAgain = async (): Promise<ShareCards | null> => {
             const again = freshShareCards(backend, shareId).catch((error: unknown) => {
                 if (!isReadFailure(error)) {
@@ -605,8 +516,7 @@ export const libraryPageData = async (
             return chartOf({ ...card, title: titles.get(card.id) ?? null }, load) ?? [];
         });
         const { single } = share;
-        // From the cards the share shows, so a card that failed or was late
-        // leaves the others' names in place.
+        // From the share's cards, so a card that failed leaves the others' names in place.
         const labelled = share.cards.length > 1;
 
         const charts = libraryChartsOf(
@@ -669,7 +579,6 @@ export const libraryPageData = async (
     }
 };
 
-// 404 for a CSV request naming no card that draws rows.
 const noData = (): Response =>
     problem({
         status: 404,
@@ -679,23 +588,16 @@ const noData = (): Response =>
         headers: { 'Cache-Control': 'no-store' },
     });
 
-// The CSV route's answer to a refusal the cache holds (`refusalFailure`).
 const storedRefusalResponse = (refusal: { status: number | undefined; code: string }): Response =>
     readFailureResponse(refusalFailure(refusal));
 
-// A card load's answer as the CSV route gives it (`pinLoadFailure`), or null
-// for one that draws rows, whose file the route serves.
 const loadResponse = (load: CardLoad): Response | null => {
     const failure = pinLoadFailure(load);
 
     return failure && readFailureResponse(failure);
 };
 
-// The card a request names, with its load when finding it took one: card
-// `card`, a card share's one card, or a canvas's first card whose load
-// draws rows. A canvas card whose read fails or is refused is passed over.
-// A canvas with no card that draws rows answers the first refusal or
-// failure its loads met, and with none, no card.
+// Without `card`, a canvas answers its first card that draws rows, else the first refusal met.
 const requestedCard = async (
     backend: SharesBackend,
     shareId: string,
@@ -725,29 +627,17 @@ const requestedCard = async (
     return first;
 };
 
-// The query names of a pinned file, as the share's data route takes them.
 const PIN_NAMES = ['component_id', 'revision', 'spec_id', 'content_version'];
 
 /**
- * `GET /library/<slug>/data.csv?card=&component_id=&revision=&spec_id=&content_version=`, for
- * a published artifact: the data file of chart `card`, served as the share's data route serves
- * it (`slotDataResponse`, with `format=csv` and `bundle=false`) for the card's slot. Without
- * `card`, a card share serves its one chart and a canvas its first chart whose load
- * (`cachedCardLoad`) draws rows (`requestedCard`). The four pin values, which the page's link
- * names, go to that route as given, and it serves the file only when the slot serves that card
- * on that frame (`cachedSlotCheck`), so a link the page pinned serves the page's values from any
- * server however far the slot has moved on. A snapshot pin of another card than the card's slot
- * holds is 404 `frame_not_served` with no read, and a reply of another card or frame is 502
- * `card_mismatch`. The check reads through the card's cached load on the pin, so a repeat
- * download of a card and frame reads only the file. A request without them first loads its card from the cache
- * and is 404 when the card draws no rows, then serves the file on the frame the slot serves.
- * Some of the four without the others is 400 `request_invalid`, answered before any read. A
- * refusal the cache holds, the
- * share's or a card load's, answers as `storedRefusalResponse` maps it, and every other refusal
- * and failed read as `readFailureResponse` maps it. A card the share does not show is 404. A
- * served file is named after the artifact, and its `Link` header names `citeAs` as the address
- * to cite: the share's one citable address (`citableAddress` in ./citableAddress.ts). An open
- * Library's file is cached publicly for `REVALIDATE_SECONDS`. An admin's preview is not stored.
+ * `GET /library/<slug>/data.csv?card=&component_id=&revision=&spec_id=&content_version=`. The
+ * share's data route serves the file, and only when the slot serves the pinned card on the pinned
+ * frame, so a pinned link serves the page's values however far the slot has moved on. Without the
+ * four pin values, the file is on the frame the slot serves, and a card that draws no rows is 404.
+ * Some of the four without the others is 400 `request_invalid`.
+ *
+ * The `Link` header names `citeAs`, the share's citable address. An open Library's file is cached
+ * publicly for `REVALIDATE_SECONDS`, and an admin's preview is not stored.
  */
 export const libraryCsvResponse = async (
     backend: SharesBackend,
@@ -791,8 +681,7 @@ export const libraryCsvResponse = async (
 
     const { shown } = requested;
 
-    // A pinned request is held to its pin by the data route's check
-    // (`cachedSlotCheck`). The page links a pin only for a card with rows.
+    // The data route checks the pin, and the page links a pin only for a card with rows.
     if (pinned.pin === null) {
         const refusal = loadResponse(
             requested.load ?? (await cachedCardLoad(reads, shareId, shown.target, shown.held)),

@@ -98,7 +98,6 @@ const ATTRIBUTES: Record<string, string> = {
     'data-card-frame': 'frame',
 };
 
-// `size`: client and scroll width and height, for a scroll container.
 const fake = (
     tagName: string,
     marks: string[],

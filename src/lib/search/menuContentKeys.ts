@@ -1,7 +1,3 @@
-/** The DOM half of the menu keyboard mechanism menuFocusNav.ts decides:
- *  which elements are focus stops, and the capture-phase keydown handler a
- *  Radix menu's Content takes (SlotMenu.tsx, SearchSentence.tsx). */
-
 import type { KeyboardEvent } from 'react';
 
 import {
@@ -13,8 +9,7 @@ import {
 
 const MENU_STOP_CANDIDATES = '[role="menuitem"], [role="menuitemcheckbox"], [data-menu-field]';
 
-/** Whether the arrow keys visit a menu row or field. A disabled one takes
- *  no focus, so an arrow key passes over it to the next. */
+/** A disabled one takes no focus, so an arrow key passes over it to the next. */
 const isMenuFocusStop = (element: Element): boolean =>
     element.getAttribute('aria-disabled') !== 'true' && !element.matches(':disabled');
 
@@ -27,23 +22,18 @@ const menuFocusKind = (stop: Element): MenuFocusKind => {
 };
 
 /**
- * Makes a text field inside a Radix menu (a filter box, "Replace phrase")
- * reachable: Radix's roving focus only cycles menuitem rows, and its
- * typeahead search fires on any printable keydown, fighting a field the
- * user is typing into. Running in the capture phase lets this replace both
- * handlers for the keys it handles instead of racing them.
- *
- * `loop` must match whatever `loop` prop this same Content/SubContent
- * passes Radix, so a call site that doesn't loop there doesn't silently
- * gain looping here.
+ * Makes a text field inside a Radix menu reachable: Radix's roving focus only cycles menuitem rows,
+ * and its typeahead fires on any printable keydown, fighting a field the user is typing into. The
+ * capture phase lets this replace both handlers instead of racing them. `loop` must match the
+ * `loop` prop this Content or SubContent passes Radix.
  */
 export const onMenuContentKeyDownCapture =
     ({ loop = false }: { loop?: boolean } = {}) =>
     (event: KeyboardEvent<HTMLElement>): void => {
         const container = event.currentTarget;
 
-        // React bubbles a portalled submenu's keys through this menu too.
-        // The submenu runs its own handler.
+        // React bubbles a portalled submenu's keys through this menu too. The submenu has a
+        // handler.
         if (!container.contains(event.target as Node | null)) return;
 
         const stops = Array.from(
@@ -75,10 +65,9 @@ export const onMenuContentKeyDownCapture =
 
         if (filterIndex == null) return;
 
-        // Moves focus to the filter and lets the keydown's default action
-        // proceed, so the typed character lands there instead of on the
-        // row. stopPropagation alone would leave it reaching the row's own
-        // MenuItemImpl handler and Radix's typeahead.
+        // Moves focus to the filter and lets the keydown's default action proceed, so the typed
+        // character lands there. stopPropagation keeps it from the row's MenuItemImpl handler and
+        // Radix's typeahead.
         event.stopPropagation();
 
         const filter = stops[filterIndex] as HTMLInputElement;

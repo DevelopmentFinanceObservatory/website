@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import { logEvent } from '../events/eventLog.ts';
 
-// Replaces console.log and console.error for one call; returns what each received.
 const capture = (run: () => void) => {
     const realLog = console.log;
     const realError = console.error;

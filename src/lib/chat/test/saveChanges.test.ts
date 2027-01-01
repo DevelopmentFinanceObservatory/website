@@ -19,7 +19,6 @@ const opened: SavedConversation = {
     layout: {},
 };
 
-// The stored copy after a save of `next` by a page that opened `base`.
 const after = (stored: SavedConversation, base: SavedConversation, next: SavedConversation) => {
     const { saved, behind } = withChanges(
         stored,
@@ -30,7 +29,6 @@ const after = (stored: SavedConversation, base: SavedConversation, next: SavedCo
     return { saved: JSON.parse(JSON.stringify(saved)) as SavedConversation, behind };
 };
 
-// A page's save number `saveSeq`.
 const by = (saveWriter: string, saveSeq: number) => ({ saveWriter, saveSeq });
 const turns = (turnCount: number) => ({
     turnCount,
@@ -48,12 +46,10 @@ test('a page writes the session part over the one it opened or wrote, and no new
     assert.equal(answered.behind, false);
     assert.deepEqual([answered.saved.turnCount, answered.saved.sessionSave], [2, ['ours', 1]]);
 
-    // Its next save counts a refunded turn out, and the answer to the last may not have arrived.
     const refunded = after(answered.saved, base, { ...base, sessionId: null, ...by('ours', 2) });
 
     assert.deepEqual([refunded.behind, refunded.saved.sessionId], [false, null]);
 
-    // The other tab left the lost session, began a new one of four turns, and noted a card.
     const theirs = after(base, base, {
         ...base,
         ...turns(4),
@@ -140,7 +136,6 @@ test('saves go one at a time, the latest of those waiting next, with what a fail
     await settled();
     assert.equal(sent.length, 1);
 
-    // The first may have landed, so the value put back is sent.
     sent[0]!.answer('failed');
     await settled();
     assert.equal(sent.length, 2);

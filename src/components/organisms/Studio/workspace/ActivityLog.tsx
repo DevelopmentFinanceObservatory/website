@@ -25,13 +25,11 @@ import {
 import { approvedView, stepCount, type ApprovedPlan } from '@/lib/studio/plan';
 
 type CardActions = {
-    // Card icons by widget id, as the chat's card rows show them.
     cardIcons: Record<string, CardIcon>;
     onCanvas: (id: string) => boolean;
     onViewCard: (id: string) => void;
 };
 
-// The clock a live turn's timers read, ticking once a second while `live`.
 const useNow = (live: boolean) => {
     const [now, setNow] = useState(() => Date.now());
 
@@ -48,7 +46,6 @@ const useNow = (live: boolean) => {
     return now;
 };
 
-// A card the step made, by title; a click brings it into view on the canvas.
 const CardChip = ({
     card,
     cardIcons,
@@ -81,8 +78,6 @@ const stepClass: Record<StepRow['state'], string | undefined> = {
     running: styles.stepRunning,
 };
 
-// One step on the rail: what it says it is, what it did, its card, and a
-// retry that worked folded under "Worked on try N".
 const Step = ({ row, now, ...actions }: { row: StepRow; now: number } & CardActions) => {
     const [triesOpen, setTriesOpen] = useState(false);
     const { retry } = row;
@@ -165,7 +160,6 @@ const Step = ({ row, now, ...actions }: { row: StepRow; now: number } & CardActi
     );
 };
 
-// The approved plan on the rail, opened read-only by "View plan".
 const PlanStep = ({ plan }: { plan: ApprovedPlan }) => {
     const [open, setOpen] = useState(false);
     const view = approvedView(plan);
@@ -206,7 +200,6 @@ const lineState: Record<LogLine['state'], string | undefined> = {
     skipped: styles.lineSkipped,
 };
 
-// Every line of the turn with its clock time, status lines in grey.
 const FullLog = ({ log, now, ...actions }: { log: LogLine[]; now: number } & CardActions) => (
     <ol className={styles.full}>
         {log.map((line) => (
@@ -246,8 +239,6 @@ const FullLog = ({ log, now, ...actions }: { log: LogLine[]; now: number } & Car
     </ol>
 );
 
-// The turn's outcome line, led on a live turn by its state. Each part keeps
-// to one line with the dot before it, so the line wraps only between parts.
 const Outcome = ({ outcome, now }: { outcome: TurnOutcome; now: number }) => (
     <span className={styles.outcome}>
         {outcome.state !== 'ended' && (
@@ -274,11 +265,9 @@ const Turn = ({
 }: {
     view: TurnView;
     plan: ApprovedPlan | undefined;
-    // The newest turn, open until the user folds it; any other starts folded.
     latest: boolean;
     now: number;
 } & CardActions) => {
-    // Null until the user folds or opens the turn.
     const [chosen, setChosen] = useState<boolean | null>(null);
     const open = chosen ?? latest;
     const [showAll, setShowAll] = useState(false);
@@ -337,13 +326,6 @@ const Turn = ({
     );
 };
 
-/**
- * The Activity view (the chat panel's Activity tab). Each turn opens with
- * its question and outcome, then the steps that did work on the planner
- * rail with the approved plan in its place, a card's title one click from
- * the card, and the full log with times one click down. The newest turn is
- * last, like the transcript, and the only one open at first.
- */
 const ActivityLog = ({
     activity,
     cardTitles,
@@ -355,13 +337,9 @@ const ActivityLog = ({
     onViewCard,
 }: {
     activity: ActivityEntry[];
-    // Card titles by widget id, renames applied.
     cardTitles: Record<string, string>;
-    // The plan the user approved, by turn.
     plans: Record<number, ApprovedPlan>;
-    // The newest turn's stream is running.
     thinking: boolean;
-    // A plan or question waits on the user.
     waiting: boolean;
 } & CardActions) => {
     const views = activity.map((entry, index) =>

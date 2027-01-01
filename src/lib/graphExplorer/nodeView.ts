@@ -1,14 +1,10 @@
 /**
- * The model for one centred term the DFO document does not declare, built
- * from the node view GET /internal/graph/schema/node/{dcid} answers and the full
- * model.
+ * The model for one centred term the DFO document does not declare, built from its node view and
+ * the full model.
  *
- * Nodes merge only here, into a model scoped to one centre. The centre comes
- * from the view. Every other ref takes the DFO document's node when the
- * document holds it, else the view's node, so a view's neighbour never
- * replaces a node the document holds. Whether a ref is held is a fact of the
- * full model (`full.node(id) !== undefined`), since the centre's model
- * holds the view's neighbours too.
+ * Nodes merge only here. The centre comes from the view. Every other ref takes the DFO document's
+ * node when the document has it, so a view's neighbour never replaces one. Ask the full model
+ * whether a ref is in the document, since the centre's model has the view's neighbours too.
  */
 import { ORIGIN_SWITCHES, type OriginSwitch } from './explore.ts';
 import { openEntries, type Centre, type FocusBox } from './focus.ts';
@@ -23,12 +19,7 @@ import {
 import { ROLES, withNodes, type Model } from './model.ts';
 import type { CappedListing, SchemaNode, SchemaNodeView } from './wire.ts';
 
-/**
- * The full model's nodes, the view's centre in place of any node of the
- * same ref, and the view's neighbours the full model lacks. A centre whose
- * members listing stopped at its cap (`members` among cutsOf) lists its
- * instances as incomplete, so every members list and its CSV say so.
- */
+/** A members listing that stopped at its cap makes the centre's list incomplete. */
 export function centreNodes(full: Model, view: SchemaNodeView): readonly SchemaNode[] {
     const centre = view.centre.ref;
     const nodes = full.nodes.filter((node) => node.ref !== centre);
@@ -49,12 +40,7 @@ export function centreNodes(full: Model, view: SchemaNodeView): readonly SchemaN
 
 const centreModels = new WeakMap<Model, WeakMap<SchemaNodeView, Model>>();
 
-/**
- * The model for the view's centre: centreNodes with the full model's usage
- * index and generation. It indexes the nodes again and none of the usage,
- * so a centre costs what the schema costs. Each pair of full model and view
- * builds once, so the boxes cached per model stay cached.
- */
+/** Shares the full model's usage index, and builds once per pair, so the caches per model stay. */
 export function centreModel(full: Model, view: SchemaNodeView): Model {
     let byView = centreModels.get(full);
     if (byView === undefined) {
@@ -72,16 +58,11 @@ export function centreModel(full: Model, view: SchemaNodeView): Model {
 }
 
 /**
- * How completely a centre's model holds the centre's links, which the
- * notice over the picture, the panel's full lists and the scoped list say
- * beside what they show:
- * - `complete`: the DFO document declares the centre, or its node view
- *   left nothing out.
+ * How completely a centre's model has the centre's links:
+ * - `complete`: the DFO document declares the centre, or its node view left nothing out.
  * - `partial`: the node view stopped the `capped` listings at their cap.
- *   cutsOf maps each to the listings drawn from the model that it cuts.
- * - `unresolved`: the node view has not landed, so the links shown are the
- *   DFO document's and the usage documents' alone. `loading` is true while
- *   it loads, and false once it failed or was refused.
+ * - `unresolved`: the node view has not landed, so the links shown are the DFO document's and the
+ *   usage documents' alone. `loading` is false once the view failed or was refused.
  */
 export type Completeness =
     | { readonly state: 'complete' }
@@ -95,32 +76,27 @@ export const LINKS_MISSING: Completeness = Object.freeze({ state: 'unresolved', 
 /** The capped listing a node view sends when its walk down the centre's class tree stopped. */
 export const DESCENDANTS = 'subClassOf+';
 
-/** What a node view leaves out of its centre's links. */
 export const viewCompleteness = (view: SchemaNodeView): Completeness =>
     view.capped.length === 0 ? COMPLETE : Object.freeze({ state: 'partial', capped: view.capped });
 
 /**
- * Why a list drawn from a centre's model may hold less than the graph:
+ * Why a list may have less than the graph:
  * - `capped`: a listing it is read from stopped at its cap.
- * - `descendants`: its counts over kinds of the centre stop where the
- *   view's walk down the class tree stopped.
+ * - `descendants`: the view's walk down the class tree stopped, so counts over kinds of the centre
+ *   stop there.
  * - `unresolved`: the centre's node view has not landed.
  */
 export type ListGap = 'capped' | 'descendants' | 'unresolved';
 
 /**
- * A listing the page draws from a centre's model, which a capped listing of
- * the centre's node view can cut:
- * - `arc`: the box of the picture listed by the arc `property` into the
- *   centre (`in`) or out of it (`out`).
- * - `declared`: the properties declared for the centre class, which its
- *   scoped list and role boxes read.
- * - `descendants`: the walk down the centre's class tree, which counts over
- *   kinds of the centre read.
+ * A listing drawn from a centre's model that a capped listing can cut:
+ * - `arc`: the picture's box for the arc `property` into the centre (`in`) or out of it (`out`).
+ * - `declared`: the properties declared for the centre class.
+ * - `descendants`: the walk down the centre's class tree.
  * - `members`: the members of the centre value list.
- * - `setWith`: the properties whose range is `list`, which a value in that
- *   list shows as "Set with".
- * - `open`: the panel's line for the centre's open property `property`.
+ * - `setWith`: the properties whose range is `list`, which a value in that list shows as "Set
+ *   with".
+ * - `open`: the panel's line for the open property `property`.
  */
 export type DrawnListing =
     | { readonly kind: 'arc'; readonly property: string; readonly direction: 'in' | 'out' }
@@ -134,12 +110,7 @@ const DECLARED: DrawnListing = Object.freeze({ kind: 'declared' });
 const WALK: DrawnListing = Object.freeze({ kind: 'descendants' });
 const MEMBERS: DrawnListing = Object.freeze({ kind: 'members' });
 
-/**
- * What a capped listing on the centre cuts, by the listing's property. A
- * property the table lacks is one of the centre's arcs or open properties,
- * so it cuts the box listed by that arc into the centre and the panel's
- * line of that open property.
- */
+/** A property the table lacks is one of the centre's arcs or open properties. */
 const CENTRE_CUTS: ReadonlyMap<string, readonly DrawnListing[]> = new Map([
     [DESCENDANTS, [WALK]],
     // The walk below starts from the direct children, so cutting them cuts it too.
@@ -152,12 +123,10 @@ const CENTRE_CUTS: ReadonlyMap<string, readonly DrawnListing[]> = new Map([
     ['typeOf/rangeIncludes', [{ kind: 'arc', property: 'typeOf', direction: 'out' }]],
 ]);
 
-/** What a capped listing on a node other than the centre cuts, by the listing's property. A property the table lacks cuts nothing drawn. */
 const NEIGHBOUR_CUTS: ReadonlyMap<string, (ref: string) => readonly DrawnListing[]> = new Map([
     ['rangeIncludes', (ref: string) => [{ kind: 'setWith', list: ref } as const]],
 ]);
 
-/** The listings drawn around `centre` that the capped listing `cap` cuts. */
 export const cutsOf = (cap: CappedListing, centre: string): readonly DrawnListing[] => {
     if (cap.ref !== centre) return NEIGHBOUR_CUTS.get(cap.property)?.(cap.ref) ?? [];
     return (
@@ -168,7 +137,6 @@ export const cutsOf = (cap: CappedListing, centre: string): readonly DrawnListin
     );
 };
 
-/** True when a capped listing of a partial view cuts a listing drawn around `centre` that `match` accepts. */
 const isCut = (
     completeness: Completeness,
     centre: string,
@@ -177,12 +145,7 @@ const isCut = (
     completeness.state === 'partial' &&
     completeness.capped.some((cap) => cutsOf(cap, centre).some(match));
 
-/**
- * The gaps in one box of the picture around `id`: `capped` when a capped
- * listing cuts the arc it is listed by (cutsOf), or for a value's "Set
- * with" box the properties whose range is its list. A class's role box
- * reads as the class's scoped list does (classListGaps).
- */
+/** A class's role box has the gaps of its scoped list. */
 export function boxGaps(box: FocusBox, id: string, completeness: Completeness): readonly ListGap[] {
     if (completeness.state === 'complete') return [];
     if (completeness.state === 'unresolved') return ['unresolved'];
@@ -210,11 +173,7 @@ export function boxGaps(box: FocusBox, id: string, completeness: Completeness): 
     return role ? classListGaps(id, completeness) : [];
 }
 
-/**
- * The gaps in the scoped list of the class `id`, which lists the properties
- * declared for it (`declared`, capped) and those that StatVars about it or
- * a narrower class use (`descendants`, whose cut leaves some kinds out).
- */
+/** The declared properties can be `capped`, and those narrower classes use, `descendants`. */
 export function classListGaps(id: string, completeness: Completeness): readonly ListGap[] {
     if (completeness.state === 'complete') return [];
     if (completeness.state === 'unresolved') return ['unresolved'];
@@ -226,11 +185,9 @@ export function classListGaps(id: string, completeness: Completeness): readonly 
     return gaps;
 }
 
-/** True when a capped listing cuts the panel's line for the open property `property` of `id`. */
 export const openLineCut = (completeness: Completeness, id: string, property: string): boolean =>
     isCut(completeness, id, (listing) => listing.kind === 'open' && listing.property === property);
 
-/** The arcs whose listings into the centre a node view caps under the centre's own ref. */
 const IN_ARC_LISTINGS: ReadonlySet<string> = new Set([
     'typeOf',
     'subClassOf',
@@ -241,12 +198,9 @@ const IN_ARC_LISTINGS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The properties a partial view left out of its centre `node`: each capped
- * listing on the centre that names none of the view's own listings
- * (CENTRE_CUTS and IN_ARC_LISTINGS) and no property the centre holds. The Graph API leaves
- * out a property whose values are all literals and total more than 32 KiB,
- * such as the eleven geoJson properties of `country/USA`, and caps it this
- * way. A capped property the centre holds is cut short (openLineCut).
+ * The Graph API leaves out a property whose values are all literals and total more than 32 KiB,
+ * such as the geoJson properties of `country/USA`, and lists it as capped. A capped property the
+ * centre has is cut short instead (`openLineCut`).
  */
 export const leftOutProperties = (
     completeness: Completeness,
@@ -263,7 +217,6 @@ export const leftOutProperties = (
                   : [],
           );
 
-/** The panel's line naming the properties `names` its view left out, or null for none. */
 export const leftOutLine = (names: readonly string[]): string | null => {
     if (names.length === 0) return null;
     if (names.length === 1) return `Left out because it is too large to load here: ${names[0]}.`;
@@ -271,13 +224,7 @@ export const leftOutLine = (names: readonly string[]): string | null => {
     return `Left out because they are too large to load here: ${list}.`;
 };
 
-/**
- * What the line over the picture around `id` says is cut: the titles of
- * the boxes a capped listing cuts, "Values" when it cuts the members of a
- * value list, and the label of each open property whose line it cuts, in
- * that order, with `walk` true when a box's counts over kinds of `id`
- * leave some out. A capped listing no drawn listing reads adds nothing.
- */
+/** In the order boxes, members, open properties. `walk`: some kinds of `id` are left out. */
 export function pictureCuts(
     model: Model,
     id: string,
@@ -300,26 +247,15 @@ export function pictureCuts(
     };
 }
 
-/** A node view's failure, for the line that offers to load it again. */
 export type NodeViewFailure = Extract<Loadable<unknown>, { readonly status: 'failed' }>;
 
-/** Why a node view was refused for good, as its refusal's status. */
 export type RefusalKind = Refusal['status'];
 
-/**
- * The line over a picture drawn without its node view: the view's failure,
- * with `retrying` set while it loads again, or the refusal that ended it.
- */
 export type CentreLine =
     | { readonly kind: 'failed'; readonly failure: NodeViewFailure; readonly retrying: boolean }
     | { readonly kind: 'refused'; readonly refusal: RefusalKind };
 
-/**
- * What a centred term or dataset shows: the centre drawn from `model`, with
- * how completely `model` holds its links and a line when its node view
- * failed or was refused, a wait for a term the DFO document lacks, or the
- * refusal that ended its view.
- */
+/** `loading` is a wait for a term the DFO document lacks. */
 export type CentreRoute =
     | {
           readonly kind: 'draw';
@@ -330,25 +266,16 @@ export type CentreRoute =
     | { readonly kind: 'loading'; readonly waiting: Waiting | null }
     | { readonly kind: 'refused'; readonly refusal: RefusalKind };
 
-/** True for a centred term the DFO document does not declare, which reads its node view. */
 export const needsNodeView = (full: Model, centre: Centre): boolean =>
     centre.kind === 'node' && full.node(centre.id)?.declared_by !== 'dfo';
 
 /**
- * The route for a centre, from the full model, the state of its node view
- * (null before the view's load starts, and for a centre that reads none),
- * the view's last failure while a retry loads it (`lastFailure`), and
- * whether a loaded terms list holds a row for it (`listed`). A dataset or a
- * term the DFO document declares draws from the full model, complete. Any
- * other term draws from its centre's model once the view lands, as
- * complete as the view (`viewCompleteness`). Until then, and after a
- * refusal or failure, a term the DFO document holds draws from the full
- * model, unresolved (`loading` while the view loads), beside its failure
- * or any refusal but `notHeld`. A term it lacks waits, or draws from the
- * full model beside the failure, which stays on show while a retry loads.
- * A refused term that the usage documents name or a terms list holds
- * draws from the full model beside the refusal. Any other shows the
- * refusal alone.
+ * A term the DFO document lacks draws from its centre's model once the node view lands. Until then,
+ * or after a failure or refusal, it draws from the full model, unresolved, when something else
+ * names it, and otherwise waits or shows the refusal alone.
+ *
+ * `state` is null before the view's load starts, and `lastFailure` stays on show while a retry
+ * loads.
  */
 export function routeCentre(
     full: Model,
@@ -391,13 +318,7 @@ export function routeCentre(
     return { kind: 'refused', refusal: state.status };
 }
 
-/**
- * The first dataset `ids` names that the full model lacks while an outside
- * usage document has not settled, else null. Such a dataset may come with
- * the document still loading, so the view waits for it before it calls the
- * dataset missing. `ids` holds the centred dataset and the filtered one,
- * null where there is none.
- */
+/** Such a dataset may come with a usage document still loading, so the view waits for it. */
 export function awaitedDataset(
     full: Model,
     ids: readonly (string | null)[],

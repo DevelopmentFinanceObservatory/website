@@ -3,14 +3,12 @@ import type { Pool } from 'pg';
 
 import { CollectionRefused, place, type Fetch, type Target } from './identity-references.ts';
 
-// The old `share` table, whose rows dfo-apis holds a copy of
-// (docs/share-export.md, "Erase the old table").
+// dfo-apis has a copy of these rows (docs/share-export.md, "Erase the old table").
 
 const COLUMNS = `id, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at`;
 
 type OldShare = { id: string; created_at: string };
 
-// One text for one set of rows, whatever order the database gives them in.
 const listingOf = (rows: OldShare[]): string =>
     JSON.stringify(
         Object.fromEntries(
@@ -18,8 +16,7 @@ const listingOf = (rows: OldShare[]): string =>
         ),
     );
 
-/** Writes each old share's id and creation date, which dfo-apis' `admin
- *  check-old-shares` reads, and returns how many there are. */
+/** Writes the listing that dfo-apis' `admin check-old-shares` reads. */
 export const writeOldShares = (
     pool: Pool,
     { target, fetchImpl = fetch }: { target: Target; fetchImpl?: Fetch },
@@ -32,11 +29,7 @@ export const writeOldShares = (
         return rows.length;
     });
 
-/**
- * Erases every old share for good, `share_ref` rows included, and returns how
- * many there were. `checked` is the digest of the listing that passed dfo-apis'
- * check. Rows that make any other listing are all kept.
- */
+/** Erases nothing unless the rows make the listing that passed dfo-apis' check (`checked`). */
 export const eraseOldShares = async (pool: Pool, checked: string): Promise<number> => {
     const client = await pool.connect();
 

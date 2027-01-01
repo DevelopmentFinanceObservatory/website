@@ -3,46 +3,31 @@ import type { NextRequest } from 'next/server';
 import { notFoundProblem, requestInvalidProblem } from './problem.ts';
 
 /**
- * The docs API reference's playground route (src/app/api/docs/playground).
- * Fumadocs OpenAPI's playground sends every request to its `proxyUrl` as a
- * POST, with the call's absolute URL in `url` and its method in `method`
- * (fumadocs-openapi's playground/fetcher). This route answers only a call to
- * this site's own /v2 routes and citation links (/v/{cv}) on the host that
- * served the page: it builds the call as a request to that route, with the
- * caller's headers and body, and hands it to the route's own handler, so the
- * call is keyed and forwarded exactly as a direct call to the route would be. Any
- * other target or method is refused with a `request_invalid` problem
- * document, and no request leaves the site for it. The route refuses a POST
- * from another origin before it calls playgroundCall.
+ * The docs API reference's playground route. Fumadocs OpenAPI's playground sends every request to
+ * its `proxyUrl` as a POST, with the call's URL in `url` and its method in `method`. This route
+ * answers only a call to this site's /v2 and /v/{cv} routes, and hands it to the route's handler,
+ * so the call is keyed and forwarded as a direct call would be. No request leaves the site for any
+ * other target. The route must refuse a POST from another origin before it calls playgroundCall.
  *
- * The request built here is marked (isDocsPlaygroundCall), so forward()
- * sends dfo-apis `X-DFO-Source: docs-playground`. A client's own
- * X-DFO-Source never crosses the proxy (src/lib/proxy/headers), so only this
- * route can set it. The request log (src/lib/proxy/requestLog) records the
- * route's lines with `source: "docs_playground"`.
+ * The request built here is marked, so forward() sends dfo-apis `X-DFO-Source: docs-playground`. A
+ * client's X-DFO-Source never crosses the proxy, so only this route can set it.
  *
  * No Next.js runtime imports, so `node --test` loads it.
  */
 
-/** The route's path, which the reference pages name as the playground's `proxyUrl`. */
 export const DOCS_PLAYGROUND_PATH = '/api/docs/playground';
 
-/** The header forward() sends dfo-apis on a playground call, and its value. */
 export const SOURCE_HEADER = 'x-dfo-source';
 export const DOCS_PLAYGROUND_SOURCE = 'docs-playground';
 
-/** The `source` a request log line records for a call to the playground route. */
 export const DOCS_PLAYGROUND_LOG_SOURCE = 'docs_playground';
 
-// The site's public API, the paths the playground may call.
 const TARGET = /^\/v2?(?:\/|$)/;
 
-// The methods an operation in the published document uses.
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
 export type PlaygroundMethod = (typeof METHODS)[number];
 
-/** The request a playground call is built from. */
 export type PlaygroundCallInit = {
     method: PlaygroundMethod;
     headers: Headers;
@@ -51,14 +36,9 @@ export type PlaygroundCallInit = {
     duplex?: 'half';
 };
 
-/** A route's handler for one method, given its decoded path segments below `prefix`. */
 export type PlaygroundHandler = (req: NextRequest, segments: string[]) => Promise<Response>;
 
-/**
- * One route the playground may call, as the playground reaches it: the path it serves, and
- * whether it takes no segments below that path (`exact`), at least one
- * (`some`, a `[...path]` route) or any number (`any`, `[[...path]]`).
- */
+/** `exact` takes no segments below the path, `some` at least one and `any` any number. */
 export type PlaygroundRoute = {
     prefix: string;
     segments: 'exact' | 'some' | 'any';
@@ -69,17 +49,14 @@ export type PlaygroundRoute = {
 const MARKED = Symbol.for('dfo.proxy.docsPlayground');
 const marked = ((globalThis as { [MARKED]?: WeakSet<Request> })[MARKED] ??= new WeakSet());
 
-/** Whether `req` is a call the playground route built. */
 export const isDocsPlaygroundCall = (req: Request): boolean => marked.has(req);
 
 const isMethod = (value: string): value is PlaygroundMethod =>
     (METHODS as readonly string[]).includes(value);
 
-// The hosts the request names itself by: its Host, and the X-Forwarded-Host
-// a front proxy sets. A caller controls both headers, so matching them only
-// gives a reader who pastes another server's URL a clear refusal; the
-// handler a call reaches depends on its path alone. It is not a security
-// control.
+// Not a security control: a caller controls both Host and X-Forwarded-Host. Matching them gives a
+// reader who pastes another server's URL a clear refusal, and the handler a call reaches depends on
+// its path alone.
 const ownHosts = (req: Request): Set<string> =>
     new Set(
         [req.headers.get('host'), req.headers.get('x-forwarded-host'), new URL(req.url).host]
@@ -88,11 +65,6 @@ const ownHosts = (req: Request): Set<string> =>
             .filter(Boolean),
     );
 
-/**
- * The URL the playground asked for, when it is one of this site's /v2 or /v
- * paths over http or https on a host the request names, with no userinfo or
- * fragment; otherwise the reason it is refused.
- */
 export const playgroundTarget = (
     req: Request,
     raw: string | null,
@@ -124,8 +96,6 @@ const decodeSegment = (segment: string): string | undefined => {
     }
 };
 
-// The route serving `pathname`, the longest prefix first, and the decoded
-// segments below its prefix.
 const routeFor = (
     pathname: string,
     routes: readonly PlaygroundRoute[],
@@ -156,8 +126,7 @@ const routeFor = (
     return undefined;
 };
 
-// The caller's headers, less those that describe the POST to this route's
-// body rather than the call's.
+// Without the headers that describe the POST to this route rather than the call.
 const callHeaders = (req: Request, method: PlaygroundMethod): Headers => {
     const headers = new Headers(req.headers);
 
@@ -170,11 +139,6 @@ const callHeaders = (req: Request, method: PlaygroundMethod): Headers => {
     return headers;
 };
 
-/**
- * Answer one playground POST: refuse it, or build the call it names and hand
- * it to the matching route in `routes`. `create` builds the call's request
- * (Next's NextRequest in the route).
- */
 export const playgroundCall = async (
     req: Request,
     routes: readonly PlaygroundRoute[],

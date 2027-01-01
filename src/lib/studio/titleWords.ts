@@ -1,17 +1,14 @@
-// A word as it is compared, since a title may gain a comma after it.
+// A title may gain a comma after a word.
 const bare = (word: string) => word.replace(/[,.]$/, '').toLowerCase();
 
 /**
- * For each word of the title `to`, the index of the same word in `from`, or
- * null for one `from` lacks. The words matched keep their order. Null when
- * less than half of either title is shared, since what is left would be a new
- * title with a stray word standing in it.
+ * Null when less than half of either title is shared: what is left would be a new title with a
+ * stray word in it.
  */
 export const keptWords = (
     from: readonly string[],
     to: readonly string[],
 ): (number | null)[] | null => {
-    // The most words `from` after `i` and `to` after `j` share in order.
     const most = Array.from({ length: from.length + 1 }, () =>
         new Array<number>(to.length + 1).fill(0),
     );

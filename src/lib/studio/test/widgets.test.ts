@@ -1,8 +1,3 @@
-/**
- * `widgets.ts` against resolved component payloads: a card draws the
- * component the platform resolved, carries the values it shows as `data`
- * and the revision it draws as `ref`, and its More Info cites every source.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -312,7 +307,6 @@ test('table: the payload columns and rows, a status cell named by its status', (
     const widget = asTable(widgetFromComponent(frame('table', payload)));
 
     assert.deepEqual(widget.columns, ['Donor', 'Period', 'Value']);
-    // A payload table's headers name its dimensions.
     assert.equal(widget.series, undefined);
     assert.deepEqual(widget.rows, [
         ['Germany', '2022', { text: '35.0 K', value: 35000 }],
@@ -509,7 +503,6 @@ test("a table names each row's unit when units mix, and charts with it when the 
     assert.equal(chartFromTable(scaled)?.unit, 'Euro (millions) per Total population');
 });
 
-// A stat card and its fact summary carry the same unit.
 const statWithUnit = (unit: unknown, payload: Record<string, unknown> = statCard({ unit })) => {
     const created = frame('stat_card', payload);
 
@@ -550,7 +543,6 @@ test('stat card: a composed unit reads on the face, in the data and in More Info
     assert.equal(euros.info?.unit, 'Euro (constant 2020 prices) per Total population');
 });
 
-// What a stat card shows that depends on its unit.
 const statView = (widget: KeyNumberWidget) => ({
     value: widget.value,
     unit: widget.unit,
@@ -560,8 +552,6 @@ const statView = (widget: KeyNumberWidget) => ({
     info: widget.info?.unit,
 });
 
-// A revision takes the unit of its own frame: each view matches a card created
-// with that unit.
 test('stat card: a revision to another unit reads as a card created with it', () => {
     for (const [from, to] of [
         [undefined, eurosPerPerson],
@@ -582,8 +572,6 @@ test('stat card: a revision to another unit reads as a card created with it', ()
 
         assert.deepEqual(statView(revised), statView(statWithUnit(to)));
 
-        // Without provenance in the payload the panel keeps what it held and
-        // still names the revised unit.
         const bare = asStat(
             reviseWidget(drawn, {
                 ...revisedFrame(2, statCard({ unit: to })),
@@ -642,7 +630,6 @@ test('table: a revision to another unit reads as a table created with it', () =>
         assert.equal(bare.info?.unit, created(tableWith(to), to).info?.unit);
     }
 
-    // The catalogue's own table fixture.
     const fixture = created(envelopeComposedUnitTable, composedUnit);
 
     assert.equal(
@@ -751,15 +738,11 @@ test('a payload without a resolved component draws the fact-summary sketch', () 
         ['Germany', '2023', 37_000, null],
     ]);
 
-    // As a table the sketch runs periods down and series across, and says so.
     const table = asTable(widgetFromComponent(frame('table', oldCreated)));
 
     assert.deepEqual(table.columns, ['Period', 'United States', 'Germany']);
     assert.equal(table.series, true);
 
-    // Redrawn from a payload table, the sketch's series flag goes with its
-    // cells: the payload's dimension columns stay across and its period
-    // stays a period.
     const columns = [
         { key: 'donor', label: 'Donor' },
         { key: 'recipient', label: 'Recipient' },
@@ -813,8 +796,6 @@ test('a revision redraws from its payload', () => {
     });
     const revised = asChart(reviseWidget(drawn, revisedFrame(2, narrowed)));
 
-    // A comparison names its period in the title: the axis carries the
-    // places, so the moment has nowhere else to go (see studio/comparison).
     assert.equal(revised.title, 'Top 3 donors, 2023');
     assert.equal(revised.horizontal, true);
     assert.deepEqual(revised.categories, ['United States', 'Germany', 'EU Institutions']);
@@ -891,7 +872,6 @@ test('a revised chart takes its unit from the revised frame', () => {
 
 test('a revision without a payload keeps the title, drawing, values and ref it holds', () => {
     const drawn = asChart(widgetFromComponent(frame('bar_chart', entityBarChart)));
-    // A fact summary whose first series label would read as a title.
     const renamed = { ...facts, series: [{ ...facts.series[0]!, label: 'Germany' }] };
 
     for (const payload of [null, undefined]) {
@@ -1056,7 +1036,6 @@ test('More Info: a source card lists the payload provenance sources with their l
     );
 });
 
-// The recorded WDI card: payload sources without a ref, null payload freshness.
 const recordedCreated = (payloadProvenance: Record<string, unknown>): ComponentCreated => ({
     ...frame('line_chart', { ...envelopeCreated, provenance: payloadProvenance }),
     provenance: envelopeCreatedFrameProvenance,
@@ -1126,14 +1105,12 @@ test('warnings: a card states those of its version, an overlap first, on its fac
     const face = (widget: Widget) => faceCaveatsOf((widget as ChartWidget).info);
     const stated = face(drawn);
 
-    // The gap the payload words is stated once, in the payload's words.
     assert.deepEqual(stated, [overlap.detail, gap.detail, other.detail]);
 
     const panel = legacyPanel(asChart(drawn).info!);
 
     assert.deepEqual(panel.blocks.flatMap(({ items }) => items).toSorted(), stated.toSorted());
 
-    // A revision's list replaces the card's; an empty or absent one clears it.
     const revised = (warnings?: ComponentRevised['warnings']) =>
         face(reviseWidget(drawn, { ...revisedFrame(2, payload), ...(warnings && { warnings }) }));
 
@@ -1141,7 +1118,6 @@ test('warnings: a card states those of its version, an overlap first, on its fac
     assert.deepEqual(revised([]), [gap.detail]);
     assert.deepEqual(revised(), [gap.detail]);
 
-    // A card saved with no such field draws as its gaps alone.
     assert.deepEqual(face(widgetFromComponent(created)!), [gap.detail]);
 });
 
@@ -1214,10 +1190,7 @@ test('card offers: a revision that names card_changes sets that offer, null remo
             undefined,
             { spec_id: 'spec_b' },
         ],
-        // `null` removes the years and places offer and leaves the unit offer.
         ['null', 'spec_a', { card_changes: null }, drawn.unitChange, undefined],
-        // A card_changes without a spec_id, as read off the wire, narrows to
-        // none, so it removes the offer.
         [
             'malformed',
             'spec_a',
@@ -1273,8 +1246,6 @@ test("a revise takes its period fields from the frame's fact summary", () => {
         value: 'Latest 5 years (2020–2024)',
     });
 
-    // The revise's payload carries no provenance, so the card keeps its info
-    // with the new frame's period fields in place of its own.
     const revised = asTable(
         reviseWidget(drawn, { ...revisedFrame(2, table), fact_summary: fixed }),
     );

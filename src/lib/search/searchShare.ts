@@ -10,15 +10,12 @@ export type SearchShareRef = {
     operations: Operation[];
     // Null for a share stored without assumptions.
     assumptions: Assumption[] | null;
-    // The part's own entry, which the replay posts. Null for a share
-    // stored before shares kept it.
+    // The entry the replay posts. Null for a share stored before shares kept it.
     entry?: DatasetIdentityEntry | null;
     contentVersion: string | null;
-    // The file a snapshot captured and pinned. Null for a live share, and
-    // for a snapshot stored before digests were kept.
+    // Null for a live share, and for a snapshot stored before digests were kept.
     artifactDigest: string | null;
-    // The `/v2` version a snapshot captured, equal to contentVersion. Absent
-    // for a share captured on the v1 path.
+    // The `/v2` version, equal to contentVersion. Absent for a share captured on the v1 path.
     version?: string;
 };
 
@@ -29,7 +26,6 @@ export type SearchShare = {
     query: string;
     createdAt: string;
     refs: SearchShareRef[];
-    // 2 for a v2 answer's share (versionShare.ts), whose refs name identity
-    // version 2 datasets; absent for a share the v1 page made.
+    // 2 for a v2 answer's share. Absent for a share the v1 page made.
     identityVersion?: 2;
 };

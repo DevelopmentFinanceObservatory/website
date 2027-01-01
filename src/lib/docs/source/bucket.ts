@@ -5,23 +5,15 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 /**
- * The docs bucket `DOCS_BUCKET` names, read one object at a time. On Cloud
- * Run it holds a bucket name (`dfo-dev-docs-corpus-…`, or `gs://<name>`),
- * read through the Cloud Storage JSON API with the service account's token
- * from the metadata server. A `file://` URL or an absolute path names a
- * directory that stands in for the bucket in local and e2e runs, laid out as
- * the publisher's local bucket writes it (`dfo-docs-publish --bucket <dir>`).
+ * `DOCS_BUCKET` can also be a `file://` URL or an absolute path to a directory that stands in for
+ * the bucket, as `dfo-docs-publish --bucket <dir>` writes it.
  */
 
 export type DocsBucket = {
-    /** Where the bucket is, for log lines. */
     location: string;
-    /** The object's bytes, or null when the bucket has no such object. Throws
-     *  ObjectTooLargeError once the object runs past `maxBytes`; the bytes
-     *  beyond the cap are never buffered. */
+    /** Null when the bucket has no such object. Throws ObjectTooLargeError past `maxBytes`,
+     *  whose excess is never buffered. */
     read: (name: string, maxBytes: number) => Promise<Uint8Array | null>;
-    /** The object as a stream with its size, or null when the bucket has no
-     *  such object. */
     stream: (name: string) => Promise<BucketObject | null>;
 };
 
@@ -32,15 +24,13 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 const METADATA_TOKEN_URL =
     'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
 
-// The archive is the largest object read, a few hundred kilobytes. A buffered
-// read gets this long in all; a streamed one gets it for the response headers.
+// A buffered read gets this long in all, and a streamed one gets it for the response headers.
 const READ_TIMEOUT_MS = 20_000;
 
-// A streamed body ends when upstream sends nothing for this long. Waiting on
-// a slow client does not count: the clock runs only while a chunk is asked for.
+// A streamed body ends when upstream sends nothing for this long. The clock runs only while a chunk
+// is asked for, so waiting on a slow client does not count.
 const STREAM_IDLE_MS = 20_000;
 
-// A token is replaced this long before it expires.
 const TOKEN_MARGIN_MS = 60_000;
 
 const BUCKET_NAME = /^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/;
@@ -49,8 +39,6 @@ export class ObjectTooLargeError extends Error {
     override name = 'ObjectTooLargeError';
 }
 
-/** The bytes of `body`, counted as they arrive: past `maxBytes` the stream is
- *  cancelled and the rest is never read. */
 const readBounded = async (
     body: ReadableStream<Uint8Array>,
     maxBytes: number,
@@ -78,8 +66,6 @@ const readBounded = async (
     }
 };
 
-/** `body` as a stream that aborts `controller` when upstream sends nothing
- *  for STREAM_IDLE_MS. */
 const withIdleTimeout = (
     body: ReadableStream<Uint8Array>,
     controller: AbortController,
@@ -123,7 +109,6 @@ const objectPath = (name: string): string => {
     return name;
 };
 
-/** A file below `root` as a stream, or null when there is no such file. */
 export const streamFile = async (root: string, name: string): Promise<BucketObject | null> => {
     const file = path.join(root, objectPath(name));
 
@@ -196,8 +181,6 @@ const cloudStorageBucket = (bucket: string, fetchImpl: Fetch): DocsBucket => {
         return token.value;
     };
 
-    /** The response for `name`, or null when there is no such object.
-     *  `controller` aborts the request, and its body once the headers are in. */
     const get = async (name: string, controller: AbortController): Promise<Response | null> => {
         const url = `https://storage.googleapis.com/storage/v1/b/${bucket}/o/${encodeURIComponent(name)}?alt=media`;
         const response = await fetchImpl(url, {
@@ -211,8 +194,8 @@ const cloudStorageBucket = (bucket: string, fetchImpl: Fetch): DocsBucket => {
         }
 
         if (!response.ok) {
-            // The name goes in as a JSON string, so a line feed in it cannot
-            // start a second log line.
+            // The name goes in as a JSON string, so a line feed in it cannot start a second log
+            // line.
             throw new Error(
                 `Cloud Storage answered ${response.status} for ${JSON.stringify(name)}`,
             );
@@ -272,8 +255,6 @@ const cloudStorageBucket = (bucket: string, fetchImpl: Fetch): DocsBucket => {
     };
 };
 
-/** The bucket at `location`: a `file://` URL or absolute path, `gs://<name>`,
- *  or a bare bucket name. */
 export const openDocsBucket = (
     location: string,
     fetchImpl: Fetch = (input, init) => fetch(input, init),

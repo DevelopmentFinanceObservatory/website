@@ -1,7 +1,3 @@
-/**
- * No error of a failed query or connection holds a value: not in its text, its
- * stack, its fields or its causes (db/client.ts and the drizzle-orm patch).
- */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +29,6 @@ const rejection = (work: Promise<unknown>): Promise<unknown> =>
         (error: unknown) => error,
     );
 
-/** `error` and each error under it in `cause`. */
 const chainOf = (error: unknown): Error[] =>
     error instanceof Error ? [error, ...chainOf(error.cause)] : [];
 
@@ -187,7 +182,6 @@ test('a failed connect gives no value away', async (t) => {
 });
 
 test('a connection refused on every address is named by its code', async () => {
-    // Node's error for it has no message.
     const refused = Object.assign(new AggregateError([new Error('connect')]), {
         code: 'ECONNREFUSED',
     });

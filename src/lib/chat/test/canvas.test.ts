@@ -1,7 +1,6 @@
 /**
- * `canvas.ts`: which cards a canvas shows. The harness manifest decides for a
- * save that holds one, so cards accumulate across turns. A save from before
- * it keeps the latest-turn rule it was drawn under.
+ * The harness manifest decides for a save that has one, so cards accumulate across turns. A save
+ * from before it keeps the latest-turn rule it was drawn under.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -34,7 +33,6 @@ const manifest = (revision: number, ids: string[]): CompositionManifest => ({
     counts: { all: ids.length, stats: 0, charts: ids.length, tables: 0, notes: 0 },
 });
 
-// A baseline as the current page saves it, with the manifest's pins.
 const baseline = (ids: string[]): CanvasBaseline => ({
     compositionId: 'cps_1',
     revision: 2,
@@ -89,8 +87,6 @@ test('a save without a manifest keeps the latest turn, its pins and its grace', 
 });
 
 test('a save from before manifest pins keeps a card the user removed off, though the manifest holds it', () => {
-    // The page that saved it took the card off locally before the harness
-    // dropped it, as the share and embed it made showed it.
     const saved = state({
         widgets: [card('cmp_first', 2), card('cmp_second', 2)],
         canvas: { compositionId: 'cps_1', revision: 2, ids: ['cmp_first', 'cmp_second'] },
@@ -102,7 +98,6 @@ test('a save from before manifest pins keeps a card the user removed off, though
         savedCanvasWidgetsOf(saved).map((widget) => widget.id),
         ['cmp_first', 'text_local'],
     );
-    // A baseline with the manifest's pins lets the manifest decide.
     assert.deepEqual(ids({ ...saved, canvas: baseline(['cmp_first', 'cmp_second']) }), [
         'cmp_first',
         'cmp_second',
@@ -126,8 +121,8 @@ test('an owed removal survives a failed request, a reload and a save, and keeps 
         ['cmp_x'],
     );
 
-    // The remove fails, and the owner pins cmp_a: a manifest with pins that
-    // still holds cmp_x settles nothing, and the card goes again.
+    // The remove fails, and the owner pins cmp_a: a manifest with pins that still lists cmp_x
+    // settles nothing, and the card goes again.
     const pinned = manifest(3, ['cmp_a', 'cmp_x']);
 
     pinned.blocks[0]!.pinned = true;
@@ -147,9 +142,6 @@ test('an owed removal survives a failed request, a reload and a save, and keeps 
         'cmp_x',
     );
 
-    // The page saves the pinned baseline with the owed set, and a reload
-    // reads the set back: the canvas, its shares and its slots leave cmp_x
-    // off.
     const saved = { ...legacy, canvas: taken, owedRemovals: kept };
 
     assert.deepEqual(owedRemovalsOf(saved), kept);
@@ -159,13 +151,11 @@ test('an owed removal survives a failed request, a reload and a save, and keeps 
         ['cmp_a'],
     );
 
-    // A manifest without cmp_x confirms the removal, and the card stays off.
     const confirmed = takeManifest(taken, manifest(4, ['cmp_a']))!.baseline;
 
     assert.deepEqual(settle(kept, confirmed, new Map()), []);
     assert.deepEqual(ids({ ...saved, canvas: confirmed, owedRemovals: [] }), ['cmp_a']);
 
-    // Before the first manifest, the owed set keeps the card off as well.
     assert.deepEqual(
         ids({
             ...saved,
@@ -193,7 +183,6 @@ test('a card the model takes off and draws again shows again', () => {
     const off = takeManifest(drawn, manifest(3, ['cmp_first']))?.baseline ?? null;
     const back = takeManifest(off, manifest(4, ['cmp_first', 'cmp_second']))?.baseline;
 
-    // A save that listed the model's removal among the user's still shows it.
     assert.deepEqual(ids(state({ canvas: back, removedIds: ['cmp_second'] })), [
         'cmp_first',
         'cmp_second',
@@ -208,11 +197,8 @@ test("Add on a fork's removed inherited card shows it with no harness edit", () 
     });
     const fork: CanvasState = { ...shared, ...forkedCanvas(shared) };
 
-    // The fork shows what the share showed.
     assert.deepEqual(ids(fork), ids(shared));
 
-    // So does a fork of a save whose removals list a harness card the user
-    // added back, which the save owes no removal.
     const addedBack = state({
         widgets: [card('cmp_first', 1), card('cmp_second', 2)],
         canvas: { compositionId: 'cps_1', revision: 2, ids: ['cmp_first', 'cmp_second'] },
@@ -221,7 +207,6 @@ test("Add on a fork's removed inherited card shows it with no harness edit", () 
     });
 
     assert.deepEqual(ids({ ...addedBack, ...forkedCanvas(addedBack) }), ids(addedBack));
-    // Its session never held the hidden card, so Add stays on the page.
     assert.equal(isHarnessCard(fork, 'cmp_first'), false);
 
     const added = {

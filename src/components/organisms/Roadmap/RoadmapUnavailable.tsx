@@ -2,11 +2,6 @@ import styles from './Roadmap.module.scss';
 
 import PageHero from '@/components/molecules/PageHero/PageHero';
 
-/**
- * The Roadmap page while the docs corpus version the site serves has no
- * roadmap (src/lib/roadmap/served.ts): the hero without its tabs, and a line
- * saying so.
- */
 const RoadmapUnavailable = () => (
     <section className={styles.section}>
         <PageHero tone="dark" boxMinHeight={225}>

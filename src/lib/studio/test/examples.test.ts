@@ -23,7 +23,6 @@ test('pickExamples draws three distinct prompts from the pool', () => {
 });
 
 test('pickExamples can reach the last prompt in the pool', () => {
-    // random() just under 1 picks the last remaining item first.
     assert.equal(pickExamples(['a', 'b', 'c', 'd'], 2, () => 0.999)[0], 'd');
 });
 

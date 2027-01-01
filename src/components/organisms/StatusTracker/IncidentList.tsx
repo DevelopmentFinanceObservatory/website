@@ -18,9 +18,6 @@ const formatDate = (iso: string): string =>
         timeZone: 'UTC',
     });
 
-// The incident history: the date chip glued to a white card (title,
-// "Resolved", the text, Duration / Affected / Time); the first few, then
-// View All for the rest.
 const IncidentList = ({ incidents }: { incidents: Incident[] }) => {
     const [showAll, setShowAll] = useState(false);
     const shown = showAll ? incidents : incidents.slice(0, INCIDENTS_PREVIEW);

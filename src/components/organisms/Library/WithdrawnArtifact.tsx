@@ -16,17 +16,11 @@ import {
 } from '@/lib/library/artifact';
 
 /**
- * What a withdrawn artifact's address shows: the day it was withdrawn, a
- * link to the artifact that replaced it when one is published, and a way
- * back to the Library. The artifact itself, its title, its actions, and its
- * text are erased. The address stays, so a citation to it leads somewhere
- * that says what happened. `replacements` gives an admin the form that
- * names or changes the replacement, and `replacementLost` tells them the
- * replacement their withdrawal named was withdrawn first.
- *
- * An artifact still on show whose data was withdrawn passes no `artifact`. Its
- * address says so and shows none of its text, which can state the data's
- * figures. `edit` is its editor, for an admin.
+ * What a withdrawn artifact's address shows. Its title and its text are erased, and the address
+ * stays, so that a citation to it leads somewhere that says what happened. `replacementLost` tells
+ * an admin the replacement their withdrawal named was withdrawn first.
+ * An artifact still on show whose data was withdrawn passes no `artifact`. Its address shows none
+ * of its text, which can state the data's figures.
  */
 const WithdrawnArtifact = ({
     artifact,

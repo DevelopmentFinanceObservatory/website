@@ -1,9 +1,3 @@
-/**
- * `check.ts`: the chunked check protocol over a scripted fetch, a line for
- * every finding code, closest value-list members, the cell marks and the
- * rows the result shows, the example sheet over the test documents, the
- * result counts and the findings CSV rows.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -48,7 +42,6 @@ import { withListedParties } from './sheetFixtures.ts';
 
 const model = buildModel(readSchema(schemaBody()), readUsage(usageBody()));
 
-/** `n` rows, each told apart by its dcid. */
 const rowsOf = (n: number): SchemaCheckRow[] =>
     Array.from({ length: n }, (_, at) => ({ dcid: `r${at}`, measured_property: 'amount' }));
 
@@ -58,7 +51,6 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
         headers: { 'content-type': 'application/json', ...headers },
     });
 
-/** A wire finding about request row `row`, whose value is the row's dcid. */
 const wireFinding = (row: number, dcid: string | null | undefined): SchemaFinding => ({
     row,
     field: 'dcid',
@@ -70,7 +62,6 @@ const wireFinding = (row: number, dcid: string | null | undefined): SchemaFindin
     severity: 'error',
 });
 
-/** An answer checking the first `count` of `rows` (all by default), one finding per checked row. */
 const answer = (rows: readonly SchemaCheckRow[], count = rows.length) =>
     json(200, {
         generation: 'g1',
@@ -78,7 +69,6 @@ const answer = (rows: readonly SchemaCheckRow[], count = rows.length) =>
         findings: rows.slice(0, count).map((row, at) => wireFinding(at, row.dcid)),
     });
 
-/** A fetch answering `respond` for each request body, recording the rows sent and the waits. */
 const rig = (respond: (rows: SchemaCheckRow[], call: number) => Response) => {
     const sent: (string | null | undefined)[][] = [];
     const waits: number[] = [];
@@ -103,7 +93,7 @@ const rig = (respond: (rows: SchemaCheckRow[], call: number) => Response) => {
     return { options, sent, waits, progress };
 };
 
-/** Each finding's index and the dcid it names, which must be the dcid of the row at that index. */
+/** The dcid must be that of the row at the index. */
 const placed = (findings: readonly RowFinding[]) =>
     findings.map(({ index, finding }) => [index, finding.value]);
 
@@ -129,7 +119,6 @@ test('a paste past the request cap goes in requests of CHECK_MAX_ROWS rows, find
 });
 
 test('an answer checking a prefix resumes at rows_checked and maps findings by start + row', async () => {
-    // The route checks three rows of each request, as it does when its read budget runs out.
     const { options, sent } = rig((rows) => answer(rows, Math.min(3, rows.length)));
     const rows = rowsOf(8);
     const result = await checkRows(rows, options);
@@ -145,7 +134,6 @@ test('an answer checking a prefix resumes at rows_checked and maps findings by s
     );
 });
 
-/** A route refusing any request that holds a row with dcid `bad`, naming it by its pointer. */
 const refusing = (bad: string) => (rows: SchemaCheckRow[]) => {
     const at = rows.findIndex((row) => row.dcid === bad);
     return at === -1
@@ -216,7 +204,6 @@ test('a 400 naming a row that was not sent stops the check', async () => {
     await assert.rejects(checkRows(rowsOf(3), options), { name: 'CheckError', reason: 'pointer' });
 });
 
-/** A 503 problem with `Retry-After`, naming `code` as its cause when given. */
 const unavailable = (code?: string, retryAfter = '3') =>
     json(
         503,
@@ -371,7 +358,6 @@ test('an answer arriving after an abort reports no progress and rejects with the
     );
 });
 
-/** A fetch that answers only when its signal aborts, rejecting with the signal's reason. */
 const stalled = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> =>
     new Promise((_resolve, reject) => {
         const signal = init?.signal;
@@ -387,7 +373,6 @@ test('a request with no answer stops the check as a timeout', async () => {
 });
 
 test('a 400 whose body outlasts the request bound stops as a timeout, not a refused row', async () => {
-    // The body never arrives; it errors when the request's signal fires.
     const slowRefusal = async (_url: string | URL | Request, init?: RequestInit) => {
         const body = new ReadableStream({
             start(controller) {
@@ -423,10 +408,8 @@ const finding = (overrides: Partial<SchemaFinding>): SchemaFinding => ({
     ...overrides,
 });
 
-/** The sheet row of each checked row: the paste's rows 2 to 9. */
 const SHEET_ROWS = [2, 3, 4, 5, 6, 7, 8, 9];
 
-/** A bare cell on sheet row 5 of a seed column whose other cells carry the prefix. */
 const PREFIX: PrefixFinding = {
     code: 'missing_prefix',
     column: 2,
@@ -435,7 +418,6 @@ const PREFIX: PrefixFinding = {
     value: 'Net',
 };
 
-/** Findings about the checked row at `index`, sheet row 4 by default. */
 const at = (findings: readonly SchemaFinding[], index = 2): RowFinding[] =>
     findings.map((found) => ({ index, finding: found }));
 
@@ -463,11 +445,8 @@ test('every finding code, and a code this page does not know, reads as a line ab
         const named = line.parts.flatMap((part) =>
             part.kind === 'term' ? [part.id] : part.kind === 'value' ? [part.text] : [],
         );
-        // A message names the value at fault, the property when the cell is empty, or the
-        // served value when the definition differs.
         const expected = served ?? value ?? 'dac1AidType';
         assert.ok(named.includes(String(expected)), code);
-        // No term or value is named twice, so a property and its value list sharing a label read once.
         const labels = line.parts.flatMap((part) =>
             part.kind === 'term' ? [part.label] : part.kind === 'value' ? [part.text] : [],
         );
@@ -508,7 +487,6 @@ test('a value outside a range of several lists links each list, and the closest 
 });
 
 test('the closest values are worked out only when asked, once per field and value', () => {
-    // Each closestMembers call asks for the property's value list once.
     let lookups = 0;
     const counting = {
         ...model,
@@ -602,7 +580,6 @@ test('edit distance counts single-character edits', () => {
     assert.equal(editDistance('same', 'same'), 0);
 });
 
-/** The full Levenshtein table, as the reference the bounded count must agree with. */
 const fullDistance = (a: string, b: string): number => {
     const table = Array.from({ length: a.length + 1 }, (_, i) =>
         Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
@@ -640,7 +617,6 @@ test('the bounded edit distance is exact within its bound and one past it beyond
 });
 
 test('the closest members match a full ranking of every member, ties in list order', () => {
-    // Every value list property of the fixture, each against a few typed values.
     const properties = model.nodes
         .map((node) => node.ref)
         .filter((id) => model.valueListOfProperty(id) !== undefined);
@@ -698,7 +674,6 @@ test('a literal open property value finds the member that carries it, as a code 
     carry('DAC1AidType1030', { sameAs: [{ ref: 'Q8' }] });
     const carried = buildModel(readSchema(body), readUsage(usageBody()));
     assert.equal(closestMembers(carried, finding({ value: 'q7' }))[0], 'DAC1AidType1020');
-    // A ref value names a node, not a code, so Q8 does not match the member that points to it.
     assert.equal(closestMembers(carried, finding({ value: 'q8' }))[0], 'DAC1AidType1020');
     assert.notEqual(closestMembers(model, finding({ value: 'q7' }))[0], 'DAC1AidType1020');
 });
@@ -799,7 +774,6 @@ test('the result sentence counts the rows with findings out of the rows checked'
         refused,
     });
     const errorsOn = (rows: number[]) => rows.flatMap((index) => at([finding({})], index));
-    // Eleven errors on eight of eleven rows, one row refused.
     const eight = result(errorsOn([2, 3, 5, 6, 7, 8, 9, 9, 9, 10]), [{ index: 10, detail: 'no' }]);
     assert.equal(flaggedRowCount(eight), 8);
     assert.equal(resultSentence(eight, 11), '11 errors in 8 of 11 rows.');
@@ -850,7 +824,6 @@ test('a cell with an error and a warning is marked as an error; refused rows are
         ...at([finding({}), finding({ severity: 'warning', code: 'property_outside_domain' })]),
         ...at([finding({ severity: 'warning', code: 'property_outside_domain' })], 4),
         ...at([finding({ field: 'stat_type', property: null })], 5),
-        // An index past the checked rows places on no row.
         ...at([finding({})], 99),
     ]);
     const marks = sheetMarks(
@@ -894,7 +867,6 @@ test('the result table shows flagged rows and rows without findings in bounded s
     assert.equal(all.rows.length, 1000);
     assert.equal(all.hiddenQuiet, 0);
 
-    // Skipped rows share the quiet step and are counted apart from the rows without findings.
     const skipped = shownRows(10, flagged, { flagged: 2, quiet: 2 }, new Set([2, 5, 8]));
     assert.deepEqual(
         skipped.rows.map(({ row }) => row),
@@ -911,7 +883,6 @@ test('a paste with thousands of flagged rows shows them a step at a time', () =>
     assert.equal(first.hiddenFlagged, 5000 - FLAGGED_ROWS_STEP);
     assert.equal(first.hiddenQuiet, 0);
 
-    // A finding on a hidden row reveals the steps up to it.
     assert.equal(flaggedShownFor(flagged, 2, FLAGGED_ROWS_STEP), FLAGGED_ROWS_STEP);
     const revealed = flaggedShownFor(flagged, 1000, FLAGGED_ROWS_STEP);
     assert.equal(revealed, 4 * FLAGGED_ROWS_STEP);

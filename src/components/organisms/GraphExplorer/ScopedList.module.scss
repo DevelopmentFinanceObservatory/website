@@ -69,8 +69,8 @@
     color: var(--color-stone);
 }
 
-// The table scrolls inside its own box so the page does not scroll sideways,
-// with its scrollbar in view as the cue that more lies past the edge.
+// The table scrolls inside its box so that the page does not scroll sideways, with its scrollbar in
+// view as the cue that more lies past the edge.
 .scroll {
     @include scrollbar-visible($axis: x);
 
@@ -119,7 +119,6 @@
         padding-right: 0;
     }
 
-    // A dataset column head may wrap, because nine labels side by side would otherwise run wide.
     .datasetHead {
         min-width: rem(80);
         white-space: normal;
@@ -184,7 +183,6 @@
     white-space: nowrap;
 }
 
-// On a phone the name column gives up width, so the default columns fit in the box.
 @include breakpoint(phone) {
     .table td:first-child {
         min-width: rem(160);

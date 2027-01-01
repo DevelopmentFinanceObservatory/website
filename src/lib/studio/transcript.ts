@@ -5,21 +5,17 @@ import { editOfMark, type ChangeEdit } from './cardChange.ts';
 import type { CardChangeMark } from './wire.ts';
 
 /**
- * A user message that opens a turn. A user's answer to a paused turn (a
- * clarify choice, typed text, a plan amendment) continues that turn, so it
- * neither numbers turns nor counts as a prompt sent.
+ * An answer to a paused turn continues that turn, so it neither numbers turns nor counts as a
+ * prompt.
  */
 export const isPrompt = (message: ChatMessage): boolean =>
     message.role === 'user' && !message.answer;
 
-/** A prompt whose turn was refused, which the site's prompt meter gave
- *  back, so it no longer counts against a guest's limit. */
+/** The site's prompt meter gave the prompt back, so it does not count against a guest's limit. */
 export const isRefundedPrompt = (message: ChatMessage): boolean =>
     message.role === 'user' && !!message.refunded;
 
-/** The transcript once the turn its last prompt opened was refused: that
- *  prompt marked refunded. A refused turn is the latest, since a new turn
- *  waits until the one in flight ends. */
+/** The refused turn is the latest, since a new turn waits until the one in flight ends. */
 export const withRefundedPrompt = (messages: ChatMessage[]): ChatMessage[] => {
     const index = messages.findLastIndex(isPrompt);
     const prompt = messages[index];
@@ -31,10 +27,8 @@ export const withRefundedPrompt = (messages: ChatMessage[]): ChatMessage[] => {
     return messages.map((message, at) => (at === index ? { ...prompt, refunded: true } : message));
 };
 
-// A prompt that opened a turn of this conversation's harness session.
-// Answers, refunded prompts, prompts inherited from the conversation a fork
-// copied, and prompts of an unkeyed save whose turn could not be told
-// (keyUnkeyedSave) are excluded.
+// Opened a turn of this conversation's harness session: an inherited prompt is of the conversation
+// a fork copied.
 const isOwnPrompt = (message: ChatMessage): message is Extract<ChatMessage, { role: 'user' }> =>
     message.role === 'user' &&
     isPrompt(message) &&
@@ -43,14 +37,9 @@ const isOwnPrompt = (message: ChatMessage): message is Extract<ChatMessage, { ro
     !message.unkeyed;
 
 /**
- * The harness turn each of the conversation's own prompts opened, keyed by
- * the prompt's position in `messages`. Only a prompt the harness confirmed
- * (`harnessTurn`, from its stream's x-dfo-turn-index header, a state read
- * or keyUnkeyedSave) holds a turn: a prompt saved before its turn arrived
- * holds none until a read confirms it (withReadPrompts). A refunded prompt
- * opened no turn, an inherited one (a fork's copy of another conversation)
- * none of this conversation's, and an unkeyed one (keyUnkeyedSave,
- * withReadPrompts) none the harness holds.
+ * The harness turn each of the conversation's prompts opened, keyed by the prompt's position in
+ * `messages`. Only a prompt the harness confirmed (`harnessTurn`) has one: a prompt saved before
+ * its turn arrived has none until a read confirms it (`withReadPrompts`).
  */
 export const promptTurns = (messages: readonly ChatMessage[]): Map<number, number> => {
     const turns = new Map<number, number>();
@@ -64,16 +53,14 @@ export const promptTurns = (messages: readonly ChatMessage[]): Map<number, numbe
     return turns;
 };
 
-/** The latest harness turn the transcript holds, 0 for none. */
 export const heldTurns = (messages: readonly ChatMessage[]): number =>
     Math.max(0, ...promptTurns(messages).values());
 
 /**
- * The `since` to read the harness's state with: 0 for a transcript whose
- * prompts are keyed against every turn (isUnkeyedSave), else the turn before
- * the lowest one the transcript lacks, so a turn another tab ran comes back, else the
- * turn before the latest, so that turn comes back too when it closed after
- * the page left with its reply still empty.
+ * The `since` to read the harness's state with: 0 for a transcript whose prompts are keyed against
+ * every turn, else the turn before the lowest one the transcript lacks, so a turn another tab ran
+ * comes back, else the turn before the latest, in case that one closed after the page left with its
+ * reply still empty.
  */
 export const readSince = (messages: readonly ChatMessage[]): number => {
     if (isUnkeyedSave(messages)) return 0;
@@ -89,19 +76,16 @@ export const readSince = (messages: readonly ChatMessage[]): number => {
     return Math.max(0, Math.min(lacking, latest) - 1);
 };
 
-/** The transcript as a fork inherits it: every message marked `inherited`,
- *  so none of its prompts keys a turn of the fork's own session. */
+/** As a fork inherits the transcript, so none of its prompts keys a turn of the fork's session. */
 export const withInherited = (messages: ChatMessage[]): ChatMessage[] =>
     messages.every((message) => message.inherited)
         ? messages
         : messages.map((message) => ({ ...message, inherited: true }));
 
 /**
- * The transcript once the harness session its turns were keyed to is gone,
- * as a fork inherits it: every message marked `inherited`, so a session that
- * numbers its turns from 1 again under a new or the same id finds none of
- * them holding its turns. With `turn`, the page turn of a prompt the new
- * session has just admitted, that prompt and what follows it stay its own.
+ * The transcript once its harness session is gone. Every message is marked `inherited`, since a new
+ * session numbers its turns from 1 again, maybe under the same id. `turn` is the page turn of a
+ * prompt the new session has just admitted, which keeps that prompt and what follows it.
  */
 export const withSessionLeft = (messages: ChatMessage[], turn?: number): ChatMessage[] => {
     const until =
@@ -120,20 +104,12 @@ export const withSessionLeft = (messages: ChatMessage[], turn?: number): ChatMes
     return [...left, ...messages.slice(until)];
 };
 
-// A fork's first turn can open with a recap of the copied transcript
-// followed by the user's message (forkRecap). The harness records that whole
-// text as the turn's prompt.
 const RECAP_HEAD = 'Context \u2014 this continues an earlier conversation';
 const RECAP_TAIL = '\n\nNew message:\n';
 const RECAP_TURNS = 6;
 const RECAP_CHARS = 700;
 
-/**
- * The recap a conversation restored without its harness session sends before
- * its first message, so the agent picks up the thread: the last
- * RECAP_TURNS exchanges of `messages`, each cut to RECAP_CHARS. Null for a
- * transcript with no text.
- */
+/** So the agent picks up the thread of a conversation restored without its harness session. */
 export const forkRecap = (messages: readonly ChatMessage[]): string | null => {
     const lines = messages
         .filter((message) => message.text.trim())
@@ -151,12 +127,10 @@ export const forkRecap = (messages: readonly ChatMessage[]): string | null => {
         : `${RECAP_HEAD} (summary of the transcript so far):\n${lines.join('\n')}${RECAP_TAIL}`;
 };
 
-// The positions of the own prompts saved before prompts carried their turn:
-// those with no turn that come before the first prompt holding one. A page
-// that saves a prompt before its stream names the turn saves it last, so a
-// prompt with no turn ahead of a keyed one predates keying. A transcript with
-// an inherited message is a fork made since prompts carried their turn, so
-// none of its prompts does.
+// The positions of the prompts saved before prompts recorded their turn: those with no turn that
+// come before the first prompt with one. A page saves a prompt whose turn has not arrived last, so
+// one ahead of a keyed prompt predates keying. A fork with inherited messages was made since, so it
+// has none.
 const unkeyedPrompts = (messages: readonly ChatMessage[]): number[] => {
     if (messages.some((message) => message.inherited)) {
         return [];
@@ -173,35 +147,24 @@ const unkeyedPrompts = (messages: readonly ChatMessage[]): number[] => {
     );
 };
 
-/** A transcript holding prompts saved before prompts carried their turn
- *  (keyUnkeyedSave): an own prompt with no turn, not marked unkeyed, ahead
- *  of every prompt that holds one. A save from before keying whose first
- *  state read failed can have gained keyed turns since. */
+/** A save from before keying whose first state read failed can have gained keyed turns since. */
 export const isUnkeyedSave = (messages: readonly ChatMessage[]): boolean =>
     unkeyedPrompts(messages).length > 0;
 
-/** One harness turn as a state read words its prompt, and the card change
- *  it made in place (`card_change`), when it made one. */
 export type RecordedPrompt = {
     turn_index: number;
     user_message: string;
     card_change?: CardChangeMark | null;
 };
 
-// What the harness puts between a turn's prompt and each answer to its pauses.
 const ANSWER_HEAD = '\n(then: ';
 
-// Whether the harness recorded `recorded` for a prompt of `text`: the text
-// itself, followed by the `(then: …)` lines a paused turn's answers add.
 const recordsText = (recorded: string, text: string): boolean =>
     recorded === text || recorded.startsWith(`${text}${ANSWER_HEAD}`);
 
-/** A recorded prompt without the lines its turn's answers added. */
 export const withoutAnswers = (recorded: string): string => recorded.split(ANSWER_HEAD)[0];
 
-// The labels a chip prompt of `text` may name: a page shows a chip's prompt
-// as its action (chipAction) or, in an older save, as the option's bare
-// label.
+// A page shows a chip's prompt as its action or, in an older save, as the option's bare label.
 const CHIP_ACTIONS = ['Count as ', 'Switch to '];
 
 const chipLabels = (text: string): string[] => [
@@ -211,9 +174,7 @@ const chipLabels = (text: string): string[] => [
     ),
 ];
 
-// Whether the harness recorded `recorded` for a page prompt of `text`: the
-// text as recordsText reads it, or a chip's turn, which the harness records
-// as `count {label}` for the option label the chip moved to.
+// The harness records a chip's turn as `count {label}` for the option the chip moved to.
 const recordsPrompt = (recorded: string, text: string): boolean =>
     recordsText(recorded, text) ||
     chipLabels(text).some((label) => recordsText(recorded, `count ${label}`));
@@ -221,11 +182,8 @@ const recordsPrompt = (recorded: string, text: string): boolean =>
 const sameEdit = (a: ChangeEdit, b: ChangeEdit): boolean =>
     a.card === b.card && a.row === b.row && a.role === b.role;
 
-// Whether `turn` records the page prompt `message`. A card change prompt
-// shows the pick (`Uganda`) while the harness records a sentence of its own,
-// so a turn that marks a card change is the edit prompt's when it names the
-// same card, row and role. Any other prompt or turn matches on its text
-// (recordsPrompt).
+// A card change prompt shows the pick (`Uganda`) while the harness records another sentence, so the
+// two match on the card, row and role.
 const recordsOwnPrompt = (
     turn: RecordedPrompt,
     message: Extract<ChatMessage, { role: 'user' }>,
@@ -234,7 +192,6 @@ const recordsOwnPrompt = (
         ? sameEdit(message.edit, editOfMark(turn.card_change))
         : recordsPrompt(turn.user_message, message.text);
 
-// The message after a recap, when `recorded` opens with one.
 export const afterRecap = (recorded: string): string | null => {
     if (!recorded.startsWith(RECAP_HEAD)) {
         return null;
@@ -246,29 +203,19 @@ export const afterRecap = (recorded: string): string | null => {
 };
 
 /**
- * A save holding prompts from before prompts carried their turn
- * (isUnkeyedSave) keyed against every turn its harness session holds,
- * `turns`, read from turn 0. Only those prompts are keyed, against the turns
- * no prompt holds that come before the first turn a prompt holds. A prompt
- * takes a turn only where the match is unambiguous:
+ * Keys a save from before prompts recorded their turn against `turns`, every turn its harness
+ * session has. Only those prompts are keyed, against the unmatched turns before the first turn a
+ * prompt has, and only where the match is unambiguous:
  *
- * - A turn whose recorded prompt matches one page prompt, and that prompt no
- *   other turn, pairs them, in order. A chip's turn, recorded as
- *   `count {label}`, matches the prompt that shows the chip (recordsPrompt),
- *   and a card change turn the edit prompt of the same change
- *   (recordsOwnPrompt).
- *   A fork's first turn matches on its recap, which is the recap of the
- *   messages before the prompt (forkRecap) followed by the prompt's text, or
- *   else the text after the recap when only one prompt has it.
- * - Between two such pairs, prompts and turns of equal number whose texts
- *   match one for one pair in order.
+ * - A turn and a prompt that match only each other pair, in order. A fork's first turn matches on
+ *   its recap and the prompt's text, or else on the text after the recap when only one prompt has
+ *   it.
+ * - Between two such pairs, prompts and turns of equal number whose texts match one for one pair in
+ *   order.
  *
- * When the session's first turn opened with a recap, the messages before
- * its prompt are a fork's copied transcript and become `inherited`. Every
- * other prompt left without a turn is kept with its reply and marked
- * `unkeyed`, so it numbers no turn; the turns it may have been are merged in
- * from the harness's record (ensureTurn). Every other message is unchanged,
- * and so is a transcript with no such prompt.
+ * When the session's first turn opened with a recap, the messages before its prompt become
+ * `inherited`. Every other prompt left without a turn is marked `unkeyed`, so it numbers no turn,
+ * and the turns it may have been are merged in from the harness's record (`ensureTurn`).
  */
 export const keyUnkeyedSave = (
     messages: ChatMessage[],
@@ -290,7 +237,6 @@ export const keyUnkeyedSave = (
     const first = ordered[0];
     const forked = first?.turn_index === 1 && afterRecap(first.user_message) !== null;
 
-    // Which prompts (by position in `prompts`) each turn's record matches.
     const matches = ordered.map((turn) => {
         if (turn === first && forked) {
             const exact = prompts.flatMap(([at, message], k) => {
@@ -317,8 +263,6 @@ export const keyUnkeyedSave = (
         );
     });
 
-    // Pairs where the turn matches one prompt and the prompt one turn, kept
-    // while they run in order.
     const pairs: [number, number][] = [];
 
     for (const [t, candidates] of matches.entries()) {
@@ -334,7 +278,6 @@ export const keyUnkeyedSave = (
         }
     }
 
-    // Between pairs, equal runs that match one for one.
     const filled: [number, number][] = [];
     const bounds: [number, number][] = [[-1, -1], ...pairs, [ordered.length, prompts.length]];
 
@@ -385,11 +328,8 @@ export const keyUnkeyedSave = (
 };
 
 /**
- * The transcript with the harness turn `index` on the prompt that opened it:
- * the own prompt stamped with page turn `turn`, the turn the stream that
- * named `index` was opened for. Unchanged when a prompt already holds
- * `index`, and when that prompt holds another turn, so a stream never moves
- * a turn from the prompt the harness confirmed for it.
+ * Unchanged when that prompt has another turn, so a stream never moves a turn from the prompt the
+ * harness confirmed for it.
  */
 export const withHarnessTurn = (
     messages: ChatMessage[],
@@ -413,12 +353,9 @@ export const withHarnessTurn = (
 };
 
 /**
- * The transcript holding harness turn `index`: unchanged when a prompt
- * already holds it, else with `userMessage` as the turn's prompt, stamped
- * page turn `turn`, and an empty reply, placed by index before the first
- * prompt of a later turn (one another tab's turn went ahead of), else after
- * the last message. A turn the record marks as a card change (`cardChange`)
- * gets the prompt's `edit` mark, as the page that sent it wrote it.
+ * The transcript with harness turn `index`. When no prompt has it, `userMessage` and an empty reply
+ * go before the first prompt of a later turn, else last. A turn the record marks as a card change
+ * gets the prompt's `edit` mark.
  */
 export const ensureTurn = (
     messages: ChatMessage[],
@@ -449,24 +386,17 @@ export const ensureTurn = (
     ];
 };
 
-/** The reply an own prompt shows once a state read finds the harness never
- *  admitted it, when it has none of its own. */
 export const UNSENT_NOTE = '_This message was not sent._';
 
 /**
- * The transcript against a state read whose turns, closed and open, are
- * `turns`. The page's own prompts saved before their streams named their
- * turns are matched, in order, against the turns between those the prompts
- * around them hold: each takes the first turn after the one the prompt
- * before it holds or took whose record is its own (recordsOwnPrompt: the same card
- * change for an edit prompt, else the text, or the text after a fork's recap
- * on turn 1). A turn a prompt passes over is another tab's, which the merge
- * inserts (mergeClosedTurns), and a turn from another tab with the same
- * text, or the same card change, can pair with the page's prompt, which then
- * shows that turn's reply under the page's words. Every other own prompt
- * with no turn is one the read shows the harness lacks: it is marked
- * `unkeyed`, so it numbers no turn, and an empty reply says it was not sent.
- * The turns it may have been come in from the harness's record (ensureTurn).
+ * The transcript against a state read whose turns, closed and open, are `turns`. Each prompt saved
+ * before its stream named its turn takes the first later turn whose record is its
+ * (`recordsOwnPrompt`), within the turns between those the prompts around it have. A turn a prompt
+ * passes over is another tab's, which the merge inserts. Another tab's turn with the same text can
+ * pair with the page's prompt, which then shows that turn's reply.
+ *
+ * Any other prompt with no turn is one the harness lacks: it is marked `unkeyed`, and an empty
+ * reply says it was not sent.
  */
 export const withReadPrompts = (
     messages: ChatMessage[],
@@ -476,7 +406,6 @@ export const withReadPrompts = (
     const ordered = [...turns].sort((a, b) => a.turn_index - b.turn_index);
     const confirmed = new Map<number, number>();
     const unsent = new Set<number>();
-    // The latest turn a prompt so far holds or took.
     let after = 0;
 
     for (const [at, message] of messages.entries()) {
@@ -511,7 +440,6 @@ export const withReadPrompts = (
         return messages;
     }
 
-    // Each unsent prompt's reply is the last bot message before the next prompt.
     const replies = new Set(
         [...unsent].flatMap((at) => {
             const next = messages.findIndex((message, other) => other > at && isPrompt(message));
@@ -542,11 +470,7 @@ export const withReadPrompts = (
     });
 };
 
-/**
- * The position of harness turn `index`'s reply: the last bot message after
- * the latest prompt that opened that turn and before the next prompt. -1
- * when no prompt holds the turn or it has no reply yet.
- */
+/** -1 when no prompt opened turn `index` or it has no reply yet. */
 export const turnReplyAt = (messages: readonly ChatMessage[], index: number): number => {
     const prompt = [...promptTurns(messages)].findLast(([, turn]) => turn === index)?.[0];
 
@@ -563,11 +487,8 @@ export const turnReplyAt = (messages: readonly ChatMessage[], index: number): nu
 };
 
 /**
- * The position of page turn `turn`'s reply, which a stream opened for that
- * turn writes into: the last bot message after the latest prompt stamped
- * `turn` and before the next prompt, so a held turn's stream keeps to its
- * own reply when a later prompt follows it. With no prompt stamped `turn`,
- * the last bot message. -1 when there is no such reply.
+ * The reply a stream opened for page turn `turn` writes into, so a held turn's stream keeps to it
+ * when a later prompt follows. With no prompt stamped `turn`, the last bot message.
  */
 export const pageTurnReplyAt = (messages: readonly ChatMessage[], turn: number): number => {
     const prompt = messages.findLastIndex(
@@ -586,8 +507,6 @@ export const pageTurnReplyAt = (messages: readonly ChatMessage[], turn: number):
     return reply === -1 ? -1 : prompt + 1 + reply;
 };
 
-/** The transcript with the reply at position `at` (pageTurnReplyAt) passed
- *  through `fn`. Unchanged when no reply sits there. */
 export const withReplyAt = (
     messages: ChatMessage[],
     at: number,
@@ -600,12 +519,7 @@ export const withReplyAt = (
         : messages;
 };
 
-/**
- * The transcript with the user's answer to a paused turn. It goes before the
- * turn's reply, at `at` (pageTurnReplyAt) and by default the last message,
- * which the resumed stream goes on writing into. An answer to a clarifying
- * question carries the question it answered (`asked`).
- */
+/** The answer goes before the turn's reply, which the resumed stream goes on writing into. */
 export const withAnswer = (
     messages: ChatMessage[],
     text: string,
@@ -620,11 +534,7 @@ export const withAnswer = (
 };
 
 /**
- * The transcript without the prompts sent for harness turn `turnIndex`'s new
- * question that the harness never admitted (no `harnessTurn`) and the meter
- * did not give back, each with every message up to the next prompt: its
- * reply, whatever it says (an error, a stopped note), stays with it, so the
- * turn's own reply stays the turn's (turnReplyAt).
+ * Each prompt goes with every message up to the next prompt, so the turn's reply stays the turn's.
  */
 export const withoutUnsentQuestion = (
     messages: ChatMessage[],
@@ -648,17 +558,12 @@ export const withoutUnsentQuestion = (
     return kept.length === messages.length ? messages : kept;
 };
 
-// A prompt sent for harness turn `turnIndex`'s new question that opened no
-// turn of this conversation, refused or unsent (withOfferedQuestion).
 const sentForQuestion = (message: ChatMessage, turnIndex: number): boolean =>
     message.role === 'user' &&
     message.fromNewQuestion === turnIndex &&
     message.harnessTurn === undefined &&
     !message.inherited;
 
-/** The page turns of the prompts withOfferedQuestion takes off the
- *  transcript for harness turn `turnIndex`'s new question, whose Activity
- *  entries go with them. */
 export const offeredQuestionPageTurns = (
     messages: readonly ChatMessage[],
     turnIndex: number,
@@ -673,13 +578,8 @@ export const offeredQuestionPageTurns = (
     );
 
 /**
- * The transcript with harness turn `turnIndex`'s new question `text` offered
- * for the user to send, after the page's send of it was never admitted:
- * every prompt sent for it that opened no turn of this conversation, refused
- * or unsent, leaves with the messages up to the next prompt, and the turn's
- * reply offers it as a follow-up and names it (`newQuestion`), which a click
- * sends as the turn that follows (offeredQuestionTurn). With no later turn,
- * that reply is the last message, the one whose follow-ups the chat shows.
+ * Every prompt sent for the question that opened no turn goes, with the messages up to the next
+ * prompt, and the turn's reply offers the question as a follow-up.
  */
 export const withOfferedQuestion = (
     messages: ChatMessage[],
@@ -714,9 +614,6 @@ export const withOfferedQuestion = (
     );
 };
 
-/** The harness turn whose new question the last reply, the one whose
- *  follow-ups the chat shows, offers as `text` (withOfferedQuestion),
- *  compared trimmed, or undefined. */
 export const offeredQuestionTurn = (
     messages: readonly ChatMessage[],
     text: string,
@@ -733,10 +630,8 @@ export const offeredQuestionTurn = (
 };
 
 /**
- * The transcript with `prompt` offered as a follow-up on harness turn
- * `turnIndex`'s reply, or on the last reply for a turn the stream did not
- * name (null), for the user to send: a new question the page could not
- * send itself. Unchanged when the turn has no reply or already offers it.
+ * For a prompt the page could not send itself. `turnIndex` is null for a turn the stream did not
+ * name.
  */
 export const withFollowup = (
     messages: ChatMessage[],
@@ -758,15 +653,10 @@ export const withFollowup = (
     );
 };
 
-/** The note a turn shows when the user's change to its plan asked a
- *  different question, which goes on as the next turn. */
 export const NEW_QUESTION_NOTE = '_Taken as a new question._';
 
 /**
- * The transcript once the harness took the user's change to the plan as a
- * new question (`done`'s `new_question`). The plan card closes, so the turn's
- * empty reply, at `at` (pageTurnReplyAt) and by default the last message,
- * says so, and the typed text leaves the turn, since the next turn opens
+ * The turn's empty reply says so, and the typed text leaves the turn, since the next turn opens
  * with it.
  */
 export const withNewQuestion = (
@@ -792,13 +682,11 @@ export const withNewQuestion = (
 };
 
 /**
- * The index of the message a Chat + Canvas share mark follows: the one
- * before the first user message the share did not hold (an answer can go in
- * before a paused turn's reply, so a message count would drift), else the
- * last. The user messages of a turn stamped after the share (`turn` above
- * the mark's `turnCount`) that a state read placed among the turns the share
- * held do not count, so a recovered turn leaves the mark where it was. Marks
- * saved without `userMessages` keep their message count.
+ * The index of the message a share mark follows: the one before the first user message the share
+ * did not have, else the last. An answer can go in before a paused turn's reply, so a message count
+ * would drift. A turn stamped after the share that a state read placed among the turns the share
+ * had does not count, so a recovered turn leaves the mark where it was. Marks saved without
+ * `userMessages` keep their message count.
  */
 export const shareMarkAfter = (messages: ChatMessage[], mark: ShareMark): number => {
     if (mark.userMessages === undefined) {

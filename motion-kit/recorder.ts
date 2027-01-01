@@ -1,12 +1,6 @@
 /**
- * A 2D canvas context that draws nothing and writes down what it was asked
- * to draw: every stroked or filled path as SVG path data in canvas px, and
- * every piece of text with its place, angle, font and alignment. Chart.js
- * draws into it, so the SVG built from the record is Chart.js's own layout.
- *
- * It covers the part of CanvasRenderingContext2D that Chart.js's bar and
- * line charts use. Clipping is recorded as nothing: the shapes Chart.js clips
- * already sit inside the plot.
+ * Covers only what Chart.js's bar and line charts use. Clipping is not recorded: the shapes
+ * Chart.js clips already sit inside the plot.
  */
 
 type Matrix = [a: number, b: number, c: number, d: number, e: number, f: number];
@@ -30,17 +24,13 @@ type Style = {
 export type Shape = {
     kind: 'fill' | 'stroke';
     d: string;
-    // The fill or stroke as Chart.js set it: a colour, or whatever the
-    // dataset's fill callback returned.
     paint: unknown;
     lineWidth: number;
     lineCap: CanvasLineCap;
     lineJoin: CanvasLineJoin;
     lineDash: number[];
     alpha: number;
-    // The drawn length of a stroked path, every subpath summed.
     length: number;
-    // Which dataset was drawing, or null for the scales.
     dataset: number | null;
 };
 
@@ -48,7 +38,6 @@ export type Text = {
     text: string;
     x: number;
     y: number;
-    // Radians, clockwise, as the context was rotated.
     rotation: number;
     font: string;
     color: unknown;
@@ -56,8 +45,7 @@ export type Text = {
     baseline: CanvasTextBaseline;
 };
 
-/** A pattern made from a recorded tile: what `createPattern` hands back. Its
- *  string tag is the one Chart.js checks for to leave a fill alone. */
+/** Its string tag is the one Chart.js checks for to leave a fill alone. */
 export class RecordedPattern {
     readonly width: number;
     readonly height: number;
@@ -91,7 +79,6 @@ export class RecordingContext {
     canvas: unknown;
     shapes: Shape[] = [];
     texts: Text[] = [];
-    // Set by the drawing plugin around each dataset's draw.
     dataset: number | null = null;
 
     private state: Style = {
@@ -113,7 +100,6 @@ export class RecordingContext {
     private current: Point | null = null;
     private start: Point | null = null;
 
-    // Properties Chart.js sets but the record has no use for.
     lineDashOffset = 0;
     miterLimit = 10;
     globalCompositeOperation = 'source-over';
@@ -134,8 +120,6 @@ export class RecordingContext {
         this.shapes = [];
         this.texts = [];
     }
-
-    // --- state --------------------------------------------------------------
 
     save(): void {
         this.stack.push({ ...this.state, lineDash: [...this.state.lineDash] });
@@ -225,8 +209,6 @@ export class RecordingContext {
         return [...this.state.lineDash];
     }
 
-    // --- transform ----------------------------------------------------------
-
     setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void {
         this.state.matrix = [a, b, c, d, e, f];
     }
@@ -255,8 +237,6 @@ export class RecordingContext {
 
         return { x: a * x + c * y + e, y: b * x + d * y + f };
     }
-
-    // --- paths --------------------------------------------------------------
 
     beginPath(): void {
         this.path = [];
@@ -329,8 +309,7 @@ export class RecordingContext {
             return;
         }
 
-        // SVG cannot draw a whole circle as one arc, so every arc is drawn in
-        // halves or less.
+        // SVG cannot draw a whole circle as one arc, so every arc is drawn in halves or less.
         const steps = Math.ceil(sweep / Math.PI);
         const direction = ccw ? -1 : 1;
 
@@ -346,8 +325,6 @@ export class RecordingContext {
 
         this.length += radius * sweep;
     }
-
-    // --- painting -----------------------------------------------------------
 
     private record(kind: Shape['kind']): void {
         if (!this.path.length) {
@@ -398,8 +375,6 @@ export class RecordingContext {
 
     clearRect(): void {}
 
-    // --- text ---------------------------------------------------------------
-
     fillText(text: string, x: number, y: number): void {
         const [a, b] = this.state.matrix;
         const point = this.apply(x, y);
@@ -429,7 +404,6 @@ export class RecordingContext {
     }
 }
 
-/** A canvas element whose 2D context is a recording one. */
 export class RecordingCanvas {
     width: number;
     height: number;

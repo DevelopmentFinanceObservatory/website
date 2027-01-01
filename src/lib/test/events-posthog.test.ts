@@ -5,7 +5,6 @@ import { posthogConfigured, sendEventToPosthog } from '../events/posthog.ts';
 
 type Captured = { url: string; body: Record<string, unknown> };
 
-// Stands in for the real fetch; records the request and answers with the given status.
 const stubFetch = (status: number, captured: Captured[]) => {
     globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
         captured.push({ url: String(url), body: JSON.parse(String(init?.body)) });
@@ -66,7 +65,6 @@ test('sends the capture payload with the environment stamped', async () => {
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Firefox/131.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-// A browser request as it arrives through Cloudflare and the load balancer.
 const browserHeaders = (country = 'GB') =>
     new Headers({
         'user-agent': UA,
@@ -183,7 +181,6 @@ test('no layout event member is a key the sinks set themselves, so each reaches 
     const { withInternalEng } = await import('../events/internalEng.ts');
 
     for (const [name, members] of Object.entries(STUDIO_LAYOUT_EVENTS)) {
-        // Each member set to a value no sink writes.
         const sent = Object.fromEntries(Object.keys(members).map((key) => [key, `sent:${key}`]));
         const captured: Captured[] = [];
 

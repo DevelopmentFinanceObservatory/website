@@ -25,7 +25,6 @@ legend.label {
     margin-bottom: rem(8);
 }
 
-// The house input of the Studio's dialogs: white face, sage hairline.
 .input,
 .textarea {
     @include font-size(14px, 1.2);
@@ -72,7 +71,6 @@ legend.label {
     min-width: rem(25);
 }
 
-// The Add Tag popup, dark, over the dialog.
 .add {
     @include flex(column, flex-start, stretch);
 
@@ -136,7 +134,6 @@ legend.label {
     color: var(--color-red);
 }
 
-// Where a field shows, under its input.
 .hint {
     @include font-size(11px, 1.35);
 
@@ -153,7 +150,6 @@ legend.label {
     color: var(--color-stone);
 }
 
-// A field and the refusals under it.
 .group {
     @include flex(column, flex-start, stretch);
 
@@ -166,8 +162,8 @@ legend.label {
     border-color: var(--color-red);
 }
 
-// A focus ring apart from the red border, so a focused invalid field differs
-// from an unfocused one.
+// A focus ring apart from the red border, so that a focused invalid field differs from an unfocused
+// one.
 .input[aria-invalid="true"]:focus-visible,
 .textarea[aria-invalid="true"]:focus-visible {
     outline: 2px solid var(--color-charcoal);
@@ -191,7 +187,6 @@ legend.label {
     }
 }
 
-// Flagged sentences, in the stone of the labels beside the red refusals.
 .warned {
     padding: 0;
     margin: rem(4) 0 0;

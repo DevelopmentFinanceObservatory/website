@@ -1,40 +1,18 @@
 /**
- * The reply check: every reply a test serves for a `/v2`, `/v` or `/internal`
- * path the contract declares, or any path under `/v2` and
- * `/internal/presentation`, is checked against the pinned strict contract
- * (src/lib/search/v2/test/fixtures/runtime-openapi.strict.json) by operation
- * and status.
+ * Checks every reply a test serves for a contract path, or for any path under `SCOPES`, against the
+ * pinned strict contract (src/lib/search/v2/test/fixtures/runtime-openapi.strict.json). A path in
+ * scope that no template matches is a violation at any status. It leaves unchecked the query
+ * string, bodies of other media types than JSON, a body whose read fails, and the events of a
+ * stream, which the contract gives no schema but a string.
  *
- * `check` finds the operation by path template (the template with the most
- * literal segments wins), then checks the status against the operation's
- * declared responses, the content type against that status's `content`, a
- * JSON body (`application/json` or any `+json` type) against its schema under
- * JSON Schema 2020-12, and the declared response headers: present when the
- * contract marks them `required`, and matching their schema when present. A
- * `default` response covers statuses of 400 and above only. A path in scope
- * that no template matches is a violation at any status.
+ * `apisCall` hands each reply to `observeReply`, so a double needs no wrapping.
+ * `checkedServer(handler)` wraps a node:http handler whose caller runs in another process.
+ * `contractExempt(reply, why)` marks a reply that breaks the contract on purpose.
  *
- * It leaves unchecked the query string, bodies of other media types, a body
- * whose read fails, and every event of an event stream, `POST
- * /v2/search/resolve`'s answers among them: the contract gives
- * `text/event-stream` no schema but a string. It checks nothing of
- * `/internal/components/*` or of any other path out of scope.
- *
- * The check runs where the code under test receives a reply. `apisCall`
- * (src/lib/apis/call.ts) hands every reply of the modules that read dfo-apis
- * to `observeReply`, which replyCheck.ts installs in each test process, so a
- * double needs no wrapping. `checkedServer(handler)` wraps a node:http handler
- * whose caller runs in another process: the built site of e2e/studio-replay.
- * `contractExempt(reply, why)` marks one reply that breaks the contract on
- * purpose.
- *
- * `DFO_V2_REPLY_CHECK` picks the mode: `enforce` (unset) rejects the call and
- * fails the test file, `report` appends each violation as a JSON line to
- * `DFO_V2_REPLY_REPORT`, and `off` checks nothing. In `enforce` a violation
- * the code under test swallows still sets the file's exit code. With
- * `DFO_V2_REPLY_AUDIT=1`, `report` checks exempt replies too and names each
- * one's reason, and a reply that breaks nothing under its exemption is
- * reported as `needless_exemption`.
+ * `DFO_V2_REPLY_CHECK` picks the mode: `enforce` (unset) rejects the call and fails the test file,
+ * `report` appends each violation as a JSON line to `DFO_V2_REPLY_REPORT`, and `off` checks
+ * nothing. With `DFO_V2_REPLY_AUDIT=1`, `report` checks exempt replies too, and reports an
+ * exemption that hides nothing as `needless_exemption`.
  */
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -130,14 +108,11 @@ const escapePointer = (part: string): string => part.replace(/~/g, '~0').replace
 const matchTemplate = (path: string): string | null =>
     contract().templates.find(({ regex }) => regex.test(path))?.template ?? null;
 
-/** Whether a reply to `path` is checked: it matches a template of the
- *  contract (`/v2`, `/v` and `/internal` paths) or sits under `SCOPES`. */
 export const inScope = (path: string): boolean =>
     /^\/(?:v2|v|internal)(?:\/|$)/.test(path) &&
     (matchTemplate(path) !== null ||
         SCOPES.some((scope) => path === scope || path.startsWith(`${scope}/`)));
 
-// A node and the JSON pointer it sits at, following local $refs.
 const resolve = (node: Json, pointer: string): { node: Json; pointer: string } => {
     let current = node;
     let at = pointer;
@@ -179,10 +154,6 @@ const explain = (validate: ValidateFunction): string[] =>
         .slice(0, MAX_BODY_ERRORS)
         .map((error) => `${error.instancePath || '/'} ${error.message ?? error.keyword}`);
 
-/**
- * Every way a reply of `status`, `headers` and `body` (null when unread) to
- * `method path` breaks the strict contract.
- */
 export const check = (
     method: string,
     path: string,
@@ -364,16 +335,16 @@ export const check = (
     return violations;
 };
 
-// The replies a test marked as deliberate breaks, with their reasons.
 const exempt = new WeakMap<object, string>();
 
 // Carries a server double's exemption over the socket, since the client receives another object.
 // `apisCall` sees the reply before the site picks the headers it passes on.
 const EXEMPT_HEADER = 'x-dfo-reply-exempt';
 
-/** Marks `reply` as one the check skips: an unknown status, a malformed body, a reply another
- *  service would send. `reason` says which. A server double marks its ServerResponse before it
- *  writes the head. */
+/**
+ * For an unknown status, a malformed body, or a reply another service would send. A server double
+ * marks its ServerResponse before it writes the head.
+ */
 export const contractExempt = <T extends Response | ServerResponse>(
     reply: T,
     reason: string,
@@ -389,7 +360,6 @@ export const contractExempt = <T extends Response | ServerResponse>(
     return reply;
 };
 
-/** Whether `contractExempt` marked `reply`. */
 export const isContractExempt = (reply: Response): boolean => exempt.has(reply);
 
 const reasonOf = (reply: Response): string | undefined => {
@@ -417,8 +387,7 @@ const testFile = (): string =>
 
 const unreported: Violation[] = [];
 
-/** The violations `enforce` holds for the end of the file, cleared:
- *  for the check's own tests, which break the contract on purpose. */
+/** For the check's own tests, which break the contract on purpose. */
 export const drainViolations = (): Violation[] => unreported.splice(0);
 
 // A violation the code under test caught and swallowed still fails the file. This sets the exit
@@ -466,7 +435,6 @@ const settle = (found: Violation[], reason?: string): void => {
 
 const pathOf = (url: string): string => new URL(url, 'http://test.invalid').pathname;
 
-// Whether to check a reply exempt for `reason`: never, except in an audit.
 const covers = (reason: string | undefined): boolean => {
     if (mode() === 'off') return false;
 
@@ -477,7 +445,6 @@ const covers = (reason: string | undefined): boolean => {
     return reason === undefined || audit;
 };
 
-// `check`, plus a line for an exemption that hides nothing.
 const judge = (
     [method, path, status, headers, body]: Parameters<typeof check>,
     reason: string | undefined,
@@ -501,9 +468,10 @@ const bodyOf = async (reply: Response): Promise<string | null> => {
         .catch(() => null);
 };
 
-/** Checks one `reply` to `method url`. A reply off a socket is checked for all but its body before
- *  the caller gets it, and for its body when that has come, so the check holds back no reply whose
- *  body is slow. */
+/**
+ * A reply off a socket is checked for all but its body before the caller gets it, and for its body
+ * when that has come, so the check delays no reply whose body is slow.
+ */
 const checkReply = async (method: string, url: string, reply: Response): Promise<void> => {
     const path = pathOf(url);
     const reason = reasonOf(reply);
@@ -545,8 +513,7 @@ const checkReply = async (method: string, url: string, reply: Response): Promise
 // innermost call's check stands for the calls around it, and for no other call.
 const nested = new AsyncLocalStorage<Set<unknown>>();
 
-/** The observer replyCheck.ts installs in `apisCall`: `checkReply` on a call's arguments and its
- *  reply, unless a call made inside it checked that reply. */
+/** Skips a reply that a call made inside this one has checked. */
 export const observeReply: CallObserver = async ([input, init], send) => {
     const request = input instanceof Request ? input : null;
     const url = request?.url ?? String(input);
@@ -577,8 +544,7 @@ export const observeReply: CallObserver = async ([input, init], send) => {
     return reply;
 };
 
-/** `handler` with every reply it writes to a v2 path checked when it ends, for a server whose
- *  caller runs in another process. A violation in `enforce` fails the file. */
+/** For a server whose caller runs in another process. A violation in `enforce` fails the file. */
 export const checkedServer =
     (handler: RequestListener): RequestListener =>
     (req: IncomingMessage, res: ServerResponse) => {

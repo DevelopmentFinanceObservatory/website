@@ -1,9 +1,7 @@
 /**
- * What a drawn data card states about its values, for every surface that
- * publishes them beside the card: its title, measure, lead sentence,
- * sources, data date and the rows of its values, and the table and source
- * line those make. Pure, so a slot read (`drawSlotCard`) and a stored
- * payload widget read alike.
+ * What a drawn data card states about its values, for every surface that publishes them beside the
+ * card.
+ * Pure, so a slot read and a stored payload widget read alike.
  */
 
 import { widgetTitle } from '../studio/widgetTitle.ts';
@@ -25,41 +23,24 @@ import { clip, type Licence } from '../structuredData.ts';
 export type Row = { series: string; period: string; value: number; unit: string | null };
 
 export type CardFacts = {
-    // The card's own title; a caller applies a title the share saved.
     title: string;
     measure: string | null;
-    // The sentence the card's description opens with, trimmed; null when it
-    // has none.
     lead: string | null;
-    // The sources the card credits as its More Info panel names them
-    // (`cardSources`), a computed card's inputs left out (`sourcesOf`), each
-    // with the key a Library artifact's stored citation knows it by
-    // (`sourceKey`) and its page on this site where it has one.
+    // As the More Info panel names them, without a computed card's inputs. `key` is the one a
+    // Library artifact's stored citation uses, and `url` is the source's page on this site where it
+    // has one.
     sources: { key: string; name: string; url: string | null; licence: string | null }[];
-    // Whether DFO computed the card, whose line credits DFO's calculation
-    // when it credits no source.
+    // A computed card that credits no source credits DFO's calculation.
     computed: boolean;
-    // When the card's data last changed by the card's own account, as an ISO
-    // 8601 date or time, or null when it says nothing.
     dataDate: string | null;
-    // One row per value the card shows; empty when its data yields none.
     rows: Row[];
     seriesHeading: 'Country' | 'Series';
-    // Whether the slot's data file holds exactly the periods of `rows`. For a
-    // stat card, dfo-apis' export writes one frame row per distinct period
-    // among the headline's and the change's two basis periods (`[from, to]`),
-    // each with the frame's value there. A key number with a change thus
-    // adds one row, or two when neither basis period is the headline's,
-    // while its data holds the headline's value alone.
+    // Whether the slot's data file has exactly the periods of `rows`. The file of a key number with
+    // a change also has the change's two basis periods, while the card's data has the headline's
+    // value alone.
     rowsCoverFile: boolean;
 };
 
-/**
- * The table a card's rows make: the rows it shows (all of them until
- * `withRowBudget` cuts them) and how many the card holds, the periods the
- * shown rows span (null when it shows none) and all rows span, and its
- * headings.
- */
 export type ChartTable = {
     rows: Row[];
     totalRows: number;
@@ -69,21 +50,17 @@ export type ChartTable = {
     periodHeading: 'Year' | 'Period';
 };
 
-// The rows one card's table shows, and the rows the page's tables show in
-// all, so a canvas of many large cards renders at most 1,500 rows of HTML.
+// Limits a canvas of many large cards to 1,500 rows of HTML.
 const ROWS_PER_CARD = 250;
 const ROWS_PER_PAGE = 1_500;
 
 // The schema's cap on a description's lead.
 const LEAD_MAX = 300;
 
-// Names a built list names before it counts the rest.
 const NAMES_LISTED = 8;
 
 const VALUE_KEYS = new Set(['value', 'unit', 'period']);
 
-// The columns a row is read by: value, period and unit, and the label
-// columns, every other one. Null when the columns hold no value or period.
 const layoutOf = (columns: CardData['columns']) => {
     const keys = columns.map(({ key }) => key);
     const valueAt = keys.indexOf('value');
@@ -101,14 +78,12 @@ const layoutOf = (columns: CardData['columns']) => {
 
 type Layout = NonNullable<ReturnType<typeof layoutOf>>;
 
-// Whether `row` holds a period and a finite value.
 const isValued = (row: readonly unknown[], { periodAt, valueAt }: Layout): boolean => {
     const value = row[valueAt];
 
     return typeof row[periodAt] === 'string' && typeof value === 'number' && Number.isFinite(value);
 };
 
-// One row per valued cell, in order, read by column key (`rowsOf`).
 function* rowsIn({ columns, rows }: CardData): Generator<Row> {
     const layout = layoutOf(columns);
 
@@ -137,22 +112,13 @@ function* rowsIn({ columns, rows }: CardData): Generator<Row> {
     }
 }
 
-/**
- * One row per valued cell, read by column key, so a chart's columns (series,
- * period, value, unit), a key number's (its label, period, value, unit) and
- * a table's (its dimensions, then those) read alike. A row's series joins
- * the label columns that vary across the rows, as a table drawn as a chart
- * names its bars (`chartFromTable`), or every label column when none
- * varies.
- */
+/** Read by column key, so charts, key numbers and tables read alike. A row's series joins the label
+ *  columns that vary across the rows, as a table drawn as a chart names its bars, or every label
+ *  column when none varies. */
 export const rowsOf = (data: CardData): Row[] => [...rowsIn(data)];
 
-/**
- * Whether `values` make at least one row (`rowsOf`). A valued row with
- * text in every label column makes a row whichever columns vary, so the
- * first such row answers with no other row made. Only values with no such
- * row are read in full.
- */
+/** A valued row with text in every label column makes a row whichever columns vary, so the first
+ *  such row answers without building any other. */
 export const hasRows = ({ columns, rows }: CardValues): boolean => {
     const layout = layoutOf(columns);
 
@@ -177,8 +143,6 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/;
 export const isoDate = (date: unknown): date is string =>
     typeof date === 'string' && ISO_DATE.test(date);
 
-// When a card's data last changed: a legacy card's `last_refreshed`, else
-// the date its description says its version was prepared or computed.
 const dataDateOf = (
     info: Parameters<typeof cardDataDates>[0],
     description: ReturnType<typeof cardDescription> | undefined,
@@ -189,15 +153,10 @@ const dataDateOf = (
         description?.freshness.computed,
     ].find(isoDate) ?? null;
 
-// The sources `info` credits (`creditedSources`), each once by its key and
-// name, as `publishedCite` keeps them: two credited specs documented under
-// one source page share a key, and stay apart under different names, as the
-// card face names them (`sourceLine`). A described card's source
-// links to its page on this site, else to the outside page of its stored
-// entry (`info.sources`, matched by id or name), and takes that entry's
-// licence where the description states none. `cardSources` lists the
-// description's sources in order with its inputs left out, so `credited`
-// lines up with it.
+// Each source once by key and name: two specs documented under one source page share a key, and
+// stay apart under different names. A source takes the licence of its stored entry (`info.sources`)
+// where the description states none. `cardSources` also leaves inputs out and keeps the order, so
+// `credited` lines up with it.
 const sourcesOf = (info: CardInfo, description: Description | undefined): CardFacts['sources'] => {
     const credited = description?.sources.filter((source) => !isInputSource(source)) ?? [];
     const stored = info.sources ?? [];
@@ -226,31 +185,22 @@ const sourcesOf = (info: CardInfo, description: Description | undefined): CardFa
     );
 };
 
-/** The sources `info` credits and whether DFO computed it, as a drawn card's
- *  facts give them (`cardFactsOf`), which a Library artifact stores for each
- *  card at publish (`publishedCite`). */
 export const cardCreditsOf = (info: CardInfo): Pick<CardFacts, 'sources' | 'computed'> => ({
     sources: sourcesOf(info, cardDescription(info)),
     computed: describedCredit(info.description)?.computed ?? false,
 });
 
-/** What a drawn card states beside its rows: everything of `CardFacts`
- *  but the rows and what they decide, which a caller that only names the
- *  card and its sources reads without building them (`cardTextOf`). */
+/** `CardFacts` without the rows and what they decide, so a caller that only names the card does not
+ *  build them. */
 export type CardText = Omit<CardFacts, 'rows' | 'seriesHeading' | 'rowsCoverFile'>;
 
-/** What a card's info states (`CardText` but the title, which the card's
- *  drawing decides). */
 export type CardStatement = Omit<CardText, 'title'>;
 
-/** Whether `widget` holds data, so its facts can be read: any card but a
- *  note, with `data`. */
 export const holdsData = (
     widget: Widget,
 ): widget is Exclude<Widget, { kind: 'text' }> & { data: CardData } =>
     widget.kind !== 'text' && !!widget.data;
 
-/** What a data card whose info is `info` states (`CardStatement`). */
 export const cardStatementOf = (info: CardInfo | undefined): CardStatement => {
     const description = info && cardDescription(info);
     const credited = info ? cardCreditsOf(info) : { sources: [], computed: false };
@@ -263,28 +213,15 @@ export const cardStatementOf = (info: CardInfo | undefined): CardStatement => {
     };
 };
 
-/** The title the citation of `widget`'s data gives its dataset, or null for a
- *  card whose description holds none. */
 export const citeTitleOf = (widget: Widget): string | null =>
     (widget.kind !== 'text' && widget.info && cardDescription(widget.info)?.cite.title) || null;
 
-/** The day `widget`'s data was read from its sources, as its description's
- *  citation states it, or null for a card that states none. */
 export const citeRetrievedOf = (widget: Widget): string | null =>
     (widget.kind !== 'text' && widget.info && cardDescription(widget.info)?.cite.retrieved) || null;
 
-/** What `widget` states beside its rows (`CardText`), or null for a note or
- *  a card that holds no data. */
 export const cardTextOf = (widget: Widget): CardText | null =>
     holdsData(widget) ? { title: widgetTitle(widget), ...cardStatementOf(widget.info) } : null;
 
-/**
- * What `widget` states about its values, or null for a note or a card that
- * holds no data. A chart, a table in any view and a key number carry their
- * values in `data`, whatever view a share saved; a key number's is its one
- * headline value. A card whose data yields no rows keeps its lead and
- * sources with `rows` empty.
- */
 export const cardFactsOf = (widget: Widget): CardFacts | null => {
     const text = cardTextOf(widget);
 
@@ -312,7 +249,7 @@ export const cardFactsOf = (widget: Widget): CardFacts | null => {
     };
 };
 
-// Compare the ends independently so an interval can overlap shorter periods.
+// Compares the ends independently, so an interval can overlap shorter periods.
 const windowOf = (first: Row, rest: readonly Row[]): ChartTable['window'] => {
     let [start, end = start] = first.period.split('/');
 
@@ -329,8 +266,6 @@ const windowOf = (first: Row, rest: readonly Row[]): ChartTable['window'] => {
 const periodHeadingOf = (rows: readonly Row[]): ChartTable['periodHeading'] =>
     rows.every(({ period }) => /^\d{4}$/.test(period)) ? 'Year' : 'Period';
 
-/** The table `facts`' rows make, showing all of them, or null when it has
- *  none. */
 export const chartTableOf = ({
     rows,
     seriesHeading,
@@ -356,19 +291,14 @@ export const chartTableOf = ({
 export type TableColumn = 'series' | 'period' | 'unit';
 
 export type TableColumns = {
-    // The columns the table draws before its values, in order.
     shown: TableColumn[];
-    // The one value every row holds in each column the table leaves out,
-    // which its caption states once.
+    // The one value every row has in each column left out, which the caption states once.
     shared: Partial<Record<TableColumn, string>>;
 };
 
-/**
- * Which label columns a table of `rows` draws. A column holding one value on
- * every row moves into the caption. The period column stays when the series
- * column moves, so every row keeps a header that tells it apart, and a unit
- * column empty on every row drops with nothing to state.
- */
+/** A column with one value on every row moves into the caption. The period column stays when the
+ *  series column moves, so every row keeps a header that tells it apart. A unit column empty on
+ *  every row is dropped. */
 export const tableColumnsOf = (rows: readonly Row[]): TableColumns => {
     const [first, ...rest] = rows;
 
@@ -402,12 +332,8 @@ export const tableColumnsOf = (rows: readonly Row[]): TableColumns => {
     return { shown, shared };
 };
 
-/**
- * The rows of `rows` a table of at most `limit` rows shows: the most recent
- * periods that fit whole, newest first by their end and then their start, in
- * `rows`' own order. When the newest period alone holds more than `limit`,
- * its first `limit` rows.
- */
+/** The most recent periods that fit whole, in the order of `rows`. When the newest period alone has
+ *  more than `limit` rows, its first `limit` rows. */
 export const recentRows = (rows: readonly Row[], limit: number): Row[] => {
     if (rows.length <= limit) {
         return [...rows];
@@ -452,12 +378,7 @@ export const recentRows = (rows: readonly Row[], limit: number): Row[] => {
     return rows.filter(({ period }) => kept.has(period));
 };
 
-/**
- * `cards` with each table cut to the rows `recentRows` keeps within
- * `perCard` rows and what is left of `perPage`, which the cards spend in page
- * order. A card the page has no rows left for shows none, and a card with no
- * rows spends none.
- */
+/** The cards spend `perPage` in page order, so a card the page has no rows left for shows none. */
 export const withRowBudget = <Card extends Pick<ChartTable, 'rows' | 'shownWindow'>>(
     cards: readonly Card[],
     {
@@ -477,7 +398,6 @@ export const withRowBudget = <Card extends Pick<ChartTable, 'rows' | 'shownWindo
     });
 };
 
-/** "a", "a and b", "a, b, and c", or the first eight and a count. */
 export const listOf = (names: readonly string[]): string => {
     const items =
         names.length > NAMES_LISTED
@@ -489,12 +409,9 @@ export const listOf = (names: readonly string[]): string => {
         : `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
 };
 
-/**
- * "Source: <name> (<licence>)." for one source, "Sources: <a> (<licence>),
- * <b>, and <c>." for several, naming a licence only where it is a named
- * work. With no sources, "Source: DFO calculation." for a card DFO computed
- * and null otherwise.
- */
+/** "Source: <name> (<licence>)." or "Sources: <a> (<licence>), <b>, and <c>.", with a licence only
+ *  where it is a named work. With no sources, "Source: DFO calculation." for a card DFO computed
+ *  and null otherwise. */
 export const sourceLineOf = (
     sources: readonly { name: string; license?: Licence }[],
     { computed = false }: { computed?: boolean } = {},

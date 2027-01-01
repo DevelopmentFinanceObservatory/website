@@ -1,28 +1,15 @@
 import * as Sentry from '@sentry/nextjs';
 
-// The longest register() waits for the docs corpus to load. A load on
-// startup CPU takes 2 to 5 s. While register() waits, the startup probe keeps
-// the instance out of traffic, and during a scale-out Cloud Run queues
-// requests only for the greater of 10 s or 3.5 times the average startup
-// time, so 8 s leaves room for the rest of startup (the Cloud SQL connector)
-// inside that 10 s. A slower load continues after the server starts.
+// During a scale-out Cloud Run queues requests only for the greater of 10 s or 3.5 times the
+// average startup time, so 8 s leaves room for the rest of startup. A slower load continues after
+// the server starts.
 const DOCS_LOAD_WAIT_MS = 8_000;
 
 /**
- * Runs once per server instance, before it serves its first request (see
- * node_modules/next/dist/docs/01-app/02-guides/instrumentation.md). This is
- * where the runtime's Cloud SQL connection gets set up -- never at module
- * import, so `next build` (NODE_ENV=production, no DB env at all) never
- * throws.
- *
- * `register()` runs in every runtime Next.js supports; the connector is
- * Node-only, so everything below is gated on NEXT_RUNTIME and the node-only
- * module is imported dynamically inside that branch, per the docs' guidance
- * on importing runtime-specific code.
+ * The Cloud SQL connection is set up here and never at module import, so `next build`, which has no
+ * database settings, does not throw.
  */
 export async function register(): Promise<void> {
-    // Sentry first, whichever runtime — it has to be up before anything it
-    // should catch (the Cloud SQL setup below included).
     if (process.env.NEXT_RUNTIME === 'edge') {
         await import('../sentry.edge.config');
     }
@@ -41,9 +28,8 @@ export async function register(): Promise<void> {
     try {
         assertTrustedHops(process.env);
     } catch (error) {
-        // A malformed TRUSTED_PROXY_HOPS would key every client's rate limit
-        // and caller digest wrongly; refuse to start in production. In dev
-        // the per-call handling in lib/proxy/caller logs it instead.
+        // A malformed TRUSTED_PROXY_HOPS would key every client's rate limit and caller digest
+        // wrongly.
         if (process.env.NODE_ENV === 'production') {
             throw error;
         }
@@ -56,9 +42,7 @@ export async function register(): Promise<void> {
     try {
         searchApiBase();
     } catch (error) {
-        // Without it every search, datasets and graph call fails, so a
-        // production server refuses to start. In dev those calls throw the
-        // same error at first use.
+        // Without it every search, datasets and graph call fails.
         if (process.env.NODE_ENV === 'production') {
             throw error;
         }
@@ -80,28 +64,16 @@ export async function register(): Promise<void> {
     const { DOCS_UNCONFIGURED, docsCorpusSetting } = await import('./lib/docs/source/setting');
 
     if (!docsCorpusSetting()) {
-        // Without a corpus every docs route answers 503, so a production
-        // server refuses to start. In dev the rest of the site works.
+        // Without a corpus every docs route answers 503.
         if (process.env.NODE_ENV === 'production') {
             throw new Error(DOCS_UNCONFIGURED);
         }
 
         console.warn(DOCS_UNCONFIGURED);
     } else {
-        // Loads the served corpus and builds its search index before the
-        // server takes requests. Next opens the port first but holds every
-        // request until register() resolves, and the service's HTTP startup
-        // probe (dfo-infra, cloud-run-service startup_http_probe) passes
-        // only then, so the load runs on startup CPU rather than the
-        // throttled CPU of an idle instance (cpu_idle). The wait ends after
-        // DOCS_LOAD_WAIT_MS so a stalled bucket read cannot hold the
-        // instance out of traffic, and a failure or a timeout warns. After a
-        // timeout the load keeps running and the first docs request waits
-        // for it. After a failure with DOCS_BUCKET, docs requests answer 500
-        // until the pointer's 60 s check interval has passed, whether or not
-        // the bucket has recovered, and the first request after that loads
-        // again. After a failure with DOCS_CORPUS_DIR, the first docs request
-        // opens the directory again.
+        // Next holds every request, the startup probe's included, until register() resolves, so the
+        // corpus loads on startup CPU and not on an idle instance's throttled CPU. The wait is
+        // bounded so that a stalled bucket read cannot keep the instance out of traffic.
         const { docsCorpus } = await import('./lib/docs/source/source');
         const { awaitDocsWarmup } = await import('./lib/docs/source/warmup');
 
@@ -114,11 +86,8 @@ export async function register(): Promise<void> {
     try {
         tagSecrets();
     } catch (error) {
-        // Without the key tag secrets no key can be made or checked, so every
-        // keyed call would be a 401; a production server with keys on refuses
-        // to start. With keys off (API_KEYS_ENABLED) every call is anonymous,
-        // so the server starts and warns. In dev, keys are refused and the
-        // rest of the site works.
+        // Without the secrets every keyed call would be a 401. With keys off every call is
+        // anonymous, so the server starts.
         if (process.env.NODE_ENV === 'production' && keysEnabled()) {
             throw error;
         }
@@ -133,8 +102,7 @@ export async function register(): Promise<void> {
         keysEnabled() &&
         !introspectionSettings(process.env)
     ) {
-        // The /v2 gateway hands a caller's key to dfo-apis, which can check it only by
-        // asking this server. Without the answer every keyed call is a 401.
+        // dfo-apis can check a caller's key only by asking this server.
         throw new Error(
             'API_KEY_INTROSPECTION_ACCOUNTS and API_KEY_INTROSPECTION_AUDIENCE must be set while ' +
                 'API keys are on, because dfo-apis checks each key through this server.',
@@ -148,8 +116,7 @@ export async function register(): Promise<void> {
     const tokensProblem = visitorTokensProblem();
 
     if (tokensProblem) {
-        // dfo-apis knows a signed-in visitor or a guest by the token this
-        // server signs, so without a key that signs none can create or manage a page.
+        // Without a signing key no visitor or guest can create or manage a page in dfo-apis.
         if (process.env.NODE_ENV === 'production') {
             throw new Error(tokensProblem);
         }
@@ -167,10 +134,7 @@ export async function register(): Promise<void> {
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
 
-        // A misconfigured production deploy should fail to start rather
-        // than serve requests that can never reach a database. In dev,
-        // throwing here would kill `next dev`'s server on every reload, so
-        // warn and let src/lib/db/index.ts's pool fail requests instead.
+        // Throwing in dev would kill `next dev`'s server on every reload.
         if (process.env.NODE_ENV === 'production') {
             throw error;
         }
@@ -186,13 +150,9 @@ export async function register(): Promise<void> {
         setCloudSqlRuntimeStream(stream);
     }
 
-    // Deleting an account must ask dfo-apis to delete the account's components.
-    // The record that has the database refuse any other deletion is written here
-    // because Next serves no request until register() resolves: it is committed
-    // before this server can sign a visitor token or serve a component page. In
-    // production a failed write rejects register(). Next keeps that rejection,
-    // so the process stays up, answers every request with 500 and fails the
-    // startup probe.
+    // This record has the database refuse to delete an account whose components dfo-apis still has,
+    // so it must be committed before this server can sign a visitor token. Next keeps a rejection:
+    // the process stays up, answers every request with 500 and fails the startup probe.
     const { recordComponentAccountsServed } = await import('./lib/auth/componentAccounts');
     const { db } = await import('./lib/db');
 
@@ -207,5 +167,4 @@ export async function register(): Promise<void> {
     }
 }
 
-// Server-side render/route errors, reported with the request they broke.
 export const onRequestError = Sentry.captureRequestError;

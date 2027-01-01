@@ -1,15 +1,7 @@
 /**
- * A dataset download on the `/v2` version path. The version request
- * (route 8, `POST /v2/datasets/{id}/versions` with `{}` and `Prefer: wait`)
- * answers the stored or new version's facts, or 202 with a job. The job is
- * read (route 12, `GET /v2/jobs/{id}`, also with `Prefer: wait`) until it
- * is done, and its result's `href` names the version's facts (route 10). The
- * facts list each file under its format with its `state` and a ready `href`
- * (route 11), which answers 302 to the bytes. Every path is the one the API
- * names, followed as given; the site serves `/v2/*` through its gateway
- * (src/app/v2), so a path the API names opens on the site's own host.
- *
- * No DOM or Node dependency, so `node --test` imports it directly.
+ * A dataset download on the `/v2` version path. Every path is the one the API names, followed as
+ * given: the site serves `/v2/*` through its gateway, so it opens on the site's own host.
+ * No DOM or Node dependency, so `node --test` imports this module directly.
  */
 
 import { apisCall, globalFetch } from '../apis/call.ts';
@@ -24,53 +16,37 @@ import { namedWithdrawal } from './withdrawn.ts';
 
 export type { VersionFacts };
 
-/** How long one version request or job read waits for the build, in
- *  seconds: the contract's default for the version request. */
+/** Seconds one version request or job read waits for the build: the contract's default for the
+ *  version request. */
 const WAIT = 'wait=25';
 
-/** The pause between two job reads that each returned before the build
- *  finished, so a server that ignores `Prefer` is not read back to back. */
+/** Keeps a server that ignores `Prefer` from being read back to back. */
 const JOB_READ_PAUSE_MS = 1000;
 
-/** Longer than the worker's own 30-minute task limit. */
+/** Longer than the worker's 30-minute task limit. */
 const JOB_DEADLINE_MS = 35 * 60 * 1000;
 
-/** The longest a download waits for a file still being written. */
 export const FILE_WAIT_MS = 2 * 60 * 1000;
 
-/** One file of a version, as the facts list it: its data link (route 11),
- *  its `state`, the bytes and SHA-256 (hex) of a written CSV or Parquet file,
- *  and for a file not yet written the seconds until it is (`ready_in`). An
- *  xlsx or bundle entry (`FileLink`) is the same less the bytes and digest. */
 export type VersionFile = FileDigest;
 
-/** The format a version's one bundle is built from: the bundle zips this
- *  format's file with the README, sources and citation, so only a download
- *  of this format can arrive as the bundle. */
+/** The bundle zips this format's file with the README, sources and citation, so only a download of
+ *  this format can arrive as the bundle. */
 export const BUNDLE_FORMAT = 'csv';
 
-/** The cause of the 401 that refuses a build too large for a visitor who is not signed in. */
 export const OVER_ANONYMOUS_CAP = 'build_over_anonymous_cap';
 
-/** Which file of a version a download wants: the viewer's format and bundle
- *  choice, or the `sha256:<hex>` digest of a file captured earlier. */
 export type FileChoice = { format: string; bundle: boolean } | { digest: string };
 
-/** A file of a version as `fileFor` finds it, under `name`, its key in the
- *  facts' `files`: `ready` with a data link, `pending` while it is being
- *  written (`retryAfter` in seconds, a `Retry-After` value), or `absent`
- *  when the version lists no such file and never will. An absent file
- *  found by digest is named by the digest. */
+/** `absent` means the version lists no such file and never will. `retryAfter` is in seconds. `name`
+ *  is the key in the facts' `files`, or the digest of an absent file looked up by digest. */
 export type FileState =
     | { kind: 'ready'; name: string; file: VersionFile }
     | { kind: 'pending'; name: string; file: VersionFile; retryAfter: string }
     | { kind: 'absent'; name: string };
 
-/** The download a version request ends in: the version, the file served
- *  under its `name` in the facts' `files` (`bundle`, or a format), `open`,
- *  the address the browser opens for it, the file's link in the facts
- *  (openableFile), and `keep`, the digest
- *  a citation keeps the version by (keepDigest). */
+/** `name` is the file's key in the facts' `files`, `open` the address the browser opens, and `keep`
+ *  the digest a citation keeps the version by. */
 export type VersionDownload = {
     version: string;
     dataset: string;
@@ -80,40 +56,28 @@ export type VersionDownload = {
     keep: string | null;
 };
 
-/** The digest a citation keeps a `/v2` version by: `sha256:` and the
- *  SHA-256 of its CSV file, which a
- *  snapshot capture keeps it by too. Null when the facts list no CSV digest. */
+/** The digest a citation or a snapshot capture keeps a version by: `sha256:` and the SHA-256 of its
+ *  CSV. Null when the facts list no CSV digest. */
 export const keepDigest = (facts: { files?: Record<string, VersionFile> }): string | null => {
     const sha256 = facts.files?.[BUNDLE_FORMAT]?.sha256;
 
     return sha256 ? `sha256:${sha256}` : null;
 };
 
-/** How long a pending file's refusal asks the viewer to wait, in seconds,
- *  when its facts entry gives no `ready_in`: the share download's own wait
- *  (BUSY_RETRY_AFTER_S in shareDownload.ts). */
+/** The wait, in seconds, for a pending file whose facts give no `ready_in`: the same as
+ *  `BUSY_RETRY_AFTER_S` in shareDownload.ts. */
 const FILE_PENDING_RETRY_AFTER_S = 30;
 
-/** The key in a version's `files` a format and bundle choice is served from:
- *  `bundle` for BUNDLE_FORMAT with the bundle chosen, else the format alone,
- *  since the version's one bundle holds no other format. */
+/** The version's one bundle has no format but `BUNDLE_FORMAT`. */
 export const servedName = ({ format, bundle }: { format: string; bundle: boolean }): string =>
     bundle && format === BUNDLE_FORMAT ? 'bundle' : format;
 
-/** Whether a listed file of a version can be opened now: it has a data link
- *  and is `stored`. Any other listed file, a state the site does not know
- *  among them, is still being written. */
+/** Any other listed file, one in a state the site does not know included, is still being written. */
 export const fileReady = (file: VersionFile): boolean => !!file.href && file.state === 'stored';
 
-/**
- * The one reader of a version's `files`: the file `choice` names, and its
- * state. A format and bundle choice names its key by `servedName`; a digest
- * names the file whose `sha256` it is, so a captured file is served whatever
- * else the version comes to store. A listed entry marked pending, or one
- * chosen by format without a data link, is `pending`, waiting its
- * `ready_in`, else FILE_PENDING_RETRY_AFTER_S. No other file stands in for
- * the one chosen.
- */
+/** The one reader of a version's `files`. A digest finds the file by its `sha256`, so a captured
+ *  file is served whatever else the version comes to store. No other file stands in for the one
+ *  chosen. */
 export const fileFor = (
     choice: FileChoice,
     facts: { files?: Record<string, VersionFile> } | null | undefined,
@@ -126,8 +90,8 @@ export const fileFor = (
               ) ?? [choice.digest, undefined])
             : [servedName(choice), files[servedName(choice)]];
 
-    // A file found by digest was written when it was captured, so an entry
-    // with no link there breaks the contract and is absent.
+    // A file found by digest was written when it was captured, so an entry with no link there
+    // breaks the contract and is absent.
     if (!file || (!file.href && 'digest' in choice)) {
         return { kind: 'absent', name };
     }
@@ -144,12 +108,8 @@ export const fileFor = (
     return { kind: 'ready', name, file };
 };
 
-/** A refusal on the version path: the problem's `code`, `status` and
- *  `detail` as the message, read as downloadFailureMessage reads any
- *  Datasets refusal. A refusal the API sent as a problem document carries it
- *  whole as `problem`, with its `action` and `next`. `retryable` says whether
- *  asking again can succeed (refusalRetryable). A file not written yet, and a
- *  refusal sent with a `Retry-After`, carry that value as `retryAfter`. */
+/** A refusal on the version path, with its `detail` as the message. `problem` is the whole problem
+ *  document when the API sent one. `retryable` says whether asking again can succeed. */
 export type VersionPathError = Error & {
     status: number;
     code: string | null;
@@ -158,16 +118,11 @@ export type VersionPathError = Error & {
     retryAfter?: string;
 };
 
-/** The longest wait, in seconds, "in a minute" is said for. */
 const A_MINUTE_S = 60;
 
-/** A message that already asks for a retry, as the API's "...failed; retry"
- *  and pendingRefusal's do. */
 const ASKS_RETRY = /\b(retry|(try|ask|search) again)\b/i;
 
-/** What a refusal says: that an allowance is spent (spentAllowanceText), or its
- *  own message as a sentence, then to try again in a minute, where that can
- *  succeed and the message does not say so. */
+/** "Try again in a minute" is added only where that can succeed and the message does not say so. */
 export const refusalSentence = (error: Error, guest = false): string => {
     const { retryable, code, problem } = error as Partial<VersionPathError>;
     const spent = spentAllowanceText({ ...problem, code: code ?? undefined }, guest);
@@ -201,7 +156,6 @@ const refusal = (answer: unknown, status: number, headers?: Headers): VersionPat
     });
 };
 
-/** A 2xx reply whose body is not what its route answers. */
 const unreadable = (what: string, status: number): VersionPathError =>
     Object.assign(new Error(`${what} answered ${status} with a body the site cannot read.`), {
         status,
@@ -217,12 +171,10 @@ const isFacts = (value: unknown): value is VersionFacts => {
 
 const isJob = (value: unknown): value is Job => typeof asRecord(value)?.done === 'boolean';
 
-// The origin a path of the site's own resolves on, where `base` names none.
 const PAGE_ORIGIN = 'https://page.invalid';
 
-/** The address that opens the file at `href`, a path on the `/v2` at `base` or
- *  an http(s) URL. Null for any other: `javascript:`, or `//host`, which reads
- *  as a path and leaves the site. */
+/** Null for anything but a path or an http(s) URL: `javascript:`, or `//host`, which reads as a
+ *  path and leaves the site. */
 export const openableFile = (href: string, base = ''): string | null => {
     if (/^https?:\/\//i.test(href)) return URL.canParse(href) ? href : null;
 
@@ -233,8 +185,6 @@ export const openableFile = (href: string, base = ''): string | null => {
         : null;
 };
 
-/** A file listed and not yet written: 503 with the contract's `file_pending`
- *  cause, waiting `retryAfter` seconds. */
 const pendingRefusal = (name: string, retryAfter: string): VersionPathError =>
     Object.assign(
         new Error(
@@ -243,8 +193,6 @@ const pendingRefusal = (name: string, retryAfter: string): VersionPathError =>
         { status: 503, code: 'file_pending', retryable: true, retryAfter },
     );
 
-/** A file the version cannot make: 422 `format_unavailable`, with nothing to
- *  wait for. A missing bundle names the switch that drops it. */
 const absentRefusal = (name: string): VersionPathError =>
     Object.assign(
         new Error(
@@ -255,8 +203,6 @@ const absentRefusal = (name: string): VersionPathError =>
         { status: 422, code: 'format_unavailable', retryable: false },
     );
 
-/** The download of the file `choice` names, or its refusal (pendingRefusal,
- *  absentRefusal). */
 const download = (
     facts: VersionFacts,
     choice: { format: string; bundle: boolean },
@@ -298,7 +244,6 @@ const download = (
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export type RequestVersionOptions = {
-    /** The site's address of `/v2`, '' for the page's own origin. */
     base?: string;
     signal?: AbortSignal;
     fetchImpl?: Fetch;
@@ -309,13 +254,9 @@ export type RequestVersionOptions = {
 
 const json = (res: Response): Promise<unknown> => res.json().catch(() => null);
 
-/**
- * Requests the latest version of dataset `specId` and resolves to the file
- * the viewer chose of it (`fileFor`), opened at the link the facts list. While
- * the facts say when a pending file is ready (`ready_in`), they are read again
- * then, for FILE_WAIT_MS at most, and within `deadlineMs` of the request. A refusal at any step throws a
- * `VersionPathError`, and an abort of `signal` an `AbortError`.
- */
+/** Resolves to the chosen file of the dataset's latest version. A pending file with a `ready_in` is
+ *  read again then, for `FILE_WAIT_MS` at most and within `deadlineMs` of the request. A refusal
+ *  throws a `VersionPathError`, and an abort of `signal` an `AbortError`. */
 export async function requestVersionFile(
     specId: string,
     choice: { format: string; bundle: boolean },
@@ -350,13 +291,8 @@ export async function requestVersionFile(
     }
 }
 
-/**
- * Requests the latest version of dataset `specId` and resolves to its facts,
- * read from the job's result when the build ran past the wait. The job is
- * read at the address the 202's `Location` names until it is `done`. A
- * refusal at any step throws a `VersionPathError`, and an abort of `signal`
- * an `AbortError`.
- */
+/** Resolves to the latest version's facts, following the build's job when it ran past the wait. A
+ *  refusal throws a `VersionPathError`, and an abort of `signal` an `AbortError`. */
 export async function requestVersionFacts(
     specId: string,
     {
@@ -400,9 +336,8 @@ export async function requestVersionFacts(
         throw refusal(null, requested.status);
     }
 
-    // The poll's deadline, from the 202: no read starts past it, one signal
-    // on every read aborts a read still open at it, and a read that answers
-    // past it is not taken.
+    // Runs from the 202: no read starts past it, a read still open at it is aborted, and one that
+    // answers past it is not taken.
     const deadline = now() + deadlineMs;
     const expiry = new AbortController();
     const timer = setTimeout(() => expiry.abort(), deadlineMs);

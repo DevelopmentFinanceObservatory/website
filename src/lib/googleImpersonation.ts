@@ -1,12 +1,7 @@
 /**
- * Google ID tokens for a service account a developer may impersonate, for a
- * laptop that calls a deployed dfo-apis. The developer's application default
- * credentials (`gcloud auth application-default login`) buy an access token,
- * and the IAM Credentials API mints the ID token with it, which needs
- * `roles/iam.serviceAccountOpenIdTokenCreator` on the account.
- *
- * No Node import, so the browser bundle that carries apisAuth.ts can carry it
- * too. It runs only where APIS_IMPERSONATE_SERVICE_ACCOUNT is set.
+ * For a laptop that calls a deployed dfo-apis. Minting needs
+ * `roles/iam.serviceAccountOpenIdTokenCreator` on the account. No Node import, since the browser
+ * bundle with apisAuth.ts includes it.
  */
 
 import { apisCall } from './apis/call.ts';
@@ -19,7 +14,6 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const IAM_CREDENTIALS = 'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts';
 const TIMEOUT_MS = 10_000;
 
-/** Where `gcloud auth application-default login` keeps its credentials. */
 const credentialsPath = (env: Env): string =>
     env.GOOGLE_APPLICATION_CREDENTIALS?.trim() ||
     `${env.CLOUDSDK_CONFIG?.trim() || `${env.HOME ?? ''}/.config/gcloud`}/application_default_credentials.json`;
@@ -33,7 +27,7 @@ const readCredentials = async (env: Env): Promise<Record<string, unknown>> => {
 
         credentials = asRecord(JSON.parse(await readFile(path, 'utf8')));
     } catch {
-        // The error of a parse quotes the file, which holds a secret.
+        // The error of a parse quotes the file, which has a secret.
         throw new IdTokenError('no application default credentials could be read');
     }
 
@@ -44,7 +38,6 @@ const readCredentials = async (env: Env): Promise<Record<string, unknown>> => {
     return credentials;
 };
 
-/** The JSON `url` answers, or an IdTokenError naming the service and its status. */
 const post = async (
     fetchImpl: Fetch,
     service: string,
@@ -73,7 +66,6 @@ const post = async (
     return asRecord(await res.json().catch(() => null)) ?? {};
 };
 
-/** An ID token of service account `account` for `audience`, with its expiry in ms. */
 export const mintImpersonatedIdToken = async (
     account: string,
     audience: string,

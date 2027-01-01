@@ -9,8 +9,7 @@ type LegacyRequest = {
     nextUrl: { pathname: string; search: string };
 };
 
-/** The answer of an address the v1 API served (route-tombstones.json): 308 to its successor
- *  for a plain read with one, and otherwise 410 `route_removed`. Null for any other address. */
+/** Null for an address the v1 API did not serve. */
 export function retiredRoute(req: LegacyRequest): Response | null {
     const { pathname, search } = req.nextUrl;
     const asked = req.headers.get('access-control-request-method');

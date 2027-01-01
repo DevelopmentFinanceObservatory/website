@@ -1,4 +1,3 @@
-/** `/s/<id>/download`: the version a component's revision serves, and the caller each read names. */
 import '../../../lib/test/serverModules.ts';
 
 import assert from 'node:assert/strict';
@@ -79,7 +78,6 @@ test("a component's download reads the version of the revision asked for", async
             source: { dataset: datasetRef(SPEC) },
         };
 
-        // Only the current revision states what it is drawn on, and only it lists the others.
         return componentJson(
             searchParams.get('revision') === '1'
                 ? { ...component, revisions: [entry(1, FIRST)] }
@@ -177,7 +175,6 @@ test('a card downloads every format its dialog offers, and a refusal says what w
     let files = stored;
     let refusal: Response | null = null;
 
-    // The browser's fetch on the site, which follows each redirect, and the site's reads of the API.
     t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
         const url = new URL(input, site);
         const { pathname, searchParams } = url;
@@ -259,7 +256,6 @@ test('a card downloads every format its dialog offers, and a refusal says what w
     assert.deepEqual(await download('xlsx'), ['https://storage.test/xlsx', `${CARD}.r1.xlsx`]);
     assert.deepEqual(waits, [8_000]);
 
-    // The links of a share page and an embed serve the same files, and wait as long.
     const card = { id: CARD, revision: 1 };
     const linked = async (format: DatasetFormat) => {
         const { blob } = await fetchDataFile(sharedComponentFileHref(format, card, card, FIRST), {

@@ -71,7 +71,6 @@ const matches = (pattern: string[], parts: string[]): ReadonlyMap<string, string
 
 export type LegacyRoute = { row: Row; captures: ReadonlyMap<string, string> };
 
-/** The tombstone row that `method` and `pathname` match. */
 export function legacyRoute(method: string, pathname: string): LegacyRoute | null {
     const parts = pathParts(pathname);
 

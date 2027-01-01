@@ -1,10 +1,3 @@
-/**
- * The session panel's view model: the overview (one group per question,
- * removed cards, `Keep in mind` and sources) and the question, `Data used`,
- * plan and source pages, built from the chat state and the canvas. Pure, so
- * the rules run under `node --test`.
- */
-
 import type { ChatMessage, TurnWidget } from '@/components/organisms/Studio/hooks/useChat';
 
 import type { CardInfo, Widget } from '../chat/widgets.ts';
@@ -26,10 +19,8 @@ import {
     type PlanView,
 } from './plan.ts';
 
-/** Question groups shown before the `earlier` fold. */
 export const GROUPS_SHOWN = 3;
 
-/** `Keep in mind` starts open with this many caveats or fewer. */
 export const KEEP_OPEN_UP_TO = 2;
 
 export type StageId = 'ask' | 'find' | 'fetch' | 'calc' | 'make' | 'plan';
@@ -58,7 +49,6 @@ const TOOL_STAGE: Record<string, StageId> = {
     propose_plan: 'plan',
 };
 
-// [done, running] words for each stage.
 const STAGE_WORDS: Record<StageId, [string, string]> = {
     ask: ['Asked you', 'Asking you'],
     find: ['Found the data', 'Finding the data'],
@@ -71,15 +61,13 @@ const STAGE_WORDS: Record<StageId, [string, string]> = {
 export type CardGlyph = 'key-number' | 'note' | 'chart-table' | 'chart-line' | 'chart-bar';
 export type CardViewName = 'chart-bar' | 'chart-line' | 'chart-table';
 
-/** A card row: its glyph and kind tag, its title, and what a change to it
- *  (a silent edit turn) is doing. */
 export type CardRow = {
     id: string;
     title: string;
     glyph: CardGlyph;
     tag: string;
     text: boolean;
-    /** The card's data can be downloaded (it names its stored component). */
+    /** The card names its stored component, so its data can be downloaded. */
     data: boolean;
     change: { state: 'running' } | { state: 'refused'; text: string } | null;
 };
@@ -89,7 +77,6 @@ export type StageRow = { id: StageId; state: RowState; label: string; note: stri
 export type PlanLine = {
     turn: number;
     steps: number;
-    /** The state after the count, empty when the plan is done in full. */
     state: string;
     live: boolean;
 };
@@ -98,23 +85,17 @@ export type Group = {
     turn: number;
     question: string;
     newest: boolean;
-    /** The state words (`Working`, `2 cards`, …). */
     words: string;
-    /** A group that made, changed and removed nothing, has no plan and has
-     *  a reply: it shows its words as one line that opens its page. */
+    /** A group with a reply and no plan or cards shows as one line that opens its page. */
     quiet: boolean;
-    /** The newest group's progress, while it has no reply or a stage failed. */
     stages: StageRow[];
     plan: PlanLine | null;
     cards: CardRow[];
-    /** The cards this question changed that an earlier one made. */
     changed: ChangedLine[];
-    /** `1 card removed`, `2 cards removed`: a group whose cards have all
-     *  left the canvas says so in one quiet line. Empty otherwise. */
+    /** Said when all of the group's cards have left the canvas, else empty. */
     gone: string;
 };
 
-/** `Changed <title>`: a card a question replaced, by the card standing now. */
 export type ChangedLine = { id: string; title: string; onCanvas: boolean };
 
 export type Keep = { text: string; cards: { id: string; title: string }[] };
@@ -122,15 +103,11 @@ export type Keep = { text: string; cards: { id: string; title: string }[] };
 export type SourceRow = {
     key: string;
     name: string;
-    /** The source's page on this site (its dcid), for a described card. */
     page: string | null;
-    /** The source's outside page, for a card without a description. */
     url: string | null;
     licence: string | null;
     through: string | null;
-    /** The line under the row's name (`sourceMeta`). */
     meta: string | null;
-    /** The `Data through` value on the source's page (`pageCoverage`). */
     coverage: string | null;
     lastRefreshed: string | null;
     citations: string[];
@@ -138,12 +115,9 @@ export type SourceRow = {
 };
 
 export type Overview = {
-    /** No question yet: the panel draws nothing. */
     empty: boolean;
     cardCount: number;
     groups: Group[];
-    /** The groups behind the `earlier` fold (the oldest ones), and the canvas
-     *  cards they made. */
     earlier: { questions: number; cards: number } | null;
     removed: CardRow[];
     keep: Keep[];
@@ -155,22 +129,16 @@ export type SessionInput = {
     messages: readonly ChatMessage[];
     widgets: readonly TurnWidget[];
     activity: readonly ActivityEntry[];
-    /** The plan waiting on the reader, while one is. */
     plan: PlanState | null;
     clarify: Clarify | null;
     thinking: boolean;
-    /** The cards on the canvas, in canvas order. */
     canvasIds: readonly string[];
     titleOf: (id: string) => string;
-    /** Each card's chosen view, by id. */
     views?: Readonly<Record<string, CardViewName>>;
     /** Cards that took another's slot this session, new id to old id. */
     replaced?: Readonly<Record<string, string>>;
 };
 
-// ---- turns ------------------------------------------------------------------
-
-/** One question as the panel reads it from the transcript. */
 type Turn = {
     turn: number;
     question: string;
@@ -178,16 +146,12 @@ type Turn = {
     edit: { target: string } | null;
     reply: string;
     plan: PlanView | null;
-    /** The approved plan behind `plan`, whose steps carry their ids. */
     approved: ApprovedPlan | null;
     planLive: boolean;
     entry: ActivityEntry | null;
     last: boolean;
 };
 
-/** The transcript's questions, oldest first (promptsOf) without refused
- *  prompts, with what the panel adds: the plan's view and the turn's
- *  Activity entry. */
 const turnsOf = (input: SessionInput): Turn[] => {
     const { messages, activity } = input;
     // A refused prompt ran no turn, so the panel shows no group for it.
@@ -233,12 +197,9 @@ const failed = (turn: Turn) => turn.entry?.failed === true;
 const hasReply = (turn: Turn, input: SessionInput) =>
     !running(turn, input) && !waiting(turn, input) && !failed(turn) && turn.reply.trim() !== '';
 
-// ---- stages -----------------------------------------------------------------
-
 const stageOf = (tool: ActivityTool): StageId | null =>
     typeof tool.args === 'string' ? (TOOL_STAGE[tool.args] ?? null) : null;
 
-// Drops each failed step that a later step of the same tool finished.
 const withoutFixed = (tools: ActivityTool[]): ActivityTool[] =>
     tools.filter(
         (tool, index) =>
@@ -264,11 +225,8 @@ const stageRow = (id: StageId, tools: ActivityTool[], failure: string | null = n
 };
 
 /**
- * A turn's progress rows: `ask` while a question waits (or once one was
- * answered), then a row per stage its steps reached. A step whose tool names
- * no stage takes the stage of the step before it. The planner's row shows
- * only while it runs and no plan has arrived. A failed row's note is its
- * last failed step's detail, else `failure` (why the turn failed).
+ * A step whose tool names no stage takes the stage of the step before it. `failure` is the note of
+ * a failed row whose step gives no detail.
  */
 export const stagesOf = (
     tools: readonly ActivityTool[],
@@ -317,8 +275,6 @@ export const stagesOf = (
     return rows;
 };
 
-// ---- cards ------------------------------------------------------------------
-
 const glyphOf = (widget: Widget, view?: CardViewName): { glyph: CardGlyph; tag: string } => {
     if (widget.kind === 'key_number') return { glyph: 'key-number', tag: 'Key number' };
     if (widget.kind === 'text') return { glyph: 'note', tag: 'Text' };
@@ -342,8 +298,6 @@ const glyphOf = (widget: Widget, view?: CardViewName): { glyph: CardGlyph; tag: 
 
 const plural = (count: number, one: string, many = `${one}s`) =>
     `${count} ${count === 1 ? one : many}`;
-
-// ---- the overview -----------------------------------------------------------
 
 const wordsOf = (turn: Turn, made: number, input: SessionInput): string => {
     if (!hasReply(turn, input)) {
@@ -374,21 +328,17 @@ const planLineOf = (turn: Turn, input: SessionInput): PlanLine | null => {
 };
 
 /**
- * The rows of the cards each question made, keyed by turn, in canvas order,
- * and the rows of the cards off the canvas. A card stays with the question
- * that made the first card of its chain of replacements (`madeIn`), and the
- * question that drew it in another's place shows a `Changed` line for it.
- * A unit change keeps the card's turn (placeCard's `keepTurn`), so it shows
- * none.
+ * A card stays with the question that made the first card of its chain of replacements (`madeIn`),
+ * and the question that drew it in another's place shows a `Changed` line for it. A unit change
+ * keeps the card's turn, so it shows none.
  */
 const cardRows = (input: SessionInput, turns: Turn[]) => {
     const byId = new Map(input.widgets.map((widget) => [widget.id, widget]));
     const order = new Map(input.canvasIds.map((id, at) => [id, at]));
     const changes = new Map<string, CardRow['change']>();
 
-    // The latest change asked of each card, on the card standing for it now:
-    // running while its turn runs, refused when its turn failed. A change
-    // that went through replaced the card, and the card it left clears.
+    // The latest change asked of each card, on the card standing for it now. A change that went
+    // through replaced the card, and the card it left clears.
     for (const turn of turns) {
         const target = turn.edit && standingFor(turn.edit.target, order, input.replaced ?? {});
 
@@ -457,17 +407,14 @@ const cardRows = (input: SessionInput, turns: Turn[]) => {
     };
 };
 
-/** The last year a card's data holds, and whether a served year is projected. */
 type Coverage = { year: string; projected: boolean };
 
 const coverageText = ({ year, projected }: Coverage): string =>
     projected ? `${year}, with projections` : year;
 
-/** How far a card's data runs. The freshness's `data_through` is the last
- *  year the card was served, so a card drawn to end before its data does
- *  (its window's `end_year` before `last_year`, the last year its data
- *  holds) reads `last_year`. A card changed by a card change with no window
- *  to read gives no year, since its served year may stop short of its data. */
+/** `data_through` is the last year the card was served, so a card drawn to end before its data does
+ *  (its window's `end_year` before `last_year`) reads `last_year`. A card changed with no window to
+ *  read gives no year, since its served year may stop short of its data. */
 const coverageOf = (info: CardInfo, card?: Widget & CardHistory): Coverage | null => {
     const window = card && card.kind !== 'text' ? card.cardChanges?.window : undefined;
     const served = info.dataThrough?.match(/\d{4}/)?.[0];
@@ -488,8 +435,6 @@ const coverageOf = (info: CardInfo, card?: Widget & CardHistory): Coverage | nul
     return { year, projected };
 };
 
-/** A card's coverage as a source row's meta line: `data through <year>`,
- *  with projections when a served year is projected. */
 export const throughOf = (info: CardInfo, card?: Widget & CardHistory): string | null => {
     const coverage = coverageOf(info, card);
 
@@ -499,9 +444,7 @@ export const throughOf = (info: CardInfo, card?: Widget & CardHistory): string |
 const citationOf = (info: CardInfo): string | null =>
     cardDescription(info)?.cite.text ?? info.citation ?? null;
 
-/** The line under a source row's name: how far the data runs and the
- *  licence, joined with ` · `, each left out when unknown. The publisher
- *  leads the name already (`publisherFirst`). */
+/** Each half is left out when unknown. The publisher is already in the name (`publisherFirst`). */
 export const sourceMeta = ({
     through,
     licence,
@@ -511,16 +454,12 @@ export const sourceMeta = ({
     return parts.length > 0 ? parts.join(' · ') : null;
 };
 
-/** The one value `values` hold, or null when they hold none or differ. */
 const shared = (values: readonly string[]): string | null => {
     const [first] = values;
 
     return first !== undefined && values.every((value) => value === first) ? first : null;
 };
 
-/** The date `dates` hold, else the span from the earliest to the latest
- *  (`<earliest> to <latest>`), or null when they hold none. The dates are
- *  ISO dates, so they sort as text. */
 const dateSpan = (dates: readonly string[]): string | null => {
     const sorted = dates.toSorted();
     const [earliest] = sorted;
@@ -531,9 +470,6 @@ const dateSpan = (dates: readonly string[]): string | null => {
     return earliest === latest ? earliest : `${earliest} to ${latest}`;
 };
 
-/** The `Data through` value of a source's page: the coverage its cards
- *  share, else the span of their years (`<earliest> to <latest>, by card`),
- *  or the one year they share when only some of them hold projections. */
 const pageCoverage = (found: readonly Coverage[]): string | null => {
     const one = shared(found.map(coverageText));
 
@@ -548,11 +484,8 @@ const pageCoverage = (found: readonly Coverage[]): string | null => {
         : `${earliest} to ${latest}, by card`;
 };
 
-/** The sources of the cards on the canvas, each once, in the order the
- *  canvas first uses them. A row's coverage (`through`) shows when every
- *  card of the source that gives one gives the same, and its refresh date
- *  is the one they share or the span from the earliest to the latest, so
- *  neither depends on the order of the cards. */
+/** In the order the canvas first uses them. `through` shows only when every card of the source that
+ *  gives one gives the same, so it does not depend on the order of the cards. */
 const sourcesOf = (input: SessionInput): SourceRow[] => {
     const byId = new Map(input.widgets.map((widget) => [widget.id, widget]));
     const rows = new Map<string, SourceRow>();
@@ -614,9 +547,6 @@ const sourcesOf = (input: SessionInput): SourceRow[] => {
     });
 };
 
-/** The distinct caveats and warnings of the cards on the canvas, with what a
- *  card without a description leaves out, then the caveats of each approved
- *  plan, in first-seen order. A plan's caveat names that plan's cards. */
 const keepOf = (input: SessionInput, turns: Turn[], byTurn: Map<number, CardRow[]>): Keep[] => {
     const byId = new Map(input.widgets.map((widget) => [widget.id, widget]));
     const keeps = new Map<string, Keep>();
@@ -636,7 +566,6 @@ const keepOf = (input: SessionInput, turns: Turn[], byTurn: Map<number, CardRow[
         const info = byId.get(id)?.info;
         const description = info && cardDescription(info);
 
-        // A card without a description states what its data leaves out itself.
         const stated = description
             ? description.caveats.map(({ text }) => text)
             : (info?.leftOut ?? []);
@@ -656,7 +585,6 @@ const keepOf = (input: SessionInput, turns: Turn[], byTurn: Map<number, CardRow[
     return [...keeps.values()];
 };
 
-/** The panel's overview. */
 export const overviewOf = (input: SessionInput): Overview => {
     const turns = turnsOf(input);
     const groupsTurns = turns.filter((turn) => !turn.edit);
@@ -718,11 +646,8 @@ export const overviewOf = (input: SessionInput): Overview => {
     };
 };
 
-/** The `earlier` fold's words while shut. */
 export const earlierWords = ({ questions, cards }: { questions: number; cards: number }) =>
     `${plural(questions, 'earlier question')}${cards > 0 ? `, ${plural(cards, 'card')}` : ''}`;
-
-// ---- pages ------------------------------------------------------------------
 
 export type Dataset = { measure: string; source: string | null; years: string | null };
 
@@ -737,8 +662,6 @@ export type TurnPage = {
     changed: ChangedLine[];
 };
 
-/** "OECD Creditor Reporting System (CRS)" reads "OECD CRS" when the
- *  bracketed acronym spells the initials of the words before it. */
 export const shortName = (name: string): string => {
     const match = name.match(/^(.*?)\s*\(([A-Z]{2,})\)$/);
 
@@ -766,11 +689,8 @@ const yearsOf = (info: CardInfo): string | null => {
 };
 
 /**
- * The datasets a question's cards drew, one per measure, source and years:
- * each card's measure (its title when it names none), each credited source
- * of a described card (a computed figure credits those of its inputs) and its
- * years. A question that made no card lists the data its
- * completed fetch steps named.
+ * A computed figure credits the sources of its inputs. A question that made no card lists the data
+ * its completed fetch steps named.
  */
 export const datasetsOf = (input: SessionInput, turn: number): Dataset[] => {
     const found = new Map<string, Dataset>();
@@ -838,10 +758,8 @@ export type PlanStepRow = {
     key: string;
     number: number;
     label: string;
-    /** `unknown` when nothing the page holds says how the step ended. */
     state: RowState | 'unknown';
     givesAnswer: boolean;
-    /** The cards the step drew. */
     cards: { id: string; title: string }[];
     inReply: boolean;
 };
@@ -855,23 +773,17 @@ export type PlanPage = {
     choices: { key: string; label: string; value: string }[];
     caveats: string[];
     live: boolean;
-    /** The plan as the full plan's dialog reads it. */
     view: PlanView;
 };
 
 /**
- * A question's plan as its page shows it. A card shows on the step that drew
- * it (its `planStep`) when that is a step of this plan, and on the answer
- * step otherwise: a card with no link, or one linked to another plan's step.
- * An answer step that failed or did not run takes no such card, since it drew
- * none. The cards and their steps come from planLinks, as on the canvas.
- * Each step's state is its own, read from the activity lines that name it,
- * whether or not the turn has a reply: the harness sends a line for each step
- * that finished or stopped, and none for a step the run never reached. A
- * reply over a plan with no such lines (a conversation rebuilt from the
- * harness, an older save) leaves its steps `unknown`.
- * The answer step reads `in the reply` when no step drew a card, unless it
- * failed or did not run.
+ * A card shows on the step that drew it when that is a step of this plan, and on the answer step
+ * otherwise, unless that step failed or did not run.
+ *
+ * Each step's state comes from the activity lines that name it, whether or not the turn has a
+ * reply: the harness sends a line for each step that finished or stopped, and none for a step the
+ * run never reached. A plan with no such lines (a conversation rebuilt from the harness, an older
+ * save) leaves its steps `unknown`. The answer step reads `in the reply` when no step drew a card.
  */
 export const planPageOf = (input: SessionInput, turn: number): PlanPage | null => {
     const turns = turnsOf(input);
@@ -897,7 +809,6 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
     const answerAt = found.plan.steps.findIndex((step) => step.givesAnswer);
     const answer = answerAt < 0 ? found.plan.steps.length - 1 : answerAt;
     const approvedSteps = found.approved?.steps ?? [];
-    // The step a card's link names, -1 for a card with no link to a step here.
     const linkedStepOf = (id: string): number => {
         const stepId = planned(id)?.stepId;
 
@@ -925,10 +836,9 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
                 widget.planStep.plan_version_id === version &&
                 widget.planStep.plan_step_id === approvedSteps[index]?.id,
         );
-    // The state of a step no line names. Once the turn is over, a card the
-    // step drew says it finished. Otherwise it did not run when the plan
-    // stopped short: a step of it has a line that is not complete, or the turn
-    // stopped after a step had a line.
+    // The state of a step no line names. Once the turn is over, a card the step drew says it
+    // finished. Otherwise it did not run when the plan stopped short: one of its steps has a line
+    // that is not complete, or the turn stopped after a step had a line.
     const unnamedState = (index: number): PlanStepRow['state'] => {
         if (!settled) return 'pending';
         if (drew(index)) return 'done';
@@ -938,10 +848,9 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
 
         return short ? 'skipped' : 'unknown';
     };
-    // A step reads from the lines that name it (and this plan's version). Once
-    // the turn is over an open line reads as skipped. While the turn runs, a
-    // step whose lines have all settled reads running until a later step has a
-    // line, since the step may start another tool.
+    // Once the turn is over an open line reads as skipped. While the turn runs, a step whose lines
+    // have all settled reads running until a later step has a line, since the step may start
+    // another tool.
     const stateOf = (index: number): PlanStepRow['state'] => {
         if (found.planLive) return 'pending';
 
@@ -1008,7 +917,6 @@ export const planPageOf = (input: SessionInput, turn: number): PlanPage | null =
     };
 };
 
-/** A page's title, as the back row of the page above it names it. */
 export const pageTitleOf = (
     input: SessionInput,
     page: { kind: string; turn?: number; id?: string },
@@ -1036,6 +944,5 @@ export const pageTitleOf = (
     return null;
 };
 
-/** The source a source page shows, null once no card on the canvas uses it. */
 export const sourcePageOf = (input: SessionInput, key: string): SourceRow | null =>
     sourcesOf(input).find((source) => source.key === key) ?? null;

@@ -18,21 +18,10 @@ import { sendsTypedQuery, track } from '@/lib/events/client';
 import { searchRecorder, type OpenedResult } from '@/lib/events/docsRecord';
 import { matchRanges, resultsOfQuery, searchQuery } from '@/lib/docs/search/text';
 
-/**
- * The docs search as a box in the sidebar, with its results in a panel that
- * opens under it and leaves the page in view (GET /api/docs/search,
- * docs/development.md "Docs search"). A page is a row, and its matched
- * sections follow it with the heading path and a short excerpt, the matched
- * words marked. Arrow keys move through the rows, Enter opens one, Escape
- * closes the panel, and Cmd-K, Ctrl-K or "/" puts the cursor in the box. On a
- * phone the box heads the contents drawer, and its panel takes the drawer's
- * width.
- *
- * A search records `docs.search` when its answer, or its failure, has stood in
- * the open panel for a second, and when the reader opens one of its results.
- * A newer query, a closed panel or leaving the box inside that second records
- * nothing.
- */
+/** The docs search box in the sidebar (`docs/development.md`, "Docs search"). A search records
+ *  `docs.search` when its answer, or its failure, has stood in the open panel for a second, and
+ *  when the reader opens one of its results. A newer query, a closed panel or leaving the box
+ *  inside that second records nothing. */
 
 const DELAY_MS = 100;
 const RETRY_FALLBACK_SECONDS = 30;
@@ -43,7 +32,6 @@ type Answer =
     | { status: 'failed'; query: string; text: string };
 type State = { status: 'idle' } | Answer;
 
-/** Why the last search gave no results, in words for the reader. */
 const failureText = (response: Response | undefined): string => {
     if (!response) {
         return 'The docs search could not be reached. Check your connection and try again.';
@@ -80,7 +68,6 @@ const rowsOf = ({ results }: DocsSearchResponse): Row[] =>
         })),
     ]);
 
-/** `text` with the words of `query` it holds in <mark>. */
 const Marked = ({ text, query }: { text: string; query: string }): ReactNode => {
     const parts: ReactNode[] = [];
     let from = 0;
@@ -103,9 +90,6 @@ const Marked = ({ text, query }: { text: string; query: string }): ReactNode => 
     return parts.map((part, index) => <Fragment key={index}>{part}</Fragment>);
 };
 
-// The last answer to a search of the box's text, sent `DELAY_MS` after the
-// last keystroke. An earlier request still in flight is abandoned, and its
-// answer, or its failure, never reaches the state.
 const useDocsSearch = (text: string): State => {
     const [state, setState] = useState<State>({ status: 'idle' });
     const query = searchQuery(text);
@@ -124,15 +108,14 @@ const useDocsSearch = (text: string): State => {
             let response: Response | undefined;
             let next: State;
 
-            // An abort rejects the fetch, or the body read when it comes
-            // later, so both sit inside the try.
+            // An abort rejects the fetch, or the body read when it comes later, so both sit inside
+            // the try.
             try {
                 response = await fetch(url, { signal: controller.signal });
                 next = response.ok
                     ? {
                           status: 'done',
                           query,
-                          // The route's own response type (src/lib/docs/search/handler.ts).
                           rows: rowsOf((await response.json()) as DocsSearchResponse),
                       }
                     : { status: 'failed', query, text: failureText(response) };
@@ -151,11 +134,9 @@ const useDocsSearch = (text: string): State => {
         };
     }, [query]);
 
-    // An empty box shows nothing, whatever the last search answered.
     return query === '' ? { status: 'idle' } : state;
 };
 
-// A failure and a later answer to the same query are two answers.
 const answerKey = ({ status, query }: Answer) => `${status} ${query}`;
 
 const trackSearch = (answer: Answer, page: string, repeat: boolean, opened?: OpenedResult) =>
@@ -181,25 +162,21 @@ export const DocsSearchBox = () => {
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(0);
     const state = useDocsSearch(text);
-    // Only rows that answer the box's current query can be selected or opened.
     const rows = resultsOfQuery(text, state.status === 'done' ? state : undefined);
-    // While the answer to a new query loads, the panel keeps the last answer,
-    // dimmed and inert, so it stays open as the reader types.
+    // While a new query loads, the panel keeps the last answer, dimmed and inert, so that it stays
+    // open as the reader types.
     const stale = state.status !== 'idle' && state.query !== searchQuery(text);
     const shownRows = state.status === 'done' ? state.rows : [];
     const showPanel = open && state.status !== 'idle';
 
     const [recorder] = useState(() => searchRecorder(answerKey, trackSearch));
 
-    // The cleanup runs when a newer query or answer arrives, the panel closes
-    // or the box unmounts.
     useEffect(() => {
         if (showPanel && !stale) {
             return recorder.shown(state, location.pathname);
         }
     }, [showPanel, stale, state, recorder]);
 
-    // Cmd-K, Ctrl-K or "/" outside a text field puts the cursor in the box.
     useEffect(() => {
         const onKey = (event: globalThis.KeyboardEvent) => {
             const target = event.target as HTMLElement | null;
@@ -227,7 +204,6 @@ export const DocsSearchBox = () => {
         return () => window.removeEventListener('keydown', onKey);
     }, []);
 
-    // A click outside the box and its panel closes the panel.
     useEffect(() => {
         if (!open) {
             return;
@@ -269,14 +245,13 @@ export const DocsSearchBox = () => {
         } else if (event.key === 'Enter') {
             event.preventDefault();
 
-            // A closed panel shows no row to open.
             if (showPanel) {
                 go(rows[active], active);
             }
         } else if (event.key === 'Escape') {
             if (open && text !== '') {
-                // Chromium clears a search field on Escape; the first Escape
-                // closes the panel and keeps the text.
+                // Chromium clears a search field on Escape. The first Escape closes the panel and
+                // keeps the text.
                 event.preventDefault();
                 setOpen(false);
             } else {

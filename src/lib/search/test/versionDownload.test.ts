@@ -1,7 +1,6 @@
 /**
- * GET /api/version-download/<spec>/<cv> counts the click before it reads the
- * version, so its 400, 404, 410 and 502 refusals carry the tier for the request
- * log, which removes the header before the response reaches the client.
+ * The click is counted before the version is read, so a refusal has the tier for the request log,
+ * which removes the header before the response reaches the client.
  */
 import '../../test/serverModules.ts';
 
@@ -53,7 +52,6 @@ test('version-download refusals after the count are logged with their tier, whic
     t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input instanceof Request ? input.url : input);
 
-        // The version read, then the archive of files the API keeps.
         if (url.startsWith('http://apis.test/') && url.includes('/datasets/spec_gone/')) {
             return Promise.resolve(problemReply(404, 'version_unknown'));
         }

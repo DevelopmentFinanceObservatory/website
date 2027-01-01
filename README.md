@@ -14,12 +14,13 @@ This repository is under active development. Interfaces, schemas, and data may c
 - `deploy/` holds the Dockerfile and the deploy notes.
 - `.github/workflows/` holds CI and the deploy workflows.
 - `docs/` holds the maintainer and endpoint documentation.
+- `motion-kit/` turns the site's pages into modules for demo films.
 
 The site talks to three neighbouring repositories: [`apis`](https://github.com/DevelopmentFinanceObservatory/apis) for search, datasets and graph queries, [`ai`](https://github.com/DevelopmentFinanceObservatory/ai) for the Studio agent and MCP servers, and [`infra`](https://github.com/DevelopmentFinanceObservatory/infra) for the Cloud Run services that run it. The org profile has the [full repository map](https://github.com/DevelopmentFinanceObservatory).
 
 ## Getting started
 
-You need Node 22.18 or newer and pnpm. `just doctor` checks both, and `just setup` installs dependencies and creates `.env.local` from `.env.example`.
+You need Node 22.18 or newer and pnpm. `just doctor` checks both.
 
 ```bash
 pnpm install
@@ -29,22 +30,24 @@ pnpm dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Only the dev apis proxy below needs access to ONE's Google Cloud project (`dev-fin-observatory`). What runs depends on which back ends you can reach:
+What runs depends on which back ends you can reach. Only the dev apis proxy needs access to ONE's Google Cloud project:
 
 - The static pages, `pnpm lint` and `pnpm typecheck` run with no configuration.
-- The data search and graph pages call the DFO apis service at `SEARCH_API_BASE`. `.env.example` points it at `http://localhost:8083`, where ONE maintainers run a `gcloud run services proxy` to the dev deployment; that proxy needs an account with invoker access in `dev-fin-observatory`, as `docs/development.md` describes. Without that access, point it at your own `apis` instance.
+- The data search and graph pages call the DFO apis service at `SEARCH_API_BASE`. `.env.example` points it at a proxy to the dev deployment, which ONE maintainers run (`docs/development.md`, "Reach the dev APIs"). Without that access, point it at your own `apis` instance.
 - The Studio needs an `ai` harness at `STUDIO_API_BASE` (default `http://localhost:8080`) and a `STUDIO_TOKEN`, which ONE issues for its own deployments. Run the `ai` repository locally to use it.
 - Accounts and saved conversations need local Postgres (`just db-up && just db-migrate`, with Docker or a Postgres 18 you already run) and your own OAuth client credentials for at least one sign-in provider.
 - `pnpm test` needs the local Postgres but nothing from the cloud.
 
-Without `DATABASE_URL`, the dev server logs a warning and keeps serving the pages that do not use the database. `docs/development.md` lists every variable and the full command set.
+Without `DATABASE_URL`, the dev server logs a warning and keeps serving the pages that do not use the database. `.env.example` explains every setting, and `just --list` every command.
 
 ## Documentation
 
 - [`docs/development.md`](docs/development.md): running locally, the database, code conventions, branches, releases and the deployed services.
 - [`docs/feedback.md`](docs/feedback.md): the feedback endpoint (`POST /api/feedback`), its sinks and the local development loop.
 - [`docs/analytics.md`](docs/analytics.md): usage events, Sentry and the Studio prompt allowance.
-- [`deploy/README.md`](deploy/README.md): the image build, migrations on deploy, GitHub variables and the runtime environment contract.
+- [`docs/design/api-keys.md`](docs/design/api-keys.md): how API keys and limits work, and why.
+- [`docs/share-export.md`](docs/share-export.md): what an old share contains, and the erasure of the old table.
+- [`deploy/README.md`](deploy/README.md): deployment, migrations, the Cloud Run Jobs, GitHub variables, and the runtime settings.
 
 ## Contributing
 

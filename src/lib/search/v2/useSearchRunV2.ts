@@ -1,46 +1,15 @@
 'use client';
 
 /**
- * One v2 search run (route 4's answer stream) and the actions on its parts,
- * as run.ts's state. See run.ts for the phases, the Studio route and how an
- * action's part shows in place.
- *
- * - `run(question, { studioRouting })` asks a typed question; `studioRouting`
- *   asks for the Studio route. `ask(request)` runs an alternative's own
- *   route 4 request as given. Either replaces the run, aborting everything
- *   in flight: the stream, every part action and every preview read.
- * - `dataset(index, id)` asks route 4 for dataset `id`'s described part and
- *   shows it at `index`. `edit(index, edit)` posts the edit to route 5 and
- *   does the same for the dataset it stored. `askPart(index, request)` sends
- *   route 4 a part's own one-part request and shows the part it answers at
- *   `index`. Each leaves every other part as it is. A second action on an
- *   index aborts the first.
- * - `options(dataset, role, pageToken?, currency?)` reads a page of a role's
- *   options (route 7), `currency` naming whose base years `base_year`
- *   lists, once per dataset, role, currency and page within a run, only
- *   when asked, with whether the page is `complete`. A page route 7 answers
- *   `partial: true`, cut short by a read that did not finish, is read again
- *   next time, as is a page whose read failed, but for a refusal that stands
- *   (run.ts's isFinal), which is kept as the page's answer. A new run or a
- *   reset reads every page afresh. Each run's
- *   `options` is a new function, so a picker keyed on it (useOptionPicker)
- *   starts over with the run. A read is cancelled by a new run, a reset,
- *   leaving the page, and a read of another page of the same list.
- * - `preview(dataset)` reads the first page of a dataset's rows into
- *   `previews`, only when asked: route 8 for the stored version, waiting
- *   PREVIEW_WAIT_SECONDS, then route 11, each within PREVIEW_DEADLINE_MS. A
- *   202 names a build job: the preview waits the `Retry-After` and reads the
- *   job (route 12) until PREVIEW_JOB_DEADLINE_MS, and keeps the job, so a
- *   preview asked again joins it and posts no new version request. One read
- *   per dataset in a run; a failed read can be asked again.
- * - `move` is what the page does with the Studio route (routeMoveV2): it
- *   holds from `interpretation` on, before any part.
- *
- * A definite part's own `preview` object is its latest reading; the answer
- * carries no rows, and a run reads none unless `preview` asks.
- *
- * A stream that stalls or is cut fails the run (stream.ts's
- * AnswerStreamError), as does a problem.
+ * One v2 search run and the actions on its parts, as run.ts's state.
+ * A new run aborts everything in flight, and a second action on a part's index aborts the first.
+ * Each part action leaves every other part as it is.
+ * Options are read once per page within a run. A page cut short or failed is read again, but a
+ * refusal that stands (`isFinal`) is kept. `options` is a new function in each run, so a picker
+ * keyed on it starts over.
+ * A preview is read only when asked. After a 202 it follows the build's job until
+ * `PREVIEW_JOB_DEADLINE_MS` and keeps the job, so a preview asked again joins it and posts no new
+ * version request.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -71,16 +40,13 @@ import { refusalRetryable } from '../refusalRetryable.ts';
 import { AnswerStreamError, type AnswerStreamRequest, resolveStreamV2 } from './stream.ts';
 import type { AnswerRequest, Edit, Problem, SpecId } from './types.ts';
 
-/** The longest a preview's version request and rows read take together. */
 export const PREVIEW_DEADLINE_MS = 10_000;
 
-/** The longest a preview follows a pending version's job, from the 202. A
- *  preview that runs out keeps the job, and asking again reads it. */
+/** The longest a preview follows a pending version's job, from the 202. */
 export const PREVIEW_JOB_DEADLINE_MS = 60_000;
 
 const isAbort = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError';
 
-/** What a request asks, for a message: its base dataset, or its words. */
 const askKeyOf = (request: AnswerRequest): string =>
     request.base !== undefined
         ? request.base
@@ -91,18 +57,13 @@ const askKeyOf = (request: AnswerRequest): string =>
 const errorMessage = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
 
-/** A refusal on the version path (versionRequest.ts's VersionPathError):
- *  an Error with the HTTP status and the problem's code. */
 const isStatusError = (
     error: unknown,
 ): error is Error & { status: number; code: unknown; problem?: Problem } =>
     error instanceof Error && 'status' in error && typeof error.status === 'number';
 
-/**
- * `error` as a RunFailure: the problem when the API sent one, or a status
- * and code; an unreadable failure with the status for a response with
- * neither; else a stream, preview or transport failure.
- */
+/** The problem when the API sent one, or a status and code, and `unreadable` for a response with
+ *  neither. Any other error is a stream, preview or transport failure. */
 export const failureOf = (error: unknown): RunFailure => {
     if (error instanceof AnswerStreamError) {
         return { kind: 'transport', code: error.code, message: error.message };
@@ -152,21 +113,14 @@ export const useSearchRunV2 = ({
 }: { guestOutOfPrompts?: boolean } = {}) => {
     const [state, setState] = useState(IDLE_RUN);
 
-    // Each run has a number; a callback from an older run sends nothing.
     const runOp = useRef(0);
     const runController = useRef<AbortController | null>(null);
-    // Per part index: the latest action's number and controller.
     const partOps = useRef(new Map<number, { op: number; controller: AbortController }>());
-    // The datasets this run has asked a preview of.
     const previewed = useRef(new Set<SpecId>());
-    // The job path of each dataset whose preview got a 202. A preview asked
-    // again reads the job and posts no new version request.
     const previewJobs = useRef(new Map<SpecId, string>());
-    // Route 7's reads in flight, by the list they read (dataset, role and
-    // currency): a read of another page of the list takes the place of one
-    // still open, and a new run, a reset or leaving the page ends them all.
+    // Route 7's reads in flight, by list (dataset, role and currency), so a read of another page of
+    // a list replaces the one still open.
     const optionReads = useRef(new Map<string, { key: string; controller: AbortController }>());
-    // Route 7's pages read in this run; a new run or a reset starts empty.
     const [optionPages, setOptionPages] = useState(() => new Map<string, Promise<OptionsRead>>());
 
     const stopOptionReads = useCallback(() => {
@@ -243,8 +197,8 @@ export const useSearchRunV2 = ({
 
     const ask = useCallback((request: AnswerStreamRequest) => startRun(request), [startRun]);
 
-    /** Abort the action in flight at `index` and start another; its sender
-     *  sends nothing once a newer action or run has started. */
+    /** Aborts the action in flight at `index`. The returned sender does nothing once a newer action
+     *  or run has started. */
     const beginPart = useCallback(
         (index: number) => {
             const op = runOp.current;
@@ -389,7 +343,6 @@ export const useSearchRunV2 = ({
             previewed.current.add(dataset);
             send({ type: 'previewStart', dataset });
 
-            // Each phase has its own deadline; every one ends with the run.
             const within = (ms: number) => {
                 const limit = AbortSignal.timeout(ms);
 
@@ -452,14 +405,12 @@ export const useSearchRunV2 = ({
                     rows,
                 });
             })().catch((error: unknown) => {
-                // A read from a run already replaced leaves the current
-                // run's previews alone.
+                // A read from a replaced run leaves the current run's previews alone.
                 if (runOp.current !== op) {
                     return;
                 }
 
-                // A job that failed is built again by the next ask; one
-                // still pending is read again.
+                // A failed job is built again by the next ask, and one still pending is read again.
                 if (error instanceof DatasetsRequestError) {
                     previewJobs.current.delete(dataset);
                 }
@@ -490,8 +441,6 @@ export const useSearchRunV2 = ({
                 return cached;
             }
 
-            // A read of another page of the list takes the place of one
-            // still open.
             const list = JSON.stringify([datasetId, axis, currency ?? null]);
             const open = optionReads.current.get(list);
 
@@ -512,8 +461,8 @@ export const useSearchRunV2 = ({
                 }
             };
 
-            // A failed or aborted read, or a partial page, is asked again
-            // next time. A refusal that stands is kept.
+            // A failed or aborted read, or a partial page, is asked again next time. A refusal that
+            // stands is kept.
             read.then(
                 ({ complete }) => {
                     settled();

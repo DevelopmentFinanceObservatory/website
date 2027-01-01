@@ -9,7 +9,6 @@ import { count, ofMembers } from '@/lib/graphExplorer/counts';
 
 import type { LensEntry, ValuesUsed } from '@/lib/graphExplorer/model';
 
-/** The dataset filter's answer for each id, or null when no single dataset is chosen. */
 export const useLens = (
     datasetId: string | null,
     ids: readonly string[],
@@ -21,18 +20,11 @@ export const useLens = (
 
 type FocusEntryProps = {
     id: string;
-    /** The chosen dataset's use of the entry; null with no dataset chosen. */
     lens: LensEntry | null;
     datasetLabel: string | null;
-    /** The members of the entry's value list a centred dataset uses. */
     values?: ValuesUsed | null;
 };
 
-/**
- * One entry of a box or list: a link that centres the term. With a dataset
- * chosen, an entry it uses is marked with its StatVar count there (or, for a value
- * list, how many members it uses) and an entry it does not use is dimmed.
- */
 const FocusEntry = ({ id, lens, datasetLabel, values }: FocusEntryProps) => {
     const unused = lens !== null && !lens.used;
 

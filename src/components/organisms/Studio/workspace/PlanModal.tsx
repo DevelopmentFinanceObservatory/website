@@ -16,18 +16,12 @@ type PlanModalProps = {
     view: PlanView;
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    // The plan awaiting review, with its answers. An approved plan
-    // (read-only) passes none of these.
     plan?: PlanState;
     onApprove?: () => void;
     onCancel?: () => void;
-    // Switches a scope choice to another option. Left out where the viewer
-    // cannot change the plan (a guest).
     onSwitch?: (choiceId: string, optionId: string) => void;
 };
 
-/** Every step on the dot rail, folded to its label. The step that gives the
- *  answer starts open and carries a filled dot. */
 const Steps = ({ view }: { view: PlanView }) => {
     const [openKeys, setOpenKeys] = useState(
         () => new Set(view.steps.filter((step) => step.givesAnswer).map((step) => step.key)),
@@ -89,13 +83,6 @@ const Steps = ({ view }: { view: PlanView }) => {
     );
 };
 
-/**
- * The full plan: what it counts, the scope choices (switchable on a live
- * plan) with why the plan holds each, what to keep in mind, the steps folded
- * to labels with the answer step open, then the planner's other decisions.
- * A live plan's footer asks to approve. An approved plan opens read-only
- * from the pill under its answer.
- */
 const PlanModal = ({
     view,
     open,
@@ -151,8 +138,6 @@ const PlanModal = ({
                 />
                 <section className={styles.section}>
                     <p className={styles.sectionHead}>Steps</p>
-                    {/* A switch can move the answer step, and the open set
-                        starts again from the new one. */}
                     <Steps key={answerKey} view={view} />
                 </section>
                 {view.others.length > 0 && (

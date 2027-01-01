@@ -1,11 +1,3 @@
-/**
- * The Prompt layout's shell state: whether the session panel shows, focus
- * mode, the panel's page trail, the card the pointer rests on, and the
- * reader's choice for the reply sheet. Pure, so the rules run under
- * `node --test`.
- */
-
-/** A page of the session panel. The overview is the empty trail. */
 export type PanelPage =
     | { kind: 'turn'; turn: number }
     | { kind: 'stage'; turn: number }
@@ -13,47 +5,33 @@ export type PanelPage =
     | { kind: 'card'; id: string }
     | { kind: 'source'; id: string };
 
-/** The reply sheet: `auto` follows the reply, the others are the reader's choice. */
 export type Sheet = 'auto' | 'open' | 'folded' | 'thread';
 
 export type ShellState = {
-    /** The reader's own panel choice, null until they make one. */
     panelChoice: boolean | null;
     focus: boolean;
-    /** Panel pages, the one shown last. */
     trail: PanelPage[];
     pointedCard: string | null;
-    /** The page turn of the plan whose cards the panel lights on the canvas
-     *  (a plan line under the pointer or focus), null for none. */
     litPlan: number | null;
     sheet: Sheet;
-    /** The question turn `sheet` was chosen for; a choice holds only on its
-     *  own turn. */
+    /** A choice counts only on the turn it was made for. */
     sheetTurn: number | null;
 };
 
 export type ShellAction =
-    /** The `Session panel` button; `shown` is whether the panel shows now. */
     | { type: 'panel.toggle'; shown: boolean }
-    /** Closes the panel that overlays the canvas without recording a choice,
-     *  so a wider window opens it by the card rule again. */
+    /** Records no choice, so a wider window opens the panel by the card rule again. */
     | { type: 'panel.dismiss' }
-    /** Pushes a page, opens the panel and leaves focus mode. */
     | { type: 'panel.show'; page: PanelPage }
-    /** Swaps the page on top (a card replaced by a new id). */
     | { type: 'panel.replace'; page: PanelPage }
     | { type: 'panel.back' }
     | { type: 'panel.home' }
-    /** The canvas selection moved from the card `was` to the card `id`
-     *  (null: none). `shown` is whether the panel shows now. */
     | { type: 'card.select'; id: string | null; was: string | null; shown: boolean }
     | { type: 'focus.set'; on: boolean }
     | { type: 'point'; card: string | null }
     | { type: 'plan.light'; turn: number | null }
-    /** The reader's sheet choice for the question at `turn`. */
     | { type: 'sheet.set'; sheet: Sheet; turn?: number }
-    /** A new question: the sheet follows the reply again. An open panel
-     *  page stays. */
+    /** The sheet follows the reply again. An open panel page stays. */
     | { type: 'question.sent' }
     | { type: 'session.reset' };
 
@@ -67,15 +45,13 @@ export const initialShell: ShellState = {
     sheetTurn: null,
 };
 
-/** Escape handler orders: the shell calls the highest registered order first. */
+/** The shell calls the highest registered order first. */
 export const ESCAPE_PICKER = 40;
 export const ESCAPE_CARD_PAGE = 30;
 export const ESCAPE_PANEL_PAGE = 20;
 export const ESCAPE_DOCK_SHEET = 10;
-/** Below PANEL_OVERLAY_BELOW: closes the panel that overlays the canvas. */
 export const ESCAPE_OVERLAY_PANEL = 5;
 
-/** The panel's width and the gutter around the regions, in CSS px. */
 export const PANEL_WIDTH = 280;
 export const SHELL_GUTTER = 10;
 
@@ -91,7 +67,6 @@ export const samePage = (a: PanelPage, b: PanelPage): boolean => {
 export const shellReducer = (state: ShellState, action: ShellAction): ShellState => {
     switch (action.type) {
         case 'panel.toggle':
-            // The button in focus mode leaves focus and opens the panel.
             if (state.focus) return { ...state, focus: false, panelChoice: true };
 
             return { ...state, panelChoice: !action.shown };
@@ -115,12 +90,10 @@ export const shellReducer = (state: ShellState, action: ShellAction): ShellState
         case 'panel.home':
             return state.trail.length === 0 ? state : { ...state, trail: [] };
         case 'card.select': {
-            // A panel that is closed stays closed, with its trail as it was.
             if (!action.shown) return state;
 
             const top = state.trail.at(-1);
 
-            // The selection cleared: the page of the card it held gives way.
             if (action.id === null) {
                 return top?.kind === 'card' && top.id === action.was
                     ? { ...state, trail: state.trail.slice(0, -1) }
@@ -129,8 +102,6 @@ export const shellReducer = (state: ShellState, action: ShellAction): ShellState
 
             if (top?.kind === 'card' && top.id === action.id) return state;
 
-            // A card's page takes the place of another card's, and joins the
-            // trail over any other page.
             const under = top?.kind === 'card' ? state.trail.slice(0, -1) : state.trail;
 
             return { ...state, trail: [...under, { kind: 'card', id: action.id }] };
@@ -159,31 +130,20 @@ export const shellReducer = (state: ShellState, action: ShellAction): ShellState
     }
 };
 
-/**
- * Whether the session panel shows: closed in focus mode, else the reader's
- * choice when they made one, else open once the canvas holds a card. A
- * panel that overlays the canvas (`overlay`, a narrow window) opens only
- * when the reader or a card asks for it.
- */
+/** A panel that overlays the canvas opens only when the reader or a card asks for it. */
 export const panelShows = (state: ShellState, cardCount: number, overlay = false): boolean => {
     if (state.focus) return false;
 
     return state.panelChoice ?? (!overlay && cardCount > 0);
 };
 
-/** The card whose page is on top of the panel's trail. */
 export const heldCard = (state: ShellState): string | null => {
     const top = state.trail.at(-1);
 
     return top?.kind === 'card' ? top.id : null;
 };
 
-/**
- * How long, in ms, the dock's region above the field takes to change height
- * from `from` to `to` px when its sheet changes: 2 ms per px growing, between
- * 150 and 270 ms, and 1.4 ms per px shrinking, between 140 and 190 ms. A
- * change of 24 px or less takes no tween, and gives 0.
- */
+/** In ms, for a change from `from` to `to` px. A change of 24 px or less takes no tween. */
 export const sheetTweenDuration = (from: number, to: number): number => {
     const change = to - from;
 
@@ -201,11 +161,10 @@ export const sheetTweenDuration = (from: number, to: number): number => {
 export type Box = { left: number; top: number; width: number; height: number };
 
 /**
- * Where the prompt box rests on arrival from the landing, in px from the
- * window's top left: 52 design px tall, `min(600, canvas width - 40)` wide,
- * centred on the canvas frame, 30 above the window's foot. The canvas frame
- * runs from the left gutter to `panelSpace` from the right. `unit` is px
- * per design px (the root font size over 16).
+ * Where the prompt box rests on arrival from the landing, in px from the window's top left: 52
+ * design px tall, `min(600, canvas width - 40)` wide, centred on the canvas frame, 30 above the
+ * window's foot. The canvas frame runs from the left gutter to `panelSpace` from the right. `unit`
+ * is px per design px.
  */
 export const dockArrival = ({
     width,
@@ -231,13 +190,11 @@ export const dockArrival = ({
     };
 };
 
-/** A plan as litCards reads it: its page turn and its cards on the canvas. */
 type LitPlan = { turn: number; cards: readonly string[] };
 
 /**
- * The cards the canvas outlines as one plan's: the pointed card's plan
- * siblings (the pointed card takes no outline), and, while the panel shows,
- * the cards of the plan on its page or under the pointer in its overview.
+ * The pointed card's plan siblings, and, while the panel shows, the cards of the plan on its page
+ * or under the pointer in its overview.
  */
 export const litCards = ({
     state,
@@ -269,12 +226,7 @@ export const litCards = ({
     return [...lit];
 };
 
-/**
- * Where the Prompt canvas's view goes to centre board point (`cx`, `cy`) in a
- * view of `view`'s size, held inside the scroll range (`max`, the largest
- * scroll position on each axis) so a glide sent towards an edge eases all
- * the way to it.
- */
+/** Kept inside the scroll range (`max`) so a glide sent towards an edge eases all the way to it. */
 export const flyTarget = ({
     cx,
     cy,

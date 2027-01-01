@@ -18,8 +18,6 @@ import type { Question } from '@/lib/studio/questions';
 import type { ReplyStream } from '@/lib/studio/replyStream';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 
-/** What a reply's card chips need: the cards, their names and the way to
- *  each on the canvas. */
 export type ChipActions = {
     titles: Record<string, string>;
     views: Record<string, CardView>;
@@ -30,7 +28,6 @@ export type ChipActions = {
 
 const ignore = () => {};
 
-// Tables and code blocks scroll sideways inside the reply.
 const markdownComponents: Components = {
     table: ({ children }) => (
         <div className={styles.wide}>
@@ -47,10 +44,11 @@ const Markdown = memo(function Markdown({ text }: { text: string }) {
     );
 });
 
-/** Page turn `turn`'s reply as Markdown, with the words streamed in since
- *  the transcript's last commit (useStreamedText), and nothing before the first.
- *  While it streams, each finished block keeps its rendering and only the
- *  last one renders again. */
+/**
+ * Page turn `turn`'s reply as Markdown, with the words streamed in since the transcript's last
+ * commit (useStreamedText). While it streams, each finished block keeps its rendering and only the
+ * last one renders again.
+ */
 const ReplyText = ({
     text: committed,
     turn,
@@ -82,11 +80,11 @@ const ReplyText = ({
     );
 };
 
-/** A reply as the chat draws one: Markdown, the feedback controls, the
- *  approved plan's pill and the question's card chips. `named` is a card
- *  the dock names already, just below the reply (the selected card's chip
- *  in the input row): a reply whose only card it is draws no chip for it.
- *  A reply with several cards lists them all, so its count holds. */
+/**
+ * A reply as the chat draws one. `named` is a card the dock names already, just below the reply: a
+ * reply whose only card it is draws no chip for it. A reply with several cards lists them all, so
+ * its count is right.
+ */
 const ReplyContent = ({
     question,
     stream,
@@ -103,7 +101,6 @@ const ReplyContent = ({
     named?: string | null;
 }) => {
     const widgets = chips.widgets.filter((widget) => widget.turn === question.turn);
-    // What the reply's cards show since a card change redrew them.
     const note = changeNote(widgets, (card) => chips.titles[card.id] ?? widgetTitle(card));
 
     return (
@@ -125,8 +122,6 @@ const ReplyContent = ({
                 views={chips.views}
                 onCanvas={chips.onCanvas}
                 onGo={chips.onGo}
-                // A chip in the reply names its card and flies to it; the
-                // card's own head and the panel add and remove cards.
                 readOnly
                 onAdd={ignore}
                 onRemove={ignore}
@@ -135,9 +130,6 @@ const ReplyContent = ({
     );
 };
 
-/** The open reply: the question's head with `All N questions` and the fold
- *  chevron, then the scrolling body. The body remounts, at its top, when
- *  the question it shows changes. */
 export const ReplySheet = ({
     question,
     count,
@@ -151,20 +143,16 @@ export const ReplySheet = ({
 }: {
     question: Question;
     count: number;
-    /** The streaming reply's text since the transcript's last commit. */
     stream: ReplyStream;
-    /** The turn ended in an error: its text shows without the feedback
-     *  actions. */
     failed: boolean;
     streaming: boolean;
     chips: ChipActions;
-    /** The selected card, when the input row shows its chip. */
     named: string | null;
     onThread: () => void;
     onFold: () => void;
 }) => (
-    // The scrolling body is the `Reply` region; a second landmark of that
-    // name around it would repeat it.
+    // The scrolling body is the `Reply` region, and a second landmark of that name around it would
+    // repeat it.
     <section className={styles.sheet}>
         <div className={styles.sheetHead}>
             {question.about && (
@@ -198,7 +186,6 @@ export const ReplySheet = ({
             className={styles.scroll}
             role="region"
             aria-label="Reply"
-            // The body scrolls, and a keyboard reader scrolls it from here.
             tabIndex={0}
         >
             <ReplyContent
@@ -213,7 +200,6 @@ export const ReplySheet = ({
     </section>
 );
 
-/** Every question with its reply, opened at its foot. */
 export const ThreadSheet = ({
     questions,
     stream,
@@ -223,12 +209,8 @@ export const ThreadSheet = ({
     onClose,
 }: {
     questions: Question[];
-    /** The streaming reply's text since the transcript's last commit. */
     stream: ReplyStream;
-    /** The turn still streaming, null when none is. */
     runningTurn: number | null;
-    /** The question to open on, at the top with focus; null opens at the
-     *  foot. */
     focusTurn: number | null;
     chips: ChipActions;
     onClose: () => void;
@@ -254,8 +236,7 @@ export const ThreadSheet = ({
 
         el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top;
 
-        // A frame later, so the focus lands after any the press that asked
-        // for this question queued for the field.
+        // A frame later, so the focus lands after any that the press queued for the field.
         const frame = requestAnimationFrame(() => item.focus({ preventScroll: true }));
 
         return () => cancelAnimationFrame(frame);
@@ -280,8 +261,8 @@ export const ThreadSheet = ({
                 ref={body}
                 className={classNames(styles.scroll, styles.thread)}
                 role="log"
-                // Replies stream into the log; the shell's one live region
-                // says when an answer starts and when it is ready.
+                // Replies stream into the log, and the shell's one live region says when an answer
+                // starts and when it is ready.
                 aria-live="off"
                 tabIndex={0}
             >
@@ -290,8 +271,6 @@ export const ThreadSheet = ({
                         key={question.turn}
                         className={styles.threadItem}
                         data-turn={question.turn}
-                        // Focus lands here when the reader asks to read
-                        // this question at the prompt.
                         tabIndex={-1}
                     >
                         {question.about && (

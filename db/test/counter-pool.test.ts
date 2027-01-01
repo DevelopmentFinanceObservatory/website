@@ -84,8 +84,8 @@ test('the counter pool bounds locked and queued counter work without blocking th
                 0,
             );
 
-            // The row remains locked, so this proves a timed-out counter does not
-            // make the counter pool wait behind it before serving another key.
+            // The row stays locked, so this fails if a timed-out counter makes the pool wait behind
+            // it before serving another key.
             assert.equal((await countHit(counterDb, 'api:after-timeout', 10, 60)).allowed, true);
         },
     );

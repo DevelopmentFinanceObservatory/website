@@ -1,9 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// A live share's card while its data loads shows the outline of what will
-// be drawn, in the card's own line colour, with a light band sweeping across
-// (the chat status line's sweep, at its pace).
 .bone {
     display: block;
     flex-shrink: 0;
@@ -25,20 +22,16 @@
     height: rem(16.8);
 }
 
-// Where the stat card's number sits.
 .boneNumber {
     width: rem(96);
     height: rem(26);
 }
 
-// Where a chart's plot or a table's rows sit, filling all the room the card
-// has.
 .boneBody {
     flex: 1 1 auto;
     min-height: 0;
 }
 
-// The line where the source will be, at the card's foot.
 .status {
     @include font-size(12px, 1.3);
 
@@ -67,8 +60,6 @@
     }
 }
 
-// A card whose refresh failed has an empty, dashed face with one sentence,
-// so it reads as a card that was not drawn.
 .failed {
     border-style: dashed;
 }
@@ -90,7 +81,6 @@
     letter-spacing: -0.01em;
 }
 
-// The chat status line's Stop pill, on the card's own colours.
 .retry {
     @include font-size(11px, 1);
 

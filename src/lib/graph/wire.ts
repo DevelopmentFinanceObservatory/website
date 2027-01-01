@@ -1,8 +1,4 @@
-/**
- * The source documents of the Graph API that the Sources pages read, with the members the site
- * reads. `/v2` serves the same bodies inside its nodes, where the contract leaves them open
- * objects.
- */
+/** The members the site reads. The contract leaves these documents open objects. */
 
 import type { DataCommonsRef, GraphRef } from '../search/v1Wire.ts';
 

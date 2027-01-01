@@ -1,7 +1,3 @@
-/**
- * `load.ts`: when the loader waits for a document still being built, and the
- * error it raises for each other failure, over a scripted fetch and clock.
- */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
@@ -86,7 +82,6 @@ test('only a 503 or a 429 that carries Retry-After is retried', () => {
     assert.equal(retryDelay({ status: 500, retryAfter: null, waitedMs: 0, nowMs: 0 }), null);
 });
 
-/** A fetch answering from a script, a clock the sleeps advance, and the waits it saw. */
 const rig = (answers: (() => Response)[]) => {
     let clock = 0;
     const waits: number[] = [];
@@ -314,7 +309,6 @@ test('an abort rejects with the signal reason, not a LoadError', async () => {
     await assert.rejects(waiting, (error: unknown) => error === reason);
 });
 
-/** A fetch that answers only when its signal aborts, rejecting with the signal's reason. */
 const stalled = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> =>
     new Promise((_resolve, reject) => {
         const signal = init?.signal;
@@ -353,7 +347,6 @@ test('a load that outlasts its overall bound fails as a timeout', async () => {
     assert.ok(calls >= 1);
 });
 
-/** A node view whose centre and neighbour are nodes of the schema fixture. */
 const nodeViewBody = () => {
     const [centre, neighbour] = (schemaBody() as { nodes: unknown[] }).nodes;
     return { generation: 'g', centre, nodes: [neighbour], capped: [] };
@@ -411,7 +404,6 @@ test('a node view refused with node_not_held, origin_not_served, a bare 404, nod
         [internal('graph_not_advancing'), NOT_ADVANCING],
     ];
     for (const [refusal, expected] of rows) {
-        // A view scripted after the refusal is what a retry would read.
         const { options, waits, urls } = rig([refusal, () => json(nodeViewBody())]);
         assert.equal(await loadNodeView('Person', options), expected);
         assert.deepEqual(waits, []);
@@ -463,7 +455,6 @@ test('a dcid with a dot segment, which a URL would resolve away, is not held, wi
     assert.equal(nodeViewUrl('dc/x.y..z'), '/api/graph-explorer/schema/node/dc/x.y..z');
 });
 
-/** A shared load over a load the test settles by hand, and every state it published. */
 const sharedRig = () => {
     const runs: {
         signal: AbortSignal;
@@ -571,7 +562,6 @@ test('a shared load answered not held publishes it, and a retry leaves it alone'
     assert.equal(runs.length, 1);
 });
 
-/** Keyed loads the test settles by hand, with every key's runs and published states. */
 const keyedRig = () => {
     const runs: { key: string; signal: AbortSignal; settle: (value: string) => void }[] = [];
     const states: [string, Servable<string> | null][] = [];
@@ -617,11 +607,9 @@ test('a keyed load that finished survives every release and is never asked for a
     assert.deepEqual(states.at(-1), ['Person', { status: 'ready', value: 'view' }]);
 });
 
-// The gateway's retirement check, loaded once the server-only shim is in place.
+// Loaded once the server-only shim is in place.
 const { retiredRoute } = await import('../../proxy/retiredRoutes.ts');
 
-// Every request the Explorer makes, built by the functions that make it,
-// and the v2 graph paths beside them.
 const explorerRequests = (): { method: string; url: string }[] => [
     ...[SCHEMA_URL, USAGE_URL, BASE_USAGE_URL, UN_USAGE_URL, TERMS_URL, UN_TERMS_URL].map(
         (url) => ({ method: 'GET', url }),
@@ -655,7 +643,6 @@ test('no path the Explorer requests is retired', () => {
         );
     }
 
-    // The matcher does catch a retired path.
     assert.notEqual(legacyRoute('GET', `/api/datasets/spec_${'a'.repeat(32)}`), null);
 });
 

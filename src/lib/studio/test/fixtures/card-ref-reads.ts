@@ -1,8 +1,6 @@
 /**
- * Component reads (`GET /api/presentation/components/{id}?revision=N`) for
- * the card reference match, one array per component with revision 1 first,
- * and cards in the shape Studio stored before `ref`: values in `csv`, no
- * `data`, `ref` or `frame`.
+ * One array per component with revision 1 first, and cards in the shape Studio stored before `ref`:
+ * values in `csv`, no `data`, `ref` or `frame`.
  */
 import type { ComponentRead, StoredCard } from '../../cardRefMatch.ts';
 import type { FactSummary } from '../../wire.ts';
@@ -144,12 +142,10 @@ const statRead = (id: string, revision: number): ComponentRead =>
         }),
     );
 
-/** A stat card with one revision. */
 export const statReads: ComponentRead[] = [statRead(STAT, 1)];
 
 const TWICE = 'cmp_01M3KK0ZXJ24DJFK401ZVTW7MK';
 
-/** A stat card whose two revisions draw the same card. */
 export const sameTwiceReads: ComponentRead[] = [statRead(TWICE, 1), statRead(TWICE, 2)];
 
 export const reads: Record<string, ComponentRead[]> = {
@@ -159,7 +155,6 @@ export const reads: Record<string, ComponentRead[]> = {
     [TWICE]: sameTwiceReads,
 };
 
-/** The chart as stored before `ref`, drawn from each of its revisions. */
 export const csvCharts: StoredCard[] = [
     ['Health spending in Kenya', TWO_YEARS] as const,
     ['Health spending in Kenya', THREE_YEARS] as const,
@@ -182,7 +177,6 @@ export const csvCharts: StoredCard[] = [
     };
 });
 
-/** The table as stored before `ref`, drawn from its first revision. */
 export const csvTable: StoredCard = {
     kind: 'table',
     id: TABLE,
@@ -211,7 +205,6 @@ const SKETCH_CSV = 'series,period,value\nNigeria,1960,37.207\nNigeria,2023,52.72
  *  first and last value over the window. */
 export const csvStatCard: StoredCard = csvStat(STAT, SKETCH_CSV);
 
-/** The same card on the component whose two revisions draw alike. */
 export const csvSameTwiceCard: StoredCard = csvStat(TWICE, SKETCH_CSV);
 
 /** A stat card whose `csv` the statistics upgrade replaced. */

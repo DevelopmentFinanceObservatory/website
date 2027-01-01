@@ -18,7 +18,6 @@
         cursor: pointer;
     }
 
-    // The lead, source line and note, a step under the summary.
     p {
         @include font-size(13px, 1.45);
 

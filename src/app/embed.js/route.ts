@@ -1,10 +1,7 @@
 import { embedHostScript } from '@/lib/studio/embedScript';
 
-// The host script copied embed code loads (lib/studio/embedScript). Pasted
-// code keeps this address for years, so it carries no version or hash, and
-// the script and the messages it handles change only by addition. An hour of
-// browser cache, then a revalidation in the background, gets a fix to host
-// pages within a day.
+// Pasted code keeps this address for years, so the script and the messages it handles change only
+// by addition. An hour of cache, then a background revalidation, gets a fix out within a day.
 export const dynamic = 'force-static';
 
 const SCRIPT = embedHostScript();

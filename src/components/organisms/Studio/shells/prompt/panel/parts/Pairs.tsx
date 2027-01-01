@@ -8,13 +8,11 @@ export type PairRow = {
     label: string;
     /** The row is left out when this is null, empty or an empty list. */
     value: ReactNode;
-    /** A control floated at the right of the value's first line. */
     action?: ReactNode;
-    /** Content under the row across both columns, such as a picker. */
     below?: ReactNode;
 };
 
-// A label longer than this goes above its value, at the row's full width.
+// A label with more characters than this goes above its value, at the row's full width.
 const STACK_AFTER = 14;
 
 const present = (value: ReactNode): boolean =>
@@ -24,9 +22,6 @@ const present = (value: ReactNode): boolean =>
     value !== '' &&
     !(Array.isArray(value) && value.length === 0);
 
-/** Label and value rows on one label column shared by the rows, at most 96
- *  px wide; a long label sits above its value. Nothing is drawn for an empty
- *  value. */
 export const Pairs = ({ rows, className }: { rows: PairRow[]; className?: string }) => {
     const shown = rows.filter((row) => present(row.value));
 

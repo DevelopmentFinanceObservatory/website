@@ -1,9 +1,3 @@
-/**
- * `downloadAllowance` counts a download click as the proxy counts any
- * anonymous site call: per visitor with a valid visitor token, else on the
- * address's cookieless count, and names the tier it spent and, on a 429,
- * whose count refused it.
- */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
@@ -45,8 +39,6 @@ test('downloadAllowance: counts per visitor with a valid visitor token, else on 
 
         return verdict(limit);
     };
-    // Logs the counts of each plan, the call's own then the address's
-    // backstop, and refuses on the call's own count when `allowed` is false.
     accessDeps.admit = async (plan) => {
         const [surface, kind] = plan.minute.key.split(':');
 
@@ -104,7 +96,6 @@ test('downloadAllowance: counts per visitor with a valid visitor token, else on 
     assert.equal(refused.refusal?.status, 429);
     assert.equal((await refused.refusal!.json()).code, 'rate_limited');
     assert.equal(refused.headers['Retry-After'], '30');
-    // Whose count refused the click, which the share download's text names.
     assert.equal(refused.scope, 'address');
     assert.equal(refusedVisitor.scope, 'visitor');
 });

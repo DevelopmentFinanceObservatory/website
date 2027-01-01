@@ -17,8 +17,6 @@ import {
     type Withheld,
 } from '@/lib/studio/withdrawnCards';
 
-/** What a conversation opens with: the turns its save says are hidden, and for
- *  each address of withdrawn data the first turn asked after it was found. */
 export type Opening = { turns: number[]; askedFrom: Record<string, number> };
 
 export const openingOf = ({ withheld }: SavedConversation): Opening => ({
@@ -26,13 +24,12 @@ export const openingOf = ({ withheld }: SavedConversation): Opening => ({
     askedFrom: withheld?.askedFrom ?? {},
 });
 
-// `behind` holds, for each address asked for, the turns its cards stood
-// behind when the check started, since a card can move on before the answer.
+// `behind` has, for each address asked for, the turns its cards stood behind when the check
+// started, since a card can move on before the answer.
 const checksOf = (opening: Opening | null) => ({
     opening,
     behind: new Map<string, number[]>(),
     found: new Set<string>(),
-    // The addresses that have not answered.
     open: new Set<string>(),
     pending: Promise.resolve(),
 });
@@ -50,11 +47,10 @@ const withFound = (
 });
 
 /**
- * A reopened conversation without the figures that were withdrawn since. Its
- * cards come from the saved copy and then from the harness's, so each card is
- * checked as it arrives. `opening` is a new object for each conversation
- * reopened, whose cards are checked afresh, and null for a new conversation.
- * `asked` is the first turn asked or answered since, or Infinity before one is.
+ * A reopened conversation without the figures withdrawn since. Its cards come from the saved copy
+ * and then from the harness's, so each is checked as it arrives. `opening` is a new object for each
+ * conversation reopened, and null for a new conversation. `asked` is the first turn asked or
+ * answered since, or Infinity before one is.
  */
 export const useWithdrawnCards = (
     {
@@ -123,8 +119,7 @@ export const useWithdrawnCards = (
         check.pending = Promise.all([check.pending, answered]).then(() => undefined);
     }, [widgets, messages, activity, opening, askedFrom]);
 
-    /** What is left out once every check has answered. `within` bounds the wait
-     *  in ms, after which data that has not answered is left out too. */
+    /** `within` bounds the wait in ms, after which data that has not answered is left out too. */
     const settled = useCallback(
         async (within?: number): Promise<Withheld> => {
             const check = checks.current;
@@ -143,7 +138,6 @@ export const useWithdrawnCards = (
         },
         [withheld, asked],
     );
-    /** What a save keeps of it (SavedConversation.withheld). */
     const mark = useMemo(
         () =>
             withheld.turns.size === 0

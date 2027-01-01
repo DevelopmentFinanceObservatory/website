@@ -1,9 +1,8 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// In the `reset` cascade layer, which every layered stylesheet outranks
-// (Tailwind and Fumadocs on /docs) and every unlayered site rule does too.
-// The docs stylesheet names `reset` first in the layer order.
+// Every layered stylesheet (Tailwind and Fumadocs on /docs) and every unlayered site rule outranks
+// the `reset` layer, which the docs stylesheet names first in the layer order.
 
 @layer reset {
     *,
@@ -18,8 +17,8 @@
         text-size-adjust: 100%;
         scroll-behavior: smooth;
 
-        // Scroll anchoring corrects the scroll position when content shifts —
-        // with this many scroll-driven animations it causes occasional jumps.
+        // Scroll anchoring corrects the scroll position when content shifts, which with this many
+        // scroll-driven animations causes occasional jumps.
         overflow-anchor: none;
     }
 

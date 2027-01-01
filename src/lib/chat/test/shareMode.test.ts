@@ -1,8 +1,3 @@
-/**
- * `shareMode.ts`: how the nullable `share.mode` column reads for a Studio
- * share and for a search share, and what `POST /api/share` accepts as a
- * Studio share request.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -67,7 +62,6 @@ test('readStudioShareRequest: a request that names no mode asks for a snapshot',
     }
 });
 
-// The refusal a request came to: its status and problem members.
 const refusalOf = async (read: unknown) => {
     assert.ok(read instanceof Response, 'a refusal is a problem document');
     assert.equal(read.headers.get('content-type'), 'application/problem+json');

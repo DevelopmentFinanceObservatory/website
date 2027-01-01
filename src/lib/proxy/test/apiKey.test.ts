@@ -1,8 +1,4 @@
-/**
- * `apiKey.ts`: where a call's API key is read from. A `dfo_` bearer or
- * `X-API-Key` is a key only with the `dfo_` prefix, any other bearer is not,
- * two different keys are a conflict, and an over-long key is refused unread.
- */
+/** An over-long key is refused unread. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -31,7 +27,6 @@ test('readApiKey: an X-API-Key that is not a dfo_ key is not a key', () => {
         assert.deepEqual(read({ 'x-api-key': value }), { kind: 'none' }, value);
     }
 
-    // A foreign alias beside a key is ignored.
     assert.deepEqual(read({ authorization: `Bearer ${KEY}`, 'x-api-key': 'other' }), {
         kind: 'key',
         key: KEY,
@@ -43,7 +38,6 @@ test('readApiKey: a bearer that is not a dfo_ key is not a key', () => {
         assert.deepEqual(read({ authorization: value }), { kind: 'none' }, value);
     }
 
-    // Other schemes are not ours either, even with our prefix in them.
     assert.deepEqual(read({ authorization: `Basic ${KEY}` }), { kind: 'none' });
     assert.deepEqual(read({ authorization: `Token ${KEY}` }), { kind: 'none' });
 });
@@ -85,7 +79,6 @@ test('readApiKey: a value over the maximum length is refused unread', () => {
         read({ 'x-api-key': `dfo_${'d'.repeat(MAX_KEY_LENGTH - 3)}` }).kind,
         'too-long',
     );
-    // A foreign value is read as no key, whatever its length.
     assert.deepEqual(read({ 'x-api-key': 'd'.repeat(MAX_KEY_LENGTH + 1) }), { kind: 'none' });
 });
 

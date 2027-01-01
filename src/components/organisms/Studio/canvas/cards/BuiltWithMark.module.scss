@@ -4,9 +4,7 @@
     @include flex(row, flex-start, flex-end);
     @include font-size(8px, 1.1);
 
-    // The mark keeps its size and one line, and the source wraps beside it
-    // (CardChrome.module.scss). The margin sets its words on the baseline of
-    // the source's last line.
+    // The margin sets the mark's words on the baseline of the source's last line.
     flex-shrink: 0;
     gap: rem(4);
     margin-bottom: rem(1.9);

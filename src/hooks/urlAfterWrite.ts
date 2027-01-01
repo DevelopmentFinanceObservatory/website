@@ -1,9 +1,6 @@
 /**
- * The URL a write of `serialized` under `key` leads to, or null when the
- * param already holds that value. Compared as parsed values, since
- * `URLSearchParams` re-encodes a space as `+` and the hrefs of an unchanged
- * param would differ. A write also sets each `alongside` param, so the URL
- * it leads to names them too.
+ * Null when the param already has that value. Compares parsed values, since `URLSearchParams`
+ * re-encodes a space as `+` and the hrefs would differ.
  */
 export const urlAfterWrite = (
     href: string,

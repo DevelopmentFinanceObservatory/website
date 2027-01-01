@@ -64,7 +64,6 @@ test('withInternalEng sets internal_eng from the user and overrides a claim in t
 test('anonymousWho matches domain entries only and never carries an account id', () => {
     const verified = (email: string) => anonymousWho({ email, emailVerified: true });
 
-    // eng@one.org is an address entry, so its own anonymous events read false.
     assert.equal(isInternalEng(verified('eng@one.org'), LIST), false);
     assert.equal(isInternalEng(verified('Anyone@Example.org'), LIST), true);
     assert.equal(isInternalEng(verified('anyone@partner.example'), LIST), true);

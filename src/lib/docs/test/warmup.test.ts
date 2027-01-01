@@ -1,7 +1,3 @@
-/**
- * The bounded wait register() (src/instrumentation.ts) puts on the docs
- * corpus load at startup (source/warmup.ts).
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -16,7 +12,6 @@ const cases: { name: string; load: () => Promise<unknown>; outcome: DocsWarmupOu
         load: () => Promise.reject(new Error('bucket unreachable')),
         outcome: 'failed',
     },
-    // A stalled bucket read: the load never settles.
     { name: 'a load that never settles', load: () => new Promise(() => {}), outcome: 'timed out' },
 ];
 

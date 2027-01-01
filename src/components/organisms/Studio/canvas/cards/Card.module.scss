@@ -3,9 +3,6 @@
 @use "breakpoints" as *;
 @use "../slotMotion" as *;
 
-// A card on the whiteboard: the shared shell (face, head, title) plus the
-// stat and note bodies. Charts, tables and the chrome bar have their own
-// modules; the pin + kebab live in CardActions.
 .card {
     display: flex;
     flex-direction: column;
@@ -19,9 +16,6 @@
     border: 1px solid var(--th-line, var(--color-net-light));
     border-radius: rem(6);
     animation: widget-in 0.45s $ease-out both;
-
-    // A dropped card's tint and shadow settle on the slot's clock, as its
-    // box's angle and scale do (Whiteboard.module.scss).
     transition:
         background-color $slot-dur $slot-ease,
         border-color $slot-dur $slot-ease,
@@ -35,8 +29,7 @@
     }
 }
 
-// The slot's state reaches the card by attribute (the slot is another
-// module): lifted → the sage tint per the design; filtered out → inert.
+// The slot is in another module, so its state reaches the card by attribute.
 [data-dragging] .card {
     background-color: var(--th-line, var(--color-net-light));
     border-color: var(--th-line, var(--color-net-light));
@@ -47,10 +40,8 @@
         box-shadow 0.3s $ease-out;
 }
 
-// A table's body and a note's text select with a mouse on a card the reader
-// can move (cardPress.ts), so they show the text cursor over the grab hand
-// that Whiteboard.module.scss sets on the article. Mid-drag the grabbing
-// cursor holds.
+// This text shows the text cursor over the grab hand that `Whiteboard.module.scss` sets on the
+// article, since it selects with a mouse on a card the reader can move.
 [data-draggable] .card [data-selectable] {
     cursor: text;
 }
@@ -70,9 +61,8 @@
     gap: rem(12);
 }
 
-// The card's title, in the card's own ink, so it reads as the card's name
-// above the body. tableFit.ts estimates a table card's head from these
-// figures (TITLE_WEIGHT, TITLE_TYPE, TITLE_LINE).
+// `tableFit.ts` estimates a table card's head from these figures (`TITLE_WEIGHT`, `TITLE_TYPE`,
+// `TITLE_LINE`).
 .cardTitle {
     @include font-size(14px, 1.2);
 
@@ -82,31 +72,24 @@
     letter-spacing: -0.01em;
 }
 
-// The stat card: rem(20) between title and number (others keep the base
-// gap). It is the `stat-card` container whose width decides whether its
-// left-out line wraps (CardChrome.module.scss).
+// The `stat-card` container's width decides whether the card's left-out line wraps
+// (`CardChrome.module.scss`).
 .cardStat {
     container: stat-card / inline-size;
     gap: rem(20);
 
     .cardTitle {
-        // Room to stay on one line on a card this wide (see SPAN_DEFAULT),
-        // while still stopping clear of the pin and the kebab.
         max-width: rem(280);
     }
 }
 
-// A canvas gives a stat card whole cells, which may fall a fifth of a cell short
-// of its content (statFit's contentRows). The foot keeps the card's padding
-// under it and the gap over it gives up the difference, so the feet of cards of
-// one height are level.
+// A canvas gives a stat card whole cells, which may fall a fifth of a cell short of its content
+// (statFit's `contentRows`). The foot keeps the card's padding under it and the gap over it gives
+// up the difference, so the feet of cards of one height are level.
 [data-card-id] .cardStat > :last-child {
     position: sticky;
     bottom: 0;
 }
-
-// On a card that took an outline's place, the number is uncovered from left to
-// right where the outline's sketch of it stood.
 
 @media (prefers-reduced-motion: no-preference) {
     [data-landed] .keyFace {
@@ -132,21 +115,17 @@
     letter-spacing: -0.05em;
 }
 
-// The number with its caption close under it, as one block the card's gap
-// spaces from the title.
 .keyFace {
     @include flex(column, flex-start, stretch);
 
     gap: rem(6);
 }
 
-// A per cent sign: attached to the number, lighter.
 .keySuffix {
     font-weight: 300;
     letter-spacing: -0.02em;
 }
 
-// The caption under the number: unit, price basis, period and change.
 .keyContext {
     @include font-size(12px, 1.3);
 
@@ -156,9 +135,8 @@
     letter-spacing: -0.01em;
 }
 
-// The user note: title (Outfit 500 14) over free text (Outfit 300 12). The
-// inner stack is content-sized (the card's own height follows it, cell by
-// cell, via TextCard's measurement) — nothing scrolls or clips.
+// The inner stack is sized by its content, and the card's height follows it through TextCard's
+// measurement, so nothing scrolls or clips.
 .textInner {
     @include flex(column, flex-start, stretch);
 
@@ -176,8 +154,8 @@
     overflow-wrap: anywhere;
 }
 
-// Phone: the cell shrinks to fit the screen (useGridCell), so the card's
-// own air shrinks with it.
+// On a phone the cell shrinks to fit the screen (`useGridCell`), so the card's padding shrinks with
+// it.
 @include breakpoint(phone) {
     .card {
         gap: rem(12);

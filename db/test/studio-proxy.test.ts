@@ -13,17 +13,13 @@ import { createTestDatabase } from './harness.ts';
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
 /**
- * The Studio proxy (src/lib/studio/studioProxy) counts each call against the
- * per-address rate limit once, before it reads the body, and checks who owns
- * a conversation only for a call the limit lets through, so a rate-limited
- * turn claims no conversation and a body the proxy refuses counts too. Runs on a migrated database as
- * the runtime role, since the rate limit and the owner rows both live there.
+ * The rate limit is counted before the body is read and the owner checked, so a rate-limited turn
+ * claims no conversation and a body the proxy refuses counts too.
  */
 test('a Studio call counts once and a rate-limited turn writes no owner row', async (t) => {
     const database = await createTestDatabase();
 
-    // src/lib/db caches its pools on globalThis; they end before the
-    // database goes.
+    // src/lib/db caches its pools on globalThis, and they must end before the database goes.
     t.after(async () => {
         const pools = globalThis as unknown as { pool?: Pool; counterPool?: Pool };
 
@@ -59,9 +55,8 @@ test('a Studio call counts once and a rate-limited turn writes no owner row', as
     const host = process.env.PGHOST ?? 'localhost';
     const pgPort = process.env.PGPORT ?? '5433';
 
-    // Read when the proxy's modules load: one call per day-long window, so
-    // both turns fall in the same window, a database the runtime role
-    // reaches, and the stub harness above.
+    // Read when the proxy's modules load. The window is a day long, so both turns fall in the same
+    // one.
     process.env.DATABASE_URL = `postgres://${database.runtimeUser}:${database.runtimePassword}@${host}:${pgPort}/${database.databaseName}`;
     process.env.RATE_LIMIT_API = '1';
     process.env.RATE_LIMIT_WINDOW_S = '86400';
@@ -93,7 +88,6 @@ test('a Studio call counts once and a rate-limited turn writes no owner row', as
     const turn = (conversationId: string) =>
         post(JSON.stringify({ conversation_id: conversationId, message: 'hi' }));
 
-    // Every call here comes from one address, so the counts share one row.
     const admin = database.adminPool();
     const counted = async () => {
         const { rows } = await admin.query<{ count: number }>(
@@ -105,7 +99,6 @@ test('a Studio call counts once and a rate-limited turn writes no owner row', as
 
     assert.equal((await turn('conv-ana')).status, 200);
     assert.deepEqual(await conversationOwners('conv-ana'), ['user-ana']);
-    // forward() takes the proxy's verdict and counts the turn no second time.
     assert.deepEqual(await counted(), [1]);
 
     signedIn = { id: 'user-ben', email: 'ben@example.org' };
@@ -126,7 +119,6 @@ test('a Studio call counts once and a rate-limited turn writes no owner row', as
         pointer: '/conversation_id',
     });
 
-    // A body the proxy refuses itself is counted before it is read.
     for (const [body, status] of [
         ['{', 400],
         ['x'.repeat(MAX_TURN_BODY_BYTES + 1), 413],

@@ -2,30 +2,21 @@ import type { CanvasBaseline } from './composition.ts';
 import { abortableSleep, CompositionRefusal, isNoBlock } from './studioClient.ts';
 import type { CompositionManifest, MutationOperation } from './wire.ts';
 
-/** How many times a canvas edit is sent while the answer is 503
- *  `transient_unavailable`. */
+/** The most sends of a canvas edit while the answer is 503 `transient_unavailable`. */
 export const CANVAS_EDIT_ATTEMPTS = 3;
 
-/** How many times a canvas edit is sent while the answer is a busy 409 and
- *  the page has no turn running. Each send counts against the proxy's
- *  per-address rate limit. */
+/** The most sends while the answer is a busy 409 and the page has no turn running. Each counts
+ *  against the proxy's per-address rate limit. */
 export const CANVAS_EDIT_BUSY_ATTEMPTS = 5;
 
-/** How long a canvas edit is sent again while the answer is a busy 409 and
- *  the page's own turn holds the conversation, counted from its first send.
- *  The harness stays busy for the whole turn. */
+/** How long an edit is sent again while the page's own turn keeps the harness busy, which lasts the
+ *  whole turn. Counted from the edit's first send. */
 export const CANVAS_EDIT_TURN_WAIT_MS = 180_000;
 
-/**
- * The seconds to wait before sending a canvas edit again after `failure`,
- * the `attempt`-th answer with its status: another request holds the
- * conversation (409 `transient_unavailable`, sent again for as long as
- * `ownTurn` says the page's own turn holds it, then up to
- * CANVAS_EDIT_BUSY_ATTEMPTS sends), or the harness or the proxy is briefly
- * unavailable (503 `transient_unavailable`, up to CANVAS_EDIT_ATTEMPTS
- * sends). At least a second, and at least the wait the refusal names. Null
- * for any other failure, and once the sends run out, which is final.
- */
+/** The seconds to wait before sending an edit again after `failure`, the `attempt`-th answer with
+ *  its status. A 409 `transient_unavailable` is sent again for as long as `ownTurn`, then up to
+ *  `CANVAS_EDIT_BUSY_ATTEMPTS` sends, and a 503 up to `CANVAS_EDIT_ATTEMPTS`. At least a second,
+ *  and at least the wait the refusal names. Null is final. */
 export const canvasEditRetryAfter = (
     failure: unknown,
     attempt: number,
@@ -48,10 +39,8 @@ export const canvasEditRetryAfter = (
         : null;
 };
 
-/** The cards an edit the harness refused says it holds no block for: the
- *  removes of a "no block" refusal (isNoBlock), which the harness has taken
- *  off already or never held. Empty for any other failure, which only rolls
- *  the edit back. */
+/** The removes of a "no block" refusal, whose cards the harness has taken off already or never had.
+ *  Empty for any other failure, which only rolls the edit back. */
 export const refusedRemoves = (
     operations: readonly MutationOperation[],
     failure: unknown,
@@ -62,26 +51,21 @@ export const refusedRemoves = (
           )
         : [];
 
-/** The composition and revision an edit is sent against (`composition_id`,
- *  `expected_revision`), which the harness refuses once the canvas has
- *  moved on. A function is read when the edit goes, each time it goes. */
+/** The harness refuses an edit once the canvas has moved on from this composition and revision. A
+ *  function is read each time the edit goes. */
 export type EditAgainst =
     | { compositionId: string; revision: number }
     | (() => { compositionId: string; revision: number });
 
-/** Serialise each session's canvas edits, so a Remove then an Add land in
- *  order. An edit refused as busy or briefly unavailable
- *  (canvasEditRetryAfter) is sent again after the wait the refusal names,
- *  and holds the edits behind it meanwhile. Busy and unavailable answers
- *  count apart, so a long busy spell leaves the 503 sends intact. A busy
- *  answer while `ownTurn` says the page's turn is running, within
- *  CANVAS_EDIT_TURN_WAIT_MS of the edit's first send (by `now`), counts
- *  toward no limit, so an edit made during a long turn lands once the turn
- *  ends. `reset`
- *  drops the answers of edits sent before it, and ends the wait of an edit
- *  waiting to be sent again, which then stops. `enqueue` resolves true when
- *  the harness answered the edit with a manifest, and sends it `against`
- *  a composition and revision when given. */
+/**
+ * Serialises each session's canvas edits, so a Remove then an Add land in order. An edit waiting to
+ * be sent again blocks the edits behind it.
+ * Busy and unavailable answers count apart, so a long busy spell leaves the 503 sends intact. A
+ * busy answer during the page's own turn, within `CANVAS_EDIT_TURN_WAIT_MS`, counts toward no
+ * limit, so an edit made during a long turn lands once the turn ends.
+ * `reset` drops the answers of edits sent before it and stops an edit waiting to be sent again.
+ * `enqueue` resolves true when the harness answered the edit with a manifest.
+ */
 export const createCanvasEdits = ({
     mutate,
     onManifest,
@@ -102,7 +86,6 @@ export const createCanvasEdits = ({
     now?: () => number;
 }) => {
     let generation = 0;
-    // Aborted by `reset`, which ends the waits of the edits sent before it.
     let leaving = new AbortController();
     const chains = new Map<string, Promise<unknown>>();
 
@@ -120,7 +103,6 @@ export const createCanvasEdits = ({
             const queuedGeneration = generation;
             const { signal } = leaving;
             const chain = (chains.get(session) ?? Promise.resolve()).then(async () => {
-                // The sends answered so far, by status.
                 const answered = new Map<number, number>();
                 const started = now();
 
@@ -186,30 +168,22 @@ export const createCanvasEdits = ({
     };
 };
 
-/** The edit a pin toggle sends the harness, `unpin` for a card pinned
- *  before the toggle and `pin` otherwise. The harness keeps a pinned card
- *  when the model clears the canvas. */
 export const pinEdit = (pinnedIds: readonly string[], id: string): MutationOperation => ({
     op: pinnedIds.includes(id) ? 'unpin' : 'pin',
     component_id: id,
 });
 
-// Edits of one kind the harness has not answered yet, by card: what the
-// latest one asks for (`on`), and how many are in flight.
+// Edits the harness has not answered yet, by card: what the latest one asks for (`on`), and how
+// many are in flight.
 type PendingToggles = ReadonlyMap<string, { on: boolean; count: number }>;
 
-/** The page's pin and unpin edits the harness has not answered yet, by
- *  card: whether the latest one pins, and how many are in flight. */
 export type PendingPins = PendingToggles;
 
-/** The page's add and remove edits the harness has not answered yet, by
- *  card: whether the latest one adds, and how many are in flight. */
 export type PendingCards = PendingToggles;
 
 type CardOperation = Extract<MutationOperation, { component_id: string }>;
 type ToggleOp = CardOperation['op'];
 
-// `operations`' edits of the kind toggled by `on` and `off`.
 const togglesOf = (
     operations: readonly MutationOperation[],
     on: ToggleOp,
@@ -258,38 +232,33 @@ const withTogglesSettled = (
     return next;
 };
 
-/** `pending` with `operations`' pins and unpins sent. */
 export const withPinsSent = (
     pending: PendingPins,
     operations: readonly MutationOperation[],
 ): PendingPins => withTogglesSent(pending, operations, 'pin', 'unpin');
 
-/** `pending` once the harness answered `operations`, by a manifest or a
- *  refusal. A card with no edit left in flight shows the manifest's pin. */
+/** For a manifest or a refusal. A card with no edit left in flight shows the manifest's pin. */
 export const withPinsSettled = (
     pending: PendingPins,
     operations: readonly MutationOperation[],
 ): PendingPins => withTogglesSettled(pending, operations, 'pin', 'unpin');
 
-/** `pending` with `operations`' adds and removes sent. */
 export const withCardsSent = (
     pending: PendingCards,
     operations: readonly MutationOperation[],
 ): PendingCards => withTogglesSent(pending, operations, 'add', 'remove');
 
-/** `pending` once the harness answered `operations`, by a manifest or a
- *  refusal. A card with no edit left in flight shows where the manifest
- *  has it, so a refused edit is rolled back. */
+/** For a manifest or a refusal. A card with no edit left in flight shows where the manifest has it,
+ *  so a refused edit is rolled back. */
 export const withCardsSettled = (
     pending: PendingCards,
     operations: readonly MutationOperation[],
 ): PendingCards => withTogglesSettled(pending, operations, 'add', 'remove');
 
-/** The canvas the page shows: `canvas` with each card that has an add or
- *  remove in flight where that edit asks, so the user's edit shows at once.
- *  A page with no manifest baseline (`canvas` null) overlays the edits on
- *  the ids of the cards it shows (`pageIds`), as a legacy canvas. Null for
- *  no canvas, and for no baseline with nothing in flight or no `pageIds`. */
+/** `canvas` with each card that has an add or remove in flight where that edit asks, so the user's
+ *  edit shows at once. With no manifest baseline (`canvas` null), the edits are overlaid on the
+ *  cards the page shows (`pageIds`), as a legacy canvas. Null for no canvas, and for no baseline
+ *  with nothing in flight or no `pageIds`. */
 export const shownCanvas = (
     canvas: CanvasBaseline | null,
     pending: PendingCards,
@@ -313,12 +282,9 @@ export const shownCanvas = (
     return { ...base, ids: [...kept, ...added] };
 };
 
-/** The cards the page shows with the user's unanswered adds and removes
- *  (shownCanvas), where `visible` draws the cards a canvas shows
- *  (canvasWidgetsOf). A page with no manifest baseline overlays the edits
- *  on the cards it draws without one at each call, so a card a running turn
- *  draws after an edit went out shows, and only the cards the edits name
- *  change. */
+/** `visible` draws the cards a canvas shows. With no manifest baseline the cards are drawn afresh
+ *  at each call, so a card a running turn draws after an edit went out shows, and only the cards
+ *  the edits name change. */
 export const editedCanvasCards = <Card extends { id: string }>(
     canvas: CanvasBaseline | null,
     pending: PendingCards,
@@ -334,13 +300,8 @@ export const editedCanvasCards = <Card extends { id: string }>(
               ),
           );
 
-/**
- * The harness cards the page shows pinned: the manifest's pins (`canvas`,
- * takeManifest), each card with an edit in flight showing what that edit
- * asks for. Null for a canvas that holds no manifest's pins (a legacy
- * canvas, or a baseline saved before the page kept them), whose pins stay
- * the save's.
- */
+/** The manifest's pins, with each card that has an edit in flight as that edit asks. Null for a
+ *  legacy canvas, or a baseline saved without pins, whose pins stay the save's. */
 export const shownPins = (canvas: CanvasBaseline | null, pending: PendingPins): string[] | null => {
     if (!canvas?.pinned) {
         return null;
@@ -354,9 +315,8 @@ export const shownPins = (canvas: CanvasBaseline | null, pending: PendingPins): 
     return [...kept, ...asked];
 };
 
-/** A document's pins with the harness cards' taken from `harnessPins`, and
- *  the pins of cards the harness never held (`isHarness` false) kept.
- *  Unchanged when they already agree. */
+/** Takes the harness cards' pins from `harnessPins` and keeps those of cards the harness never had.
+ *  The same array when they already agree. */
 export const withHarnessPins = (
     pinnedIds: string[],
     harnessPins: readonly string[],

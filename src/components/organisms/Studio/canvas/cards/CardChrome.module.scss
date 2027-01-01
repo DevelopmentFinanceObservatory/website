@@ -2,11 +2,9 @@
 @use "mixins" as *;
 @use "shared" as *;
 
-// The card's bottom bar, in two columns: the source at the left, over as many
-// lines as its name takes, and Built with at the right at its own width, level
-// with the source's last line. The bar is pinned to the card's bottom and never
-// crushed or clipped, so a longer source grows upwards and the content above
-// it gives way. lib/studio/footFit.ts estimates its height.
+// The card's bottom bar. It is pinned to the card's bottom and never crushed or clipped, so a
+// longer source grows upwards and the content above it gives way. `lib/studio/footFit.ts` estimates
+// its height.
 .chrome {
     @include flex(row, space-between, flex-end);
 
@@ -15,9 +13,6 @@
     margin-top: auto;
 }
 
-// A card whose data leaves something out or may not be the latest, or that
-// carries a note, stacks those lines over the bar and the note under it, and pins them to the
-// card's bottom as the bar is pinned alone.
 .foot {
     @include flex(column, flex-start, stretch);
 
@@ -57,7 +52,6 @@
     color: var(--th-muted, var(--color-stone));
     letter-spacing: -0.01em;
 
-    // The dot, centred on the first line of words that wrap.
     > [aria-hidden] {
         margin-top: rem(4.8);
     }
@@ -72,8 +66,6 @@ button.leftOut {
     }
 }
 
-// The line of notes. The sentence clips with an ellipsis and the count stays whole,
-// except on a narrow stat card, where the sentence wraps ($stat-narrow-below).
 .leftOutLabel {
     min-width: 0;
     overflow: hidden;
@@ -124,7 +116,6 @@ button.leftOut {
     }
 }
 
-// The credit of a card with no More Info: text alone, which wraps.
 .sourceText {
     @include font-size(11px, 1.35);
 
@@ -137,9 +128,6 @@ button.leftOut {
     overflow-wrap: anywhere;
 }
 
-// The attribution line: the info mark, then the first source's full name
-// dotted underlined as a link and "+N more", wrapping under itself clear of
-// the mark. The name is shown whole on every card.
 .sourceLine {
     @include flex(row, flex-start, flex-start);
     @include font-size(11px, 1.35);
@@ -180,17 +168,10 @@ button.leftOut {
     }
 }
 
-// A stat card narrower than 18 cells, statFit's KEY_NUMBER_ONE_LINE_W. A
-// change to one changes the other. The threshold sits between the content
-// widths of a 17-cell card (rem(306)) and an 18-cell one (rem(326)) at
-// rem(20) a cell, less rem(16) padding a side and the 1px borders. On a
-// phone the cell is smaller than rem(20) (useGridCell), so a key number as
-// wide as the column is under the threshold there, as is one in a narrow embed
-// frame.
+// A stat card narrower than 18 cells, statFit's `KEY_NUMBER_ONE_LINE_W`: change the two together.
+// The threshold sits between the content widths of a 17-cell card (`rem(306)`) and an 18-cell one
+// (`rem(326)`) at `rem(20)` a cell, less `rem(16)` padding a side and the 1px borders.
 $stat-narrow-below: rem(316);
-
-// There the line of notes wraps in place of its ellipsis, and the card's fit
-// measures it as it wraps, so the card grows by the lines it takes.
 
 @container stat-card (width < #{$stat-narrow-below}) {
     .leftOutLabel {
@@ -200,7 +181,6 @@ $stat-narrow-below: rem(316);
     }
 }
 
-// Centred on the first line of the 11 px type beside it.
 .sourceIcon {
     display: block;
     flex-shrink: 0;
@@ -213,8 +193,6 @@ $stat-narrow-below: rem(316);
     margin-top: 0;
 }
 
-// The user's note, set like the source line above it. It keeps the line
-// breaks it was typed with.
 .note {
     @include flex(row, flex-start, flex-start);
     @include font-size(11px, 1.35);
@@ -227,9 +205,8 @@ $stat-narrow-below: rem(316);
     letter-spacing: -0.01em;
 }
 
-// The note glyph sits inside a padded 20 px box, so the icon is drawn larger
-// to match the info mark, and pulled left by its padding so the note's text
-// starts where the source's does.
+// The note glyph sits inside a padded 20 px box, so it is drawn larger to match the info mark, and
+// pulled left so that the note's text starts where the source's does.
 .noteIcon {
     display: block;
     flex-shrink: 0;
@@ -239,11 +216,9 @@ $stat-narrow-below: rem(316);
     color: var(--th-caption, var(--color-gray-1500));
 }
 
-// About five and a half lines of the 11 px type, in rem so every card's fit
-// reads the same height. The half line shows there is more. A note that runs
-// past it scrolls. Its overflow-y auto makes it a scroller, which takes a vertical
-// finger drag under the board's touch-action none. A short note stays clipped
-// and unscrollable, so a finger on it pans the board.
+// About five and a half lines of the 11 px type, in rem so that every card's fit reads the same
+// height. The half line shows there is more. `overflow-y: auto` makes a longer note a scroller,
+// which takes a vertical finger drag under the board's `touch-action: none`.
 .noteText {
     min-width: 0;
     max-height: rem(82);
@@ -263,8 +238,8 @@ $stat-narrow-below: rem(316);
     }
 }
 
-// Download Image photographs a copy of the card marked data-export
-// (lib/studio/cardImage.ts), which writes the note in full, as a shared page's board (data-page) does.
+// Download Image photographs a copy of the card marked `data-export` (`lib/studio/cardImage.ts`),
+// which writes the note in full, as a shared page's board (`data-page`) does.
 [data-export] .noteText,
 [data-page] .noteText {
     max-height: none;
@@ -295,8 +270,6 @@ $stat-narrow-below: rem(316);
     clip-path: inset(50%);
 }
 
-// The tag's content in the same shell as the kebab card menu (sage panel,
-// mono type, pop-in/out on data-state, no shadow).
 .sourceMenu {
     @include font-size(10px, 1.4);
     @include popup-motion;
@@ -309,8 +282,7 @@ $stat-narrow-below: rem(316);
     color: var(--th-text, var(--color-charcoal));
     letter-spacing: -0.02em;
 
-    // Long sources wrap, and a card citing many
-    // scrolls within the room Radix finds beside the tag.
+    // A card citing many sources scrolls within the room Radix finds beside the tag.
     max-height: var(--radix-popover-content-available-height);
     overflow-y: auto;
     white-space: pre-wrap;
@@ -318,8 +290,6 @@ $stat-narrow-below: rem(316);
     background-color: var(--th-popup, var(--color-popup));
     border-radius: rem(4);
 
-    // Pinning focuses the popup, so a keyboard user sees where the arrow keys
-    // scroll.
     &:focus-visible {
         outline: 1px solid var(--th-text, var(--color-charcoal));
         outline-offset: 2px;

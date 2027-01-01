@@ -5,20 +5,13 @@ import { countHit, refundHit, type CounterDb } from '../proxy/limitCounter.ts';
 import { inboxOf } from './inbox.ts';
 
 /**
- * Caps on sign-in codes sent, counted in the shared limiter
- * (src/lib/proxy/limitCounter, table `limit_counter`) so they hold across
- * every server instance: per address, so nobody can flood one inbox, and per
- * network, so one source cannot spray codes at many. Each cap is a fixed
- * window aligned to the clock hour, so up to twice a cap can pass across an
- * hour boundary (five sends at 12:59 and five more at 13:00).
- *
- * Keys are `sign-in-code:` and an HMAC-SHA-256 digest under the auth secret,
- * so the table holds no email address and no IP.
+ * Per address, so nobody can flood one inbox, and per network, so one source cannot send codes to
+ * many. A window is a clock hour, so up to twice a cap can pass across an hour boundary. Keys are
+ * HMAC digests under the auth secret, so the table has no email address and no IP.
  */
 export const CODE_LIMITS = {
-    /** Codes per window to one address. */
     address: 5,
-    /** Codes per window from one network (an IPv4 address or an IPv6 /64). */
+    /** One IPv4 address or one IPv6 /64. */
     network: 20,
     windowS: 60 * 60,
 } as const;
@@ -26,9 +19,8 @@ export const CODE_LIMITS = {
 export type CodeLimitKey = { key: string; max: number };
 
 /**
- * The keys one send counts against: the inbox and the network. Sends with
- * no known client address share one network key, so a broken proxy
- * setting caps them together.
+ * Sends with no known client address share one network key, so a broken proxy setting caps them
+ * together.
  */
 export const codeLimitKeys = (
     secret: string,
@@ -48,10 +40,8 @@ export const codeLimitKeys = (
 export type Allowance = { ok: true } | { ok: false; retryAfterS: number };
 
 /**
- * Count one send against every key. Refused when any key is past its cap,
- * with the seconds until the latest refusing window ends. A refused send
- * gives back the hit on every key, so it charges nothing. Sends a capped
- * network key refuses cannot use up an inbox's cap.
+ * A refused send gives back the hit on every key, so sends a capped network key refuses cannot use
+ * up an inbox's cap.
  */
 export const takeCodeAllowance = async (
     db: CounterDb,

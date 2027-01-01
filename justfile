@@ -1,11 +1,4 @@
-# DFO Website — Developer Commands
-# Run 'just' or 'just --list' to see all available targets.
-#
-# Override defaults from the command line:
-#   just LOG_LIMIT=200 logs
-#   just RUN_PORT=9090 run-local
-
-# Configuration (override any of these from the command line)
+# Override a value from the command line, as in `just LOG_LIMIT=200 logs`.
 IMAGE      := "dfo-website:local"
 DOCKERFILE := "deploy/Dockerfile"
 ENV_FILE   := ".env.local"
@@ -27,10 +20,7 @@ GCP_ADC    := env_var("HOME") / ".config/gcloud/application_default_credentials.
 _default:
     @just --list --unsorted
 
-# ── Setup & Configuration ─────────────────────────────
-
-# Not --frozen-lockfile: a developer adding a dependency needs the lockfile
-# to move, not to be blocked by it.
+# Plain `pnpm install`, so that adding a dependency can move the lockfile.
 #
 # Install dependencies and create the local env file
 setup: env
@@ -39,8 +29,6 @@ setup: env
     pnpm install
     echo "Setup complete. Run 'just dev' to start."
 
-# No Secret Manager round-trip here — this repo's sample holds no secrets.
-#
 # Create the local env file, if it doesn't already exist
 env:
     #!/usr/bin/env bash
@@ -52,12 +40,8 @@ env:
         echo "ok Created {{ENV_FILE}} from {{ENV_SAMPLE}}."
     fi
 
-# ── Development ───────────────────────────────────────
-
-# LAN access (phone/tablet testing) needs DEV_ORIGINS set in {{ENV_FILE}}.
-# Once `mail-cert` has made the mail catcher's certificate, Node trusts it,
-# so mail reaches Mailpit over STARTTLS. Node reads NODE_EXTRA_CA_CERTS only
-# at startup, so it can't go in {{ENV_FILE}}.
+# Node reads NODE_EXTRA_CA_CERTS only at startup, so the mail catcher's
+# certificate cannot be set in {{ENV_FILE}}.
 #
 # Run the dev server (Turbopack)
 dev:
@@ -81,11 +65,6 @@ dev:
     echo "http://localhost:$port"
     pnpm dev --port "$port"
 
-# The site's SMTP transport requires STARTTLS and checks the certificate
-# (src/lib/mail/smtp.ts), so the mail catcher needs one Node trusts. This
-# makes a self-signed certificate for localhost, which `dev` passes to Node
-# as NODE_EXTRA_CA_CERTS. Run once; it keeps an existing certificate.
-#
 # Make the local mail catcher's TLS certificate
 mail-cert:
     #!/usr/bin/env bash
@@ -100,14 +79,6 @@ mail-cert:
         -keyout "$mail_dir/key.pem" -out "$mail_dir/cert.pem" 2>/dev/null
     echo "ok Created $mail_dir/cert.pem for the local mail catcher."
 
-# The site's whole local stack in one terminal: the dev apis proxy (8083)
-# and the Studio harness (8080) from an `ai` checkout beside this one,
-# Mailpit (SMTP on 1025, inbox on 8025) when it is installed, plus this dev
-# server. Each line is prefixed with its service. Ctrl-C stops them all;
-# one that exits on its own (an expired gcloud login stops the proxy)
-# leaves the others running. Postgres runs outside this, as `db-up` or a
-# Postgres you already run. AI_DIR points at another `ai` checkout.
-#
 # Run the apis proxy, the ai harness, Mailpit and the dev server together
 stack: mail-cert
     #!/usr/bin/env bash
@@ -121,9 +92,6 @@ stack: mail-cert
     if ! gcloud auth print-access-token >/dev/null 2>&1; then
         echo "warning: gcloud has no valid login, so the apis proxy will exit. Run 'gcloud auth login'." >&2
     fi
-    # Prefix each output line with the service name, flushed line by line.
-    # On a terminal (and without NO_COLOR) each service's prefix has its own
-    # colour, and a line that looks like an error is shown in red.
     color=0
     if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then color=1; fi
     run() {
@@ -181,46 +149,20 @@ stack: mail-cert
     run web 32 just PORT={{quote(PORT)}} MAIL_DIR={{quote(MAIL_DIR)}} dev
     wait
 
-# Needs 'just build' first -- this serves the production build, it doesn't
-# create one. Next warns that `next start` does not work with
-# `output: 'standalone'` (which next.config.ts sets); it serves locally
-# anyway because the full .next build is on disk, but the faithful check of
-# what Cloud Run actually runs is 'just docker-build' then 'just run-local'.
+# Needs `just build` first. Next warns that `next start` does not work with
+# `output: 'standalone'`. It serves locally all the same. To check what Cloud Run
+# runs, use `just docker-build`, then `just run-local`.
 #
 # Serve the production build on the host
 start:
     pnpm start
 
-# Run after adding an SVG to src/assets/svg (see docs/development.md).
-# Hyphenated because just recipe names cannot contain a colon.
-#
 # Optimize SVGs with SVGO
 optimize-svg:
     pnpm optimize:svg
 
-# ── Database ───────────────────────────────────────────
-
-# Same postgres:18.4 image CI's service container runs, so migrations that
-# pass here pass there. Idempotent: a container from a prior `db-up`
-# (stopped or already running) is started rather than recreated, so
-# re-running this never loses the local database's data. The wait loop
-# covers the container's first-ever start, when initdb hasn't finished and
-# an immediate `db-migrate` would hit connection refused.
-#
-# POSTGRES_PASSWORD is a fixed, throwaway local superuser password, never
-# used outside this container -- see db/migrate-local.ts for the
-# migrator/runtime role passwords it goes on to create.
-#
-# The container listens on 5433 so it doesn't clash with a Postgres
-# installed on the machine, which takes 5432. PGPORT overrides it;
-# db-migrate and the tests read the same variable. The port is fixed when
-# the container is created, so changing it needs `db-reset`.
-#
-# A Postgres you already run works instead of the container: point PGHOST,
-# PGPORT, PGUSER and PGPASSWORD at it (docs/development.md, "Use a Postgres
-# you already run"). When something other than this container answers at
-# PGHOST:PGPORT, db-up checks it -- a superuser login, version 18 like CI --
-# and starts no container.
+# The port is fixed when the container is created, so changing PGPORT needs
+# `db-reset`. The password is a throwaway for this container alone.
 #
 # Start the local Postgres container, or check the Postgres PG* points at
 db-up:
@@ -256,22 +198,12 @@ db-up:
     echo "Error: dfo-website-db did not become ready within 30s." >&2
     exit 1
 
-# Sets up the migrator/runtime roles (db/local-roles.ts) and applies every
-# migration through the same runner (db/apply-migrations.ts) the deployed
-# Job uses. Idempotent -- see db/migrate-local.ts.
-#
 # Apply migrations to the local database
 db-migrate:
     pnpm db:migrate:local
 
-# For when the local database is in a state not worth debugging --
-# mismatched roles from an old branch, a botched manual grant. Removing the
-# container drops its data with it (no volume is mounted), so this is
-# `db-up` from scratch plus a fresh `db-migrate`, not a targeted fix.
-#
-# On a Postgres you run yourself it drops nothing: that server and its
-# cluster-wide roles aren't this recipe's to wipe, so it prints the command
-# for starting the `website` database over instead.
+# On a Postgres you run yourself it drops nothing, since that server and its
+# cluster-wide roles are not this recipe's to wipe.
 #
 # Drop and recreate the local Postgres container, then reapply migrations
 db-reset:
@@ -279,7 +211,8 @@ db-reset:
     set -euo pipefail
     if [ "$(just _db-existing)" = yes ]; then
         echo "Error: PG* points at a Postgres other than the dfo-website-db container (${PGHOST:-localhost}:${PGPORT:-5433}); db-reset won't drop anything there." >&2
-        # Expand defaults when the printed command is run, keeping passwords out of this output.
+        # The defaults expand when the printed command is run, which keeps passwords out
+        # of this output.
         # shellcheck disable=SC2016
         echo '  To start the website database over on it: PGPASSWORD="${PGPASSWORD-postgres}" dropdb -h "${PGHOST:-localhost}" -p "${PGPORT:-5433}" -U "${PGUSER:-postgres}" website && just db-migrate' >&2
         exit 1
@@ -289,10 +222,8 @@ db-reset:
     just db-migrate
 
 # Prints "yes" when a Postgres other than a running dfo-website-db container
-# answers at PGHOST:PGPORT, otherwise "no". Needs the client tools'
-# pg_isready; without it, the answer is no and db-up takes the container path
-# as before. Prints rather than exits non-zero so a "no" isn't reported as a
-# failed recipe.
+# answers at PGHOST:PGPORT, otherwise "no". It prints rather than exits non-zero,
+# so that a "no" is not reported as a failed recipe.
 _db-existing:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -311,11 +242,8 @@ _db-existing:
     fi
     echo yes
 
-# db-migrate creates a database and roles, so it needs a superuser; the
-# tests create a database per run. Both connect as PGUSER/PGPASSWORD with
-# the same defaults as db/migrate-local.ts (postgres/postgres), which is why
-# the password default applies only when PGPASSWORD is unset: an empty one
-# is a real choice under trust auth.
+# The password default applies only when PGPASSWORD is unset, since an empty one is
+# a real choice under trust auth.
 _db-check-existing:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -344,14 +272,9 @@ _db-check-existing:
     fi
     echo "ok Using the Postgres at $host:$port (version $major, superuser $user), not the dfo-website-db container."
 
-# Run after editing db/schema.ts (see docs/development.md's schema change
-# workflow) -- review the generated SQL before `db-migrate` applies it.
-#
 # Generate a migration from db/schema.ts changes
 db-generate:
     pnpm db:generate
-
-# ── Quality ────────────────────────────────────────────
 
 # Superset of the npm 'lint' script: ESLint plus Stylelint (SCSS)
 lint:
@@ -367,8 +290,7 @@ format:
 typecheck:
     pnpm typecheck
 
-# Needs a reachable Postgres 18 -- CI provides one as a service container;
-# locally, run `just db-up` first.
+# Needs a reachable Postgres 18 (`just db-up`).
 #
 # Run migration integration tests
 test:
@@ -378,20 +300,13 @@ test:
 build:
     pnpm build
 
-# Plays the recorded Studio conversations on both layouts against the
-# production build, in headless Chromium (`pnpm exec playwright-core install
-# --only-shell chromium` once). The signed-in scenarios need the same Postgres
-# as `test` (PGHOST, PGPORT, PGUSER, PGPASSWORD). See "Studio replay test" in
-# docs/development.md.
+# Needs Chromium once (`pnpm exec playwright-core install --only-shell chromium`)
+# and the same Postgres as `test`.
 #
 # Play the recorded Studio conversations on both layouts
 studio-replay: build
     pnpm test:studio-replay
 
-# Builds the db/ bundles the Cloud Run Jobs run, then loads each with no
-# environment and checks it names its first required setting
-# (scripts/check-bundles.sh).
-#
 # Build and smoke-test the db/ bundles
 bundles:
     pnpm build:migrate
@@ -403,48 +318,31 @@ bundles:
     pnpm build:collect-identity-references
     scripts/check-bundles.sh
 
-# Checks that src/lib/proxy/contract-source.json names a full apis commit. CI
-# also compares the copies with that commit (see "Contract copies" in
-# docs/development.md).
+# CI also compares the copies with that commit (docs/development.md, "Contract
+# copies").
 #
 # Check the apis commit the contract copies name
 check-contract-copies:
     pnpm check:contract-copies
 
-# Runs actionlint and zizmor at the versions ci.yml pins, over .github.
-# Needs Docker and uv.
+# Needs Docker and uv. Keep the versions equal to those in ci.yml.
 #
 # Lint the GitHub workflows
 workflow-lint:
     docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
     uvx zizmor==1.33.1 --offline .github
 
-# ci.yml runs these as parallel jobs, and `just check` runs them one after
-# another. CI also serves the built site and checks the docs URLs, which
-# `just check` skips.
+# CI also checks the docs URLs against the built site.
 #
 # Run the CI checks one after another
 check: check-contract-copies lint typecheck test build studio-replay bundles workflow-lint
 
-# ── Container ──────────────────────────────────────────
-
-# Build from the repo root — the Dockerfile requires it. The linux/amd64
-# image runs under emulation locally, so this is slow.
-#
 # Build the Cloud Run image
 docker-build:
     docker buildx build --platform linux/amd64 --provenance=false --load --tag {{IMAGE}} -f {{DOCKERFILE}} .
 
-# Cloud Run's filesystem is a writable in-memory overlay, and next/image
-# writes optimized variants under .next/cache/images at request time, which
-# the standalone image doesn't ship — so a read-only run breaks on the first
-# image request. No --read-only, no --tmpfs.
-#
-# -i, not -it: -t asks Docker to allocate a pseudo-TTY, which fails outright
-# ("the input device is not a TTY") the moment this runs without a real
-# terminal attached -- backgrounded, from a script, or from CI. -i alone
-# keeps stdin open (so Ctrl+C still stops it in a real terminal) without
-# that requirement.
+# No --read-only, because next/image writes under .next/cache at request time.
+# No -t, because it fails without a terminal, as from a script or CI.
 #
 # Run the built image locally
 run-local:
@@ -455,10 +353,8 @@ run-local:
     echo "container -> http://localhost:{{RUN_PORT}}"
     docker run "${args[@]}" {{IMAGE}}
 
-# Doesn't touch buildx's layer cache -- just the build output and the local
-# tag, so a stale .next or an old {{IMAGE}} never gets mistaken for current.
-# tsconfig.json sets "incremental": true, so a stale *.tsbuildinfo is its own
-# cause of a typecheck that passes here and fails in CI.
+# tsconfig.json is incremental, so a stale *.tsbuildinfo can make a typecheck
+# pass here and fail in CI.
 #
 # Remove build output, the incremental typecheck cache, and the local image
 clean:
@@ -467,8 +363,6 @@ clean:
     rm -rf .next *.tsbuildinfo
     docker rmi {{IMAGE}} >/dev/null 2>&1 || true
     echo "Cleaned."
-
-# ── Diagnostics ────────────────────────────────────────
 
 # Show branch, remote, built images, and env file status
 status:
@@ -508,8 +402,6 @@ doctor:
         echo "  MISS  node_modules -- run 'just setup'"
     fi
     echo ""
-    # ci.yml's pnpm/action-setup and deploy/Dockerfile both pin to package.json's
-    # packageManager field, so a local mismatch is worth flagging on its own.
     # The field may carry a +sha512 hash after the version.
     want=$(node -p "require('./package.json').packageManager.split('@')[1].split('+')[0]")
     have=$(pnpm --version 2>/dev/null || true)
@@ -518,55 +410,35 @@ doctor:
     else
         echo "  MISS  pnpm $have, package.json wants $want"
     fi
-    # The db scripts and tests run .ts files directly, which Node supports
-    # without a flag from 22.18.
     if node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)' 2>/dev/null; then
         echo "  ok    node $(node --version) (>= 22.18)"
     else
         echo "  MISS  node $(node --version 2>/dev/null), need >= 22.18"
     fi
 
-# The one command nobody types right from memory. Override the service with
-# 'just SERVICE=... logs', the line count with 'just LOG_LIMIT=200 logs'.
-# ARGS goes to gcloud for anything else -- pass the count through LOG_LIMIT
-# rather than a second --limit, which would leave gcloud two of them.
+# Pass the line count as `just LOG_LIMIT=200 logs`, since a second --limit in
+# ARGS would give gcloud two.
 #
 # Tail recent Cloud Run logs
 logs *ARGS: _check-gcloud
     gcloud run services logs read {{SERVICE}} --project {{PROJECT_ID}} --region {{REGION}} --limit {{LOG_LIMIT}} {{ARGS}}
 
-# Answers "which image is actually live right now" -- the question you ask
-# after a merge. Reads latestReadyRevisionName rather than a condition by
-# array position: the order of status.conditions is not part of the API
-# contract, so indexing into it can silently report the wrong condition.
+# Reads latestReadyRevisionName, because the order of status.conditions is not
+# part of the API contract.
 #
 # Show the live service's URL, serving revision, and image
 deployed: _check-gcloud
     gcloud run services describe {{SERVICE}} --project {{PROJECT_ID}} --region {{REGION}} \
         --format="value(status.url, status.latestReadyRevisionName, spec.template.spec.containers[0].image)"
 
-# ── Deploy config ──────────────────────────────────────
-
-# REGION/PROJECT_ID/AR_REPO are static constants this repo owns, kept in git
-# rather than typed into the GitHub UI. infra pushes SERVICE_WEBSITE,
-# WIF_PROVIDER, and WIF_SA itself. See deploy/README.md for the full division.
-#
 # Set REGION/PROJECT_ID/AR_REPO on the dev GitHub Environment
 set-dev-deploy-vars repo='DevelopmentFinanceObservatory/website':
     gh variable set REGION     --env dev --repo {{repo}} --body {{REGION}}
     gh variable set PROJECT_ID --env dev --repo {{repo}} --body {{PROJECT_ID}}
     gh variable set AR_REPO    --env dev --repo {{repo}} --body {{AR_REPO}}
 
-# ── Internal ───────────────────────────────────────────
-
-# An ACTIVE account and a present ADC file are not proof either one still
-# works -- a stale account still shows ACTIVE, and the ADC file survives an
-# expired refresh token. print-access-token forces the real check: it
-# refreshes (or fails) against Google, so an expired credential is caught
-# here instead of surfacing as a confusing failure three lines into a real
-# command. The ADC check stays presence-only -- verifying it live would cost
-# a second network round trip on every gated recipe for a credential that
-# expires far less often than the user account's.
+# An expired login is still listed as ACTIVE, so print-access-token makes a real
+# call. The ADC file is checked for presence alone, to save a second one.
 _check-gcloud:
     #!/usr/bin/env bash
     if ! gcloud auth print-access-token >/dev/null 2>&1; then

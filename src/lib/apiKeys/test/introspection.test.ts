@@ -1,9 +1,3 @@
-/**
- * The route dfo-apis asks for a key's account: who may ask
- * (googleServiceToken), what each verdict of the key store answers, and that
- * a store failure is never "unknown key". The key store read itself is
- * covered in src/lib/proxy/test/keyVerifier.test.ts.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

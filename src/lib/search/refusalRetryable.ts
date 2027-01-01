@@ -1,10 +1,6 @@
 import { asRecord } from '../asRecord.ts';
 
-/**
- * Whether asking again can outlive a dfo-apis refusal: what the problem body
- * says, by its `retryable` or, on `/v2`, its `action`, and else the status
- * (408, 429 and 5xx).
- */
+/** By the body's `retryable` or, on `/v2`, its `action`, and else by the status. */
 export const refusalRetryable = (body: unknown, status: number): boolean => {
     const problem = asRecord(body);
 

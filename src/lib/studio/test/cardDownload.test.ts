@@ -1,8 +1,6 @@
 /**
- * `cardDownload.ts`: what a card's Download Data offers, the URLs it and the
- * proxy call, and how a file or a refusal comes back. The export route is
- * stubbed with the headers and refusal bodies the site's
- * `GET /api/studio/components/{id}/revisions/{rev}/data` answers.
+ * The export route is stubbed with the headers and refusal bodies the site's `GET
+ * /api/studio/components/{id}/revisions/{rev}/data` answers.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -168,7 +166,6 @@ test('fetchCardData: a withdrawn card says so, by the code or the cause', async 
     ]) {
         t.mock.method(globalThis, 'fetch', async () => Response.json(body, { status: 500 }));
 
-        // Only a live share's card draws a corrected version later.
         for (const [shared, message] of [
             [undefined, THIS_VERSION_WITHDRAWN],
             [{ ...SHARED, live: false }, THIS_VERSION_WITHDRAWN],
@@ -203,19 +200,15 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
     });
 
     const options = { format: 'parquet', bundle: false } as const;
-    // A canvas share whose slot 2 draws the card.
     const canvas = { id: 'shr 1', live: true, slots: { cmp_9f8e: 2 } };
-    // A conversation share: no slot draws any card.
     const conversation = { id: 'shr 1', live: true, slots: {} };
 
     assert.deepEqual(sharedCardAddress(canvas, 'cmp_9f8e'), SHARED);
     assert.equal(sharedCardAddress(conversation, 'cmp_9f8e'), null);
-    // A conversation of the viewer's own, which is no share.
     assert.equal(sharedCardAddress(undefined, 'cmp_9f8e'), null);
 
-    // A live card names the card and frame it was drawn from, so its file
-    // holds them: the server's reference, or a fill's, which replaces it. A
-    // snapshot's slot serves its own pinned frame.
+    // A live card's download names the card and frame it was drawn from: the server's reference, or
+    // a fill's, which replaces it. A snapshot's slot serves its pinned frame.
     const pin = {
         card: { component_id: 'cmp_9f8e', revision: 4 },
         frame: { spec_id: 'spec_aid', content_version: 'cv 2' },
@@ -246,7 +239,6 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
         await fetchCardData(REF, options, { shared: sharedCardAddress(share, 'cmp_9f8e') });
     }
 
-    // A Library page's card names the card and frame it drew.
     await fetchCardData(REF, options, {
         shared: {
             ...SHARED,
@@ -257,8 +249,6 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
         },
     });
 
-    // A Library page's in-page download asks the route to name the file as
-    // its link does.
     await fetchCardData(REF, options, { shared: SHARED, fileBase: 'aid-flows-2' });
 
     assert.deepEqual(asked, [
@@ -288,8 +278,6 @@ test("pinnedDownloadHref: a shared card's link fetches the file of the choice on
     const share = (file: string) =>
         `/api/share/shr%201/cards/cmp_9f8e/data?slot=2&${file}&${pinQuery}&name=aid-flows-2`;
 
-    // Before hydration and before any choice, the link a reader without
-    // JavaScript follows.
     assert.equal(pinnedDownloadHref(link, PINNED_FIRST_CHOICE), csvHref);
 
     for (const [options, expected] of [
@@ -302,14 +290,12 @@ test("pinnedDownloadHref: a shared card's link fetches the file of the choice on
         assert.equal(pinnedDownloadHref(link, options), expected, JSON.stringify(options));
     }
 
-    // A share page gives no file name, so the route names the file itself.
     assert.equal(
         pinnedDownloadHref({ ...link, fileBase: undefined }, { format: 'xlsx', bundle: true }),
         `/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=xlsx&bundle=true&${pinQuery}`,
     );
 });
 
-// The share route's answers that are not a file: none may be saved as one.
 for (const [name, response, code] of [
     [
         'a refusal of the format',
@@ -415,7 +401,6 @@ test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as
         assert.notEqual(live, snapshot);
         assert.notEqual(live, cardDownloadMessage(null));
         assert.equal(snapshot, cardDownloadMessage('frame_unavailable'));
-        // Studio's own export names no share.
         assert.equal(cardDownloadMessage(code), snapshot);
     }
 
@@ -428,8 +413,6 @@ test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as
             }),
     );
 
-    // A Library page's plain click fetches with the file's name, and shows
-    // the same sentence.
     for (const [live, fileBase] of [
         [true, undefined],
         [false, undefined],
@@ -454,7 +437,6 @@ test('fetchCardData: a refusal with no sentence of its own offers a retry only w
 
     assert.notEqual(final, cardDownloadMessage(null));
 
-    // A spent allowance says so, and says nothing of the card.
     const spent = cardDownloadMessage('allowance_exhausted', { retryable: false });
     const unmatched = cardDownloadMessage('internal_error', { retryable: false });
 

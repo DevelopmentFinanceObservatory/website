@@ -13,26 +13,21 @@ import { heldDataCard, LIVE_REFRESH_CONCURRENCY } from './liveCards.ts';
 import { widgetTitle } from './widgetTitle.ts';
 
 /**
- * A saved conversation keeps the figures its cards and answers showed. When it
- * is reopened, each stored version behind a card is asked for once, and what a
- * withdrawn version put on the page is left out of everything the page draws.
- * The saved copy keeps its figures.
+ * A withdrawn version's figures are left out of everything a reopened conversation draws. The saved
+ * copy keeps them.
  */
 
-/** What stands in place of an answer that a withdrawn card came with. */
 export const ANSWER_WITHHELD =
     'This answer is hidden because data it used was withdrawn. Ask again to use the current data.';
 
-/** What stands in place of a note written in the same turn. */
 export const NOTE_WITHHELD = 'This note is hidden because data it used was withdrawn.';
 
 const CHECK_TIMEOUT_MS = 15_000;
 const CHECK_TRIES = 2;
 const RETRY_MS = 1_000;
 
-/** Where the API says whether the data `widget` shows was withdrawn. Cards on
- *  one stored version share an address. A frame from before `cv_` versions has
- *  none of its own, so its card's revision is asked for. */
+/** Cards on one stored version share an address. A frame from before `cv_` versions has none, so
+ *  its card's revision is asked for. */
 const checkHref = (widget: TurnWidget): string | null => {
     if (widget.kind === 'text') return null;
 
@@ -51,7 +46,6 @@ export const checkHrefs = (widgets: readonly TurnWidget[]): string[] => [
     ...new Set(widgets.map(checkHref).filter((href) => href !== null)),
 ];
 
-// Whether the data at `href` was withdrawn, or null when no answer says so.
 const isWithdrawn = async (href: string, fetchImpl: Fetch): Promise<boolean | null> => {
     try {
         const response = await apisCall(fetchImpl, href, {
@@ -77,9 +71,6 @@ const isWithdrawn = async (href: string, fetchImpl: Fetch): Promise<boolean | nu
     }
 };
 
-/** Those of `hrefs` that answer that the data was withdrawn.
- *  `onAnswer` hears each address as its check ends.
- *  A check that fails twice for another reason leaves its cards as they are. */
 export const withdrawnData = async (
     hrefs: readonly string[],
     onAnswer: (href: string, gone: boolean) => void = () => {},
@@ -110,7 +101,6 @@ export const withdrawnData = async (
 
 type DataCard = Exclude<TurnWidget, { kind: 'text' }>;
 
-/** A table's data without its figures. Its periods and names stay. */
 const withoutFigures = ({ columns, rows }: CardData): CardData => ({
     columns,
     rows: rows.map((row) =>
@@ -122,8 +112,7 @@ const withoutFigures = ({ columns, rows }: CardData): CardData => ({
     ),
 });
 
-/** `widget` with its title, reference, periods and series names, and none of
- *  its figures. The periods and names keep the card's view and its width. */
+/** The periods and names keep the card's view and its width. */
 const withheldCard = (widget: DataCard): TurnWidget => {
     const { turn, madeIn, replaced, changedIn, placeholderId, frame } = widget;
     const held = heldDataCard(widget, widget.ref);
@@ -157,8 +146,6 @@ type Shown = {
     activity?: ActivityEntry[];
 };
 
-/** What a reopened conversation leaves out: the cards on the data at `hrefs`,
- *  and what `turns` said. */
 export type Withheld = { hrefs: ReadonlySet<string>; turns: ReadonlySet<number> };
 
 export const NOTHING_WITHHELD: Withheld = { hrefs: new Set(), turns: new Set() };
@@ -169,11 +156,8 @@ const onWithdrawn = (widget: TurnWidget, { hrefs }: Withheld): widget is DataCar
     return href !== null && hrefs.has(href);
 };
 
-/** The first turn asked after the data at an address was found withdrawn, or
- *  Infinity. An answer from then on is new. */
 export type AskedFrom = (href: string) => number;
 
-/** The turns that drew, changed or asked about a card on the data at `href`. */
 export const turnsBehind = (
     { widgets, messages, activity = [] }: Shown,
     href: string,
@@ -203,8 +187,8 @@ export const turnsBehind = (
     ].filter((turn): turn is number => turn !== undefined && turn < askedFrom(href));
 };
 
-/** `withheld` with the turns behind its data. A turn stays in once found,
- *  since a card redrawn on current data leaves the old answer behind. */
+/** A turn stays in once found, since a card redrawn on current data leaves the old answer
+ *  behind. */
 export const withTurnsBehind = (
     shown: Shown,
     withheld: Withheld,
@@ -219,8 +203,8 @@ export const withTurnsBehind = (
         : { ...withheld, turns: new Set([...withheld.turns, ...found]) };
 };
 
-/** `withheld` without the turns from `asked` on, whose answers are new: the
- *  answer to a plan or a question that waited joins the turn that asked. */
+/** The turns from `asked` on have new answers: the answer to a plan or a question that waited joins
+ *  the turn that asked. */
 export const withoutTurnsFrom = (withheld: Withheld, asked: number): Withheld => {
     const turns = [...withheld.turns].filter((turn) => turn < asked);
 
@@ -236,9 +220,8 @@ const withheldAnswer = (message: Extract<ChatMessage, { role: 'bot' }>): ChatMes
     newQuestion: undefined,
 });
 
-/** `shown` without what `withheld` names. A data card keeps its title and
- *  reference. An answer, and a note the assistant wrote, give way to a line
- *  that says why. */
+/** A data card keeps its title and reference. An answer, and a note the assistant wrote, give way
+ *  to a line that says why. */
 export const withholdWithdrawn = <T extends Shown>(shown: T, withheld: Withheld): T => {
     const { hrefs, turns } = withheld;
 
@@ -268,6 +251,5 @@ export const withholdWithdrawn = <T extends Shown>(shown: T, withheld: Withheld)
     };
 };
 
-/** The ids of the cards of `widgets` on withdrawn data. */
 export const withheldCardIds = (widgets: readonly TurnWidget[], withheld: Withheld): string[] =>
     widgets.filter((widget) => onWithdrawn(widget, withheld)).map(({ id }) => id);

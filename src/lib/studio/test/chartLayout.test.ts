@@ -1,7 +1,6 @@
 /**
- * The options and plugins chartSetup.ts gives a ranking, laid out by Chart.js
- * on a canvas that draws nothing. chartSetup.ts is bundled with `@` aliased to
- * `src` and its stylesheet left empty.
+ * Laid out by Chart.js on a canvas that draws nothing. chartSetup.ts is bundled with its stylesheet
+ * left empty.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -65,8 +64,6 @@ after(async () => {
     await rm(out, { recursive: true, force: true });
 });
 
-// Runs the frames due `ms` later, by default after every running animation's
-// duration.
 const runFrame = (ms = 2000) => {
     mock.timers.tick(ms);
 
@@ -107,7 +104,6 @@ const context = (height: number) => {
     return Object.assign(canvas, { getContext: () => ctx }) as unknown as HTMLCanvasElement;
 };
 
-// A one-bar ranking in a plot of `height` px, and the band it last reported.
 const ranking = (height: number) => {
     let band = 0;
     const chart = new chartjs.Chart(context(height), {
@@ -134,7 +130,6 @@ const ranking = (height: number) => {
 test('a resize held on the last frame of an animation does not undo a later one', () => {
     const { chart } = ranking(140);
 
-    // The first frame draws the end of the animation, and the second ends it.
     runFrame();
     chart.resize(400, 141);
     runFrame();
@@ -156,7 +151,6 @@ test('a ranking reports the same band in a short plot as in a tall one', () => {
 
 for (const kind of ['line', 'ranking'] as const) {
     test(`a ${kind} starts from its sketch once, and later updates are Chart.js's own`, (t) => {
-        // An outline with a line and one bar, over the whole plot.
         const sketched = { getBoundingClientRect: () => box(40, 60, 200, 60) };
 
         Object.assign(globalThis, {
@@ -191,7 +185,6 @@ for (const kind of ['line', 'ranking'] as const) {
                 chart
                     .getDatasetMeta(0)
                     .data.map((each) => each.getProps(['x', 'y'], true)[line ? 'y' : 'x']);
-            // The time each point's animation takes, in a kind of update.
             const lasts = () =>
                 ['default', 'active', 'resize', 'show', 'hide'].map(
                     (mode) =>
@@ -213,7 +206,6 @@ for (const kind of ['line', 'ranking'] as const) {
         const edge = readSketch(canvas, kind)!;
         const { x, y } = chart.scales as { x: ChartJS.Scale; y: ChartJS.Scale };
 
-        // The animation starts at the frame after the draw.
         runFrame(0);
         assert.deepEqual(
             at().map(Math.round),
@@ -225,12 +217,9 @@ for (const kind of ['line', 'ranking'] as const) {
         assert.deepEqual(at(), end());
         runFrame();
 
-        // A resize puts the points in place at once.
         chart.resize(300, 100);
         assert.deepEqual(at(), end());
 
-        // New data, a hover and a hidden series take the time they take on a
-        // chart that landed on nothing.
         chart.data.datasets[0]!.data = [36, 12, 24];
         chart.update();
         runFrame(0);
@@ -242,7 +231,6 @@ for (const kind of ['line', 'ranking'] as const) {
     });
 }
 
-// A line through `values`, one a year, on the value axis `ordinal` picks.
 const line = (
     values: number[],
     options: { ordinal?: boolean; spark?: boolean; valueAxis?: ValueAxis },

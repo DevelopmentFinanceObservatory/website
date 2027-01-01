@@ -63,14 +63,10 @@ import {
     type SeedQuery,
 } from '@/lib/graphExplorer/seed';
 
-/** The rows the seed table shows before it counts the rest. */
 const SHOWN_ROWS = 5;
 
-/**
- * Replaces the page's query in place and keeps the path and the carried
- * parameters. The URL holds the chosen dataset and columns, and the back
- * button skips edits.
- */
+/** Replaces the page's query in place, so the back button skips edits. The path and the carried
+ *  parameters stay. */
 const writeQuery = (query: SeedQuery, carried: Carried) =>
     window.history.replaceState(
         null,
@@ -85,11 +81,9 @@ const copyText = (state: CopyState): string => {
     return state === 'blocked' ? 'Copying is blocked here.' : '';
 };
 
-/** True when two lists hold the same entries, whatever their order. */
 const sameMembers = (a: readonly string[], b: readonly string[]): boolean =>
     a.length === b.length && b.every((entry) => a.includes(entry));
 
-/** The constraint properties some dataset's patterns name, each once, by label. */
 const usedConstraints = (model: Model): readonly string[] =>
     [
         ...new Set(
@@ -99,7 +93,6 @@ const usedConstraints = (model: Model): readonly string[] =>
         ),
     ].sort((a, b) => model.label(a).localeCompare(model.label(b), 'en-GB'));
 
-/** One constraint column's tick box: its column name and the property it holds. */
 const ConstraintBox = ({
     property,
     checked,
@@ -123,10 +116,6 @@ const ConstraintBox = ({
     );
 };
 
-/**
- * A constraint property's values as a cell takes them, each with its code
- * and a Copy control that copies the `dcid:` form.
- */
 const ValuePanel = ({
     id,
     property,
@@ -157,7 +146,6 @@ const ValuePanel = ({
             () => setCopied({ value, state: 'blocked' }),
         );
     };
-    // One status line for the panel, naming the value so each copy reads differently.
     const status =
         copied?.state === 'done' ? `Copied dcid:${copied.value}.` : copyText(copied?.state ?? null);
 
@@ -223,13 +211,11 @@ const ValuePanel = ({
 type SeedTableProps = {
     columns: readonly SeedColumn[];
     rows: readonly (readonly string[])[];
-    /** The constraint property whose values are open. */
     open: string | null;
     panelId: string;
     onOpen: (property: string | null) => void;
 };
 
-/** The seed's header and first rows. A constraint heading with a value list opens its values. */
 const SeedTable = ({ columns, rows, open, panelId, onOpen }: SeedTableProps) => {
     const model = useModel();
     const captionId = useId();
@@ -291,7 +277,7 @@ const SeedTable = ({ columns, rows, open, panelId, onOpen }: SeedTableProps) => 
                         </tr>
                     ) : (
                         shown.map((row, at) => (
-                            // Rows follow the pasted lines, which carry no identity of their own.
+                            // Rows follow the pasted lines, which have no identity.
                             <tr key={at}>
                                 {row.map((cell, index) => (
                                     <td
@@ -310,14 +296,10 @@ const SeedTable = ({ columns, rows, open, panelId, onOpen }: SeedTableProps) => 
     );
 };
 
-/**
- * Steps 1 to 4 over the model and the URL's choices. The picker lists the
- * scoped model's datasets. A dataset the URL names is read from the full
- * model, so a link from an outside dataset's view seeds that dataset
- * whatever the switches say. While an outside usage document that may hold
- * it loads, the steps wait. A named dataset with no patterns, once every
- * document has settled, gives way to the first dataset, with a line saying so.
- */
+/** The picker lists the scoped model's datasets, but a dataset the URL names is read from the full
+ *  model, so that a link from an outside dataset's view seeds that dataset whatever the switches
+ *  say. The steps wait while an outside usage document that may have it loads. A named dataset with
+ *  no patterns, once every document has settled, gives way to the first dataset. */
 const SeedSteps = ({ openAt }: { openAt: 'start' | 'check' }) => {
     const model = useModel();
     const data = useExplorerData();
@@ -332,7 +314,6 @@ const SeedSteps = ({ openAt }: { openAt: 'start' | 'check' }) => {
     const [picksOpen, setPicksOpen] = useState(false);
     const [boxesOpen, setBoxesOpen] = useState(false);
     const [moreFilter, setMoreFilter] = useState('');
-    // The tick boxes the reader toggled since picking a dataset or a set of columns, kept on show.
     const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
     const picksId = useId();
     const boxesId = useId();
@@ -370,7 +351,6 @@ const SeedSteps = ({ openAt }: { openAt: 'start' | 'check' }) => {
         [full, usage],
     );
     const used = useMemo(() => usedConstraints(model), [model]);
-    // An added id makes a column only when some dataset uses it, so the page lists a tick box for it.
     const choice = useMemo(
         () => ({
             dropped: query.dropped ?? (dataset === null ? [] : defaultDrops(dataset)),
@@ -385,13 +365,11 @@ const SeedSteps = ({ openAt }: { openAt: 'start' | 'check' }) => {
     const { rows, merged } = useMemo(() => seedRows(columns, codes), [columns, codes]);
     const own = useMemo(() => (dataset === null ? [] : datasetConstraints(dataset)), [dataset]);
     const others = used.filter((property) => !own.includes(property));
-    // The "more constraints" box opens when the URL adds one of them, then follows the reader.
     const [moreOpen, setMoreOpen] = useState(() =>
         others.some((property) => choice.added.includes(property)),
     );
 
-    // The page scrolls to the check step once, on the step's first mount, which may wait for an
-    // awaited dataset.
+    // Once, on the step's first mount, which may wait for an awaited dataset.
     const scrollToCheck = useCallback(
         (element: HTMLDivElement | null) => {
             if (element === null || openAt !== 'check' || scrolled.current) return;
@@ -477,7 +455,6 @@ const SeedSteps = ({ openAt }: { openAt: 'start' | 'check' }) => {
         ? open
         : null;
     const prefilled = columns.some((column) => column.fill !== '');
-    // Only a constraint whose property has a value list opens a panel from its heading.
     const listedHeading = columns.some(
         (column) =>
             column.property !== null && model.valueListOfProperty(column.property) !== undefined,
@@ -701,15 +678,7 @@ const SeedSteps = ({ openAt }: { openAt: 'start' | 'check' }) => {
     );
 };
 
-/**
- * Seed a dataset: a seed for a new dataset's pipeline, copied from the
- * closest existing dataset, filled with the source's codes and checked
- * against the graph. The chosen dataset and columns live in the URL query.
- * Check a sheet is this page opened at its check step. The model is the one
- * the section's layout loaded.
- */
 const SeedSheet = ({ openAt = 'start' }: { openAt?: 'start' | 'check' }) => {
-    // Check a sheet opens at the check step and carries its own name, as TopBar marks it.
     const title = openAt === 'check' ? 'Check a sheet' : 'Seed a dataset';
     const data = useExplorerData();
     const model = data.model.status === 'ready' ? data.model.value : null;

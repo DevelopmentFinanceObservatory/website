@@ -1,7 +1,3 @@
-/**
- * The roadmap read from a docs corpus directory (corpusRoadmap.ts), over the
- * fixture corpus, which holds the roadmap dfo-docs writes.
- */
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,8 +8,6 @@ import { readCorpusRoadmap, RoadmapRefusedError } from '../corpusRoadmap.ts';
 
 const FIXTURE = path.join(import.meta.dirname, '../../docs/test/fixtures/corpus');
 
-/** The fixture corpus in a temporary directory, with `edit` applied to the
- *  JSON of each roadmap file it names. */
 const corpusWith = (
     t: test.TestContext,
     edits: Record<string, (json: Record<string, unknown>) => unknown>,

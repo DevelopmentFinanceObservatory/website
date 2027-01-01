@@ -84,71 +84,51 @@ export type SavedBoard = {
     mine: ReaderMarks;
 };
 
-// What a board action did: 'unchanged' when the board was left as it was.
 export type BoardChange = 'changed' | 'unchanged';
 
-// The width a phone's column packs its lines for when the board has not been
-// drawn in rows. The column draws none of them, and the save holds them.
 const COLUMN_PACK_COLS = 46;
 
 type UseSlotsArgs = {
     widgets: Widget[];
-    // Per-card view picks. A view decides the widths a card may take.
     views: Record<string, CardView>;
-    // The saved notes by widget id. A noted card is never a sparkline, so a
-    // note added to one widens it to its readable minimum.
+    // By widget id. A noted card is never a sparkline, so a note added to one widens it to its
+    // readable minimum.
     notes: Record<string, string>;
-    // The turn each harness card came in, so a turn's cards land together.
     turns: Record<string, number>;
-    // A restored conversation's saved board, read once when it changes. The
-    // cards it names take their saved places, by `initialOrder` when the
-    // save has one and by the rects otherwise.
+    // A restored conversation's saved board, read once when it changes. The cards take their saved
+    // places by `initialOrder` when the save has one and by the rects otherwise.
     initialLayout?: CardLayout;
     initialOrder?: string[][][];
-    // The saved cells each content card is held over its need. A save
-    // without them predates pads (LoadedPads).
     initialPads?: Record<string, number>;
-    // The cards the reader moved or resized. A save without them has them read
-    // from the widths (claimSizedRows), and from the heights and row counts it
-    // holds (`shapes`, `initialPads`), which each count as the reader's.
+    // The cards the reader moved or resized. A save without them has them read from the widths
+    // (claimSizedRows), and from its heights and row counts (`shapes`, `initialPads`), which each
+    // count as the reader's.
     initialMine?: ReaderMarks;
-    // The loaded cards whose saved height only holds their place until they
-    // have measured themselves.
     fromContent?: readonly string[];
-    // The width in cells the rows wrap at.
     viewCols: number;
-    // Draws every card on a line of its own in reading order (oneColumn),
-    // the Prompt layout on a phone, with key numbers and notes as wide as the
-    // column. The rows and the save are unchanged.
+    // Draws every card on a line by itself (oneColumn), the Prompt layout on a phone, with key
+    // numbers and notes as wide as the column. The rows and the save are unchanged.
     column?: boolean;
-    // Reports the board after every change, for persistence.
     onLayoutChange?: (saved: SavedBoard) => void;
-    // Cards that replaced another, new id → old id. Each takes the old
-    // card's place and width.
     replacedIds?: Record<string, string>;
-    // The stored card shapes, kept with the board before a Tidy or Gather
-    // press, and the way to put them back on Undo.
     shapes: CardShapes;
     onShapesRestore?: (shapes: CardShapes) => void;
-    // The cards a running turn has announced (comingCards.ts). Each stands
-    // in the rows as a card of its turn until the card that names it lands
-    // in its place. A turn's expected ones stand only where they change no card
+    // The cards a running turn has announced. Each stands in the rows as a card of its turn until
+    // the card that names it lands in its place. Expected ones stand only where they change no card
     // outside the line they join, decided once, when they come.
     coming?: readonly Coming[];
-    // The card each turn was asked about, by turn. A turn with no card or
-    // placeholder on the board goes to the row of that card, or of the card
-    // that replaced it (replacedIds), while it stands.
+    // The card each turn was asked about, by turn. A turn with no card or placeholder on the board
+    // goes to the row of that card, or of the card that replaced it, while it stands.
     anchors?: Readonly<Record<number, string>>;
 };
 
-/** A placeholder as the board draws it: its rect, its id in the rows
- *  (`key`), the kind a planned one was first expected to be (`guess`),
- *  whether it outlines a card the answer is only expected to draw
- *  (`expected`) and, if so, whether its turn looks for data (`sought`,
- *  comingCards.ts), whether it is fading (`leaving`), and whether it fades
- *  under the card that took its place (`taken`). `mark` names the element
- *  that draws it, which a placeholder that takes another's place keeps, and
- *  `order` its place in the batch it came in. */
+/**
+ * A placeholder as the board draws it. `key` is its id in the rows, `guess` the kind a planned one
+ * was first expected to be. `expected` marks an outline of a card the answer may never draw, and
+ * `sought` whether its turn looks for data. `taken` marks one that fades under the card that took
+ * its place. `mark` names the element that draws it, which a placeholder that takes another's place
+ * keeps, and `order` its place in its batch.
+ */
 export type GhostSlot = Rect & {
     id: string;
     key: string;
@@ -168,18 +148,14 @@ const NO_COMING: readonly Coming[] = [];
 const NO_ANCHORS: Readonly<Record<number, string>> = {};
 const NONE_CLAIMED: ReadonlySet<string> = new Set();
 
-// The rows id a placeholder stands under. Card ids are harness component
-// ids (`cmp_…`) and `text-<uuid>`, so none starts with `coming:`. Step ids
-// and so placeholder ids repeat from one turn to the next, so the key holds
-// the turn, and a card can name only a placeholder of its own turn.
+// The rows id a placeholder stands under. No card id starts with `coming:`. Placeholder ids repeat
+// from one turn to the next, so the key includes the turn, and a card can name only a placeholder
+// of its turn.
 const ghostKey = (turn: number, id: string) => `coming:${turn}:${id}`;
 const keyOf = (ghost: Coming) => ghostKey(ghost.turn, ghost.id);
 
 const ghostSmall = (ghost: Coming | undefined) => !!ghost && kindOf(ghost.type) === 'key_number';
 
-// The cards a phone's column of `cols` draws at its full width: a key number, a
-// note, a key number's placeholder, and any card or placeholder packed narrower
-// than the column. A width the reader chose stays, a sparkline's among them.
 const fillsIn =
     ({ widgets, ghosts, rows }: Pick<Board, 'widgets' | 'ghosts' | 'rows'>, cols: number) =>
     (id: string) => {
@@ -192,13 +168,10 @@ const fillsIn =
         );
     };
 
-// A placeholder that left the rows, drawn for LEAVE_MS at the rect of the
-// card that took its place (`under`) while that card stands, and otherwise
-// at `rect`, where it last stood.
 type GhostLeaving = { ghost: Coming; under: string | null; rect: Rect; at: number };
 
-// A card taken off the board, drawn at its last rect while it fades. Its
-// place and size are kept for a replacement that arrives after it left.
+// A card taken off the board, drawn at its last rect while it fades. Its place and size are kept
+// for a replacement that arrives after it left.
 type Leaving = {
     slot: Slot;
     origin: DropTarget | null;
@@ -208,45 +181,26 @@ type Leaving = {
 
 type Board = {
     rows: RowsState;
-    // The view width the rows are packed for and drawn at. A new width is
-    // taken up together with the lines packed for it.
     cols: number;
     widgets: Record<string, Widget>;
     z: Record<string, number>;
     nextZ: number;
-    // Counts the changes to the cards themselves: one that came, went or was
-    // replaced, and a reader's move, resize, Tidy, Gather or Undo.
     changes: number;
     leaving: Record<string, Leaving>;
-    // Each placeholder's `mark` and `order` (GhostSlot), by its rows id.
     marks: Record<string, { mark: number; order: number }>;
     nextMark: number;
-    // The placeholders standing in the rows, by their rows id (ghostKey).
-    // The rows engine holds them as cards with no widget.
+    // The placeholders in the rows, by ghostKey. The rows engine treats them as cards with no
+    // widget.
     ghosts: Record<string, Coming>;
-    // When each placeholder in the rows that `coming` lists no more was first
-    // missed, by its rows id. It leaves LAND_MS later.
     missed: Readonly<Record<string, number>>;
-    // The expected cards left out when they came, by the rows id they would
-    // stand under, while `coming` lists them.
     refused: ReadonlySet<string>;
-    // The placeholders fading, by their rows id.
     ghostsLeaving: Record<string, GhostLeaving>;
-    // The cards that took their placeholder's place in the board's last
-    // sync, which arrive with no wave and no view move.
     claimed: ReadonlySet<string>;
-    // The cards of the board's last sync that redrew a card in its place
-    // while naming a placeholder of their turn, which left where it stood.
-    // The view goes to them, since it went to the placeholder.
     redrawn: ReadonlySet<string>;
-    // The cards that name a placeholder, by when each came, until their wipe
-    // has run.
     landing: Readonly<Record<string, number>>;
-    // The saved layout the board was last loaded from.
     opened?: CardLayout;
-    // The board before the last Tidy or Gather press, for one level of
-    // Undo. A reader's move or resize, a change to a card and a new view
-    // width clear it. A placeholder arriving, moving or leaving keeps it.
+    // The board before the last Tidy or Gather press. A reader's move or resize, a change to a card
+    // and a new view width clear it. A placeholder arriving, moving or leaving keeps it.
     undo?: { rows: RowsState; shapes: CardShapes };
 };
 
@@ -269,8 +223,6 @@ const EMPTY_BOARD: Board = {
     landing: {},
 };
 
-// The rows with the placeholders of `keys` taken out and the lines they leave
-// packed, together with the rows of `loose`, or with every row where it is null.
 const withoutGhosts = (
     state: RowsState,
     keys: string[],
@@ -292,8 +244,6 @@ const withoutGhosts = (
 
 const isSmall = (widget: Widget | undefined) => !!widget && isSmallKind(widget.kind);
 
-// The width a card keeps in its view. A sparkline stays at SPARK_W, and any
-// other width is clamped to the view's range.
 const widthIn = (widget: Widget, view: CardView | null, w: number, noted: boolean) => {
     if (isSparkline(widget, view, w, noted)) {
         return SPARK_W;
@@ -310,7 +260,6 @@ const withRows = (board: Board, rows: RowsState): Board =>
 const viewIn = (widget: Widget, views: Record<string, CardView>) =>
     resolveCardView(widget, views[widget.id]).view;
 
-// The widths a card may take in its view, and its heights at each.
 const cardSizing = (widget: Widget, views: Record<string, CardView>): TidySizing => {
     const resolved = resolveCardView(widget, views[widget.id]);
     const min = tidyFloor(widget, resolved.view);
@@ -331,8 +280,6 @@ const newCard = (widget: Widget, views: Record<string, CardView>): NewCard => ({
 
 const newGhost = (ghost: Coming): NewCard => ({ id: keyOf(ghost), ...ghostSpan(ghost) });
 
-// What packing reads of the cards and placeholders on the board. A placeholder
-// packs as the card it stands for.
 const packContext = (
     {
         widgets,
@@ -359,7 +306,6 @@ const packContext = (
     },
 });
 
-// `items` in groups of one key, in the order each key first comes.
 const groupedBy = <T, K>(items: T[], keyFor: (item: T) => K): Map<K, T[]> => {
     const groups = new Map<K, T[]>();
 
@@ -372,7 +318,6 @@ const groupedBy = <T, K>(items: T[], keyFor: (item: T) => K): Map<K, T[]> => {
     return groups;
 };
 
-// Whether the cards of `ids` on the board follow one another in reading order.
 const together = (state: RowsState, ids: string[]): boolean => {
     const onBoard = new Set(ids.filter((id) => state.size[id]));
     const order = readingOrder(state.rows);
@@ -391,18 +336,12 @@ type SyncArgs = Required<
         UseSlotsArgs,
         'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine' | 'fromContent'
     > & {
-        // The cards the save holds a shape for, by saved id.
         shapedIds: readonly string[];
-        // The width the board is drawn at.
         cols: number;
         column: Column;
-        // When this sync ran, stamped on each card that leaves.
         at: number;
     };
 
-// Each turn's anchor followed to the card standing for it on the board, its
-// replacement when the answer redrew it under a new id. A turn whose anchor
-// has left the board has none.
 const standingAnchors = (
     anchors: Readonly<Record<number, string>>,
     rows: RowsState,
@@ -422,10 +361,8 @@ const standingAnchors = (
     return standing;
 };
 
-// The loading save with each saved card id followed to the card standing for
-// it on the board, so a replacement that reached the canvas before the save
-// loaded takes its predecessor's row, size, pad and mark. An id with no standing
-// card keeps its saved id.
+// The loading save with each saved card id followed to the card standing for it on the board, so a
+// replacement that reached the canvas before the save loaded takes its predecessor's place.
 const standingSave = (
     args: Pick<
         SyncArgs,
@@ -467,9 +404,9 @@ const standingSave = (
     };
 };
 
-// The rows with a turn's expected cards outlined and packed, or null where that
-// would change a card outside the line they join. The cards may never be drawn.
-// `finish` packs what the sync has pending, with the outlines or without.
+// The rows with a turn's expected cards outlined and packed, or null where that would change a card
+// outside the line they join, since the cards may never be drawn. `finish` packs what the sync has
+// pending, with the outlines or without.
 const seatExpected = (
     rows: RowsState,
     guesses: Coming[],
@@ -491,14 +428,9 @@ const seatExpected = (
     return stays ? seated : null;
 };
 
-// Feeds the widgets on the canvas to the rows: replacements take their old
-// card's place, cards gone leave, a card that names a standing placeholder
-// takes its place, the first card of a turn that announced none takes its
-// expected card's, a new save loads, the rest and new placeholders arrive,
-// and placeholders that left `coming` leave. Arriving before the departed
-// placeholders leave keeps a turn whose placeholder ids change in one
-// update in its place, since the turn always has a member. The lines all this
-// changed are packed once, at the end (packRows).
+// Feeds the widgets on the canvas to the rows. New cards and placeholders arrive before the
+// departed placeholders leave, so a turn whose placeholder ids change in one update always has a
+// member and keeps its place. The lines all this changed are packed once, at the end.
 const sync = (prev: Board, args: SyncArgs): Board => {
     const { widgets, views, notes, turns, replacedIds, coming, anchors, cols, column, at } = args;
     const byId: Record<string, Widget> = Object.fromEntries(widgets.map((w) => [w.id, w]));
@@ -518,18 +450,15 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     let { nextMark } = prev;
     let order = 0;
     let ghostsChanged = false;
-    // Seats a new placeholder. One whose id is fading takes its element back.
     const stand = (key: string, ghost: Coming) => {
         marks[key] = { mark: marks[key]?.mark ?? nextMark++, order: order++ };
         ghosts[key] = ghost;
         delete ghostsLeaving[key];
         ghostsChanged = true;
     };
-    // Whether a card came, went or was replaced, which ends the chance to undo.
     let cardsChanged = false;
     const packCols = column ? prev.cols || COLUMN_PACK_COLS : cols;
     const ctx = packContext({ widgets: byId, ghosts, turns, views, notes }, packCols);
-    // The cards whose rows are packed at the end.
     const loose = new Set<string>();
     const loosen = (state: RowsState, id: string) => {
         const r = state.rows.findIndex((row) => row.some((cell) => cell.includes(id)));
@@ -538,9 +467,9 @@ const sync = (prev: Board, args: SyncArgs): Board => {
             loose.add(each);
         }
     };
-    // Puts a card or placeholder in the place of the one standing at `from`. One
-    // of the same kind keeps the width there, so its line stands. Another takes
-    // its own start size, and its line is packed again.
+    // Puts a card or placeholder in the place of the one standing at `from`. One of the same kind
+    // keeps the width there, so its line stands. Another takes its start size, and its line is
+    // packed again.
     const takePlace = (from: string, card: NewCard, sameKind: boolean) => {
         const { w } = rows.size[from];
 
@@ -562,7 +491,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     const z = { ...prev.z };
     let { rows, nextZ } = prev;
     const leaving = { ...prev.leaving };
-    // The cards this sync seated in a replaced card's place.
     const replaced = new Set<string>();
 
     for (const [to, from] of Object.entries(replacedIds)) {
@@ -588,8 +516,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         cardsChanged = true;
     }
 
-    // Cards gone leave before any line is packed, since packing reads every
-    // card of a line.
+    // Cards gone leave before any line is packed, since packing reads every card of a line.
     const gone = Object.keys(rows.size).filter((id) => !byId[id] && !ghosts[id]);
 
     if (gone.length) {
@@ -614,14 +541,11 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         }
     }
 
-    // A card that names a placeholder of its turn standing in the rows takes
-    // its place (takePlace). A card that redrew a card in that card's
-    // place leaves the placeholder where it stood. A card that names none the
-    // board holds takes the place of its turn's expected card, which its
-    // arrival ended, in the same way, and with no such outline arrives as any
-    // card does. A card is claimed only at the placeholder's corner. Placed
-    // elsewhere, it arrives as a new card and the placeholder fades where it
-    // stood.
+    // A card that names a standing placeholder of its turn takes its place. One that redrew a card
+    // in that card's place leaves the placeholder where it stood. One that names none the board has
+    // takes the place of its turn's expected card, or else arrives as any card does. A card is
+    // claimed only at the placeholder's corner. Placed elsewhere, it arrives as a new card and the
+    // placeholder fades.
     const listed = new Set(coming.map(keyOf));
     const expectedKey = (turn: number) =>
         Object.keys(ghosts).find(
@@ -702,8 +626,8 @@ const sync = (prev: Board, args: SyncArgs): Board => {
                       pads,
                   );
 
-            // A card saved at a width it does not read at keeps it, so the
-            // board opens as it was left.
+            // A card saved at a width it does not read at keeps it, so the board opens as it was
+            // left.
             for (const [id, size] of Object.entries(loaded.size)) {
                 if (widthIn(byId[id], viewOf(byId[id]), size.w, !!notes[id]) !== size.w) {
                     loaded.size[id] = { ...size, held: true };
@@ -732,7 +656,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         }
     }
 
-    // A card the loaded save sized but did not place arrives at its saved size.
     const arriving: NewCard[] = widgets
         .filter((w) => !rows.size[w.id])
         .map((w) => {
@@ -743,11 +666,8 @@ const sync = (prev: Board, args: SyncArgs): Board => {
 
     cardsChanged ||= arriving.length > 0;
 
-    // Placeholders that left `coming` keep their place for LAND_MS, in which
-    // their cards may land, and then fade where they stood.
+    // Placeholders that left `coming` keep their place for LAND_MS, in which their cards may land.
     const unlisted = Object.keys(ghosts).filter((key) => !listed.has(key));
-    // Those whose place a new placeholder of their turn may take. One that was
-    // announced and is missed already waits for its own card.
     const left = unlisted.filter(
         (key) => prev.missed[key] === undefined || ghosts[key].type === null,
     );
@@ -759,11 +679,9 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         ghostsChanged = true;
     };
 
-    // A new placeholder takes the place and the element of one of its turn
-    // that departed in the same update, in order, so a guess that is
-    // announced stays one object and the turn keeps its place. The others arrive after
-    // the new cards, as cards of their turn. One whose card is on the canvas
-    // already is not drawn again.
+    // A new placeholder takes the place and the element of one of its turn that departed in the
+    // same update, in order, so a guess that is announced stays one object. One whose card is on
+    // the canvas already is not drawn again.
     const guesses: Coming[] = [];
 
     for (const ghost of coming) {
@@ -794,14 +712,10 @@ const sync = (prev: Board, args: SyncArgs): Board => {
 
             const { type } = ghosts[old];
 
-            // The element that drew the old one draws the new one.
             marks[key] = marks[old];
             delete marks[old];
             stand(key, ghost);
 
-            // A placeholder of no kind keeps the size of the one it follows,
-            // and its line stands. One of a known kind that follows it takes
-            // its own size.
             if (ghost.type === null) {
                 rows = rename(rows, old, key);
             } else {
@@ -820,8 +734,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         arriving.push(newGhost(ghost));
     }
 
-    // Read once the new placeholders have taken their places, so one that was
-    // taken over is not also taken off.
     const departed = unlisted.filter(
         (key) => ghosts[key] && at - (prev.missed[key] ?? at) >= LAND_MS,
     );
@@ -829,7 +741,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     const anchorOf = (turn: number | undefined) =>
         turn === undefined ? undefined : standingAnchors(anchors, rows, replacedIds)[turn];
 
-    // The new cards of one turn arrive together.
     for (const [turn, cards] of groupedBy(arriving, ({ id }) => ctx.turnOf(id) ?? id)) {
         const seated = insertCards(
             rows,
@@ -859,15 +770,12 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         z[widget.id] ??= nextZ++;
     }
 
-    // The departed leave last, so a turn they shared with new placeholders or
-    // cards always has a member. The lines are packed with them gone, every one
-    // of them for a new view width.
+    // The departed leave last, so a turn they shared with new placeholders or cards always has a
+    // member. A new view width packs every line.
     const widened = !column && !loading && prev.cols > 0 && prev.cols !== cols;
     const finish = (state: RowsState, joined: string[] = []): RowsState =>
         withoutGhosts(state, departed, ctx, widened ? null : new Set([...loose, ...joined]));
 
-    // Expected cards left out when they came stay out, also once the cards
-    // they would have changed have gone.
     const refused = new Set([...prev.refused].filter((key) => listed.has(key)));
     const fresh = guesses.filter((ghost) => !refused.has(keyOf(ghost)));
 
@@ -903,8 +811,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         Object.keys(missed).length === Object.keys(prev.missed).length &&
         Object.keys(missed).every((key) => missed[key] === prev.missed[key]);
 
-    // A card is claimed where it stands on its placeholder's line, at least
-    // partly in its place.
     const claimed: string[] = [];
 
     if (landed.length) {
@@ -976,11 +882,8 @@ const sync = (prev: Board, args: SyncArgs): Board => {
 };
 
 /**
- * Where every card sits, as a thin adapter over the Rows engine (`rows.ts`).
- * It feeds the engine the widgets as they stream in, a loaded save, each
- * card's fit, removals and replacements, has the lines they change packed
- * (`rowsTidy.ts`), and derives every card's rect at the committed view width. A
- * card taken off the canvas leaves the rows at once and fades at its last rect,
+ * Where every card sits: an adapter over the Rows engine (`rows.ts`) and the packer
+ * (`rowsTidy.ts`). A card taken off the canvas leaves the rows at once and fades at its last rect,
  * under its neighbours.
  */
 export const useSlots = ({
@@ -1003,22 +906,19 @@ export const useSlots = ({
     anchors = NO_ANCHORS,
 }: UseSlotsArgs) => {
     const [board, setBoard] = useState<Board>(EMPTY_BOARD);
-    // Read when a save loads, since the shapes change with every measurement.
     const latestShapes = useRef(shapes);
 
     useEffect(() => {
         latestShapes.current = shapes;
     }, [shapes]);
 
-    // rAF-wrapped by the house convention.
     useEffect(() => {
         if (!viewCols) {
             return undefined;
         }
 
         const timers: number[] = [];
-        // Stamped before the timer that prunes is set, so it prunes every card
-        // this sync takes off.
+        // Stamped before the timer that prunes is set, so it prunes every card this sync takes off.
         const run = (at: number) =>
             setBoard((prev) =>
                 sync(prev, {
@@ -1036,8 +936,6 @@ export const useSlots = ({
                     fromContent,
                     shapedIds: Object.values(latestShapes.current).flatMap(Object.keys),
                     cols: viewCols,
-                    // The cards this sync takes off the board are still
-                    // drawn as they stood.
                     column:
                         column &&
                         fillsIn(
@@ -1053,8 +951,6 @@ export const useSlots = ({
                     at,
                 }),
             );
-        // Prunes whatever finished fading, cards and placeholders, and does
-        // nothing when none left.
         const prune = () => {
             const timer = window.setTimeout(() => {
                 const now = performance.now();
@@ -1083,7 +979,6 @@ export const useSlots = ({
         const frame = requestAnimationFrame(() => {
             run(performance.now());
             prune();
-            // Takes off the placeholders whose cards did not come.
             timers.push(
                 window.setTimeout(() => {
                     run(performance.now());
@@ -1113,8 +1008,8 @@ export const useSlots = ({
         anchors,
     ]);
 
-    // Ends each landing WIPE_MS after the commit that drew its card, since the
-    // wipe starts there, however long the render took.
+    // Ends each landing WIPE_MS after the commit that drew its card, since the wipe starts there,
+    // however long the render took.
     const landingDrawn = useRef<ReadonlyMap<string, number>>(new Map());
 
     useEffect(() => {
@@ -1156,8 +1051,8 @@ export const useSlots = ({
             fillsIn({ widgets: board.widgets, ghosts: board.ghosts, rows: board.rows }, viewCols),
         [column, board.widgets, board.ghosts, board.rows, viewCols],
     );
-    // The rows are drawn at the width they are packed for, so a new view width
-    // moves the cards once.
+    // The rows are drawn at the width they are packed for, so a new view width moves the cards
+    // once.
     const cols = column ? viewCols : viewCols && board.cols;
     const { rects, height } = useMemo(
         () =>
@@ -1226,8 +1121,8 @@ export const useSlots = ({
             });
         }
 
-        // One order for as long as an element is drawn, since moving it in
-        // the page would restart its transitions.
+        // One order for as long as an element is drawn, since moving it in the page would restart
+        // its transitions.
         return drawn.toSorted((a, b) => a.mark - b.mark);
     }, [rects, board.ghosts, board.ghostsLeaving, board.marks]);
 
@@ -1240,11 +1135,8 @@ export const useSlots = ({
         [turns, views, notes],
     );
 
-    // A save is written from the rows with the placeholders taken out and their
-    // lines packed as without them, so it has no holes. While placeholders
-    // stand it is written only when the cards themselves change, and a save
-    // equal to the last one is not sent again when the last of them leaves, so
-    // an outline arriving, moving or leaving writes nothing.
+    // A save is written from the rows with the placeholders taken out and their lines packed as
+    // without them, so it has no holes. An outline arriving, moving or leaving writes nothing.
     const sent = useRef<{
         json: string;
         rows: RowsState;
@@ -1278,9 +1170,6 @@ export const useSlots = ({
         }
     }, [board, cols, contextOf, onLayoutChange]);
 
-    // The rows as a reader's move or resize leaves them. It makes the card's
-    // line the reader's, and a move packs the lines it broke at once. A resize
-    // packs them when it ends (`settle`).
     const changedBy = useCallback(
         (from: Board, change: (rows: RowsState) => RowsState): RowsState => {
             const changed = change(from.rows);
@@ -1303,7 +1192,6 @@ export const useSlots = ({
         [column, contextOf],
     );
 
-    // A reader's move or resize ends the chance to undo the last press.
     const update = useCallback(
         (change: (rows: RowsState) => RowsState) =>
             setBoard((prev) => {
@@ -1316,8 +1204,6 @@ export const useSlots = ({
         [changedBy],
     );
 
-    // Every rect, and the height of the sheet, as `update` with this change
-    // would leave them.
     const preview = useCallback(
         (change: (rows: RowsState) => RowsState) =>
             rectsOf(changedBy(board, change), cols, { column: drawnColumn }),
@@ -1343,11 +1229,9 @@ export const useSlots = ({
         [board.rows, column],
     );
 
-    // Levels each packed line once every card of it has measured itself at its
-    // width. It runs only on the rows the cards were last drawn from. A card
-    // answers a changed `ask` value only, so a report queued in the same commit
-    // must not clear an ask this then sets to the same number. When other
-    // changes are queued it waits for their commit.
+    // Levels each packed line once every card of it has measured itself. It runs only on the rows
+    // the cards were last drawn from: a card answers a changed `ask` value only, so a report queued
+    // in the same commit must not clear an ask this then sets to the same number.
     useEffect(() => {
         const shown = board.rows;
 
@@ -1362,8 +1246,8 @@ export const useSlots = ({
         return () => cancelAnimationFrame(frame);
     }, [board.rows, levelled]);
 
-    // Whether the rows are at rest at the view's width: packed for it, every
-    // card measured at the width it is drawn at, and the lines levelled.
+    // Whether the rows are at rest at the view's width: packed for it, every card measured at the
+    // width it is drawn at, and the lines levelled.
     const settled = useMemo(
         () =>
             cols > 0 &&
@@ -1375,8 +1259,6 @@ export const useSlots = ({
         [cols, viewCols, levelled, board.rows, board.widgets, rects],
     );
 
-    // Tidy canvas packs the whole board, the reader's lines too. The lines are
-    // levelled once their cards have measured themselves.
     const tidy = (): BoardChange => {
         if (!viewCols) {
             return 'unchanged';
@@ -1398,8 +1280,8 @@ export const useSlots = ({
         return change ? 'changed' : 'unchanged';
     };
 
-    // A group whose turn has placeholders standing does not gather, since
-    // its later cards would land apart from it.
+    // A group whose turn has placeholders standing does not gather, since its later cards would
+    // land apart from it.
     const canGather = (ids: string[]) => {
         const running = new Set(Object.values(board.ghosts).map((ghost) => ghost.turn));
 
@@ -1431,12 +1313,9 @@ export const useSlots = ({
         return 'changed';
     };
 
-    // Puts back the rows, widths, pads, asks and shapes from before the last
-    // press, in one commit. Each card keeps its present measurement
-    // (restoreChoices). A placeholder standing at the press goes back to its
-    // place then, and those that arrived since land again as cards of their
-    // turn. Expected cards' outlines that arrived since and would change a card
-    // outside the line they join are left out, as in sync.
+    // Puts back the board from before the last press, in one commit. Each card keeps its present
+    // measurement (restoreChoices). Placeholders that arrived since land again as cards of their
+    // turn, and expected outlines are seated by the same rule as in `sync`.
     const undo = (): BoardChange => {
         const { undo: before } = board;
 
@@ -1502,7 +1381,6 @@ export const useSlots = ({
         return 'changed';
     };
 
-    // Lifts a card above everything else (a grab), and it stays there.
     const raise = useCallback(
         (id: string) =>
             setBoard((prev) =>
@@ -1513,9 +1391,6 @@ export const useSlots = ({
         [],
     );
 
-    // A reader's change to a card's size from inside the card, such as the rows
-    // a table shows. It marks the card and ends the chance to undo, as `update`
-    // does.
     const claimSize = useCallback(
         (id: string) =>
             setBoard((prev) =>
@@ -1536,7 +1411,6 @@ export const useSlots = ({
         ghosts,
         claimed: board.claimed,
         redrawn: board.redrawn,
-        // The cards whose wipe is running, or about to end.
         landing: board.landing,
         rows: board.rows,
         height,

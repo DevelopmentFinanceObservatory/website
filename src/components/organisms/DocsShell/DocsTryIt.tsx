@@ -7,24 +7,11 @@ import { useEffect, useRef, useState } from 'react';
 import { apisCall, globalFetch } from '@/lib/apis/call';
 import { requestExample, requestTarget } from '@/lib/docs/reference/requestSample';
 
-/**
- * DocsTryIt → the "Try it" box of one API reference operation, drawn as a
- * pair to the code samples panel beside it: a head line with "Try it", the
- * method and the path (the path and query editable when the operation takes
- * parameters or no body), an editable JSON body, and a Send button. The path,
- * query and body start from the document's examples, else from placeholders
- * and a skeleton of the request schema (requestTarget, requestExample). The call goes
- * through the page's `proxyUrl` (src/app/api/docs/playground) the way
- * Fumadocs' playground fetcher sends it: a POST to the proxy carrying the
- * call's absolute URL in `url` and its method in `method`, with the reader's
- * cookies, so it counts against the reader's own visitor allowance. The result shows the status,
- * the time taken and the body, pretty-printed when it is JSON; an event
- * stream shows its raw text as it arrives.
- */
+/** The "Try it" box of one API reference operation. The path, query and body start from the
+ *  document's examples, else from placeholders and a skeleton of the request schema. The call goes
+ *  through the page's `proxyUrl`, as Fumadocs' playground fetcher sends it, with the reader's
+ *  cookies, so that it counts against the reader's visitor allowance. */
 
-// The box and its head match the code samples' panel (figure.shiki and its
-// head in docs.css): the same border, corner, 2.25rem head on the pointed
-// colour, 1rem side padding and DM Mono label.
 const BOX =
     'not-prose mb-10 overflow-hidden rounded-lg border border-(--color-net-mid) bg-fd-card text-sm';
 const HEAD =
@@ -36,8 +23,8 @@ const SEND =
     'inline-flex h-7 shrink-0 items-center rounded-md border border-(--color-net-mid) bg-transparent px-3 text-sm font-medium text-fd-foreground transition-colors duration-100 hover:bg-(--color-pointed) disabled:opacity-60';
 const OUTPUT = `${MONO} m-0 max-h-96 overflow-auto border-t border-(--color-net-mid) px-4 py-3 leading-5 whitespace-pre`;
 
-// The longest the box waits for a response's status and headers. An event
-// stream's body then runs until the server ends it or the reader sends again.
+// The longest wait for a response's status and headers. An event stream's body then runs until the
+// server ends it or the reader sends again.
 const TIMEOUT_MS = 60_000;
 const BODY_MAX_ROWS = 18;
 
@@ -227,7 +214,6 @@ const DocsTryIt = ({ path, method }: APIPlaygroundProps) => {
         }
     };
 
-    // An operation without a JSON body is one row: Send ends the head line.
     const sendButton = (
         <button type="button" className={SEND} disabled={sending} onClick={() => void send()}>
             {sending ? 'Sending…' : 'Send'}

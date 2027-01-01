@@ -30,27 +30,16 @@ import { isLiveDataCard } from '@/lib/studio/liveCards';
 import { OWN_WORDS_TEXT, sharesOwnWords } from '@/lib/studio/shareDialog';
 
 /**
- * The Share dialog's Publish tab, which admins alone are shown: it puts the
- * canvas, or one card of it, in the Library under a citable URL. Publishing
- * sends the saved conversation and the text written here, and the server
- * makes the share (live, or a snapshot) and files it with the sources its
- * cards credit and, for one card, the steps it was made by.
+ * The Share dialog's Publish tab, shown to admins alone: it puts the canvas, or one card of it, in
+ * the Library under a citable URL.
  *
- * The URL field shows the slug made from the title while the publisher
- * leaves it alone, and the panel sends no slug then, so the server makes it
- * from the title and numbers it (`-2`) when another artifact holds it. The
- * publisher's own entry is kept as typed while the field has focus, is
- * normalised with `slugOf` on blur and at submit, and is sent when it is not
- * blank; a blank field follows the title again. A slug another artifact holds
- * is refused at the field. The slug stays fixed once published, since
- * citations name the URL, so the Edit dialog leaves it out. The done view
- * links to the URL the server made, and says who can open it: anyone while
- * the Library is on, and its admins alone while it is off. Until
- * GET /api/library/enabled answers, or when it fails, it says neither.
+ * While the publisher leaves the URL alone the panel sends no slug, so the server makes it from the
+ * title and numbers it (`-2`) when another artifact has it. A typed slug another artifact has is
+ * refused at the field. The slug stays fixed once published, since citations name the URL.
  *
- * A publish makes an unlisted share, which anyone with its /s/ link can
- * open whether the Library is on or off. Publish only material cleared for
- * public access, preview included.
+ * A publish makes an unlisted share, which anyone with its /s/ link can open whether the Library is
+ * on or off. Publish only material cleared for public access, preview included. The done view says
+ * who can open the URL, and says nothing of it until GET /api/library/enabled answers.
  */
 
 const CANVAS = 'canvas';
@@ -65,26 +54,19 @@ const COPY = {
     numbered: 'A number is added if another artifact uses this address.',
 };
 
-// The cards the Library takes on their own: a chart, a table or a key number.
 type PublishableCard = Widget & { kind: 'chart' | 'table' | 'key_number' };
 
 const isPublishable = (widget: Widget): widget is PublishableCard =>
     widget.kind === 'chart' || widget.kind === 'table' || widget.kind === 'key_number';
 
-// A title as the Library takes it, so a prefilled one is never refused.
 const prefill = (title: string): string => title.slice(0, LIMITS.title);
 
 type PublishPanelProps = {
     scope: ShareScope;
-    // The conversation's title, a canvas's first title.
     title: string;
-    // The cards on the sheet, and each one's title as its face shows it.
     widgets: readonly Widget[];
     titleOf: (id: string) => string;
-    // The conversation as the publish sends it, or null when there is none to
-    // send.
     snapshot: () => Promise<SavedConversation | null>;
-    // The conversation as the dialog last read it, and a call to read it again.
     saved: SavedConversation | null;
     readSaved: () => void;
 };
@@ -118,8 +100,6 @@ const PublishPanel = ({
     );
     const [live, setLive] = useState(true);
     const [busy, setBusy] = useState(false);
-    // The slug as typed, or null while it follows the title. A blank entry
-    // also follows the title.
     const [slug, setSlug] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [slugError, setSlugError] = useState<string | null>(null);
@@ -129,8 +109,6 @@ const PublishPanel = ({
         title: string;
         warnings: EvergreenWarning[];
     } | null>(null);
-    // One key per slot (`publishKeySlot`: artifact, mode and chosen slug),
-    // made on its first try and sent again on every retry.
     const [keys] = useState(actionKeys);
     const ids = useId();
     const libraryEnabled = useLibraryEnabled();
@@ -203,11 +181,10 @@ const PublishPanel = ({
             setPublished({ ...answer.value, warnings: readEvergreenWarnings(answer.value) });
         } else {
             if (isArtifactWithdrawnRefusal(answer.problem)) {
-                // The withdrawn artifact owns this key, so the next try
-                // starts a new one.
+                // The withdrawn artifact is filed under this key, so the next try starts a new one.
                 keys.forget(slot);
-                // A new try follows the title, so the server numbers the
-                // slug the withdrawn artifact keeps.
+                // A new try follows the title, so the server numbers the slug the withdrawn
+                // artifact keeps.
                 setSlug(null);
             } else if (isKeyReusedRefusal(answer.problem)) {
                 keys.forget(slot);
@@ -299,7 +276,6 @@ const PublishPanel = ({
                                     setSlug(event.target.value);
                                     setSlugError(null);
                                 }}
-                                // Blank follows the title again.
                                 onBlur={() =>
                                     setSlug((typed) =>
                                         typed !== null && typed.trim() !== ''
@@ -335,10 +311,8 @@ const PublishPanel = ({
 
                                 setPicked(next);
                                 readSaved();
-                                // The URL follows the new artifact's title.
                                 setSlug(null);
                                 setSlugError(null);
-                                // The title follows the artifact until it is edited.
                                 const was = prefill(picked === CANVAS ? title : titleOf(picked));
 
                                 if (text.title === was) {

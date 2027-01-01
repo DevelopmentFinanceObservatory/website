@@ -9,18 +9,10 @@ import type { PanelPage } from '@/lib/studio/promptShell';
 type PageShellProps = {
     kind: PanelPage['kind'];
     title: ReactNode;
-    /** The line under the title: words, or a block such as the card page's
-     *  origin. */
     meta?: ReactNode;
-    /** The page's sections, each divided from the last by a hairline. */
     children?: ReactNode;
 };
 
-/**
- * A page of the session panel: the back row pinned to the top of the
- * panel's scroller, with a hairline under it, the title, the meta line and
- * the sections.
- */
 export const PageShell = ({ kind, title, meta, children }: PageShellProps) => {
     const { back, backLabel, backToSource } = usePanelNav();
 
@@ -46,7 +38,6 @@ export const PageShell = ({ kind, title, meta, children }: PageShellProps) => {
     );
 };
 
-/** A paragraph of page text, inset to the rows' edge. */
 export const PageText = ({
     children,
     strong = false,

@@ -16,9 +16,7 @@ const votesUnavailable = (reason: string) => {
     return null;
 };
 
-// Only entries still under consideration take votes, read from the roadmap
-// the Roadmap page draws, or null when there is none to read: the served
-// corpus version has no roadmap, or no corpus loads.
+// Null when the served corpus version has no roadmap, or no corpus loads.
 const votableEntries = async (): Promise<Set<string> | null> => {
     let roadmap;
 
@@ -37,8 +35,7 @@ const votableEntries = async (): Promise<Set<string> | null> => {
     return new Set(upcoming.filter((e) => e.stage === 'consideration').map((e) => e.id));
 };
 
-// GET /api/roadmap/votes → { counts: { [entryId]: n }, mine: entryId[] }
-// Counts are public; `mine` is empty without an account.
+// Counts are public, and `mine` is empty without an account.
 export const GET = async () => {
     const user = await getUser();
     const rows = await db
@@ -61,8 +58,7 @@ export const GET = async () => {
     );
 };
 
-// POST /api/roadmap/votes { entryId } → { voted } — toggles the signed-in
-// user's vote on one entry. Voting needs an account: one vote per person.
+// Toggles the signed-in user's vote on one entry. Voting needs an account: one vote per person.
 export const POST = async (request: Request) => {
     const user = await getUser();
 

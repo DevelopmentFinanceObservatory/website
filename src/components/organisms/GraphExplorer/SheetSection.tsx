@@ -2,7 +2,6 @@ import { useId } from 'react';
 
 import styles from './SheetSection.module.scss';
 
-/** One numbered step of a sheet screen: a heading and what the step holds. */
 const SheetSection = ({ title, children }: { title: string; children: React.ReactNode }) => {
     const id = useId();
     return (

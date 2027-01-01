@@ -2,10 +2,7 @@ import classNames from 'classnames';
 
 import styles from './Spinner.module.scss';
 
-/**
- * The house loading indicator: a thin ring in currentColor, spinning. Size
- * via `size` (px, default 20) — drop it wherever something is being fetched.
- */
+/** `size` is in px, 20 by default. */
 type SpinnerProps = {
     size?: number;
     className?: string;

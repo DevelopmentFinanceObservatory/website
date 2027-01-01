@@ -34,15 +34,11 @@ import { dataThroughText } from '@/lib/studio/dataThrough';
 import { embedPinsOf } from '@/lib/studio/embedHost';
 import type { EmbedFallback } from '@/lib/studio/embedSnippet';
 
-// The copy button's name for one form of a citation, naming its cards on a
-// page of several citations.
 const copyLabel = (form: string, cards: string | null) =>
     `Copy the ${form} citation${cards ? ` for ${cards}` : ''}`;
 
 const pad = (index: number) => String(index + 1).padStart(2, '0');
 
-// The publisher's text (parseProse): paragraphs with their line breaks, and
-// lists.
 const Prose = ({ text }: { text: string }) => (
     <>
         {parseProse(text).map((block, index) =>
@@ -66,9 +62,6 @@ const Prose = ({ text }: { text: string }) => (
     </>
 );
 
-// One step of the method as the card's info panel shows it, with the verb
-// and its object ("Get · Gross national income") and the step's sentence one
-// click away. A step stored without its two halves shows its title.
 const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
     const label = (
         <span className={styles.stepLabel}>
@@ -102,35 +95,12 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
     );
 };
 
-/**
- * One Library artifact's page: the dark hero (back to the Library, title,
- * description), then the artifact drawn by its share's embed with the bar
- * under it (ArtifactEmbed), the publisher's text, its sources with the full
- * citation, and the method, the steps it was built by. Beside them, on the
- * right, Share and Open in Studio and the
- * artifact's type, status, publication and topics; on the left, the page's
- * sections. A phone stacks the artifact, the details, then the sections.
- *
- * A live artifact's data follows its source. The bar under a live chart,
- * table, key number or canvas says how recent it is, and a data artifact's
- * page names no period. A snapshot's details say how recent its data was
- * when published, one period for a card and the earliest and latest for a
- * canvas.
- *
- * `embedText` is the text after the embed frame the page read from its card
- * loads (`libraryPageData`), which the Embed panel completes from its route
- * when it is not `complete`. `componentPage` is the component an artifact shows
- * in place of an embed, or null when it could not be read. `origin` is the
- * site's own, for the Share link.
- * The citations (`cardCitations`) follow the card info panel's Short and
- * Reference list forms and add the page's address, `citeAs`, for a live
- * artifact as well as a snapshot. Each is retrieved on `accessed`, the day the
- * page was rendered, and on a page of several sits under the titles of the
- * cards it cites. The titles are those of `drawn`, the cards the page drew.
- * `replacements` gives an admin
- * the Edit button under the two actions, with the artifacts on show its
- * Delete can name as the replacement.
- */
+/** One Library artifact's page. `embedText` is the text after the embed frame, which the Embed
+ *  panel completes from its route when it is not `complete`. `componentPage` is null when the
+ *  component could not be read. The citations give the page's address, `citeAs`, and are retrieved
+ *  on `accessed`, the day the page was rendered. `drawn` is the cards the page drew. `replacements`
+ *  gives an admin the Edit button, and lists the artifacts its Delete can name as the
+ *  replacement. */
 const LibraryArtifact = ({
     artifact,
     chartData,
@@ -162,8 +132,6 @@ const LibraryArtifact = ({
         artifact.kind === 'data'
             ? `/data?share=${artifact.shareId}`
             : `/s/${componentPage?.shareCode ?? artifact.shareId}`;
-    // A page of one card shows its data download in the bar under it, and a
-    // page of several shows each card's in its data section.
     const single = artifact.kind !== 'canvas' && artifact.kind !== 'data' && chartData.length === 1;
     const [first] = chartData;
     const rowDownload =

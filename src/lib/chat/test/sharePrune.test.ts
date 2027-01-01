@@ -1,7 +1,3 @@
-/**
- * `sharePrune.ts`: what each share kind keeps of a saved conversation. No
- * kind keeps the owner's harness conversation id.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -177,7 +173,6 @@ test('pruneForShare: canvas and card shares store each card with its component r
     );
 });
 
-// A canvas of four cards and two notes, one of each taken off by its owner.
 const REMOVED = ['cmp_gone', 'note-gone'];
 const perCard = <T>(value: (id: string) => T): Record<string, T> =>
     Object.fromEntries(
@@ -211,7 +206,6 @@ const board: SavedConversation = {
 
 for (const [label, state, shown] of [
     [
-        // The grace card shows for the turn of the card taken off.
         'an old save with no manifest',
         { removedIds: REMOVED, graceIds: ['cmp_grace', 'cmp_gone'], graceTurn: 3 },
         ['cmp_old', 'cmp_grace', 'cmp_new', 'note-1'],
@@ -231,7 +225,6 @@ for (const [label, state, shown] of [
         ['cmp_old', 'cmp_new', 'note-1'],
     ],
     [
-        // `removedIds` lists a card the manifest holds again.
         'a canvas whose agent drew a removed card again',
         {
             canvas: {
@@ -253,7 +246,6 @@ for (const [label, state, shown] of [
 
         assert.deepEqual(ids(before), shown);
         assert.deepEqual(ids(pruned), shown);
-        // As a viewer who continues the session opens it.
         assert.deepEqual(ids(openedSave(pruned)), shown);
 
         const stored = JSON.stringify(pruned);
@@ -269,10 +261,7 @@ for (const [label, state, shown] of [
 
     for (const kind of ['canvas', 'card'] as const) {
         test(`shareForViewer: a stored ${kind} share of ${label} gives the cards its page shows and nothing of another`, () => {
-            // As a share made before the cut holds it, with the slots of the
-            // first cards and one more for a card taken off.
             const slotOf: Record<string, number> = { cmp_new: 0, cmp_gone: 1 };
-            // A card share's page draws a slotted card only where it is first.
             const drawn = shown.filter((id) => kind === 'canvas' || id !== 'cmp_new');
             const payload = {
                 ...board,
@@ -336,17 +325,14 @@ test('shareForViewer: a share whose payload lists no canvas passes through', () 
     const { shareMarks, ...unmarked } = board;
 
     for (const share of [
-        // Its transcript shows every card.
         { kind: 'conversation', payload: { ...unmarked, removedIds: REMOVED }, slots },
         { kind: 'search', payload: { query: 'child mortality' }, slots: [] },
-        // The SDK's, whose author put every slot there.
         { kind: 'canvas', payload: null, slots },
         { kind: 'card', payload: { widgets: [] }, slots },
         { kind: 'card', payload: null, slots: [...slots, { ...slots[0], slot: 2 }] },
     ]) {
         assert.equal(shareForViewer(share), share, share.kind);
 
-        // An older share can name its owner's other links.
         const marked = { ...share, payload: { ...share.payload, shareMarks } };
 
         assert.deepEqual(shareForViewer(marked).payload, share.payload ?? {}, share.kind);
@@ -429,7 +415,6 @@ test('shareForViewer: a card share of several cards gives the ones its page draw
             widgets: [
                 { ...keyNumber('c2', 1), slot: 1 },
                 { ...keyNumber('c3', 1), slot: 2 },
-                // Stored with its values, so the page draws it as it is.
                 keyNumber('kept', 1),
             ],
         },

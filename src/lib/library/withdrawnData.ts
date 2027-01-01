@@ -18,17 +18,14 @@ import { componentCards } from './citation';
 // Link unfurlers give up on a slow image.
 const PREVIEW_WAIT_MS = 3_000;
 
-/** What `artifact`'s page draws. `component` is the component it shows, null
- *  for one that cannot be read, or undefined for a share drawn by its embed. */
+/** `component` is null when it cannot be read, and undefined for a share drawn by its embed. */
 type ArtifactData = LibraryPageData & { component?: Component | null };
 
 /**
- * What `artifact`'s page, its metadata and its preview picture read of it,
- * once per request. When it is `withdrawn`, none of them gives any of the
- * artifact's text, which can state the data's figures. `open` says whether
- * the Library is open, so the page is the address to cite, and `seenRevision`
- * is a revision of the share's record the reader has seen. The `preview`
- * picture waits `PREVIEW_WAIT_MS`.
+ * Once per request. When it is `withdrawn`, the page, its metadata and its preview picture give
+ * none of the artifact's text, which can state the data's figures. `open` says whether the Library
+ * is open, so that the page is the address to cite, and `seenRevision` is a revision of the share's
+ * record the reader has seen.
  */
 export const artifactData = cache(
     async (
@@ -67,11 +64,11 @@ export const artifactData = cache(
     },
 );
 
-/** The metadata of `artifact`'s page, from the read its page makes
- *  (`artifactData`). A page whose data was withdrawn takes the site's own
- *  title, description and card, and asks search engines to drop it. While the
- *  Library is not `open`, admins see each artifact under its own title,
- *  unindexed. The card is opengraph-image.tsx, beside the page. */
+/**
+ * A page whose data was withdrawn takes the site's title, description and card, and asks search
+ * engines to drop it. While the Library is not `open`, admins see each artifact under its title,
+ * unindexed.
+ */
 export const artifactMetadata = async (
     artifact: LibraryArtifact,
     open: boolean,

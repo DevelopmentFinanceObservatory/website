@@ -1,8 +1,3 @@
-/**
- * `src/proxy.ts`: which paths its matcher runs on, and that a page load or an
- * RSC fetch gets a `dfo_v` cookie beside the /data and Graph Explorer
- * handling.
- */
 import './serverModules.ts';
 import { problemReply } from './contractBodies.ts';
 import { setEnv } from './siteProof.ts';
@@ -140,7 +135,6 @@ test('a share read the matcher adds to the pages passes with no cookie', async (
         assert.equal(response.headers.get('x-middleware-next'), '1', path);
     }
 
-    // The share page and its download link are pages to the matcher.
     for (const path of ['/s/Abcd1234', '/s/Abcd1234/download']) {
         assert.match(setCookie(await proxy(request(path))), /dfo_v=/, path);
     }
@@ -181,7 +175,6 @@ test('a flagged Studio page answers 307 without the flag and sets the variant co
     assert.match(cookie, /dfo_v=/);
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
 
-    // Plain http to localhost (`next start` on a laptop) keeps the cookie.
     const local = await proxy(
         new NextRequest('http://localhost:3000/studio?studio=classic', {
             headers: { 'sec-fetch-dest': 'document' },

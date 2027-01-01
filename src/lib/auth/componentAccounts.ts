@@ -16,7 +16,6 @@ type Operation =
 
 export class ComponentAccountError extends Error {
     readonly status: number | undefined;
-    /** The `code` of the API's problem document, when it sent one. */
     readonly code: string | undefined;
 
     constructor(status: number | undefined, code?: string) {
@@ -31,7 +30,6 @@ export type SyncOptions = {
     fetchImpl?: Fetch;
     base?: string;
     attempts?: number;
-    /** How long one attempt may take. */
     timeoutMs?: number;
 };
 
@@ -41,7 +39,7 @@ const codeOf = async (response: Response | undefined): Promise<string | undefine
     return typeof code === 'string' ? code : undefined;
 };
 
-/** Both commands resume interrupted work for the same subjects. */
+/** Calling again resumes interrupted work for the same subjects. */
 export const syncComponentAccount = async (
     operation: Operation,
     {
@@ -86,29 +84,22 @@ export const syncComponentAccount = async (
 };
 
 /**
- * Records that accounts of this database may own components in dfo-apis, after
- * which the `user_components_deleted` trigger refuses to delete a `user` row
- * whose components were not deleted first. Idempotent across servers: the first
- * insert keeps the row. `register()` (src/instrumentation.ts) calls it before
- * the server takes a request.
+ * From then on the `user_components_deleted` trigger refuses to delete a `user` row whose
+ * components were not deleted first.
  */
 export const recordComponentAccountsServed = async (db: ServedDb): Promise<void> => {
     await db.insert(componentAccountsServed).values({}).onConflictDoNothing();
 };
 
-// The API's codes that end a move early: the account or the guest is inactive
-// for good. Any other answer can come from a fault on the service's side, such
+// Codes that end a move early. Any other answer can come from a fault on the service's side, such
 // as a 403 for a missing grant or a 404 for a route that is not mounted.
 const PERMANENT_CODES: ReadonlySet<string> = new Set(['subject_inactive']);
 
-// The moves asked for at once.
 const MOVE_BATCH = 20;
 
 /**
- * Asks dfo-apis for up to MOVE_BATCH of the guest moves recorded for `userId`
- * (`guest_move`), and forgets each one that is done or can never be. Answers
- * how many it asked for and the failures of those that stay recorded. Asking
- * for a finished move again changes nothing in dfo-apis.
+ * Forgets each move that is done or can never be. Asking for a finished move again changes nothing
+ * in dfo-apis.
  */
 export const settlePendingMoves = async (
     db: ServedDb,
@@ -157,21 +148,14 @@ export const settlePendingMoves = async (
 };
 
 /**
- * Withdraws every component `userId` owns in dfo-apis, before the account is
- * deleted.
- * The account's pending guest moves are settled first, because dfo-apis
- * moves nothing to a deleted account and a guest's components would stay
- * public with no owner. The caller fences the account beforehand
- * (`fenceShareTokens`), so no move is recorded after they are read.
- * Throws when a move stays pending, when dfo-apis refuses the deletion, or
- * when the database cannot be read. Once dfo-apis
- * confirms, sets `components_deleted_at`, without which the database refuses
- * to delete the `user` row (the `user_components_deleted` trigger).
+ * Pending guest moves are settled first, because dfo-apis moves nothing to a deleted account and a
+ * guest's components would stay public with no owner. The caller must fence the account beforehand
+ * (`fenceShareTokens`), so no move is recorded after they are read. Without the
+ * `components_deleted_at` set at the end, the database refuses to delete the `user` row.
  */
 export const deleteAccountComponents = async (db: ServedDb, userId: string): Promise<void> => {
     let settled: Awaited<ReturnType<typeof settlePendingMoves>>;
 
-    // Each pass forgets every move it asked for, or throws.
     do {
         settled = await settlePendingMoves(db, userId);
 

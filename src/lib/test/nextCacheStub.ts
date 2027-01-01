@@ -1,18 +1,11 @@
 /**
- * The server environment `unstable_cache` (next/cache) expects, so its own
- * code runs under `node --test`. Import this module before the module under
- * test. Like Next's server (next/dist/server/node-environment-baseline), it
- * puts AsyncLocalStorage on globalThis, which Next reads when its modules
- * load. It also installs an in-memory stand-in for the incremental cache Next
- * keeps at `globalThis.__incrementalCache`.
+ * The server environment `unstable_cache` (next/cache) expects under `node --test`. Import this
+ * module before the module under test: Next reads AsyncLocalStorage off globalThis when its modules
+ * load. Like Next, a function that throws stores nothing.
  *
- * Outside a render, `unstable_cache` reads an entry, runs the function when
- * there is none, and stores what the function returns. A function that throws
- * stores nothing. `stored` maps each key to its entry, revalidate period
- * included. `expire` marks every stored entry stale, as its revalidate
- * period running out does, until the entry is stored again, or with `match`
- * only the entries whose key contains it. `revalidateTag` drops every entry
- * stored under `tag`, as `revalidateTag(tag, { expire: 0 })` does.
+ * `expire` marks every stored entry stale until it is stored again, or with `match` only the
+ * entries whose key contains it. `revalidateTag` drops every entry stored under `tag`, as
+ * `revalidateTag(tag, { expire: 0 })` does.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';

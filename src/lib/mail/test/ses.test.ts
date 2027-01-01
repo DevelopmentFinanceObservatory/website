@@ -1,9 +1,4 @@
-/**
- * `ses.ts` through `send.ts`, against a local server answering as AWS STS
- * and the SES v2 API. Two sends cost one ID token and one STS exchange, and
- * each SES request is signed with the STS-issued credentials for the
- * configured region.
- */
+/** Two sends must cost one ID token and one STS exchange. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -140,7 +135,6 @@ test('an SES request that never answers fails the send after two attempts', asyn
                 return;
             }
 
-            // Accepted and left unanswered.
             sesCalls.push(request.url ?? '');
         });
     });

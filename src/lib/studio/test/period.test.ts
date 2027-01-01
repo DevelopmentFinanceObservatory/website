@@ -1,7 +1,3 @@
-/**
- * `formatPeriod`: an ISO 8601 interval reads with an en dash, any other
- * period as it is. `formatWindow`: a window of one period reads once.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -34,7 +30,6 @@ test('periodRow words a latest window by its count and grain, and any other wind
         label: 'Years',
         value: 'Latest 5 years (2021–2025)',
     });
-    // A bar chart or stat card over the latest period alone.
     assert.deepEqual(
         periodRow({
             periodStart: '2025',
@@ -62,23 +57,19 @@ test('periodRow words a latest window by its count and grain, and any other wind
         }),
         { label: 'Period', value: 'Latest 30 days (2025-03-01–2025-03-30)' },
     );
-    // A fixed window is its span, labelled by its grain.
     assert.deepEqual(periodRow(years), { label: 'Years', value: '2021–2025' });
     assert.deepEqual(
         periodRow({ periodStart: '2023-01', periodEnd: '2023-06', periodGrain: 'month' }),
         { label: 'Period', value: '2023-01–2023-06' },
     );
-    // A span without a grain is a period.
     assert.deepEqual(periodRow({ periodStart: '2021', periodEnd: '2025', latestPeriods: 5 }), {
         label: 'Period',
         value: '2021–2025',
     });
-    // The period fields win over the span a card was saved with.
     assert.deepEqual(periodRow(years, { start: '2022', end: '2025' }), {
         label: 'Years',
         value: '2021–2025',
     });
-    // A card saved without period fields shows its saved span, labelled by its grain.
     assert.deepEqual(periodRow({}, { start: '2022', end: '2025' }), {
         label: 'Years',
         value: '2022–2025',
@@ -87,7 +78,6 @@ test('periodRow words a latest window by its count and grain, and any other wind
         label: 'Period',
         value: '2022-01–2022-06',
     });
-    // No window, or half of one, has no row, whatever else is known.
     assert.equal(periodRow({ latestPeriods: 5, periodGrain: 'year' }), null);
     assert.equal(periodRow({ periodStart: '2021', periodGrain: 'year' }), null);
     assert.equal(periodRow({}, null), null);

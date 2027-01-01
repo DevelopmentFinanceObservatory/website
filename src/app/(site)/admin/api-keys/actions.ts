@@ -16,15 +16,9 @@ import type {
     AdminKeyResult,
 } from '@/components/organisms/ApiKeys/AdminState';
 
-/*
- * Admin actions. A server action is a POST anyone can send, so each one runs
- * the admin gate first (requireAdmin: everyone not on ADMIN_EMAILS gets the
- * 404 page) and the page's own check is no substitute. Arguments arrive from
- * the network, so each is narrowed before use. Next.js refuses an action
- * whose Origin is not the page's host, which is the CSRF check. Each
- * mutation logs one structured line through the service: the actor's email,
- * the action, the key id and the account id, never a key.
- */
+/* A server action is a POST anyone can send, so each one runs the admin gate first and narrows
+   its arguments. Next.js refuses an action whose Origin is not the page's host, which is the
+   CSRF check. The log line of a mutation never has a key. */
 
 const PATH = '/admin/api-keys';
 
@@ -41,7 +35,6 @@ const REFUSALS = {
 
 const LIMIT_INVALID = 'Enter a positive whole number, or leave it empty for the default.';
 
-/** One account's keys and daily quota, with today's API usage; null when the id is not a string or the read fails. */
 export const adminLoadKeys = async (userId: unknown): Promise<AdminAccountKeys | null> => {
     await requireAdmin();
 
@@ -63,7 +56,7 @@ export const adminLoadKeys = async (userId: unknown): Promise<AdminAccountKeys |
     }
 };
 
-/** Creates a key for the account with the given email and answers with it, once. */
+/** Answers with the key, once. */
 export const adminCreateKey = async (email: unknown, label: unknown): Promise<AdminKeyResult> => {
     const admin = await requireAdmin();
     const address = parseEmailInput(email);
@@ -83,7 +76,6 @@ export const adminCreateKey = async (email: unknown, label: unknown): Promise<Ad
     return { ok: true, created: { id: result.id, key: result.key } };
 };
 
-/** Deletes any key. */
 export const adminDeleteKey = async (keyId: unknown): Promise<AdminDoneResult> => {
     const admin = await requireAdmin();
 
@@ -96,7 +88,6 @@ export const adminDeleteKey = async (keyId: unknown): Promise<AdminDoneResult> =
     return { ok: true };
 };
 
-/** Sets a key's own daily cap, or clears it (empty text) so the key spends only its account's quota. */
 export const adminSetKeyLimit = async (
     keyId: unknown,
     limit: unknown,
@@ -117,7 +108,7 @@ export const adminSetKeyLimit = async (
     return { ok: true };
 };
 
-/** Sets an account's API call count for today back to 0, its keys' caps included. */
+/** Resets today's API call count to 0, the account's keys' caps included. */
 export const adminResetUsage = async (userId: unknown): Promise<AdminDoneResult> => {
     const admin = await requireAdmin();
 
@@ -135,7 +126,6 @@ export const adminResetUsage = async (userId: unknown): Promise<AdminDoneResult>
     return { ok: true };
 };
 
-/** Sets or clears an account's per-minute limit (empty text clears it). */
 export const adminSetLimit = async (email: unknown, limit: unknown): Promise<AdminDoneResult> => {
     const admin = await requireAdmin();
     const address = parseEmailInput(email);
@@ -154,7 +144,6 @@ export const adminSetLimit = async (email: unknown, limit: unknown): Promise<Adm
         : { ok: false, error: limitNotice('no-account') ?? 'No account has that email.' };
 };
 
-/** Sets or clears an account's daily API quota (empty text clears it). */
 export const adminSetDailyLimit = async (
     email: unknown,
     limit: unknown,

@@ -1,11 +1,6 @@
 /**
- * The cards a share's embed draws (`embedCardsOf`), as the text after its
- * frame reads them (`embedPlanOf`). The share's embed text route builds the
- * plan from the share it reads, and the Library page from the share's cached
- * cards (`cachedShareCards`), which hold the plan built from the same read,
- * so both assemble the text (`embedTextFor` in src/lib/studio/embedFallback.ts)
- * over one list of cards.
- *
+ * The cards a share's embed draws, as the text after its frame reads them. The embed text route and
+ * the Library page both build the text from this plan, so they cover one list of cards.
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
 
@@ -18,12 +13,9 @@ import { type CardStatement, cardStatementOf, hasRows } from './cardFacts.ts';
 import { type CardLoad, type SlotTarget, slotTargetOf, type ValuesLoad } from './cardLoad.ts';
 import { isEnded } from './servedCard.ts';
 
-/** What the fallback knows of one card the embed draws, by its payload id:
- *  what its info states (`CardStatement`) and whether its values make a
- *  row, with the slot it reads (null for a stored card); nothing to state,
- *  as for a note or a card with no data; what dfo-apis refused for good; or
- *  what it does not have, from a read that failed or ran late, with the slot
- *  it reads. The rows themselves are never built here. */
+/** What the text knows of one card: what it states and whether its values make a row, nothing to
+ *  state, a refusal for good, or a read that failed or ran late. `target` is null for a stored
+ *  card. The rows are never built here. */
 export type EmbedCard = { id: string } & (
     | { state: 'drawn'; text: CardStatement; rows: boolean; target: SlotTarget | null }
     | { state: 'settled' }
@@ -31,15 +23,10 @@ export type EmbedCard = { id: string } & (
     | { state: 'unavailable'; target: SlotTarget | null }
 );
 
-/** A card the embed draws: one read from slot target `target`, holding
- *  `held` until the read fills it, or one whose text is known from the share
- *  alone (`known`), a note or a stored card. */
 export type EmbedPlanCard =
     { id: string; target: SlotTarget; held: Widget } | { id: string; known: EmbedCard };
 
-/** The share whose embed the text follows, with the ids of the data cards
- *  its page shows (`shownDataCardIds`), and the cards its embed draws, in
- *  order. Plain JSON, so the cache can hold it. */
+/** `cards` is in the embed's order. Plain JSON, so the cache can store it. */
 export type EmbedPlan = {
     share: {
         id: string;
@@ -50,16 +37,12 @@ export type EmbedPlan = {
     cards: EmbedPlanCard[];
 };
 
-/** The info and values drawn or stored card `widget` holds, or null for a
- *  note or a card with no data (`holdsData`). */
 export const heldValuesOf = (
     widget: Widget,
 ): { info: CardInfo | undefined; values: CardValues } | null =>
     widget.kind !== 'text' && widget.data ? { info: widget.info, values: widget.data } : null;
 
-/** What card `id` of share `shareId` states from its `info` and `values`,
- *  reading `target`. A card whose info or values cannot be read is logged
- *  and states nothing (null). */
+/** A card whose info or values cannot be read is logged and states nothing (null). */
 export const drawnOf = (
     shareId: string,
     id: string,
@@ -79,13 +62,6 @@ export const drawnOf = (
     }
 };
 
-/**
- * The plan of `record`'s embed text, from `view`, the record's view read
- * with no slot reads (`readRecordView` with `read: false`): each card its
- * embed draws (`embedCardsOf`), a live data card with a slot target read
- * from it, a stored card known from its payload, and a note known to state
- * nothing.
- */
 export const embedPlanOf = (
     record: ShareRecord & { kind: Exclude<ShareKind, 'search'> },
     view: Pick<ReadView, 'kind' | 'saved' | 'slots'>,
@@ -117,9 +93,8 @@ export const embedPlanOf = (
     }),
 });
 
-/** Whether nothing updates any more what the embed `plan` names draws, from its cards' `loads`:
- *  the slot of every data card, at least one, has ended. A card not drawn may still update, as
- *  the canvas's own note has it. */
+/** True when the slot of every data card, at least one, has ended. A card not drawn may still
+ *  update. */
 export const planEnded = (
     { share: { dataIds }, cards }: EmbedPlan,
     loads: ReadonlyMap<string, CardLoad | ValuesLoad>,

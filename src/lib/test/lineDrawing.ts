@@ -1,7 +1,5 @@
 import { readFileSync } from 'node:fs';
 
-/** What dfo-apis draws of line card `id` on `version`, the `payload.chart` of its first-party
- *  drawing. Its one value is 212.4 in 2020. */
 export const lineDrawing = (
     id: string,
     { revision, version }: { revision: number; version: string },
@@ -21,7 +19,6 @@ export const lineDrawing = (
         stored_intent: {},
         resolved_payload: {
             ...drawing,
-            // A v2 body states its description beside its payload.
             description: undefined,
             component_id: id,
             revision,
@@ -43,7 +40,6 @@ export const lineDrawing = (
                 warnings: [],
             },
         },
-        // dfo-apis' closed fact summary, which has no attribution.
         fact_summary: {
             changed: [],
             series: [

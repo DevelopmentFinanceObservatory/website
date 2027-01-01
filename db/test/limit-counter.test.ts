@@ -19,13 +19,6 @@ const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
 const DAY_S = 86_400;
 
-/**
- * The shared limiter (src/lib/proxy/limitCounter) and the Studio's prompt
- * allowances and sign-in code caps on top of it (src/lib/studio/spendPrompt,
- * src/lib/auth/codeLimit), run as the runtime
- * role on a migrated database, so migration 0017's table and the default
- * grants are exercised too.
- */
 test('limit counters and Studio prompt allowances', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -80,7 +73,6 @@ test('limit counters and Studio prompt allowances', async (t) => {
     });
 
     await t.test('a hit never moves a row back a window', async () => {
-        // Another instance's hit has already opened the next window.
         await countHit(db, 'api:198.51.100.2', 2, 60);
         await admin.query(
             `update limit_counter set window_start = window_start + interval '60 seconds'
@@ -150,8 +142,6 @@ test('limit counters and Studio prompt allowances', async (t) => {
             const first = await reserveHit(db, key, 2, DAY_S);
             assert.ok(first.admitted);
 
-            // The first turn reports failure after a new-day turn has already
-            // reserved its prompt.
             await setClock('2026-10-21T00:00:01Z');
             assert.equal((await reserveHit(db, key, 2, DAY_S)).admitted, true);
             await refundReservation(db, first.receipt);
@@ -206,7 +196,6 @@ test('limit counters and Studio prompt allowances', async (t) => {
             ],
         );
 
-        // A row that starts a new window moves its end with it.
         await admin.query(
             `update limit_counter
              set window_start = window_start - interval '120 seconds',
@@ -293,7 +282,6 @@ test('limit counters and Studio prompt allowances', async (t) => {
 
             await row('anonday:api:visitor:legacy-today', day);
             await row('anonday:api:visitor:legacy-old', `${day} - interval '3 days'`);
-            // A window longer than two days that has not ended.
             await row(
                 'anonday:api:visitor:long-open',
                 `${day} - interval '3 days'`,
@@ -348,7 +336,6 @@ test('limit counters and Studio prompt allowances', async (t) => {
                 }
 
                 assert.deepEqual(outcomes, [null, null, null, ...Array(50).fill(gate)], name);
-                // Three visitors' minute and day rows, and none for the fifty refused.
                 assert.equal(await rowCount(`%:visitor:${ip}-%`), 6, name);
                 assert.equal(await rowCount(`%${ip}`), 2, name);
             }
@@ -422,8 +409,6 @@ test('limit counters and Studio prompt allowances', async (t) => {
     );
 
     await t.test('a guest past the allowance is refused whatever the browser', async () => {
-        // spendPrompt reads nothing from the browser, so a cleared or
-        // private one is the same caller as long as the address is.
         for (let i = 0; i < GUEST_PROMPTS; i++) {
             assert.equal((await spendPrompt(db, { address: '203.0.113.20' })).refusal, null);
         }
@@ -463,7 +448,6 @@ test('limit counters and Studio prompt allowances', async (t) => {
         assert.equal((await spendPrompt(db, guest)).refusal, null);
         assert.equal((await spendPrompt(db, guest)).refusal?.error, 'resource_exhausted');
 
-        // A refund that lands after the row moved to a new day gives nothing.
         await admin.query(
             `update limit_counter set window_start = window_start + interval '1 day'
              where key = $1`,
@@ -478,7 +462,6 @@ test('limit counters and Studio prompt allowances', async (t) => {
     });
 
     await t.test('a signed-in inbox past the daily allowance is refused', async () => {
-        // Signing in after the guest wall opens the user's own allowance.
         assert.equal((await spendPrompt(db, { email: 'ana.silva@gmail.com' })).refusal, null);
 
         // An email code makes an account per spelling of one address; the
@@ -521,7 +504,6 @@ test('limit counters and Studio prompt allowances', async (t) => {
                     refused.retryAfterS <= CODE_LIMITS.windowS,
             );
 
-            // Use up one network's cap on other inboxes, then aim it at bea.
             for (let i = 0; i < CODE_LIMITS.network; i++) {
                 await send(`user${i}@one.org`, '203.0.113.41');
             }
@@ -529,7 +511,6 @@ test('limit counters and Studio prompt allowances', async (t) => {
                 assert.equal((await send('bea@one.org', '203.0.113.41')).ok, false);
             }
 
-            // Those refusals left bea's inbox uncharged.
             for (let i = 0; i < CODE_LIMITS.address; i++) {
                 assert.deepEqual(await send('bea@one.org', '203.0.113.42'), { ok: true });
             }

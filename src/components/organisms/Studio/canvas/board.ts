@@ -1,23 +1,15 @@
 import type { RefObject } from 'react';
 
-/**
- * Small shared bits of the whiteboard's interaction layer: the scroller
- * lookup and the edge auto-scroll speed that drag and resize both use.
- */
-
-// Auto-scroll hot zone at the scroller's edges (px) and its max speed
-// (px per frame) — both scaled by the fluid factor at call time.
+// Auto-scroll zone at the scroller's edges (px) and its top speed (px per frame), both scaled by
+// the fluid factor at call time.
 const SCROLL_ZONE = 60;
 const SCROLL_SPEED = 14;
 
-// The board's scroll container (the sheet lives inside .canvasContent).
 export const scrollerOf = (boardRef: RefObject<HTMLDivElement | null>): HTMLElement | null =>
     boardRef.current?.parentElement ?? null;
 
-// Edge auto-scroll speed for a pointer height. The deeper into the zone at
-// the top or bottom edge, the faster the sheet slides that way. The sheet
-// scrolls down only, so there is no sideways speed. (The canvas overhangs
-// the window bottom, so the visible edge is what counts.)
+// Edge auto-scroll speed for a pointer height, faster the deeper into the zone. The canvas
+// overhangs the window bottom, so the visible edge is what counts.
 export const edgeScrollSpeed = (
     scroller: HTMLElement | null,
     clientY: number,
@@ -43,14 +35,12 @@ export const edgeScrollSpeed = (
     return 0;
 };
 
-// How long a dragged card waits inside an edge zone before the sheet
-// scrolls (ms), so carrying a card past the edge on its way elsewhere does
-// not scroll the board.
+// How long a dragged card waits inside an edge zone before the sheet scrolls (ms), so that carrying
+// a card past the edge on its way elsewhere does not scroll the board.
 export const EDGE_DWELL_MS = 200;
 
-// The edge speed once the pointer has stayed inside the zone for
-// EDGE_DWELL_MS. `since` is when it entered (null while outside), and the
-// caller keeps it between frames.
+// The edge speed once the pointer has stayed inside the zone for `EDGE_DWELL_MS`. `since` is when
+// it entered (null while outside), and the caller keeps it between frames.
 export const dwellScrollSpeed = (
     speed: number,
     since: number | null,
@@ -65,8 +55,6 @@ export const dwellScrollSpeed = (
     return { speed: now - entered >= EDGE_DWELL_MS ? speed : 0, since: entered };
 };
 
-// The live view rectangle: scroll position, size and how far the scroller
-// runs past the window bottom (the canvas deliberately overhangs).
 export type BoardView = {
     left: number;
     top: number;
@@ -75,12 +63,8 @@ export type BoardView = {
     overhang: number;
 };
 
-// ---- scrolling the view to rest
-
-// The studio's easing curve (`--ws-ease`) as control points.
 const EASE: readonly [number, number, number, number] = [0.22, 1, 0.36, 1];
 
-// The cubic-bezier's y at progress `x`, by bisection on its x curve.
 const ease = (x: number): number => {
     const [x1, y1, x2, y2] = EASE;
     const at = (t: number, a: number, b: number) =>
@@ -101,28 +85,25 @@ const ease = (x: number): number => {
     return at((low + high) / 2, y1, y2);
 };
 
-// The studio's one clock for a move (`--ws-dur`), in ms.
 const glideMs = (scroller: HTMLElement): number => {
     const value = getComputedStyle(scroller).getPropertyValue('--ws-dur').trim();
 
     return value.endsWith('ms') ? parseFloat(value) : parseFloat(value) * 1000 || 900;
 };
 
-// Frames the sheet's height must hold, and the longest wait (ms), before a
-// reduced-motion move goes.
+// Frames the sheet's height must stay the same, and the longest wait (ms), before a reduced-motion
+// move goes.
 const SETTLE_FRAMES = 3;
 const SETTLE_MAX_MS = 400;
 
-// Each scroller's running glide: how to stop it and the scroll it heads for.
 const gliding = new WeakMap<HTMLElement, { stop: () => void; top: number }>();
 
-/** A move of the view: the scroll it has put the view at so far, and whether
- *  the view still stands there, which is false once anything else scrolled
- *  it. */
+/** The scroll a move has put the view at so far, and whether the view still stands there, which is
+ *  false once anything else scrolled it. */
 export type Glide = { top: () => number; holds: () => boolean };
 
-/** Where the view comes to rest: the target of a running glide, held inside
- *  the scroll range, and otherwise the scroll it has. */
+/** Where the view comes to rest: the target of a running glide, kept inside the scroll range, and
+ *  otherwise the scroll it has. */
 export const restingTop = (scroller: HTMLElement): number => {
     const glide = gliding.get(scroller);
 
@@ -131,13 +112,9 @@ export const restingTop = (scroller: HTMLElement): number => {
         : scroller.scrollTop;
 };
 
-/**
- * Scrolls the view to `left` and `top` the way the studio moves things: one
- * eased glide over `--ws-dur`, in one direction, or at once under reduced
- * motion (once the sheet has settled) or with behavior `instant`. A new glide takes over from a
- * running one, and a wheel, touch, key or press from the reader ends it.
- * The target is held inside the scroll range as the range changes.
- */
+/** Scrolls the view in one eased glide over `--ws-dur`, or at once with behavior `instant` or under
+ *  reduced motion (once the sheet has settled). A wheel, touch, key or press from the reader ends a
+ *  glide. */
 export const scrollView = (scroller: HTMLElement, options: ScrollToOptions): Glide => {
     gliding.get(scroller)?.stop();
     gliding.delete(scroller);
@@ -173,9 +150,9 @@ export const scrollView = (scroller: HTMLElement, options: ScrollToOptions): Gli
             gliding.delete(scroller);
         }
     };
-    // Reduced motion: no glide, but the move waits until the sheet's height
-    // has held still for SETTLE_FRAMES frames (a card takes its derived
-    // height a frame after it lands), so it goes once, straight to its rest.
+    // Reduced motion waits until the sheet's height has stayed the same for `SETTLE_FRAMES` frames,
+    // since a card takes its derived height a frame after it lands. The move then goes once,
+    // straight to its rest.
     let height = scroller.scrollHeight;
     let still = 0;
     const step = (now: number) => {

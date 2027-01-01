@@ -44,17 +44,11 @@ import {
 } from './withdraw';
 
 /*
- * The handlers behind /api/library, which the Studio's share dialog and the
- * artifact page's edit dialog call with fetch. Each runs the gate in
- * ./access.ts first, and each mutation logs one line naming the actor and
- * the artifact.
- *
- * Every handler takes its dependencies as `deps` (`LibraryAdminDeps`), so a
- * test can stand in for the session, dfo-apis and the caches. The route
- * handlers pass the real ones (./server.ts, `libraryAdminDeps`).
+ * The handlers behind /api/library. Each runs the gate in ./access.ts first, and each mutation logs
+ * one line naming the actor and the artifact. Dependencies come in as `deps`, so a test can stand
+ * in for the session, dfo-apis and the caches.
  */
 
-/** The store's reads and writes the handlers use (./store.ts). */
 export type LibraryStore = Pick<
     typeof store,
     | 'addTopic'
@@ -72,21 +66,12 @@ export type LibraryStore = Pick<
 >;
 
 export type LibraryAdminDeps = {
-    /** The signed-in user (`getUser`). */
     user: UserLookup;
     store: LibraryStore;
-    /** dfo-apis' share routes, naming the caller of the request whose
-     *  headers are given (`sharesBackendFor`). */
     shares: (headers: Headers) => SharesBackend;
-    /** Records a share no take-down removed in `share_cleanup`
-     *  (`keepShareForCleanup`). */
     keepForCleanup: ShareSettling['keepForCleanup'];
-    /** Expires the cache entries under a tag at once (`revalidateTag` with
-     *  `expire: 0`). */
     expireTag: (tag: string) => void;
-    /** Purges a page's rendered output (`revalidatePath`). */
     expirePath: (path: string) => void;
-    /** Runs a task after the response is sent (`after` from next/server). */
     after: (task: () => unknown) => void;
 };
 
@@ -103,10 +88,7 @@ const slugTaken = (): Response =>
         extra: { pointer: '/slug' },
     });
 
-// A refusal from the steps the publish shares with `POST /api/share`, sent
-// with NO_STORE as every answer here is. `at` names the member of the
-// publish body the refused request sits in, which its pointer then starts
-// with. A refusal with no pointer points at `at` itself.
+// `at` names the member of the publish body the refused request sits in.
 const publishRefusal = async (refusal: Response, at?: string): Promise<Response> => {
     const body: unknown = await refusal.json();
     const headers = new Headers(refusal.headers);
@@ -135,7 +117,6 @@ const refresh = (deps: LibraryAdminDeps, slug: string) => {
     deps.expirePath(artifactPath(slug));
 };
 
-/** GET /api/library/topics → { topics } */
 export const topics = async (request: Request, deps: LibraryAdminDeps): Promise<Response> => {
     const { refusal } = await gate(request, false, deps.user);
 
@@ -144,7 +125,6 @@ export const topics = async (request: Request, deps: LibraryAdminDeps): Promise<
     );
 };
 
-/** POST /api/library/topics { label } → { topics }, the list with the new one. */
 export const createTopic = async (request: Request, deps: LibraryAdminDeps): Promise<Response> => {
     const { refusal, admin } = await gate(request, true, deps.user);
 
@@ -181,9 +161,6 @@ export const createTopic = async (request: Request, deps: LibraryAdminDeps): Pro
     return Response.json({ topics: await deps.store.listTopics() }, { headers: NO_STORE });
 };
 
-// The share's page would show data cards other than the ones the publish
-// cites (`sameCardIds`), so the stored citations would credit the wrong cards
-// or none.
 const cardsMismatch = (): Response =>
     problem({
         status: 409,
@@ -202,17 +179,12 @@ const artifactWithdrawn = (): Response =>
         headers: NO_STORE,
     });
 
-// Takes down a share no artifact on show holds, in dfo-apis, or else
-// records it in `share_cleanup` for an operator, with the alerted
-// `share_cleanup_recorded` line (./withdraw.ts, `settleShare`).
-// The share's cached rows (./chartData.ts) are expired at once, so a page
-// or CSV served after the take-down reads dfo-apis again.
+// The share's cached rows expire at once, so the next read goes to dfo-apis.
 const settling = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => ({
     takeDown: async (share) => {
         const outcome = await takeDownShare(() => deps.shares(headers), share, mintLibraryToken);
 
-        // A cache that fails to expire must not stop `settleShare` recording
-        // the outcome, so the failure is logged and the outcome returned.
+        // A cache that fails to expire must not stop `settleShare` recording the outcome.
         try {
             deps.expireTag(shareCacheTag(share.shareId));
         } catch (error) {
@@ -227,8 +199,7 @@ const settling = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => ({
     keepForCleanup: deps.keepForCleanup,
 });
 
-// `settling` for a publish that stored no row. Two tries of one publish make
-// one component page, so a page an artifact on show holds is left up.
+// Two tries of one publish make one component page, so one an artifact on show has is left up.
 const settlingUnheld = (deps: LibraryAdminDeps, headers: Headers): ShareSettling => {
     const settle = settling(deps, headers);
 
@@ -250,18 +221,12 @@ const settlingUnheld = (deps: LibraryAdminDeps, headers: Headers): ShareSettling
     };
 };
 
-/** What the steps of a publish after its share is made end with: the row
- *  they stored, or the answer to send when they stored none. */
 type Stored<Row> = { row: Row } | { answer: Response };
 
-// Runs the steps of a publish that follow the making of its `share`, and
-// takes the share down (`settleShare`) on every exit that stores no row: an
-// `answer` they return, or an error they throw. The row-less share has no
-// token anywhere else, so a share neither taken down nor recorded is known
-// only by its `share_cleanup_not_recorded` line, and the publish's own
-// answer stands. A cleanup that
-// throws on the error path is logged (`share_cleanup_failed`) and the steps'
-// error is the one rethrown.
+// Takes the share down on every exit that stores no row, an answer or a throw. A share without a
+// row has its token nowhere else, so one neither taken down nor recorded is known only by its
+// `share_cleanup_not_recorded` line. A cleanup that throws on the error path is logged, and the
+// steps' error is the one rethrown.
 const withShareCleanup = async <Row>(
     settle: ShareSettling,
     share: TokenShare,
@@ -292,8 +257,6 @@ const withShareCleanup = async <Row>(
     return stored;
 };
 
-// The lookup of a live artifact's period modes through the site's own
-// dfo-apis client, which reads the component of each card `refs` names.
 const periodLookup =
     (shares: SharesBackend, refs: (signal: AbortSignal) => Promise<CardRefs>): PeriodLookup =>
     async (signal) =>
@@ -314,34 +277,18 @@ const WITHDRAWAL_RETRY = {
 };
 
 /**
- * POST /api/library/artifacts (PublishInput, src/lib/library/publish.ts)
- * → 201 { slug, title } for a new artifact, 200 { slug, title } for the one
- * an earlier try with the same `publishKey` made, with the title it stored,
- * and 409 `artifact_withdrawn` when that artifact has since been withdrawn.
- * A body with a `slug` publishes under that slug, and answers 409
- * `slug_taken` at `/slug` when any artifact holds it, withdrawn ones
- * included. Without one, the slug is made from the title, with a number
- * after it when that is taken.
+ * POST /api/library/artifacts (`PublishInput`) → 201 for a new artifact, 200 for the one an earlier
+ * try with the same `publishKey` made, and 409 `artifact_withdrawn` when that one has since been
+ * withdrawn. A `slug` any artifact has, withdrawn ones included, answers 409 `slug_taken`. Without
+ * a `slug`, one is made from the title.
  *
- * Before the share is made, a live artifact's text is held to the evergreen
- * rule (./evergreen.ts), with the year rules spared when every data card's
- * periods are fixed (./periods.ts). A snapshot's text is not checked. A 400
- * `not_evergreen` names each sentence that states what the data shows now, a
- * 503 `evergreen_check_unavailable` says the check could not run, and a 502
- * `evergreen_check_refused` says TypeSafe refused the request. A 201 or 200
- * after the check carries `warnings`, the sentences that passed with a doubt
- * (`EvergreenNotice`).
+ * The evergreen check of a live artifact's text runs before the share is made, with its refusals
+ * (./evergreen.ts). `warnings` lists the sentences that passed with a doubt.
  *
- * The share is made here, exactly as `POST /api/share` makes one
- * (src/lib/chat/studioShare.ts) and with its refusals, under a write token
- * the Library keeps in the artifact's row. The artifact's kind, mode,
- * sources and steps come from the cards that share shows. A text card is
- * refused, since the Library has no kind for it. A publish whose cards are
- * not the data cards the share's page shows, one for one (`sameCardIds`),
- * answers 409 `cards_mismatch` before any share is made, since its citations
- * name the cards by id. When the row is not stored, because a try with the
- * same key stored first, a topic has gone, another publish took the chosen
- * slug or the insert failed, the new share is taken down.
+ * The share is made under a write token kept in the artifact's row, and is taken down when the row
+ * is not stored. Cards other than the ones the share's page shows answer 409 `cards_mismatch`
+ * before any share is made, since the citations name the cards by id. A text card is refused, since
+ * the Library has no kind for it.
  */
 export const publish = async (request: Request, deps: LibraryAdminDeps): Promise<Response> => {
     const { refusal, admin } = await gate(request, true, deps.user);
@@ -363,8 +310,7 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
     }
 
     const { text, publishKey, slug } = read.value;
-    // One read answers both, so an earlier try that commits meanwhile is
-    // seen as that try, and its slug never reads as another artifact's.
+    // One read for both, so an earlier try's slug never reads as another artifact's.
     const { earlier, slugHeld } = await deps.store.publishTarget(publishKey, slug);
 
     if (earlier?.withdrawn) {
@@ -553,10 +499,7 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
 
     const made = stored.row;
 
-    // Recorded after the response, as `POST /api/share` records its own, so
-    // the views of the artifact's share join to its creation. The share
-    // belongs to the Library, so the event names no account
-    // (docs/analytics.md, `share.create`).
+    // The share belongs to the Library, so the event names no account (docs/analytics.md).
     deps.after(() =>
         track('share.create', shareCreateProps({ id: shareId, kind: share.kind, mode }), {
             ...anonymousWho({ ...admin, emailVerified: true }),
@@ -573,8 +516,6 @@ export const publish = async (request: Request, deps: LibraryAdminDeps): Promise
     );
 };
 
-// The stored text and topics with the revision they are at, which the 409
-// and the GET answer. The artifact's mode and share stay on the server.
 const storedText = ({
     title,
     description,
@@ -591,7 +532,6 @@ const storedText = ({
     revision,
 });
 
-// `latest` lets the editor compare its draft and save it from that revision.
 const artifactChanged = (latest: ArtifactText & { revision: number }): Response =>
     problem({
         status: 409,
@@ -602,11 +542,7 @@ const artifactChanged = (latest: ArtifactText & { revision: number }): Response 
         headers: NO_STORE,
     });
 
-/**
- * GET /api/library/artifacts/<id> → { title, description, contentTitle,
- * content, topics, revision }, the stored text an edit starts from, for an
- * edit whose 409 carried none it could read.
- */
+/** GET /api/library/artifacts/<id>, for an edit whose 409 had no text it could read. */
 export const stored = async (
     request: Request,
     id: string,
@@ -624,18 +560,11 @@ export const stored = async (
 };
 
 /**
- * PATCH /api/library/artifacts/<id> (ArtifactEdit: the text and the
- * `revision` it was loaded at) → { slug, revision, warnings }. An edit from a revision
- * the artifact has moved on from answers 409 `artifact_changed` with the
- * `latest` stored text, topics and revision, before the check and again at
- * the write, which applies only while the row is at that
- * revision. So the text the evergreen rule passed is the text that
- * goes live, however long the check takes. The text fields the edit changes
- * are held to the evergreen rule first, outside any transaction, with the
- * publish's 400, 502 and 503 answers, as the publish holds them. A
- * snapshot's text is not checked, and a live artifact's cards are read from
- * its share for their period modes. `warnings` lists the sentences that
- * passed with a doubt (./evergreen.ts, `EvergreenNotice`).
+ * PATCH /api/library/artifacts/<id> (`ArtifactEdit`) → { slug, revision, warnings }. An edit from a
+ * revision the artifact has moved on from answers 409 `artifact_changed` with the `latest` stored
+ * text, before the evergreen check and again at the write. So the text the check passed is the text
+ * that goes live, however long the check takes. The check covers only the changed fields of a live
+ * artifact, and runs outside any transaction.
  */
 export const edit = async (
     request: Request,
@@ -694,8 +623,7 @@ export const edit = async (
                     throw new SharesError('not_found', { status: 404 });
                 }
 
-                // The cards the artifact shows: a card share's later
-                // slots draw nowhere.
+                // A card share's later slots draw nowhere.
                 return shownPageCards(share).map(({ ref }) => ref);
             }),
         },
@@ -737,11 +665,7 @@ const replacementUnavailable = (): Response =>
         headers: NO_STORE,
     });
 
-// The replacement a withdrawal or a later change names, or the refusal to
-// send: a body that cannot be read or is not one (with `required`, one
-// without `replacedBy`), an artifact naming itself, or a replacement not on
-// show. Only a body with no bytes at all names no replacement, so a body
-// lost in transit withdraws nothing.
+// Only a body with no bytes names no replacement, so one lost in transit withdraws nothing.
 const namedReplacement = async (
     request: Request,
     id: string,
@@ -788,30 +712,18 @@ const namedReplacement = async (
 };
 
 /**
- * DELETE /api/library/artifacts/<id> → 204, or 502 `transient_unavailable`
+ * DELETE /api/library/artifacts/<id> → 204, with an optional `{ replacedBy }` naming the artifact
+ * on show that the withdrawn address links to. A body that cannot be read, or a replacement not on
+ * show, answers 400 and withdraws nothing.
  *
- * The body is optional: an empty one names no replacement, and
- * `{ replacedBy }` names the artifact on show whose page the withdrawn
- * address then links to. A body that cannot be read or parsed answers 400
- * and withdraws nothing, and a replacement that is the
- * artifact itself or not on show answers 400 `replacement_unavailable` at
- * `/replacedBy` before anything changes. The withdrawal checks the
- * replacement again as it commits (`withdrawArtifact`). When the
- * replacement has been withdrawn meanwhile, the share is settled by then,
- * so the artifact is withdrawn without it, and the answer is 409
- * `withdrawn_without_replacement` with its `slug`, whose page lets an admin
- * name another.
+ * The share is settled first: taken down in dfo-apis, or recorded in `share_cleanup` for an
+ * operator. When neither succeeds, nothing changes and the answer is a retryable 502. When the
+ * share is settled and the row write fails, the answer is the same 502, and the retry withdraws the
+ * row.
  *
- * Takes the artifact's share down in dfo-apis, or, when dfo-apis cannot,
- * records it in `share_cleanup` for an operator. Once one of those holds, it
- * withdraws the artifact, erases its title and text and forgets the share's
- * token, and answers 204, as does a DELETE that meets the row withdrawn by
- * another one meanwhile. Its address stays and shows that it was withdrawn,
- * and a later DELETE answers 404. When neither holds, nothing changes: the
- * artifact stays published and the answer is a retryable 502, so the Edit
- * dialog's Delete tries again. When the share is settled and the row write
- * fails, the answer is the same retryable 502, and the retry withdraws the
- * row (./withdraw.ts).
+ * A replacement withdrawn meanwhile is found as the withdrawal commits, after the share is settled,
+ * so the artifact is withdrawn without it and the answer is 409 `withdrawn_without_replacement`
+ * with its `slug`.
  */
 export const remove = async (
     request: Request,
@@ -876,14 +788,9 @@ export const remove = async (
 };
 
 /**
- * PUT /api/library/artifacts/<id>/replacement { replacedBy } → { slug }
- *
- * Points a withdrawn artifact's address at another artifact on show, or at
- * nothing with null. A body without `replacedBy` answers 400 at
- * `/replacedBy`. Answers 404 for an id no withdrawn artifact has, and
- * the withdrawal's 400 `replacement_unavailable` for a replacement that is
- * the artifact itself or not on show, checked again under a lock as the
- * write commits.
+ * PUT /api/library/artifacts/<id>/replacement { replacedBy } → { slug }. Null points the address at
+ * nothing, and a body without `replacedBy` is refused. The replacement is checked again under a
+ * lock as the write commits.
  */
 export const replace = async (
     request: Request,

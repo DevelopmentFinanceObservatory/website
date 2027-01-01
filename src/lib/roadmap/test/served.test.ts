@@ -1,7 +1,3 @@
-/**
- * The served roadmap (served.ts): the roadmap of the served corpus version
- * alone, and the `roadmap_missing` line while that version has none.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

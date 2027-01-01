@@ -1,7 +1,6 @@
 /**
- * `POST /api/download-pin` counts every call against its address before it
- * reads a body, so every answer names the address tier for the request log:
- * the call it admits and the call it refuses alike.
+ * Every answer names the address tier for the request log, the call it admits and the call it
+ * refuses alike.
  */
 import '../../test/serverModules.ts';
 

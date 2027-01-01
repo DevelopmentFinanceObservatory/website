@@ -6,7 +6,6 @@ import styles from './PromptDock.module.scss';
 import { chipAction, chipKey } from '@/lib/studio/chips';
 import type { ApplyChoiceSuggestion } from '@/lib/studio/wire';
 
-/** Which edges of a sideways scroller have more beyond them. */
 const useClipped = (ref: React.RefObject<HTMLElement | null>) => {
     const [clipped, setClipped] = useState({ start: false, end: false });
 
@@ -36,11 +35,6 @@ const useClipped = (ref: React.RefObject<HTMLElement | null>) => {
     return clipped;
 };
 
-/**
- * The newest answer's suggestions above the box, one row that scrolls
- * sideways and fades at an edge with more beyond it. A press sends the
- * suggestion as the next question; a scope chip applies its choice.
- */
 const DockPills = ({
     followups,
     chips,
@@ -68,7 +62,6 @@ const DockPills = ({
         >
             {followups.map((followup, index) => (
                 <button
-                    // Two suggestions can read alike.
                     key={`${index}:${followup}`}
                     type="button"
                     className={styles.pill}

@@ -3,12 +3,10 @@ import type { ShareRecord } from '../chat/apisShares.ts';
 import type { SearchShare, SearchShareRef } from './searchShare.ts';
 
 /**
- * A search share's payload in dfo-apis: `{query, parts}`, each part under the
- * column names of the website's `share_ref` rows (docs/share-export.md),
- * so a share made here and one imported from the website's table read back
- * alike. dfo-apis stores the payload as given and does not read it.
- *
- * No database or path-alias dependency, so `node --test` imports it.
+ * A search share's payload in dfo-apis, each part under the column names of the website's
+ * `share_ref` rows (docs/share-export.md), so a share made here and one imported from the website's
+ * table read back alike. dfo-apis stores the payload as given and does not read it. No database or
+ * path-alias dependency, so `node --test` imports it.
  */
 
 const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
@@ -34,7 +32,6 @@ const refOf = (raw: unknown): SearchShareRef | null => {
         assumptions: Array.isArray(part['assumptions'])
             ? (part['assumptions'] as SearchShareRef['assumptions'])
             : null,
-        // A share stored before shares kept the entry has none.
         entry:
             asRecord(part['entry'])?.['entry_kind'] === 'identity'
                 ? (part['entry'] as SearchShareRef['entry'])
@@ -45,8 +42,6 @@ const refOf = (raw: unknown): SearchShareRef | null => {
     };
 };
 
-/** The refs of stored `parts` in part order, or null when any part does
- *  not read. */
 const refsOf = (parts: unknown): SearchShareRef[] | null => {
     if (!Array.isArray(parts)) {
         return null;
@@ -59,11 +54,11 @@ const refsOf = (parts: unknown): SearchShareRef[] | null => {
         : (refs as SearchShareRef[]).toSorted((a, b) => a.partIndex - b.partIndex);
 };
 
-/** A search share as the search page and its download read it, or null for
- *  a share of another kind or a payload that is not a search's. A v2
- *  answer's payload, marked `identity_version: 2` (versionShare.ts), reads
- *  with `identityVersion: 2`, so each reader takes it by its format, and its
- *  `refs` are its `version_parts`. */
+/**
+ * Null for a share of another kind or a payload that is not a search's. A v2 answer's payload,
+ * marked `identity_version: 2`, reads with `identityVersion: 2`, and its `refs` are its
+ * `version_parts`.
+ */
 export const searchShareOf = (record: ShareRecord): SearchShare | null => {
     const payload = asRecord(record.payload);
 

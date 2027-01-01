@@ -1,34 +1,18 @@
 /**
- * Who may call the harness about a conversation. The proxy sends every Studio
- * call with one shared token, so the harness holds no per-user identity and a
- * conversation id is all a call names. The site holds the ownership in one
- * owner row per harness conversation (`studioSessionOwner` in db/schema.ts),
- * which nothing changes once written but the daily erasure
- * (db/conversation-erase.ts), which takes off the owner. Three writers race
- * to insert it, and the first wins. They are a signed-in turn's claim (checkStudioOwner), a
- * save naming the conversation (src/lib/chat/conversationSave), and the
- * owner read itself, which claims a conversation for the one account whose
- * saved conversations name it (src/lib/chat/conversationStore).
+ * Who may call the harness about a conversation. The proxy sends every Studio call with one shared
+ * token, so the harness knows no user and a conversation id is all a call names. The site keeps one
+ * owner row per harness conversation (`studioSessionOwner` in db/schema.ts). Nothing changes it
+ * once written but the daily erasure (db/conversation-erase.ts), which takes off the owner. A
+ * signed-in turn's claim, a save naming the conversation, and the owner read itself, which claims
+ * from saves, race to insert it, and the first wins.
  *
- * A conversation an account owns answers only to that account, on every
- * route: a guest is asked to sign in (SIGN_IN_REQUIRED) and another account
- * is told there is no such conversation. Reading its state and resuming its
- * turn also need the caller to own it, so a guest, who owns nothing, gets
- * neither. A conversation no account owns (a guest's) stays open to the
- * routes that drive a turn. What keeps a conversation private is its id, a
+ * A conversation an account owns answers only to that account, on every route. Reading its state
+ * and resuming its turn also need the caller to own it, so a guest gets neither. A conversation no
+ * account owns stays open to the routes that drive a turn. What keeps it private is its id, a
  * random UUID the page mints. The refusals here reveal whether an id exists.
- *
- * The proxy checks a call in two steps. readStudioCall rebuilds the call it
- * forwards, after the proxy counts the call against the rate limit
- * (studioProxy) and reads no database. checkStudioOwner reads and claims the
- * owner inside forward()'s `admit` hook, so a call the rate limit refuses
- * reads no owner row. A signed-in POST `turn` whose prompt the allowance
- * admits claims one, and so can any call that reaches the owner read, since
- * that read claims from saves.
  */
 
-// The methods the harness serves on each route, and so the only ones the
-// proxy forwards.
+// The methods the harness serves on each route, and so the only ones the proxy forwards.
 const STUDIO_METHODS: Readonly<Record<string, readonly string[]>> = {
     turn: ['POST'],
     interrupt: ['POST'],
@@ -39,18 +23,14 @@ const STUDIO_METHODS: Readonly<Record<string, readonly string[]>> = {
     places: ['GET'],
 };
 
-/** The `Allow` header of a Studio route: its methods and OPTIONS. */
 export const studioAllow = (route: string): string =>
     [...(STUDIO_METHODS[route] ?? []), 'OPTIONS'].join(', ');
 
-// The routes that need the caller to own the conversation.
 const OWNER_ROUTES: ReadonlySet<string> = new Set(['state', 'resume']);
 
-// The routes that drive a turn, and the read of the places a card can change
-// to, which the card page makes before a turn. Each names the conversation it
-// acts on, so a call without one is refused here. Like a turn, the places
-// read is open on a conversation no account owns, since a guest can change a
-// card.
+// The routes that drive a turn, and the places read. Each names the conversation it acts on, so a
+// call without one is refused here. The places read is open on a conversation no account owns,
+// since a guest can change a card.
 const DRIVE_ROUTES: ReadonlySet<string> = new Set([
     'turn',
     'interrupt',
@@ -59,62 +39,42 @@ const DRIVE_ROUTES: ReadonlySet<string> = new Set([
     'places',
 ]);
 
-// Only a `turn` call claims, for the signed-in caller, a conversation no
-// account owns. The routes that go on with a turn claim one the caller owns,
-// which keeps the erasure off it.
+// Only `turn` claims a conversation no account owns. The routes that go on with a turn claim one
+// the caller owns, which keeps the erasure off it.
 const CLAIM_ROUTE = 'turn';
 const CONTINUE_ROUTES: ReadonlySet<string> = new Set(['interrupt', 'resume']);
 
-// The largest request body the proxy reads for its conversation id on a
-// route other than `turn`.
 export const MAX_STUDIO_BODY_BYTES = 1_048_576;
 
-// The harness's cap on one seed. A seed the search page writes
-// (`handoffSeedsV2`: a dataset id and up to eight steps of 200 characters)
-// needs at most 8 * 200 * 12 bytes.
+// The harness's cap on one seed. A seed the search page writes needs at most 8 * 200 * 12 bytes.
 const MAX_SEED_BYTES = 1_048_576;
 
-// The largest `turn` body: six seeds at their largest beside the message.
-// Equal to the harness's own cap, `MAX_TURN_REQUEST_BYTES` in dfo-ai's
-// services/harness/src/harness/wire/requests.py.
+// Six seeds at their largest beside the message. Equal to the harness's cap,
+// `MAX_TURN_REQUEST_BYTES` in dfo-ai's services/harness/src/harness/wire/requests.py.
 export const MAX_TURN_BODY_BYTES = 6 * MAX_SEED_BYTES + 65_536;
 
-/** The largest request body the proxy reads on `route`. */
 export const maxStudioBodyBytes = (route: string): number =>
     route === CLAIM_ROUTE ? MAX_TURN_BODY_BYTES : MAX_STUDIO_BODY_BYTES;
 
 /**
- * The longest conversation id the site accepts, on a Studio call and in a
- * save (src/lib/chat/conversationSave). The id is the text primary key of
- * its owner row, whose btree index refuses a key over about 2.7 KB. The page
- * mints a 36-character UUID.
+ * The id is the primary key of its owner row, whose btree index refuses a key over about 2.7 KB.
  */
 export const MAX_CONVERSATION_ID_CHARS = 256;
 
 /**
- * Whether `id` can name a conversation: not empty, at most
- * MAX_CONVERSATION_ID_CHARS long, and free of control characters (U+0000
- * makes a Postgres read throw). `conversation.agent_session_id` and a saved
- * conversation's `sessionId` can still hold ids this refuses. Migration
- * 0027_clear_refused_harness_ids cleared the column only on databases that ran
- * it, which excludes the dev database, and the previous revision stores any id
- * while a deploy rolls out. readSavedConversation reads such an id as none.
+ * Control characters are refused because U+0000 makes a Postgres read throw. Stored rows can still
+ * have ids this refuses: migration 0027_clear_refused_harness_ids cleared one column, and only on
+ * databases that ran it. `readSavedConversation` reads such an id as none.
  */
 export const isConversationId = (id: string): boolean =>
     id.length > 0 && id.length <= MAX_CONVERSATION_ID_CHARS && !/\p{Cc}/u.test(id);
 
-/**
- * The problem code of a guest's call about a conversation an account owns
- * (HTTP 401). The page shows a sign-in message for it, and keeps the
- * conversation it holds.
- */
+/** A guest's call about a conversation an account owns (HTTP 401). */
 export const SIGN_IN_REQUIRED = 'sign_in_required';
 
 /**
- * A Studio call in the one form the proxy both checks and forwards: the query
- * and body the harness receives, and the conversation they name (null when
- * they name none). The harness reads exactly `conversationId`, so the
- * ownership check and the harness agree on the conversation by construction.
+ * The one form the proxy both checks and forwards, so the check and the harness agree on the
+ * conversation.
  */
 export type StudioCall = {
     conversationId: string | null;
@@ -123,21 +83,14 @@ export type StudioCall = {
 };
 
 /**
- * Rebuild a Studio call from its query and raw body, or null when it cannot
- * name one conversation unambiguously. A GET or HEAD names its conversation
- * in a single `conversation_id` query parameter. A repeated one is refused,
- * since the harness's query parser keeps the last value where
- * URLSearchParams keeps the first, and so is a `session_id` parameter, which
- * a harness older than the one this page needs read as an alias of
- * `conversation_id`. Any other method carries a JSON object body and no
- * query. The query is dropped, and the body is forwarded as re-serialised
- * here. The raw text never reaches the harness, so a body the harness's JSON
- * parser would read differently (a repeated member, `NaN`) cannot name a
- * conversation the proxy did not check. The body loses `session_id` for the
- * same older harness, so only `conversation_id` names the conversation
- * whichever harness answers. An id that fails isConversationId names no
- * conversation the site can own, and is refused, as is a `hold_removals`
- * that is not a boolean.
+ * Rebuilds a Studio call from its query and raw body, or null when it cannot name one conversation
+ * unambiguously.
+ *
+ * A repeated `conversation_id` parameter is refused, since the harness's query parser keeps the
+ * last value where URLSearchParams keeps the first. So is `session_id`, which an older harness
+ * reads as an alias, and a body loses it. The body is forwarded as re-serialised here, so one the
+ * harness's JSON parser would read differently (a repeated member, `NaN`) cannot name a
+ * conversation the proxy did not check.
  */
 export const canonicalStudioCall = (
     method: string,
@@ -187,26 +140,11 @@ export const canonicalStudioCall = (
     };
 };
 
-/**
- * Why the proxy answers a call itself: a body over the route's cap
- * (`too_large`), a call that cannot name one conversation unambiguously
- * (`malformed`), a method the route does not serve (`method_not_allowed`),
- * or an OPTIONS call (`options`), which the proxy answers with the route's
- * methods and never forwards.
- */
 export type StudioCallRefusal = 'too_large' | 'malformed' | 'method_not_allowed' | 'options';
 
 export type StudioCallRead =
     { refusal: StudioCallRefusal; call: null } | { refusal: null; call: StudioCall };
 
-/**
- * The call the proxy forwards on `route` (canonicalStudioCall), or why it
- * cannot build one. `readBody` reads the request body, null when it is over
- * `maxBytes`, which is the route's cap (maxStudioBodyBytes). A call that
- * cannot name one conversation unambiguously is `malformed`, as is a body
- * whose `conversation_id` is not a string. A method checks first, so an
- * OPTIONS call or a method the route does not serve reads no body.
- */
 export const readStudioCall = async ({
     route,
     method,
@@ -244,11 +182,8 @@ export const readStudioCall = async ({
 export type StudioOwnerRefusal = typeof SIGN_IN_REQUIRED | 'not_found' | 'gone' | 'unavailable';
 
 /**
- * Why a call on `route` about a conversation may not reach the harness, or
- * null when it may, for the signed-in `userId` (null for a guest), given
- * `owners`, the account that owns its harness conversation (none or one). A
- * null owner is one the erasure took off or an account since deleted, and the
- * conversation answers to nobody (`gone`).
+ * A null owner is one the erasure took off or an account since deleted: the conversation answers to
+ * nobody.
  */
 export const studioOwnerRefusal = (
     route: string,
@@ -270,13 +205,9 @@ export const studioOwnerRefusal = (
     return OWNER_ROUTES.has(route) ? 'not_found' : null;
 };
 
-// How long the ownership check waits on each of its reads (the session and
-// the owner row, then a turn's claim) before it refuses the call as
-// unavailable, and the Retry-After its refusal names.
 export const OWNERSHIP_TIMEOUT_MS = 5_000;
 export const OWNERSHIP_RETRY_SECONDS = 5;
 
-// `work`'s answer, or a rejection once `timeoutMs` passes first.
 const withinTimeout = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -296,30 +227,17 @@ const withinTimeout = async <T>(work: Promise<T>, timeoutMs: number): Promise<T>
 };
 
 /**
- * The proxy's admission of one Studio call about `conversationId`, run in
- * forward()'s `admit` hook: the refusal to answer with, or null to forward
- * the call. `refuse` turns an ownership refusal (studioOwnerRefusal) into
- * that answer. `readUserId` reads the signed-in user, `ownersOf` the account
- * owning a harness conversation (none or one), and `claimOwner` binds the
- * caller to a conversation unless another account got there first,
- * answering the owner either way.
+ * The proxy's admission of one Studio call about `conversationId`: the refusal to answer with, or
+ * null to forward the call.
  *
- * A call on a route that drives a turn, or that needs the caller to own the
- * conversation, names one or is refused. The owner is read first, so a
- * caller the owner refuses spends nothing. A `turn` then spends its prompt
- * through `spend`, whose refusal is the answer. Only after that does a
- * signed-in turn claim its conversation, which binds one no account owns and
- * keeps the erasure off one the caller owns, as the call that goes on with a
- * paused turn does. Of two accounts
- * racing on a new conversation, one owns it and the other is refused
- * `not_found`, and the proxy gives that turn's prompt back as it does for
- * any turn that does not start (meterTurn in src/lib/studio/spendPrompt).
+ * The order matters. The owner is read first, so a caller the owner refuses spends nothing. A
+ * `turn` then spends its prompt, and only after that does it claim its conversation. Of two
+ * accounts racing on a new conversation, one owns it and the other is refused `not_found`, and the
+ * proxy gives that turn's prompt back.
  *
- * Each read that fails, or has not answered within `timeoutMs`, refuses the
- * call as `unavailable`, since forwarding it unchecked would open an owned
- * conversation to anyone. A claim starts only after the owner read has
- * answered in time. An owner read the timeout gave up on starts no claim,
- * though a claim from saves inside that read can land after it.
+ * A read that fails, or does not answer within `timeoutMs`, refuses the call as `unavailable`,
+ * since forwarding it unchecked would open an owned conversation to anyone. `claimOwner` answers
+ * the owner whether or not the caller won.
  */
 export const checkStudioOwner = async <R>({
     route,

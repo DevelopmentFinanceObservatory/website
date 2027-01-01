@@ -139,7 +139,6 @@ test('distinct snapshots of one dataset have explicit links to each saved file',
         ['/s/abc/download?part=2', '/s/abc/download?part=7', '/s/abc/download?part=8'],
     );
 
-    // A bare link names no part and serves the first.
     for (const [saved, query] of [
         [first, ''],
         ...refs.map((one) => [one, `part=${one.partIndex}`] as const),
@@ -203,8 +202,6 @@ const V2_VERSION = `/v2/datasets/${V2_SPEC}/versions/${V2_CV}`;
 const CSV_DIGEST = `sha256:${'c5'.repeat(32)}`;
 const STORAGE = 'https://storage.test/bucket/version.csv?sig=1';
 
-// A v1 share's part captured on the /v2 path: its cv_ in `version` beside its
-// content_version and CSV digest.
 const v2Ref = { ...ref(0, V2_SPEC, V2_CV, CSV_DIGEST), version: V2_CV };
 
 test('a part captured on the /v2 path names its version', () => {
@@ -230,8 +227,6 @@ const V2_PARQUET = {
     state: 'stored',
 };
 
-// dfo-apis on the /v2 path: route 10 answers `facts` (or `factsStatus`),
-// and route 11 answers `data`. Records every request.
 const versionPath = ({
     factsStatus = 200,
     factsVersion = V2_CV,
@@ -270,7 +265,6 @@ const versionPath = ({
     return { calls, fetchImpl };
 };
 
-// The reader a download takes follows the format the share was stored in.
 const SNAPSHOT: Extract<ShareDownload, { kind: 'snapshot' }> = {
     kind: 'snapshot',
     specId: 'spec_a',
@@ -492,7 +486,6 @@ test('an absent captured file answers 404, and a pending captured file answers 5
     );
     assert.deepEqual(withdrawn, { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN });
 
-    // Withdrawn between the facts and the file's own link.
     assert.deepEqual(
         await serveVersion(
             versionPath({ data: () => problemReply(410, 'version_withdrawn') }).fetchImpl,
@@ -500,7 +493,6 @@ test('an absent captured file answers 404, and a pending captured file answers 5
         { kind: 'reply', status: 410, text: THIS_VERSION_WITHDRAWN },
     );
 
-    // Withdrawn between the file's link and the bundle's citation.
     const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' };
 
     assert.deepEqual(
@@ -520,7 +512,6 @@ test('an absent captured file answers 404, and a pending captured file answers 5
 test('a bundle whose citation fails is served, and the log names the failure by code alone', async (t) => {
     const logged = t.mock.method(console, 'error', () => {});
     const bundle = { href: `${V2_VERSION}/data?format=bundle`, state: 'stored' };
-    // A CSV being written has no digest, which leaves the citation nothing to name.
     const undigested = { href: V2_CSV.href, state: 'pending' };
 
     for (const [error, csv, code] of [
@@ -593,7 +584,6 @@ const latestPath = (files: Record<string, object>) => {
         calls.push({ url, method: init.method ?? 'GET', redirect: init.redirect });
 
         if (url === 'https://api/v2/datasets/spec_old/versions') {
-            // fetch follows a 308 and keeps the POST; the facts name the new dataset.
             return storedVersionReply({ id: V2_CV, dataset: V2_SPEC, files });
         }
 
@@ -676,7 +666,6 @@ test('a refusal of the visitor passes on from every version read, with its wait'
                 reply(),
                 'every read is given every refusal, declared there or not',
             )) as typeof fetch;
-    // The version read answers, and the file link refuses.
     const refuseFile =
         (stored: typeof fetch, reply: () => Response): typeof fetch =>
         async (input, init) =>
@@ -703,7 +692,6 @@ test('a refusal of the visitor passes on from every version read, with its wait'
                 () => problemReply(429, 'allowance_exhausted', {}, { 'Retry-After': '40000' }),
                 { status: 429, code: 'allowance_exhausted', retryAfter: '40000' },
             ],
-            // A limit in front of dfo-apis sends no problem document.
             [
                 () => new Response('slow down', { status: 429, headers: { 'Retry-After': '10' } }),
                 { status: 429, code: 'rate_limited', retryAfter: '10' },
@@ -721,7 +709,6 @@ test('a refusal of the visitor passes on from every version read, with its wait'
 
         assert.equal(logged.mock.callCount(), 0, name);
 
-        // A 401 of the site's own credentials is no refusal of the visitor.
         const own = await read(() => problemReply(401, 'unauthenticated'));
         assert.equal(own.kind === 'reply' && own.status, 502, name);
         logged.mock.resetCalls();
@@ -742,8 +729,6 @@ test('a live link whose dataset route 8 does not know answers 404', async () => 
     assert.equal(answer.kind === 'reply' && answer.status, 404);
 });
 
-// The page of a live share requests the same latest version, so it meets every
-// refusal route 8 gives.
 test('a live link sends the reader to the share only where its page can draw the data', async () => {
     const toShare = /Open the share/;
     const latest = (fetchImpl: typeof fetch) =>

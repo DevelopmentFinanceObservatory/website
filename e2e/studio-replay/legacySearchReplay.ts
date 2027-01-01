@@ -38,7 +38,6 @@ export const createSearchReplay = (contents: string, forbidLegacy: boolean) => {
                 {
                     name: 'browser-shell',
                     setup(build) {
-                        // The viewer, its React state, and its API clients run unchanged.
                         build.onResolve(
                             {
                                 filter: /^(?:next\/(?:navigation|link)|node:crypto)$|\.(?:scss|svg)$/,

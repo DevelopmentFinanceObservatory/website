@@ -77,12 +77,10 @@ test('a refused turn marks its prompt refunded, which still counts as a prompt',
     ]);
     assert.equal(refused.filter(isPrompt).length, 2);
     assert.equal(refused.filter(isRefundedPrompt).length, 1);
-    // Marked once, and a transcript with no prompt is left as it was.
     assert.equal(withRefundedPrompt(refused), refused);
     assert.deepEqual(withRefundedPrompt([]), []);
 });
 
-// The mark useConversationSave records for a share of `messages`.
 const markFor = (messages: ChatMessage[]): ShareMark => ({
     messageIndex: messages.length,
     userMessages: messages.filter((message) => message.role === 'user').length,
@@ -98,7 +96,6 @@ test('a share taken during a pause stays above the answer given after it', () =>
 });
 
 test('a share of a re-offered plan whose reply has text stays above the next amendment', () => {
-    // A refused amendment re-offers the plan with the refusal in the reply.
     const reoffered: ChatMessage[] = [
         paused[0],
         { role: 'user', text: 'Make it since 2018.', answer: true },
@@ -119,7 +116,6 @@ test('a share of a finished turn sits after its reply, before the next prompt', 
 });
 
 test('a turn a read inserts above a share mark leaves the mark after the reply it followed', () => {
-    // Shared after page turn 2, harness turn 3.
     const shared: ChatMessage[] = [
         { role: 'user', text: 'Show me aid to Kenya', harnessTurn: 1, turn: 1 },
         { role: 'bot', text: 'USD 1.2bn' },
@@ -127,8 +123,6 @@ test('a turn a read inserts above a share mark leaves the mark after the reply i
         { role: 'bot', text: 'The United States leads.' },
     ];
     const mark = { ...markFor(shared), turnCount: 2 };
-    // A state read then inserted another tab's turn 2, stamped page turn 3,
-    // and the user asked again as page turn 4.
     const later: ChatMessage[] = [
         ...shared.slice(0, 2),
         { role: 'user', text: 'And Ghana?', harnessTurn: 2, turn: 3 },
@@ -164,8 +158,6 @@ test('a change taken as a new question leaves the turn, whose empty reply says s
 });
 
 test("a read keys each of the page's unconfirmed prompts, in order, to the turn that recorded it", async (t) => {
-    // Turn 1 is held; the page saved its later prompts before their streams
-    // named their turns.
     const page = (...texts: string[]): ChatMessage[] => [
         { role: 'user', text: 'Show me aid to Kenya', turn: 1, harnessTurn: 1 },
         { role: 'bot', text: 'USD 1.2bn' },
@@ -229,7 +221,6 @@ test("a read keys each of the page's unconfirmed prompts, in order, to the turn 
                 read.filter((message) => message.text === UNSENT_NOTE).length,
                 keyed.filter((turn) => turn === undefined).length,
             );
-            // Only the turns no prompt took join the transcript.
             assert.deepEqual(
                 mergeClosedTurns(read, turns, 10).appended.map((turn) => turn.turn_index),
                 inserted,
@@ -278,7 +269,6 @@ test('a read keys a saved card change prompt to the turn that records the same c
             const merged = mergeClosedTurns(withReadPrompts(page, turns), turns, 3).messages;
             const users = merged.filter((message) => message.role === 'user');
 
-            // The page's prompt keeps its words, and turn 2 is listed once.
             assert.deepEqual(
                 users.map((message) => [message.text, message.harnessTurn, !!message.unkeyed]),
                 keyed === undefined
@@ -296,7 +286,6 @@ test('a read keys a saved card change prompt to the turn that records the same c
                 merged.some((message) => message.text === UNSENT_NOTE),
                 keyed === undefined,
             );
-            // A save from before prompts carried their turn keys the same way.
             assert.deepEqual(
                 keyUnkeyedSave([first, page[1]!, page[2]!, page[3]!], turns)
                     .filter((message) => message.role === 'user')

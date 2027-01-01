@@ -1,8 +1,6 @@
 /**
- * `apisAuth.ts`: on Cloud Run a request to the apis origin carries a
- * metadata-minted ID token for that origin, held until shortly before it
- * expires and minted once for concurrent callers. Every other request goes
- * out as given, and a failed mint fails the request.
+ * The token is kept until shortly before it expires and minted once for concurrent callers. A
+ * failed mint fails the request.
  */
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
@@ -26,9 +24,7 @@ const ON_CLOUD_RUN = { K_SERVICE: 'dfo-dev-website-staging', SEARCH_API_BASE: `$
 const T0 = 1_800_000_000_000;
 const HOUR_MS = 3_600_000;
 
-// Answers the metadata server with tokens n1, n2, ... (each valid for an
-// hour from the clock) and every other URL with `respond`, or 200 when it
-// is absent, recording both.
+// Each token is valid for an hour from the clock.
 const stubbed = ({
     env = ON_CLOUD_RUN,
     metadata,
@@ -285,7 +281,6 @@ test('a redirect keeps the service token on public paths, and the caller on the 
         [false, false, false],
     ]);
 
-    // The token of a path that needs no caller does not reach /v2 unnamed.
     await apisFetch(`${APIS}/codes/not_found`);
     assert.deepEqual(carried(), [
         [true, false, false],
@@ -316,7 +311,6 @@ test("the site's own work proves the service on /v2 unnamed, and else goes out a
         minted: 1,
         sent: [true, true, false, false],
     });
-    // The address changes nothing for the site's own work.
     assert.deepEqual(await proofs(ON_CLOUD_RUN), { minted: 1, sent: [true, true, false, false] });
     // Off Cloud Run fetch itself follows redirects.
     assert.deepEqual(await proofs({ SEARCH_API_BASE: APIS, APIS_PUBLIC_ADDRESS: 'true' }), {
@@ -398,7 +392,6 @@ test('a first-party read proves the service at either address, to the apis origi
     for (const env of [ON_CLOUD_RUN, { ...ON_CLOUD_RUN, APIS_PUBLIC_ADDRESS: 'true' }]) {
         const { apisFetch, sent } = stubbed({ env, respond: missing });
 
-        // The visitor the read is for is named beside the site's proof.
         await apisFetch(
             LEGACY,
             { headers: { 'x-dfo-principal': 'caller-supplied', [PRINCIPAL]: 'secret' } },
@@ -591,7 +584,6 @@ for (const [label, metadata] of [
         assert.equal(sent.length, 0);
         assert.equal(logged.length, 2);
         assert.ok(logged.every((error) => error instanceof Error && error.name === 'IdTokenError'));
-        // A failed mint is not held, so the next request asks again.
         assert.equal(mints.length, 2);
     });
 }
@@ -613,7 +605,6 @@ test('a failed refresh falls back to the held token until it expires, then fails
     clock.now = T0 + HOUR_MS;
     await assert.rejects(apisFetch(`${APIS}/e`), /apis auth: no ID token/);
 
-    // The two concurrent requests share one failed refresh. Each later request asks again.
     assert.equal(mints.length, 4);
     assert.deepEqual(
         sent.map(({ url, headers }) => [new URL(url).pathname, claimN(headers)]),

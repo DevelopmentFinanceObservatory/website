@@ -11,18 +11,14 @@ import Icon from '@/components/atoms/Icon/Icon';
 
 type AdminUserRowProps = {
     user: AdminUserView;
-    // The per-minute limit an account without its own is held to.
+    // Per minute, for an account with no limit set.
     defaultLimit: number;
-    // The daily quota an account without its own is held to.
+    // Per day, for an account with no quota set.
     defaultDailyLimit: number;
     actions: AdminActions;
 };
 
-/**
- * One account in the table, as two rows: the account's own, and under it,
- * once opened, its keys. Each row opens on its own, and a user's keys load
- * the first time it opens.
- */
+/** Two table rows: the account, and its keys, which load the first time it opens. */
 const AdminUserRow = ({ user, defaultLimit, defaultDailyLimit, actions }: AdminUserRowProps) => {
     const [open, setOpen] = useState(false);
     const panelId = useId();
@@ -34,8 +30,7 @@ const AdminUserRow = ({ user, defaultLimit, defaultDailyLimit, actions }: AdminU
                     {user.email}
                 </th>
                 <td className={styles.roleCell}>
-                    {/* The role ADMIN_EMAILS gives the account, shown as a
-                        label because the site stores no role to change. */}
+                    {/* A label, because the site stores no role to change. */}
                     <span className={styles.role}>{ROLE_LABELS[user.role]}</span>
                 </td>
                 <td className={classNames(styles.mono, styles.created)}>

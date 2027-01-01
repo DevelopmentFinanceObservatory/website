@@ -5,18 +5,8 @@ import { versionDownloadResponse } from '@/lib/proxy/versionDownload';
 import { downloadAllowance, readHistoricalVersionDownload } from '@/lib/search/storedFile';
 import { SPEC_SHAPE, VERSION_SHAPE } from '@/lib/search/versionLink';
 
-// GET /api/version-download/<spec>/<cv> → 302 to the version's stored file.
-// A bundle prints this path, which does not change; the route reads the
-// version's facts at click time and redirects to its bundle, or to its CSV
-// when it has none (serveVersionDownload). Refusals are problem documents
-// (src/lib/proxy/problem): 404 when the API serves no such version or the
-// version lists no file to offer; 410 `version_withdrawn` when its data was
-// withdrawn; 429 past the `api` allowance, with the
-// allowance headers and Retry-After, or past the visitor's own at dfo-apis;
-// 401 `unauthenticated` for a build only a signed-in visitor may make; 502 when
-// the version read fails. Every
-// response after the count carries the allowance headers, so the request log
-// records its tier.
+// A bundle prints this path, so it must not change. It redirects to the version's bundle, or to its
+// CSV when it has none. The request log reads the tier from the allowance headers.
 export const GET = async (
     req: NextRequest,
     { params }: { params: Promise<{ spec: string; cv: string }> },

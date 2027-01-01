@@ -1,7 +1,3 @@
-/**
- * Tests for `chartHover.ts`, which picks the one series a chart's hover
- * names from the points of the hovered slot.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -14,7 +10,6 @@ test('bars are told apart across the slot, lines by their values', () => {
 });
 
 test('lines in a slot: the point nearest the pointer height wins', () => {
-    // Three lines through one year, the pointer just under the middle one.
     const points = [
         { x: 100, y: 20, value: 40 },
         { x: 100, y: 60, value: 25 },
@@ -26,7 +21,6 @@ test('lines in a slot: the point nearest the pointer height wins', () => {
 });
 
 test('grouped bars: the bar under the pointer wins, however short', () => {
-    // A tall bar, then a short one whose top sits far below the pointer.
     const points = [
         { x: 90, y: 10, value: 50 },
         { x: 110, y: 190, value: 1 },

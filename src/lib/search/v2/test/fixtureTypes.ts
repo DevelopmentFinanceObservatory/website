@@ -1,9 +1,7 @@
 /**
- * Every v2 answer fixture (./fixtures/generated), typed as the answer it is: tsc fails when a
- * fixture's members do not fit the hand-written types in ../types.ts.
- * Literal values widen to strings here, since a JSON import types them as
- * strings; fixtures.test.ts checks each value against the contract, and that
- * this list names every fixture.
+ * Typed so that tsc fails when a fixture's members do not fit the hand-written types in
+ * ../types.ts. A JSON import widens literal values to strings, so fixtures.test.ts checks each
+ * value against the contract, and that this list names every fixture.
  */
 
 import broadTruncatedBroadTruncated from './fixtures/generated/broad-truncated.broadTruncated.json' with { type: 'json' };
@@ -35,7 +33,6 @@ import worldBankAmbiguousWorldBankAmbiguous from './fixtures/generated/world-ban
 
 import type { Answer } from '../types.ts';
 
-/** A type with every string literal widened to `string`. */
 export type Widened<T> = T extends string
     ? string
     : T extends readonly (infer Item)[]

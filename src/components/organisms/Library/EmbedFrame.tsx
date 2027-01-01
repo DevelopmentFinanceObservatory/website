@@ -4,17 +4,10 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { clampEmbedHeight, embedHeightRequest, readEmbedHeight } from '@/lib/studio/embedHeight';
 
-/**
- * An artifact's share embed, which takes the height its content asks for
- * (lib/studio/embedHeight). The frame's class sets its starting height, which
- * stays in force until a message arrives and is the floor after one. Only a
- * message from this frame's own window, served from this site's origin,
- * counts. The frame asks for the height when it mounts and when it loads, so
- * a height the embed posted before this page hydrated still arrives.
- * `onHeight` gets each height the embed asks for, before the range is
- * applied, `onMessage` every other message from the frame, and `onLoad` each
- * load of the frame. `frameRef`, when given, holds the frame for the caller.
- */
+/** An artifact's share embed, which takes the height its content asks for. The height its class
+ *  sets is the floor. Only a message from this frame's window, served from this site's origin,
+ *  counts. The frame asks for the height when it mounts and when it loads, so that a height posted
+ *  before this page hydrated still arrives. */
 const EmbedFrame = ({
     src,
     title,

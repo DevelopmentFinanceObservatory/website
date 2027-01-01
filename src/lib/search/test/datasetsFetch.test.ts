@@ -1,8 +1,4 @@
-/**
- * `datasetsFetch.ts`: a refusal the Datasets API marks retryable is repeated
- * a bounded number of times, after the wait its `Retry-After` names or a
- * doubling backoff, and only for calls the API documents as safe to repeat.
- */
+/** Only calls the API documents as safe to repeat are repeated. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -16,8 +12,7 @@ const answer = (status: number, body: unknown = null, headers: Record<string, st
         headers: { 'content-type': 'application/problem+json', ...headers },
     });
 
-// Answers each call with the next of `answers`, the last one repeating, and
-// records every call and every wait.
+// The last answer repeats.
 const scripted = (...answers: (() => Response)[]) => {
     const calls: { url: string; method: string }[] = [];
     const waits: number[] = [];

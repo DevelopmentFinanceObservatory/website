@@ -1,8 +1,4 @@
-/**
- * A dataset's patterns grouped by split combination, and each group read as
- * one sentence. The parts are text and term references, so a screen can
- * render each term as a link.
- */
+/** A dataset's patterns grouped by split combination, each group read as one sentence. */
 import { count } from './counts.ts';
 import { textFilter } from './lists.ts';
 import type { Model } from './model.ts';
@@ -12,35 +8,21 @@ export type SentencePart =
     | { readonly kind: 'text'; readonly text: string }
     | { readonly kind: 'term'; readonly id: string; readonly label: string };
 
-/**
- * The patterns of a dataset that share a measurement qualifier, a set of
- * observation properties and a set of constraint properties: one split
- * combination.
- */
+/** Patterns with one measurement qualifier and the same observation and constraint properties. */
 export type PatternGroup = {
-    /** The qualifier and the two property sets, as a React key. */
     readonly key: string;
     readonly qualifier: string | null;
-    /** In the order the group's largest pattern lists them. */
     readonly between: readonly string[];
     readonly split: readonly string[];
     readonly statVarCount: number;
-    /** Most StatVars first. */
     readonly patterns: readonly SchemaPattern[];
-    /** Each distinct term once, most StatVars first. */
     readonly measured: readonly string[];
     readonly populationTypes: readonly string[];
 };
 
-/** Ids most StatVars first, ties in the order first met. */
 const byWeight = (weights: ReadonlyMap<string, number>): readonly string[] =>
     [...weights].sort((a, b) => b[1] - a[1]).map(([id]) => id);
 
-/**
- * `patterns` grouped by measurement qualifier and the sets of observation
- * and constraint properties, most StatVars first, ties in the order first
- * met.
- */
 export function patternGroups(patterns: readonly SchemaPattern[]): readonly PatternGroup[] {
     const grouped = new Map<string, [SchemaPattern, ...SchemaPattern[]]>();
     for (const pattern of patterns) {
@@ -85,7 +67,6 @@ export function patternGroups(patterns: readonly SchemaPattern[]): readonly Patt
     return Object.freeze(groups.toSorted((a, b) => b.statVarCount - a.statVarCount));
 }
 
-/** Terms joined with commas and a final `joiner`: `a`, `a and b`, `a, b and c`. */
 const series = (model: Model, ids: readonly string[], joiner = 'and'): SentencePart[] =>
     ids.flatMap((id, index): SentencePart[] => {
         const term: SentencePart = { kind: 'term', id, label: model.label(id) };
@@ -93,10 +74,8 @@ const series = (model: Model, ids: readonly string[], joiner = 'and'): SentenceP
         return [{ kind: 'text', text: index === ids.length - 1 ? ` ${joiner} ` : ', ' }, term];
     });
 
-/** How many distinct terms a slot names before it gives their count instead. */
 const SLOT_NAMES = 3;
 
-/** True when the model holds the term as a Class, from the schema or a usage document's terms. */
 const isClass = (model: Model, id: string): boolean => {
     const kind = model.kind(id);
     if (kind !== undefined) return kind === 'class' || kind === 'valueList';
@@ -104,13 +83,10 @@ const isClass = (model: Model, id: string): boolean => {
 };
 
 /**
- * "The <measured property> of a <population type>, measured as <qualifier>,
- * reported by <role> | between <a> and <b>, split by <a>, <b> and <c>."
- * The measured property and population type slots name up to three terms
- * joined with "or", and past that give their count: "of 15 kinds of
- * thing", and "One of 2,734 measures" in place of "The <measured
- * property>". "of a" goes before Classes only. A clause with nothing to
- * say is left out.
+ * "The <measured property> of a <population type>, measured as <qualifier>, reported by <role> |
+ * between <a> and <b>, split by <a>, <b> and <c>." Past three terms a slot gives their count: "of
+ * 15 kinds of thing", "One of 2,734 measures". "of a" goes before Classes only. A clause with
+ * nothing to say is left out.
  */
 export function groupSentence(model: Model, group: PatternGroup): SentencePart[] {
     const text = (value: string): SentencePart => ({ kind: 'text', text: value });
@@ -141,17 +117,13 @@ export function groupSentence(model: Model, group: PatternGroup): SentencePart[]
     return parts;
 }
 
-/** One pattern read as a sentence: groupSentence over a group of that pattern alone. */
 export function patternSentence(model: Model, pattern: SchemaPattern): SentencePart[] {
     const [group] = patternGroups([pattern]);
     return group === undefined ? [] : groupSentence(model, group);
 }
 
 /**
- * The fields a pattern's line inside its group shows: the population type
- * always, and each other identity field where it tells the group's patterns
- * apart. The measured property and stat type appear when they vary in the
- * group, and the denominator whenever the pattern has one.
+ * The fields that tell the group's patterns apart, and always the population type and denominator.
  */
 export type PatternLine = {
     readonly populationType: string | null;
@@ -164,7 +136,6 @@ export type PatternLine = {
     readonly example: string | null;
 };
 
-/** A pattern's line inside its group (PatternLine). */
 export function patternLine(group: PatternGroup, pattern: SchemaPattern): PatternLine {
     const statTypes = new Set(group.patterns.map((member) => member.stat_type));
     return {
@@ -178,7 +149,6 @@ export function patternLine(group: PatternGroup, pattern: SchemaPattern): Patter
     };
 }
 
-/** Each term a group's sentence can name, as dcids: measured, population, qualifier, between and split. */
 const groupTerms = (group: PatternGroup): readonly string[] => [
     ...group.measured,
     ...group.populationTypes,
@@ -187,25 +157,15 @@ const groupTerms = (group: PatternGroup): readonly string[] => [
     ...group.split,
 ];
 
-/** Dcids with their labels, for a filter to match on either. */
 const withLabels = (model: Pick<Model, 'label'>, ids: readonly string[]): readonly string[] =>
     ids.flatMap((id) => [id, model.label(id)]);
 
-/**
- * A filter over split combinations: a group matches when the label or
- * dcid of any term its sentence names holds `text` (textFilter). Null for
- * blank text.
- */
 export const groupFilter = (
     model: Pick<Model, 'label'>,
     text: string,
 ): ((group: PatternGroup) => boolean) | null =>
     textFilter(text, (group: PatternGroup) => withLabels(model, groupTerms(group)));
 
-/**
- * A filter over a group's patterns on the label or dcid of the population
- * type, measured property or denominator (textFilter). Null for blank text.
- */
 export const patternFilter = (
     model: Pick<Model, 'label'>,
     text: string,

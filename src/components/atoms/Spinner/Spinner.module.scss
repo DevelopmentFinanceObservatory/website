@@ -1,7 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// A ring: faint full circle, one quarter in currentColor, spinning.
 .spinner {
     display: inline-block;
     flex-shrink: 0;
@@ -19,7 +18,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    // A frozen ring reads as a broken circle, so the spinner stays on, slowed.
+    // A frozen ring reads as a broken circle, so with reduced motion the spinner stays on, slowed.
     .spinner {
         animation-duration: 2.4s;
     }

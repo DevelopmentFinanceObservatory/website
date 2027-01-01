@@ -34,12 +34,8 @@ const PinButton = ({ pinned, onPin }: Pick<CardExtras, 'pinned' | 'onPin'>) => (
     </button>
 );
 
-// The download control, on the card itself beside the pin. It used to be two
-// rows of the ⋮ menu, and readers reported not finding it there. Its press
-// opens a menu of the two things a card can give: its data (the rows behind
-// it, via the Download Data dialog) and its image (the card as a PNG). A
-// card that offers neither — a text card already gone from the sheet — has
-// no button.
+// The download control is on the card, since readers did not find it in the ⋮ menu. It offers the
+// card's data and its image, and a card with neither has no button.
 const DownloadMenu = ({
     onDownload,
     onDownloadImage,
@@ -78,18 +74,9 @@ const DownloadMenu = ({
         </DropdownMenu.Root>
     );
 
-// The ⋮ card menu, riding the house Radix popup like the search slot menus.
-// Every row is wired: More Info, pin/unpin, share (link/embed of this card),
-// a prefilled chat follow-up, the unit panel (UnitPanel) on a card whose
-// frame offers other units, title edit, live view switching, a step
-// earlier or later in the board's reading order, and remove. Downloads are
-// the button beside the pin (DownloadMenu).
-//
-// Change unit opens its panel once the menu has gone. Opened from the row's
-// select, the panel mounts while the menu still holds focus, and at phone
-// width it mounts under the pointer: the pointer leaving the row hands focus
-// back to the menu, which the panel reads as focus outside and closes on.
-// The menu's close-focus event comes after its content has unmounted.
+// The ⋮ card menu. Change unit opens its panel once the menu has gone: opened from the row's
+// select, the panel would mount while the menu still has focus, and close as the focus went back to
+// the menu. The menu's close-focus event comes after its content has unmounted.
 const CardMenu = ({
     onOpenUnit,
     unitHeld,
@@ -113,8 +100,8 @@ const CardMenu = ({
     move,
 }: CardExtras & { onOpenUnit: (() => void) | null }) => {
     const unitAfterClose = useRef(false);
-    // After a move the menu hands focus back to its button, so the keyboard
-    // can open it again and step the card on.
+    // After a move the menu hands focus back to its button, so that the keyboard can open it again
+    // and step the card on.
     const moved = useRef(false);
     const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -157,9 +144,8 @@ const CardMenu = ({
                                 View Research Plan
                             </MenuRow>
                         )}
-                        {/* At the top, and in the menu at all: the attribution line
-                        was the only way in, and it reads as a caption rather
-                        than a control (QA-21). */}
+                        {/* In the menu too, since the attribution line reads as a caption rather
+                            than a control. */}
                         {onInfo && (
                             <MenuRow icon="info" onSelect={onInfo}>
                                 More Info
@@ -254,9 +240,8 @@ const CardMenu = ({
     );
 };
 
-// One menu row: icon + label (red for the destructive one). A row `held`
-// says why under its label and does nothing when chosen. It stays focusable,
-// so the reason is read with it.
+// A `held` row says why under its label and does nothing when chosen. It stays focusable, so that
+// the reason is read with it.
 const MenuRow = ({
     icon,
     onSelect,
@@ -309,15 +294,10 @@ const MenuRow = ({
     </DropdownMenu.Item>
 );
 
-// The press events a portalled panel would otherwise hand up the React tree
-// to the card (its drag) and the board (its pan and its click ripple).
+// The press events a portalled panel would otherwise hand up the React tree to the card (its drag)
+// and the board (its pan and its click ripple).
 const keepPress = (event: SyntheticEvent) => event.stopPropagation();
 
-// The card's Change unit panel: the unit chips, starting on the card's unit,
-// with Send dimmed until a chip moves and no Skip. It hangs beside the card,
-// or, on a phone, drops from the card's head over the card. Send, Escape, a
-// press outside (a card drag and a board pan start with one) and any scroll
-// of the board close it.
 const UnitPanel = ({
     actionsRef,
     offer,
@@ -330,8 +310,6 @@ const UnitPanel = ({
     onClose: () => void;
 }) => {
     const isPhone = useIsPhone();
-    // Radix measures the anchor when it places the panel: the whole card on
-    // a wide screen, the head's buttons on a phone.
     const anchor = useMemo(
         () => ({
             current: {
@@ -349,9 +327,8 @@ const UnitPanel = ({
         [actionsRef, isPhone],
     );
 
-    // A scroll of anything holding the card (the board's pan, the page)
-    // moves the card from under the panel. Scroll events do not bubble, so
-    // they are heard at capture; the chat's own scrolling leaves it open.
+    // A scroll of anything holding the card moves the card from under the panel. Scroll events do
+    // not bubble, so they are heard at capture. The chat's scrolling leaves the panel open.
     useEffect(() => {
         const close = (event: Event) => {
             const actions = actionsRef.current;
@@ -382,7 +359,6 @@ const UnitPanel = ({
                     collisionPadding={16}
                     aria-label="Change unit"
                     onCloseAutoFocus={(event) => {
-                        // Focus goes back to the card menu that opened the panel.
                         event.preventDefault();
                         actionsRef.current
                             ?.querySelector<HTMLElement>('[aria-label="Card menu"]')
@@ -405,16 +381,12 @@ const UnitPanel = ({
     );
 };
 
-// Download + pin + kebab, 1px apart, top-right of every card (none on a
-// read-only sheet). The card's unit panel opens from the menu and anchors
-// here.
 const CardActions = (extras: CardExtras) => {
     const [unitOpen, setUnitOpen] = useState(false);
     const actionsRef = useRef<HTMLDivElement>(null);
     const { unitOffer, onChangeUnit, unitHeld } = extras;
     const unit = unitOffer && onChangeUnit ? { offer: unitOffer, send: onChangeUnit } : null;
-    // A panel open when changes become held closes, since its Send would
-    // send nothing.
+    // A panel open when changes become held closes, since its Send would send nothing.
     if (unitOpen && unitHeld) setUnitOpen(false);
     const closeUnit = useCallback(() => setUnitOpen(false), []);
 
@@ -424,9 +396,8 @@ const CardActions = (extras: CardExtras) => {
 
     return (
         <Popover.Root open={unitOpen && !!unit} onOpenChange={setUnitOpen}>
-            {/* Out of the card's own picture (lib/studio/cardImage): the
-                download button, the pin and the menu belong to the canvas,
-                not to the card's content. */}
+            {/* Out of the card's picture (`lib/studio/cardImage`): these controls belong to the
+                canvas, not to the card's content. */}
             <div ref={actionsRef} className={styles.cardActions} data-no-export="">
                 <DownloadMenu
                     onDownload={extras.onDownload}

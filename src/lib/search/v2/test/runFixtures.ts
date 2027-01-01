@@ -1,7 +1,3 @@
-/**
- * What the run tests share: a check of a value against one of the contract's
- * schemas, and the first `ask` and `edit` the generated answers offer.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -21,7 +17,6 @@ const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
 ajv.addSchema(contract as object, 'contract');
 
-/** Assert `value` fits the contract's schema `name`. */
 export const assertSchema = (name: string, value: unknown) => {
     const validate = ajv.getSchema(`contract#/components/schemas/${name}`);
     assert.ok(validate, `the contract has no schema ${name}`);
@@ -32,7 +27,6 @@ export const assertSchema = (name: string, value: unknown) => {
     );
 };
 
-/** The first `key` member anywhere in every generated answer. */
 const firstMember = (key: string): unknown => {
     const walk = (value: unknown): unknown => {
         if (Array.isArray(value)) {

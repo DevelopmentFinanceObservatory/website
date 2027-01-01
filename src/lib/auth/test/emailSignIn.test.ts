@@ -1,8 +1,3 @@
-/**
- * `emailSignIn.ts`: email sign-in stays off unless mail and the Turnstile
- * check are both configured, throwaway domains (and their subdomains) are
- * refused, and the email carries the code with nothing to click.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

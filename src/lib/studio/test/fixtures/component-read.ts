@@ -1,7 +1,6 @@
 /**
- * dfo-apis' component read for the share slot tests, built from a pair of the
- * recording (`wire-pairs.json`, through `recorded-wire.ts`) with only the ids
- * and frame a test names swapped in, so it keeps the service's shape.
+ * Built from a pair of the recording (`wire-pairs.json`) with only the ids and frame a test names
+ * swapped in, so it keeps the service's shape.
  */
 import { bodyOf, frameOfAnswer } from './recorded-wire.ts';
 
@@ -16,9 +15,7 @@ export const MOVED_FRAME: Frame = frameOfAnswer('frame_refresh.moved');
 
 const isDerived = (frame: Frame | null): boolean => frame?.spec_id.startsWith('ops_') ?? false;
 
-/** dfo-apis' component read of one revision whose stored intent names
- *  `frame`: the recorded read of a dataset card, or of a derived card for an
- *  `ops_` frame. */
+/** The recorded read of a dataset card, or of a derived card for an `ops_` frame. */
 export const componentRead = (componentId: string, revision: number, frame: Frame | null) => {
     const body = bodyOf(
         isDerived(frame) ? 'render.derived_card_with_anchor_warning' : 'component_read.at_revision',
@@ -41,8 +38,6 @@ export const componentRead = (componentId: string, revision: number, frame: Fram
     return body;
 };
 
-/** dfo-apis' original drawing of one card revision (`/internal/presentation/components/{id}/legacy`):
- *  the members of `componentRead` its contract lists. */
 export const legacyRead = (...read: Parameters<typeof componentRead>) => {
     const body = componentRead(...read);
     const { type, title, frame_ref } = body['stored_intent'];
@@ -56,9 +51,7 @@ export const legacyRead = (...read: Parameters<typeof componentRead>) => {
     return body;
 };
 
-/** dfo-apis' share slot card read: `componentRead` with the frame the card
- *  is drawn on, `drawnOn`, as the top-level `frame` the share's history
- *  lists, and the slot's `freshness`. */
+/** `drawnOn` is the top-level `frame` the share's history lists. */
 export const slotRead = (
     componentId: string,
     revision: number,

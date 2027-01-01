@@ -18,12 +18,6 @@ const BASE = 'http://localhost:3000';
 const SECRET = 'a-test-secret-long-enough-for-better-auth';
 const TAG_SECRET = 'a-key-tag-secret-for-the-tests-0000';
 
-/**
- * The API key tables and the plugin's setup (src/lib/auth/apiKeyOptions), on
- * a migrated database and as the runtime role: the unique key index, the
- * cascade from user, the grants the proxy's key read needs, the plugin's
- * hash, and the HTTP endpoints that stay closed.
- */
 test('API key table and plugin setup', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -118,8 +112,6 @@ test('API key table and plugin setup', async (t) => {
                 .where(eq(schema.apikey.id, created.id));
 
             assert.equal(row?.key, await defaultKeyHasher(created.key));
-            // The stored form is base64url(SHA-256(key)), unpadded: the plugin's
-            // hasher on a fixed input matches that, computed independently.
             assert.equal(
                 await defaultKeyHasher('dfo_live_known-answer'),
                 'NJcfEBlh8jOAAbK52QabqvvVBcoa3ykj-SNDqq0F7Y0',

@@ -9,24 +9,18 @@ import type { Widget } from '@/lib/chat/widgets';
 import { type CardLive, liveCardFailure } from '@/lib/studio/liveCards';
 
 type LivePlaceholderProps = {
-    // The sharer's own title for the card, or '' when they set none. It is
-    // their wording and stays as written, so a held or failed card keeps it,
-    // which tells a reader which card this is. The title the card was made
-    // with is withheld with its data.
+    // The sharer's title for the card, or '' when they set none. A held or failed card keeps it,
+    // which tells a reader which card this is. The title the card was made with is withheld with
+    // its data.
     title: string;
     kind: Widget['kind'];
     live: CardLive;
 };
 
-/**
- * A data card the browser fills, before its data is drawn: a live share's
- * card, or a snapshot's card its page could not draw. While loading it
- * shows the card's own outline with a sweep across it. On failure it shows
- * a sentence in the card's place, and "Try again" when asking again can
- * succeed (`liveCardFailure`). Neither state shows a number.
- * `data-live-status` and `data-live-code` name the state. The title and the
- * bones are the card's drag handle, as CardHead is on a drawn card.
- */
+/** A data card before its data is drawn: a live share's card, or a snapshot's card its page could
+ *  not draw. On failure it shows a sentence, and "Try again" when asking again can succeed
+ *  (`liveCardFailure`). Neither state shows a number. The title and the bones are the card's drag
+ *  handle, as CardHead is on a drawn card. */
 const LivePlaceholder = ({ title, kind, live }: LivePlaceholderProps) => {
     const { state } = live;
     const loading = live.snapshot ? 'Loading data' : 'Loading current data';

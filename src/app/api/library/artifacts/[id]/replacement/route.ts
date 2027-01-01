@@ -1,9 +1,7 @@
 import { replace } from '@/lib/library/admin';
 import { libraryAdminDeps } from '@/lib/library/server';
 
-// PUT /api/library/artifacts/<id>/replacement { replacedBy } → { slug }, the
-// artifact a withdrawn one's address links to, set, changed or cleared.
-// Admins only (lib/library/access has the gate).
+// The artifact a withdrawn one's address links to. Admins only (lib/library/access has the gate).
 
 type Context = { params: Promise<{ id: string }> };
 

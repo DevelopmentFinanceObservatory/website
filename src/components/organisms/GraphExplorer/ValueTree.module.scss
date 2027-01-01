@@ -30,10 +30,8 @@ $indent: 20px;
     }
 }
 
-// The heads and rows of a list. The rows are never narrower than a name
-// column of $name-min beside every code column, so a list with many columns
-// scrolls sideways here, inside the panel, and its names never squeeze to
-// nothing.
+// The rows are never narrower than a name column of `$name-min` beside every code column, so a list
+// with many columns scrolls sideways here and its names never squeeze to nothing.
 .table {
     min-width: 0;
     overflow-x: auto;
@@ -56,8 +54,6 @@ $indent: 20px;
     }
 }
 
-// A row's padding sits on its name and cells, so the name column's
-// background and hairline run the row's full height.
 .row {
     display: flex;
     align-items: baseline;
@@ -74,10 +70,8 @@ $indent: 20px;
     }
 }
 
-// The branch marker, code, link and count of narrower values, indented by
-// the row's depth. With code columns beside it, it is the name column: every
-// row's has the same edges, nested rows included, and it holds the panel's
-// left edge while the columns scroll under it, with a hairline at its side.
+// With code columns beside it, this is the name column: every row's has the same edges, nested rows
+// included, and it stays at the panel's left edge while the columns scroll under it.
 .name {
     display: flex;
     flex: 1 1 auto;
@@ -168,9 +162,8 @@ details[open] > .summary .branch::before {
     margin-left: auto;
 }
 
-// A code column's width is set in `ch` of this font, the same in the heads
-// and the rows, so it fits the column's longest token: an id wraps only at
-// the break the tree puts after each "/", and short codes stay on one line.
+// The width is set in `ch` of this font, the same in the heads and the rows, so it fits the
+// column's longest token.
 .cell {
     @include font-size(12px, 1.3);
 

@@ -1,15 +1,9 @@
-// Says whether ci.yml already passed on the tree a push to v2 brings, so
-// deploy-v2.yml can skip a repeated run. It writes `passed=true` or
-// `passed=false` to GITHUB_OUTPUT.
+// Says whether ci.yml already passed on the tree a push to v2 brings, so deploy-v2.yml can skip a
+// repeated run. A pull request's run tests the merge of its head and its base, so the answer is
+// true only when that merge is the pushed tree. Any other finding, and any error, answers false,
+// which runs ci.yml.
 //
-// A pull request's run tests the merge of its head and its base. The answer is
-// true only when that merge is the pushed tree: the push is the merge of one
-// pull request into v2, the head already holds the v2 commit it was merged
-// into, and both trees are equal. The newest ci.yml run on that head must have
-// succeeded within MAX_AGE_DAYS. Any other finding, and any error, answers
-// false, which runs ci.yml.
-//
-//   GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/name GITHUB_SHA=... node scripts/passed-tree.mjs
+// GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/name GITHUB_SHA=... node scripts/passed-tree.mjs
 import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +16,6 @@ function need(condition, reason) {
     if (!condition) throw new Error(reason);
 }
 
-/** Resolves to the run that tested the tree, and throws with the reason when none did. */
 export async function passedRun({
     repository,
     sha,
@@ -65,8 +58,7 @@ export async function passedRun({
     );
     need(behind === 0, `the head of #${number} was not level with ${BASE}`);
 
-    // Another pull request from the same head shares its runs but may merge it
-    // into another base.
+    // Another pull request from the same head shares its runs but may merge it into another base.
     const query = new URLSearchParams({
         head: `${repository.split('/')[0]}:${head.ref}`,
         state: 'all',

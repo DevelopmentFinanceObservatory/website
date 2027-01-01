@@ -1,8 +1,3 @@
-/**
- * `fork.ts`: a conversation forked from another holds none of its turns or
- * cards, so its inherited cards stay on the page through Remove, Add and the
- * new session's manifests.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -41,7 +36,6 @@ test('Remove and Add work on the inherited cards of a fork saved before forks na
     assert.equal(isHarnessCard(opened, 'cmp_latest'), false);
     assert.equal(isHarnessCard(opened, 'cmp_old'), false);
 
-    // Remove and Add change removedIds alone, with no harness edit.
     const removed = { ...opened, removedIds: [...opened.removedIds, 'cmp_latest'] };
 
     assert.deepEqual(shown(removed), ['cmp_pinned']);
@@ -49,7 +43,6 @@ test('Remove and Add work on the inherited cards of a fork saved before forks na
         shown({ ...removed, removedIds: removed.removedIds.filter((id) => id !== 'cmp_old') }),
         ['cmp_old', 'cmp_pinned'],
     );
-    // Its messages answer the source's turns, not the fork's session.
     assert.ok(opened.messages.every((message) => message.inherited));
 });
 
@@ -81,8 +74,6 @@ test('a fork saved before forks named their local cards keeps its inherited card
 });
 
 test('a save whose baseline predates manifest pins keeps the pinned and grace cards it showed', () => {
-    // The harness's manifest held only the latest turn's card; the page
-    // showed the pinned and grace cards beside it by the turn rule.
     const save: SavedConversation = {
         ...devFork,
         sessionId: 'conversation_1',
@@ -99,17 +90,14 @@ test('a save whose baseline predates manifest pins keeps the pinned and grace ca
     assert.deepEqual(shown(opened), ['cmp_pinned', 'cmp_latest', 'cmp_grace']);
     assert.equal(isHarnessCard(opened, 'cmp_pinned'), false);
     assert.equal(isHarnessCard(opened, 'cmp_latest'), true);
-    // A share or an embed of the save shows what Studio shows.
     assert.deepEqual(
         savedCanvasWidgetsOf(save).map((widget) => widget.id),
         shown(opened),
     );
-    // A card the user removed stays off.
     assert.deepEqual(shown(openedSave({ ...save, removedIds: ['cmp_grace'] })), [
         'cmp_pinned',
         'cmp_latest',
     ]);
-    // A baseline that carries the manifest's pins shows what it holds.
     const pinned = { ...save, canvas: { ...save.canvas!, pinned: [] } };
 
     assert.equal(openedSave(pinned), pinned);

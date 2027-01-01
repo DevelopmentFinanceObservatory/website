@@ -1,7 +1,3 @@
-/**
- * The cards of the recording of dfo-apis (`fixtures/wire-pairs.json`) draw as
- * the browser shows them.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -58,12 +54,10 @@ test('the recorded dataset card is drawn on the frame it was rendered on', () =>
     assert.equal(widget.info?.indicatorCount, 1);
     assert.deepEqual(widget.info?.years, { start: '2022', end: '2025' });
     assert.deepEqual(widget.info && periodRow(widget.info), { label: 'Years', value: '2022–2025' });
-    // A described card cites from its description.
     assert.equal(
         cardDescription(widget.info!)?.cite.text,
         bodyOf('render.dataset_card').resolved_payload.description.cite.text,
     );
-    // Its warnings are provisional notes, which leave nothing out.
     assert.ok(!('leftOut' in widget.info!));
 });
 
@@ -79,8 +73,6 @@ test('the recorded derived card states what it left out, in the platform’s wor
 
     assert.ok(widget && widget.kind === 'chart');
     assert.equal(gaps.length, 1);
-    // A described card's face states the coverage gaps its description
-    // names.
     assert.deepEqual(faceCaveatsOf(widget.info), gaps);
     assert.deepEqual(widget.info && periodRow(widget.info), {
         label: 'Years',

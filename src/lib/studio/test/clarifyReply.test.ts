@@ -19,7 +19,6 @@ const options = [
     { id: 'gross', label: 'Gross disbursements' },
 ];
 
-/** Two questions, each skippable alone, as the orchestrator asks them. */
 const several: Clarify = clarifyFromFrame({
     event: 'elicitation.request',
     seq: 1,
@@ -31,7 +30,6 @@ const several: Clarify = clarifyFromFrame({
     skippable: false,
 });
 
-/** One question whose only skip is the whole pause. */
 const single: Clarify = clarifyFromFrame({
     event: 'elicitation.request',
     seq: 1,
@@ -185,14 +183,12 @@ test('the note for one question answered in own words is the text alone', () => 
 });
 
 /**
- * The harness's wire fixtures (`services/harness/tests/wire_fixtures/studio`
- * in dfo-ai), copied: the frame the harness sends for two questions and the
- * reply it accepts. A change to either side breaks this test.
+ * The harness's wire fixtures (`services/harness/tests/wire_fixtures/studio` in dfo-ai), copied, so
+ * a change to either side breaks this test.
  */
 const fixture = (name: string): unknown =>
     JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
 
-/** The body the website posts for `request`'s interrupt and `reply`. */
 const posted = async (
     t: TestContext,
     request: InterruptResponse,

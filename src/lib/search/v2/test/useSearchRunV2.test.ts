@@ -1,11 +1,4 @@
-/**
- * `useSearchRunV2`, driven through hookRuntime.ts against a scripted
- * `fetch`: the Studio offer before any part, a new run aborting the old one,
- * each action's request on the wire (checked against the contract), the
- * route 7 cache, the preview reads made only when asked, failureOf, and a
- * role picker over the cache (useOptionPicker). The hooks are bundled with
- * `react` aliased to hookRuntime.ts.
- */
+/** The hooks are bundled with `react` aliased to hookRuntime.ts. */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -106,8 +99,7 @@ type Sent = {
     signal: AbortSignal | null;
 };
 
-/** An event stream the test writes to; an abort of the request errors it
- *  as a browser does. */
+/** An abort of the request errors the stream, as a browser does. */
 const openStream = (signal: AbortSignal | null | undefined) => {
     let controller!: ReadableStreamDefaultController<Uint8Array>;
     const body = new ReadableStream<Uint8Array>({
@@ -136,7 +128,6 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
         },
     });
 
-/** Script `fetch`: every request is recorded and answered by `answer`. */
 const scriptFetch = (answer: (sent: Sent, init: RequestInit | undefined) => Response) => {
     const sent: Sent[] = [];
 
@@ -160,7 +151,6 @@ const scriptFetch = (answer: (sent: Sent, init: RequestInit | undefined) => Resp
     return sent;
 };
 
-/** Route 4's stream for each request, in the order they are sent. */
 const streamsByRequest = () => {
     const streams: Stream[] = [];
     const sent = scriptFetch((request) => {
@@ -197,7 +187,6 @@ for (const mode of ['offer', 'auto'] as const) {
         stream.send(events[1]!);
         await hook.settle();
 
-        // The pause: `interpretation` is in, no part yet.
         assert.equal(hook.result().phase, 'interpreted');
         assert.deepEqual(hook.result().parts, []);
         assert.equal(hook.result().move, mode);
@@ -254,8 +243,6 @@ test('unmount and reset abort the run in flight', async () => {
     assert.equal(sent[1]?.signal?.aborted, true);
 });
 
-/** Answer route 4 with `answerFor(body)` whole, and the version path with
- *  `versions`; record everything. */
 const scriptAnswers = (
     answerFor: (body: unknown) => typeof single,
     extra: (request: Sent) => Response | null = () => null,
@@ -307,7 +294,6 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
     await hook.settle();
 
     assert.equal(hook.result().phase, 'answered');
-    // The part's own preview object shows as sent, and nothing more is read.
     assert.deepEqual(
         hook.result().parts.map(({ part: shown }) => shown.preview),
         answer.parts.map((entry) => entry.preview),
@@ -322,7 +308,6 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
 
     const preview = hook.result().previews[id];
     assert.deepEqual(preview, { phase: 'ready', version: VERSION, dataset: id, rows: ROWS });
-    // The table PartView shows under the preview value.
     assert.ok(preview?.phase === 'ready');
     assert.deepEqual(previewTable(preview.rows), {
         columns: [
@@ -355,7 +340,6 @@ const pending = (dataset: string, retryAfter: string) =>
 
 test('a preview whose version is building waits the Retry-After, then follows the job to the rows of the dataset its result names', async () => {
     const id = 'spec_0123456789abcdef0123456789abcdef';
-    // Route 8 maps the id: the job's result names the version under another dataset.
     const mapped = 'spec_fedcba9876543210fedcba9876543210';
     let reads = 0;
     const sent = scriptFetch((request) => {
@@ -393,14 +377,12 @@ test('a preview whose version is building waits the Retry-After, then follows th
     mock.timers.enable({ apis: ['setTimeout'] });
     hook.result().preview(id);
     await hook.settle();
-    // Retry-After: 1 holds the first job read back.
     mock.timers.tick(999);
     await hook.settle();
     assert.deepEqual(methods(), ['POST']);
     mock.timers.tick(1);
     await hook.settle();
     assert.deepEqual(methods(), ['POST', 'GET']);
-    // Retry-After: 0 still waits PREVIEW_RETRY_MS before the next job read.
     mock.timers.tick(PREVIEW_RETRY_MS - 1);
     await hook.settle();
     assert.deepEqual(methods(), ['POST', 'GET']);
@@ -543,7 +525,6 @@ test('a preview whose job failed is asked of route 8 again', async () => {
     hook.result().preview(id);
     await hook.settle();
     assert.equal(hook.result().previews[id]?.phase, 'ready');
-    // The failed job was read before the second version request.
     assert.deepEqual(
         sent.map((request) => `${request.method} ${request.url.pathname}`).slice(0, 3),
         [`POST /v2/datasets/${id}/versions`, `GET ${JOB}`, `POST /v2/datasets/${id}/versions`],
@@ -551,7 +532,6 @@ test('a preview whose job failed is asked of route 8 again', async () => {
     hook.unmount();
 });
 
-/** A response the test releases later. */
 const deferred = () => {
     let release!: (response: Response) => void;
     const promise = new Promise<Response>((resolve) => {
@@ -643,12 +623,10 @@ test("a preview of a replaced run that fails leaves the current run's preview al
     await hook.settle();
     assert.equal(versions.length, 2);
 
-    // The first run's read settles late, with a refusal.
     versions[0]!.release(json(problemBody(500, 'internal_error'), 500));
     await hook.settle();
     assert.equal(hook.result().previews[id]?.phase, 'loading');
 
-    // The current run's read is still the one in flight; asking again sends nothing.
     hook.result().preview(id);
     await hook.settle();
     assert.equal(versions.length, 2);
@@ -672,7 +650,6 @@ test('failureOf keeps the status and code of a refusal with no problem document'
         code: 'file_pending',
     });
 
-    // A refusal that says a retry cannot outlive it is believed over its status.
     const refused = failureOf(
         Object.assign(new Error('Bad link.'), { status: 502, code: 'x', retryable: false }),
     );
@@ -755,7 +732,6 @@ test('ask reruns route 4 with the alternative request as given', async () => {
     hook.unmount();
 });
 
-// Route 5 is not served yet; this stub answers it as the contract says.
 test('edit posts the edit to route 5, then asks route 4 for the stored dataset', async () => {
     const edit = fixtureEdit();
     const stored = 'spec_0123456789abcdef0123456789abcdef';
@@ -843,7 +819,6 @@ test('options reads route 7 once per dataset, role and page, and only when asked
         ],
     );
 
-    // A failed read is not kept.
     failNext = true;
     await assert.rejects(options('spec_c', 'place'));
     await options('spec_c', 'place');
@@ -851,7 +826,6 @@ test('options reads route 7 once per dataset, role and page, and only when asked
     hook.unmount();
 });
 
-/** Fetch that answers nothing until its request is aborted, recording each. */
 const hangingFetch = () => {
     const signals: AbortSignal[] = [];
 
@@ -871,8 +845,6 @@ test('an options read is cancelled by a new run, a reset, a read of another page
     const hook = renderHook(() => useSearchRunV2());
     const quiet = (read: Promise<unknown>) => read.catch(() => {});
 
-    // Another page of the same list takes the place of the read open on it;
-    // another list is left alone.
     quiet(hook.result().options('spec_a', 'recipient'));
     quiet(hook.result().options('spec_a', 'provider'));
     quiet(hook.result().options('spec_a', 'recipient', 'p2'));
@@ -881,7 +853,6 @@ test('an options read is cancelled by a new run, a reset, a read of another page
         [true, false, false],
     );
 
-    // A reset ends the rest.
     hook.result().reset();
     await hook.settle();
     assert.deepEqual(
@@ -889,11 +860,9 @@ test('an options read is cancelled by a new run, a reset, a read of another page
         [true, true, true],
     );
 
-    // So does a new run, and so does leaving the page.
     quiet(hook.result().options('spec_a', 'recipient'));
     hook.result().run('question');
     assert.equal(signals[3]!.aborted, true);
-    // The run's own stream is signals[4].
     quiet(hook.result().options('spec_b', 'recipient'));
     hook.unmount();
     assert.equal(signals[5]!.aborted, true);
@@ -920,8 +889,6 @@ test('options and its picker keep a page only while it is whole, and only for th
     });
     const first = hook.result().run.options;
 
-    // A page cut short (no-store) shows, and opening the picker again reads
-    // it again; a whole one is kept, and opening again reads nothing.
     hook.result().picker.load();
     await hook.settle();
     assert.equal(hook.result().picker.phase, 'ready');
@@ -935,7 +902,6 @@ test('options and its picker keep a page only while it is whole, and only for th
     assert.equal((await first('spec_a', 'recipient')).complete, true);
     assert.equal(sent.length, 2);
 
-    // A reset starts a fresh set of reads, under a new options function.
     hook.result().run.reset();
     await hook.settle();
     const second = hook.result().run.options;
@@ -946,16 +912,11 @@ test('options and its picker keep a page only while it is whole, and only for th
     hook.unmount();
 });
 
-// ---------------------------------------------------------------------------
-// Role pickers
-// ---------------------------------------------------------------------------
-
 const aid = generatedAnswer('served-options.servedAid.json');
 const aidPart = aid.parts[0]!;
 const AID_DATASET = aidPart.status === 'definite' ? aidPart.dataset.id : '';
 const recipientToken = (aidPart.tokens ?? []).find((token) => pickerRole(token) === 'recipient');
 
-// Route 7 gives an unbound entity option an `add` edit; the picker posts it as given.
 const KENYA = {
     kind: 'entity' as const,
     id: 'country/KEN',
@@ -972,8 +933,7 @@ const KENYA = {
 };
 const UGANDA = { kind: 'entity' as const, id: 'country/UGA', label: 'Uganda', edits: [] };
 
-/** Route 7 for every options read: page 1 then page 2 for `recipient`, one
- *  page for any other role; `fail` answers the next read 503. */
+/** `recipient` has two pages and any other role one; `fail` answers the next read 503. */
 const scriptOptions = (extra: (request: Sent) => Response | null = () => null) => {
     const script = { fail: false };
     const sent = scriptFetch((request) => {
@@ -1029,7 +989,6 @@ const renderPickers = () =>
                 dataset: AID_DATASET,
                 role: 'recipient',
             }),
-            // A second picker on the same role reads through the same cache.
             recipientAgain: useOptionPicker({
                 options: run.options,
                 dataset: AID_DATASET,
@@ -1070,7 +1029,6 @@ test('a picker reads each role and page once, and More appends the next page', a
     );
     assert.equal(hook.result().recipient.next, 'p2');
 
-    // Opening again, or another picker on the same role, reads nothing.
     hook.result().recipient.load();
     hook.result().recipientAgain.load();
     await hook.settle();
@@ -1083,7 +1041,6 @@ test('a picker reads each role and page once, and More appends the next page', a
         ['country/GTM', 'country/KEN', 'country/UGA'],
     );
     assert.equal(hook.result().recipient.next, null);
-    // The last page has no More.
     hook.result().recipient.more();
     hook.result().place.load();
     await hook.settle();
@@ -1124,7 +1081,6 @@ test('readAll reads every page left, so a filter finds an option past the first'
     hook.result().recipient.readAll();
     await Promise.resolve();
     assert.equal(hook.result().recipient.loadingMore, true);
-    // A second call while the walk runs reads nothing more.
     hook.result().recipient.readAll();
     await hook.settle();
     await hook.settle();
@@ -1166,12 +1122,10 @@ test('a pick posts route 5 the edit that binds the role to that option', async (
         hook.result().recipient.items,
         pickerCurrent(aidPart, 'recipient', recipientToken!),
     );
-    // The option the part reads now is first, checked, and posts nothing.
     assert.equal(rows[0]?.key, 'recipient:country/GTM');
     assert.equal(rows[0]?.current, true);
     assert.equal(rows[0]?.action, null);
     assert.equal(rows[1]?.meta, '1990–2023 · 34 rows');
-    // An option route 7 gives no edit offers no pick.
     assert.equal(rows.find((row) => row.key === 'recipient:country/UGA')?.action ?? null, null);
 
     const action = rows[1]?.action;
@@ -1240,7 +1194,6 @@ test('a refusal that stands is read once and keeps its reason', async (t) => {
                     assert.equal(failure.problem.detail, detail);
                 }
 
-                // Opened again, the menu shows the reason at once.
                 assert.deepEqual(phases, ['idle', 'loading', 'failed']);
                 assert.equal(sent.length, 1);
                 hook.unmount();
@@ -1267,7 +1220,6 @@ test('a failed read shows the problem, and opening again reads again', async () 
     assert.equal(hook.result().recipient.phase, 'ready');
     assert.equal(hook.result().recipient.failure, null);
 
-    // A failed More keeps the loaded options and shows the problem.
     script.fail = true;
     hook.result().recipient.more();
     await hook.settle();
@@ -1331,9 +1283,6 @@ test("a constraint slot's picker lists route 7's recorded codes and posts the pi
         ),
     );
 
-    // Each code shows its rows and its parent, and every one route 7 gives an
-    // edit is enabled; the part's set of two codes is no single code, so none
-    // is current.
     const rows = pickerOptions(
         role,
         hook.result().slot.items,
@@ -1354,8 +1303,6 @@ test("a constraint slot's picker lists route 7's recorded codes and posts the pi
         ],
     );
 
-    // Picking health posts route 7's edit for it byte for byte, then shows
-    // route 4's answer for the dataset route 5 stored.
     const action = rows[1]?.action;
     assert.ok(action?.kind === 'edit');
     hook.result().run.edit(0, action.edit);
@@ -1549,7 +1496,6 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
     hook.result().currency.load();
     await hook.settle();
 
-    // The unit in force leads and posts nothing; the picker opens on its basis.
     assert.equal(activePrices(hook.result().currency.items), 'current');
     const current = currencyRows(hook.result().currency.items, 'current');
     assert.deepEqual(
@@ -1574,7 +1520,6 @@ test("a unit token's picker lists route 7's currencies and base years and posts 
         ],
     );
 
-    // Another base year reads that currency's base years.
     hook.result().years.load();
     await hook.settle();
     const yearItems = hook.result().years.items;

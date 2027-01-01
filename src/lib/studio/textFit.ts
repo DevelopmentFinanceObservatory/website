@@ -1,9 +1,4 @@
-/**
- * How wide a string runs and how many lines it wraps to in Outfit, before
- * anything is laid out, from the advance widths in `outfitAdvances.ts`. The
- * card height and width estimates (`tableFit.ts`, `statFit.ts`, `footFit.ts`)
- * measure their text with it.
- */
+/** How wide a string runs and how many lines it wraps to in Outfit, before anything is laid out. */
 
 import { OUTFIT_ADVANCES, OUTFIT_CHARS } from './outfitAdvances.ts';
 
@@ -22,7 +17,6 @@ const advancesOf = (weight: Weight): Map<string, number> => {
         const digit = Math.max(...[...'0123456789'].map((char) => advances[chars.indexOf(char)]!));
 
         table = new Map(chars.map((char, at) => [char, /\d/.test(char) ? digit : advances[at]!]));
-        // A character outside the table counts as the widest one.
         table.set('', widest);
         advanceTables.set(weight, table);
     }
@@ -30,8 +24,7 @@ const advancesOf = (weight: Weight): Map<string, number> => {
     return table;
 };
 
-/** `text`'s width in px in Outfit at `weight` and `size` px, digits tabular,
- *  kerning left out. A character the table lacks counts as the widest. */
+/** Digits are tabular and kerning is left out. A character the table lacks counts as the widest. */
 export const textWidth = (text: string, weight: Weight, size: number): number => {
     const advances = advancesOf(weight);
     let units = 0;
@@ -43,10 +36,8 @@ export const textWidth = (text: string, weight: Weight, size: number): number =>
     return (units / 1000) * size;
 };
 
-/** The lines `text` breaks into at spaces within `width` px. A word wider
- *  than the width starts a line of its own. It stays whole there, or with
- *  `breaks` set to `anywhere`, as `overflow-wrap: anywhere` does, runs on over
- *  as many lines as it fills. Blank text takes no line. */
+/** A word wider than `width` starts a new line and stays whole there, or with `breaks` set to
+ *  `anywhere` runs over as many lines as it fills. Blank text takes no line. */
 export const wrappedLines = (
     text: string,
     width: number,

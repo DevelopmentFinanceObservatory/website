@@ -10,14 +10,9 @@ import { recordCopy } from '@/lib/events/docsRecord';
 
 export type DocsCopyState = 'idle' | 'copied' | 'failed';
 
-/**
- * Fumadocs' copy button state with a failed outcome. `copy` writes to the
- * clipboard; when it rejects, the state reads `failed` for as long as a copy
- * reads `copied`, and the error is logged with `url`, the address being
- * copied or fetched. Fumadocs' hook leaves a rejection unhandled and shows
- * nothing, so the rejection stops here. Each copy records `action` with its
- * outcome as `docs.action`.
- */
+/** Fumadocs' copy button state with a failed outcome. Fumadocs' hook leaves a rejection unhandled
+ *  and shows nothing, so this one shows `failed` for as long as a copy reads `copied`, and logs the
+ *  error with `url`, the address being copied or fetched. */
 export const useDocsCopy = (
     copy: () => Promise<void>,
     url: string,

@@ -1,7 +1,7 @@
 import { apisCall, globalFetch } from '../apis/call.ts';
 import { parsePlaceCatalogue, type PlaceCatalogue } from './catalogue.ts';
 
-/** The place's counts and examples. A read that fails leaves the answer without local counts. */
+/** A read that fails leaves the answer without local counts. */
 export const fetchPlaceCatalogue = async (
     place: string,
     signal?: AbortSignal,

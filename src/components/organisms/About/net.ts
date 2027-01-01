@@ -1,15 +1,4 @@
-/**
- * The web behind the About page's prose, the same field the brochure site at
- * developmentfinance.org runs. Framework-free on purpose: the
- * starter takes a host element and its canvas, runs its own rAF loop while
- * the net can be seen and the tab is visible, and returns the stop
- * function React's effect cleanup calls.
- *
- * Many small dots that link to whatever is near them, herded by ONE cursor
- * travelling a figure-eight in bursts and pauses, alternating sides of the
- * viewport. (The hero's own mosaic is a different field and lives with the
- * hero — see organisms/Hero/hero-net.ts.)
- */
+/** Framework-free: the starter returns the stop function that an effect's cleanup calls. */
 
 import { createLinkBatches, runWhileSeen } from '@/utils/net';
 
@@ -25,15 +14,10 @@ type Bounds = { minX: number; maxX: number; minY: number; maxY: number };
 const rand = (min: number, max: number): number => Math.random() * (max - min) + min;
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
-/** Every loop is torn down the same way. */
 export type StopNet = () => void;
 
 const context2d = (canvas: HTMLCanvasElement): CanvasRenderingContext2D | null =>
     canvas.getContext('2d');
-
-// ---------------------------------------------------------------------------
-// The web behind the text
-// ---------------------------------------------------------------------------
 
 const TEXT = {
     nodeCount: 320,
@@ -52,10 +36,8 @@ const TEXT = {
 };
 
 /**
- * `watchEl` bounds where the net can be seen: the frame loop runs only while
- * it overlaps the viewport and `host` has a non-zero size. The host cannot be
- * watched for intersection, because it is fixed and taller than the viewport,
- * so it always intersects; below desktop CSS hides it, which stops the loop.
+ * `watchEl` bounds where the net can be seen, since the host is fixed and taller than the viewport
+ * and so always intersects. Below desktop CSS hides it, and the loop stops at its zero size.
  */
 export const startTextNet = (
     host: HTMLElement,
@@ -70,8 +52,7 @@ export const startTextNet = (
 
     let w = 0;
     let h = 0;
-    // The cursor's own clock — it only advances while the cursor is moving,
-    // which is what makes the pauses read as stillness rather than a stall.
+    // Advances only while the cursor moves, so the pauses read as stillness.
     let t = 0;
     let movePhase = 0;
     let pauseHold = 0;
@@ -97,9 +78,7 @@ export const startTextNet = (
         color: TEXT_COLORS[Math.floor(Math.random() * TEXT_COLORS.length)],
     }));
 
-    // Spreads the nodes over the canvas and centres the cursor. Runs on the
-    // first size the host reports, so a host that starts hidden (below
-    // desktop) lays its net out when it first shows.
+    // Runs on the first size reported, since below desktop the host starts hidden.
     const scatter = () => {
         nodes.forEach((node) => {
             node.x = rand(0, w);
@@ -118,8 +97,7 @@ export const startTextNet = (
     setSize();
     scatter();
 
-    // A wandering figure-eight: three sine terms detune the loop so it never
-    // repeats the same path twice.
+    // Three sine terms detune the figure-eight, so it never repeats a path.
     const pathAt = (time: number) => {
         const a =
             Math.sin(time * 0.47) * 0.5 +
@@ -136,8 +114,7 @@ export const startTextNet = (
         };
     };
 
-    // Where the canvas meets the window right now — the cursor only rests
-    // somewhere the reader can actually see.
+    // The cursor only rests somewhere the reader can see.
     const viewportBounds = (): Bounds => {
         const rect = host.getBoundingClientRect();
         const margin = 52;
@@ -172,7 +149,7 @@ export const startTextNet = (
         cursor.y = lerp(cursor.y, cursor.ty, TEXT.cursorSmooth * followScale);
     };
 
-    // Accelerate, cruise, ease off — one burst of travel between rests.
+    // Accelerate, cruise, ease off: one burst of travel between rests.
     const burstEnvelope = (phase: number): number => {
         const peak = 0.82;
 
@@ -241,8 +218,7 @@ export const startTextNet = (
     };
 
     const resize = () => {
-        // A hidden host keeps the last layout, so the net comes back as it
-        // left when the host shows again.
+        // A hidden host keeps the last layout, so the net comes back as it left.
         if (host.clientWidth === 0 || host.clientHeight === 0) {
             return;
         }
@@ -305,8 +281,7 @@ export const startTextNet = (
 
     const linkBatches = createLinkBatches(LINK_RGB, LINK_ALPHA, LINK_LEVELS);
     const linkDistSq = TEXT.linkDist * TEXT.linkDist;
-    // The dots are small and rarely touch, so they paint grouped by colour:
-    // one fillStyle per colour per frame.
+    // The dots rarely touch, so they paint grouped by colour: one fillStyle per colour per frame.
     const nodesByColor = TEXT_COLORS.map((color) => ({
         color,
         nodes: nodes.filter((node) => node.color === color),
@@ -316,7 +291,7 @@ export const startTextNet = (
         context.clearRect(0, 0, w, h);
         context.lineWidth = 0.5;
 
-        // Proximity links: the closer the pair, the more solid the thread.
+        // The closer the pair, the more solid the thread.
         for (let i = 0; i < nodes.length; i += 1) {
             for (let j = i + 1; j < nodes.length; j += 1) {
                 const dx = nodes[i].x - nodes[j].x;
@@ -339,8 +314,7 @@ export const startTextNet = (
 
         linkBatches.stroke(context);
 
-        // Dots that drift under the text column shrink, so the prose keeps
-        // its contrast where the two overlap.
+        // Dots under the text column shrink, so the prose keeps its contrast.
         const fadeFrom = w * 0.85;
         const fadeTo = fadeFrom + w * 0.04;
 

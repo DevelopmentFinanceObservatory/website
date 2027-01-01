@@ -1,9 +1,3 @@
-/**
- * A docs page's link-preview metadata and schema.org JSON-LD over the
- * fixture corpus: the alternates kept beside the canonical link, an essay's
- * Open Graph and Slack labels, a page without a description, both author
- * branches, and the breadcrumb.
- */
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
@@ -28,7 +22,6 @@ const pageAt = (slug: string[]) => {
     return page;
 };
 
-/** `page` with another byline, as an essay that names its author. */
 const withAuthor = (page: ReturnType<typeof pageAt>, author: string): typeof page => ({
     ...page,
     data: { ...page.data, frontmatter: { ...page.data.frontmatter, author } },
@@ -124,7 +117,6 @@ test('each page carries its schema.org type', () => {
 });
 
 test('the breadcrumb lists the linked crumbs, then the page itself', () => {
-    // The trail is Docs, then the "Get started" folder, which has no page.
     assert.deepEqual(graphOf(pageAt(['start', 'quickstart']))[1], {
         '@type': 'BreadcrumbList',
         itemListElement: [

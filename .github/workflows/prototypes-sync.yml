@@ -1,26 +1,13 @@
 name: Sync dev into prototypes
 
-# Keeps the `prototypes` branch at dev plus prototypes/: each push to dev
-# merges into `prototypes`. prototypes/ lives on `prototypes` alone, so the
-# merge keeps it as `prototypes` has it, whatever dev did there since the two
-# branches last met; a dev change that adds or edits a file under prototypes/
-# stops the job, since that work belongs on `prototypes`. A clean merge is
-# pushed to `prototypes`, and since a push made with GITHUB_TOKEN starts no
-# workflow, the job then dispatches deploy-prototypes.yml on `prototypes`
-# itself, when the merge changed a path the deploy builds from (prototypes/,
-# src/, package.json, pnpm-lock.yaml). When `prototypes` already holds dev, as
-# on a rerun after a failed dispatch, the job dispatches unless a deploy of its
-# head is queued, running or succeeded. A merge that conflicts outside
-# prototypes/, or one that changes a workflow file (which GitHub refuses in a
-# GITHUB_TOKEN push), goes to the branch sync/dev-into-prototypes, with a pull
-# request into `prototypes` opened or left open for a person to finish. That
-# pull request is opened with GITHUB_TOKEN too, so its preview build starts on
-# the first push a person makes to it. Merging it with a merge commit makes
-# dev's commits ancestors of `prototypes`, so later syncs merge from a current
-# base and meet fewer of the same conflicts.
+# Keeps the `prototypes` branch at dev plus prototypes/, which lives on that branch
+# alone. A dev change that adds or edits a file under prototypes/ stops the job.
 #
-# It lives on dev, because dev is the branch it watches. deploy-prototypes.yml
-# is identical on dev and `prototypes`.
+# A push made with GITHUB_TOKEN starts no workflow, so the job dispatches the deploy
+# itself. The same holds for the pull request it opens when dev does not merge
+# cleanly: its preview build starts on the first push a person makes to it. Merge
+# that pull request with a merge commit, so that dev's commits become ancestors of
+# `prototypes` and later syncs meet fewer of the same conflicts.
 
 on:
     push:
@@ -30,8 +17,7 @@ on:
 permissions:
     contents: read
 
-# Two dev pushes queue, so they cannot race to push `prototypes`. The later merge
-# carries every commit of the earlier one.
+# Two dev pushes queue, so they cannot race to push `prototypes`.
 concurrency:
     group: prototypes-sync
     cancel-in-progress: false
@@ -52,10 +38,8 @@ jobs:
                   ref: prototypes
                   fetch-depth: 0
 
-            # merge-dev.sh merges origin/dev into the checked-out branch and keeps
-            # prototypes/ as that branch has it: checking out HEAD's prototypes/
-            # restores files dev deleted and settles conflicts there. It exits 1,
-            # with the merge aborted, on a conflict anywhere else.
+            # Checking out HEAD's prototypes/ restores files that dev deleted and settles
+            # conflicts there. A conflict anywhere else aborts the merge and exits 1.
             - id: merge
               run: |
                   git config user.name 'github-actions[bot]'
@@ -88,10 +72,8 @@ jobs:
                     echo "clean=false" >> "$GITHUB_OUTPUT"
                   fi
 
-            # GitHub refuses a GITHUB_TOKEN push that changes a file under
-            # .github/workflows/, so a merge carrying such a change goes to the pull
-            # request below, as a conflict does. Any other failed push fails the
-            # step with git's error.
+            # GitHub refuses a GITHUB_TOKEN push that changes a workflow file, so such a merge
+            # goes to the pull request below, as a conflict does.
             - id: push
               if: steps.merge.outputs.clean == 'true'
               env:
@@ -124,9 +106,8 @@ jobs:
                     echo "deploy=true" >> "$GITHUB_OUTPUT"
                   fi
 
-            # A rerun after a failed dispatch finds `prototypes` already holding dev,
-            # so it dispatches unless a deploy of that head is queued, running or
-            # succeeded. A failed dispatch fails the job.
+            # A rerun after a failed dispatch finds `prototypes` already at dev, so it
+            # dispatches unless a deploy of that head is queued, running or succeeded.
             - if: steps.push.outputs.deploy == 'true' || steps.push.outputs.deploy == 'unless-deployed'
               env:
                   GH_TOKEN: ${{ github.token }}
@@ -147,12 +128,9 @@ jobs:
                       -f dispatch_id="sync-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
                   echo "Dispatched the deploy of prototypes at $head." >> "$GITHUB_STEP_SUMMARY"
 
-            # The sync branch starts at dev's head plus a commit that takes
-            # prototypes/ from `prototypes`, so the pull request shows only the
-            # conflicts outside prototypes/, and a person resolves them there by
-            # merging `prototypes` into it. Later dev pushes merge into the branch
-            # without force, keeping its prototypes/, so a resolution in progress
-            # survives them.
+            # The branch takes prototypes/ from `prototypes`, so the pull request shows only the
+            # conflicts outside it. Later dev pushes merge into it without force, so a
+            # resolution in progress survives them.
             - if: steps.merge.outputs.clean == 'false' || steps.push.outputs.pushed == 'false'
               env:
                   GH_TOKEN: ${{ github.token }}

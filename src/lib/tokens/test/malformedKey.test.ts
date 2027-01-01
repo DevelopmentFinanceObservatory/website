@@ -1,7 +1,6 @@
 /**
- * A signing key stored badly, met by each route that mints a token and logs,
- * stores or rethrows what failed: no part of the key is in any of them. A
- * production server refuses to start with one.
+ * No part of a badly stored signing key may be in what any route that mints a token logs, stores or
+ * rethrows.
  */
 import '../../test/serverModules.ts';
 
@@ -66,7 +65,6 @@ const request = (path: string, body?: object) =>
         body: body && JSON.stringify(body),
     });
 
-/** Everything a person could read of a thrown value, its cause included. */
 const textOf = (value: unknown): string =>
     value instanceof Error
         ? `${value.name} ${value.message} ${value.stack} ${textOf(value.cause)}`
@@ -183,7 +181,6 @@ for (const [caller, call] of Object.entries(callers)) {
 
             const seen = [await call(), ...logged].join('\n');
 
-            // The failure under test is the key's.
             assert.match(seen, /P-256 private JWK/);
             assert.doesNotMatch(seen, /SECRET/);
         }

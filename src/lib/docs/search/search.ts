@@ -14,59 +14,35 @@ import {
 } from './text.ts';
 
 /**
- * Docs search over one corpus: Fumadocs' search server (an in-memory
- * zbsearch index of page titles, headings and passages) built from every
- * page's structured data, with each passage cleaned to prose (passageText).
- * The API reference's operations join the index as one page each, with
- * their method, path, summary and description. One index is built per
- * corpus object and operation list, and kept while both live, so a corpus
- * that docsCorpus() swaps for a new version, or a reference rebuilt from a
- * new API document, gets a new index on its first search, and the old one
- * goes with the old objects.
- *
- * The index finds candidate pages in BM25 order, which favours the shortest
- * record holding a word. searchDocs ranks them again by where the query
- * matched (rankOf), so a page named for the query comes before a page that
- * mentions it in passing.
+ * One index is built per corpus object and operation list and kept while both live, so a new corpus
+ * version gets a new index on its first search. The index finds candidates in BM25 order, which
+ * favours the shortest record with a word, so searchDocs ranks them again by where the query
+ * matched.
  */
 
-/** One matched section of a page. */
 export type DocsSearchSection = {
-    /** The page's URL with the section's heading anchor, or the bare URL above the first heading. */
     url: string;
-    /** The headings from the first below the page title down to the section's own; empty above the first heading. */
     path: string[];
-    /** Plain prose of about EXCERPT_LENGTH characters around the match. */
     excerpt: string;
 };
 
-/** One page that matches a query. */
 export type DocsSearchResult = {
     title: string;
-    /** The page's URL, with the matched heading's anchor when there is one. */
     url: string;
-    /** The page's Markdown twin, `<url>.md`; an external package's page has one too. */
     twin: string;
-    /** The top-level docs section that lists the page, or null for a page at the top. */
     section: string | null;
-    /** The heading of the matched passage, or null for a passage above the first heading. */
     heading: string | null;
     excerpt: string;
-    /** The page's best sections, best first, at most MAX_SECTIONS; the first is `heading` and `excerpt`. */
     sections: DocsSearchSection[];
 };
 
 type PageEntry = {
     title: string;
-    /** The page's front matter `keywords`, which search matches as it matches the title. */
     keywords: string[];
     url: string;
     section: string | null;
-    /** Heading text by heading id. */
     headings: Map<string, string>;
-    /** Heading path by heading id. */
     paths: Map<string, string[]>;
-    /** The first passage under each heading id (`''` above the first heading). */
     firstPassage: Map<string, string>;
     description: string;
 };
@@ -77,28 +53,19 @@ type CorpusIndex = {
 };
 
 /**
- * Fumadocs' `limit` counts records, a page and its passages alike, so it is
- * set from the number of pages wanted. Each page brings its page record and
- * at most HITS_PER_PAGE of its best hits. A section can take two hits, its
- * heading and its passage, so HITS_PER_PAGE holds MAX_SECTIONS sections.
+ * Fumadocs' `limit` counts records, a page and its passages alike. A section can take two hits, its
+ * heading and its passage.
  */
 export const MAX_SECTIONS = 3;
 const HITS_PER_PAGE = 2 * MAX_SECTIONS;
 const RECORDS_PER_PAGE = HITS_PER_PAGE + 1;
 
-/** The pages asked of the index before ranking, so a page the index ranks low can still rise. */
+/** Asked of the index before ranking, so a page the index ranks low can still rise. */
 const CANDIDATE_PAGES = 40;
 
-/**
- * The places a query can match on a page, best first: the title (with the
- * page's keywords), a heading, the description, a passage.
- */
 const TIER = { title: 0, heading: 1, description: 2, passage: 3, none: 4 } as const;
 
-/**
- * Words a ranking leaves out of a query of several words, so "how to cite"
- * ranks by "cite". A query of these words alone keeps them.
- */
+/** Left out of a query with other words, so "how to cite" ranks by "cite". */
 const RANK_STOPWORDS = new Set([
     'a',
     'an',
@@ -130,10 +97,9 @@ const RANK_STOPWORDS = new Set([
     'with',
 ]);
 
-/** The external package docs and the Technical blog, which follow DFO's own pages on a tie. */
+/** These follow DFO's own pages on a tie. */
 const SECONDARY_URLS = ['/docs/tools', ESSAYS_URL];
 
-/** The section the API reference's operations list under. */
 export const API_SEARCH_SECTION = 'Reference';
 
 const NO_OPERATIONS: readonly ApiOperation[] = [];
@@ -170,8 +136,6 @@ const pageIndex = async (
     return {
         index: {
             id: page.url,
-            // The page record holds the keywords beside the title, so a
-            // keyword alone finds the page.
             title: [page.data.title, ...keywords].join(' '),
             description: description || undefined,
             url: page.url,
@@ -191,8 +155,6 @@ const pageIndex = async (
     };
 };
 
-// An operation's page: its title, then its method and path and its
-// description as passages above the first heading.
 const operationIndex = (operation: ApiOperation): { index: AdvancedIndex; entry: PageEntry } => {
     const signature = `${operation.method.toUpperCase()} ${operation.path}`;
     const description = passageText(operation.description ?? '');
@@ -235,8 +197,8 @@ const buildIndex = async (
         search: { groupBy: { properties: ['page_id'], maxResult: HITS_PER_PAGE } },
     });
 
-    // The first search awaits the database Fumadocs builds; build it here so
-    // a broken corpus fails the index and the next search tries again.
+    // Builds Fumadocs' database here, so a broken corpus fails the index and the next search tries
+    // again.
     await server.search('', { limit: 1 });
 
     return {
@@ -245,10 +207,6 @@ const buildIndex = async (
     };
 };
 
-/**
- * The search index of `corpus` and the API reference's `operations`, built
- * on first use and kept with the two objects.
- */
 export const docsSearchIndex = (
     corpus: DocsCorpus,
     operations: readonly ApiOperation[] = NO_OPERATIONS,
@@ -261,7 +219,6 @@ export const docsSearchIndex = (
     }
 
     const kept = byOperations;
-    // Every empty list shares one index.
     const key = operations.length > 0 ? operations : NO_OPERATIONS;
     let index = kept.get(key);
 
@@ -280,7 +237,6 @@ export const docsSearchIndex = (
     return index;
 };
 
-/** The anchor of a record URL (`/docs/a#b` → `b`), `''` for none. */
 const anchorOf = (url: string): string => {
     const at = url.indexOf('#');
 
@@ -288,9 +244,8 @@ const anchorOf = (url: string): string => {
 };
 
 /**
- * The text of a section whose heading matched with no passage of its own: the
- * first passage under the heading, else under its nearest following
- * subheading, else the page description, else the page's first passage.
+ * For a heading that matched with no passage below it: the first passage under its nearest
+ * following subheading, else the page description, else the page's first passage.
  */
 const fallbackText = (entry: PageEntry, anchor: string): string => {
     const own = entry.firstPassage.get(anchor);
@@ -314,16 +269,10 @@ const fallbackText = (entry: PageEntry, anchor: string): string => {
 
 type SearchHit = Awaited<ReturnType<CorpusIndex['search']>>[number];
 
-/** A page the index found, with its best hits in the index's order. */
 type Candidate = { entry: PageEntry; hits: SearchHit[] };
 
-/** How a candidate ranks: compared field by field, smaller first. */
 type Rank = { missing: number; tier: number; secondary: number; order: number };
 
-/**
- * The query's words a ranking counts: queryTerms without RANK_STOPWORDS,
- * or all of them when nothing else is left.
- */
 const rankTerms = (query: string): string[] => {
     const terms = queryTerms(query);
     const kept = terms.filter((term) => !RANK_STOPWORDS.has(term));
@@ -335,11 +284,8 @@ const isSecondary = (url: string): boolean =>
     SECONDARY_URLS.some((prefix) => url === prefix || url.startsWith(`${prefix}/`));
 
 /**
- * A candidate's rank. Its best place is the field holding the most query
- * words, and of those the best tier (TIER), so a title holding every word
- * comes before a title holding some. The external package docs and the
- * Technical blog follow DFO's pages that match as well, and the index's
- * BM25 order (`order`) settles the rest.
+ * The field with the most query words comes first, and of those the best tier, so a title with
+ * every word comes before a title with some.
  */
 const rankOf = ({ entry, hits }: Candidate, terms: string[], order: number): Rank => {
     const fields: [number, string][] = [
@@ -371,10 +317,7 @@ const rankOf = ({ entry, hits }: Candidate, terms: string[], order: number): Ran
 const byRank = (a: Rank, b: Rank): number =>
     a.missing - b.missing || a.tier - b.tier || a.secondary - b.secondary || a.order - b.order;
 
-/** A candidate as a result: its sections from its hits, best first. */
 const resultOf = ({ entry, hits }: Candidate, query: string): DocsSearchResult => {
-    // The best-ranked text hit under an anchor gives its excerpt; a heading
-    // hit holds its slot until a passage arrives.
     const byAnchor = new Map<string, { text: string; passage: boolean }>();
 
     for (const hit of hits) {
@@ -418,15 +361,6 @@ const resultOf = ({ entry, hits }: Candidate, query: string): DocsSearchResult =
     };
 };
 
-/**
- * The pages of `corpus` that match `query`, best first (rankOf), at most
- * `limit`. Each result lists up to MAX_SECTIONS sections of its page, best
- * first. A matched passage gives its excerpt and heading path; a matched
- * heading gives the heading and the first passage under it; a matched title
- * gives the description or the first passage. A heading and a passage under
- * it make one section, shown with the passage's text. `operations` are the
- * API reference's, searched beside the corpus.
- */
 export const searchDocs = async (
     corpus: DocsCorpus,
     query: string,

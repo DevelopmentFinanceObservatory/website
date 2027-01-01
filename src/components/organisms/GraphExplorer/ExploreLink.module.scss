@@ -29,7 +29,7 @@
     border-radius: rem(4);
 }
 
-// A tag and the punctuation after it, which must not wrap onto a line of its own.
+// A tag and the punctuation after it, which must not wrap onto a separate line.
 .trailed {
     white-space: nowrap;
 }

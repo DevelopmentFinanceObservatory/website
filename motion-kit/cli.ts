@@ -1,8 +1,7 @@
 /**
- * `pnpm motion-kit <spec.json> [--out dir]`: renders a demo spec to the
- * film's modules.
- * `pnpm motion-kit capture <page.json> [--base url] [--out dir]`: captures a
- * page of the running site. See motion-kit/README.md.
+ * `pnpm motion-kit <spec.json> [--out dir]` renders a demo spec to the film's modules.
+ * `pnpm motion-kit capture <page.json> [--base url] [--out dir]` captures a page of the running
+ * site. See motion-kit/README.md.
  */
 
 import { parseArgs } from 'node:util';

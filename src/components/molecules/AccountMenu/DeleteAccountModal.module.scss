@@ -20,7 +20,6 @@
     border-radius: rem(6);
 }
 
-// The one destructive action: the dark button's shape, in red.
 .danger {
     @include flex(row, center, center);
     @include font-size(12px, 1.34);

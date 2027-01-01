@@ -12,7 +12,6 @@ const stubs = new Map([
     ['next/headers', 'export const headers = async () => new Headers();'],
     ['next/server', 'export const after = () => {};'],
     ['@/lib/db', 'export const db = {}, libraryLookupDb = {};'],
-    // React keeps a call's answer for one request, which each case here is.
     [
         'react',
         `export const cache = (read) => {
@@ -52,7 +51,6 @@ const metadataPath = `/internal/presentation/shares/${SHARE}`;
 const drawingPath = `/internal/presentation/components/${PAGE}/drawing`;
 const card = { component_id: 'cmp_test', revision: 1, frame: null };
 
-// A share, and a component page, of two cards dfo-apis withdrew.
 const answers = new Map<string, () => Response>([
     [
         metadataPath,

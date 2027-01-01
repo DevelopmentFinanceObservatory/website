@@ -34,16 +34,15 @@ type Tab = (typeof TABS)[number]['id'];
 const parseTab = (raw: string | null): Tab =>
     TABS.some((t) => t.id === raw) ? (raw as Tab) : 'overview';
 
-// A document's Markdown (CommonMark, no raw HTML). It emits its own blocks,
-// so the wrapper is a div, never a p. Images are dropped so API Markdown cannot make the
-// browser fetch from arbitrary external hosts.
+// A document's Markdown (CommonMark, no raw HTML). It emits blocks, so the wrapper is a div, never
+// a p. Images are dropped so that API Markdown cannot make the browser fetch from arbitrary
+// external hosts.
 const Markdown = ({ children, className }: { children: string; className?: string }) => (
     <div className={classNames(styles.markdown, className)}>
         <ReactMarkdown disallowedElements={['img']}>{children}</ReactMarkdown>
     </div>
 );
 
-// Keep a Changelog's order.
 const CHANGE_KINDS: { kind: ChangeKind; label: string }[] = [
     { kind: 'added', label: 'Added' },
     { kind: 'changed', label: 'Changed' },
@@ -53,8 +52,6 @@ const CHANGE_KINDS: { kind: ChangeKind; label: string }[] = [
     { kind: 'security', label: 'Security' },
 ];
 
-// One release's changes, grouped by kind: an h3 label (under the release's
-// h2 title), then a note each.
 const Changes = ({ changes }: { changes: SourceRelease['changes'] }) => (
     <>
         {CHANGE_KINDS.map(({ kind, label }) => {
@@ -78,7 +75,6 @@ const Changes = ({ changes }: { changes: SourceRelease['changes'] }) => (
     </>
 );
 
-// A code box's label: the embed glyph, then the text.
 const CodeLabel = ({ children }: { children: string }) => (
     <p className={classNames(styles.label, styles.labelCode)}>
         <Icon name="embed" className={styles.labelIcon} />
@@ -88,7 +84,6 @@ const CodeLabel = ({ children }: { children: string }) => (
 
 type Row = { label: string; value: string; href?: string };
 
-// A label / value pair list (License & Updates, Scope & Units).
 const Rows = ({ rows }: { rows: Row[] }) => (
     <>
         {rows.map((row) => (
@@ -113,23 +108,16 @@ const Rows = ({ rows }: { rows: Row[] }) => (
     </>
 );
 
-/**
- * Data → Sources → one source: the dark hero (back link, name, publisher,
- * the three tabs and Visit Source), then the tab's body on the light ground.
- * Overview = two-column sections; Transformation Log = numbered cards;
- * Version History = a dated timeline. Placeholder copy (see sourcesData).
- * The tab lives in the URL (?tab=log) — shareable, survives a reload.
- * `now` is the request time as an ISO string, read on the server, so the
- * overdue mark on the next refresh hydrates as it rendered.
- */
+/** Data → Sources → one source. The tab is in the URL (?tab=log). `now` is the request time as an
+ *  ISO string, read on the server, so that the overdue mark on the next refresh hydrates as it
+ *  rendered. */
 const SourceDetail = ({ dcid, doc, now }: { dcid: string; doc: SourceDoc; now: string }) => {
     const sectionRef = useReveal<HTMLElement>();
     const [urlTab, setTab] = useUrlParam<Tab>('tab', parseTab, (t) =>
         t === 'overview' ? null : t,
     );
     const bodyRef = useRef<HTMLDivElement>(null);
-    // Switching tabs brings the body into view (the hero is tall — on a phone
-    // the new content would otherwise land off screen).
+    // The hero is tall, so on a phone the new tab's content would otherwise land off screen.
     const scrollToBody = usePendingScroll(bodyRef, [urlTab]);
     const switchTab = (next: Tab) => {
         scrollToBody();
@@ -137,14 +125,11 @@ const SourceDetail = ({ dcid, doc, now }: { dcid: string; doc: SourceDoc; now: s
     };
     const [methodologyOpen, setMethodologyOpen] = useState(false);
 
-    // The platform fills what it has and names the rest in `gaps`; a member
-    // with no data is null / [] here. Every block below is hidden when its
-    // own data is missing, so the page never shows an empty heading.
+    // The platform names what it lacks in `gaps`, and a member with no data is null or []. Every
+    // block below is hidden when its data is missing, so the page never shows an empty heading.
     const { details, license, scope_and_units: scope, methodology, usage } = doc;
-    // The origin registry's name for the publisher when the catalogue admits
-    // this source, else the graph's. The hero adds "via" and the provenance
-    // (DFO for its own imports), and drops the publisher when this page's
-    // node is the publisher's own.
+    // The origin registry's name for the publisher when the catalogue admits this source, else the
+    // graph's. The hero drops the publisher when this page's node is the publisher's.
     const publisher = details.source?.label ?? details.publisher;
     const origin = sourceOriginLine(
         dcid,
@@ -166,9 +151,8 @@ const SourceDetail = ({ dcid, doc, now }: { dcid: string; doc: SourceDoc; now: s
         },
         {
             label: 'Next refresh due',
-            // Only DFO runs its own imports, so only their late refreshes
-            // are DFO's to fix. A federated source's date is its Data
-            // Commons' schedule.
+            // Only DFO's imports are marked late, since only those are DFO's to fix. A federated
+            // source's date is its Data Commons' schedule.
             value:
                 license.next_expected_update &&
                 nextRefreshText(
@@ -191,15 +175,14 @@ const SourceDetail = ({ dcid, doc, now }: { dcid: string; doc: SourceDoc; now: s
         details.citation
     );
     const hasUsage = !!(usage.api_access?.code || usage.python?.code);
-    // A tab with nothing behind it isn't offered: the platform reports both
-    // of these as gaps for every source today.
+    // The platform reports both of these as gaps for every source today, so an empty tab is not
+    // offered.
     const tabs = TABS.filter(
         (entry) =>
             (entry.id !== 'log' || doc.transformation_log.length > 0) &&
             (entry.id !== 'versions' || doc.version_history.length > 0),
     );
-    // A link to a tab this source doesn't offer falls back to Overview
-    // rather than rendering a blank body.
+    // A link to a tab this source does not offer falls back to Overview.
     const tab = tabs.some((entry) => entry.id === urlTab) ? urlTab : 'overview';
     const sourceUrl = httpOnly(details.source_url);
     const visitSource = sourceUrl ? (
@@ -227,9 +210,6 @@ const SourceDetail = ({ dcid, doc, now }: { dcid: string; doc: SourceDoc; now: s
                         {origin}
                     </p>
                 )}
-                {/* Tablet / phone: Visit Source sits in the box, between the
-                    publisher and the tabs (desktop hangs it off the hero's
-                    right edge). */}
                 {visitSource && (
                     <div className={styles.visitInline} data-reveal style={revealIndex(3)}>
                         {visitSource}
@@ -237,9 +217,8 @@ const SourceDetail = ({ dcid, doc, now }: { dcid: string; doc: SourceDoc; now: s
                 )}
                 {tabs.length > 1 && (
                     <div className={styles.tabs} data-reveal style={revealIndex(3)}>
-                        {/* Measured from the design: every label is followed by
-                        rem(105) of air, so for "Overview" the next tab lands
-                        exactly at the end of the rem(180) tongue. */}
+                        {/* Every label is followed by `rem(105)`, so that for "Overview" the next
+                            tab lands at the end of the `rem(180)` tongue. */}
                         <HeroTabs
                             tabs={tabs}
                             value={tab}

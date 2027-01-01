@@ -1,21 +1,9 @@
 /**
- * `fetch` for the Datasets API, repeating a refusal the API marks retryable.
- * The API refuses with 503 `service_unavailable` and `retryable: true` in its
- * problem-details body when an instance's read or work capacity is full, sometimes
- * with `Retry-After`, and may mark a 429 retryable the same way. Such a
- * refusal is repeated up to MAX_RETRIES times, after the wait its
- * `Retry-After` names or else a backoff doubling from BASE_DELAY_MS. A
- * refusal that names a wait over MAX_RETRY_WAIT_MS goes back to the caller at once, as does every other answer and the
- * last refusal once the retries are spent.
+ * `fetch` for the Datasets API, repeating a refusal the API marks retryable, such as a 503 when an
+ * instance's capacity is full. A refusal that names a wait over MAX_RETRY_WAIT_MS goes back to the
+ * caller at once. Only a GET or HEAD is repeated.
  *
- * Only a GET or HEAD is repeated. The refusal of any other call goes back at
- * once.
- *
- * Each attempt goes through `apisFetch` (src/lib/apisAuth), which adds the
- * apis ID token on Cloud Run and leaves the browser's calls as they are.
- *
- * This module has no DOM or Node dependency, so `node --test` imports it, and
- * the browser client and the server routes share it.
+ * No DOM or Node dependency, so `node --test`, the browser client and the server routes share it.
  */
 
 import type { ProblemDetails } from './v1Wire.ts';
@@ -48,8 +36,6 @@ const isRetryableRefusal = async (res: Response): Promise<boolean> => {
     return (body as Partial<ProblemDetails> | null)?.retryable === true;
 };
 
-/** The wait a `Retry-After` header names, in seconds or as a date, in ms;
- *  null when it is absent or unreadable. */
 export const retryAfterMs = (header: string | null, now: number = Date.now()): number | null => {
     if (!header) {
         return null;
@@ -84,10 +70,7 @@ const pause = (ms: number, signal?: AbortSignal | null): Promise<void> =>
         signal?.addEventListener('abort', onAbort, { once: true });
     });
 
-/**
- * Wraps `fetchImpl` with the retry described above. `sleep` waits between
- * attempts and rejects once the call's own signal aborts.
- */
+/** `sleep` must reject once the call's signal aborts. */
 export const retryingFetch = ({
     fetchImpl = apisFetch,
     sleep = pause,
@@ -117,5 +100,4 @@ export const retryingFetch = ({
     };
 };
 
-/** `apisFetch` (the global `fetch`, read at call time) with the retry. */
 export const datasetsFetch: Fetch = retryingFetch();

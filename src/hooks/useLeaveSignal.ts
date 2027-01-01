@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 
-/** Makes a signal that aborts when the component unmounts, or when it makes another. */
 export const useLeaveSignal = (): (() => AbortSignal) => {
     const controller = useRef<AbortController | null>(null);
 

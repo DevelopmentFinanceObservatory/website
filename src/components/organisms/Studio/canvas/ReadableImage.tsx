@@ -11,7 +11,6 @@ import type { ChartWidget, Widget } from '@/lib/chat/widgets';
 import { downloadCardImage } from '@/lib/studio/cardImage';
 import type { ThemeDerived } from '@/lib/studio/theme';
 
-// How long the copy may take to draw before the download is dropped.
 const WAIT_MS = 3000;
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -26,14 +25,11 @@ export type ReadableImageRequest = {
 };
 
 /**
- * Download Image for a card drawn as a sparkline: a copy of the card in its
- * readable form, at the width a new chart arrives at, mounted out of sight,
- * photographed once its chart has drawn, then let go through `onDone`.
- *
- * The copy keeps its fit to itself. Its height and shape answer to no slot,
- * so nothing it measures reaches the board's layout, and it carries no
- * `data-card-id`, so the board's lookups never find it. `onDone` is called
- * once, after the download or after WAIT_MS with nothing downloaded.
+ * Download Image for a card drawn as a sparkline: a copy of the card in its readable form, mounted
+ * out of sight and photographed once its chart has drawn.
+ * The copy keeps its fit to itself, so nothing it measures reaches the board's layout, and it has
+ * no `data-card-id`, so the board's lookups never find it. `onDone` is called once, after the
+ * download or after `WAIT_MS` with nothing downloaded.
  */
 const ReadableImage = ({
     request,
@@ -75,9 +71,8 @@ const ReadableImage = ({
 
         const shoot = async () => {
             await document.fonts.ready;
-            // One frame for the new height to lay out, one for the card's
-            // own observers to answer it. A height change in between cancels
-            // this run and starts another.
+            // One frame for the new height to lay out, one for the card's observers to answer it. A
+            // height change in between cancels this run and starts another.
             await nextFrame();
             await nextFrame();
 
@@ -93,8 +88,8 @@ const ReadableImage = ({
                 const canvas = article.querySelector('canvas');
                 const chart = canvas ? Chart.getChart(canvas) : undefined;
 
-                // Chart.js eases its first draw in over a second; the PNG
-                // takes the finished line at the copy's final size.
+                // Chart.js eases its first draw in over a second. The PNG takes the finished line
+                // at the copy's final size.
                 chart?.resize();
                 chart?.stop();
                 chart?.update('none');

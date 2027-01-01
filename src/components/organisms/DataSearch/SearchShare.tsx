@@ -14,7 +14,6 @@ import type { SearchShareMode } from '@/lib/search/searchClient';
 import { shareDownloadLinks } from '@/lib/search/shareDownload';
 import { shareFailure, type ShareRefused } from '@/lib/search/shareMessage';
 
-/** A dataset's position, label, and the version drawn in its part when known. */
 export type SharedDataset = {
     partIndex: number;
     specId: string;
@@ -22,10 +21,8 @@ export type SharedDataset = {
     contentVersion?: string | null;
 };
 
-/**
- * Mints a share and answers with the datasets it stored, so the download
- * links name the parts of the same mint as the share link.
- */
+/** Mints a share and answers with the datasets it stored, so the download links name the parts of
+ *  the same mint as the share link. */
 export type CreateSearchShare = (
     mode: SearchShareMode,
 ) => Promise<{ id: string; datasets: SharedDataset[] } | ShareRefused>;
@@ -48,8 +45,6 @@ const DOWNLOAD_COPY: Record<SearchShareMode, string> = {
         'Downloads this frozen data as a zip with its citation, or as a CSV alone where it has no zip.',
 };
 
-/** A URL and the button that copies it; the tick shows for a moment after.
- *  `onCopied` runs once the clipboard holds the URL. */
 const CopyRow = ({
     url,
     label,
@@ -98,12 +93,9 @@ const CopyRow = ({
     );
 };
 
-/**
- * Share for a search result: live data (the default) or a snapshot, one link
- * each, minted the first time its tab is shown and kept for as long as the
- * box is open. A snapshot takes a moment longer — the data is captured first.
- * Copying the link or a download link records `share.copy`.
- */
+/** Share for a search result: live data (the default) or a snapshot, one link each, minted the
+ *  first time its tab is shown and kept for as long as the box is open. A snapshot takes longer,
+ *  since the data is captured first. Copying either kind of link records `share.copy`. */
 const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
     const [mode, setMode] = useState<SearchShareMode>('live');
     const [minted, setMinted] = useState<Partial<Record<SearchShareMode, MintedShare>>>({});
@@ -169,7 +161,6 @@ const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
                     )}
                 </>
             ) : (
-                // Keyed by mode so a tab switch clears the copied ticks.
                 <Fragment key={mode}>
                     <CopyRow
                         url={share ? `${origin}/s/${share.id}` : null}

@@ -1,8 +1,3 @@
-/**
- * `useConversationSave`, driven through hookRuntime.ts: the board a saved
- * conversation opens with, and the board its next save holds. The hook is
- * bundled with `react` aliased to hookRuntime.ts and `@` to `src`.
- */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -100,7 +95,6 @@ test('a reopened board and its next save hold every part of the board', async (t
     hook.result().handleLayoutChange(board('b'));
     assert.deepEqual(saved(), board('b'));
 
-    // A name the reader chose is sent without the wait other changes have.
     const sent: string[] = [];
 
     t.mock.method(globalThis, 'fetch', async (_: unknown, init?: RequestInit) => {
@@ -117,7 +111,6 @@ test('a reopened board and its next save hold every part of the board', async (t
     await hook.settle();
     assert.deepEqual(sent, ['Mine']);
 
-    // An empty canvas is not sent to be shared. One with a text card is, and so is a conversation.
     const shared: string[] = [];
 
     t.mock.method(globalThis, 'fetch', async (url: unknown, init?: RequestInit) => {
@@ -146,7 +139,6 @@ test('a reopened board and its next save hold every part of the board', async (t
     await share('conversation', 'snapshot');
     assert.deepEqual(shared, ['canvas', 'conversation']);
 
-    // A link answered once the reader opened another conversation goes to the one it shows.
     const marked: unknown[] = [];
     let answerShare = () => {};
 
@@ -174,8 +166,6 @@ test('a reopened board and its next save hold every part of the board', async (t
     hook.result().track('conv-1', {});
     await hook.settle();
 
-    // A save of a conversation opened from the server names what the page changed since then, and
-    // one made while it is on its way follows it.
     const changes: unknown[] = [];
     let land = () => {};
 
@@ -209,7 +199,6 @@ test('a reopened board and its next save hold every part of the board', async (t
     land();
     await hook.settle(20);
 
-    // A save refused because the conversation was deleted says so, until the page opens another.
     t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 410 }));
     t.mock.method(console, 'warn', () => {});
     assert.equal(hook.result().notice, null);
@@ -220,7 +209,6 @@ test('a reopened board and its next save hold every part of the board', async (t
     await hook.settle();
     assert.equal(hook.result().notice, null);
 
-    // One that met a newer session part asks for it, and says so until the reader goes on.
     t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true, behind: true }));
     hook.result().flush();
     await hook.settle();
@@ -235,11 +223,7 @@ test('a reopened board and its next save hold every part of the board', async (t
     hook.unmount();
 });
 
-/**
- * The ways into a saved conversation, driven through the whole `useStudio`:
- * its address, a row of the landing's history, and a newer save of the open
- * conversation. Only what draws or measures the page is stubbed.
- */
+/** Driven through the whole `useStudio`; only what draws or measures the page is stubbed. */
 test('a saved conversation opens unless the reader began something since, and one that did not open can be asked again', async (t) => {
     const out = await mkdtemp(join(tmpdir(), 'use-studio-'));
     const file = join(out, 'useStudio.mjs');
@@ -356,7 +340,6 @@ test('a saved conversation opens unless the reader began something since, and on
             });
         }
 
-        // A turn goes on until it is stopped.
         return path === '/api/studio/turn'
             ? new Promise(() => {})
             : Promise.resolve(Response.json({}));
@@ -389,7 +372,6 @@ test('a saved conversation opens unless the reader began something since, and on
     };
     const found = (conversation: SavedConversation) => Response.json({ conversation });
 
-    // The reader asks a question while the address, or a row, is being read.
     for (const openId of ['old', undefined]) {
         for (const reply of [found(saved('old')), new Response('', { status: 404 })]) {
             const { hook, page, asked, reply: settle } = await open(openId);
@@ -409,7 +391,6 @@ test('a saved conversation opens unless the reader began something since, and on
         }
     }
 
-    // The session goes and comes back: the address is not read again.
     {
         const { hook, asked } = await open('old');
         const reads = () => calls.filter((call) => call === 'GET /api/conversations/old').length;
@@ -428,8 +409,6 @@ test('a saved conversation opens unless the reader began something since, and on
         hook.unmount();
     }
 
-    // Only an answer that there is none gives the address up. Any other can be asked again, and
-    // leaves the rows open to a click.
     for (const [reply, status, url] of [
         [new Response('', { status: 404 }), 'gone', '/studio'],
         [new Response('', { status: 410 }), 'gone', '/studio'],
@@ -457,8 +436,6 @@ test('a saved conversation opens unless the reader began something since, and on
         hook.unmount();
     }
 
-    // A newer save of the open conversation waits for a question asked while it is read, and the card
-    // a follow-up is about does not outlive New Chat.
     const { hook, page, asked, reply: settle } = await open('old');
 
     await settle(found(saved('old')));

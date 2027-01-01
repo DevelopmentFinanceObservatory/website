@@ -53,55 +53,31 @@ import {
 } from '../src/lib/events/limits.ts';
 
 /**
- * The event export (db/export-events.ts): copies the `event` table into the
- * BigQuery table `event`, one day partition per UTC day of `created_at`.
- * Each run replaces every day from the latest day in BigQuery minus one
- * through today, every day from the first event on when the table is
- * empty, every earlier day whose event count differs from its partition's
- * row count, and every day holding a row exported under other rules
- * (exportRules). A day is read whole before its partition is replaced, so
- * a failed read leaves BigQuery as it was.
- *
- * Rows keep no raw ids and no free text. `visitor_id` and `user_id` become
- * HMAC-SHA256 digests under EXPORT_ID_HMAC_KEY, as does the `shareId` prop,
- * since a share id opens its share. `day_visitor` is copied as it is: it is
- * already a digest under a salt deleted once its day has passed
- * (src/lib/events/dayVisitor.ts). `page` keeps a site path only
- * (PAGE_PATH), with the share id in /s/<id> and /embed/<id> written `:id`.
- * `props` keeps only the keys PROP_RULES names for the event, each only
- * when its value passes the key's rule. POST /api/events takes
- * any page and props from the browser, so each value is checked.
+ * Rows keep no raw ids and no free text. `visitor_id`, `user_id` and the `shareId` prop become
+ * HMAC-SHA256 digests, since a share id opens its share. `day_visitor` is copied as it is: it is
+ * already a digest under a salt deleted once its day has passed. POST /api/events takes any page
+ * and props from the browser, so each prop is checked against its rule in PROP_RULES.
  */
 
-/** A value is kept when it passes its key's rule. */
 type PropRule =
-    // true or false
     | 'boolean'
-    // a non-negative integer
     | 'count'
-    // one id or code without spaces: a UUID, a share or spec id, a dcid, a
-    // problem code, a hostname
+    // one id or code without spaces: a UUID, a share or spec id, a dcid, a problem code, a hostname
     | 'token'
-    // a token that leaves as its HMAC-SHA256 digest
     | 'digest'
-    // the caller digest `ip:` plus 32 lower-case hex, kept as it is
     | 'caller'
-    // a list of up to MAX_LIST_IDS tokens, each a token or NO_ID
+    // up to MAX_LIST_IDS tokens, each a token or NO_ID
     | 'tokens'
-    // a list of up to MAX_LIST_IDS measure tokens (MEASURE_PATTERN, which
-    // admits `|`), each one or NO_ID
+    // up to MAX_LIST_IDS measure tokens (MEASURE_PATTERN, which admits `|`), each one or NO_ID
     | 'measures'
-    // a number from 0 to 1, or null
     | 'probability'
-    // one of these strings
     | readonly string[];
 
 const TOKEN = TOKEN_PATTERN;
 const MEASURE = MEASURE_PATTERN;
 const CALLER = /^ip:[0-9a-f]{32}$/;
 
-// Every member of the union T, so tsc fails when the site adds a member
-// that the list lacks and the export would drop.
+// tsc fails when the site adds a member that the list lacks and the export would drop.
 const every =
     <T extends string>() =>
     <const L extends readonly T[]>(list: L & ([T] extends [L[number]] ? unknown : never)) =>
@@ -146,11 +122,8 @@ const ANSWER_KINDS = every<AnswerKind>()(['resolution', 'catalogue', 'declined']
 const DECLINED_REASONS = every<DeclinedReason>()(['out_of_scope', 'requires_analysis']);
 const ABANDON_REASONS = every<AbandonReason>()(['hidden', 'superseded', 'reset', 'left']);
 const SHARE_KINDS = every<ShareKind>()(['conversation', 'canvas', 'card', 'search']);
-// share.create, share.copy and share.open send Studio's ShareMode, search.action the search's.
 const SHARE_MODES = every<SearchShareMode | ShareMode>()(['live', 'snapshot']);
-// A prompt with no card target is `new` on the first turn; a chip pick is
-// `apply_choice`, a card's Change unit `apply_unit`, and a card page's change
-// of years or places `apply_years` or `apply_places`.
+// A prompt with no card target is `new` on the first turn.
 const PROMPT_INTENTS = every<PromptIntent>()([
     'new',
     'follow_up',
@@ -163,8 +136,7 @@ const PROMPT_INTENTS = every<PromptIntent>()([
 // A typed prompt has no `source`.
 const PROMPT_SOURCES = every<PromptSource>()(['example', 'availability', 'search_example']);
 const CARD_KINDS = every<Widget['kind']>()(['key_number', 'chart', 'table', 'text']);
-// The kinds the recorded gallery.open rows carry. Nothing emits the event,
-// and its rows stay in the event table.
+// Nothing emits gallery.open, but its recorded rows stay in the event table.
 const GALLERY_KINDS = ['conversation', 'canvas', 'card', 'dataset'] as const;
 const DATASET_FORMATS = every<DatasetFormat>()(['csv', 'xlsx', 'parquet']);
 const DATA_VIEW_VIA = every<DataViewVia>()(['share']);
@@ -176,7 +148,7 @@ const DOWNLOAD_SOURCES = every<StudioDownloadSource>()([
     'library',
     'share',
 ]);
-// The Studio layout the event came from; absent on rows recorded before the prop.
+// Absent on rows recorded before the prop.
 const STUDIO_VARIANTS = every<StudioVariant>()(['classic', 'prompt']);
 const HANDOFF_TRIGGERS = every<HandoffTrigger>()(['auto', 'offer', 'out_of_prompts', 'button']);
 const ROUTE_STAY_TRIGGERS = every<RouteStayTrigger>()(['button', 'escape', 'out_of_prompts']);
@@ -189,8 +161,6 @@ const DOCS_ACTIONS = every<DocsAction['action']>()([
 ]);
 const DOCS_ASSISTANTS = every<DocsAssistant['name']>()(['Claude', 'ChatGPT', 'Gemini']);
 
-// The fields every search post's events carry (RunPropsV2 in
-// src/lib/search/v2/events.ts).
 const RUN: Record<string, PropRule> = {
     searchId: 'token',
     post: 'count',
@@ -202,33 +172,27 @@ const RUN: Record<string, PropRule> = {
     hidden: 'boolean',
 };
 
-// A settled post's fields. `byStep` is left out. It is a map of engine step
-// timings that `engineMs` sums up.
+// `byStep` is left out, since `engineMs` sums it up.
 const SETTLE: Record<string, PropRule> = {
     outcome: OUTCOMES,
     engineMs: 'count',
     timedOut: 'boolean',
 };
 
-// What searchEventPropsV2() says about an answer. `query` and `refused` hold
-// the visitor's text, `resolved` holds group labels and nested filters, and
-// `operations` is a list.
+// `query` and `refused` have the visitor's text, and `resolved` and `operations` are nested, so
+// none is exported.
 const ANSWER: Record<string, PropRule> = {
     kind: ANSWER_KINDS,
     reason: DECLINED_REASONS,
     truncated: 'boolean',
-    // Flat copies of the nested `resolved` list, which is not exported, holding
-    // each resolved part's spec id and measure token.
+    // Flat copies of ids from the nested `resolved` list.
     specIds: 'tokens',
     measures: 'measures',
 };
 
-// Set by track() on every event, true when the signed-in user's email is on
-// INTERNAL_ENG_EMAILS (src/lib/events/internalEng.ts).
+// True when the signed-in user's email is on INTERNAL_ENG_EMAILS. track() sets it on every event.
 const EVERY_EVENT: Record<string, PropRule> = { internal_eng: 'boolean' };
 
-// A Prompt layout event keeps every member it takes (STUDIO_LAYOUT_EVENTS in
-// src/lib/events/studioLayoutEvents.ts), each a fixed list or a boolean.
 const layoutRules = (members: Record<string, LayoutMember>): Record<string, PropRule> => ({
     ...EVERY_EVENT,
     ...Object.fromEntries(
@@ -240,7 +204,6 @@ const layoutRules = (members: Record<string, LayoutMember>): Record<string, Prop
     variant: STUDIO_VARIANTS,
 });
 
-/** The props each event keeps, from its emit sites (docs/analytics.md). */
 export const PROP_RULES = {
     'search.query': { ...EVERY_EVENT, ...RUN, ...SETTLE, ...ANSWER },
     'search.empty': { ...EVERY_EVENT, ...RUN, ...SETTLE, ...ANSWER },
@@ -263,7 +226,6 @@ export const PROP_RULES = {
         ...EVERY_EVENT,
         searchId: 'token',
         traceId: 'token',
-        // DataSearch.tsx's SearchAction, which src/ does not export.
         action: ['pick_reading', 'download', 'share'],
         partIndex: 'count',
         specId: 'token',
@@ -281,7 +243,7 @@ export const PROP_RULES = {
         source: PROMPT_SOURCES,
         variant: STUDIO_VARIANTS,
     },
-    // `unit` is text built from labels, and `years` an object of two years.
+    // `unit` is text built from labels, and `years` an object, so both are left out.
     'studio.card': {
         ...EVERY_EVENT,
         kind: CARD_KINDS,
@@ -311,7 +273,6 @@ export const PROP_RULES = {
     'auth.signin': { ...EVERY_EVENT, provider: 'token' },
     'studio.route_back': { ...EVERY_EVENT, traceId: 'token' },
     'guest.wall_hit': { ...EVERY_EVENT, prompts: 'count', variant: STUDIO_VARIANTS },
-    // Literals in src/app/api/feedback/route.ts, without a named type.
     'feedback.submit': { ...EVERY_EVENT, kind: ['chat', 'widget'] },
     'embed.view': {
         ...EVERY_EVENT,
@@ -337,7 +298,6 @@ export const PROP_RULES = {
         viewer: SHARE_VIEWERS,
     },
     'gallery.open': { ...EVERY_EVENT, slug: 'token', kind: GALLERY_KINDS },
-    // An embed the site served (embedDataView in src/lib/events/dataView.ts).
     'data.view': {
         ...EVERY_EVENT,
         specIds: 'tokens',
@@ -346,9 +306,8 @@ export const PROP_RULES = {
         host: 'token',
         caller: 'caller',
     },
-    // A page shown (PageView in src/components/atoms/PageView), whose path is `page`.
     'page.view': { ...EVERY_EVENT },
-    // A docs search (DocsSearchBox). Its `query` and the `opened` result's URL are left out.
+    // The `query` and the `opened` result's URL are left out.
     'docs.search': {
         ...EVERY_EVENT,
         results: 'count',
@@ -356,7 +315,7 @@ export const PROP_RULES = {
         rank: 'count',
         repeat: 'boolean',
     },
-    // A docs page action (src/lib/events/docsAction.ts). An address's `label` is left out.
+    // An address's `label` is left out.
     'docs.action': {
         ...EVERY_EVENT,
         action: DOCS_ACTIONS,
@@ -373,9 +332,8 @@ export const PROP_RULES = {
     'studio.new_session': layoutRules(STUDIO_LAYOUT_EVENTS['studio.new_session']),
 } satisfies Record<EventName, Record<string, PropRule>>;
 
-// A change to digest (or exportDigest), passes, exportProps, exportPage or
-// exportRow bumps ROW_SHAPE_VERSION. exportDigest also names a Studio
-// account to the harness, so a turn joins the account's events.
+// exportDigest also names a Studio account to the harness, so a turn joins the account's events. A
+// change here bumps ROW_SHAPE_VERSION.
 const digest = (key: string, id: string | null): string | null =>
     id === null ? null : exportDigest(id, key);
 
@@ -406,10 +364,7 @@ const passes = (rule: PropRule, value: unknown): boolean => {
     }
 };
 
-/**
- * The props an event keeps. A name the site does not emit keeps none. A
- * change here bumps ROW_SHAPE_VERSION.
- */
+/** A name the site does not emit keeps no props. A change here bumps ROW_SHAPE_VERSION. */
 export const exportProps = (
     name: string,
     props: Record<string, unknown>,
@@ -429,10 +384,8 @@ export const exportProps = (
     );
 };
 
-/** One `event` row as the export reads it. */
 export type SourceEvent = {
     id: number;
-    // UTC, microseconds: 2026-10-20T13:04:05.123456Z
     createdAt: string;
     name: string;
     userId: string | null;
@@ -442,7 +395,6 @@ export type SourceEvent = {
     props: Record<string, unknown>;
 };
 
-/** One row of the BigQuery table. */
 export type ExportRow = {
     id: number;
     created_at: string;
@@ -456,10 +408,7 @@ export type ExportRow = {
     day_visitor: string | null;
 };
 
-// The columns the table was created with that are REQUIRED. A load's
-// ALLOW_FIELD_ADDITION adds NULLABLE columns only, and a load whose schema
-// adds a REQUIRED one fails, so a column added later must be NULLABLE and
-// tsc refuses a REQUIRED one with another name.
+// A load can add NULLABLE columns only, so tsc refuses a REQUIRED one with another name.
 type CreatedRequired = 'id' | 'created_at' | 'name' | 'signed_in' | 'props';
 
 export type ExportField = TableField & ({ name: CreatedRequired } | { mode?: 'NULLABLE' });
@@ -477,37 +426,22 @@ export const EXPORT_SCHEMA: ExportField[] = [
     { name: 'day_visitor', type: 'STRING' },
 ];
 
-// The share pages and everything under them, /s/<id>/download/preparing
-// included. The id segment opens the share.
+// The share pages and everything under them. The id segment opens the share.
 const SHARE_PATH = /^\/(s|embed)\/[^/]+/;
 
-/**
- * The page's path without its query string or fragment and with any share
- * id written `:id`, null unless it is a site path. A change here bumps
- * ROW_SHAPE_VERSION.
- */
-// The query-string strip repeats eventLogEntry's in src/lib/events/eventLog.ts,
-// which keeps it inline and exports no function for it.
+/** The page's path, null unless it is a site path. A change here bumps ROW_SHAPE_VERSION. */
+// The query-string strip repeats eventLogEntry's in src/lib/events/eventLog.ts.
 const exportPage = (page: string | null): string | null => {
     const path = page?.split(/[?#]/, 1)[0];
 
     return path !== undefined && PAGE_PATH.test(path) ? path.replace(SHARE_PATH, '/$1/:id') : null;
 };
 
-// The version of the code that shapes a row: digest, passes, exportProps,
-// exportPage and exportRow. Bumped by hand with any change to them, so the
-// change reaches every day (exportRules). READ_DAY_SQL, which shapes the
-// rows they take, enters the digest as its text and needs no bump. The
-// golden rows in db/test/event-export.test.ts pin each version's output.
+// Bump by hand with any change to digest, passes, exportProps, exportPage or exportRow, so it
+// reaches every day. READ_DAY_SQL is digested as text and needs no bump.
 export const ROW_SHAPE_VERSION = 5;
 
-/**
- * One page of a UTC day's events (pgEventSource's readDay), with
- * `created_at` as UTC text to the microsecond, the id as a JSON number, and
- * `props` cut to the keys in $4. Parameters: the page's lower bound, the
- * next midnight, the id of the last row read, the kept prop keys, the page
- * size.
- */
+/** $1 page's lower bound, $2 next midnight, $3 last id read, $4 kept prop keys, $5 page size. */
 const READ_DAY_SQL = `SELECT id::float8 AS id,
         to_char(created_at AT TIME ZONE 'UTC',
                 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
@@ -521,7 +455,6 @@ const READ_DAY_SQL = `SELECT id::float8 AS id,
  ORDER BY created_at, id
  LIMIT $5`;
 
-/** What shapes a row, the input exportRules digests. */
 export const ROW_SHAPE = {
     PROP_RULES,
     TOKEN: TOKEN.source,
@@ -536,12 +469,7 @@ export const ROW_SHAPE = {
     ROW_SHAPE_VERSION,
 };
 
-/**
- * The digest every row carries in `export_rules`: SHA-256 over ROW_SHAPE
- * and an HMAC of a fixed string under `hmacKey`, so a new key changes it
- * too. A day holding a row with another digest, or none, reloads
- * (exportDays).
- */
+/** A day with a row of another digest, or none, reloads. A new `hmacKey` changes it too. */
 export const exportRules = (hmacKey: string): string =>
     createHash('sha256')
         .update(
@@ -552,18 +480,13 @@ export const exportRules = (hmacKey: string): string =>
         )
         .digest('hex');
 
-// Every prop key some event keeps, the only keys readDay fetches.
 const KEPT_PROPS = [...new Set(Object.values(PROP_RULES).flatMap((rules) => Object.keys(rules)))];
 
-/**
- * The row BigQuery holds for an event, under `rules` from exportRules. A
- * change here bumps ROW_SHAPE_VERSION.
- */
 export const exportRow = (row: SourceEvent, hmacKey: string, rules: string): ExportRow => ({
     id: row.id,
     created_at: row.createdAt,
     name: row.name,
-    // Feedback sends its page with the query string, which can hold a search.
+    // Feedback sends its page with the query string, which can include a search.
     page: exportPage(row.page),
     signed_in: row.userId !== null,
     visitor_hash: digest(hmacKey, row.visitorId),
@@ -575,49 +498,20 @@ export const exportRow = (row: SourceEvent, hmacKey: string, rules: string): Exp
 
 const DAY_MS = 86_400_000;
 
-/**
- * The statement bound of the event export's pool (exportPool): Postgres
- * stops each of its statements at it, and the Job stops waiting for one
- * QUERY_GRACE_MS later. Its longest statement is the day counts, one
- * `GROUP BY` over the whole `event` table. The bound is set wide, with no
- * measurement behind it, since the event export runs beside the account
- * export and no other time depends on it. runExport logs how long the day
- * counts took, so the bound can follow the measured times.
- */
+/** Set wide and not measured. runExport logs the day counts' time, so the bound can follow it. */
 export const EVENT_STATEMENT_MS = 5 * 60_000;
 
-/**
- * The latest time after a day's start that one of its page queries may
- * start (pgEventSource). A page due later fails its day, and a page that
- * starts before then runs to its own bound, so the day's last page can end
- * past it, as DAY_WORST_MS counts. The busiest day so far holds 1,434
- * events, one page of an index range scan on `created_at`, so 90 s leaves
- * room for days a hundred times busier.
- */
+/** A page due later than this after the day's start fails its day. */
 const DAY_READ_MS = 90_000;
 
-/**
- * When runAndExit stops a Job run, 28 minutes from its start, two before
- * the Job's 1800 s task timeout, so its report is out before the platform
- * kills it. The days not reached by then wait for the next hourly run.
- */
+/** Two minutes before the Job's 1800 s task timeout, so the report is out before the kill. */
 export const JOB_DEADLINE_MS = 28 * 60_000;
 
-/**
- * The most one day can take once runExport starts it: its pages, 90 s
- * (DAY_READ_MS), plus the last page, which starts before then and may wait
- * 30 s for a connection (CONNECTION_TIMEOUT_MS) and 305 s for its answer
- * (EVENT_STATEMENT_MS and the grace), then its load to a confirmed outcome,
- * 150 s (LOAD_SLOT_MS), 575 s.
- */
+/** Every page, the last of which may start at DAY_READ_MS, then the load to its outcome. */
 export const DAY_WORST_MS =
     DAY_READ_MS + CONNECTION_TIMEOUT_MS + EVENT_STATEMENT_MS + QUERY_GRACE_MS + LOAD_SLOT_MS;
 
-/**
- * How long before the Job's deadline the event export stops starting days,
- * so a day in flight ends with its outcome known and runAndExit's report
- * goes out before the deadline.
- */
+/** Lets a day in flight end with its outcome known before the Job's deadline. */
 export const REPORT_MARGIN_MS = 5_000;
 
 /** What the days query bills per event row, from its two columns. */
@@ -625,19 +519,12 @@ const DAYS_BYTES_PER_ROW = 74;
 
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
-/** Rows per UTC day (`YYYY-MM-DD`). A day without rows is absent. */
 export type DayCounts = ReadonlyMap<string, number>;
 
 /**
- * The UTC days a run replaces. First the window, oldest first: the day
- * before the latest day BigQuery holds through `today`, or the first
- * event's day through `today` when BigQuery holds nothing. Then the
- * backlog, oldest first: every other day whose `events` count differs from
- * its `partitions` count, and every other `stale` day. A day that loaded
- * short, or failed to load under new rules, thus stays in every run until
- * it matches, however many later days load, and a long backlog runs only
- * after yesterday and today. None when there is no event and BigQuery holds
- * nothing.
+ * First the days from the day before BigQuery's latest through `today`, or every day when it has
+ * none. Then the backlog, oldest first: every other day whose counts differ or that is `stale`. A
+ * day that loaded short thus stays in every run until it matches.
  */
 export const exportDays = ({
     today,
@@ -669,46 +556,29 @@ export const exportDays = ({
     return [...window, ...[...backlog].sort()];
 };
 
-/** The website database the rows come from. */
 export type EventSource = {
-    /** The events per UTC day of `created_at`, over the whole table. */
     dayCounts(): Promise<DayCounts>;
-    /** One UTC day's events in `created_at`, then id, order, a page at a time. */
+    /** Ordered by `created_at`, then id, a page at a time. */
     readDay(day: string): AsyncIterable<SourceEvent[]>;
 };
 
-/** The BigQuery table the rows go to. */
 export type Warehouse = {
-    /** Creates the table when it does not exist. */
     ensureTable(): Promise<void>;
-    /**
-     * The rows each day's partition holds, and the days holding a row whose
-     * `export_rules` is not `rules`, NULL included.
-     */
     days(rules: string): Promise<{ counts: DayCounts; stale: ReadonlySet<string> }>;
-    /**
-     * Replaces the day's partition with the rows in `file`, one JSON object
-     * a line, and resolves with what the load left in it.
-     */
     replaceDay(day: string, file: string): Promise<Load>;
 };
 
 const PAGE_SIZE = 5_000;
 
 /**
- * The event table over `db`, whose pool bounds each statement
- * (EVENT_STATEMENT_MS). A day's pages run as separate statements: events
- * are only ever added, and each page starts after the last row of the one
- * before, so the pages need no shared snapshot. `readMs` after the day's
- * start is the latest time a page may start, and a page due later fails
- * the read, so a day's read ends within `readMs` and one page's bound.
+ * Events are only ever added, and each page starts after the last row of the one before, so the
+ * pages need no shared snapshot. A page due later than `readMs` fails the read.
  */
 export const pgEventSource = (
     db: ExportDb,
     { pageSize = PAGE_SIZE, readMs = DAY_READ_MS }: { pageSize?: number; readMs?: number } = {},
 ): EventSource => ({
     async dayCounts() {
-        // The UTC date of created_at, the same day readDay's range bounds.
         const rows = await db.query<{ day: string; n: number }>(
             `SELECT to_char(day, 'YYYY-MM-DD') AS day, n
              FROM (SELECT (created_at AT TIME ZONE 'UTC')::date AS day, count(*)::int AS n
@@ -720,10 +590,7 @@ export const pgEventSource = (
     },
     async *readDay(day) {
         const to = `${dayOf(Date.parse(day) + DAY_MS)}T00:00:00Z`;
-        // Keyset paging: each page starts after the last row of the one
-        // before, so no page reads the rows before it. Ids start at 1, so
-        // (midnight, 0) precedes the day's first row. `props` keeps only the keys some
-        // event keeps; exportProps picks each event's own.
+        // Ids start at 1, so (midnight, 0) precedes the day's first row.
         let after = { createdAt: `${day}T00:00:00Z`, id: 0 };
         const deadline = Date.now() + readMs;
 
@@ -744,7 +611,6 @@ export const pgEventSource = (
                 yield rows;
             }
 
-            // A short page is the day's last.
             if (rows.length < pageSize) {
                 return;
             }
@@ -754,10 +620,7 @@ export const pgEventSource = (
     },
 });
 
-/**
- * The table `event` in the dataset `bigquery` reaches. A query past
- * MAX_BYTES_BILLED fails, and the run fails with it.
- */
+/** A query past MAX_BYTES_BILLED fails, and the run fails with it. */
 export const bigQueryWarehouse = ({ bigquery }: { bigquery: ExportBigQuery }): Warehouse => ({
     async ensureTable() {
         if (!(await bigquery.tableExists('event'))) {
@@ -769,16 +632,13 @@ export const bigQueryWarehouse = ({ bigquery }: { bigquery: ExportBigQuery }): W
     },
     async days(rules) {
         const fields = await bigquery.tableFields('event');
-        // A table created without the column holds no digest, so every
-        // day with rows is stale. The next load adds the column.
+        // Without the column every day with rows is stale, and the next load adds it.
         const stale = fields.some((field) => field.name === 'export_rules')
             ? 'LOGICAL_OR(export_rules IS DISTINCT FROM @rules)'
             : 'TRUE';
 
         try {
-            // Counts the rows themselves, one group per partition day, and
-            // scans the created_at and export_rules columns, about
-            // DAYS_BYTES_PER_ROW bytes a row.
+            // Scans the created_at and export_rules columns, about DAYS_BYTES_PER_ROW bytes a row.
             const rows = await bigquery.query<{ day: string; n: unknown; stale: boolean }>(
                 `SELECT FORMAT_DATE('%F', DATE(created_at)) AS day,
                         COUNT(*) AS n,
@@ -809,8 +669,7 @@ export const bigQueryWarehouse = ({ bigquery }: { bigquery: ExportBigQuery }): W
             sourceFormat: 'NEWLINE_DELIMITED_JSON',
             writeDisposition: 'WRITE_TRUNCATE',
             schema: { fields: EXPORT_SCHEMA },
-            // A NULLABLE column added to EXPORT_SCHEMA reaches the
-            // table on the next load (ExportField).
+            // A NULLABLE column added to EXPORT_SCHEMA reaches the table on the next load.
             schemaUpdateOptions: ['ALLOW_FIELD_ADDITION'],
         }),
 });
@@ -818,29 +677,18 @@ export const bigQueryWarehouse = ({ bigquery }: { bigquery: ExportBigQuery }): W
 const messageOf = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
 
-/**
- * What a Job run has in flight, which runAndExit names when its deadline
- * fires: each phase's step, `done` once the phase has ended, the loads in
- * flight, the days the event export has yet to start, and the faults so
- * far.
- */
+/** What a Job run has in flight, which runAndExit names when its deadline fires. */
 export type JobProgress = {
     /** The event export's step, `done`, or `failed: ` and its error's message. */
     events: string;
-    /** The account export's step, `done`, or `failed: ` and its error's message. */
     accounts: string;
-    /** The Studio example export's step, `done`, or `failed: ` and its error's message. */
     examples: string;
-    /** The error each phase that failed rejected with. */
     failures: Partial<Record<JobPhase, Error>>;
-    /** The loads in flight, each by its day or table. */
     loading: Set<string>;
     unstarted: readonly string[];
-    /** Each phase's failed and short days or failed tables so far, as the run's report names them. */
     faults: Record<JobPhase, () => readonly string[]>;
 };
 
-/** The export Job's three phases. */
 export type JobPhase = 'events' | 'accounts' | 'examples';
 
 export const jobProgress = (): JobProgress => ({
@@ -853,10 +701,9 @@ export const jobProgress = (): JobProgress => ({
     faults: { events: () => [], accounts: () => [], examples: () => [] },
 });
 
-/** A day a run failed, and what its partition holds after it: `kept` after a failed read. */
 export type FailedDay = { day: string; outcome: FailedLoad['outcome'] };
 
-/** A day whose read held fewer rows than its partition or than the source counts for it. */
+/** A day whose read had fewer rows than its partition or than the source counts for it. */
 export type ShortDay = {
     day: string;
     read: number;
@@ -864,10 +711,6 @@ export type ShortDay = {
     countedIn: 'partition' | 'source';
 };
 
-/**
- * What a run with failed, short or left days throws, each failed day's
- * error in `errors`.
- */
 export class EventExportError extends AggregateError {
     readonly failedDays: FailedDay[];
     readonly shortDays: ShortDay[];
@@ -891,39 +734,14 @@ export class EventExportError extends AggregateError {
 }
 
 /**
- * One export run over the days exportDays picks. Each day is written to
- * `scratchFile` page by page before its load, so memory holds one page of
- * rows plus the day's file, since Cloud Run's disk is in memory too. A
- * day's NDJSON runs to about 360 bytes an event. The partition is replaced
- * only once the day has been read to its end, and only when the read holds
- * at least as many rows as the partition. Nothing deletes `event` rows,
- * and they carry no foreign key to `user`, so deleting an account leaves
- * them. A shorter read is therefore a fault (a wrong database, an emptied
- * table, a lagging replica). Such a day keeps its partition, the other
- * days still load, and the run then rejects naming each short day with
- * both counts. Its counts still differ, so the day stays in every later
- * run and fails it until it matches. A read below the day's source count
- * from `source.dayCounts()` is a fault too, whatever the partition holds:
- * the day loads by the rule above, and the run then rejects naming it with
- * both counts. Today's count is taken before its read, so a read above the
- * count is normal. A day that reads no rows and holds none loads nothing.
- * A day whose read fails keeps its partition as it was. A day whose load
- * fails is logged with what its load returned the partition holds, `kept`
- * or `unknown` (Load), and a load that rejects leaves it `unknown`
- * (settleLoad). Either way the later days still load, and the run
- * then rejects naming every such day with its error. Each row carries the
- * run's exportRules digest, so a day that fails under new rules still holds
- * the old digest and is the one day the next run reloads for them. A read
- * past its bound fails its day the same way. A day starts only while
- * DAY_WORST_MS still fits before `stopAt` on `now`'s clock, so the run
- * ends by `stopAt` with no load in flight. The days left then are logged,
- * and the run rejects naming them, as a fault the next run makes up.
- * Each such rejection is an EventExportError listing the failed, short and
- * left days.
- * `progress` names the step and the load in flight, the days not yet
- * started and the faults so far, for runAndExit's deadline. Logs how long
- * the day counts took and each day as it is done, and returns the rows
- * read per day.
+ * Nothing deletes `event` rows, so a read with fewer rows than the partition is a fault (a wrong
+ * database, an emptied table, a lagging replica): the day keeps its partition and fails every run
+ * until it matches. A read below the day's source count is a fault too. Today's count is taken
+ * before its read, so a read above the count is normal.
+ *
+ * A failed day leaves the later days to load. A day starts only while DAY_WORST_MS still fits
+ * before `stopAt`. The run rejects at the end with an EventExportError that lists the failed, short
+ * and left days.
  */
 export const runExport = async ({
     source,
@@ -952,7 +770,6 @@ export const runExport = async ({
     progress.events = 'the event table check and day counts';
     await warehouse.ensureTable();
 
-    // Logged on every run, so EVENT_STATEMENT_MS can follow the measured times.
     const dayCounts = async () => {
         const started = performance.now();
 
@@ -1005,7 +822,6 @@ export const runExport = async ({
             const counted = events.get(day) ?? 0;
 
             try {
-                // Emptied, since the day's pages are appended to it.
                 await fs.rm(scratchFile, { force: true });
                 progress.events = `the read of ${day}`;
 
@@ -1089,16 +905,7 @@ export const runExport = async ({
     return read;
 };
 
-/**
- * The export Job's run (db/export-events.ts): the event export, the
- * account export and the Studio example export at once, the first two on
- * their own pool and scratch file, so none waits on another and a call that
- * stalls in one costs that one alone.
- * Each phase's step in `progress` turns `done` as it succeeds, or `failed: `
- * and its error's message as it rejects, its error kept in
- * `progress.failures`. Rejects once all are done with the one that failed,
- * or with every one that failed in one AggregateError.
- */
+/** Runs the exports at once, so a stalled call costs its own phase alone. */
 export const runExportJob = async ({
     exportAccounts,
     exportEvents,
@@ -1127,7 +934,7 @@ export const runExportJob = async ({
         run('accounts', exportAccounts),
         run('examples', exportExamples),
     ]);
-    // A phase's own error names no phase, so the run's error names it.
+    // A phase's error names no phase, so the run's error names it.
     const failures: { error: Error; line: string }[] = [];
 
     if (accounts.status === 'rejected') {
@@ -1165,14 +972,7 @@ export const runExportJob = async ({
     }
 };
 
-/**
- * What runAndExit logs for a run that failed or met its deadline: each
- * phase's step then, the loads it stopped, whose outcome is unknown, the
- * days not started, and the faults so far of each phase that has not failed,
- * since a failed phase's error names its own. Its `cause` is what `main`
- * rejected with, or at the deadline the error of the phase that had
- * already failed.
- */
+/** `cause` is what `main` rejected with, or at the deadline an already failed phase's error. */
 export class ExportJobError extends Error {
     readonly events: string;
     readonly accounts: string;
@@ -1206,7 +1006,7 @@ export class ExportJobError extends Error {
                     ? [`loads stopped, outcome unknown: ${unknown.join(', ')}`]
                     : []),
                 ...(unstarted.length > 0 ? [`days not started: ${unstarted.join(', ')}`] : []),
-                // A rejection's own message already names its faults.
+                // A rejection's message already names its faults.
                 ...(rejected === undefined ? faults : []),
             ].join('; '),
             cause === undefined ? undefined : { cause },
@@ -1222,14 +1022,8 @@ export class ExportJobError extends Error {
 }
 
 /**
- * Runs the Job's `main` with the Job's deadline, `deadlineMs` from now on
- * Date.now's clock, then exits the process with 0, or with 1 after logging
- * one ExportJobError, so a socket left open, such as one of the pools' own
- * connections, cannot hold the Job to its task timeout. A rejection is logged with each phase's step. A `main` still
- * running at the deadline is stopped and logged with each phase's step, the
- * loads in flight, the days not started and the faults so far, after the
- * lines each finished day logged. Cloud Run's stdout and stderr are pipes,
- * which Node writes synchronously on Linux, so every logged line is out
+ * Exits the process, so a socket left open cannot hold the Job to its task timeout. Cloud Run's
+ * stdout and stderr are pipes, which Node writes synchronously on Linux, so every line is out
  * before the exit.
  */
 export const runAndExit = async (
@@ -1259,7 +1053,6 @@ export const runAndExit = async (
             code = 1;
         }
     } catch (error) {
-        // A phase that failed names its error in its own line.
         const lead =
             Object.keys(progress.failures).length > 0
                 ? 'export Job failed'
@@ -1272,13 +1065,10 @@ export const runAndExit = async (
     exit(code);
 };
 
-/** The export's own settings. The database settings are the runtime's (db/connection.ts). */
 export const readExportEnv = () => ({
     projectId: requiredEnv('EXPORT_BQ_PROJECT'),
     datasetId: requiredEnv('EXPORT_BQ_DATASET'),
-    // The dataset's location, which every load job runs in and is read back
-    // from (loadWithin): a job looked up elsewhere reads as unknown. Unset,
-    // exportBigQuery reads it from the dataset.
+    // A job looked up outside the dataset's location reads as unknown.
     location: process.env.EXPORT_BQ_LOCATION || undefined,
     hmacKey: requiredEnv('EXPORT_ID_HMAC_KEY'),
 });

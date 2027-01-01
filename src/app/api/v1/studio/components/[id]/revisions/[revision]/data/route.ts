@@ -20,16 +20,14 @@ import { visitorToken } from '@/lib/tokens/visitor';
 
 const FORMATS = DATASET_FORMATS.map(({ id }) => id).join(', ');
 
-// Legacy exports come from the original card revision. A native card has its CSV
-// selection, and the bundle, Excel and Parquet files of the version it was drawn on.
+// A legacy card exports its original revision, a native card the version it was drawn on.
 export const GET = async (
     req: NextRequest,
     { params }: { params: Promise<{ id: string; revision: string }> },
 ) => {
     const { id, revision } = await params;
 
-    // encodeURIComponent leaves `.` and `..` as they are, so a bare dot id
-    // would climb out of the components path once fetch resolves the URL.
+    // encodeURIComponent keeps `.` and `..`, so a bare dot id would climb out of the path.
     if (!isForwardablePath([id, revision])) {
         return dotSegmentProblem();
     }

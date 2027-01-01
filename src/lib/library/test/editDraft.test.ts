@@ -72,7 +72,6 @@ const TYPED = run(OPEN, { type: 'edit', update: text({ title: 'Aid flows' }) });
 const REQUEST = draftSave(TYPED) ?? assert.fail('the typed draft saves');
 const SAVING = run(TYPED, { type: 'saveStarted' });
 const CLOSED_SAVING = run(SAVING, { type: 'close' });
-// Typed after the save went out.
 const TYPED_SAVING = run(SAVING, {
     type: 'edit',
     update: (current) => ({ ...current, content: 'Aid rose fast.' }),
@@ -86,7 +85,6 @@ const UNKNOWN = run(SAVING, { type: 'saveAnswered', request: REQUEST, answer: ch
 const PICKED = run(CONFLICT, { type: 'choose', field: 'title', side: 'theirs' });
 const RESOLUTION = resolutionSave(PICKED) ?? assert.fail('the picked conflict saves');
 const RESOLVING = run(PICKED, { type: 'saveStarted' });
-// Typed while the resolution was out.
 const TYPED_RESOLVING = run(RESOLVING, {
     type: 'edit',
     update: (current) => ({ ...current, description: 'Aid to health, by donor.' }),

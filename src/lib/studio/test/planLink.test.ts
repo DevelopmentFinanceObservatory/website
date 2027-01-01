@@ -48,7 +48,6 @@ test('planLinks gives each approved plan the cards its turn made, in canvas orde
 });
 
 test('planLinks keeps a unit-changed card, which keeps its turn, in its plan', () => {
-    // placeCard swaps the replacement into the old card's place and turn.
     const widgets = [card('c1-unit', 1), card('c2', 1)];
     const links = planLinks({ messages, widgets });
 
@@ -89,8 +88,6 @@ test('planLinks keeps a card a later question replaced in its first question pla
     assert.equal(links.planOf('c1-new')?.turn, 1);
 });
 
-// The harness's card frame (`event-06`) names plan `plan_01j9ze2k7c` and its
-// step `s3`.
 const created = JSON.parse(
     readFileSync(new URL('./fixtures/event-06-component-created.json', import.meta.url), 'utf8'),
 ) as ComponentCreated;
@@ -131,7 +128,6 @@ test('a card frame names its plan and step, which planLinks reads before the tur
             planned('k1', 2, 'plan_a', 's3'),
             planned('g1', 2, 'plan_b', 's3'),
             card('t1', 2),
-            // A plan id no approved plan of the transcript carries.
             planned('x1', 1, 'plan_gone', 's1'),
         ],
     });
@@ -143,8 +139,6 @@ test('a card frame names its plan and step, which planLinks reads before the tur
         stepId: 's3',
     });
     assert.deepEqual([links.planOf('g1')?.turn, links.planOf('g1')?.stepId], [2, 's3']);
-    // A card without ids, or with ids the transcript does not hold, falls
-    // back to its turn, with no step.
     assert.deepEqual([links.planOf('t1')?.turn, links.planOf('t1')?.stepId], [2, null]);
     assert.deepEqual([links.planOf('x1')?.turn, links.planOf('x1')?.stepId], [1, null]);
 });
@@ -164,8 +158,6 @@ test('the harness plan proposal ties each decision to steps of its own plan, and
         );
     }
 
-    // `unit` matches a card's Unit row and `window` its Years row; a decision
-    // with no kind matches no row, so Set by the plan lists it.
     assert.deepEqual(
         proposed.decisions.map((decision) => decision.kind ?? null),
         [null, 'unit', 'window'],

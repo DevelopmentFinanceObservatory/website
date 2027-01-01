@@ -25,7 +25,6 @@ const SOURCES = [
 const pathOf = (call: { arguments: readonly unknown[] }): string => String(call.arguments[0]);
 
 test('a source links to the Sources page with its publisher picked, with its dataset count', () => {
-    // A name with a comma, a bar or a percent sign reaches the page whole.
     const rows = [...SOURCES, { label: 'A|B 100%', count: 1 }];
     const cards = rows.map(({ label }) => ({
         title: label,
@@ -70,7 +69,6 @@ test('parseSources rejects a body that is not a source list', () => {
 });
 
 test('fetchCounts reads the counts from the catalogue the route serves', async (t) => {
-    // The route serves the catalogue the server parsed.
     const served = parseCatalogue(wholeCatalogueBody);
     const fetchMock = t.mock.method(globalThis, 'fetch', async () => Response.json(served));
 

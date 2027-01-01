@@ -1,5 +1,4 @@
-// Drifting squares pulled around by invisible virtual cursors.
-// Colors are hex on purpose — canvas can't read CSS vars per frame.
+// Colours are hex on purpose: a canvas cannot read CSS variables per frame.
 
 import {
     NetNode,
@@ -13,7 +12,6 @@ import {
 const HERO_COLORS = ['#CDCDB6', '#ECECDB', '#E0E0C7'];
 const NET_LINK_RGB = '216,216,202';
 const NET_LINK_ALPHA = 0.25;
-// Presence levels a link can take while the entrance fades it in.
 const LINK_LEVELS = 10;
 
 const NUM_CURSORS = 5;
@@ -24,14 +22,9 @@ const DAMPING = 0.96;
 const DRIFT = 0.041;
 const RETURN_STRENGTH = 0.0008;
 
-/**
- * The canvas is smaller than it was (QA-32 trimmed the hero panels), and the
- * same forces over a shorter cursor path read as squares that barely move.
- * The three knobs below are the motion: `cursorPullStrength` is how hard a
- * passing cursor drags a square, `returnStrength` how insistently it goes
- * home afterwards, `drift` the idle jitter. Raise the first and lower the
- * second for more travel.
- */
+/** `cursorPullStrength` is how hard a passing cursor drags a square, `returnStrength` how
+ *  insistently it goes home afterwards, and `drift` the idle jitter. Raise the first and lower the
+ *  second for more travel. */
 export const HERO_NET = {
     nodeCount: 225,
     nodeSize: 180,
@@ -68,21 +61,18 @@ interface Cursor {
     speed: number;
 }
 
-// When the document was first styled, on the document timeline: the first
-// paint follows the first style pass, so it is the closest recorded mark.
-// Without paint timing, the navigation start (0) dates the flights a little
-// early, which only lands them sooner.
+// When the document was first styled, on the document timeline: the first paint follows the first
+// style pass, so it is the closest recorded mark. Without paint timing, the navigation start (0)
+// dates the flights a little early, which only lands them sooner.
 const firstStyledAt = (): number => {
     const [paint] = performance.getEntriesByType('paint');
 
     return paint?.startTime ?? 0;
 };
 
-/**
- * Starts the mosaic in `canvasEl`, sized to `innerEl`. The loop runs only
- * while `watchEl` is on screen and the tab is visible, and the entrance
- * replays whenever `watchEl` comes back after fully leaving the viewport.
- */
+/** Starts the mosaic in `canvasEl`, sized to `innerEl`. The loop runs only while `watchEl` is on
+ *  screen and the tab is visible, and the entrance replays whenever `watchEl` comes back after
+ *  fully leaving the viewport. */
 export function startHeroNet(
     innerEl: HTMLElement,
     canvasEl: HTMLCanvasElement,
@@ -232,18 +222,14 @@ export function startHeroNet(
         }
     }
 
-    // --- Entrance: the squares pour in from the bottom-left corner --------
-    // Each node flies from just outside the corner to its spawn spot; the
-    // delay rides its distance from that corner (a wash sweeping across the
-    // panel) plus a little jitter, the flight eases out. Links fade in with
-    // their later endpoint. `p` is this frame's eased progress, shared with
-    // draw(). Reduced motion skips straight to the settled field.
+    // The entrance: each node flies from just outside the bottom-left corner to its spawn spot,
+    // delayed by its distance from that corner plus a little jitter. Links fade in with their later
+    // endpoint. `p` is this frame's eased progress, shared with `draw()`.
     const INTRO_FLIGHT_MS = 1000;
     const INTRO_SPREAD_MS = 800;
     const INTRO_JITTER_MS = 220;
-    // The squares are the middle box of the hero's 1-2-3 telescope: they
-    // pour in after the wrapper's beat (0.35s) and ahead of the text box
-    // ($hero-core-delay = 0.85s in Hero.module.scss).
+    // The squares start after the wrapper's beat (0.35s) and ahead of the text box
+    // (`$hero-core-delay` = 0.85s in `Hero.module.scss`).
     const INTRO_HOLD_MS = 600;
 
     const reducedMotion =
@@ -260,9 +246,6 @@ export function startHeroNet(
     let introStart: number | null = null;
     let introDone = reducedMotion;
 
-    // Re-arms the entrance (the hero re-entered the viewport): the same
-    // flights replay from the corner to the nodes' home spots, on the same
-    // delays — so a scroll-back gets the exact load-time choreography.
     const replay = (): void => {
         if (reducedMotion) {
             return;
@@ -312,8 +295,8 @@ export function startHeroNet(
     const resizeObserver = new ResizeObserver(() => {
         resize();
 
-        // No loop runs under reduced motion, so the still frame is redrawn
-        // by hand whenever the panel changes size.
+        // No loop runs under reduced motion, so the still frame is redrawn here whenever the panel
+        // changes size.
         if (reducedMotion) {
             draw();
         }
@@ -323,8 +306,8 @@ export function startHeroNet(
     function update(now: number): void {
         updateCursors();
 
-        // The entrance owns a node until its flight lands; physics take over
-        // from the exact landing spot (velocities were left untouched).
+        // The entrance owns a node until its flight lands. Physics take over from the exact landing
+        // spot, since velocities were left untouched.
         if (!introDone) {
             introStart ??= now;
 
@@ -408,8 +391,6 @@ export function startHeroNet(
             const n1 = nodes[a]!;
             const n2 = nodes[b]!;
 
-            // While the entrance runs, a link is only as present as the
-            // later of its two endpoints.
             const presence = introDone ? 1 : Math.min(intro[a]!.p, intro[b]!.p);
 
             if (presence <= 0) {
@@ -420,12 +401,11 @@ export function startHeroNet(
         });
         linkBatches.stroke(context);
 
-        // The squares overlap, so they keep their paint order; fillStyle
-        // is set only where the colour changes from the square before.
+        // The squares overlap, so they keep their paint order, and `fillStyle` is set only where
+        // the colour changes.
         let fill = '';
 
         nodes.forEach((n, i) => {
-            // In flight a square grows into its full size as it arrives.
             const size = introDone ? NODE_SIZE : NODE_SIZE * (0.5 + 0.5 * intro[i]!.p);
 
             if (n.color !== fill) {
@@ -437,25 +417,17 @@ export function startHeroNet(
         });
     }
 
-    // Under reduced motion the field is one still frame: the squares sit at
-    // their home spots and nothing drifts, swirls or pours in.
     if (reducedMotion) {
         draw();
 
         return () => resizeObserver.disconnect();
     }
 
-    // The first entrance keeps the clock of the hero's CSS telescope, which
-    // starts when the page is styled, before this runs after hydration: the
-    // flights are backdated to the earliest running CSS animation in the hero.
-    // A pending one (a client-side mount) starts the flights on the first
-    // frame. With none running, the hero's CSS entrance (done by about 2.3 s)
-    // has ended, but the last flights land near 2.6 s: the clock falls back to
-    // the first paint, when the page was first styled, so flights still due
-    // finish and the rest start landed. Both clocks share the document
-    // timeline's origin, as do the frame timestamps update() receives.
-    // Without the Web Animations API there is no CSS clock to read: introStart
-    // stays null and the flights start on the first frame.
+    // The flights are backdated to the hero's earliest running CSS animation, which starts when the
+    // page is styled, before this runs after hydration. A pending one (a client-side mount) starts
+    // them on the first frame. With none running, the CSS entrance (about 2.3 s) has ended but the
+    // last flights land near 2.6 s, so the clock falls back to the first paint. Without the Web
+    // Animations API, `introStart` stays null and the flights start on the first frame.
     if (typeof watchEl.getAnimations === 'function' && typeof CSSAnimation !== 'undefined') {
         const cssEntrance = watchEl
             .getAnimations({ subtree: true })

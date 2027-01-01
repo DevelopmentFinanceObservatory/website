@@ -10,11 +10,7 @@ import { createTestDatabase } from './harness.ts';
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
 /**
- * A `share_ref` row written through db/schema.ts as the runtime role reads
- * back with its groups in `entity_groups`, beside an identity that holds
- * none, and with null for a part that has no group. Its `assumptions` read
- * back as stored, [] included, and null for a row written without them, as
- * a share stored before the column holds.
+ * A null `assumptions` is a share stored before the column existed, and [] is kept apart from it.
  */
 test("a share_ref row keeps a part's groups beside its identity, and its assumptions", async (t) => {
     const database = await createTestDatabase();

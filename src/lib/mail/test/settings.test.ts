@@ -1,7 +1,5 @@
 /**
- * `settings.ts`: the three SES settings select the SES API and win over
- * SMTP_HOST, part of them turns mail off and names the rest, and SMTP_HOST
- * alone selects SMTP.
+ * Part of the three SES settings turns mail off and names the rest. SMTP_HOST alone selects SMTP.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';

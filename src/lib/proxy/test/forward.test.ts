@@ -1,8 +1,6 @@
 /**
- * `forward()` relays an upstream body as fetch decoded it. Next drops a route
- * handler's Content-Encoding, so a body the proxy encoded itself would reach
- * the client as unlabelled bytes. A body that fails before its first byte is
- * answered with a 502, and one that fails later reaches the client streamed.
+ * Next drops a route handler's Content-Encoding, so a body the proxy encoded itself would reach the
+ * client as unlabelled bytes.
  */
 import '../../test/serverModules.ts';
 
@@ -24,28 +22,18 @@ const JSON_BODY = Buffer.from(
     JSON.stringify({ rows: Array.from({ length: 200 }, (_, id) => ({ id, name: `row-${id}` })) }),
 );
 
-// The upstream responses held open, by path, for a test to finish.
 const held = new Map<string, ServerResponse>();
-// The status of each first-party path whose refusal sends half a body and stalls.
 const STALLED_STATUS = {
     '/internal/forbidden-stalls': 403,
     '/internal/timeout-stalls': 408,
     '/internal/precondition-stalls': 412,
 } as const;
-// The request headers the upstream last received, by path.
 const received = new Map<string, Record<string, string | string[] | undefined>>();
-// The body bytes the Graph variables route last received, as text.
 let receivedBody = '';
 
-// The upstream, one behaviour per path. /gzip gzips its body and labels it,
-// as dfo-apis may. /reset sends headers and closes before any body byte.
-// /fails-later and /stalls send one chunk and are held. /empty sends no body.
-// /events sends event-stream headers and is held. /echo answers with the
-// request body it received. /api/graph/variables answers as a dfo-apis Graph
-// read: a 304 to the If-None-Match that names its ETag, a CORS preflight to
-// an OPTIONS that carries an Origin, and the headers of the last call it
-// received in `received`. /api/graph/gzip gzips its body under a strong ETag.
-// /api/graph/variables/table fails as /reset does.
+// One behaviour per path. /gzip labels its gzipped body, as dfo-apis may. /reset closes before any
+// body byte. /fails-later and /stalls send one chunk and wait. /echo answers with the request body.
+// /api/graph/variables answers as a dfo-apis Graph read, with 304s and CORS preflights.
 const upstream = createServer((req, res) => {
     if (req.url === '/api/graph/variables') {
         received.set(req.url, { ...req.headers });
@@ -226,8 +214,6 @@ test('forward: takes the decision on a call already counted and counts nothing m
 
     assert.equal(refused, refusal);
 
-    // An admit refusal, such as the Studio's prompt allowance, comes after
-    // the count, so it carries the tier and none of the rate headers.
     const admitted = await forward(new Request('http://site.test/api/v1/echo') as NextRequest, {
         surface: 'api',
         counted: { identity: { kind: 'anonymous' }, verdict, tier: 'visitor' },
@@ -553,13 +539,11 @@ test(
         t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms = 0, ...args: []) =>
             wait(run, args.length ? ms : ms / 100, ...args)) as typeof setTimeout);
 
-        // Only a refusal worth another try says so, with the wait the upstream names.
         for (const [path, refused, retry, wait] of [
             ['/internal/long', 503, true, null],
             ['/internal/stalls', 503, true, '7'],
             ['/internal/forbidden-stalls', 403, false, null],
             ['/internal/timeout-stalls', 408, true, null],
-            // A 4xx the proxy has no title of its own for.
             ['/internal/precondition-stalls', 412, false, null],
         ] as const) {
             const res = await firstParty(path);

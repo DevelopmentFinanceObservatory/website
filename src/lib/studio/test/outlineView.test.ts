@@ -10,7 +10,6 @@ const BOARD = {};
 const glide = (top: number, holds = true) => ({ top: () => top, holds: () => holds });
 const quiet = { drew: false, waits: false, readerAt: 0, cols: 46 };
 
-// Turn 2's outline on BOARD, which took the view from 100 to `top`.
 const outlined = (top?: number, holds = true) => {
     const view = createOutlineView();
 
@@ -22,7 +21,6 @@ const outlined = (top?: number, holds = true) => {
 
 test('a batch leaves the view alone only when the outline it replaces moved it', () => {
     assert.equal(outlined(450).replaced(2, BOARD), true);
-    // Already in view, or sent to where the view stood.
     assert.equal(outlined().replaced(2, BOARD), false);
     assert.equal(outlined(100).replaced(2, BOARD), false);
     assert.equal(outlined(450).replaced(3, BOARD), false);
@@ -64,22 +62,18 @@ test('a batch that takes the outline’s place keeps the way back until the turn
     failed.replaced(2, BOARD);
     assert.equal(failed.ended(2, BOARD, quiet), 100);
 
-    // A batch that moves the view on from the outline goes back as far.
     const again = outlined(450);
 
     again.replaced(2, BOARD);
     again.moved({ from: 450, cols: 46, at: 6, glide: glide(700) }, 0);
     assert.equal(again.ended(2, BOARD, quiet), 100);
 
-    // One the reader used the canvas before goes back to where they were.
     const used = outlined(450);
 
     used.replaced(2, BOARD);
     used.moved({ from: 450, cols: 46, at: 8, glide: glide(600) }, 6);
     assert.equal(used.ended(2, BOARD, { ...quiet, readerAt: 6 }), 450);
 
-    // It goes back only to where something else had put the view, and only
-    // while the rows wrap as they did then.
     for (const [holds, cols] of [
         [false, 46],
         [true, 40],
@@ -91,7 +85,6 @@ test('a batch that takes the outline’s place keeps the way back until the turn
         assert.equal(moved.ended(2, BOARD, { ...quiet, cols }), 300);
     }
 
-    // A batch with no outline ahead of it.
     const alone = createOutlineView();
 
     assert.equal(alone.replaced(2, BOARD), false);

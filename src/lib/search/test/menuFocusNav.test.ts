@@ -11,9 +11,7 @@ import {
 const ROWS_ONLY: MenuFocusKind[] = ['row', 'row', 'row'];
 const FILTER_ABOVE_ROWS: MenuFocusKind[] = ['filter', 'row', 'row', 'row'];
 const FILTER_ROWS_AND_FIELD: MenuFocusKind[] = ['filter', 'row', 'row', 'field'];
-// An editor with no filter box, its option rows, and a trailing Apply
-// button (WindowEditor/PhraseEditor, editors.tsx). Apply reaches keyboard
-// focus only because it carries its own `data-menu-field`.
+// Apply reaches keyboard focus only because it has its own `data-menu-field`.
 const ROWS_AND_APPLY_FIELD: MenuFocusKind[] = ['row', 'row', 'field'];
 
 test('isMenuFocusNavKey is true only for the four step keys', () => {
@@ -50,8 +48,6 @@ test('nextMenuFocusIndex is a no-op past either end when loop is false', () => {
 });
 
 test('nextMenuFocusIndex treats a field the same as a row for stepping', () => {
-    // filter(0) row(1) row(2) field(3) — ArrowDown off the last field loops
-    // to the filter; ArrowUp off the filter loops to the field.
     assert.equal(nextMenuFocusIndex(FILTER_ROWS_AND_FIELD, 3, 'ArrowDown', LOOP), 0);
     assert.equal(nextMenuFocusIndex(FILTER_ROWS_AND_FIELD, 0, 'ArrowUp', LOOP), 3);
     assert.equal(nextMenuFocusIndex(FILTER_ROWS_AND_FIELD, 1, 'ArrowDown', LOOP), 2);
@@ -71,7 +67,6 @@ test('nextMenuFocusIndex Home/End land on the first/last stop from a row or noth
 });
 
 test('nextMenuFocusIndex leaves Home/End alone (null) when a field or the filter has focus', () => {
-    // filter(0) row(1) row(2) field(3)
     assert.equal(nextMenuFocusIndex(FILTER_ROWS_AND_FIELD, 0, 'Home', LOOP), null);
     assert.equal(nextMenuFocusIndex(FILTER_ROWS_AND_FIELD, 0, 'End', LOOP), null);
     assert.equal(nextMenuFocusIndex(FILTER_ROWS_AND_FIELD, 3, 'Home', LOOP), null);

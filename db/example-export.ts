@@ -3,36 +3,18 @@ import { DATA_AVAILABILITY_PROMPT, EXAMPLE_PROMPTS } from '../src/lib/studio/exa
 import type { ExportBigQuery, TableField } from './bounded.ts';
 
 /**
- * The Studio example export, which the export Job (db/export-events.ts) runs
- * as a phase of its own beside the event export. It keeps the BigQuery table `studio_examples`,
- * one row per question production offers or offered as a pick: each landing example
- * (EXAMPLE_PROMPTS) as `example` and the "What data is available?"
- * question (DATA_AVAILABILITY_PROMPT) as `availability`. Each run sets
- * `last_seen_at` on the rows the build offers and adds a row for a new
- * text, so a row's two times bound the hours some deployed build offered
- * it. A text the build drops keeps its row and its last time.
- *
- * A text production offered before the export ran takes its first time,
- * and its last time when production dropped it, from OFFERED_BEFORE_EXPORT,
- * so the table covers every pick since Studio opened.
+ * One row per question production offers or offered as a pick. Each run sets `last_seen_at` on the
+ * rows the build offers, so a row's two times bound the hours some deployed build offered it.
  */
 
 export const STUDIO_EXAMPLES_TABLE = 'studio_examples';
 
 export type StudioExample = { kind: 'example' | 'availability'; text: string };
 
-/** A question production offered before the export ran: the time of the
- *  production release that first shipped it and, when an earlier release
- *  dropped it, the time of that release. */
+/** Times of the production releases that first shipped the question and that dropped it. */
 export type OfferedBefore = StudioExample & { firstSeenAt: string; lastSeenAt?: string };
 
-/**
- * Every question production offered before the export ran, timed by the
- * release merges on `main` (in this repository and, before 13 Oct 2026, in
- * its first home), each of which deploys production. A run inserts these
- * times for a text the table lacks, and moves a row's `first_seen_at` back
- * to its time here.
- */
+/** Timed by the release merges on `main`. A run also moves `first_seen_at` back to these. */
 export const OFFERED_BEFORE_EXPORT: readonly OfferedBefore[] = [
     {
         kind: 'example',
@@ -80,8 +62,7 @@ export const STUDIO_EXAMPLES_SCHEMA: TableField[] = [
     { name: 'last_seen_at', type: 'TIMESTAMP', mode: 'REQUIRED' },
 ];
 
-/** The questions this build offers, each (kind, text) once, since MERGE
- *  refuses two source rows that match one table row. */
+/** Each (kind, text) once, since MERGE refuses two source rows that match one table row. */
 export const studioExamples = (
     examples: readonly string[] = EXAMPLE_PROMPTS,
     availability: string = DATA_AVAILABILITY_PROMPT,
@@ -90,8 +71,6 @@ export const studioExamples = (
     { kind: 'availability', text: availability },
 ];
 
-/** One MERGE source row: a question, whether this build offers it, and its
- *  times from OFFERED_BEFORE_EXPORT. */
 export type MergeEntry = StudioExample & {
     offered: boolean;
     since: string | null;
@@ -100,13 +79,7 @@ export type MergeEntry = StudioExample & {
 
 const exampleKey = ({ kind, text }: StudioExample) => JSON.stringify([kind, text]);
 
-/**
- * The MERGE source: each question this build offers, with its first time
- * from `before` when it has one, and each question in `before` with a last
- * time that the build no longer offers. A text in `before` without a last
- * time that the build no longer offers was dropped after the export ran,
- * so the table holds its row already and it is left out.
- */
+/** A text in `before` with no last time that the build lacks already has its row: left out. */
 export const mergeEntries = (
     offered: readonly StudioExample[],
     before: readonly OfferedBefore[] = OFFERED_BEFORE_EXPORT,
@@ -134,8 +107,7 @@ export const mergeEntries = (
     ];
 };
 
-// One statement, so a run either marks every offered row or none.
-// CURRENT_TIMESTAMP() is one value for the whole statement.
+// One statement, so a run marks every offered row or none.
 const MERGE_EXAMPLES_SQL = `MERGE ${STUDIO_EXAMPLES_TABLE} AS t
  USING (SELECT JSON_VALUE(entry, '$.kind') AS kind, JSON_VALUE(entry, '$.text') AS text,
                JSON_VALUE(entry, '$.offered') = 'true' AS offered,
@@ -151,18 +123,12 @@ const MERGE_EXAMPLES_SQL = `MERGE ${STUDIO_EXAMPLES_TABLE} AS t
    VALUES (s.kind, s.text, COALESCE(s.since, CURRENT_TIMESTAMP()),
            IF(s.offered, CURRENT_TIMESTAMP(), s.until))`;
 
-/** Runs `work` while this session holds the example export's advisory lock. */
 export type ExportLock = <T>(work: () => Promise<T>) => Promise<T>;
 
-// BigQuery lets two MERGEs that each find no row insert the same text, so
-// two Job executions that overlap would each add a copy. The merge runs
-// under this Postgres advisory lock instead, which a second execution waits
-// for until its pool's statement timeout. The key is a literal, the first
-// 52 bits of sha256('dfo-website:db/example-export.ts:advisory-lock'), as
-// MIGRATION_LOCK_KEY in db/apply-migrations.ts is.
+// Two overlapping MERGEs would each insert a new text, so the merge runs under an advisory lock.
+// The key is the first 52 bits of sha256('dfo-website:db/example-export.ts:advisory-lock').
 const EXAMPLE_LOCK_KEY = 1112866248700761;
 
-/** The part of a pg pool the lock uses: one connection, held and released. */
 export type LockPool = {
     connect(): Promise<{
         query(sql: string, params: unknown[]): Promise<unknown>;
@@ -170,8 +136,6 @@ export type LockPool = {
     }>;
 };
 
-/** The ExportLock on one connection of `pool`, held from the lock until
- *  `work` settles. A connection that drops releases the lock with it. */
 export const pgExportLock =
     (pool: LockPool): ExportLock =>
     async (work) => {
@@ -195,8 +159,6 @@ export const pgExportLock =
         }
     };
 
-/** Creates `studio_examples` when it is missing, then merges `examples` into
- *  it under `lock`. */
 export const runExampleExport = async ({
     bigquery,
     lock,

@@ -13,30 +13,11 @@ import {
 import { type JobProgress, jobProgress } from './event-export.ts';
 
 /**
- * The account export, which the export Job (db/export-events.ts) runs beside
- * the event export, each on its own pool. It copies the Postgres view
- * `account_daily` (migrations 0020, 0021 and 0025) into the BigQuery table
- * `account_daily`, and the view `account_organisation` (migration 0025) into the table
- * `account_organisation`, and the view `conversation_export` (migration 0026)
- * into the table `conversation`, replacing each whole table in one load job,
- * and logs each failed load with what BigQuery confirms the table holds,
- * `kept` or `unknown` (loadWithin). A load that BigQuery confirms finished
- * after the Job stopped waiting for it replaced its table, and counts as
- * loaded. `account_daily` counts new
- * accounts per UTC day and organisation, for every day from the first
- * account's through yesterday's. `account_organisation` holds one row per
- * account counted there, keyed by `user_hash`, the digest the event export
- * writes for the account's events, with its organisation and no creation
- * day. All three views leave out accounts being deleted. `conversation` holds
- * one row per saved conversation of such an account: the SHA-256 digests of its id
- * and of its agent session id, the user's `user_hash` and its creation time, and no title
- * or content. The agent session id is a bearer credential for the agent, and the
- * conversation id can equal it, so neither leaves raw. A query joins Langfuse sessions
- * with `to_hex(sha256(session_id))`. No table holds an email address, a user id, or a
- * session id.
+ * All three views leave out accounts being deleted. The agent session id is a bearer credential for
+ * the agent, and the conversation id can equal it, so only their SHA-256 digests leave. A query
+ * joins Langfuse sessions with `to_hex(sha256(session_id))`.
  */
 
-/** One `account_daily` row. */
 export type AccountRow = {
     // UTC, 2026-10-20
     day: string;
@@ -68,9 +49,7 @@ export const ACCOUNT_SCHEMA: TableField[] = [
     },
 ];
 
-/** One `account_organisation` row. */
 export type AccountOrganisationRow = {
-    // exportDigest of the user id under EXPORT_ID_HMAC_KEY, the events' `user_hash`
     user_hash: string;
     organisation: string;
 };
@@ -95,19 +74,15 @@ export const ACCOUNT_ORGANISATION_SCHEMA: TableField[] = [
     },
 ];
 
-/** One row of the view `account_organisation`, as the Job reads it. */
 export type AccountOrganisationSource = {
     userId: string;
     organisation: string;
 };
 
-/** One `conversation` row. */
 export type ConversationExportRow = {
-    // lower-case hex SHA-256 of the conversation id, computed by the view
     id_sha256: string;
-    // lower-case hex SHA-256 of the agent session id, null before the conversation's first turn
+    // null before the conversation's first turn
     agent_session_sha256: string | null;
-    // exportDigest of the user id under EXPORT_ID_HMAC_KEY, the events' `user_hash`
     user_hash: string;
     // UTC, 2026-10-20T09:30:00.123456Z
     created_at: string;
@@ -145,7 +120,6 @@ export const CONVERSATION_SCHEMA: TableField[] = [
     },
 ];
 
-/** One row of the view `conversation_export`, as the Job reads it. */
 export type ConversationSource = {
     idSha256: string;
     agentSessionSha256: string | null;
@@ -153,11 +127,7 @@ export type ConversationSource = {
     createdAt: string;
 };
 
-/**
- * What the read of `account_daily` and `account_organisation` returns.
- * `webmailDomains` comes from the view `account_daily_source`: whether
- * `webmail_domain` holds any domain.
- */
+/** Whether `webmail_domain` has any domain is in `webmailDomains`. */
 export type AccountSnapshot = {
     rows: AccountRow[];
     organisations: AccountOrganisationSource[];
@@ -165,26 +135,11 @@ export type AccountSnapshot = {
 };
 
 /**
- * The statement bound of the account export's pool (exportPool): Postgres
- * stops each of its statements at it, and the Job stops waiting for one
- * QUERY_GRACE_MS later. Each read scans its tables once: `user` (one row an
- * account) with `webmail_domain` (about 31,000 domains, hashed once) for
- * the first, and `conversation` (one row a saved conversation, its content
- * left in TOAST) joined to `user` with two SHA-256 digests a row for the
- * second. Postgres reads such rows at well over 100,000 a second, so even a
- * million conversations, far past what the accounts can have saved, read in
- * about 10 s. The bound is set wide, with no measurement behind it, since
- * the account export runs beside the event export and no other time depends
- * on it. runAccountExport logs each read's duration, so the bound can follow
- * the measured times.
+ * Set wide and not measured. runAccountExport logs each read's time, so the bound can follow it.
  */
 export const ACCOUNT_STATEMENT_MS = 2 * 60_000;
 
-/**
- * Every row of `account_daily`, oldest day first, every row of
- * `account_organisation`, and the facts that say why `account_daily` holds
- * none, from one snapshot, so its queries share one `now()`.
- */
+/** One snapshot, so the queries share one `now()`. */
 export const readAccounts = async (db: ExportDb): Promise<AccountSnapshot> =>
     db.snapshot(async (query) => {
         const rows = await query<AccountRow>(
@@ -196,8 +151,8 @@ export const readAccounts = async (db: ExportDb): Promise<AccountSnapshot> =>
             `SELECT webmail_domains AS "webmailDomains" FROM account_daily_source`,
         );
 
-        // The view always returns one row, so any other count is a read that did
-        // not see the schema it expects.
+        // The view always returns one row, so any other count is a read that did not see the schema
+        // it expects.
         if (source.length !== 1) {
             throw new Error(`account_daily_source returned ${source.length} rows`);
         }
@@ -211,11 +166,7 @@ export const readAccounts = async (db: ExportDb): Promise<AccountSnapshot> =>
         return { rows, organisations, ...source[0]! };
     });
 
-/**
- * Every row of `conversation_export`, in one statement of its own, so a
- * failure here leaves the account tables to load, and theirs leaves this
- * one.
- */
+/** Apart from the account tables, so a failure in either read leaves the other to load. */
 export const readConversations = async (db: ExportDb): Promise<ConversationSource[]> =>
     db.query<ConversationSource>(
         `SELECT id_sha256 AS "idSha256", agent_session_sha256 AS "agentSessionSha256",
@@ -226,11 +177,6 @@ export const readConversations = async (db: ExportDb): Promise<ConversationSourc
          ORDER BY id_sha256`,
     );
 
-/**
- * The `account_organisation` row for one account. The user id becomes
- * exportDigest under `hmacKey`, the function the event export writes
- * `user_hash` with, and the row keeps no other trace of it.
- */
 export const accountOrganisationRow = (
     { userId, organisation }: AccountOrganisationSource,
     hmacKey: string,
@@ -239,13 +185,7 @@ export const accountOrganisationRow = (
     organisation,
 });
 
-/**
- * The `conversation` row for one saved conversation. The view
- * `conversation_export` has already digested the conversation id and the agent
- * session id (unkeyed SHA-256, so the session digest joins Langfuse's session
- * id), so no raw id reaches the Job. The user id becomes exportDigest under
- * `hmacKey`, as in accountOrganisationRow.
- */
+/** The view has digested the two ids unkeyed, so the session digest joins Langfuse's. */
 export const conversationRow = (
     { idSha256, agentSessionSha256, userId, createdAt }: ConversationSource,
     hmacKey: string,
@@ -256,7 +196,6 @@ export const conversationRow = (
     created_at: createdAt,
 });
 
-/** The BigQuery tables the account export replaces, with their schemas. */
 export const ACCOUNT_TABLES = {
     account_daily: ACCOUNT_SCHEMA,
     account_organisation: ACCOUNT_ORGANISATION_SCHEMA,
@@ -265,11 +204,6 @@ export const ACCOUNT_TABLES = {
 
 export type AccountTable = keyof typeof ACCOUNT_TABLES;
 
-/**
- * Replaces the BigQuery table `table` with the rows in `file`, one JSON
- * object a line, creating the table when it does not exist, and resolves
- * with what the load left in it (Load).
- */
 export const bigQueryAccountTable =
     (bigquery: ExportBigQuery) =>
     (table: AccountTable, file: string): Promise<Load> =>
@@ -279,10 +213,8 @@ export const bigQueryAccountTable =
             schema: { fields: ACCOUNT_TABLES[table] },
         });
 
-/** A table a run failed to load, and what the table holds after it. */
 export type FailedTable = { table: AccountTable; outcome: FailedLoad['outcome'] };
 
-/** What a run that failed to load some tables throws. */
 export class AccountExportError extends AggregateError {
     readonly failedTables: FailedTable[];
 
@@ -297,37 +229,11 @@ const messageOf = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
 
 /**
- * One account export run, in two groups that fail apart: `readAccounts`,
- * then `account_daily` and `account_organisation` loaded from its one
- * snapshot, then `readConversations` and `conversation` loaded from it.
- * Each table is written to `scratchFile` and replaces its BigQuery table in
- * one load. A failed read fails its group's tables, which keep what they
- * held, and leaves the other group to run. The two reads are separate
- * snapshots, so for one run `conversation` can name a `user_hash` that
- * `account_organisation` lacks, or the reverse, as when an account is
- * created or starts its deletion between them, and a join on `user_hash`
- * can disagree until the next run. That is the cost of letting either
- * group load when the other's read fails. A failed load fails its table
- * alone. Each failure is logged as it happens with what the table holds,
- * `kept` or `unknown`, as the load returned it, or `unknown` for a load
- * that rejects (settleLoad), and the run rejects at the
- * end with an AccountExportError that carries every failed table and its
- * outcome in `failedTables` and every error in `errors`. `account_daily`
- * holds a row for every day from the first account's through yesterday's
- * while `webmail_domain` holds any domain, so a read with no rows means one
- * of two things. While `webmail_domain` is empty, `account_daily` and
- * `account_organisation` fail with their tables kept. Otherwise the read
- * succeeded and the user table holds no account older than today, or none
- * at all, so both tables are replaced with no rows and an account deleted
- * since the last run, and the organisation it named, leave the export.
- * `account_organisation` holds no rows exactly when `account_daily` holds
- * none, since both views read the same accounts. `conversation` does not
- * depend on `webmail_domain` and is replaced from whatever its read
- * returned, an empty list included. A load that BigQuery finished after
- * the Job stopped waiting for it replaced its table, so it is logged once
- * as replaced, with what happened first, and is no failure. `progress`
- * names the step in flight, the load in flight and the failures so far,
- * for runAndExit's deadline.
+ * Two groups fail apart: the account tables, then `conversation`. Their reads are separate
+ * snapshots, so a join on `user_hash` can disagree until the next run.
+ * While `webmail_domain` is empty, both account tables fail and keep their rows. Otherwise a read
+ * with no rows means that no account is older than today, so both are emptied and a deleted account
+ * leaves the export.
  */
 export const runAccountExport = async ({
     readAccounts,

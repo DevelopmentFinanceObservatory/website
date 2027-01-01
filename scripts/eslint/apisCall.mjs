@@ -1,23 +1,13 @@
 /**
  * `dfo/apis-call`: a module that reads dfo-apis receives each reply through `apisCall`
- * (src/lib/apis/call.ts), where a test run checks it against the contract.
+ * (src/lib/apis/call.ts), where a test run checks it against the contract. A fetch is any function
+ * that takes a string URL first and promises an object with `status`, `ok` and `json`. A call whose
+ * address starts with `/api/`, alone or after a leading base, passes. The rule cannot see:
  *
- * The rule refuses a direct call of any fetch: the global, a parameter, a property or an import,
- * whatever its name. It reads the callee's type, so it needs type information. A fetch is a
- * function that takes a string URL first and promises an object with `status`, `ok` and `json`.
- * A function the same file defines is no fetch of its own, since the calls in its body are
- * checked, and neither is an imported one that takes a URL and no request options. A call whose
- * address starts with `/api/`, alone or after a leading base, reaches no contract path and passes.
- *
- * It covers the .ts and .tsx modules of src, db and scripts, tests aside, less the ones
- * eslint.config.mjs names. It cannot see:
- *
- * - a call in one of those named modules, a .mjs script, motion-kit or prototypes;
+ * - a call in a module eslint.config.mjs names, a .mjs script, motion-kit or prototypes;
  * - a call through a value typed `any`, or through `.call`, `.apply` or `Reflect.apply`;
- * - a fetch that takes a `URL` alone, or whose reply type lacks `ok`, `status` or `json`, as
- *   undici's `request` does;
- * - an imported helper that takes a URL and no request options, where the module that defines it
- *   is not linted.
+ * - a fetch that takes a `URL` alone, or whose reply type lacks one of the three members;
+ * - an imported helper that takes a URL and no request options, if its module is not linted.
  */
 import ts from 'typescript';
 
@@ -45,8 +35,7 @@ const isFunction = (node) =>
     node !== undefined &&
     (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node));
 
-// Whether the callee names a function of the project that is no fetch: one this file defines,
-// whose own calls are checked, or an imported one that takes no request options.
+// One this file defines, whose calls are checked, or an import that takes no request options.
 const isOwnFunction = (checker, callee) => {
     if (!ts.isIdentifier(callee)) return false;
 
@@ -66,8 +55,6 @@ const isOwnFunction = (checker, callee) => {
     );
 };
 
-// Whether the call names one of the site's own `/api/` routes or a v1 route on its face: a string
-// or template that starts with `/api/`, or a template with it after a leading base.
 const namesApiRoute = ([url]) => {
     if (url?.type === 'Literal') return String(url.value).startsWith('/api/');
     if (url?.type !== 'TemplateLiteral') return false;

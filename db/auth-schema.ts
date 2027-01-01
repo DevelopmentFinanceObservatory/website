@@ -20,19 +20,13 @@ export const user = pgTable('user', {
         .defaultNow()
         .$onUpdate(() => /* @__PURE__ */ new Date())
         .notNull(),
-    // Set when the account's deletion begins (`user.additionalFields` in
-    // src/lib/auth/auth.ts), so no share token is stored for it after.
+    // Set when the account's deletion begins, so no share token is stored for it after.
     deletingAt: timestamp('deleting_at', { withTimezone: true }),
-    // Set once dfo-apis confirms that it deleted the account's components
-    // (`user.additionalFields` in src/lib/auth/auth.ts). The
-    // `user_components_deleted` trigger reads it when the row is deleted.
+    // The `user_components_deleted` trigger reads it when the row is deleted.
     componentsDeletedAt: timestamp('components_deleted_at', { withTimezone: true }),
-    // The account's own calls-per-window limit for API keys (`user.additionalFields`
-    // in src/lib/auth/auth.ts). Null is the deployment default (RATE_LIMIT_KEYED).
+    // Calls per window for API keys. Null is the deployment default (RATE_LIMIT_KEYED).
     apiRateLimit: integer('api_rate_limit'),
-    // The account's own API calls per UTC day, every key's calls together
-    // (`user.additionalFields` in src/lib/auth/auth.ts). Null is the
-    // deployment default (API_KEY_DAILY_LIMIT).
+    // API calls per UTC day over all keys. Null is the default (API_KEY_DAILY_LIMIT).
     apiDailyLimit: integer('api_daily_limit'),
 });
 
@@ -96,12 +90,8 @@ export const verification = pgTable(
 );
 
 /**
- * The `@better-auth/api-key` plugin's table (its columns, as the plugin
- * writes them). Differences from the plugin's own schema: `reference_id` has
- * a foreign key to `user` that deletes an account's keys with the account
- * (the plugin's owner may also be an organisation, so it has none), and the
- * index on `key`, the SHA-256 of the key, is unique. The proxy reads this
- * table itself (src/lib/proxy/keyVerifier).
+ * Two differences from the plugin's schema: deleting a `user` deletes its keys, and the index on
+ * `key`, the SHA-256 of the key, is unique.
  */
 export const apikey = pgTable(
     'apikey',
@@ -130,11 +120,9 @@ export const apikey = pgTable(
         updatedAt: timestamp('updated_at').notNull(),
         permissions: text('permissions'),
         metadata: text('metadata'),
-        // The key's own cap on API calls per UTC day, below the account's
-        // daily quota. Null is no cap of its own.
+        // Calls per UTC day for this key. Null is no cap for the key.
         dailyLimit: integer('daily_limit'),
-        // The key's last four characters, kept in the clear beside `start` so a
-        // key can be shown as `dfo_k_RCd…Qjsd`. Null for keys made before it.
+        // Shown as in `dfo_k_RCd…Qjsd`. Null for keys made before the column.
         tail: text('tail'),
     },
     (table) => [

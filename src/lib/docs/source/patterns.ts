@@ -1,13 +1,5 @@
 import { logWarning, type DocsCorpus, type DocsSourcePage } from './source.ts';
 
-/**
- * The Build tab's patterns: corpus pages whose front matter sets
- * `template: pattern` (dfo-docs docs/contracts/docs-corpus.md, "Patterns").
- * `build/patterns/index.md` sets `template: pattern-index` and lists them.
- * A pattern's `blocks` name the pages it combines by path, and the page
- * links each by its title.
- */
-
 export type PatternBlock = { title: string; url: string };
 
 export type Pattern = {
@@ -19,9 +11,8 @@ export type Pattern = {
     blocks: PatternBlock[];
 };
 
-/** The pages `paths` name, by title, in their order. The dfo-docs build
- *  refuses a block that names no page; one the site cannot find is left out
- *  and logged as `docs_pattern_blocks_dropped`. */
+/** The docs build refuses a block that names no page. One the site cannot find is left out and
+ *  logged. */
 const blocksOf = (
     { source }: DocsCorpus,
     patternUrl: string,
@@ -47,7 +38,6 @@ const blocksOf = (
     return blocks;
 };
 
-/** The page as a pattern, or undefined when it is none. */
 export const patternOf = (corpus: DocsCorpus, page: DocsSourcePage): Pattern | undefined => {
     const { frontmatter } = page.data;
 
@@ -65,7 +55,6 @@ export const patternOf = (corpus: DocsCorpus, page: DocsSourcePage): Pattern | u
     };
 };
 
-/** Every pattern in the corpus, by title. */
 export const patterns = (corpus: DocsCorpus): Pattern[] =>
     corpus.source
         .getPages()

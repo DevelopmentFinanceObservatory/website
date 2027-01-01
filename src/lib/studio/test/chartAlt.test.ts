@@ -1,7 +1,3 @@
-/**
- * `chartAlt.ts`: a chart says what it shows, and says at least its title
- * when there is nothing to read off it.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -57,8 +53,6 @@ test('the window, unit and source come from the card info when it has them', () 
         dataThrough: null,
         lastRefreshed: null,
     };
-    // A computed card whose stored source name is one of its inputs credits
-    // DFO's calculation, as its face does.
     const computed = {
         ...info,
         sourceName: 'Gross ODA disbursements',
@@ -104,8 +98,7 @@ test('a long chart reads the first series and counts the rest', () => {
         true,
     );
 
-    // "Series " is shared by every name, so it is said once in the title's
-    // place and not twelve times over: the legend's own shortening.
+    // "Series " is shared by every name, so it is said once, as the legend shortens it.
     assert.match(alt, /\b7: 7 in 2000/);
     assert.doesNotMatch(alt, /\b8: 8 in 2000/);
     assert.match(alt, /And 4 more series\./);

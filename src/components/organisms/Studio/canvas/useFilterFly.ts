@@ -13,14 +13,9 @@ type UseFilterFlyArgs = {
     origin: { x: number; y: number };
     view: BoardView;
     CELL: number;
-    // Kills a lingering pan glide before the flight.
     stopGlide: () => void;
 };
 
-/**
- * Picking a filter flies to the nearest matching card (from the view's
- * centre) — unless one is already in view, in which case nothing moves.
- */
 export const useFilterFly = ({
     boardRef,
     filter,

@@ -9,11 +9,9 @@ const span = (window: WindowOffer): number[] =>
     );
 
 /**
- * The years picker's choices: `From` and `To` as native selects over every
- * year the card's data spans, or one `Year` select for a card that shows one
- * value per series (`single`), which sets both ends. A year with no data
- * cannot start or end the range, so it is disabled, and so are the `From`
- * years after `To` and the `To` years before `From`.
+ * `From` and `To` over every year the card's data spans, or one `Year` select for a card that shows
+ * one value per series (`single`), which sets both ends. A year with no data cannot start or end
+ * the range, so it is disabled.
  */
 const YearsPick = ({
     window,

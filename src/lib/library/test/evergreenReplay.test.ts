@@ -12,14 +12,11 @@ import {
     scoredOf,
 } from './evergreen/fit.ts';
 
-// Jev's recorded answers on the scored sentences of labelled.json, which
-// scripts/fit-evergreen.mjs writes. Replaying them through `decide` at the
-// thresholds the rule ships with gives the misjudgements below. A change to
-// the model, the questions, T_HIGH or T_KIND that adds an error or fixes one
-// fails here, and the list is then updated on purpose. n28 ("The figure for
-// 2024 is preliminary and may be revised.") has a refresh Noul of 0.57, and
-// n30 ("Adaptation finance is still far below what countries need.") a
-// refresh Noul of 0.92 with no kind Noul above 0.1, so both warn.
+// Recordings written by scripts/fit-evergreen.mjs. A change to the model, the questions, T_HIGH or
+// T_KIND that adds an error or fixes one fails here, and the list is then updated on purpose. n28
+// ("The figure for 2024 is preliminary and may be revised.") has a refresh Noul of 0.57, and n30
+// ("Adaptation finance is still far below what countries need.") a refresh Noul of 0.92 with no
+// kind Noul above 0.1, so both warn.
 const KNOWN = { falseBlocks: [], misses: ['n28', 'n30'], stray: [], unanswered: 0 };
 
 const LABELLED = new URL('./evergreen/labelled.json', import.meta.url);

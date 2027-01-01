@@ -10,10 +10,6 @@ import {
 } from '@/lib/graphExplorer/graphSearch';
 import { readGraphSearch, type GraphSearch } from '@/lib/graphExplorer/wire';
 
-/**
- * The graph search for one URL: idle when no query is sent, loading while
- * one waits or runs, then its answer, or failed when it did not come.
- */
 export type GraphSearchState =
     | { readonly status: 'idle' }
     | { readonly status: 'loading'; readonly url: string }
@@ -22,8 +18,7 @@ export type GraphSearchState =
 
 const IDLE: GraphSearchState = { status: 'idle' };
 
-// Complete answers kept for the visit, so typing back to an earlier query
-// reads no more. An answer with a part that did not answer is asked again
+// Complete answers kept for the visit. An answer with a part that did not answer is asked again
 // next time. The oldest goes first past the cap.
 const ANSWERS = new Map<string, GraphSearch>();
 const ANSWERS_CAP = 100;
@@ -35,11 +30,8 @@ const remember = (url: string, value: GraphSearch) => {
     if (ANSWERS.size > ANSWERS_CAP && !oldest.done) ANSWERS.delete(oldest.value);
 };
 
-/**
- * Asks GET /internal/graph/schema/search once typing pauses on a query long
- * enough to send. A newer query cancels the request before it, and a
- * request that runs past the timeout fails.
- */
+/** Asks GET /internal/graph/schema/search once typing pauses. A newer query cancels the request
+ *  before it, and a request that runs past the timeout fails. */
 export const useGraphSearch = (
     query: string,
     switches: Readonly<Record<OriginSwitch, boolean>>,
@@ -71,8 +63,8 @@ export const useGraphSearch = (
             clearTimeout(pause);
             clearTimeout(timeout);
             controller.abort();
-            // A settled answer or failure belongs to this request alone, so asking
-            // for the same URL again reads as loading until that request settles.
+            // A settled answer or failure belongs to this request alone, so asking for the same URL
+            // again reads as loading until that request settles.
             setState(IDLE);
         };
     }, [url]);

@@ -12,8 +12,6 @@ type Fields = {
     scope_and_units?: Partial<SourceDoc['scope_and_units']>;
 };
 
-// A documentation answer as the graph serves it, every member the fixture
-// leaves out empty.
 const docOf = ({ details, license, scope_and_units }: Fields): SourceDoc => ({
     details: {
         name_of_source: null,
@@ -53,7 +51,6 @@ const docOf = ({ details, license, scope_and_units }: Fields): SourceDoc => ({
 const IDS_DESCRIPTION =
     "International Debt Statistics (IDS) is the World Bank's annual dataset on the external debt of low- and middle-income countries. It reports debt stocks, disbursements, debt service and projected repayments by borrower and creditor type, with public and publicly guaranteed debt broken down by creditor, from 1970 onwards.";
 
-// The World Bank's IDS as the graph documents it: every member the block reads.
 const IDS = docOf({
     details: {
         name_of_source: 'World Bank International Debt Statistics (IDS)',
@@ -85,7 +82,6 @@ const IDS = docOf({
 const dataset = (doc: SourceDoc, dcid = 'dc/d/Test') =>
     JSON.parse(JSON.stringify(sourceDataset(dcid, doc)));
 
-// The source URL, citation, data URLs and import date stay out of the block.
 test('sourceDataset describes a fully documented source with its publisher as creator', () => {
     assert.deepEqual(dataset(IDS, 'provenance/WorldBankInternationalDebtStatistics'), {
         '@context': 'https://schema.org',
@@ -132,7 +128,6 @@ test('sourceDataset gives no block without a canonical reference or for a docume
 });
 
 test('sourceDataset leaves out every property a thin document does not state', () => {
-    // A UN System agency as the graph documents it: a name, a publisher and a page.
     const unicef = docOf({
         details: {
             name_of_source: "United Nations Children's Fund (UNICEF)",
@@ -190,14 +185,11 @@ test('sourceDataset clips a long description to 5,000 characters', () => {
 
 test('sourceDataset maps the stated licence', () => {
     const cases: [Partial<SourceDoc['license']>, unknown][] = [
-        // A URL wins over the licence's name.
         [
             { type: 'INSEE Open License', url: 'https://www.insee.fr/fr/information/2381863' },
             'https://www.insee.fr/fr/information/2381863',
         ],
-        // A name without a URL is a named work.
         [{ type: 'PublicDomain' }, { '@type': 'CreativeWork', name: 'PublicDomain' }],
-        // The graph lists two licences in one field.
         [
             {
                 url: 'https://www.oecd.org/en/about/terms-conditions.html,https://www.imf.org/external/terms.htm',
@@ -207,7 +199,6 @@ test('sourceDataset maps the stated licence', () => {
                 'https://www.imf.org/external/terms.htm',
             ],
         ],
-        // A URL holding a comma of its own splits only where the next URL starts.
         [
             { url: 'https://a.example.org/terms?v=1,2,https://b.example.org/terms' },
             ['https://a.example.org/terms?v=1,2', 'https://b.example.org/terms'],

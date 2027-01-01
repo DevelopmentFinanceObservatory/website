@@ -1,60 +1,28 @@
 # Development
 
-Next.js 16 (App Router, Turbopack) + TypeScript + SCSS modules.
+Next.js 16 (App Router, Turbopack), TypeScript, and SCSS modules.
 
 ## Run locally
 
-Needs Node 22.18 or newer (CI and the container use Node 26). The database
-scripts and `pnpm test` run `.ts` files directly, which older Node
-versions refuse. `just doctor` checks the version.
+You need Node 22.18 or newer, since the database scripts and the tests run `.ts` files directly. CI and the container use Node 26. `just doctor` checks the versions, and `just --list` describes every recipe.
 
 ```bash
-pnpm install
-pnpm dev
+just setup   # pnpm install, and .env.local from .env.example
+just dev     # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+`.env.example` explains each setting. The static pages run without any. The rest needs:
 
-Copy `.env.example` to `.env.local`. The static pages run without it. The
-data search and graph pages need `SEARCH_API_BASE`, which the sample points
-at the proxy in [Reach the dev APIs](#reach-the-dev-apis); the Studio needs a harness at
-`STUDIO_API_BASE` and a `STUDIO_TOKEN`; accounts need `DATABASE_URL` and
-`BETTER_AUTH_SECRET`. Email sign-in also needs a mail transport,
-`AUTH_EMAIL_FROM` and the two Turnstile keys (`.env.example` has
-Cloudflare's test keys for local use). Deployed, mail goes through the
-Amazon SES API with `SES_ROLE_ARN`, `SES_REGION` and `SES_TOKEN_AUDIENCE`,
-on temporary AWS credentials traded for the service account's Google ID
-token minted for that audience. The role sends only as the address its
-policy names, `studio@developmentfinance.org`, so `AUTH_EMAIL_FROM` and
-`FEEDBACK_FROM` use that address in the same case, with or without a
-display name. Locally, `SMTP_HOST` and the other SMTP settings point mail
-at a mail catcher. To open the dev server from a
-phone/tablet on the same network, put the machine's LAN IP in
-`DEV_ORIGINS`.
+- **Data search and graph pages:** `SEARCH_API_BASE`, which the sample points at the proxy in [Reach the dev APIs](#reach-the-dev-apis).
+- **Studio:** a harness at `STUDIO_API_BASE` and a `STUDIO_TOKEN`.
+- **Accounts:** `DATABASE_URL` and `BETTER_AUTH_SECRET`. Email sign-in also needs a mail transport, `AUTH_EMAIL_FROM`, and the two Turnstile keys.
+- **A phone or tablet on the same network:** the machine's LAN IP in `DEV_ORIGINS`.
 
-The Studio has two layouts: `classic`, with the chat column, and `prompt`,
-with the prompt box over the canvas. `/studio?studio=prompt` or
-`?studio=classic` sets the `studio_variant` session cookie that picks one,
-and a page with no cookie draws `prompt`. Shares and gallery items always
-draw `classic`. A page draws `prompt` only while `STUDIO_PROMPT_ENABLED`
-is `true`, `1`, `on` or `yes`. Unset or any other value draws `classic` on
-every page. Every `prompt` request carries `hold_removals`, which an older
-harness refuses, so turn the switch on after the harness that accepts
-`hold_removals` is deployed, and off before that harness is rolled back.
-A tab opened while the switch was on keeps sending `hold_removals` until it
-reloads.
-
-A live Studio share draws each card from dfo-apis' first-party slot card route
-(`GET /internal/presentation/shares/{id}/slots/{n}`), which checks for newer
-data at most once per 15 minutes.
+The Studio has two layouts, `classic` and `prompt`. `/studio?studio=prompt` or `?studio=classic` picks one in a session cookie, and a page with no cookie draws `prompt`. Shares and gallery items always draw `classic`. `prompt` is drawn only while `STUDIO_PROMPT_ENABLED` is `true`, `1`, `on`, or `yes`. Its requests carry `hold_removals`, which an older harness refuses. Turn the switch on after the harness that accepts `hold_removals` is deployed, and off before that harness is rolled back. A tab opened while the switch was on keeps sending the field until it reloads.
 
 ### Reach the dev APIs
 
-The dev apis service (`dfo-dev-apis`) admits only callers that hold
-`roles/run.invoker` on it. The deployed site proves its identity with an ID
-token from the Cloud Run metadata server (`src/lib/apisAuth.ts`). Local work
-goes through `gcloud run services proxy`, which signs each call with your
-gcloud login:
+The dev apis service (`dfo-dev-apis`) admits only callers with `roles/run.invoker`, held directly or through a group. `gcloud run services proxy` signs each call with your login:
 
 ```bash
 gcloud auth login
@@ -62,73 +30,27 @@ gcloud run services proxy dfo-dev-apis --region northamerica-northeast1 \
   --project dev-fin-observatory --port 8083
 ```
 
-Leave it running and set `SEARCH_API_BASE=http://localhost:8083`, as
-`.env.example` does. Your account needs `roles/run.invoker` on the service,
-directly or through a group; without it the proxy answers 403. Google does
-not document whether the proxy renews its token after an hour, so if calls
-start answering 401 or 403 later in a session, restart it.
-The scripts below reach the APIs the same way.
+Leave it running and set `SEARCH_API_BASE=http://localhost:8083`. Without the role the proxy answers 403. If calls answer 401 or 403 later in a session, restart it.
 
-The proxy opens the service's door only. The API also asks the site for its own
-proof, a Google ID token of the site's service account in `X-DFO-Service-Token`,
-on every `/internal/*` route: the catalogue, stored shares, saved Studio cards,
-the Graph Explorer and account deletion. Off Cloud Run the site sends that token
-only while `APIS_IMPERSONATE_SERVICE_ACCOUNT` holds the email of a development
-service account you may impersonate. Without it those calls go out with no token
-and the API answers 401, while search, datasets and downloads on `/v2` work. To
-use it:
+The proxy gives access to the service alone. The `/internal/*` routes (the catalogue, stored shares, saved Studio cards, the Graph Explorer, and account deletion) also ask for the site's proof, a Google ID token of the site's service account in `X-DFO-Service-Token`. Without it they answer 401, while search, datasets, and downloads on `/v2` work. To send one from a laptop, impersonate a development service account:
 
-1. Get `roles/iam.serviceAccountOpenIdTokenCreator` on the account. The API must
-   list the account in `DATASETS_PRINCIPAL_ACCOUNTS` with the site's grants.
-2. Run `gcloud auth application-default login`. The site reads those
-   credentials and asks the IAM Credentials API for the token
-   (`src/lib/googleImpersonation.ts`).
-3. Set `APIS_ID_TOKEN_AUDIENCE` to the service's own Cloud Run origin, since
-   `SEARCH_API_BASE` is the local proxy.
+1. Get `roles/iam.serviceAccountOpenIdTokenCreator` on the account. The API must list the account in `DATASETS_PRINCIPAL_ACCOUNTS` with the site's grants.
+2. Run `gcloud auth application-default login`.
+3. Set `APIS_IMPERSONATE_SERVICE_ACCOUNT` to the account's email, and `APIS_ID_TOKEN_AUDIENCE` to the service's Cloud Run origin, since `SEARCH_API_BASE` is the local proxy.
 
-A local API that takes no proof answers 401 on those routes too.
+A local API that takes no proof answers 401 on those routes.
 
 ### Run the whole stack
 
-`just stack` runs the dev apis proxy (8083) and the Studio harness (8080)
-from an `ai` checkout beside this one, Mailpit, and the dev server, in one
-terminal. Each output line starts with its service's name (`apis`, `ai`,
-`mail`, `web`), in its own colour on a terminal, with lines that look like
-errors in red (`NO_COLOR=1` turns colour off). Ctrl-C stops them all:
+`just stack` runs the dev apis proxy (8083), the Studio harness (8080), Mailpit, and the dev server in one terminal. Run `gcloud auth login` first, since the proxy cannot prompt for it. Postgres runs apart (see [Database](#database)).
 
-```bash
-gcloud auth login   # the proxy cannot prompt for it under `stack`
-just stack
-```
-
-It looks for the `ai` checkout at `../ai`; pass `AI_DIR=<path>` for another
-one. The harness needs `ai`'s own setup first (`just setup` and `just env`
-there), and its environment synced after pulling (`uv sync --all-packages`
-in `ai`). The harness waits briefly for the proxy to serve the presentation
-release. If the release is unavailable, the harness starts with a warning.
-Restart the harness once the proxy is ready to load its presentation tools.
-A service that exits on its own leaves the others running. Postgres runs
-outside `stack` (see [Database](#database)).
+The harness comes from an `ai` checkout at `../ai`, or at `AI_DIR=<path>`. Set that checkout up first (`just setup` and `just env` there), and run `uv sync --all-packages` in it after each pull. If the harness starts with a warning that the apis release is unavailable, restart it once the proxy answers, because it loads its presentation tools only at startup.
 
 ### Local email
 
-Mailpit catches the site's mail locally (`brew install mailpit`); `just
-stack` starts it when it is installed and port 1025 is free, and its inbox
-is at <http://localhost:8025>. It listens on 127.0.0.1 only, since the
-inbox holds sign-in codes that anyone on the network could otherwise read.
-Point the site at it in `.env.local`:
+`just stack` starts [Mailpit](https://mailpit.axllent.org) when it is installed (`brew install mailpit`) and port 1025 is free. Its inbox is at <http://localhost:8025>. Set `SMTP_HOST=localhost` and `SMTP_PORT=1025` in `.env.local`.
 
-```bash
-SMTP_HOST=localhost
-SMTP_PORT=1025
-```
-
-The SMTP transport requires STARTTLS and checks the server's certificate,
-so a plain `mailpit` refuses the site's mail. `just mail-cert` (run by
-`stack`) makes a self-signed certificate for localhost in `.mailpit/`, and
-`just dev` adds it to Node's trusted certificates, keeping any certificates
-already configured through `NODE_EXTRA_CA_CERTS`. To run Mailpit by hand,
-generate the certificate and bind both listeners to loopback:
+The SMTP transport requires STARTTLS and checks the certificate. `just mail-cert` (which `stack` runs) makes a certificate for localhost, and `just dev` adds it to those Node trusts. To run Mailpit by hand, bind it to 127.0.0.1, since its inbox holds sign-in codes:
 
 ```bash
 just mail-cert
@@ -136,63 +58,29 @@ mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025 \
   --smtp-tls-cert .mailpit/cert.pem --smtp-tls-key .mailpit/key.pem --smtp-require-starttls
 ```
 
-## just
-
-The [justfile](../justfile) is the entry point for the commands below. It
-wraps the pnpm scripts (listed under Scripts) plus the container and deploy
-workflows. `just` with no arguments lists everything. Install it with
-`brew install just` if you don't have it.
-
-| Section               | Recipes                                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------------------------- |
-| Setup & Configuration | `setup`, `env`                                                                                       |
-| Development           | `dev`, `stack`, `mail-cert`, `start`, `optimize-svg`                                                 |
-| Database              | `db-up`, `db-migrate`, `db-reset`, `db-generate`                                                     |
-| Quality               | `lint`, `format`, `typecheck`, `test`, `build`, `studio-replay`, `bundles`, `workflow-lint`, `check` |
-| Container             | `docker-build`, `run-local`, `clean`                                                                 |
-| Diagnostics           | `status`, `doctor`, `logs`, `deployed`                                                               |
-| Deploy config         | `set-dev-deploy-vars`                                                                                |
-
-Run `just <recipe>` to see what each one does, or `just --list` for the
-one-line descriptions.
-
 ## Database
 
-Accounts and saved conversations live in Postgres, migrated by
-`db/apply-migrations.ts`. `db/migrate.ts` runs it against Cloud SQL in
-deployed environments, and `db/migrate-local.ts` runs it locally.
-
-First-time setup:
+Accounts and saved conversations live in Postgres 18.
 
 ```bash
-just db-up       # start a local Postgres container (postgres:18.4, port 5433)
-just db-migrate  # create the migrator/runtime roles and apply migrations
+just db-up       # a local container on port 5433
+just db-migrate  # creates the migrator and runtime roles and applies the migrations
 ```
 
-`.env.local`'s default `DATABASE_URL` (copied from `.env.example`) already
-points at the `website_runtime` role `db-migrate` creates, so nothing else
-to configure. Until `just db-up` and `just db-migrate` have run,
-database-backed requests (sign-in, saved conversations) fail with a
-connection error. The `pnpm dev` fallback that logs a warning and keeps
-serving applies only when neither `DATABASE_URL` nor `WEBSITE_DB_*` is set.
-A production start with no database fails outright.
+The `DATABASE_URL` in `.env.example` connects as the `website_runtime` role that `db-migrate` creates. If 5433 is taken, set `PGPORT` for `just db-reset`, `just db-migrate`, and `pnpm test`, and change the port in `DATABASE_URL`. `db-up` keeps the port a container was created with, so a change of port needs `just db-reset`.
 
-The container uses port 5433 so it can run next to a Postgres installed on
-the machine. If 5433 is taken too, set `PGPORT` to another port for
-`just db-reset`, `just db-migrate` and `pnpm test`, and change the port in
-`.env.local`'s `DATABASE_URL` to match. `db-up` keeps the port a container
-was created with, so switching ports, including moving an older container
-off 5432, needs `just db-reset`.
+To change the schema:
+
+1. Edit `db/schema.ts`.
+2. Run `just db-generate`, and review the SQL it writes to `db/migrations`.
+3. Run `just db-migrate`.
+4. Commit the migration with the schema change.
+
+Never run `drizzle-kit push`, `drizzle-kit migrate`, or `better-auth migrate`. Only `db/apply-migrations.ts` fills in the role names in migration `0000` and takes the advisory lock that keeps two runs apart. Never edit a migration that has been applied, even locally. Write another one. A migration must also suit the image that still serves while it runs (`deploy/README.md`, "Migration ordering").
 
 ### Use a Postgres you already run
 
-Instead of the container, the database can live on a Postgres you already
-run, such as a Homebrew `postgresql@18` on 5432. Docker isn't needed for
-that. It should be version 18, the version CI runs. `db-migrate` and the
-tests read the superuser connection from `PGHOST`, `PGPORT`, `PGUSER` and
-`PGPASSWORD`, which default to the container (`localhost`, `5433`,
-`postgres`, `postgres`). Set them for your server, for example in a
-gitignored `.envrc` if you use [direnv]:
+Point `PGHOST`, `PGPORT`, `PGUSER`, and `PGPASSWORD` at a superuser on your server, for example in a gitignored `.envrc`, and change the port in `DATABASE_URL`. It should be version 18, which CI runs. For Homebrew's `postgresql@18`:
 
 ```bash
 export PGHOST=localhost
@@ -201,425 +89,260 @@ export PGUSER="$USER"   # Homebrew's superuser is your login name
 export PGPASSWORD=      # empty under Homebrew's default trust auth
 ```
 
-Change the port in `.env.local`'s `DATABASE_URL` to match, then run
-`just db-up && just db-migrate` as usual. When something other than the
-container answers at `PGHOST:PGPORT`, `db-up` starts no container. It checks
-that `PGUSER` logs in as a superuser, warns if the server isn't version 18,
-and leaves the rest to `db-migrate`.
-
-On that server, `db-migrate` creates a `website` database and three roles:
-`website_migrator`, `website_runtime` and the `NOLOGIN`
-`website_export_reader`. Roles are cluster-wide, so they stay after the
-database is dropped, and `db-migrate` resets the two passwords each run.
-`pnpm test` creates randomly named databases and roles and drops them when
-it finishes. `just db-reset` refuses to touch a server it didn't create. To start over
-there, use the same connection defaults as `db-migrate`:
-
-```bash
-PGPASSWORD="${PGPASSWORD-postgres}" dropdb \
-  -h "${PGHOST:-localhost}" -p "${PGPORT:-5433}" \
-  -U "${PGUSER:-postgres}" website &&
-  just db-migrate
-```
-
-[direnv]: https://direnv.net
-
-Schema change workflow:
-
-1. Edit `db/schema.ts`.
-2. `just db-generate` generates a migration under `db/migrations` from
-   the diff.
-3. Review the generated SQL.
-4. `just db-migrate` applies it to the local database.
-5. Commit the migration alongside the schema change.
-
-Never run `drizzle-kit push`, `drizzle-kit migrate`, or `better-auth
-migrate` directly. Migrations apply only through
-`db/apply-migrations.ts` (via `db-migrate`), which renders the
-migrator/runtime role placeholders in migration `0000` and takes the
-advisory lock that keeps concurrent runs from double-applying. The other
-tools do neither. Never edit a migration that has already applied, even
-locally. Write a follow-up migration.
-
-In the dev environment, every deploy runs a migration Job against the same
-image before the service rolls out.
+Then run `just db-up && just db-migrate`. `db-up` checks the server and starts no container. `db-migrate` creates a `website` database and the cluster-wide roles `website_migrator`, `website_runtime`, and `website_export_reader`, which stay after the database is dropped. `just db-reset` refuses to touch a server it did not create, and prints the command that starts the database over.
 
 ### Database errors
 
-Postgres quotes the row it refused in an error, and drizzle quotes a query's params, so an error loses both where it is made and can then be logged, stored or reported like any other. Every connection uses the `Client` or `Pool` of `db/client.ts`, and ESLint refuses the ones `pg` exports. They leave an error its code and the schema, table, column and constraint it names, and Postgres's own message where that points at a missing table or column in the statement or refuses permission on an object. Postgres points at nothing for most DDL, so a migration that alters or drops a missing table prints `42P01` without the table's name. `patches/drizzle-orm@0.45.2.patch` takes the params off `DrizzleQueryError` and adds the database error's message, so a stack names the code. The patch names one version, so an install with another version of drizzle-orm fails until the patch is made again (`pnpm patch drizzle-orm`). `db/test/error-values.test.ts` covers both.
+Postgres quotes the refused row in an error and drizzle quotes the query's parameters, so both are removed where the error is made, and it can then be logged. Every connection uses the `Client` or `Pool` of `db/client.ts`, and ESLint refuses those of `pg`. A migration that alters or drops a missing table prints `42P01` without the table's name, because Postgres points at nothing for most DDL.
 
-A failed migration names its file and the statement's place in it (`0036_name.sql, statement 2 of 5`), and both files when two hold the statement.
+`patches/drizzle-orm@0.45.2.patch` removes the parameters. An install with another version of `drizzle-orm` fails until the patch is made again with `pnpm patch drizzle-orm`.
 
 ### Card reference backfill
 
-`scripts/backfill-card-refs.ts` gives Studio cards stored without a
-component reference their `ref` and `frame`, in `conversation.data` and
-`share.data`. A card needs both to be shared live. Cards saved before
-3 October 2026 have neither and hold their values as `csv`.
+`scripts/backfill-card-refs.ts` gives Studio cards saved without a component reference their `ref` and `frame`, which a card needs to be shared live. It writes a card only when exactly one revision of its component gives the same title and values.
 
 ```bash
-node scripts/backfill-card-refs.ts              # dry run: report only
+node scripts/backfill-card-refs.ts              # dry run
 node scripts/backfill-card-refs.ts --validate   # counts and validation only
 node scripts/backfill-card-refs.ts --write      # write matched cards
 ```
 
-It reads the database from `DATABASE_URL`, or from the `WEBSITE_DB_*`
-variables the runtime uses for Cloud SQL, and component revisions from
-`SEARCH_API_BASE`. The API gives a stored card's revisions to the site's service
-account alone, so a local run also needs the impersonation settings in
-[Reach the dev APIs](#reach-the-dev-apis). Node does not load `.env.local`, so set them on the
-command line. Against dev, start the proxy from that section and pass
-`SEARCH_API_BASE=http://localhost:8083`.
-
-A card's `id` is its component id. The script reads every revision of that
-component and takes the one revision that gives the card its title and its
-values exactly (`src/lib/studio/cardRefMatch.ts`). A card that no revision
-reproduces, or that more than one does, is left without `ref` and listed
-with the reason. Text cards, cards that have `ref`, and search shares are
-left as they are.
-
-Every run prints the shares by kind and mode, the data cards with no
-component reference, and the cards on a derived frame by week, for shares
-and for conversations. It then validates the match on the cards saved with
-their revision: it takes `ref` and `frame` off each, matches it, and reports
-how many it recovered correctly, wrongly, and not at all. `--write` is
-refused unless that run finds no wrong match over at least 300 cards, which
-puts the wrong-match rate below 1% at 95% confidence.
-`--override-validation` writes anyway.
-
-A write changes one row per transaction and only the matched cards in it.
-Running it again writes nothing.
+Set `DATABASE_URL` or the `WEBSITE_DB_*` variables, `SEARCH_API_BASE`, and the impersonation settings in [Reach the dev APIs](#reach-the-dev-apis) on the command line, since Node does not load `.env.local`. `--write` is refused unless the match, tried on cards whose revision is known, has no wrong answer over at least 300 cards. `--override-validation` writes anyway.
 
 ## Conventions the pipeline relies on
 
-Changing any of these is fine if the workflows and `deploy/Dockerfile` change in the same pull request.
+Change one of these only together with the workflows and `deploy/Dockerfile`:
 
-- pnpm is the package manager, with a committed `pnpm-lock.yaml` and a `packageManager` field in `package.json`. The pnpm setup in `ci.yml` reads its version from that field and fails without it.
-- TypeScript runs in strict mode on the Next.js App Router.
-- `package.json` defines `lint`, `typecheck`, `test` and `build` scripts, which `ci.yml` runs.
-- `ci.yml` runs on every ready pull request, `deploy.yml` calls it on every push to `dev`, and `deploy-v2.yml` calls it on a push to `v2` unless it already passed on the same tree on the merged pull request (`deploy/README.md`, v2 environment). It runs five jobs in parallel, each on its own checkout and install: `static` (contract copies, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
-- `deploy.yml` deploys to the dev service once `ci` passes, when the push changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `deploy-v2.yml` deploys to the v2 environment once `ci` has passed on the pushed tree, when the contract copies check passes, the commit is still the tip of `v2` and the repository variable `DEPLOY_V2` is `true`.
-- `next.config.ts` sets `output: 'standalone'`, so `deploy/Dockerfile` can copy the standalone server into the runtime image.
+- pnpm, with a committed `pnpm-lock.yaml` and a `packageManager` field, from which CI and the image read the version.
+- The scripts `lint`, `lint:css`, `typecheck`, `test`, and `build`, and the `build:*` script of each `db/` bundle.
+- `output: 'standalone'` in `next.config.ts`.
+- The job name `ci` in `ci.yml`. It passes only when every other job does, and the `dev` ruleset requires it.
+
+`ci.yml` runs on every ready pull request. `deploy.yml` runs it on each push to `dev`. `deploy-v2.yml` runs it on a push to `v2` unless it passed on the same tree (`deploy/README.md`, "v2 environment").
 
 ## Branches and releases
 
-`dev` is the default branch. Contributors branch from it and open a pull request into it. The `ci` check has to pass before merge, and force-pushes are blocked. Each merge deploys to the dev service.
+`dev` is the default branch. Branch from it and open the pull request into it. The `ci` check has to pass, and force-pushes are blocked. Each merge that changes a file outside `prototypes/` and `deploy-prototypes.yml` deploys to the dev service.
 
 `main` is production. To release:
 
-1. Confirm the `dev` commit you want is deployed and validated on the dev service.
-2. Open a pull request from `dev` into `main`. `main` requires one approval and the `ci` check, and blocks force-pushes and deletion.
-3. Merge it. `deploy-prod.yml` builds and deploys that commit once the release reviewers approve the `production` GitHub Environment.
+1. Confirm that the `dev` commit is deployed and validated on the dev service.
+2. Open a pull request from `dev` into `main`. It needs one approval, given after the last push. No rule requires `ci` on `main`, so check that it is green on the head.
+3. Merge it with a merge commit, the only method allowed. `deploy-prod.yml` deploys the commit once the release reviewers approve the `production` environment.
 4. Tag it: `git tag prod-YYYY-MM-DD <sha> && git push origin prod-YYYY-MM-DD`.
+
+Some releases have to follow one of another repository (`deploy/README.md`, "Order across repositories").
 
 ## Deployed services
 
-The services run in the `dev-fin-observatory` GCP project, region `northamerica-northeast1`. GitHub Actions builds the `dfo-website` image and updates the Cloud Run dev service after `ci` passes on a push to `dev` that changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `infra` owns the Cloud Run service definition (service account, scaling, secrets, environment variables). This repository's CI only swaps images onto the service `infra` defined. `just deployed` prints the live service's URL, revision and image, and `just logs` tails its logs.
-
-The `apis`, `ai` and `dcp` repositories run their own dev services. `apis` and `ai` return 404 at the root and serve Swagger UI at `/docs`. `deploy/README.md` lists the GitHub variables, secrets and GCP prerequisites.
+`infra` owns the Cloud Run services and Jobs with their settings, secrets, and schedules. This repository only swaps images onto them. The dev service runs in the project `dev-fin-observatory`, region `northamerica-northeast1`. `just deployed` prints its URL, revision, and image, and `just logs` prints its recent log lines. `apis` and `ai` serve Swagger UI at `/docs` and 404 at the root. `deploy/README.md` covers deployment.
 
 ### Library switch
 
-`LIBRARY_ENABLED` on the Cloud Run service decides who sees the Library. Exactly `true` opens it to everyone. Unset or any other value keeps `/library` and its artifact pages to the admins on `ADMIN_EMAILS`, who publish from the Studio and edit artifacts as usual while their Library pages say noindex, and answers everyone else with the site's 404. While it is off the footer leaves out its Library link and the sitemap leaves out every Library URL. `infra` sets the variable, and a new revision applies it with no rebuild: the Library pages and the sitemap render per request, and the footer asks `GET /api/library/enabled` in the browser, since a page prerendered at build time holds the build's environment.
+`LIBRARY_ENABLED` set to exactly `true` opens the Library to everyone. Any other value keeps it to the admins on `ADMIN_EMAILS`, who can publish and edit as usual, and answers everyone else with a 404. The setting is read per request, so it needs no rebuild.
 
-A publish makes an unlisted share in dfo-apis, which anyone with its `/s/` link can open while the Library is off as well, so preview publishing is for material already cleared for public access.
+A publish makes an unlisted share, which anyone with its `/s/` link can open while the Library is off. So publish as a preview only what is cleared for public access.
 
-Withdrawing an artifact (Delete in its Edit dialog) first takes its share down in dfo-apis, or records it in `share_cleanup` when dfo-apis cannot. Once one of those holds, one statement sets `withdrawn_at` and clears the share token, and the `library_artifact_erase_withdrawn` trigger (migration `0033`) erases the title, description, text section, sources, steps and topic links of any row written with `withdrawn_at` set. The row keeps its slug, kind, mode, dates, publisher reference, share id and publish key. The slug stays taken, so a cited URL keeps naming the artifact and says it was withdrawn and when. The publish key makes a retried publish answer `artifact_withdrawn`, and the share id names the share an operator looks up. When neither the take-down nor the record succeeds, `DELETE /api/library/artifacts/<id>` answers a retryable 502 `transient_unavailable` and changes nothing, so the artifact stays published and a second Delete tries again.
+Withdrawing an artifact (Delete in its Edit dialog) takes its share down, or records it in `share_cleanup` for an operator (`deploy/README.md`, "Shares left for cleanup"). A database trigger then erases the artifact's text. Its slug stays taken, so a cited URL says that the artifact was withdrawn and when. If neither succeeds, the route answers 502, nothing changes, and a second Delete tries again.
 
 ### Library share check
 
-`db/check-library-shares.ts` (`node dist/check-library-shares.cjs` in the image, a daily Cloud Run Job) proves that every published Library artifact reads and draws as its page draws it. It lists the `library_artifact` rows with no `withdrawn_at` and reads each one's share from dfo-apis (`GET /internal/presentation/shares/{id}`) with the runtime service account's ID token. The share's mode must be the artifact's. For each card the page shows from a slot (`shownPageCards` in `src/lib/studio/slotCards.ts`: the payload's held data cards among those the share shows through `shownCardsOf` in `src/lib/chat/canvas.ts`, the rule EmbedView and the Library page apply, which is every card its canvas shows and only the first for a card share, or every filled slot when the payload has none) it reads and draws the slot's card (`GET .../slots/{n}`) through the page's own read, `slotTargetOf` and `readSlotTarget` in `src/lib/share/cardLoad.ts`, uncached, which refuses a snapshot slot's answer on another frame or of another card. Then it reads each such slot's JSON rows (`GET .../slots/{n}/data`). A card the canvas hides, such as an older live card the latest turn replaced, holds no slot and is not read. It checks four artifacts at a time, each making its reads in turn. Each artifact's line names it by `artifact` (its id) and `slug`, with `result` (`ok`, `failed` or `unfinished`). No line carries a share id. Each failed read is one JSON log line with `event` `library_share_check_failed`, severity `ERROR`, and the read's `read` (`share`, `card` or `data`), `slot`, `widget`, `class`, `status`, dfo-apis' `code` and `retryable`. The classes are `share_gone` (the share answers 404, so the page shows nothing), `empty_slot` (the page draws a card from a slot that holds none, or names no slot), `undrawable` (a slot's card resolves nothing the page can draw), `frame_unavailable` (a slot's card or rows answer 404 `frame_unavailable`), `no_rows` (a live slot answers 200 with no rows; a snapshot keeps the rows it was published with), `refused` (any other refusal, a data card whose slot records no frame, a snapshot slot that answers another frame or card than its record pins, a share whose mode is not the artifact's, with code `mode_mismatch`, or an answer that arrives but cannot be read) and `transient` (a 5xx, a 429, a timeout, or an answer that never came or stopped before its end). The class names the fault, and `retryable` decides whether the read is made again: a read that met no answer, a 429, a 5xx with no problem document, or a refusal dfo-apis marks `retryable` (a `frame_unavailable` whose frame is expired or pending, a `service_unavailable`). An artifact whose failures are all final is logged as it finishes, as is one that reads (`library_share_check_ok`). After 30 seconds the run makes each retryable read again, alone, and logs its artifact. The run stops 57 minutes after the command starts (`RUN_DEADLINE_MS`), three minutes under the Job's 3600 s task timeout, which leaves time for the container's start, the log lines and the pool's close. The deadline aborts every read in flight and the wait before the second reads, and no read starts after it. Each artifact without a verdict by then logs a line for each failure its reads met before the deadline, then one `library_share_check_failed` line with class `unfinished`, code `run_deadline` and `read` null. A read the deadline cuts off is left out, and a second read it cuts off leaves the first one's failure. Opening the pool and listing the artifacts spend the same deadline, so a database that never answers ends the run with a `check_failed` line of code `run_deadline`. A share whose payload holds malformed canvas fields reads as a save without them, as the viewers read it, and a payload the check still cannot read fails that artifact alone, as `refused` with code `payload_invalid`. The run's last line, `library_share_check_summary`, counts the artifacts, the unfinished ones, the failures by class, the reads made again, and the requests, response bytes and milliseconds the run took. A run that cannot run at all, for want of a setting or the database, logs one `library_share_check_failed` line with class `check_failed` and the error's code. The job exits 1 when any artifact fails after the second read, any is unfinished, or the run cannot run, and 0 otherwise, including when no artifact is published. A log-based metric on `jsonPayload.event="library_share_check_failed"` is the alert hook, so keep that name unchanged. Run it locally with `DATABASE_URL`, `SEARCH_API_BASE` and the impersonation settings in [Reach the dev APIs](#reach-the-dev-apis), after `pnpm build:check-library-shares`.
+`db/check-library-shares.ts` runs as a daily Cloud Run Job and reads every published artifact's share, slot cards, and rows as its page does. After 30 seconds it repeats each failed read that may pass the second time. It exits 1 when an artifact still fails, when one is unfinished at the 57 minute deadline, or when the run cannot run.
+
+Each failed read logs one line with `event` `library_share_check_failed`, which names the artifact by `artifact` and `slug`. The alert matches that name, so keep it. No line has a share id, since an id opens its share. The last line, `library_share_check_summary`, counts the run. The `class` of a failure says what to look at:
+
+| `class`             | Meaning                                                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `share_gone`        | The share answers 404, so the page shows nothing                                                                           |
+| `empty_slot`        | The page draws a card from a slot that has none, or names no slot                                                          |
+| `undrawable`        | The slot's card resolves nothing that the page can draw                                                                    |
+| `frame_unavailable` | The API cannot draw the slot's frame, or withdrew its data                                                                 |
+| `no_rows`           | A live slot answers 200 with no rows                                                                                       |
+| `refused`           | Any other refusal or unreadable answer, a slot that answers another card or frame, or another share mode (`mode_mismatch`) |
+| `transient`         | A 5xx, a 429, a timeout, or an answer that stopped early                                                                   |
+| `unfinished`        | The deadline came before a verdict (code `run_deadline`)                                                                   |
+| `check_failed`      | The run itself failed, for want of a setting or the database                                                               |
+
+To run it locally, set `DATABASE_URL`, `SEARCH_API_BASE`, and the impersonation settings in [Reach the dev APIs](#reach-the-dev-apis), then `pnpm build:check-library-shares && node dist/check-library-shares.cjs`.
 
 ### Conversation erasure
 
-The harness (dfo-ai) keeps its own copy of every Studio conversation. `db/erase-conversations.ts` (`node dist/erase-conversations.cjs` in the image, a daily Cloud Run Job) has it erase the ones nobody can open: those whose account was deleted, which leaves `studio_session_owner.user_id` null, and those whose owner has no saved conversation naming them, which two runs a day apart must find. A guest's conversation has no owner row, so the job never sends it.
+The harness keeps a copy of every Studio conversation. `db/erase-conversations.ts`, a daily Cloud Run Job, has it erase those that nobody can open: those of a deleted account, and those whose owner has no saved conversation naming them on two runs a day apart. It never sends a guest's conversation, which has no owner row.
 
-Without `--apply` the run writes nothing in either database and counts what it would erase. With `--apply` the erasure is permanent. The first run that finds a conversation unsaved sets its `unsaved_at`, which a save, a signed-in turn or an answer to its pause clears. The next takes the owner off, so the proxy refuses further turns, sets `queued_at`, and sends the id to `POST /api/studio/erase`. A row gets its `erased_at` when a later run hears that the harness holds nothing under the id. A conversation with a turn running is left for the next run.
+Without `--apply` the run writes nothing and counts what it would erase. With `--apply` the erasure is permanent. A conversation with a turn running waits for the next run.
 
-The last line, `conversation_erase_summary`, counts the conversations sent (`due`), the unsaved ones whose owner is still on (`unsaved`, which only a dry run sends), and the harness's answers (`erased`, `absent`, `busy`, `failed`). A run that stops, or in which one failed, logs `conversation_erase_failed` and exits 1, and the next run sends what is left. No line carries an id. Run it locally with `DATABASE_URL`, `STUDIO_API_BASE` and `STUDIO_TOKEN` set, after `pnpm build:erase-conversations`.
+The last line, `conversation_erase_summary`, has `apply`, the conversations sent (`due`), the unsaved ones whose owner is still recorded (`unsaved`), and the harness's answers (`erased`, `absent`, `busy`, `failed`). A run that stops, or in which one failed, logs `conversation_erase_failed` and exits 1. The next run sends what is left. To run it locally, set `DATABASE_URL`, `STUDIO_API_BASE`, and `STUDIO_TOKEN`, then `pnpm build:erase-conversations && node dist/erase-conversations.cjs`.
 
 ### Card citation backfill
 
-`db/backfill-card-cites.ts` (`node dist/backfill-card-cites.cjs` in the image) gives each stored citation of a published Library artifact the id of the card it cites (`LibraryCardCite.card`), so the page reads a card's citation by its id. An artifact published before citations named their cards holds them in its share's page order (`shownDataCardIds`), so the backfill reads each share from dfo-apis and names the citation at each place by the card at that place. It writes an artifact only when its share shows as many distinct data cards as it holds citations, and only while its citations equal the ones it read. Each artifact gets one `library_card_cites_backfill` log line with its `outcome`, and the run ends with a `library_card_cites_backfill_summary` line counting them. The run exits 1 when an artifact was left unnamed for a fault an operator can act on (`unreadable`, `count_mismatch`, `duplicate_ids` or `changed`), and 0 otherwise. `share_gone` and `mixed` are permanent states, logged and counted apart.
+`db/backfill-card-cites.ts` gives each citation of a Library artifact published before citations named their cards the id of its card. Run it dry, then with `--write`, as an execution of the Library share check Job, which has the settings and the account it needs:
 
-Run it dry first, which logs what a write would do and writes nothing, then with `--write`:
+```bash
+gcloud run jobs execute <library share check job> --region <region> --project <project> --wait \
+  --args=dist/backfill-card-cites.cjs          # then --args=dist/backfill-card-cites.cjs,--write
+```
 
-- On Cloud Run, as an execution of the Library share check Job, whose command is `node`, with its arguments overridden: `gcloud run jobs execute <library share check job> --region northamerica-northeast1 --wait --args=dist/backfill-card-cites.cjs`, then again with `--args=dist/backfill-card-cites.cjs,--write`. The Job holds the database settings and the service account that dfo-apis accepts.
-- Locally, with `DATABASE_URL`, a `SEARCH_API_BASE` that reaches dfo-apis through an authenticated proxy, and the impersonation settings in [Reach the dev APIs](#reach-the-dev-apis): `pnpm build:backfill-card-cites`, then `node dist/backfill-card-cites.cjs` and `node dist/backfill-card-cites.cjs --write`.
+It exits 1 when it left an artifact unnamed for a fault that an operator can act on: `unreadable`, `count_mismatch`, `duplicate_ids`, or `changed`. The outcomes `share_gone` and `mixed` are permanent.
 
 ### Identity reference collector
 
-`db/collect-identity-references.ts` (`node dist/collect-identity-references.cjs` in the image) writes the website's part of an identity snapshot, the JSON Lines file `scripts/identity_assemble.py` in dfo-apis joins with the parts of the other two services. It names every dataset (`spec_`) and computed frame (`ops_`) id the database stores, with the content version beside it where one is stated. `db/identity-references.ts` holds the extraction.
+`db/collect-identity-references.ts` writes the website's part of an identity snapshot, a JSON Lines file with every dataset (`spec_`) and computed frame (`ops_`) id that the database stores. `apis` joins it with the other services' parts (its `deploy/README.md` has the whole procedure). Run it as an execution of the Library share check Job, whose account must be allowed to create objects in the bucket:
 
-- The references come from `share_ref`, `conversation.data` and `share.data`. A second query counts them by another route, and a difference stops the run.
-- Every column must be read by a source, declared in `UNREAD` with a reason, or of a type that cannot hold an id. A migration that adds any other column stops the run by name until the column is declared.
-- Each read and declared column is searched whole for ids and versions, in the database, and the part lists what no reference names, such as a link in a reply.
+```bash
+gcloud run jobs execute <library share check job> --region <region> --project <project> --wait \
+  --args=dist/collect-identity-references.cjs,--release,<release>,--out,gs://<bucket>/<object>
+```
 
-The part's first line is its header, which names the release and the time the run started. Each reference line after it is one stored pair:
+Locally, set `DATABASE_URL`, run `pnpm build:collect-identity-references`, and give `--out` a path. It exits 1 with nothing written when its two counts of the references differ, when the output exists, or when a migration added a column that no source reads. For such a column, add a source or declare it in `UNREAD` with a reason (`db/identity-references.ts`).
 
-- `key` is a random name for the line.
-- `source` is the source the pair came from.
-- `spec_id` is the dataset or computed frame id.
-- `content_version` is the version stored with the id, left out when none is.
-- `version_dropped` is true when the stored version does not fit the version grammar.
-- `definition` is the stored `share_ref.identity`, present only when it reads as an identity document.
-
-The last line is the trailer:
-
-- `counts` is the number of references each source holds, from the second query.
-- `collections` is how many of them name a collection (`col_`), per source.
-- `other_ids` is how many of them name nothing the id grammar knows, per source.
-- `schemas` lists the database schemas the run read.
-- `columns` says how each column was treated (`read`, `unread`, `type` or `ungranted`) and why.
-- `text_ids` gives, for each searched column, the distinct ids `found`, their `occurrences`, and in `unextracted` the ids no reference names.
-- `unextracted_versions` lists each version no reference names together with its id, as `<id>@<version>` where the text shows the id and as the version alone elsewhere. A version that stands alone counts as named when any reference has that version, whatever its id.
-- `version_columns` names, for each entry of `unextracted_versions`, the columns it was found in.
-- `usage_log` gives, for `event.props` alone, the count of ids recorded (`references`) and the `ids` and `versions` no reference names, which open nothing and so do not stop the assembly.
-- `definitions_withheld` lists the ids whose stored identity did not read as an identity document and was left out.
-- `read_at` is when the run began and finished reading.
-
-With `--share-owners` in place of `--release`, the command writes the owner of each share made while signed in ([share-export.md](share-export.md), "Reconcile owners during the v2 transition").
-
-The run reads in one read-only transaction as the runtime role. It exits 0 when the part is written, and 1 when it is not, with nothing left at the output. An output that exists is refused. The log line names tables, columns, codes, counts and the ids of `definitions_withheld` alone.
-
-- On Cloud Run, as an execution of the Library share check Job with its arguments overridden: `gcloud run jobs execute <library share check job> --region northamerica-northeast1 --wait --args=dist/collect-identity-references.cjs,--release,<release>,--out,gs://<bucket>/<object>`. The Job's service account must be allowed to create objects in the bucket.
-- Locally, with `DATABASE_URL`: `pnpm build:collect-identity-references`, then `node dist/collect-identity-references.cjs --release <release> --out <path>`.
+With `--share-owners` in place of `--release`, it writes the owner of each share made while signed in ([share-export.md](share-export.md), "Reconcile owners during the v2 transition").
 
 ### Evergreen check
 
-A publish and an edit of a live artifact's text hold the text to the evergreen rule. A snapshot's data stays as published, so its text is not checked. The text says what the data measures and how to read it, and leaves the figures to the data, which refreshes after publication while the text stays as written. `src/lib/library/evergreen.ts` splits the title, description, section heading and section text into sentences and sends each sentence to TypeSafe's Jev model (`MODEL` in `src/lib/library/evergreenRule.ts`, pinned to a release) in a request of its own, up to `REQUEST_CONCURRENCY` (8) at once. A line ending in a colon and the list items after it that carry no full stop, `!` or `?` make one sentence, since an item such as "Norway" says nothing without the line that introduces it. The request's state holds the sentence and its part (`title`, `description`, `section heading` or `section text`) and nothing else. Five Nouls ask about it. `stale` asks whether a data refresh could make the sentence false or out of date. `value`, `ranking`, `change` and `period` ask whether it states a figure, an order, a movement or a dated result, each with structured criteria and examples, and the highest of them names the claim's kind. The criteria count text that names the kind of view without stating the result, such as "Latest data", "Top 10 recipients" or "Trend in aid to agriculture", as evergreen.
+The text of a live Library artifact says what the data measures and leaves the figures to the data, which refreshes while the text stays. Each publish and text edit sends every sentence to TypeSafe's Jev model (`src/lib/library/evergreen.ts`, `evergreenRule.ts`):
 
-`decide` refuses a sentence when its `stale` Noul is at least `T_HIGH` (0.8) and its highest kind Noul at least `T_KIND` (0.5). A title or section heading that names a range of years ("2013 to 2022", "2000–2023", "between 2016 and 2021") is refused in code whatever the answers, since the chart outgrows the range when new data arrive. So is one that names a single year as the data's period, as the object of "in", "for", "during", "as of" or "at end" ("Total ODA in 2023") or after a closing comma, colon or dash ("Bilateral giving by member, 2023"). A year after "since", "from", "compared with", "relative to", "before", "after", "base year" or "prices", or before "prices" or "dollars", is a base or a start, and one after "target", "goal", "agenda" or "deadline" dates a goal. Neither counts (`namesDataYear`). Both year rules apply only while some data card's periods can move. When any sentence of the text names a year from 1900 to 2099 (`namesYear`), the check reads each data card's `period_mode` from dfo-apis (`GET /api/presentation/components/{id}?revision={n}`, `allPeriodsFixed` in `src/lib/library/periods.ts`). The publish reads the cards it shares, and an edit reads the slots of the artifact's share. When every card is `fixed`, as with a chart pinned to 2023, the year rules spare the title and headings, and the `period` Noul names no claim, since a fixed period cannot go stale. A sentence then passes without a warning unless its `value`, `ranking` or `change` Noul is at least `T_KIND`, and with one that high it warns or is refused by its `stale` Noul as any sentence is. A missing or unknown `period_mode` (`mode_missing`, `mode_unknown`), a card with no revision (`no_revision`), no data card (`no_cards`), a refusal, or no answer within `PERIOD_DEADLINE_MS` (3 s) counts as rolling and is logged as `library_period_mode_unknown` with that `cause`. The reads run beside the TypeSafe requests, inside `CHECK_DEADLINE_MS`. Years in a description or section text are left to Jev. A refused sentence makes the route answer 400 `not_evergreen` with one entry per sentence in `errors`. Each entry holds `pointer` (the field, as `/content`), `start` and `end` (offsets into the field as the server stores it), `quote`, `kind` and `reason`. A sentence passes with a warning when its `stale` Noul is between `T_LOW` (0.3) and `T_HIGH`, or at least `T_HIGH` with no kind Noul at `T_KIND`. The publish's 201 or 200, the edit's 200 and the 400 all carry `warnings`, a list of `{ pointer, start, end, quote, kind }`. An edit checks only the fields it changes. Nothing is stored and no share is made until the text passes.
+- A sentence that a data refresh would make false is refused with 400 `not_evergreen`. A doubtful one passes with a warning.
+- A title or heading that names a data year is refused in code, unless every card's period is fixed. A year that is a base, a start, or a target passes.
+- A snapshot's text is not checked, since its data stays as published.
 
-The check fails closed, and publishing stays closed until TypeSafe answers again. Without `TYPESAFE_API_KEY`, or when TypeSafe times out, rate-limits, fails, answers with another model or leaves a question unanswered, the route answers 503 `evergreen_check_unavailable` with `Retry-After: 5`. Each request gets one retry, which ignores a longer `Retry-After`, and the whole check stops after `CHECK_DEADLINE_MS` (12 s). When TypeSafe refuses the text itself, with a 400 or a 413, the route answers 502 `evergreen_check_refused`, which a retry would not mend. Any other 4xx answers 503. Text of more than `MAX_CANDIDATES` (160) sentences in all is refused before any call, with 400 `evergreen_too_long` at the field that passes the limit and the limit in `limit`. That is 20 rounds of 8 requests, which at the recorded 95th-percentile request time of 0.29 s take about 6 s. Only the publish and edit routes call TypeSafe, so the server starts and every page works without the key. The log lines carry no text. Each names the artifact by its id on an edit or its publish key on a publish. `library_evergreen_unavailable` and `library_evergreen_refused` give the cause (`missing_key` without the key) and status. `library_evergreen_not_evergreen` logs each refused sentence and `library_evergreen_doubt` each warned one, with the field, offsets, kind and all five Nouls in `nouls`, and the refusal also names its `rule` (`nouls`, `year_range` or `data_year`).
+The check fails closed. Without `TYPESAFE_API_KEY`, or while TypeSafe does not answer, a publish or text edit answers 503 `evergreen_check_unavailable` and logs `library_evergreen_unavailable` with the cause. The rest of the site does not use the key.
 
-The thresholds are fitted on the dev set of 294 sentences, 219 of them evergreen. Of these, 73 come from `src/lib/library/test/evergreen/labelled.json`, sentences in the style of Studio text, less the 10 the criteria quote. The other 221 are the sentences of the 45 whole artifacts in `eval-candidates.json` and `eval-additions.json`, labelled in `eval-labelled.json` and `eval-additions-labelled.json` as the routes split them. Errors, as false blocks and misses, by threshold:
-
-| `T_HIGH` | `T_KIND` 0 | 0.25 to 0.45 | 0.50  | 0.55  | 0.60  |
-| -------- | ---------- | ------------ | ----- | ----- | ----- |
-| 0.70     | 5 / 1      | 1 / 2        | 1 / 2 | 1 / 2 | 0 / 3 |
-| 0.75     | 4 / 1      | 0 / 2        | 0 / 2 | 0 / 2 | 0 / 3 |
-| 0.80     | 4 / 1      | 0 / 2        | 0 / 2 | 0 / 2 | 0 / 3 |
-| 0.85     | 4 / 1      | 0 / 2        | 0 / 2 | 0 / 2 | 0 / 3 |
-| 0.90     | 1 / 3      | 0 / 4        | 0 / 4 | 0 / 4 | 0 / 5 |
-
-`T_HIGH` 0.8 and `T_KIND` 0.5 sit inside the flat region. `T_KIND` 0 is the refresh Noul alone. The two misses both warn: "The figure for 2024 is preliminary and may be revised." (`stale` 0.57) and "Adaptation finance is still far below what countries need." (`stale` 0.92, no kind Noul above 0.1). Every one of the 24 artifacts with a claim has a refused sentence, and none of the 21 evergreen artifacts does. Asked five times, no sentence's refusal changed. `stale` Nouls moved by up to 0.19, and 256 of 294 stayed within 0.05.
-
-Two held-out sets, which no fit reads, check the rule on artifacts that share no sentence with the dev set or with each other, each labelled blind by a second model. The figures below replay their recordings through the check as it ships, at 0.8 and 0.5.
-
-`holdout-candidates.json` holds 30 artifacts, labelled in `holdout-labelled.json`, covering definition lists, lists under a lead-in, years in titles, "latest" and "top" labels, and noun-phrase titles. Of their 128 sentences, 18 are not evergreen. The check refuses 2 of 110 evergreen sentences (1.8%), both descriptions that name a top list ("The recipients that took the most bilateral aid in one year."), and lets 1 of 18 claims through (6%), the heading "Recent rise", with a warning. Every one of the 18 artifacts with a claim is refused, and 1 of 12 evergreen artifacts is refused, on its description.
-
-`holdout2-candidates.json` holds 21 artifacts, labelled in `holdout2-labelled.json`. Half name a year in a title or heading as the data's period, a base year, a range, the date of a method or an edition, or the latest year, and the rest are ordinary artifacts. Of their 87 sentences, 11 are not evergreen. The check refuses 1 of 76 evergreen sentences (1.3%), the heading "Why the line breaks in 2018", whose year dates a method and which `namesDataYear` reads as a period. It lets 1 of 11 claims through (9%), the title "Debt statistics, 2024 edition" (`stale` 0.52), with a warning. 9 of the 10 artifacts with a claim are refused, and the one that passes warns on its missed title. 1 of 11 evergreen artifacts is refused, on that heading.
-
-`TYPESAFE_API_KEY=<dev key> node scripts/fit-evergreen.mjs` sends every dev sentence as the routes do, writes the answers and the model to `recorded.json` and `eval-recorded.json`, and prints the errors for each pair of thresholds. `node scripts/fit-evergreen.mjs --sweep` prints the same from the recordings with no call. `--holdout` and `--holdout2` send a held-out set, write `holdout-recorded.json` or `holdout2-recorded.json` and print the errors at `T_HIGH` and `T_KIND`, and with `--sweep` they reprint them with no call.
-
-`src/lib/library/test/evergreenReplay.test.ts` and `src/lib/library/test/evergreenEvalReplay.test.ts` replay the four recordings in CI against the lists of sentences the rule is known to misjudge (`KNOWN` and `known`). A change to `MODEL`, to the questions, to the sentence splitting or to the thresholds changes the requests' digests or the decisions, and fails until the sets are recorded again or the lists updated.
+The thresholds are fitted on the labelled sentences in `src/lib/library/test/evergreen/`. Two held-out sets check them, and no fit reads those. A change to `MODEL`, the questions, the sentence splitting, or the thresholds fails the replay tests until the sets are recorded again with `TYPESAFE_API_KEY=<dev key> node scripts/fit-evergreen.mjs`, then with `--holdout` and `--holdout2`. `--sweep` prints the errors with no call. The lists of known errors in the tests (`KNOWN` and `known`) change with them.
 
 ### Prototypes
 
-`prototypes/` lives on the `prototypes` branch and builds and deploys apart from the website. `deploy-prototypes.yml` publishes that branch to `developmentfinance.org/prototypes*` on each push to it and previews pull requests into it. `prototypes-sync.yml` merges every push to `dev` into `prototypes`, opening a pull request when the merge conflicts or touches `.github/workflows/`, and `prototypes-daily.yml` rebuilds it every morning so its figures follow DFO. `deploy.yml` and `deploy-prod.yml` ignore `prototypes/`. Branch from `prototypes` to work on a prototype; its `prototypes/README.md` covers adding one, building and previewing locally, and the deploy secrets.
+`prototypes/` lives on the `prototypes` branch, and `deploy-prototypes.yml` publishes it at `developmentfinance.org/prototypes*`. Branch from `prototypes` to work on one, and read its `prototypes/README.md`. `prototypes-sync.yml` merges every push to `dev` into that branch. When the merge conflicts or touches `.github/workflows/`, it opens a pull request for a person to finish with a merge commit.
 
 ## Docs corpus
 
-The site serves `/docs`, the Markdown twins, the llms files and docs search from one corpus, in the layout of the docs corpus contract (`docs/contracts/docs-corpus.md` in the `dfo-docs` repository). Two settings choose where it comes from, read in this order:
+The site serves `/docs`, the Markdown twins, the llms files, docs search, and the Roadmap page from one corpus, which the `dfo-docs` repository builds (its `docs/contracts/docs-corpus.md` has the layout). Two settings say where it is, and the first wins:
 
-- `DOCS_BUCKET` names the bucket the `dfo-docs` publisher writes: a bucket name or `gs://<name>` on Cloud Run, or a `file://` URL or absolute path for a directory laid out the same way. The site serves the version that `current.json` names.
-- `DOCS_CORPUS_DIR` names a corpus directory, read once per process.
+- `DOCS_BUCKET`: the bucket the publisher writes, as a name or `gs://<name>` on Cloud Run, or a `file://` URL or absolute path laid out the same way. The site serves the version that `current.json` names.
+- `DOCS_CORPUS_DIR`: a corpus directory, read once per process. For a local run, the absolute path of `src/lib/docs/test/fixtures/corpus`.
 
-With neither set, the docs pages, Markdown twins, llms files, docs search and skill zips answer 503, the first such request logs a `docs_corpus_unconfigured` line, the Roadmap page fails and its vote writes answer 503, and the rest of the site works. A production server refuses to start without one of the two (`src/instrumentation.ts`). At startup the server loads the served corpus before it takes requests, waiting up to 8 s (`DOCS_LOAD_WAIT_MS` in `src/instrumentation.ts`, run by `awaitDocsWarmup` in `src/lib/docs/source/warmup.ts`), and logs a warning when the load fails or outlasts the wait. After a timeout the load keeps running and the first docs request waits for it. After a failure with `DOCS_BUCKET`, docs requests answer 500 until the pointer's 60 s check interval has passed, even when the bucket has recovered, and the first request after that loads the corpus again. After a failure with `DOCS_CORPUS_DIR`, the first docs request opens the directory again. Next opens the port before that wait ends and holds requests until it does, so Cloud Run's HTTP startup probe on `/robots.txt` keeps a new instance out of traffic, and on full CPU, until the corpus has loaded. For a local run without a published corpus, set `DOCS_CORPUS_DIR` to the absolute path of the fixture corpus, `src/lib/docs/test/fixtures/corpus`.
-
-The Roadmap page (`/data/roadmap`) and `POST /api/roadmap/votes` read the roadmap from the same corpus version, the `roadmap.json` and `roadmap/<track>.json` files the contract describes, through `src/lib/roadmap/`. The docs pointer refuses a version whose roadmap breaks its schemas, as it refuses a page that fails to compile. A version without a roadmap still serves the docs, and every instance treats it alike: the Roadmap page answers 200 with a "roadmap unavailable" line and a `noindex` robots tag, vote writes answer 503 with a `roadmap_votes_unavailable` line, and a `roadmap_missing` line goes to the log at ERROR, once per version and then at most once a minute. While no corpus loads, the Roadmap page fails as the docs pages do, and vote writes answer 503.
-
-The page keeps its state in the query (`view`, `tab`, `filter`, `release`), so `/data/roadmap?view=released&tab=<track>&release=<id>` is a release's permalink, with the release's title and description in its metadata (`src/lib/roadmap/released.ts`). Release and category links always name the track, so they survive a reordering of the tracks. `/data/roadmap/released.md` is the Markdown twin of the Released view, every track or the one `?tab=` names, narrowed by `?filter=`. The page's copy button builds the same Markdown from the roadmap the page rendered, so it copies what the reader sees. Reads of the twin log `docs_read` like the docs twins.
-
-The header, footer, Build tools and API keys links into the docs come from a fixed list in `src/lib/docs/nav.ts`, so the root layout never reads the corpus and a corpus outage costs only the docs routes and the Roadmap page. Each path in that list is in `required-pages.yaml` in `dfo-docs`, whose publish refuses a corpus that lacks one, and refuses a version that drops a page the live version serves without a redirect. The sitemap lists the pages of the live corpus, and leaves them out with a logged line when the corpus cannot load.
-
-The docs home (`DocsHome`) links to a second fixed list of pages, `DOCS_HOME_JOBS`, `DOCS_HOME_MACHINES` and `DOCS_HOME_SETUP_PATHS` in `src/lib/docs/layout/home.ts`, and takes each link's title and note from the page's title and description. Each of those paths belongs in `required-pages.yaml` with `used_by: docs home`, so add a path there before linking to it. A path the live corpus lacks drops out of the home, a group left with no links shows nothing, and the first request on that version logs a `docs_home_pages_missing` line.
-
-With `DOCS_BUCKET` set, the first docs request reads `current.json` and loads the version it names, so a bucket outage costs only the docs routes and the Roadmap page. After that, a docs request that finds the pointer more than 60 s old starts one check and is answered from the live version while the check runs. A new version is unpacked into its own directory under the system's temporary directory, and every page is opened and compiled before the site serves it, the pages of a held blog included. The site keeps the live version and logs a `docs_corpus_refused` line at ERROR when the pointer cannot be read or the new version fails a check: an archive that does not match the pointer's SHA-256, a broken archive, another contract version, a page that does not parse or compile, a page body whose server components throw. That last check renders each served page's body through React's server component renderer, as a request does (`prerenderPageBody` in `src/components/organisms/DocsShell/pageBody.tsx`, run by `renderCorpusPages` in `src/lib/docs/source/prerender.ts`). Client components, such as tab sets, code blocks and diagrams, run only when a request renders the page to HTML, so a client component that throws is outside the check. The compiled pages are kept for the pages to serve. It logs `docs_corpus_loaded` when it moves to a version. It does not download a refused archive again while `current.json` names it, and each check (the first docs request after 60 s) logs the same `docs_corpus_refused` line again, so the alert on that line stays open until the pointer names another version. An instance with no live version whose pointer names a version it refuses loads the pointer's `previous` version instead and logs `docs_corpus_loaded` with `fallback: true`; when neither loads, docs requests answer 500 at once until 60 s have passed. `src/lib/docs/source/pointer.ts` holds the rules.
-
-`GET /api/docs/corpus` is the route an uptime check calls. Cloud Run throttles the CPU of an idle instance, so a check started beside a page request can stall once the page has answered. This route waits for the check. When 60 s have passed since the last check it runs one, when a check is running it joins it, and otherwise it answers from the last check, so calls inside the interval read nothing from the bucket. It answers `{ "live_version", "pointer_version", "fallback" }` with `Cache-Control: no-store`: 200 when the site serves the version `current.json` names, and 503 when it serves a fallback (a refused version, or a pointer it cannot read) or has no corpus. With `DOCS_CORPUS_DIR` it answers 200 with the directory's version and a null `pointer_version`. The route writes no log line of its own. A due check logs as any check does, so a probe once a minute keeps a refused version's `docs_corpus_refused` lines coming. `src/lib/docs/source/corpusStatus.ts` holds the handler.
-
-The skill zips at `/docs/<path>.zip` come from the live version's `files/` in the bucket (`src/app/docs-files`), or from the `DOCS_CORPUS_DIR` corpus, where they sit at their paths.
-
-Cloud Run reads the bucket with the runtime service account's token from the metadata server, so a `gs://` bucket works only there. For a local run, publish a corpus to a directory and point the site at it:
+With neither, the docs routes answer 503, and a production server refuses to start. A `gs://` bucket works only on Cloud Run, since the site reads it with the metadata server's token. To serve your own corpus locally:
 
 ```bash
-# in dfo-docs: build a corpus, then publish it into a directory bucket
+# in dfo-docs
 uv run dfo-docs-publish --site-out <corpus dir> --bucket /tmp/docs-bucket
 # in the website
 DOCS_BUCKET=file:///tmp/docs-bucket just start
 ```
 
-`pnpm test:docs` checks a running site against the URL list of the fixture corpus, `src/lib/docs/test/fixtures/corpus-urls.json`, so the site under test serves that corpus through `DOCS_CORPUS_DIR`, as `node e2e/docs/local.ts` does: it starts the production build on that corpus and a throwaway database, runs the test, and is CI's "Docs URLs" step. With `DOCS_E2E_BUCKET_DIR` set to the directory the site reads, it also publishes a new version there, checks that the site serves it within a check interval, checks that a corrupt version after it is refused, then puts the pointer back and removes the versions it wrote.
+The server checks the pointer at most every 60 s, when a docs request comes, and answers from the live version meanwhile. It opens and compiles every page of a new version before it serves it. What the log says:
+
+- `docs_corpus_loaded`: the site moved to a version. With `fallback: true` it refused the pointer's version at startup and serves the `previous` one.
+- `docs_corpus_refused` (ERROR): the pointer cannot be read or the new version fails a check, and the site keeps the live version. A refused version is not tried again while the pointer names it, so the line and its alert repeat until the pointer names another version.
+- `roadmap_missing` (ERROR): the version has no roadmap. The docs work, the Roadmap page says that the roadmap is unavailable, and votes answer 503.
+- `docs_home_pages_missing`: the docs home links to a page that the version lacks, and leaves the link out.
+
+When no version loads, docs requests answer 500, and the site tries again after 60 s.
+
+An uptime check calls `GET /api/docs/corpus`. It answers 200 when the site serves the version that `current.json` names, and 503 when it serves a fallback or nothing.
+
+A page that the site links to from outside `/docs` is listed in `src/lib/docs/nav.ts`, and one that the docs home links to in `src/lib/docs/layout/home.ts`. Add its path to `required-pages.yaml` in `dfo-docs` first (`used_by: docs home` for the home), since the publisher refuses a corpus without a required page. The lists are fixed so that a corpus outage costs only the docs and the Roadmap page.
+
+`pnpm test:docs` checks a running site against the fixture corpus's URLs. `node e2e/docs/local.ts` starts the production build on that corpus and runs it, as CI does.
 
 ## Docs layout
 
-The docs pages render in the Fumadocs docs layout (`DocsShell` in `src/components/organisms/DocsShell`, which each docs page renders around its body): area tabs under the site header, a sidebar with the docs search button, and the page with its outline.
-
-The area tabs come from the `tabs` list in the corpus's root `meta.json` (`{ "title", "icon", "paths" }` rows, docs corpus contract "Tabs"). A page belongs to the tab whose `paths` entry is its longest prefix on path-segment boundaries, and the docs home belongs to none. Each tab that holds a page becomes a root folder of the page tree, so the sidebar shows the tree of the current page's tab, and a tab with no pages is hidden. A corpus with no `tabs` list shows one sidebar over the whole tree and no tab row. `tabbedTree` in `src/lib/docs/layout/tabs.ts` holds the rules. A tab's `icon` names a site icon (`Icon`); a name the site lacks shows no icon.
-
-The API reference at `/docs/reference/api`, built from dfo-apis's `/v2` contract (`GET /v2/openapi.json`, `src/lib/docs/reference`), is served only while `DOCS_API_REFERENCE` is `on` (`apiReferenceServed` in `src/lib/docs/reference/reference.ts`). Otherwise its pages and twins answer 404, it leaves the Reference tab, docs search, the sitemap and llms.txt, the Try-it proxy at `/api/docs/playground` answers 404, and the site never reads the OpenAPI document. The address of a v1 operation's page redirects to the `/v2` operation that does its work (`movedOperation` in `src/lib/docs/reference/reference.ts`), and one with no successor answers 404.
-
-The Technical blog, the corpus's `tech-blog` folder, is served once the corpus holds a finished essay: a page with `template: essay` and no `status: draft` (`essaysPublished` in `src/lib/docs/source/essays.ts`). Until then `openDocsCorpus` leaves the folder out, so its tab is hidden and its pages, twins and RSS feed answer 404. Publishing the first finished essay brings the blog in with that corpus version.
-
-Below 768 px, where Fumadocs turns its sidebar into a drawer, a docs bar under the site header shows the reader's place ("Docs › Reference › API") and opens the drawer (`DocsBar` in `src/components/organisms/DocsShell/DocsBar.tsx`). The drawer starts with the docs search box, then the area tabs, then the page tree.
+- The area tabs come from the `tabs` list in the corpus's root `meta.json` (`src/lib/docs/layout/tabs.ts`).
+- The API reference at `/docs/reference/api` is served only while `DOCS_API_REFERENCE` is `on`. Otherwise its pages and its Try-it proxy answer 404, and the site never reads the API's OpenAPI document.
+- The Technical blog (`tech-blog`) is hidden until the corpus has a page with `template: essay` and no `status: draft`. Publishing that page shows it, with no website release.
 
 ## Docs search
 
-`GET /api/docs/search?query=<text>&limit=<n>` searches the docs corpus the site serves. It feeds the docs search box (`DocsSearchBox`). `query` holds 1 to 200 characters and `limit` is 1 to 20 pages (default 8). The answer is JSON:
-
-```json
-{
-    "query": "share embed",
-    "version": "20261203T090000Z-4c73448",
-    "results": [
-        {
-            "title": "Share live data or a snapshot",
-            "url": "/docs/build/share#live-or-snapshot",
-            "twin": "/docs/build/share.md",
-            "section": "Build with the DFO",
-            "heading": "Live or snapshot",
-            "excerpt": "A live link reads the data each time it opens.",
-            "sections": [
-                {
-                    "url": "/docs/build/share#live-or-snapshot",
-                    "path": ["Live or snapshot"],
-                    "excerpt": "A live link reads the data each time it opens."
-                }
-            ]
-        }
-    ]
-}
-```
-
-`results` lists one entry per page, best first. `url` carries the matched heading's anchor when there is one. `twin` is the page's Markdown twin, and null for a page that links out to an external package's docs. `section` is the top-level docs section, null for a page at the top. `heading` is null for a passage above the page's first heading. `excerpt` is plain prose of about 160 characters around the first matched word, with the corpus's alert and tab syntax removed. `sections` lists up to three matched sections of the page, best first, the first being `url`, `heading` and `excerpt`. Each section has its `url`, its heading `path` (from the first heading below the page title down to its own, empty above the first heading) and its `excerpt`. `version` names the corpus the results come from.
-
-The index lives in memory, one per corpus object (`src/lib/docs/search/`). The first search after a new corpus loads builds it. The route takes no API key and counts against no visitor allowance. Each address gets `RATE_LIMIT_DOCS_SEARCH` calls per rate-limit window (default 300), on a counter of its own. A call over it answers 429 `rate_limited` with `Retry-After`, and a bad `query` or `limit` answers 400 `request_invalid`.
-
-## Scripts
-
-| Script                    | What it does                                                       |
-| ------------------------- | ------------------------------------------------------------------ |
-| `pnpm dev`                | Dev server (Turbopack)                                             |
-| `pnpm build`              | Production build (standalone output)                               |
-| `pnpm start`              | Serve the production build                                         |
-| `pnpm lint`               | ESLint                                                             |
-| `pnpm typecheck`          | `tsc --noEmit`                                                     |
-| `pnpm test`               | Migration integration tests (`just db-up` first)                   |
-| `pnpm test:studio-replay` | Recorded Studio conversations on both layouts (`pnpm build` first) |
-| `pnpm lint:css`           | Stylelint (SCSS, BEM pattern)                                      |
-| `pnpm lint:css:fix`       | Stylelint with autofix                                             |
-| `pnpm format`             | Prettier over `src/`                                               |
-| `pnpm optimize:svg`       | SVGO over `src/assets` (run after adding)                          |
-| `pnpm db:generate`        | Generate a migration from `db/schema.ts`                           |
-| `pnpm db:migrate:local`   | Apply migrations to the local database                             |
+`GET /api/docs/search?query=<text>&limit=<n>` feeds the docs search box. It takes no API key. Each address gets `RATE_LIMIT_DOCS_SEARCH` calls per window on a counter of its own, high because one address can have many readers.
 
 ## Studio replay test
 
-`pnpm test:studio-replay` plays every recorded Studio conversation in `e2e/studio-replay/fixtures/` to its end on both layouts, `?studio=classic` and `?studio=prompt`, against the production build. It starts the standalone server on a free localhost port with a made-up environment that reaches nothing, opens each conversation in headless Chromium, and answers every request the page makes from the recording, so no model, harness or search service runs. A run fails on a console error, a page error, a request no route answers, a request the recording did not expect, or a page that does not show what the recording says. The page must show the plan or question at each pause, and at the end as many cards as the last canvas holds and the start of the last reply. `pnpm test` leaves it out. CI's `replay` job runs it after its build.
-
-The same run plays the chart on the Prompt layout at a phone's width and with reduced motion, card changes through the page's own controls (`e2e/studio-replay/regressions.ts`), with the harness's answers built from the recorded cards (`changes.ts`), and placeholders for coming cards (`placeholders.ts`), from recordings with the contract's `coming`, `placeholder_id` and `expected_cards` members added (`coming.ts`). `cardSources.ts` checks that number, chart, and table cards show long source names in full at 1440 and 390 px. A reply shown twice, a placeholder left at the end of a turn, and a second turn or answer request while a stream is open also fail it. The server starts only on a migrated database, and two of the runs need a signed-in reader, since only an account's page saves its conversation and reads the harness's state. `account.ts` creates a database of the run's own on the Postgres that `pnpm test` uses (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`), migrates it, adds a test account with one session, and drops it at the end. The account, its session token and the site's auth secret are made per run and appear in no output. Without a reachable Postgres the run fails and names the variables to set. A signed-out page carries the cookie of a verified guest.
-
-`routes.test.ts` in the same directory asks the built site for the Studio card, share and guest addresses over a stub dfo-apis, and checks the handler that answers each once the rewrites in `next.config.ts` and `src/proxy.ts` have run.
-
-Run it locally after `pnpm build`, or with `just studio-replay`, which builds first, with the `PG*` variables you give `pnpm test`. It takes about three minutes. `STUDIO_REPLAY_SHARD=i/n` runs the i-th test and every n-th after it, in the order the file declares them, so the runs for `1/n` to `n/n` together play every test once. CI runs `1/2` and `2/2` in parallel. A value other than `i/n` with `1 <= i <= n` fails the run before any test starts. Before the first run, install the browser with `pnpm exec playwright-core install --only-shell chromium`.
+`pnpm test:studio-replay` plays the recorded conversations in `e2e/studio-replay/fixtures/` on both layouts, in headless Chromium against the production build, with no model or harness. Run it after `pnpm build`, or use `just studio-replay`, which builds first. It needs the same Postgres as `pnpm test`, and the browser once: `pnpm exec playwright-core install --only-shell chromium`. `STUDIO_REPLAY_SHARD=i/n` runs one of `n` parts.
 
 ### Record or edit a scenario
 
-A fixture is one conversation: its name, a description, and its turns, each with the question the test types and the harness's stream in segments. The first segment answers the question's `POST /api/studio/turn`. Each later segment answers the `POST /api/studio/interrupt` the page sends at the pause the segment before it ended on, a plan (`plan.proposed`) or a clarifying question (`elicitation.request`), and carries `act`, how the test answers that pause (`{ "kind": "approve" }`, or `{ "kind": "answer", "picks": { "q1": "<option label>" } }`), and `expect`, the members the interrupt request must carry. Frames are the harness's `data:` frames in the order it sent them.
-
-To record one, run the stack (`just stack`), send the question from Studio, and save each response body of `/api/studio/turn` and `/api/studio/interrupt` from the browser's network panel or with `curl -N`. Then:
+Run `just stack`, send the question from Studio, and save each response body of `/api/studio/turn` and `/api/studio/interrupt`. Then:
 
 ```sh
 node e2e/studio-replay/fromStream.ts <name> "<question>" turn.sse [interrupt.sse ...] > e2e/studio-replay/fixtures/<name>.json
 ```
 
-Add `act` and `expect` to each later segment, a `description`, further turns by hand, and the name to `SCENARIOS` in `e2e/studio-replay/scenario.ts`. The repository is public, so before committing a fixture, reword any question a person typed unless it is one of the landing page's examples (`src/lib/studio/examples.ts`), and search it for credentials, tokens, email addresses, internal hostnames and session links. Keep every value as the harness sent it.
+Add a `description`, and to each later segment `act` (how the test answers the pause) and `expect` (what the request must contain), as the other fixtures do. Add the name to `SCENARIOS` in `e2e/studio-replay/scenario.ts`. Keep every other value as the harness sent it.
+
+The repository is public. Before committing a fixture, reword any question that a person typed, and search it for credentials, tokens, email addresses, internal hostnames, and session links.
 
 ## Visual checks
 
-`pnpm test:visual --base <url> --head <url>` screenshots the same routes on two running servers and counts the pixels that differ, so a styling change needs no committed baseline. Build the base revision and the head revision, start each on its own port with the same environment (the same `.env.local`, or the same `API_KEYS_ENABLED=false VISITOR_LIMITS_ENABLED=false` and database), and run:
+`pnpm test:visual` compares the pixels of the same routes on two running servers, so a styling change needs no committed baseline. Build and start the base and the head revision on two ports with the same environment, then:
 
 ```sh
 pnpm test:visual --base http://localhost:3201 --head http://localhost:3202
 ```
 
-The command refuses to run when `--base` and `--head` share an origin. It captures the routes in `e2e/visual/routes.ts` (home, docs, a deep docs page, data, sources, about, AI policy, Studio, an embed 404 and the site 404) and one scripted capture that opens `/docs`, follows the header's home link and shoots the page after the client navigation. That capture sets a window marker before the click and fails when the marker is gone on `/`, which means the link did a hard navigation. Each capture runs at 1440x900 and 390x844 in headless Chromium with reduced motion, loaded fonts, an idle network, and classic scrollbars drawn.
-
-Each route declares the status of its main document (200, or 404 for the two 404 routes). A capture fails when either server answers another status, when a page raises a `pageerror`, when the page size differs between the servers, or when a mask matches no element.
-
-Parts of the site animate or draw at random: the home page's canvas and Studio's example questions. They carry a `data-visual-noise` attribute, which the harness paints over, and `Math.random` is seeded. Other noise is measured. A capture shoots the base twice and the head once, one after the other, and the pixels that differ between the two base shots form a noise mask that the head comparison leaves out.
-
-A capture passes when no more than `--max-pixels <n>` pixels differ outside the masks and the noise (default `0`). `--out <dir>` sets the report directory (default `visual-report`, ignored by git). The directory holds `<route>-<viewport>.base.png`, `.head.png` and `.diff.png` for each capture and a `summary.json` with each capture's differing and noise pixel counts and its result. The command exits 1 when a capture fails, and 2 on bad arguments. The browser installs as for the Studio replay test.
+The routes are in `e2e/visual/routes.ts`. `--max-pixels <n>` allows a difference (default 0), and the report goes to `visual-report/` or `--out <dir>`. Put `data-visual-noise` on an element that animates or draws at random, and the check paints over it.
 
 ## Contract copies
 
-The site imports no DFO client package. It declares the bodies it reads: `src/lib/search/v2/types.ts` holds the `/v2` ones, `src/lib/search/v1Wire.ts` the v1 search and dataset bodies that stored shares hold and old links are read from, `src/lib/graph/wire.ts` the source documents, and `src/lib/search/catalogue.ts` the search catalogue.
+The site imports no DFO client package. It declares the bodies it reads, and three files are copied from the apis repository and formatted with Prettier:
 
-Three files are copied from the apis repository and formatted with Prettier:
+| Copy                                                          | File in apis                            |
+| ------------------------------------------------------------- | --------------------------------------- |
+| `src/lib/proxy/proxy-codes.json`                              | `contract/client/proxy-codes.json`      |
+| `src/lib/proxy/route-tombstones.json`                         | `contract/client/route-tombstones.json` |
+| `src/lib/search/v2/test/fixtures/runtime-openapi.strict.json` | `contract/v2/openapi.strict.json`       |
 
-- `src/lib/proxy/proxy-codes.json` and `src/lib/proxy/route-tombstones.json`, from the files of the same names in `contract/client/` or, at a revision without that directory, in `packages/client-contract/src/dfo_client_contract/`. The proxy serves its own codes and retired routes from them.
-- `src/lib/search/v2/test/fixtures/runtime-openapi.strict.json`, from `contract/v2/openapi.strict.json`. Tests check the declared `/v2` types, the fixtures and the replies they serve against it.
+To update them, copy all three from one commit on apis' `v2`, run Prettier on them, and write the commit's full hash in `src/lib/proxy/contract-source.json`. At a commit without `contract/client/`, the first two are in `packages/client-contract/src/dfo_client_contract/`.
 
-`src/lib/proxy/contract-source.json` names the apis commit all three come from. To update them, copy the three files from one commit on apis' `v2`, run Prettier on them, and write the commit's full hash there. `just check-contract-copies` checks the hash's form. CI runs `pnpm check:contract-copies --upstream v2`, or `--upstream main` for a pull request into `main`, which reads GitHub through `gh` and fails unless the branch holds the commit, each copy holds the same JSON as its file at that commit, and the proxy codes match the branch's own. A proxy code changed on that branch therefore fails CI here until the copies are updated.
+`just check-contract-copies` checks only the form of the hash. CI runs `pnpm check:contract-copies --upstream v2`, or `--upstream main` for a pull request into `main`. It fails unless that branch has the commit, each copy equals its file there, and the proxy codes equal the branch's latest. So a proxy code changed in apis fails CI here until the copies are updated.
 
 ## Conventions
 
-- Styles: global partials live in `src/styles` (`_variables`, `_mixins`, `_breakpoints`, …). They are on the Sass load path, so import them from anywhere as `@use "variables" as *;` with no relative paths. Fluid rem sizing, `html { font-size: vw(16px) }`, scales the whole layout with the viewport (separate bases for desktop, tablet and phone, see `$widths`). Size things with `rem()` and `@include font-size()`, and write every design px value as `rem(x)`. Breakpoints are `@include breakpoint(phone)` (< 660px) and `@include breakpoint(tablet)` (660–1023px).
-- Tailwind is for the docs pages only. `src/app/(site)/docs/docs.css` compiles Tailwind v4 (`@tailwindcss/postcss`, `postcss.config.mjs`) with `source(none)`, and its `@source` lines name the only files it scans: `src/app/(site)/docs` and `src/components/organisms/DocsShell`. Write Tailwind classes there and nowhere else; every other component uses its SCSS module. Next keeps a route's stylesheet after a client navigation away from it, so no rule in `docs.css` may match markup outside the docs layout: key a rule to `[data-docs-scope]`, which `DocsShell` renders, or to a Fumadocs id. Tailwind's preflight and Fumadocs' base rules come in through `preflight.scoped.css` and `fumadocs-base.scoped.css`, which `node scripts/scope-docs-css.mts` writes from the installed packages, each rule limited to `[data-docs-scope]`, Fumadocs' search panel (`#fd-search-dialog-content`, which portals to `<body>`), and their contents; run it after upgrading `tailwindcss` or `fumadocs-ui`, and `src/lib/docs/test/scopedCss.test.ts` fails until you do. Tailwind's colour palette is off, since its names (`--color-yellow-800`, `--color-white`) are site tokens: use the `fd-*` colours, which `docs.css` maps to the site tokens, or a token by name (`bg-(--color-sage)`). The site's reset (`_reset.scss` and the `*` block in `main.scss`) sits in the `reset` cascade layer, below Tailwind's layers. Unlayered site rules beat every Tailwind utility, so a site component inside the docs layout, such as `Icon`, keeps the sizes its SCSS module gives it unless an unlayered rule in `docs.css` sets them.
-- Colors and fonts: components use `var(--color-*)` and `var(--font-*)`, and do not use `$color-*` or `$font-*` directly. The custom properties are emitted once in `src/styles/_root.scss` from the SCSS palette in `_variables.scss`, so add new colors in both places. CSS vars let sections re-theme parts of the UI by overriding them locally (for example, the header changes theme depending on what is underneath it). SCSS variables are for what CSS vars cannot do: breakpoints, sizes, and `rem()` math.
-- Fonts: Outfit (300–800) and DM Mono (300–500), self-hosted via `@fontsource` and imported in `src/app/layout.tsx`.
-- Icons: put the SVG in `src/assets/svg/`, register it in the `icons` map in `src/components/atoms/Icon/Icon.tsx`, and use it as `<Icon name="arrow" />`. SVGR compiles SVGs to React components (Turbopack rule in `next.config.ts`), so use `stroke="currentColor"` for icons to inherit text color. Static image imports are disabled (`images.disableStaticImages`), so reference bitmaps from `public/` by URL.
-- Components: atomic design, `src/components/atoms|molecules|organisms/Name/Name.tsx` + `Name.module.scss`.
-- Buttons: use the `Button` atom (`src/components/atoms/Button`) for every button, and add new variants there. When a button has an icon, the icon renders in its own wrapper segment 1px next to the label (icon itself 20×20). Pass `icon="name"`, and give icon-only buttons an `aria-label`. Hover plays a one-shot swap (the arrow flies out in its own direction, a copy rides in, and the label words roll up with a stagger) driven by the `.swapping` class from JS. Timings live only in `Button.tsx` (`SWAP_MS`, `WORD_STAGGER_MS`, `HOVER_INTENT_MS`) and reach the SCSS via `--swap-duration` and `--word-stagger`. To make a whole card trigger its button's hover, put `data-button-zone` on the card, and the button listens there. Hover styles are gated behind `@media (hover: hover)` so touch screens do not get stuck hover states.
-- Animations use one system:
-    - _Reveals_ (`src/styles/_reveal.scss` + `useReveal` hook): attach `useReveal()` once per section (it returns the section ref), and mark elements with `data-reveal` (rise, fade and subtle scale), `data-reveal="text"` (no scale, for all text), `data-reveal-group` (card-style unit: container + inner cascade) or `data-reveal-group="trigger"` (shared trigger, container static). Stagger via `style={revealIndex(n)}`, with the global pace in `$reveal-stagger`. The entrance is a CSS animation that starts when the HTML is styled, so content above the fold paints before hydration and shows without JavaScript. The hook parks an element once it is fully off screen (`data-reveal-parked`: the hidden pose with no animation) and unparks it when it enters the viewport's middle band, which replays the entrance. Parking is an attribute, because React rewrites `className` wholesale on re-render and would wipe a class.
-    - _Text fill on scroll_: `SectionHeading` (label + h2, one continuous progression, per-section colors via `--section-label-color` and `--section-heading-color`) or the `TextFill` atom for any other text (`--text-fill-color`). Both are driven by `useFillProgress`, which lerps the displayed progress toward the scroll target so the fill trails the scroll smoothly. The scrub window lives in `utils/scroll.ts#travelProgress`.
-    - _Parallax and scroll work_: `useScrollFrame(callback)` (rAF-throttled scroll and resize, disabled by passing `null`), progress formulas in `utils/scroll.ts` (`centeredProgress`, `travelProgress`, `enterProgress`), `usePrefersReducedMotion()` for gating, and `useInView(ref)` for visibility flags. The header hides on scroll down and returns on scroll up (direction tracking in `Header.tsx`, same scroll frame as its theme probe).
-- Safe areas: the viewport is `viewport-fit: cover`. The page paints under the notch and home-indicator bands, and the fixed pieces (header, footer, Studio, drawers) pad by `env(safe-area-inset-*)` themselves.
+- **Styles.** The partials in `src/styles` are on the Sass load path (`@use "variables" as *;`). The root font size scales with the viewport, so write every design px value as `rem(x)`, or with `@include font-size()`. Breakpoints are `@include breakpoint(phone)` (under 660 px) and `@include breakpoint(tablet)` (660 to 1023 px).
+- **Tailwind.** Only `src/app/(site)/docs` and `src/components/organisms/DocsShell` use it.
+    - Next keeps a route's stylesheet after a client navigation, so key every rule in `docs.css` to `[data-docs-scope]` or a Fumadocs id.
+    - Use the `fd-*` colours or a site token by name (`bg-(--color-sage)`). Tailwind's palette is off, because its names are site tokens.
+    - Unlayered site rules beat every utility, so size a site component such as `Icon` inside the docs with an unlayered rule in `docs.css`.
+    - After upgrading `tailwindcss` or `fumadocs-ui`, run `node scripts/scope-docs-css.mts`. A test fails until you do.
+- **Colours and fonts.** Components use `var(--color-*)` and `var(--font-*)`, so that a section can re-theme its parts. Add a colour to both `_variables.scss` and `_root.scss`. Use SCSS variables only for breakpoints, sizes, and `rem()` maths.
+- **Icons.** Put the SVG in `src/assets/svg/`, use `stroke="currentColor"`, run `just optimize-svg`, and register it in the `icons` map of `src/components/atoms/Icon/Icon.tsx`. Static image imports are off, so refer to bitmaps in `public/` by URL.
+- **Buttons.** Use the `Button` atom for every button, and add variants there. Pass `icon="name"`, and give an icon-only button an `aria-label`. `data-button-zone` on a card makes the whole card trigger its button's hover. The timings are set in `Button.tsx` alone. Put hover styles behind `@media (hover: hover)`, so touch screens do not keep them.
+- **Motion.**
+    - Reveals: call `useReveal()` once per section, and mark elements with `data-reveal`, `data-reveal="text"` for text, `data-reveal-group` for a card, or `data-reveal-group="trigger"`. Stagger with `style={revealIndex(n)}`.
+    - Text fill on scroll: `SectionHeading`, or the `TextFill` atom for other text.
+    - Scroll work: `useScrollFrame(callback)`, with the progress formulas in `utils/scroll.ts`, `useInView(ref)` for visibility, and `usePrefersReducedMotion()` to turn motion off.
+- **Safe areas.** The viewport is `viewport-fit: cover`, so each fixed piece (header, footer, Studio, drawers) pads by `env(safe-area-inset-*)` itself.
 
 ## The v2 API
 
 The site reads dfo-apis through `/v2`, the citation links `/v/{cv}` and `/v/{cv}/data`, and the first-party `/internal/*` routes. It has no setting that turns a part of this off.
 
-- **The site's proof.** Every `/internal/*` call carries a Google ID token of the site's service account in `X-DFO-Service-Token` (`src/lib/apisAuth.ts`). dfo-apis must read that proof (`DATASETS_PRINCIPAL_SOURCE=account`) and give the account the `refresh` and `component_accounts` grants in `DATASETS_PRINCIPAL_ACCOUNTS`. A visitor's `/v2` call goes without the token, so it cannot gain those grants, except at the API's public address (`APIS_PUBLIC_ADDRESS`), where dfo-apis counts the call as the caller it names.
-- **Visitor tokens.** `DFO_TOKEN_SIGNING_KEY` and `DFO_TOKEN_ISSUER` sign the token that names a signed-in user or a guest on a `/v2` call. A production server refuses to start without them or with a key that cannot sign. Creating a component (`POST /v2/components`) needs an identity and an `Idempotency-Key` header, which the gateway passes through unchanged. A guest registers through `POST /api/guest`, which needs the two Turnstile keys and `CALLER_HMAC_KEY`. Without them Studio asks a signed-out visitor to sign in.
-- **API keys.** dfo-apis counts keyed `/v2` calls, one total for each account, and the account panel and the admin page read the usage from it (`src/lib/apiKeys/usage.ts`). The site counts the few keyed calls it answers elsewhere (`/openapi.json`, `/codes` and Studio card files) on its own counters. A usage reset clears both.
-- **Accounts and their components.** A sign-in moves a guest's pages to the account. It records the move in `guest_move` before it clears the guest's cookie, and the row goes once the API confirms the move. A move that fails is made at the account's next session read, in any browser. An account deletion makes the pending moves first, then asks the API to delete the account's components, because they are public. If either call fails, the deletion answers 503 and the account is kept. The database holds the same rule for every way a `user` row can be deleted: a server records its first start in `component_accounts_served`, and from then on the `user_components_deleted` trigger refuses the delete until `components_deleted_at` says that the API confirmed. A production server that cannot write that row refuses to start. In a local database that a server has once started on, an account can be deleted only while the API accepts the site's proof.
+- **The site's proof.** Every `/internal/*` call carries a Google ID token of the site's service account (`src/lib/apisAuth.ts`). dfo-apis must read it (`DATASETS_PRINCIPAL_SOURCE=account`) and give the account the `refresh` and `component_accounts` grants in `DATASETS_PRINCIPAL_ACCOUNTS`. A visitor's `/v2` call goes without the token, so that it cannot gain those grants. The exception is the API's public address (`APIS_PUBLIC_ADDRESS`), where dfo-apis counts the call as the caller it names.
+- **Visitor tokens.** `DFO_TOKEN_SIGNING_KEY` and `DFO_TOKEN_ISSUER` sign the token that names a signed-in user or a guest on a `/v2` call. A guest registers through `POST /api/guest`, which needs the two Turnstile keys and `CALLER_HMAC_KEY`. Without them Studio asks a signed-out visitor to sign in.
+- **API keys.** dfo-apis counts keyed `/v2` calls, one total for each account, and the account panel and the admin page read the usage from it. The site counts the few keyed calls it answers elsewhere. [API keys](design/api-keys.md) has the rules.
+- **Accounts and their components.** A sign-in moves a guest's pages to the account. It records the move in `guest_move` before it clears the guest's cookie, and a move that fails is made at the account's next session read. An account deletion makes the pending moves first, then asks the API to delete the account's components, because they are public. If either call fails, the deletion answers 503 and the account is kept. The database has the same rule: once a server has started, the `user_components_deleted` trigger refuses to delete a `user` row until the API has confirmed (`deploy/README.md`, "Account deletion and older images"). So in a local database that a server has started on, an account can be deleted only while the API accepts the site's proof.
 
 ## Going back from v2
 
 Going back means serving the website's previous image with the settings it ran with, beside an API image that has the `/api` routes. This build has no v1 search page. The database needs no change.
 
 1. Restore an API image that has the `/api` routes, with its v2 settings on, `DFO_V2_IDENTITY` and `DFO_V2_MOUNT_COMPONENTS` included. "Switch the readers back to v1" in dfo-apis' `deploy/README.md` gives the checks. Such an image gives out version 1 definitions on `/api` and version 2 on `/v2`.
-2. To take the assistant back too, follow the rollback section of its own deployment guide. `STUDIO_PROMPT_ENABLED` can stay on if the older assistant accepts `hold_removals`.
-3. On the website, restore that image's `V2_*` settings and its `LIVE_REFRESH_PRINCIPAL` secret in the same revision that serves it, so keep a record of them until going back is ruled out. That image proves itself with the secret, so the API must accept it (`DATASETS_PRINCIPAL_SOURCE=secret`), which the restored API image does. That image's own copy of this section names the settings that return its readers to v1. Keep on the ones that serve component pages, their files, the citation links and account deletion.
+2. To take the assistant back too, follow the rollback section of its deployment guide. `STUDIO_PROMPT_ENABLED` can stay on if the older assistant accepts `hold_removals`.
+3. On the website, restore that image's `V2_*` settings and its `LIVE_REFRESH_PRINCIPAL` secret in the same revision that serves it, so keep a record of them until going back is ruled out. That image proves itself with the secret, so the API must accept it (`DATASETS_PRINCIPAL_SOURCE=secret`), which the restored API image does. That image's copy of this section names the settings that return its readers to v1. Keep on the ones that serve component pages, their files, the citation links, and account deletion.
 4. Keep later deploys off the restored image. A push to the environment's branch deploys that branch's commit.
 
 Conversations, datasets, shares, component pages with their embeds and files, and `/v/{cv}` links survive and open, and data made on v2 goes on refreshing. These things stop until this build serves again:
 
 - Studio and the Library make no new component pages. Owners can edit and withdraw the ones they have.
-- With the older assistant, a canvas that holds a card made on v2 cannot get a new live link, and such a card cannot get a new link of its own. A snapshot link to the whole canvas works.
+- With the older assistant, a canvas that has a card made on v2 cannot get a new live link, and such a card cannot get a new link of its own. A snapshot link to the whole canvas works.
 - With the older assistant, a card made on v2 has no menu to change its unit.
 
 To return, restore the v2 assistant, then serve this build. An image older than the v2 release is no way back: it cannot read component pages, and "Account deletion and older images" in `deploy/README.md` says what it does to an account deletion.
 
 ## Legacy API retirement
 
-The site mirrors no v1 route. The route table in `src/lib/proxy/route-tombstones.json` comes from the API client contract and has a row for every public v1 route, and each address in it answers a plain read that has a successor with a 308 to it, and anything else with `410 route_removed` and a `next` request for the replacement (`src/lib/proxy/retiredRoutes.ts`). The addresses of data files that people cite or embed answer first, in `src/lib/proxy/citedFiles.ts`, with the file that the API stored: a version's file by digest or format, an export, and the data of a share's slot and of a saved card. Withdrawn data answers `410 version_withdrawn` there. Dataset and version reads return new response shapes. Any other `/api/v1` address answers `404 not_found`. The `/api/v1` catch-all (`src/app/api/v1/[[...path]]/route.ts`) and its `/api/presentation` counterpart keep those answers. `src/lib/proxy/test/tombstones.test.ts` covers them, and `e2e/studio-replay/oldLinks.test.ts` opens old links and shares on the built site.
+The site mirrors no v1 route, and keeps old addresses working:
+
+- Each `/api/v1` address in `src/lib/proxy/route-tombstones.json` answers a plain read that has a successor with a 308 to it, and anything else with `410 route_removed` and a `next` request (`src/lib/proxy/retiredRoutes.ts`). Any other `/api/v1` address answers 404.
+- The addresses of data files that people cite or embed answer first, with the file that the API stored (`src/lib/proxy/citedFiles.ts`). Withdrawn data answers `410 version_withdrawn`. A missing or withdrawn file is never replaced with a fresh build.
+- The v2 viewer opens old shares and dataset links, and `/api/search-restore` opens edited permalinks. Keep `src/lib/search/storedSearchShare.ts` while any share link of the legacy store is in use.
 
 `V1_ROUTE_NOTICES` maps a route group to an explicit UTC `deprecated_at` and an optional `sunset_at`, which its answers carry as headers.
-
-Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge, which carries the site's proof.
-
-Old search links and shares have these entry points:
-
-- The v2 viewer (`src/components/organisms/DataSearch/v2/`) opens old shares and dataset links, and edited permalinks go through the site's `/api/search-restore` route.
-- `src/lib/search/storedSearchShare.ts` reads the legacy share store while any of its share links are in use. A new share of a v1 answer is refused with `410 route_removed`.
-- `POST /api/download-pin` takes a request that names its file by a `/v2` digest. One without it, from a page loaded before `/v2` downloads, answers `410 route_removed`.
-- An old `/s/{id}/download/preparing` address returns to the share.
-
-Search reads catalogue counts and examples through the private Search API, with the site's proof. The browser never holds it. The reply checker uses the full pinned `runtime-openapi.strict.json` document. The search answer fixtures in `src/lib/search/v2/test/fixtures/generated/` are the site's own files, and `fixtures.test.ts` checks each one against the same document.
-
-The website uses its proof for share creation, reads, history, downloads, snapshots, and deletion. The owner token is a separate credential. A service refusal leaves it intact. Exact files require the original version and digest. A missing or withdrawn file cannot be replaced with a fresh build.

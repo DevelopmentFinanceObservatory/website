@@ -9,7 +9,6 @@
     min-width: 0;
     overflow-wrap: break-word;
 
-    // A name wider than the line takes a line of its own, then breaks at the edge.
     > * {
         min-width: 0;
     }

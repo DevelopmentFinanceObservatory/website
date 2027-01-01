@@ -5,12 +5,8 @@ import { openPool } from '../scripts/open-pool.ts';
 import { outcomeLine, targetOf } from './identity-references.ts';
 import { eraseOldShares, writeOldShares } from './old-shares.ts';
 
-// Erases the old `share` table's rows in two runs, with dfo-apis' check between
-// them (docs/share-export.md, "Erase the old table"). Bundled by
-// `pnpm build:erase-old-shares`. It reads the database as the runtime does.
+// Runs twice, with dfo-apis' check between (docs/share-export.md, "Erase the old table").
 
-// How long the run waits for the pool to close, and then for its log line
-// to reach the reader, before it exits.
 const CLOSE_MS = 5_000;
 const DRAIN_MS = 60_000;
 
@@ -62,15 +58,13 @@ const main = async (): Promise<0 | 1> => {
     }
 };
 
-// Resolves once every line written to `stream` so far has reached the reader.
 const drained = (stream: NodeJS.WriteStream): Promise<void> =>
     new Promise((resolve) => {
         stream.write('', () => resolve());
     });
 
-// A connection left open cannot hold the execution to its task timeout, or
-// make an erasure that committed read as failed. Until the run ends the exit
-// code is 1.
+// An open connection cannot hold the execution to its timeout, or make a committed erasure read as
+// failed. Until the run ends the exit code is 1.
 process.exitCode = 1;
 void main()
     .catch((error: unknown) => {

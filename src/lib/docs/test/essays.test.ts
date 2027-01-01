@@ -1,8 +1,3 @@
-/**
- * The Technical blog over the fixture corpus plus a `tech-blog` folder: the
- * essay list, the RSS route, the twins and llms.txt, and the corpus schema's
- * refusal of an essay without a date.
- */
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,8 +10,6 @@ const FIXTURE = path.join(import.meta.dirname, 'fixtures/corpus');
 
 const page = (front: string, body = 'Body.\n') => `---\n${front}---\n\n${body}`;
 
-/** The fixture corpus in a temporary directory, its `tech-blog` folder
- *  replaced by `files`. */
 const corpusWith = (files: Record<string, string>): string => {
     const dir = mkdtempSync(path.join(tmpdir(), 'docs-essays-'));
 
@@ -83,7 +76,6 @@ test('essays list newest first with their dates, bylines and reading times', () 
                 tags: ['data model', 'provenance'],
                 draft: true,
             },
-            // A repeated tag shows once.
             {
                 url: '/docs/tech-blog/mid',
                 day: '2026-06-10',
@@ -92,7 +84,6 @@ test('essays list newest first with their dates, bylines and reading times', () 
                 tags: ['methods', 'data'],
                 draft: false,
             },
-            // 222 words at 220 a minute round up to 2.
             {
                 url: '/docs/tech-blog/old',
                 day: '2026-01-05',
@@ -104,7 +95,6 @@ test('essays list newest first with their dates, bylines and reading times', () 
         ],
     );
     assert.equal(essayDay(essays(corpus)[0]!), '3 Dec 2026');
-    // The docs home's latest essay skips the draft.
     assert.equal(latestEssay(corpus)?.url, '/docs/tech-blog/mid');
 });
 
@@ -133,7 +123,6 @@ test('the feed carries one escaped item per finished essay', async () => {
             'https://developmentfinance.org/docs/tech-blog/old',
         ],
     );
-    // The draft is left out, and the channel dates from the newest item.
     assert.doesNotMatch(xml, /tech-blog\/new/);
     assert.match(xml, /<lastBuildDate>Wed, 10 Jun 2026 00:00:00 GMT<\/lastBuildDate>/);
     assert.match(xml, /<pubDate>Mon, 05 Jan 2026 00:00:00 GMT<\/pubDate>/);

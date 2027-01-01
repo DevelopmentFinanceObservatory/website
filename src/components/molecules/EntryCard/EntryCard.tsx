@@ -7,35 +7,24 @@ import { opensElsewhere } from '@/utils/opensElsewhere';
 
 type EntryCardProps = {
     title: ReactNode;
-    // Render the title as a heading of this level (a span by default). Not
-    // for clickable cards: a button may hold only phrasing content.
+    // Not for clickable cards: a button may contain only phrasing content.
     titleAs?: 'span' | 'h2' | 'h3' | 'h4';
     // Right of the title ("Expected: Q3 2026", a vote button, a status chip).
     meta?: ReactNode;
     children: ReactNode;
-    // The air between the head row and the text, and the card's vertical
-    // padding (rem-less px @16; rem(12) / rem(30) by default).
+    // Px at a 16 px root, rem(12) / rem(30) by default.
     headGap?: number;
     padY?: number;
-    // Rounded corners (the source pages) or square (roadmap, status).
     rounded?: boolean;
-    // A clickable card (opens a panel).
     onClick?: () => void;
-    // A card that is a link: the title links to `href` and the whole card
-    // takes the click. With `onClick`, a plain click runs it in place of the
-    // navigation, and a click that opens a new tab follows the link.
+    // With `onClick`, a plain click runs it in place of the navigation, and a click that opens a
+    // new tab follows the link.
     href?: string;
-    // Under the text, above the card's link, so links here keep their own
-    // clicks (a card's category chips).
+    // Under the text, above the card's link, so links here keep their clicks.
     footer?: ReactNode;
     className?: string;
 };
 
-/**
- * A white entry card: bold title (with something on the right), then a
- * light paragraph — the transformation log, the version timeline, the
- * roadmap items and incident cards all wear it.
- */
 const EntryCard = ({
     title,
     titleAs: Title = 'span',
@@ -50,8 +39,7 @@ const EntryCard = ({
     className,
 }: EntryCardProps) => {
     const asButton = onClick !== undefined && href === undefined;
-    // Inside a button only phrasing content is valid — plain cards may hold
-    // blocks (a facts list), so their wrappers are divs.
+    // Inside a button only phrasing content is valid.
     const Wrap = asButton ? 'span' : 'div';
     const follow = (event: MouseEvent<HTMLAnchorElement>) => {
         if (onClick && !opensElsewhere(event)) {

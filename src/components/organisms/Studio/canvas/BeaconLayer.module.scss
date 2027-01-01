@@ -1,12 +1,9 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// Off-screen card beacons: tiny pills pinned to the view's top and bottom
-// edges, an arrow pointing up or down at the card plus its title and
-// distance. Positioned in board coordinates recomputed from the live scroll,
-// always above the cards.
-// Zero-size sticky anchor riding the scroller's visible corner — beacons
-// inside are laid out in view space and stay put through any pan/scroll.
+// Off-screen card beacons at the view's top and bottom edges. The layer is a zero-size sticky
+// anchor at the scroller's visible corner, so the beacons inside are laid out in view space and
+// stay put through any pan or scroll.
 .beaconLayer {
     position: sticky;
     top: 0;
@@ -17,16 +14,12 @@
     overflow: visible;
 }
 
-// The floating prompt covers the view's foot: the bottom beacons rise above
-// it, by the gap under the prompt and its resting height (--prompt-gap from
-// .boardPrompt in Whiteboard.module.scss).
+// The floating prompt covers the view's foot, so the bottom beacons rise above it by the gap under
+// the prompt (`--prompt-gap` in `Whiteboard.module.scss`) and its resting height.
 .beaconLayerPrompt .beaconBottom {
     margin-top: calc(-1 * (var(--prompt-gap, 0px) + var(--dock-rest, 0px)));
 }
 
-// A beacon anchors its edge (not centre) to the view boundary — the inline
-// `translate` picks which. Collapsed it's just the circle; hovering swaps in
-// the full panel.
 .beacon {
     position: absolute;
     z-index: 998;
@@ -45,9 +38,6 @@
     }
 }
 
-// The collapsed state: an arrow (aimed at the group) in a yellow circle,
-// plus a count when it stands for several cards. Fades away under the
-// expanding panel.
 .beaconBadge {
     @include flex(row, center, center);
 
@@ -66,9 +56,6 @@
     color: var(--th-on-accent, var(--color-charcoal));
 }
 
-// The expanded list, one clickable row per full-titled card. Anchored (per
-// edge) over the badge and grown from it — opacity + scale on hover, so the
-// swap reads as one smooth bloom instead of a snap.
 .beaconPanel {
     @include flex(column, flex-start, stretch);
 
@@ -86,9 +73,8 @@
         visibility 0s linear 0.2s;
 }
 
-// Hover only where hover exists — on iOS a hover that reveals content
-// turns the first tap into "hover only" and swallows the click; touch opens
-// the panel by tap (.beaconOpen) instead.
+// Hover only where hover exists: on iOS a hover that reveals content turns the first tap into
+// "hover only" and swallows the click. Touch opens the panel by tap (`.beaconOpen`).
 
 @media (hover: hover) {
     .beacon:hover .beaconBadge {
@@ -120,8 +106,6 @@
         visibility 0s;
 }
 
-// The panel blooms from the edge the pill is pinned to, centred on the
-// badge.
 .beaconTop .beaconPanel {
     top: 0;
     left: 50%;
@@ -136,8 +120,6 @@
     translate: -50% 0;
 }
 
-// Near a side the panel grows inward from it instead of centred, so it
-// never clips outside the canvas.
 .beaconStart .beaconPanel {
     right: auto;
     left: 0;
@@ -182,7 +164,6 @@
     }
 }
 
-// A crisp little arrow (shaft + head) spun straight toward the card.
 .beaconArrow {
     flex-shrink: 0;
     width: rem(9);
@@ -197,7 +178,6 @@
     }
 }
 
-// Full titles, one line each — the panel sizes itself to the longest.
 .beaconTitle {
     @include font-size(11px, 1.2);
 

@@ -13,10 +13,8 @@ import {
 const CAPTURE_POLL_DEADLINE_MS = 50_000;
 
 /**
- * Stores a share of a v2 answer (versionShare.ts): one create on the shares
- * door naming the answer, and on a `version_required` refusal, route 8 for
- * each part without a version and the create once more. Both go as the end
- * caller of `incoming` (endCallerOf).
+ * A `version_required` refusal is answered by making each missing version, then one more create.
+ * All go as the end caller of `incoming`.
  */
 export const createSearchVersionShare = (
     incoming: Headers,

@@ -10,8 +10,6 @@ const NOTICES = {
 
 export type SaveNoticeKind = keyof typeof NOTICES;
 
-/** Shown once a save met a conversation that was deleted, or continued, in
- *  another tab or on another device. */
 const SaveNotice = ({ kind, className }: { kind: SaveNoticeKind; className?: string }) => (
     <span className={classNames(styles.notice, className)} role="alert">
         {NOTICES[kind]}

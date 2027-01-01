@@ -22,7 +22,6 @@ import {
     type Overview as OverviewView,
 } from '@/lib/studio/sessionView';
 
-/** The overview's folds, kept by the panel so they hold while a page is open. */
 export type Folds = { earlier: boolean; removed: boolean; keep: boolean | null };
 
 type OverviewProps = {
@@ -251,8 +250,6 @@ const SourcesSection = ({ view }: { view: OverviewView }) => {
     );
 };
 
-/** The panel's overview: why a routed question opened here (RouteArrival),
- *  the cards by question, `Keep in mind`, sources. */
 export const Overview = (props: OverviewProps) => {
     const { routed } = useStudioModel();
 

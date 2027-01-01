@@ -3,12 +3,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ESLint } from 'eslint';
 
-// The repository's own lint config, the one `pnpm lint` and CI run.
 const eslint = new ESLint({ cwd: path.resolve(import.meta.dirname, '../..') });
 
 test('the export modules may not import a Postgres or BigQuery client or a pool builder', async (t) => {
-    // Each line but the allowed ones imports what the export modules may not,
-    // and the lint rule named beside it flags that line.
+    // The rule named beside a line flags it; a line with null is allowed.
     const lines: [string, string | null][] = [
         ["import { Pool } from 'pg';", 'no-restricted-imports'],
         ["import Client from 'pg/lib/client';", 'no-restricted-imports'],
@@ -23,7 +21,6 @@ test('the export modules may not import a Postgres or BigQuery client or a pool 
         ["import { buildRuntimePool } from './connection';", 'no-restricted-imports'],
         ["import { buildCounterPool } from './connection.ts';", 'no-restricted-imports'],
         ["import { buildMigratorPool } from '../db/connection';", 'no-restricted-imports'],
-        // The Cloud SQL setup export-events.ts needs.
         ["import { setCloudSqlRuntimeStream } from './connection';", null],
         [
             'export const used = [Pool, Client, PgPool, Table, Storage, buildRuntimePool, buildCounterPool, buildMigratorPool, setCloudSqlRuntimeStream];',

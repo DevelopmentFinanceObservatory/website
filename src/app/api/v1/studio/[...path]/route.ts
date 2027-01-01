@@ -2,8 +2,7 @@ import { getUser } from '@/lib/auth/session';
 import { claimConversationOwner, conversationOwners } from '@/lib/chat/conversationStore';
 import { studioProxy } from '@/lib/studio/studioProxy';
 
-// The studio-v1 harness (`/api/studio/*` on dfo-ai), mirrored under the
-// site's domain by src/lib/studio/studioProxy.
+// The Studio harness (`/api/studio/*` on dfo-ai), under the site's domain.
 const proxy = studioProxy({
     getUser,
     ownersOf: conversationOwners,

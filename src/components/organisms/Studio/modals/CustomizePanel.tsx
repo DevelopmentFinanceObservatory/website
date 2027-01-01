@@ -20,12 +20,6 @@ const CUSTOM_ROWS: { key: keyof ThemeTokens; label: string }[] = [
     { key: 'text', label: 'Text' },
 ];
 
-/**
- * The Customize drawer: preset tiles (five swatches + name) and three Custom
- * token rows (label · hex · colour well). Presets swap the whole theme;
- * a Custom edit overrides one token on top of the active preset. Reset
- * returns to Default.
- */
 const CustomizePanel = ({
     open,
     onOpenChange,
@@ -38,8 +32,8 @@ const CustomizePanel = ({
     onChange: (theme: StudioTheme) => void;
 }) => {
     const tokens = resolveTokens(theme);
-    // A Custom edit steps off the preset — no tile reads as selected until
-    // one is picked again (which also clears the overrides).
+    // After a Custom edit no tile reads as selected until one is picked again, which also clears
+    // the overrides.
     const customised = Object.keys(theme.overrides).length > 0;
 
     return (

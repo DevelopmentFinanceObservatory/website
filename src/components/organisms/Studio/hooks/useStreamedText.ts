@@ -16,10 +16,8 @@ const useSubscribe = (stream: ReplyStream | undefined) => {
 };
 
 /**
- * Page turn `turn`'s reply as drawn, `committed` followed by what has
- * streamed in since its transcript's commit (streamedText). The component
- * that calls it re-renders on each delta of that reply; one passed no
- * stream draws `committed`.
+ * Page turn `turn`'s reply as drawn: `committed` followed by what has streamed in since. The
+ * component that calls it re-renders on each delta of that reply.
  */
 export const useStreamedText = (
     stream: ReplyStream | undefined,
@@ -33,9 +31,8 @@ export const useStreamedText = (
     );
 
 /**
- * Whether words have streamed into page turn `turn`'s reply since the
- * transcript's last commit. The component that calls it re-renders when the
- * first words arrive, and on no later delta.
+ * Whether words have streamed into page turn `turn`'s reply since the transcript's last commit. The
+ * component that calls it re-renders when the first words arrive, and on no later delta.
  */
 export const useStreamedWords = (stream: ReplyStream, turn: number | null): boolean =>
     useSyncExternalStore(

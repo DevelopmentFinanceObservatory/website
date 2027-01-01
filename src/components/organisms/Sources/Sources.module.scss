@@ -2,7 +2,6 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// The same content inset as the search page (the cards' inner padding).
 .section {
     --search-inset: #{rem(30)};
 
@@ -22,7 +21,6 @@
     letter-spacing: -0.04em;
 }
 
-// The count: a fixed rem(37)×rem(22) mono chip, a touch below the cap line.
 .count {
     @include flex(row, center, center);
     @include font-size(14px, 1);
@@ -44,8 +42,6 @@
     @include font-size(19px, 1.3);
 
     max-width: rem(437);
-
-    // Whatever room the box has left goes between the lead and Filters.
     margin-bottom: auto;
     font-family: var(--font-outfit);
     font-weight: 300;
@@ -63,10 +59,8 @@
     letter-spacing: -0.01em;
 }
 
-// The search box above the provenance chips, both on the dark ground.
-// Full width of the box: the box lays its children out at their own width,
-// and the chips' width moves with their counts as the search narrows them,
-// which would move the field's edge too.
+// Full width of the box, which lays its children out at their width: the chips' width moves with
+// their counts as the search narrows them, and would move the field's edge too.
 .controls {
     @include flex(column, flex-start, stretch);
 
@@ -74,9 +68,7 @@
     gap: rem(16);
 }
 
-// How many sources the filters leave and their split by provenance. The
-// line keeps its height while empty, so the cards hold still as a filter
-// comes and goes.
+// The line keeps its height while empty, so that the cards stay still as a filter comes and goes.
 .summary {
     @include font-size(14px, 1.3);
 
@@ -88,9 +80,6 @@
     letter-spacing: -0.01em;
 }
 
-// --- Cards ------------------------------------------------------------------
-
-// Three to a row; the rem(4) gaps show the ground between the white cards.
 .grid {
     @include page-band;
 
@@ -117,8 +106,8 @@
     }
 }
 
-// The card's link covers it whole; the content paints above (no pointer
-// events of its own, so the click always lands on the link).
+// The card's link covers it whole. The content paints above it with no pointer events, so a click
+// always lands on the link.
 .cardLink {
     position: absolute;
     inset: 0;
@@ -145,8 +134,7 @@
     gap: rem(10);
     align-items: flex-start;
 
-    // Wide enough for the second line, narrow enough to force it on the
-    // long names.
+    // Wide enough for the second line, narrow enough to force it on the long names.
     max-width: rem(250);
     margin-bottom: rem(16);
     font-family: var(--font-outfit);
@@ -220,8 +208,6 @@
     }
 }
 
-// A chip whose value is a link (the licence deed, the processing scripts):
-// the graph gives a URL, so it stays a link rather than bare text.
 .factLink {
     color: inherit;
     text-decoration: underline;
@@ -232,8 +218,6 @@
     }
 }
 
-// The card's one action: out to the publisher's own page. Bottom of the
-// card, after the facts, and only when the graph holds a usable URL.
 .cardAction {
     @include font-size(12px, 1.1);
 

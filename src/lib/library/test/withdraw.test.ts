@@ -11,10 +11,7 @@ import { takeDownShare, withdraw, type WithdrawDeps, type WithdrawOutcome } from
 
 const SHARE = { slug: 'health-oda', shareId: 'Share001', shareWriteToken: 'shw_1' };
 
-// A row that holds its token until it is withdrawn, and a take-down, cleanup
-// record and row write that answer, one call after another, as each case
-// says. A take-down past the listed answers is done, as dfo-apis answers a
-// share already gone.
+// A take-down past the listed answers is done, as dfo-apis answers a share already gone.
 const fakes = ({
     takeDown = [],
     cleanupCommits = [],
@@ -65,7 +62,6 @@ test('an artifact is withdrawn only once its share is settled', async (t) => {
     const cases: {
         name: string;
         setup: Parameters<typeof fakes>[0];
-        // What each call answers and the row it leaves, in turn.
         calls: {
             answer: WithdrawOutcome | 'not_found';
             row: object;
@@ -152,7 +148,6 @@ test('two withdrawals at once both answer withdrawn', async () => {
             { slug: SHARE.slug, outcome: 'withdrawn' },
         ],
     );
-    // Both read the share before either withdrew the row.
     assert.equal(takeDowns, 2);
     assert.deepEqual(row, WITHDRAWN);
 });

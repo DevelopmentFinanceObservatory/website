@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import styles from './BeaconLayer.module.scss';
 import type { Beacon, BeaconEdge } from './beacons';
 
-// The arrow glyph (shaft + head), turned up or down toward the card.
 const Arrow = ({ edge }: { edge: BeaconEdge }) => (
     <svg
         className={styles.beaconArrow}
@@ -21,13 +20,9 @@ const EDGE_CLASS = {
     bottom: styles.beaconBottom,
 };
 
-/**
- * Zero-size sticky anchor pinned to the view's top-left corner. Beacons
- * inside are positioned in VIEW space, so scrolling/panning never moves them.
- * Collapsed: an arrow in a circle; hover expands to the list, one clickable
- * row per card. A finger has no hover: its first tap opens the list, a
- * row's tap flies (two taps, always), a tap anywhere else closes it.
- */
+/** Beacons are positioned in view space, so scrolling never moves them. A finger has no hover, so
+ *  its first tap opens the list, a row's tap flies to the card, and a tap anywhere else closes
+ *  it. */
 const BeaconLayer = ({
     beacons,
     onFly,
@@ -35,8 +30,6 @@ const BeaconLayer = ({
 }: {
     beacons: Beacon[];
     onFly: (cy: number) => void;
-    // The bottom edge's beacons stand above the floating prompt, by the
-    // resting height the dock writes as --dock-rest.
     clearPrompt?: boolean;
 }) => {
     const [openKey, setOpenKey] = useState<string | null>(null);
@@ -46,8 +39,6 @@ const BeaconLayer = ({
             return;
         }
 
-        // A press outside any beacon closes; presses inside are the beacon's
-        // own (its second tap flies, a row's tap flies).
         const close = (event: PointerEvent) => {
             if (!(event.target as HTMLElement).closest('[data-beacon]')) {
                 setOpenKey(null);
@@ -73,12 +64,11 @@ const BeaconLayer = ({
                         openKey === beacon.key && styles.beaconOpen,
                     )}
                     style={{ left: beacon.x, top: beacon.y, translate: beacon.translate }}
-                    // The pointer must never leak to the board — a press on any
-                    // part of a beacon is a click, not the start of a pan.
+                    // The pointer must not reach the board: a press on any part of a beacon is a
+                    // click, not the start of a pan.
                     onPointerDown={(event) => event.stopPropagation()}
-                    // Decided per pointer (not by media query — a finger on a
-                    // hybrid device is still a finger): a touch opens the
-                    // list first; a mouse click flies straight away.
+                    // Decided per pointer, since a finger on a hybrid device is still a finger: a
+                    // touch opens the list first, and a mouse click flies straight away.
                     onPointerUp={(event) => {
                         if ((event.target as HTMLElement).closest('button')) {
                             return;

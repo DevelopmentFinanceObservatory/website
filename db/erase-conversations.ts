@@ -9,10 +9,7 @@ import {
     SUMMARY_EVENT,
 } from './conversation-erase.ts';
 
-// The conversation erasure Job's command (`node dist/erase-conversations.cjs`,
-// see deploy/Dockerfile). It reads the database as the runtime does and the
-// harness at STUDIO_API_BASE with STUDIO_TOKEN. It counts what is due unless
-// given --apply.
+// The conversation erasure Job's command. It counts what is due unless given --apply.
 
 // Under the Job's 1800 s task timeout.
 const RUN_DEADLINE_MS = 25 * 60_000;
@@ -53,8 +50,7 @@ const main = async (): Promise<void> => {
     }
 };
 
-// A database error's message can quote a row, so the line carries its cause's
-// code and leaves the message out.
+// A database error's message can quote a row, so the line leaves it out.
 main().catch((error: unknown) => {
     const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
 

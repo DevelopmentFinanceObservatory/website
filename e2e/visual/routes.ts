@@ -5,25 +5,19 @@ export const VIEWPORTS: Viewport[] = [
     { name: 'phone', width: 390, height: 844 },
 ];
 
-// Ten routes, each captured whole-page on both servers. `/embed/not-a-share` and
-// `/does-not-exist` render the embed and site 404 pages, which need no database row.
+// `/embed/not-a-share` and `/does-not-exist` render the 404 pages, which need no database row.
 export type Route = {
     name: string;
     path: string;
-    // The main document's status on both servers.
     status: 200 | 404;
-    // Styles added before the screenshot, to blank content the server draws at random.
     css?: string;
-    // Elements painted over in the screenshot, for scenes that redraw on timers. A selector
-    // that matches nothing fails the capture.
+    // For scenes that redraw on timers. A selector that matches nothing fails the capture.
     mask?: string[];
 };
 
-// Components that animate or draw at random carry `data-visual-noise`: CreateCanvas's grid
-// on the home page and the example-question list on Studio's landing.
+// Components that animate or draw at random have `data-visual-noise`.
 const NOISE = '[data-visual-noise]';
 
-// The home page's masks, shared with the scripted capture that ends on `/`.
 export const HOME_MASK = [NOISE];
 
 export const ROUTES: Route[] = [
@@ -44,8 +38,8 @@ export const ROUTES: Route[] = [
         name: 'studio',
         path: '/studio',
         status: 200,
-        // pickExamples() draws three example questions on the server per request, and their
-        // lengths set the list's height.
+        // pickExamples() draws three questions per request, and their lengths set the list's
+        // height.
         css: `${NOISE} { visibility: hidden; height: 200px; overflow: hidden; }`,
         mask: [NOISE],
     },
@@ -53,8 +47,7 @@ export const ROUTES: Route[] = [
     { name: 'not-found', path: '/does-not-exist', status: 404 },
 ];
 
-// The scripted capture: open /docs, follow the header's home link, and capture after the
-// client navigation, since a stylesheet that the docs route group loads can outlive it.
+// A stylesheet that the docs route group loads can outlive a client navigation from it.
 export const NAVIGATION = {
     name: 'docs-to-home',
     start: '/docs',

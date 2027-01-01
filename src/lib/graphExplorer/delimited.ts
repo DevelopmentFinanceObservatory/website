@@ -2,18 +2,13 @@
 
 export type Scan = {
     readonly records: string[][];
-    /** The delimiters that ended a cell outside quotes. */
     readonly split: ReadonlySet<string>;
 };
 
 /**
- * Reads `text` into records, each cell ended by any character of
- * `delimiters` or by a line end. A cell that opens with a quote may hold
- * delimiters, line breaks and doubled quotes. Its closing quote counts only
- * when a delimiter, a line end or the end of the text follows it. When
- * anything else follows, or the quote does not close, the cell is read again
- * from its opening quote as plain text, so the rows after it stay rows.
- * Stops after `limit` records.
+ * A closing quote counts only when a delimiter, a line end or the end of the text follows it.
+ * Otherwise the cell is read again from its opening quote as plain text, so the rows after it stay
+ * rows.
  */
 export const scan = (text: string, delimiters: string, limit = Infinity): Scan => {
     const records: string[][] = [];
@@ -22,7 +17,6 @@ export const scan = (text: string, delimiters: string, limit = Infinity): Scan =
     let cell = '';
     let quoted = false;
     let cellStart = true;
-    // Where the open quoted cell began, and the records finished before it.
     let opened: { at: number; records: number; record: string[] } = {
         at: 0,
         records: 0,
@@ -48,7 +42,6 @@ export const scan = (text: string, delimiters: string, limit = Infinity): Scan =
         const stray =
             quoted && char === '"' && text.charAt(i + 1) !== '"' && !closes(text.charAt(i + 1));
         if (unclosed || stray) {
-            // Read the quoted cell again from its opening quote, unquoted.
             records.length = opened.records;
             record = [...opened.record];
             cell = '"';

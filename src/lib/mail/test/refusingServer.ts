@@ -1,6 +1,5 @@
 import { createServer, type AddressInfo } from 'node:net';
 
-/** An SMTP server that refuses every connection with a reply that quotes `address`. */
 export const refusingServer = async (address: string) => {
     const server = createServer((socket) => {
         socket.on('error', () => {});

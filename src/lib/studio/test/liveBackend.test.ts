@@ -1,8 +1,3 @@
-/**
- * `readComponent`'s own failure paths: a ref outside the service's id form
- * reaches no URL, and each way the transport can fail is a `BackendError`
- * with a machine-readable code.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

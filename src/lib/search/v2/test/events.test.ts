@@ -1,7 +1,6 @@
 /**
- * postTrackerV2 (events.ts): the one terminal event a post ends on, and the
- * `hidden` abandon before it. The abandonment query in docs/analytics.md rests
- * on both.
+ * The abandonment query in docs/analytics.md rests on the one terminal event a post ends on and the
+ * `hidden` abandon before it.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -16,7 +15,6 @@ const SETTLED = {
 } as const;
 const FAILED = { code: null, status: 503, traceId: TRACE };
 
-/** A tracker over a clock the test moves, and the events it sent. */
 const tracked = (post = 0) => {
     const sent: { name: PostEventNameV2; props: Record<string, unknown>; page: string }[] = [];
     let clock = 1000;

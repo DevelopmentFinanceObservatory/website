@@ -1,6 +1,5 @@
 /**
- * `download.ts`: which clicks on a download link the browser handles. A
- * Library card's Download link runs its in-page fetch on every other click.
+ * A Library card's Download link runs its in-page fetch on every click the browser does not handle.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';

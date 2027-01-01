@@ -19,9 +19,6 @@ import {
 import type { UnitChoice, UnitOffer } from '../wire.ts';
 import { yearSpansText } from '../../yearSpans.ts';
 
-/** US dollars and euros at both bases over different base-year runs, Kenyan
- *  shillings at current prices only, and two currencies behind "Change to
- *  any currency". */
 const offer: UnitOffer = {
     currencies: [
         {
@@ -234,8 +231,6 @@ test('a typed filter matches any text, ignoring case and spaces', () => {
 });
 
 test('a pick never lands on a unit the currency does not serve', () => {
-    // XOF serves constant prices with no base-year run and no current
-    // basis, so there is no year to take and the unit stays where it was.
     const bare: UnitOffer = {
         currencies: [
             {

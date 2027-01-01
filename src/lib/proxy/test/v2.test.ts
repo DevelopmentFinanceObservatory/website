@@ -1,10 +1,6 @@
 /**
- * The `/v2/*` gateway (src/app/v2, src/lib/proxy/v2), a 1:1 mirror of dfo-apis's
- * `/v2` through forward(), with its key check and no count of the site's,
- * `Prefer`, `Origin` and `Content-Encoding` up, and the API's own `Location`,
- * `Cache-Tag`, CORS, 429 and quota headers back. Route 4's event stream comes
- * back as each event is sent, and the caller digest folds an IPv6 address to
- * its /56.
+ * The gateway makes no count of the site's: dfo-apis counts `/v2` calls. The caller digest folds an
+ * IPv6 address to its /56.
  */
 import '../../test/serverModules.ts';
 
@@ -30,7 +26,6 @@ const QUEUED_JOB = jobBody({
     status: 'queued',
 });
 const CV = 'cv_0123456789abcdef0123456789abcdef';
-// Where dfo-apis sends a cited version's reader.
 const CITED = `/v2/datasets/spec_0123456789abcdef0123456789abcdef/versions/${CV}`;
 const NOTE = { ...COMPONENT_BASE, id: COMPONENT, kind: 'note', text: 'Context' };
 
@@ -51,8 +46,7 @@ const V2 = await import('../../../app/v2/[[...path]]/route.ts');
 const Citation = await import('../../../app/v/[cv]/route.ts');
 const CitationData = await import('../../../app/v/[cv]/data/route.ts');
 
-// Route 4's stream of a two-part answer. The upstream sends the first event,
-// then holds the rest until a test calls `streamRest`.
+// The upstream sends the first event, then keeps the rest back until a test calls `streamRest`.
 const STREAMED = answerEvents(generatedAnswer('served-options.servedMulti.json')).map(sseFrame);
 let streamRest: () => void = () => {};
 
@@ -67,7 +61,6 @@ const streamAnswer = (res: ServerResponse): void => {
     };
 };
 
-// dfo-apis's own 429 for a spent allowance.
 const SPENT = {
     type: 'https://docs.developmentfinance.org/codes/rate_limited',
     title: 'Rate limited',
@@ -78,8 +71,6 @@ const SPENT = {
     retry_after: 37,
 };
 
-// What the upstream saw of each call: method, path and headers. A test sets
-// `upstreamHeaders` to add headers to the upstream's answer.
 const seen: { method: string; url: string; headers: IncomingHttpHeaders }[] = [];
 let upstreamHeaders: Record<string, string> = {};
 const QUEUED_ELSEWHERE = new Set([
@@ -198,7 +189,6 @@ test.after(() => {
 
 process.env.SEARCH_API_BASE = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
 
-// The counts are fakes that record the surface of each count taken.
 const counted: string[] = [];
 
 accessDeps.visitorLimits = () => false;
@@ -228,9 +218,7 @@ const call = (path: string, headers: Record<string, string> = {}, method = 'POST
     );
 
 const allowAll = accessDeps.admit;
-// The cookie of each session read the gateway made.
 const sessionReads: (string | null)[] = [];
-// What the gateway left to run after each response.
 const afterResponse: (() => Promise<void>)[] = [];
 
 gatewayDeps.afterResponse = (task) => void afterResponse.push(task);
@@ -275,7 +263,6 @@ test('/v: a citation link answers the landing page or the redirect dfo-apis send
         seen.map(({ url }) => url),
         [`/v/${CV}`, `/v/${CV}`, `/v/${CV}/data?format=xlsx`],
     );
-    // dfo-apis counts the call under the caller the site names.
     assert.equal(seen[0]!.headers['x-dfo-caller-principal'], 'test-principal');
     assert.deepEqual(counted, []);
 });
@@ -298,7 +285,6 @@ test('/v2: a version request reaches dfo-apis /v2 with Prefer, and its 202 comes
         [['POST', '/v2/datasets/spec_a/versions']],
     );
     assert.equal(seen[0]!.headers['prefer'], 'wait=25');
-    // Named as an /api/v1 call is, and counted by dfo-apis alone.
     assert.equal(seen[0]!.headers['x-dfo-caller-principal'], 'test-principal');
     assert.deepEqual(counted, []);
 });
@@ -360,7 +346,6 @@ test(
         const reader = response.body!.getReader();
         const decoder = new TextDecoder();
 
-        // The first event arrives while the upstream still holds the rest.
         const first = await reader.read();
         assert.equal(decoder.decode(first.value), STREAMED[0]);
 
@@ -380,7 +365,6 @@ test(
     },
 );
 
-// The stream's total duration is capped, though events keep arriving.
 test('/v2: a resolve stream that outlasts the total cap is cut', { timeout: 5000 }, async () => {
     fresh();
     const cap = V2_TIMEOUTS.streamMs;
@@ -396,7 +380,6 @@ test('/v2: a resolve stream that outlasts the total cap is cut', { timeout: 5000
 
         assert.ok(!(await reader.read()).done);
 
-        // The upstream holds the rest, so only the cap ends the read.
         const ended = await reader.read().then(
             ({ done }) => done,
             () => true,
@@ -454,7 +437,6 @@ test('/v2: a signed-in browser is named to dfo-apis by its account, a guest by i
     assert.equal(seen[0]!.headers['x-dfo-caller-principal'], 'test-principal');
     assert.equal(seen[1]!.headers['x-dfo-caller'], ipDigest('203.0.113.7'));
     assert.equal(seen[2]!.headers['x-dfo-caller'], ipDigest('203.0.113.7'));
-    // A call with no cookie reads no session.
     assert.deepEqual(sessionReads, ['session=signed-in', 'session=guest']);
 });
 
@@ -481,7 +463,6 @@ test(
     },
 );
 
-/** A gateway refusal's body, checked against the contract's Problem schema. */
 const v2Problem = async (response: Response) => {
     const body = (await response.json()) as Record<string, unknown>;
 
@@ -511,14 +492,12 @@ test('/v2: every refusal the gateway makes is a v2 problem with its action', asy
     assert.deepEqual([key.code, key.action], ['invalid_api_key', 'fix']);
     assert.equal(seen.length, 0);
 
-    // A page on any origin reads the refusal of a read, as it reads the API's.
     const read = await call('/datasets/../../api/datasets', {}, 'GET');
 
     assert.equal(read.headers.get('access-control-allow-origin'), '*');
     assert.match(read.headers.get('access-control-expose-headers') ?? '', /Retry-After/);
     assert.equal(refused.headers.get('access-control-allow-origin'), null);
 
-    // A code the registry has no entry for takes its action from `retryable`.
     for (const [retryable, action] of [
         [true, 'retry'],
         [false, 'stop'],
@@ -591,8 +570,6 @@ test('/v2: every 401 the gateway makes carries the Bearer challenge the contract
         assert.equal(seen.length, 0, name);
     }
 
-    // A 401 problem that names no challenge, such as one a later refusal
-    // adds, takes invalid_token on its way out of the gateway.
     const unnamed = await v2ProblemOf(
         problem({ status: 401, code: 'some_new_refusal', detail: 'No.', retryable: false }),
     );
@@ -916,7 +893,6 @@ test('v2 relays the GET validator for PATCH and DELETE without content encoding 
 
         assert.equal(done.status, 200);
         assert.equal((await done.json()).withdrawn, method === 'DELETE' ? true : undefined);
-        // The validator the next edit sends back.
         assert.equal(done.headers.get('etag'), '"c0ffee01"');
     }
 });

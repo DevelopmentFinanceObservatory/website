@@ -8,20 +8,13 @@ import type { SavedConversation } from '@/lib/chat/history';
 import { type ConversationMeta, fetchHistory } from '@/lib/chat/historyClient';
 
 type UseLandingHistoryArgs = {
-    // The landing is showing (the list is fetched every time it is).
     onLanding: boolean;
-    // /studio/<id>: the conversation to open on arrival.
     openId?: string;
-    // A share never opens anything from history.
     disabled: boolean;
     onOpen: (saved: SavedConversation) => void;
     savedRead: ReturnType<typeof useSavedRead>;
 };
 
-/**
- * The account's conversations for the landing (My History) and the ways
- * into one: a history row, or /studio/<id> on arrival.
- */
 export const useLandingHistory = ({
     onLanding,
     openId,
@@ -30,7 +23,6 @@ export const useLandingHistory = ({
     savedRead: { reading, read },
 }: UseLandingHistoryArgs) => {
     const [history, setHistory] = useState<ConversationMeta[]>([]);
-    // Latest opener, so a read opens with the page as it then is.
     const onOpenRef = useRef(onOpen);
 
     useEffect(() => {
@@ -65,8 +57,6 @@ export const useLandingHistory = ({
         [read],
     );
 
-    // /studio/<id>: open it once, as soon as the landing mounts, and not again
-    // when the session goes and comes back.
     const openedId = useRef<string>(undefined);
 
     useEffect(() => {
@@ -76,7 +66,6 @@ export const useLandingHistory = ({
         open(openId);
     }, [openId, disabled, open]);
 
-    // An unmount ends the read (useSavedRead), so a mount after it asks again.
     useEffect(
         () => () => {
             openedId.current = undefined;

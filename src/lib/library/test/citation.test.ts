@@ -14,7 +14,6 @@ const twoSources = [
     { name: 'OECD CRS', url: null },
     { name: 'World Bank', url: null },
 ];
-// The share shows four data cards, of which the page drew all but `c2`.
 const drawn: DrawnCards = {
     dataIds: ['c1', 'c2', 'c3', 'c4'],
     charts: [
@@ -49,7 +48,6 @@ const cite = (
         accessed,
         {
             ...cards,
-            // dfo-apis still serves the title a source's own citation was stored with.
             charts: cards.charts.map((chart) => {
                 const place = cards.dataIds.indexOf(chart.id);
                 const stored = cardCites.find(({ card }) => card === chart.id) ?? cardCites[place];
@@ -266,14 +264,12 @@ test('a citation loses its stored title when its card is withdrawn or served und
         const cites = [{ ...stored, ...(card && { card }) }];
 
         assert.deepEqual(line(cites, withdrawn), [untitled]);
-        // The slot moved to corrected data, under dfo-apis' own title.
         assert.deepEqual(
             line(cites, {
                 charts: [{ id: 'c1', title: 'Aid received', citeTitle: null, citeRetrieved: null }],
             }),
             [`OECD DAC2A. "Aid received" [dataset]. ${from}`],
         );
-        // The card's read was late or failed, and so did the share's.
         assert.deepEqual(line(cites, {}), [kept]);
         assert.deepEqual(line(cites, {}, []), [kept]);
         // dfo-apis serves a stored card it withdrew as a note.
@@ -283,7 +279,6 @@ test('a citation loses its stored title when its card is withdrawn or served und
     assert.deepEqual(line([{ sources: [], title: TYPED, card: 'c1' }], withdrawn), [
         `Development Finance Observatory (2026) [dataset]. ${from}`,
     ]);
-    // A source's own citation names its dataset, which the card's withdrawal leaves.
     assert.deepEqual(line([{ ...wdi, card: 'c1' }], withdrawn), [
         `${wdi.text}. "${wdi.title}" [dataset]. ${from}`,
     ]);
@@ -328,7 +323,6 @@ test("a component page's citations take the titles its cards are served with", (
         ['w3', 'Health'],
     ];
 
-    // One card of three served under another title, whatever the page's order.
     const aid = ['w1', 'Aid received'];
 
     assert.deepEqual(answered(pageOf([line('Aid received'), note, line('Debt'), line('Health')])), [
@@ -339,23 +333,19 @@ test("a component page's citations take the titles its cards are served with", (
         [aid, debt, health],
         [],
     ]);
-    // One withdrawn, or served as an id for another cause.
     const rest = [line('Debt'), line('Health')];
 
     assert.deepEqual(answered(pageOf(['comp_a', ...rest], ['comp_a'])), [[debt, health], ['w1']]);
     assert.deepEqual(answered(pageOf(['comp_a', ...rest])), [[debt, health], []]);
-    // Two left over on each side cannot be told apart, so neither takes a title.
     assert.deepEqual(
         answered(pageOf([line('Aid received'), 'comp_a', line('Health')], ['comp_a'])),
         [[health], ['w1', 'w2']],
     );
     assert.deepEqual(answered(pageOf(['comp_a', 'comp_b', line('Health')])), [[health], []]);
-    // Items and citations differ in number, so the withdrawn one has no place.
     assert.deepEqual(answered(pageOf(['comp_a', line('Debt')], ['comp_a'])), [
         [debt],
         ['w1', 'w3'],
     ]);
-    // A title dfo-apis leaves out is served as none.
     assert.deepEqual(answered(line(null), cites.slice(0, 1)), [[['w1', '']], []]);
     assert.deepEqual(answered(null), [[], []]);
 });

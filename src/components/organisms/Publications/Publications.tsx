@@ -10,13 +10,6 @@ import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
 
-/**
- * About → Publications: research and analysis built on the knowledge
- * graph. The dark hero (title, lead), then one row per report on the light
- * ground — the cover on the left, title / byline / abstract / View Report
- * on the right. View Report opens the report when its link lands
- * (publicationsData holds null until the handover).
- */
 const Publications = () => {
     const sectionRef = useReveal<HTMLElement>();
 
@@ -35,8 +28,8 @@ const Publications = () => {
             <ul className={styles.list}>
                 {PUBLICATIONS.map((publication, index) => (
                     <li key={publication.id} className={styles.row} style={revealIndex(index)}>
-                        {/* unoptimized: the covers are SVG artwork — the image
-                            optimizer refuses SVG and they need no resizing. */}
+                        {/* `unoptimized`, since the covers are SVG, which the image optimiser
+                            refuses. */}
                         <Image
                             src={publication.coverSrc}
                             alt=""

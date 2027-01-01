@@ -1,4 +1,3 @@
-/** `PUT /api/conversations/<id>`: the largest body it reads. */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';

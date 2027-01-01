@@ -1,9 +1,7 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// A data table in the page's quiet register: small Outfit, sage hairlines,
-// values right-aligned in tabular figures. The frame hugs the table and
-// scrolls past a set height, so a long series stays one screen tall.
+// The frame scrolls past a set height, so a long series stays one screen tall.
 .frame {
     width: fit-content;
     min-width: min(100%, rem(320));
@@ -55,7 +53,6 @@
         border-bottom: 1px solid var(--color-net-light);
     }
 
-    // The header holds its place while the rows scroll under it.
     thead th {
         position: sticky;
         top: 0;
