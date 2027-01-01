@@ -314,6 +314,9 @@ export type ForwardOptions = {
     // upstream's 429 and quota headers are the only ones the client gets. A
     // CORS preflight still spends the 'preflight' allowance.
     upstreamCounts?: boolean;
+    // With `upstreamCounts`, the route reads no credential, so none is refused
+    // (identifyCaller in ./access).
+    ignoresCredential?: boolean;
     // Reshapes every answer the proxy makes itself, a refusal or an
     // unreachable upstream, before it goes out: the `/v2` gateway's problem
     // shape (v2ProblemOf in ./problem).
@@ -626,6 +629,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
                   keys: honorsKeys && keysOn,
                   headers: req.headers,
                   keyLimits: options.visitorToken ? accessDeps : undefined,
+                  ignoresCredential: options.ignoresCredential,
               })
             : await decideAccess(accessDeps, {
                   surface,

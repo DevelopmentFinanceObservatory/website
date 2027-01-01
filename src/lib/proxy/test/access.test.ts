@@ -943,7 +943,7 @@ for (const [name, key, found, expected] of [
         'an unchecked key',
         KEY,
         { kind: 'unavailable' },
-        { status: undefined, kind: 'anonymous', outcome: 'unavailable' },
+        { status: 503, kind: 'anonymous', outcome: 'unavailable' },
     ],
 ] as const) {
     test(`identifyCaller: ${name} counts nothing`, async () => {

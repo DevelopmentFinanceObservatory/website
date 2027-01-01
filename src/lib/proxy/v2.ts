@@ -45,8 +45,8 @@ import { forwardablePath } from './surfaces';
  * of a changing operation. `WWW-Authenticate`, `Server-Timing` and
  * `x-dfo-trace-id` come back on every route (./headers). The caller's
  * `X-API-Key` and `Authorization` never go up: a key is checked here and the
- * call goes on with the site's token for its account, so dfo-apis's 400 for
- * an `X-API-Key` or a repeated `Authorization` never meets a gateway call. A file's 302 to signed storage
+ * call goes on with the site's token for its account. The gateway answers a bad credential
+ * itself, as the contract says (identifyCaller in ./access), on the routes that read one. A file's 302 to signed storage
  * goes back as dfo-apis sent it, `no-store`, so the browser fetches the bytes
  * itself.
  * `POST /v2/search/resolve` with `Accept: text/event-stream` answers an
@@ -122,6 +122,14 @@ const DATASETS_GROUPS = new Set(['datasets', 'jobs']);
 export const v2Surface = (segments: readonly string[]): Surface =>
     DATASETS_GROUPS.has(segments[0] ?? '') ? 'datasets' : 'api';
 
+// The `/v2` paths whose contract operation reads no Authorization (`x-reads-headers`).
+const NO_CREDENTIAL =
+    /^(?:|\/openapi\.json|\/graph\/.*|\/datasets\/[^/]+(?:\/versions(?:\/[^/]+)?)?)$/;
+
+/** Whether the `/v2` operation at `path`, below `/v2`, reads a caller's credential. */
+export const readsCredential = (method: string, path: string): boolean =>
+    (method !== 'GET' && method !== 'HEAD') || !NO_CREDENTIAL.test(path);
+
 /** The signed-in user's id of a call carrying `headers`, null for a guest. */
 const readSessionUser = async (headers: Headers): Promise<string | null> => {
     const { auth } = await import('@/lib/auth/auth');
@@ -137,7 +145,13 @@ export const gatewayDeps = {
 
 type GatewayOptions = Pick<
     ForwardOptions,
-    'surface' | 'requireVisitor' | 'identityEncoding' | 'firstParty' | 'body' | 'admit'
+    | 'surface'
+    | 'requireVisitor'
+    | 'identityEncoding'
+    | 'firstParty'
+    | 'body'
+    | 'admit'
+    | 'ignoresCredential'
 >;
 
 /** `answer`, which the gateway made for `req` itself, readable from any origin where `req` is a read. */
@@ -198,6 +212,7 @@ export const forwardSearchRestore = (
     return forwardGateway(req, '/internal/search/restore', {
         surface: 'api',
         firstParty: true,
+        ignoresCredential: true,
         // Bound work on invalid compressed links before the Search API has a request to count.
         admit: async () => (await countAnonymous(req, 'api', { daily: false })).refusal ?? null,
         body: prepare,
@@ -208,6 +223,7 @@ export const forwardSearchCatalogue = (req: NextRequest): Promise<Response> =>
     forwardGateway(req, '/internal/search/catalogue', {
         surface: 'api',
         firstParty: true,
+        ignoresCredential: true,
     });
 
 /** Forwards `req`, whose path below `/v2` is `segments`, to dfo-apis's `/v2`. */
@@ -228,6 +244,7 @@ export const forwardV2 = (req: NextRequest, segments: readonly string[]): Promis
 
     return forwardGateway(req, `/v2${rest}`, {
         surface: v2Surface(segments),
+        ignoresCredential: !readsCredential(req.method, rest),
         requireVisitor: req.method === 'POST' && segments[0] === 'components',
         identityEncoding:
             segments[0] === 'components' &&
@@ -254,5 +271,5 @@ export const forwardCitation = (
 
     return rest === undefined
         ? publicAnswer(req, v2DotSegmentProblem())
-        : forwardGateway(req, `/v${rest}`, { surface: 'datasets' });
+        : forwardGateway(req, `/v${rest}`, { surface: 'datasets', ignoresCredential: true });
 };
