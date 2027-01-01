@@ -4,6 +4,7 @@ import { orFileOfCode, sharesBackendFor, slotDepsFor } from '@/lib/chat/shareSto
 import { COMPONENT_ID, componentPagesEnabled } from '@/lib/components/paths';
 import { componentShareCsv } from '@/lib/components/shareCsv';
 import { citableAddressOf } from '@/lib/library/citableAddress';
+import { publicCsv } from '@/lib/share/publicCsv';
 import { shareCsvAlias } from '@/lib/studio/shareData';
 
 type Context = { params: Promise<{ id: string }> };
@@ -21,9 +22,10 @@ export const dynamic = 'force-dynamic';
 // `Link: rel="cite-as"` header names the share's one citable address
 // (`citableAddressOf`), the address its card citations name, looked up while
 // the file is read.
-export const GET = async (request: NextRequest, { params }: Context) => {
-    const { id } = await params;
+export const GET = async (request: NextRequest, { params }: Context) =>
+    publicCsv(await shareCsv(request, (await params).id));
 
+const shareCsv = async (request: NextRequest, id: string): Promise<Response> => {
     if (componentPagesEnabled() && COMPONENT_ID.test(id)) {
         return componentShareCsv(
             { ...sharesBackendFor(request.headers), signal: request.signal },

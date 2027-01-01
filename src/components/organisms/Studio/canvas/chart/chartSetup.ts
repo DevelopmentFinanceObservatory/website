@@ -7,6 +7,7 @@ import {
     LinearScale,
     LineController,
     LineElement,
+    LogarithmicScale,
     Plugin,
     PointElement,
     Scale,
@@ -20,6 +21,7 @@ import type { CSSProperties } from 'react';
 import styles from '../cards/ChartCard.module.scss';
 import { readSketch, type SketchEdge } from '../sketch';
 
+import { type ValueAxis } from '@/lib/chat/widgets';
 import {
     GUTTER_SHARE,
     LABEL_LINE_HEIGHT,
@@ -28,15 +30,15 @@ import {
     wrapLabel,
 } from '@/lib/studio/chartFit';
 import { largestFirst, nearestPoint, separatingAxis } from '@/lib/studio/chartHover';
-import { fullHeightAxis, heldResize } from '@/lib/studio/chartLayout';
+import { fullHeightAxis, heldResize, valueAxisOptions } from '@/lib/studio/chartLayout';
 import {
+    axisTick,
     tooltipUnit,
     tooltipValue,
     valueAxisTitle,
     valueUnitOption,
 } from '@/lib/studio/chartValue';
 import { legendLabels } from '@/lib/studio/seriesLabels';
-import { figureText, tickText } from '@/lib/studio/statFace';
 import type { SeriesPair, ThemeDerived } from '@/lib/studio/theme';
 
 /**
@@ -66,6 +68,7 @@ ChartJS.register(
     LinearScale,
     LineController,
     LineElement,
+    LogarithmicScale,
     PointElement,
     Tooltip,
 );
@@ -634,7 +637,8 @@ ChartJS.register(landing);
 // plot needs beside its rows after each layout. `spark` draws a sparkline, the
 // bare line with no axes, grid or ticks, and the hover dot and the tooltip as
 // on any line. `ordinal` marks a line of ranks, whose value axis runs down from
-// rank 1 at the top.
+// rank 1 at the top. `valueAxis` is what the author fixed of any other value
+// axis.
 export const buildChartOptions = (
     scale: number,
     autoSkip: boolean,
@@ -647,6 +651,7 @@ export const buildChartOptions = (
         legend = false,
         spark = false,
         ordinal = false,
+        valueAxis = {},
         onLayout,
         onFocus,
         landsOn,
@@ -657,6 +662,7 @@ export const buildChartOptions = (
         fontsReady?: boolean;
         spark?: boolean;
         ordinal?: boolean;
+        valueAxis?: ValueAxis;
         // Whether the card shows a legend, which carries the text the series
         // names share, so the tooltip can name a series by what is left.
         legend?: boolean;
@@ -767,7 +773,7 @@ export const buildChartOptions = (
         },
         [horizontal ? 'x' : 'y']: {
             ...(rows && fullHeightAxis),
-            ...(ordinal ? { reverse: true, min: 1 } : { beginAtZero: true }),
+            ...(ordinal ? { reverse: true, min: 1 } : valueAxisOptions(valueAxis)),
             // Chart.js's own tick mark and title padding, scaled like
             // the rest. The axis is part of a ranking card's height.
             grid: { color: theme.line, tickLength: 8 * scale },
@@ -775,29 +781,37 @@ export const buildChartOptions = (
             // The unit in words beside the numbers. A percentage's ticks
             // carry the % sign instead.
             title: {
-                ...valueAxisTitle(unit),
+                ...valueAxisTitle(unit, !ordinal && valueAxis.log),
                 color: theme.text,
                 font: labelFont,
                 padding: 4 * scale,
             },
             ticks: {
-                maxTicksLimit: 4,
+                // A logarithmic axis sets its own ticks. Chart.js would leave out the grid
+                // lines past the limit, and skip some powers of ten.
+                ...(valueAxis.log && !ordinal ? { autoSkip: false } : { maxTicksLimit: 4 }),
                 ...(ordinal && { precision: 0 }),
                 color: theme.text,
                 font: labelFont,
                 // A touch of air between the values and the plot.
                 padding: 6 * scale,
-                callback: (value: number | string, _: number, [first, second]: Tick[]) =>
-                    first && second
-                        ? tickText(Number(value), unit, second.value - first.value)
-                        : figureText(Number(value), unit),
+                callback: (_value: number | string, index: number, ticks: Tick[]) =>
+                    axisTick(
+                        ticks.map((tick) => tick.value),
+                        index,
+                        unit,
+                    ),
             },
         },
     };
 
     const sparkScales = {
         x: { display: false },
-        y: { display: false, beginAtZero: false, reverse: ordinal },
+        y: {
+            ...(ordinal ? { reverse: true } : valueAxisOptions(valueAxis)),
+            display: false,
+            beginAtZero: false,
+        },
     };
 
     return {
