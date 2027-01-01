@@ -146,6 +146,34 @@ test('a reopened board and its next save hold every part of the board', async (t
     await share('conversation', 'snapshot');
     assert.deepEqual(shared, ['canvas', 'conversation']);
 
+    // A link answered once the reader opened another conversation goes to the one it shows.
+    const marked: unknown[] = [];
+    let answerShare = () => {};
+
+    args.doc = {
+        ...args.doc,
+        addShareMark: () => marked.push('open'),
+    } as unknown as Args['doc'];
+    hook.rerender();
+    await hook.settle();
+    t.mock.method(globalThis, 'fetch', async (url: unknown, init?: RequestInit) => {
+        if (url === '/api/share') await new Promise<void>((resolve) => (answerShare = resolve));
+        else marked.push([url, (JSON.parse(String(init?.body)) as { changed?: unknown }).changed]);
+
+        return Response.json({ id: 'Ab3dEf7h' });
+    });
+
+    const late = share('conversation', 'snapshot');
+
+    await hook.settle();
+    hook.result().track('conv-0', {});
+    answerShare();
+    await late;
+    await hook.settle();
+    assert.deepEqual(marked, [['/api/conversations/conv-1', [['shareMarks', 'Ab3dEf7h']]]]);
+    hook.result().track('conv-1', {});
+    await hook.settle();
+
     // A save of a conversation opened from the server names what the page changed since then, and
     // one made while it is on its way follows it.
     const changes: unknown[] = [];

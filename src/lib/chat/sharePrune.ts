@@ -101,7 +101,6 @@ const onlyCards = (
         componentRefs: [],
         messages: [],
         activity: [],
-        // A stored share of an older save can hold them.
         shareMarks: undefined,
         withheld: undefined,
         widgets,
@@ -226,9 +225,12 @@ const holdsCards = (list: unknown): boolean => Array.isArray(list) && list.lengt
  * a slot that draws none of them reads as empty. Three shares come back as the
  * object given: a conversation share, whose transcript shows every card, a
  * search share, and one whose payload lists no card, as the SDK makes them,
- * since its author put every slot there and nothing was taken off.
+ * since its author put every slot there and nothing was taken off. None keeps
+ * the `shareMarks` an older share can hold, which name its owner's other links.
  */
-export const shareForViewer = <Share extends StoredShare>(share: Share): Share => {
+export const shareForViewer = <Share extends StoredShare>(stored: Share): Share => {
+    const { shareMarks, ...unmarked } = asRecord(stored.payload) ?? {};
+    const share = shareMarks === undefined ? stored : { ...stored, payload: unmarked };
     const payload = asRecord(share.payload);
 
     if (

@@ -7,7 +7,7 @@ import type { useChat } from './useChat';
 import type { SavedBoard } from '../canvas/useSlots';
 import type { SaveNoticeKind } from '../workspace/SaveNotice';
 
-import type { CardLayout, ReaderMarks, SavedConversation } from '@/lib/chat/history';
+import type { CardLayout, ReaderMarks, SavedConversation, ShareMark } from '@/lib/chat/history';
 import { pushConversation } from '@/lib/chat/historyClient';
 import { createSaveQueue } from '@/lib/chat/saveQueue';
 import { savedTitle } from '@/lib/chat/sessionTitle';
@@ -348,7 +348,7 @@ export const useConversationSave = ({
                 // Canvas one also marks the transcript: everything after
                 // this point stays private (the link is a snapshot).
                 if ('id' in answer) {
-                    addShareMark({
+                    const made: ShareMark = {
                         messageIndex: saved.messages.length,
                         userMessages: saved.messages.filter((message) => message.role === 'user')
                             .length,
@@ -362,7 +362,23 @@ export const useConversationSave = ({
                                 saved.titles?.[cardId!] ??
                                 saved.textCards?.find(({ id }) => id === cardId)?.title,
                         }),
-                    });
+                    };
+
+                    if (conversationIdRef.current === saved.id) {
+                        addShareMark(made);
+                    } else if (!readOnly) {
+                        // The reader opened another conversation meanwhile, so
+                        // the link alone goes to the saved copy of this one.
+                        // With no stamp, it puts no later save of it out of date.
+                        void pushConversation({
+                            ...saved,
+                            updatedAt: made.at,
+                            saveWriter: undefined,
+                            saveSeq: undefined,
+                            shareMarks: [...(saved.shareMarks ?? []), made],
+                            changed: [['shareMarks', made.shareId]],
+                        });
+                    }
                 }
 
                 return { ...answer, cards };
@@ -370,7 +386,7 @@ export const useConversationSave = ({
                 return SHARE_FAILED;
             }
         },
-        [publicSnapshot, addShareMark],
+        [publicSnapshot, addShareMark, readOnly],
     );
 
     // Start tracking a conversation: a fresh id (new prompt) or a saved one,
