@@ -158,6 +158,15 @@ test('an address of a bundle that is not stored gives the bundle of v2, and the 
     ]);
 });
 
+test('an address of an xlsx bundle that is not stored gives the stored plain file', async (t) => {
+    const calls: string[] = serve(t, () =>
+        calls.at(-1)?.endsWith('bundle=false') ? file() : problemReply(404, 'version_unknown'),
+    );
+    const answer = await get(`/api/datasets/${spec}/${cv}/file?format=xlsx`);
+
+    assert.equal(answer.headers.get('location'), signed);
+});
+
 test('a file that is not stored is written by v2 for a dataset version, and is gone for a result', async (t) => {
     serve(t, () => problemReply(404, 'version_unknown'));
 

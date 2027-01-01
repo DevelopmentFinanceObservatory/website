@@ -130,17 +130,20 @@ const datasetFile = async (
     // v2 writes a dataset version again in each format, but no computed result and no frame layout.
     if (!rendering || rendering.frame || !specId.startsWith('spec_')) return null;
 
+    const plain = async () =>
+        answerOf(await readStoredRendering(version(), { ...rendering, bundle: false }, req.signal));
+
     // It bundles the CSV alone, so an address of another bundle gives the plain file.
     if (!rendering.bundle || rendering.format !== 'csv') {
-        return redirect(
-            `/v2/datasets/${specId}/versions/${contentVersion}/data?format=${rendering.format}`,
+        return (
+            (rendering.bundle ? await plain() : null) ??
+            redirect(
+                `/v2/datasets/${specId}/versions/${contentVersion}/data?format=${rendering.format}`,
+            )
         );
     }
 
-    return (
-        found(await versionDownloadResponse(req, version(), headers)) ??
-        answerOf(await readStoredRendering(version(), { ...rendering, bundle: false }, req.signal))
-    );
+    return found(await versionDownloadResponse(req, version(), headers)) ?? plain();
 };
 
 const slotFile = async (req: NextRequest, id: string, slot: string): Promise<Response> => {
