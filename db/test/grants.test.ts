@@ -7,13 +7,9 @@ import { createTestDatabase } from './harness.ts';
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
 /**
- * Proves migration 0000's global function-EXECUTE revoke and its
- * schema-scoped table/sequence grants both do what
- * `0000_bootstrap_grants.sql`'s comments claim, against a migrator that
- * holds only what production grants it (CONNECT + CREATE on the database,
- * CREATE + USAGE on schema `public`) -- never the superuser used to set
- * the database up. A superuser or database-owner migrator would let both
- * assertions below pass even if the revoke were missing.
+ * The migrator has only what production grants it (CONNECT and CREATE on the database, CREATE and
+ * USAGE on schema `public`). A superuser or database owner would pass both assertions even without
+ * the revoke.
  */
 test('migration 0000 revokes function EXECUTE from PUBLIC but keeps table/sequence grants for the runtime role', async (t) => {
     const database = await createTestDatabase();
@@ -27,8 +23,7 @@ test('migration 0000 revokes function EXECUTE from PUBLIC but keeps table/sequen
         migratorDbUser: database.migratorUser,
     });
 
-    // Objects created by the migrator AFTER the migration -- the same
-    // ordering every real migration after 0000 follows.
+    // Created after the migration, as in every real migration after 0000.
     await migratorPool.query(`
         create table probe_rows (
             id serial primary key,

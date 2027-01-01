@@ -2,12 +2,7 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// Bottom-right, flush to the screen's edge (the design's Feedback-Badge sits
-// rem(10) in from the right, on the bottom line).
 .widget {
-    // The palette: charcoal badge and form on the site's pale ground; the
-    // light variant (over a dark section) is one swap below.
-
     --fb-badge: var(--color-charcoal);
     --fb-badge-hover: var(--color-gray-2600);
     --fb-badge-text: var(--color-bg);
@@ -18,9 +13,8 @@
     --fb-send: var(--color-sage);
     --fb-send-text: var(--color-charcoal);
 
-    // The scrollbar a dialog's scroll lock removes (Header.module.scss),
-    // added to the right offset. Its unit stays, since calc() rejects a
-    // unitless 0.
+    // The scrollbar width a dialog's scroll lock removes, added to the right offset. Its unit
+    // stays, since `calc()` rejects a unitless 0.
 
     --fb-lock-gap: var(--removed-body-scroll-bar-size, 0px);
 
@@ -33,8 +27,6 @@
     gap: rem(8);
 }
 
-// Over a dark section: the header's "Open Studio" look — sage badge and
-// panel, charcoal ink, a pale field, charcoal send.
 .light {
     --fb-badge: var(--color-sage);
     --fb-badge-hover: var(--color-sage-dark);
@@ -77,8 +69,6 @@
     height: rem(10);
 }
 
-// The form above the badge: the house card — pale ground, hairline, the
-// same rem(6) corner the Studio's own boxes use.
 .panel {
     width: rem(320);
     max-width: calc(100vw - #{rem(20)});
@@ -168,7 +158,6 @@
     }
 }
 
-// The optional email: the same field face as the message, one line.
 .email {
     @include font-size(12px, 1.3);
 
@@ -192,7 +181,6 @@
     }
 }
 
-// Off-screen, and out of the tab order (see the component).
 .trap {
     position: absolute;
     left: -9999px;

@@ -1,8 +1,3 @@
-/**
- * POST /api/internal/api-keys/introspect as dfo-apis calls it: the real route
- * on a migrated database, with only Google's key set stubbed. The rules it
- * applies are covered in introspection.test.ts.
- */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';

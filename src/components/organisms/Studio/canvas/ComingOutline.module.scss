@@ -3,25 +3,16 @@
 @use "../shells/prompt/textFloor" as *;
 @use "slotMotion" as *;
 
-// How long an outline that no card took goes for, and how long the sketch and
-// the words of any outline that goes take to clear what comes in its place.
+// How long an outline that no card took goes for, and how long the sketch and words of any outline
+// that goes take to clear what comes in its place.
 $leave: 160ms;
 $clear: 80ms;
-
-// A kind's sketch and words giving way to another's, inside the outline's
-// change of size.
 $swap: 200ms;
-
-// The time a waiting sketch takes to fade down, and again to come back.
 $breath: 1.8s;
 
-// A card on its way: the card's own surface at low strength behind a light
-// dashed border, a member of the rows at the size its card will take, so the
-// card lands in its place. It is placed by its inline `translate` as a slot
-// is, on the slot's curve, so it moves with the cards around it. It lies
-// under its neighbours (z-index 0), as a leaving card does. What changes state
-// is a transition, so each change starts from where the one before it had got
-// to. Only the entrance waits (`--late`, its place in the batch).
+// A card on its way, at the size its card will take. Its inline `translate` runs on the slot's
+// curve, so it moves with the cards around it. State changes are transitions, so that each starts
+// from where the one before had got to. Only the entrance waits (`--late`, its place in the batch).
 .coming {
     position: absolute;
     top: 0;
@@ -50,7 +41,6 @@ $breath: 1.8s;
     }
 }
 
-// It leaves without a card, faster than it came.
 .comingLeaving {
     opacity: 0;
     scale: 0.98;
@@ -58,9 +48,8 @@ $breath: 1.8s;
     transition-duration: $slot-dur, 0.2s, 0.2s, $leave, $leave;
 }
 
-// Its card fades in over it at the same rect. The surface and the border hold
-// until the card covers them, so the frame is never empty, and the sketch and
-// the words go at once to clear the card's own.
+// Its card fades in over it at the same rect. The surface and the border stay until the card covers
+// them, so the frame is never empty, and the sketch and words go at once to clear the card's.
 .comingLanded {
     opacity: 0;
     transition-delay: 0s, 0s, 0s, $prompt-arrive, 0s;
@@ -80,10 +69,8 @@ $breath: 1.8s;
     }
 }
 
-// The sketch stands still and fades down and back for as long as the outline
-// waits, on the compositor, so a page busy with an answer does not hold it up.
-// Every sketch runs on one clock (`inStep`). It is held at the strength it has
-// when the outline goes.
+// The fade runs on the compositor, so that a page busy with an answer does not hold it up. Every
+// sketch runs on one clock (`inStep`).
 .sketch {
     position: absolute;
     inset: 0;
@@ -124,7 +111,6 @@ $breath: 1.8s;
     }
 }
 
-// A sketch that comes with its surface fades in with it.
 .kindFirst {
     @starting-style {
         opacity: 1;
@@ -132,13 +118,10 @@ $breath: 1.8s;
     }
 }
 
-// Where a chart card draws its plot: under a title, over a source line.
 .kindChart {
     inset: rem(72) rem(16) rem(56);
 }
 
-// Where a key number card has its figure and caption, which stand a fixed
-// height above its foot.
 .kindStat {
     right: rem(16);
     bottom: rem(52);
@@ -152,8 +135,6 @@ $breath: 1.8s;
     vector-effect: non-scaling-stroke;
 }
 
-// The line is drawn from left to right as the surface settles.
-// The room above and below keeps its stroke whole.
 .trend {
     position: absolute;
     inset: 0;
@@ -177,8 +158,7 @@ $breath: 1.8s;
     }
 }
 
-// A ranking, since a bar chart compares names in all but a few answers: a bar a
-// row, right of the room their names take.
+// A ranking, since a bar chart compares names in all but a few answers.
 .ranking {
     position: absolute;
     inset: 0 0 0 24%;
@@ -192,7 +172,6 @@ $breath: 1.8s;
     height: 9%;
     transform-origin: 0 50%;
 
-    // The name.
     &::before {
         position: absolute;
         top: 50%;
@@ -262,7 +241,6 @@ $breath: 1.8s;
     transition: opacity $swap $ease-out;
 }
 
-// Every kind the outline has been, one over the other.
 .words {
     display: grid;
     margin: 0;
@@ -279,7 +257,6 @@ $breath: 1.8s;
         opacity $swap $ease-out,
         filter $swap $ease-out;
 
-    // Words that replace others.
     &:not(:first-child) {
         @starting-style {
             opacity: 0;
@@ -309,9 +286,7 @@ $breath: 1.8s;
     line-height: rem(18);
 }
 
-// Under reduced motion an outline takes its place and its size at once, its
-// sketch comes drawn and nothing in it moves. The fades stay, and a batch comes
-// together.
+// Under reduced motion nothing in an outline moves, and a batch comes together. The fades stay.
 
 @media (prefers-reduced-motion: reduce) {
     .coming,

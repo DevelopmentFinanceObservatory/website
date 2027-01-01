@@ -1,10 +1,7 @@
 name: Deploy production
 
-# Builds, migrates and deploys production on every push to main, and on a
-# manual dispatch from main to redeploy. The steps live in
-# build-migrate-deploy.yml, the same ones deploy.yml runs on dev, here
-# against the `production` GitHub Environment. That environment restricts
-# deploys to main and requires approval from the release reviewers.
+# The `production` environment admits main alone and requires approval from the
+# release reviewers. A manual dispatch redeploys.
 
 on:
   push:

@@ -61,7 +61,6 @@ test('a legacy drawing reads the first-party route once, with no redirect, and k
     };
 
     assert.deepEqual(await readLegacyDrawing(backend, ID, 3), DRAWING);
-    // A comp_ id answers the drawing of the card it maps from.
     assert.deepEqual(await readLegacyDrawing(backend, TARGET), DRAWING);
     assert.deepEqual(calls.splice(0), [
         `/internal/presentation/components/${ID}/legacy?revision=3`,
@@ -74,7 +73,6 @@ test('a legacy drawing reads the first-party route once, with no redirect, and k
         errors.mock.calls.map((call) => call.arguments[1]),
         [{ component: ID, status: 200, code: 'backend_invalid' }],
     );
-    // An 8-character share id names no card, so nothing is read.
     await assert.rejects(readLegacyDrawing(backend, 'Abcd1234'), { code: 'request_invalid' });
     assert.deepEqual(calls, [`/internal/presentation/components/${ID}/legacy?revision=3`]);
 });

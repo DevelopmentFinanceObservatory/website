@@ -1,45 +1,28 @@
 /**
- * The script copied embed code loads from `/embed.js` (src/app/embed.js),
- * which resizes each embed frame on the host page to the height the embed
- * posts (lib/studio/embedHeight). A host page that drops the script keeps the
- * frame's fixed `height` attribute.
+ * The script copied embed code loads from `/embed.js`, which resizes each embed frame on the host
+ * page to the height the embed posts. A host page that drops the script keeps the frame's fixed
+ * `height` attribute.
  *
- * Pasted code lives for years, so the script's address is unversioned and
- * its behaviour, and the messages it reads and posts, change only by
- * addition.
+ * Pasted code lives for years, so the script's address is unversioned and its behaviour, and the
+ * messages it reads and posts, change only by addition.
  *
- * The script reads the site's origin from its tag's `data-origin`
- * attribute, then from `document.currentScript.src`, so one file serves every
- * environment and a host that rewrites the script's address still resizes.
- * Either value counts only when it is an http or https URL. The script acts
- * on a message only when the message comes from that origin, its
- * `event.source` is the window of an iframe on the page whose `src` is on
- * that origin under `/embed/`, and its height is a finite, positive number.
- * It then sets that iframe's height, held to EMBED_HEIGHT_RANGE and to the
- * frame's starting height as a floor. The floor is the frame's `height`
- * attribute in pixels, read once when the script first sees the frame, so a
- * frame never drops below the height its pasted code gives it.
+ * The origin comes from the tag's `data-origin`, then from `document.currentScript.src`, so a host
+ * that rewrites the script's address still resizes. A message counts only when it comes from that
+ * origin and from the window of an iframe whose `src` is on it under `/embed/`.
  *
- * One listener serves every frame from one origin however often the code is
- * pasted. A flag on `window` keyed by origin marks it installed, and the flag
- * is set only once the listener is added. The listener finds the frame at
- * message time, so a frame added later is covered. Each run scans the page
- * for matching frames and registers each frame it has not seen, in a WeakSet
- * on the same per-origin entry, asking it for its height once; a later run
- * skips a registered frame. The script asks again on each registered frame's
- * `load`. The request covers an embed that posted before the script ran.
+ * The frame's `height` attribute, read when the script first sees the frame, is a floor. The script
+ * asks each frame for its height once and again on `load`, which covers an embed that posted before
+ * the script ran.
  *
- * Pure, with no React or `@/` imports, so `node --test` loads it.
+ * No React or `@/` imports, so `node --test` loads it.
  */
 
 import { EMBED_HEIGHT_MESSAGE, EMBED_HEIGHT_RANGE, EMBED_HEIGHT_REQUEST } from './embedHeight.ts';
 
-/** The `window` property holding, for each origin, the frames the script
- *  has registered and the starting height of each. An origin's entry also
- *  marks its listener installed. */
+/** The `window` property with the registered frames and their floors by origin. An entry also marks
+ *  that origin's listener as installed. */
 export const EMBED_SCRIPT_FLAG = '__dfoEmbedHeight';
 
-/** The text of the host script. */
 export const embedHostScript = (): string => `(function () {
   var script = document.currentScript;
   if (!script) return;

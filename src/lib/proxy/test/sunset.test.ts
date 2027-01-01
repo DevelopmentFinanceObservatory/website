@@ -53,7 +53,6 @@ test('legacy notices are configured per group and include unversioned aliases an
     assert.equal(component.headers.get('deprecation'), '@1798761600');
     assert.equal(component.headers.get('sunset'), null);
 
-    // Every address of a group carries its notice, and an address outside the table none.
     process.env.V1_ROUTE_NOTICES = JSON.stringify({
         graph: sample,
         search: sample,

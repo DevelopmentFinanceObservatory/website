@@ -11,8 +11,7 @@ import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 export type TextFillProps = {
     text: string;
     className?: string;
-    // For texts sharing one progression (e.g. label + title): word slot offset,
-    // total word count, and driven=false to read --fill-progress from an ancestor.
+    // For texts sharing one progression. driven=false reads --fill-progress from an ancestor.
     offset?: number;
     total?: number;
     driven?: boolean;

@@ -1,18 +1,11 @@
 /**
- * A card's stored description through the More Info panel's view: the
- * reader, the block adapters, and the choice between a described and a
- * legacy panel. `fixtures/descriptions/` holds every accepting description
- * vector of dfo-spec-kit's `dfo_descriptions/vectors` and the kit's
- * described `line_chart` envelope
- * (`dfo_spec_kit_components/catalogue/fixtures/line_chart/payload_description.json`),
- * copied verbatim from dfo-spec-kit 894c2ff; a sync may overwrite them. Two
- * computed vectors are this site's own and no sync touches them:
- * `description-computed-quotient-credited.json`, the kit's quotient vector
- * with its inputs' sources credited ahead of the inputs, as dfo-apis serves
- * a computed description (the kit's `description-computed-quotient.json`
- * holds the inputs alone, the shape of an older save), and
- * `description-computed-share.json`, a share of a total whose two sides name
- * the same input.
+ * `fixtures/descriptions/` has the accepting description vectors of dfo-spec-kit's
+ * `dfo_descriptions/vectors` and the kit's `line_chart` envelope, copied verbatim from dfo-spec-kit
+ * 894c2ff; a sync may overwrite them. Two computed vectors are this site's own and no sync touches
+ * them: `description-computed-quotient-credited.json`, the kit's quotient vector with its inputs'
+ * sources credited ahead of the inputs, as dfo-apis serves one (the kit's
+ * `description-computed-quotient.json` has the inputs alone, the shape of an older save), and
+ * `description-computed-share.json`, a share of a total whose two sides name the same input.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -50,7 +43,6 @@ const FIXTURES = new URL('./fixtures/descriptions/', import.meta.url);
 const readFixture = (name: string): Record<string, unknown> =>
     JSON.parse(readFileSync(new URL(name, FIXTURES), 'utf8'));
 
-// The day the reader opens the card, which a citation naming an address gives.
 const TODAY = '2026-10-12';
 
 const describedPanel = (description: Description, options: Partial<PanelOptions> = {}) =>
@@ -59,9 +51,7 @@ const panelViewOf = (info: CardInfo) => panelViewOn(info, { retrievedOn: TODAY }
 
 const VECTORS = readdirSync(FIXTURES).filter((name) => name.startsWith('description-'));
 
-// The card vectors' one caveat, as the composer words it.
 const CAVEAT_TEXT = 'Values of infectious disease control in 2024 are provisional.';
-// The card vectors' line for their 2 of 3 series that reach the latest period.
 const REACH_TEXT = '2 of 3 series reach 2024.';
 
 // Fixed values of a CRS card, as the graph describes them: a provider, which
@@ -85,7 +75,6 @@ const vectorInput = (name: string): Record<string, unknown> =>
 
 const ENVELOPE = readFixture('envelope-line-chart-described.json');
 
-// A description read from an untyped value, or undefined when it is refused.
 const asDescription = (value: unknown): Description | undefined => {
     const read = readDescription(value);
 
@@ -100,7 +89,6 @@ const described = (input: Record<string, unknown>): Description => {
     return description;
 };
 
-// A legacy view, or a failed test.
 const legacy = (view: PanelView): LegacyView => {
     assert.equal(view.kind, 'legacy');
 
@@ -115,7 +103,6 @@ const rowsOf = (view: PanelView, key: string): Record<string, string> =>
         ]),
     );
 
-// Every text a described view shows a reader.
 const shownTexts = (view: DescribedView): string[] =>
     [
         view.title,
@@ -174,7 +161,6 @@ const createdFrame = (payload: Record<string, unknown>): ComponentCreated => ({
     },
 });
 
-// Runs `body` with a `fetch` that fails the test when anything calls it.
 const withoutFetch = (body: () => void): void => {
     const original = globalThis.fetch;
     let calls = 0;
@@ -194,7 +180,6 @@ const withoutFetch = (body: () => void): void => {
     assert.equal(calls, 0);
 };
 
-// What `body` logs as refused, by component, revision and reason.
 const refusalsIn = (body: () => void): unknown[] => {
     const logged: unknown[] = [];
     const original = console.warn;
@@ -212,7 +197,6 @@ const refusalsIn = (body: () => void): unknown[] => {
     return logged;
 };
 
-// The envelope's description without its `cite`, which the reader refuses.
 const withoutCite = (): Record<string, unknown> => {
     const description = { ...(ENVELOPE['description'] as Record<string, unknown>) };
 
@@ -231,7 +215,6 @@ const revisedFrame = (revision: number, payload: Record<string, unknown>): Compo
     payload: { ...payload, revision },
 });
 
-// A live share's held card, which keeps nothing it showed.
 const heldChart = (): ChartWidget => ({
     kind: 'chart',
     id: 'cmp_Ab3dE5gH7k',
@@ -277,14 +260,12 @@ test('every accepting kit description vector reads and builds a panel view', () 
             view.sources.every((source) => source.lookup === null),
             `${name}: no source is looked up`,
         );
-        // No identifier, and nothing shown reads 0, None or Unknown.
         assert.doesNotMatch(shown.join('\n'), /\b(spec|cv|ops|ocv|cmp|voc)_[0-9a-zA-Z]/, name);
         assert.deepEqual(
             shown.filter((text) => ['0', 'None', 'Unknown'].includes(text)),
             [],
             name,
         );
-        // A saved card's description reads back as it was stored.
         assert.deepEqual(
             cardDescription({ description: JSON.parse(JSON.stringify(description)) }),
             description,
@@ -318,9 +299,7 @@ test('the card vector shows what it draws, what it is within, its source, citati
             title: 'Gross disbursements to Nigeria for health, 2010 to 2024',
             live: null,
             calculation: null,
-            // The measure has no definition, so it has no line.
             measure: null,
-            // Its variables carry no publisher code, so none is named.
             codes: null,
             rows: [
                 { label: 'Years', value: '2010–2024' },
@@ -336,7 +315,6 @@ test('the card vector shows what it draws, what it is within, its source, citati
             cite: {
                 short: 'OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory',
                 full: 'OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory. "Gross disbursements to Nigeria for health" [dataset]. Retrieved 28 September 2026.',
-                // Only the card's owner is offered a link.
                 offer: null,
             },
             made: {
@@ -349,7 +327,6 @@ test('the card vector shows what it draws, what it is within, its source, citati
                         givesCard: true,
                     },
                 ],
-                // The source does not count estimates, which changes nothing a reader does.
                 notes: [],
                 pages: [
                     {
@@ -363,7 +340,6 @@ test('the card vector shows what it draws, what it is within, its source, citati
             terms: undefined,
         },
     );
-    // The vector fixes only the recipient, which has no definition, so there is no "Within".
     assert.deepEqual(termsOf(view), [
         [
             'Shows',
@@ -378,7 +354,6 @@ test('the card vector shows what it draws, what it is within, its source, citati
         ],
     ]);
     assert.ok(view.terms.every((list) => list.terms.every((term) => term.codes === null)));
-    // "Within" names only the fixed values a definition explains, so not the recipient or provider.
     const about = vectorInput('description-card-revision.json')['about'] as Description['about'];
     const within = describedPanel(
         described({
@@ -402,7 +377,6 @@ test('the card vector shows what it draws, what it is within, its source, citati
         },
     ]);
 
-    // A source that two series cite is listed once.
     const input = vectorInput('description-card-revision.json');
     const sources = input['sources'] as object[];
 
@@ -412,7 +386,6 @@ test('the card vector shows what it draws, what it is within, its source, citati
     );
 });
 
-// The kit's card vector whose drawn values each carry their World Bank code.
 const CODES_VECTOR = 'description-card-source-codes.json';
 const IDS = 'provenance/WorldBankInternationalDebtStatistics';
 
@@ -505,7 +478,6 @@ test('a card of one series names its exact code once, with its publisher from th
         exact: true,
         publishers: [{ publisher: 'World Bank', codes: ['DT.TDS.DEGG.CD'], more: 0 }],
     });
-    // A source without its publisher names the code by the source's name.
     assert.deepEqual(oneSeries([{ ...ids, publisher: null }]).codes?.publishers, [
         { publisher: 'International Debt Statistics', codes: ['DT.TDS.DEGG.CD'], more: 0 },
     ]);
@@ -530,7 +502,6 @@ test("a computed card's codes read as what it is built from, by each input's pub
         }),
     );
 
-    // A provenance no source credits is named as Get Data names it, never by its ref.
     assert.deepEqual(view.codes, {
         exact: false,
         publishers: [
@@ -615,12 +586,10 @@ test('a drawn dimension without its values reads its count, and several dimensio
         ),
     ];
 
-    // A card with no values listed.
     assert.deepEqual(
         labels(describedPanel(described(vectorInput('description-card-without-measure.json')))),
         [['Sectors: 3', 'Years: 2010–2024', 'Unit: US dollars, current prices'], []],
     );
-    // More than 50 values leave the list out, and a count of 0 reads nothing.
     assert.deepEqual(labels(viewOf([{ ...sector }, country, { ...country, count: 0 }]))[0], [
         'Countries: 60',
         'Years: 2010–2024',
@@ -632,8 +601,6 @@ test('a drawn dimension without its values reads its count, and several dimensio
         `Within: ${FLOW_FIXED.value.label}`,
     ]);
 
-    // A list that disagrees with its count shows only the count row, and no
-    // value is listed.
     const values = sector['values'] as { ref: string }[];
 
     assert.equal(sector['count'], 3);
@@ -674,7 +641,6 @@ test('a live rendering names its frame, defines its measure, and says it is live
         id: 'spec_91d7345eec81a029629938b3d0ffd775',
         content_version: 'cv_b785befb9f87471de96eb31cd7c56f5c',
     });
-    // A page that does not know the slot's freshness says nothing of it.
     assert.equal(view.live, null);
     assert.deepEqual(view.measure, {
         label: 'Gross disbursements',
@@ -743,8 +709,6 @@ test('a cite link in flight is reused for its key and made again once it settles
         return new Promise<CiteLink>((resolve) => settle.push(resolve));
     };
 
-    // A second ask for the same card, as from More Info opened again, joins
-    // the first; another card makes its own.
     const first = citeLinkOnce(inFlight, 'w1', make('w1'));
     const again = citeLinkOnce(inFlight, 'w1', make('w1'));
     const other = citeLinkOnce(inFlight, 'w2', make('w2'));
@@ -756,7 +720,6 @@ test('a cite link in flight is reused for its key and made again once it settles
     settle[0]({ refusal: 'failed' });
     assert.deepEqual(await first, { refusal: 'failed' });
 
-    // Settled, the card can be tried again; the other card's ask is untouched.
     void citeLinkOnce(inFlight, 'w1', make('w1'));
     assert.deepEqual(made, ['w1', 'w2', 'w1']);
     assert.deepEqual([...inFlight.keys()], ['w2', 'w1']);
@@ -781,7 +744,6 @@ test('a cite link is kept per card, revision and frame version', () => {
         { ...card, id: 'w2' },
     ].map(citeLinkKey);
 
-    // An equal card keeps its key; an edit, new data or another card does not.
     assert.equal(keys[1], keys[0]);
     assert.equal(new Set(keys).size, 4);
 });
@@ -913,8 +875,6 @@ test('a computed card leads with its calculation, then its sources, steps and wh
     assert.equal(view.measure, null);
     assert.deepEqual(view.terms, []);
     assert.equal(view.from, 'Computed by the Development Finance Observatory.');
-    // It credits its inputs' sources, publisher first. The calculation names
-    // its inputs, so no list repeats them.
     assert.deepEqual(
         view.sources.map(({ name, page, meta }) => [name, page, meta]),
         [
@@ -937,7 +897,6 @@ test('a computed card leads with its calculation, then its sources, steps and wh
         [inputsOnly.sources, inputsOnly.inputs, inputsOnly.from],
         [[], [], 'Computed by the Development Finance Observatory.'],
     );
-    // With no calculation to name them, its inputs are listed.
     assert.deepEqual(
         [uncalculated.calculation, uncalculated.sources, uncalculated.inputs],
         [null, [], ['Gross ODA disbursements', 'Gross national income']],
@@ -957,13 +916,9 @@ test('a computed card leads with its calculation, then its sources, steps and wh
         ],
     );
     assert.deepEqual(view.made?.notes, []);
-    // Its one caveat, then the series short of the latest period.
     assert.deepEqual(view.keepInMind.slice(1), ['32 of 38 series reach 2024.']);
     assert.match(view.cite.short, /processed by the Development Finance Observatory$/);
-    // An input whose id is unknown stays by its label.
     assert.deepEqual(unknownInput.inputs, ['Gross ODA disbursements', 'Gross national income']);
-    // A card drawn from a computed version is computed too, and one drawn from a
-    // dataset version is not.
     const card = vectorInput('description-card-revision.json');
     const fromOf = (id: string) =>
         describedPanel(described({ ...card, cite: { ...(card['cite'] as object), id } })).from;
@@ -975,8 +930,6 @@ test('a computed card leads with its calculation, then its sources, steps and wh
 });
 
 test('each division names its own sides, and a card made by two divisions states no single calculation', () => {
-    // The quotient vector with a third input and a share of the quotient in
-    // it: Get A, Get B, Get C, A ÷ B, then that quotient as a share of C.
     const input = vectorInput('description-computed-quotient-credited.json');
     const [getA, getB, quotient] = input['steps'] as Record<string, unknown>[];
     const getC = {
@@ -1011,12 +964,9 @@ test('each division names its own sides, and a card made by two divisions states
             ['s2', 'Get', 'Gross national income'],
             ['s3', 'Get', 'Total ODA'],
             ['s4', 'Divide', 'Gross ODA disbursements ÷ Gross national income'],
-            // One side is the quotient, which no input names.
             ['s5', null, 'Took the ratio as a share of total ODA.'],
         ],
     );
-    // With no calculation to name them, all three inputs are listed beside
-    // the sources they credit.
     assert.deepEqual(view.inputs, [
         'Gross ODA disbursements',
         'Gross national income',
@@ -1069,7 +1019,6 @@ test('how a card was made says when its steps are unknown, and not that counts a
 
 test('keep in mind counts estimated and provisional values no caveat tells, and series short of the latest period', () => {
     const input = vectorInput('description-card-revision.json');
-    // The vector's three series all reach 2024, so only the counts speak.
     const freshness = { ...(input['freshness'] as Record<string, unknown>), series_reaching_it: 3 };
     const estimatedCaveat = {
         kind: 'estimated',
@@ -1091,7 +1040,6 @@ test('keep in mind counts estimated and provisional values no caveat tells, and 
         [{ provisional_values: 1 }, [], [], ['1 value is provisional.']],
         [{ provisional_values: 0 }, [], [], []],
         [{ provisional_values: 4 }, [provisionalCaveat], [], ['Values in 2024 are provisional.']],
-        // Series short of the latest period, as the vector serves them, 2 of its 3.
         [{ series_reaching_it: 2 }, [], [], ['2 of 3 series reach 2024.']],
         [{ series_reaching_it: 1 }, [], [], ['1 of 3 series reaches 2024.']],
         [{ series_reaching_it: null }, [], ['freshness.series_reaching_it'], []],
@@ -1132,7 +1080,6 @@ test('a share card shows what it divides by what, unless both sides name one inp
     const steps = input['steps'] as Record<string, unknown>[];
     const share = steps.find((step) => step['op'] === 'share');
     const total = 'Gross ODA disbursements to all sectors';
-    // The vector's share, its denominator retrieved from another input.
     const twoInputs = describedPanel(
         described({
             ...input,
@@ -1237,6 +1184,16 @@ test('a unit reads in words, a composed one by its sides, and one unit over itse
         ],
         [
             {
+                currency: 'USD',
+                label: 'Constant 2024 US dollars, donor prices',
+                prices: 'constant',
+                base_year: 2024,
+                deflation_basis: 'donor',
+            },
+            'Constant 2024 US dollars, donor prices',
+        ],
+        [
+            {
                 numerator: {
                     currency: 'NGN',
                     label: 'Nigerian naira',
@@ -1331,7 +1288,6 @@ test('a malformed value list or fixed value is left out, and the description sti
             ({ label, terms }) => [label, terms.map((term) => [term.name, term.definition])],
         );
 
-    // A value without its label drops the list, and the dimension stays drawn.
     assert.deepEqual(
         termsOf({
             drawn: {
@@ -1342,7 +1298,6 @@ test('a malformed value list or fixed value is left out, and the description sti
         }),
         [],
     );
-    // A malformed fixed value drops the fixed list.
     assert.deepEqual(
         termsOf({
             drawn: { ...about.drawn, dimensions: [{ ...dimension, values: undefined }] },
@@ -1354,7 +1309,6 @@ test('a malformed value list or fixed value is left out, and the description sti
         }),
         [],
     );
-    // An empty definition is no definition, so the value is not listed.
     assert.deepEqual(
         termsOf({
             drawn: { ...about.drawn, dimensions: [{ ...dimension, values: undefined }] },
@@ -1433,7 +1387,6 @@ test('a described created card needs no request for its panel', () => {
         assert.equal(view.kind === 'described' && view.title, cardDescription(info)?.title);
         assert.ok(view.sources.length > 0);
         assert.ok(view.sources.every((source) => source.lookup === null));
-        // The card face and Download Data name the description's sources.
         assert.deepEqual(
             info.sources?.map((source) => [source.id, source.name]),
             [['provenance/OECDCreditorReportingSystem', 'OECD Creditor Reporting System (CRS)']],
@@ -1446,8 +1399,6 @@ test('a described created card needs no request for its panel', () => {
 
 test("a card's source id is its first source with a known ref, or none, and no input is a source", () => {
     const input = vectorInput('description-computed-input-without-id.json');
-    // The vector's two inputs, one with no known ref, read as credited sources
-    // once they name no content version.
     const [known, unknown] = (input['sources'] as Record<string, unknown>[]).map((source) => {
         const credited = { ...source };
 
@@ -1488,7 +1439,6 @@ test("a computed card's face credits its inputs' sources, else DFO, and never it
         ).info!;
     const current = infoOf('description-computed-quotient-credited.json');
     const older = infoOf('description-computed-quotient.json');
-    // A card saved before inputs were kept out of its sources holds them.
     const olderSave = {
         ...older,
         sources: ['Gross ODA disbursements', 'Gross national income'].map((name) => ({
@@ -1542,8 +1492,6 @@ test('a revised card keeps its description under lineage-only provenance', () =>
 });
 
 test('a refused revision drops the previous revision description', () => {
-    // Revision 2 is described; revision 3's description is refused, and its
-    // provenance holds lineage only.
     const refused = { ...ENVELOPE, description: withoutCite() };
     const live = { ...ENVELOPE, description: vectorInput('description-card-live-rendering.json') };
     const held = widgetFromComponent(createdFrame(ENVELOPE)) as ChartWidget;
@@ -1580,8 +1528,6 @@ test('a live card carries its live description to the panel', () => {
     const drawn = widgetFromLiveCard(heldChart(), liveCard(2, live));
 
     assert.equal(cardDescription(drawn!.info!)?.rendering, 'live');
-    // Its provenance holds lineage only, so the attribution counts the
-    // description's sources.
     assert.equal(drawn?.info?.sourceCount, 1);
     assert.equal(drawn?.info?.label, 'OECD Creditor Reporting System (CRS)');
     assert.equal(panelViewOf(drawn!.info!).kind, 'described');
@@ -1598,7 +1544,6 @@ test('an undescribed card renders the legacy rows', () => {
 });
 
 test('a saved card without a description renders the legacy rows', () => {
-    // The info of eight cards saved before descriptions existed.
     const infos = JSON.parse(
         readFileSync(new URL('./fixtures/legacy-card-infos.json', import.meta.url), 'utf8'),
     ) as CardInfo[];
@@ -1639,7 +1584,6 @@ test('a saved card without a description renders the legacy rows', () => {
             description: null,
         },
     ]);
-    // The machine-shaped indicator description stays hidden.
     assert.equal(views[2]?.indicators[0]?.description, null);
 });
 
@@ -1843,13 +1787,11 @@ test('every warning and caveat but an info one is a caution, and one that repeat
         },
     );
 
-    // The severity sent decides, whatever the kind.
     assert.deepEqual(face([caveat('reporters_summed', 'info')], []), {
         cautions: [],
         notes: ['reporters_summed.'],
     });
 
-    // A caveat with none takes its warning's, and is a caution without one. The heavier of two holds.
     for (const [own, sent, caution] of [
         [undefined, undefined, true],
         [undefined, 'info', false],

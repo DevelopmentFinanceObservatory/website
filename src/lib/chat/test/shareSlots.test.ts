@@ -1,7 +1,7 @@
 /**
- * The slots `shareForViewer` empties. dfo-apis maps an old share to a component page by the
- * same rule and reads the same cases (`tests/apis/presentation/components/share_slots.json`).
- * Change both files together: no check compares them.
+ * dfo-apis maps an old share to a component page by the same rule and reads the same cases
+ * (`tests/apis/presentation/components/share_slots.json`). Change both files together: no check
+ * compares them.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

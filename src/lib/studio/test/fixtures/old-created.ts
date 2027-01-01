@@ -1,8 +1,7 @@
 /**
- * A `component.created` `payload` in the older `{stored_intent}` shape,
- * trimmed from a Studio transcript the ai harness recorded
- * (`studio_transcript_plan.jsonl`, line_chart, cmp_01M16ZY81TEGN056T0EFSYVZ89).
- * It has no envelope. A harness without the resolved revision sends this shape.
+ * The older `{stored_intent}` shape, with no envelope, which a harness without the resolved
+ * revision sends. Trimmed from a Studio transcript the ai harness recorded
+ * (`studio_transcript_plan.jsonl`, line_chart).
  */
 export const oldCreated = {
     component_id: 'cmp_01M16ZY81TEGN056T0EFSYVZ89',

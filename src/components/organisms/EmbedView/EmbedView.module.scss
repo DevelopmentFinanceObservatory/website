@@ -1,19 +1,16 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The site sizes its root font from the viewport width with a jump at each
-// breakpoint (main.scss), and an embed's viewport is the host's frame, so
-// the site's rule drew a 555 px frame at a 24 px root and a 320 px one at
-// 14 px. The embed's root follows the frame's width in one line, held
-// between 15 px and the 18 px the site's pages have at common desktop
-// widths. `.sheet` and `.single` are this module's, drawn only by
-// /embed/<id>, so every other page keeps the site's root.
+// The site sizes its root font from the viewport width with a jump at each breakpoint (main.scss),
+// and an embed's viewport is the host's frame. The embed's root follows the frame's width smoothly
+// instead. Only /embed/<id> draws `.sheet` and `.single`, so every other page keeps the site's
+// root.
 :global(html):has(.sheet, .single) {
     font-size: clamp(15px, calc(11px + 1vw), 18px);
 }
 
-// The whole viewport is the sheet: the board's scroll container (CanvasWidgets
-// expects its parent to scroll), light grid ground, no chrome.
+// The whole viewport is the board's scroll container, since Whiteboard expects its parent to
+// scroll.
 .sheet {
     position: fixed;
     inset: 0;
@@ -21,11 +18,8 @@
     background-color: var(--color-grid-bg-light);
 }
 
-// A one-card share: the card is the whole viewport, whatever box the host
-// page gives the iframe (the card face fills its parent in both axes).
-// The host fixes the frame's height, so a table scrolls the rows the frame
-// cannot show (TableCard.module.scss), and a chart's legend scrolls where it
-// would leave the plot under its least height (ChartCard.module.scss).
+// The card fills the frame, whose height the host fixes. A table scrolls the rows the frame cannot
+// show, and a chart's legend scrolls where it would leave the plot under its least height.
 .single {
     --table-scroll-y: auto;
     --legend-shrink: 1;
@@ -37,9 +31,8 @@
     inset: 0;
 }
 
-// A text card grows with its text, as its whiteboard slot does, and the frame
-// scrolls; it still fills the frame when the text is short. Two classes so
-// this outranks the card's own height: 100%, whichever module loads last.
+// A text card grows with its text, and the frame scrolls. Two classes, so that this outranks the
+// card's `height: 100%` whichever module loads last.
 .single.singleText {
     overflow-y: auto;
 
@@ -49,11 +42,9 @@
     }
 }
 
-// A live share: the frame gives up one strip at its foot, which says the
-// data is live and when the text was written. The sheet or the card takes
-// the rest, so the line sits clear of every card. The line wraps on a narrow
-// frame, and the root gives up the strip's measured height (`--note-strip`,
-// set by EmbedView), one line's until it is measured.
+// A live share gives up one strip at its foot for the live line, clear of every card. The line
+// wraps on a narrow frame, so the root gives up the strip's measured height (`--note-strip`, set by
+// EmbedView), one line's until it is measured.
 $note-strip: rem(28);
 $strip-floor: calc(#{$note-strip} + env(safe-area-inset-bottom));
 
@@ -61,7 +52,7 @@ $strip-floor: calc(#{$note-strip} + env(safe-area-inset-bottom));
     bottom: var(--note-strip, #{$strip-floor});
 }
 
-// Two classes, so the wrap outranks LiveNote's own nowrap.
+// Two classes, so that the wrap outranks LiveNote's `nowrap`.
 .sheet > .noteStrip,
 .single > .noteStrip {
     position: fixed;
@@ -73,16 +64,13 @@ $strip-floor: calc(#{$note-strip} + env(safe-area-inset-bottom));
     background-color: var(--color-grid-bg-light);
     border-top: 1px solid var(--color-net-light);
 
-    // The dot sits on the first line's centre.
     > :first-child {
         margin-top: calc((1.3em - #{rem(6)}) / 2);
     }
 }
 
-// Where the host page draws the line, the strip stays laid out at the
-// frame's width, so its height follows the line as it changes and wraps, and
-// the embed keeps sending that height with its foot. Hidden and fixed, it
-// draws nothing and takes no space.
+// Where the host page draws the line, the strip stays laid out at the frame's width, hidden and
+// taking no space, so that the embed can keep sending its height with the foot.
 .noteStrip.measured {
     visibility: hidden;
 }

@@ -8,7 +8,6 @@ import type { PlaceOptionsRead } from '../studioClient.ts';
 // after a second.
 const SETTLE = { timeout: 1000 };
 
-// A `run` whose reads the test answers by hand, in the order they started.
 const controlled = () => {
     const calls: {
         at: PlaceListAt;
@@ -57,8 +56,6 @@ test(
 
         calls[0]!.answer(options('KEN'));
         calls[1]!.answer(options('GHA'));
-        // The old run answered, but the store has stopped it, so its caller
-        // rejects with the stop and the store keeps revision 2's read.
         await assert.rejects(old);
         assert.deepEqual(await lists.read(at(2)), options('GHA'));
         assert.equal(await fresh, await lists.read(at(2)));

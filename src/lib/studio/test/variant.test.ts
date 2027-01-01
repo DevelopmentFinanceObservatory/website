@@ -1,7 +1,3 @@
-/**
- * `variant.ts`: the variant a value names, and the redirect that takes the
- * `studio` parameter off a Studio page and into the session cookie.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -49,9 +45,7 @@ test('a Studio page sheds the parameter, keeps the others in order, and sets the
             '/studio/abc?seed=s1&via=example',
             cookie('prompt'),
         ],
-        // The last value wins, and every copy goes.
         ['/studio', '?studio=classic&q=y&studio=prompt', '/studio?q=y', cookie('prompt')],
-        // Any other value goes too and leaves the cookie as it is.
         ['/studio', '?studio=bogus&q=y', '/studio?q=y', null],
         ['/studio', '?studio=', '/studio', null],
     ] as const) {

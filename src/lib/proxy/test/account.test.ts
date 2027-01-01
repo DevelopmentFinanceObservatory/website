@@ -1,7 +1,3 @@
-/**
- * `account.ts`: a signed-in user gets the digest, a guest gets none, and an
- * unset key sends none and says so once.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

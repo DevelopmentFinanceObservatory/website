@@ -4,14 +4,11 @@ import type { SavedConversation } from './history.ts';
 import { sharedTitle } from './sessionTitle.ts';
 import { canvasStateOf, widgetsOf } from './storedCanvas.ts';
 
-// 'search' shares live in lib/search/searchShare.ts — same table, no conversation.
+// 'search' shares live in lib/search/searchShare.ts and have no conversation.
 export type ShareKind = 'conversation' | 'canvas' | 'card' | 'search';
 
-// Every field of a saved conversation, and whether a share stores it. A share
-// stores the fields marked true and no other, so a request cannot carry extra
-// fields into the table. Keyed by the type, so a new field fails to compile
-// until it is listed here. The owner page's save order (`saveWriter`,
-// `saveSeq`) stays out of a share.
+// No other field is stored, so a request cannot add fields to a share. Keyed by the type, so a new
+// field fails to compile until it is listed here.
 const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     id: true,
     sessionId: true,
@@ -42,9 +39,12 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     textCards: true,
     titles: true,
     notes: true,
-    shareMarks: true,
+    // Each names another of the conversation's links.
+    shareMarks: false,
+    withheld: true,
     saveWriter: false,
     saveSeq: false,
+    sessionSave: false,
 };
 
 const savedFields = (saved: SavedConversation): SavedConversation => ({
@@ -56,26 +56,17 @@ const savedFields = (saved: SavedConversation): SavedConversation => ({
     ...(saved.sessionTitle && { sessionTitle: sharedTitle(saved.sessionTitle) }),
 });
 
-// `record` with the entries of the cards `ids` alone.
 const pick = <T>(record: Record<string, T> | undefined, ids: ReadonlySet<string>) =>
     Object.fromEntries(Object.entries(record ?? {}).filter(([id]) => ids.has(id)));
 
-// `value`, or no members where a request's body holds something else.
 const listOf = <T>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
 
-// The members of `values` that are lists.
 const listsOf = <T>(values: T[][]): T[][] => values.filter((value) => Array.isArray(value));
 
 /**
- * `saved` with `cards`, members of its `widgets` and `textCards`, and nothing
- * of another card: no values, no per-card record, and no list that names one.
- * The cards are kept by themselves and not by id, so a hidden card under the
- * id of a shown one goes too. What a card records of the ones it replaced
- * (`replaced`, `before`) feeds the note under a reply, which only a transcript
- * has. The cards are local, as a fork's are (`forkedCanvas`), so the canvas
- * shows them all, in the order `saved` holds them, whichever rule chose them
- * there. A canvas or card share is cut here when it is stored and when it is
- * read.
+ * Nothing of another card stays: no values, no per-card record, and no list that names one. The
+ * cards are kept as objects and not by id, so a hidden card under the id of a shown one goes too.
+ * They become local, so the canvas shows them all.
  */
 const onlyCards = (
     saved: SavedConversation,
@@ -98,8 +89,8 @@ const onlyCards = (
         componentRefs: [],
         messages: [],
         activity: [],
-        // The marks name the conversation's own share links.
         shareMarks: undefined,
+        withheld: undefined,
         widgets,
         textCards: listOf(saved.textCards).filter((card) => kept.has(card)),
         canvas: null,
@@ -110,7 +101,6 @@ const onlyCards = (
         graceIds: [],
         graceTurn: 0,
         layout: pick(saved.layout, ids),
-        // The request's body is read with no check of its rows.
         ...(order && {
             order: Array.isArray(order)
                 ? listsOf(order)
@@ -133,30 +123,22 @@ const onlyCards = (
     };
 };
 
-// The cards the canvas of `saved` shows. A request's body is checked for a list
-// of widgets and no more, so its canvas is read as a stored payload's is.
+// A request's body is checked for a list of widgets and no more, so its canvas is read as a stored
+// payload's is.
 const canvasCardsOf = (saved: SavedConversation) =>
     savedCanvasWidgetsOf(
         canvasStateOf(saved, widgetsOf(saved) as unknown as SavedConversation['widgets']),
     );
 
-/** The problem code of a canvas share with no card to show. */
 export const CANVAS_EMPTY_CODE = 'canvas_empty';
 
-/** Whether a share of `kind` over `saved` is of a canvas that shows no card. A text card counts as
- *  one, and a card the owner took off does not. */
 export const isEmptyCanvasShare = (saved: SavedConversation, kind: ShareKind): boolean =>
     kind === 'canvas' && canvasCardsOf(saved).length === 0;
 
 /**
- * The part of a conversation a share of `kind` exposes. A canvas share holds
- * the cards its canvas shows (`savedCanvasWidgetsOf`) and a card share its one
- * card, with nothing of a card the owner took off (`onlyCards`). A
- * conversation share holds every card, since its transcript shows them. No
- * kind carries the owner's `sessionId`: it is the harness conversation id, so
- * a viewer who read it could send turns under the owner's conversation. A
- * viewer's "Continue this session" forks with `sessionId: null` and replays
- * the transcript.
+ * A canvas or card share has nothing of a card the owner took off. No kind includes the owner's
+ * `sessionId`: it is the harness conversation id, so a viewer who read it could send turns under
+ * the owner's conversation.
  */
 export const pruneForShare = (
     saved: SavedConversation,
@@ -191,10 +173,8 @@ export const pruneForShare = (
 const isSlotted = (card: { kind: string }): boolean =>
     card.kind !== 'text' && 'slot' in card && Number.isSafeInteger(card.slot);
 
-// A stored payload with the cards the share's page draws. Its fields are
-// unchecked JSON, so the canvas reads them as the page does (`canvasStateOf`).
-// A card share's page draws one card from a slot, the first its canvas shows,
-// beside the cards stored with their values (`readRecordView`).
+// The payload is unchecked JSON. A card share's page draws one card from a slot, beside the cards
+// stored with their values.
 const viewerPayload = (kind: string, payload: Record<string, unknown>): SavedConversation => {
     const widgets = widgetsOf(payload).map((widget) =>
         typeof widget.turn === 'number' ? widget : { ...widget, turn: 0 },
@@ -217,14 +197,13 @@ type StoredShare = {
 const holdsCards = (list: unknown): boolean => Array.isArray(list) && list.length > 0;
 
 /**
- * A stored share as a viewer receives it. A canvas or card share gives the
- * cards its page draws and nothing of another, whatever its payload holds, and
- * a slot that draws none of them reads as empty. Three shares come back as the
- * object given: a conversation share, whose transcript shows every card, a
- * search share, and one whose payload lists no card, as the SDK makes them,
- * since its author put every slot there and nothing was taken off.
+ * A canvas or card share gives the cards its page draws and nothing of another, whatever its
+ * payload holds. One whose payload lists no card, as the SDK makes them, keeps its slots, since its
+ * author put every one there. `shareMarks` go from all, since they name the owner's other links.
  */
-export const shareForViewer = <Share extends StoredShare>(share: Share): Share => {
+export const shareForViewer = <Share extends StoredShare>(stored: Share): Share => {
+    const { shareMarks, ...unmarked } = asRecord(stored.payload) ?? {};
+    const share = shareMarks === undefined ? stored : { ...stored, payload: unmarked };
     const payload = asRecord(share.payload);
 
     if (
@@ -239,8 +218,7 @@ export const shareForViewer = <Share extends StoredShare>(share: Share): Share =
     const slotted = new Set(
         widgetsOf(shown).flatMap(({ slot }) => (typeof slot === 'number' ? [slot + 1] : [])),
     );
-    // The page draws every filled slot of a payload with no well-formed widget
-    // (`slotWidgets`).
+    // The page draws every filled slot of a payload with no well-formed widget.
     const slots = widgetsOf(payload).length
         ? share.slots.map((slot) =>
               slot.card === null || slotted.has(slot.slot) ? slot : { ...slot, card: null },

@@ -12,7 +12,6 @@ const details = (given: boolean) => ({
     services: { [USAGE_STATS_SERVICE]: { consent: { given } } },
 });
 
-// A stand-in browser window, an EventTarget carrying the CMP stub.
 const stubWindow = (ucCmp?: unknown) => {
     Object.assign(globalThis, { window: Object.assign(new EventTarget(), { __ucCmp: ucCmp }) });
 };

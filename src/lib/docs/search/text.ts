@@ -1,16 +1,12 @@
 /**
- * The text a docs search record holds. Fumadocs' structured data slices each
- * passage from the page's Markdown source, so a passage keeps the corpus
- * contract's block syntax (a `> [!NOTE]` alert line, the `> ` of each quoted
- * line, `:::tabs` and `::tab{label="…"}` lines) and inline Markdown. These
- * functions turn a passage into the prose a reader sees.
+ * Fumadocs slices each passage from the page's Markdown source, so it keeps the corpus contract's
+ * block syntax and inline Markdown.
  */
 
 const ALERT_MARKER = /^\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*/i;
 const TABS_LINE = /^(?::::tabs|::tab\{[^}]*\}|:::)\s*$/;
 const QUOTE = /^(?:>[ \t]?)+/;
 
-/** One Markdown table row as cells, without the outer pipes. */
 const cells = (line: string): string[] =>
     line
         .trim()
@@ -19,8 +15,8 @@ const cells = (line: string): string[] =>
         .map((cell) => cell.trim());
 
 /**
- * A table-row record (a header row, its separator, then one row, as
- * Fumadocs' `tableRowToStructuredData` writes it) as `Header: cell` pairs.
+ * Takes a header row, its separator, then one row, as Fumadocs' `tableRowToStructuredData` writes
+ * it.
  */
 const tableRowText = (markdown: string): string => {
     const lines = markdown.split('\n').filter((line) => line.trim());
@@ -33,7 +29,6 @@ const tableRowText = (markdown: string): string => {
         .join('; ');
 };
 
-/** Inline Markdown emphasis and code marks removed, text kept. */
 const inlineText = (text: string): string =>
     text
         .replace(/(\*\*|__)(.+?)\1/g, '$2')
@@ -41,9 +36,8 @@ const inlineText = (text: string): string =>
         .replace(/`([^`]+)`/g, '$1');
 
 /**
- * A passage as prose: quote marks, alert markers and tab lines gone, inline
- * marks removed, lines joined by spaces, in Unicode normal form C. `table` is set on a table-row
- * record, whose cells come out as `Header: cell` pairs.
+ * The result is in normal form C. `table` marks a table-row record, whose cells come out as
+ * `Header: cell` pairs.
  */
 export const passageText = (markdown: string, { table = false } = {}): string => {
     if (table) {
@@ -58,12 +52,11 @@ export const passageText = (markdown: string, { table = false } = {}): string =>
     return inlineText(lines.join(' ')).replace(/\s+/g, ' ').trim().normalize('NFC');
 };
 
-/** The length excerptOf aims for, in characters. */
 export const EXCERPT_LENGTH = 160;
 
 const WORD = '[\\p{L}\\p{M}\\p{N}]';
 
-/** The words of `query` that a result can mark: two letters or more, lower case, once each, in normal form C. */
+/** The words a result can mark: two letters or more, lower case, once each, in normal form C. */
 export const queryTerms = (query: string): string[] => [
     ...new Set(
         query
@@ -74,7 +67,6 @@ export const queryTerms = (query: string): string[] => [
     ),
 ];
 
-/** The number of `terms` (as queryTerms gives them) that start a word of `text`, as matchRanges matches them. */
 export const termsIn = (text: string, terms: readonly string[]): number => {
     const words = text
         .normalize('NFC')
@@ -85,10 +77,8 @@ export const termsIn = (text: string, terms: readonly string[]): number => {
 };
 
 /**
- * Where `query`'s words start a word of `text`, as `[start, end)` offsets
- * covering each whole word (`pin` marks `pinned`), case-insensitive and
- * Unicode-aware. The offsets belong to `text` in normal form C, which
- * passageText and excerptOf return, so a caller passes text in that form.
+ * `[start, end)` offsets of each whole word that a query word starts (`pin` marks `pinned`). `text`
+ * must be in normal form C, which passageText and excerptOf return.
  */
 export const matchRanges = (text: string, query: string): [number, number][] => {
     const terms = queryTerms(query)
@@ -107,10 +97,6 @@ export const matchRanges = (text: string, query: string): [number, number][] => 
     ]);
 };
 
-/**
- * `index` moved back to the start of its word, or left in place when no
- * space lies within `window` characters before it.
- */
 const wordStart = (text: string, index: number, window: number): number => {
     if (index <= 0) {
         return 0;
@@ -121,7 +107,6 @@ const wordStart = (text: string, index: number, window: number): number => {
     return index - start > window ? index : start;
 };
 
-/** `index` moved off the middle of a surrogate pair. */
 const whole = (text: string, index: number): number => {
     const code = text.charCodeAt(index);
 
@@ -129,11 +114,8 @@ const whole = (text: string, index: number): number => {
 };
 
 /**
- * About `max` characters of `text` around the first word `query` matches,
- * cut at word boundaries with an ellipsis where text is dropped, and cut
- * at the character offset where no space lies in reach. A text that fits,
- * or has no match past the opening, keeps its opening. The result is in
- * normal form C.
+ * About `max` characters around the first match, cut at word boundaries where a space lies in
+ * reach. The result is in normal form C.
  */
 export const excerptOf = (source: string, query: string, max = EXCERPT_LENGTH): string => {
     const text = source.normalize('NFC');
@@ -173,12 +155,8 @@ export const excerptOf = (source: string, query: string, max = EXCERPT_LENGTH): 
 };
 
 /**
- * The heading path of each heading id on a page: its ancestors and itself,
- * without the level-1 title the page already shows. `markdown` is the page
- * body and `headings` its headings in order (the search record's, whose
- * order the rendered page shares). A body whose ATX heading lines do not
- * match `headings` one to one gives each heading a path of its own text, and
- * the page's level-1 title an empty path.
+ * The ancestors of each heading and itself, without the level-1 title. A body whose ATX headings do
+ * not match `headings` one to one gives each heading a path of its text alone.
  */
 export const headingPaths = (
     markdown: string,
@@ -231,19 +209,16 @@ export const headingPaths = (
     return paths;
 };
 
-/** The longest query the docs search takes: the route refuses a longer one
- *  (handler.ts), and the box sends no more than this. */
+/** The route refuses a longer query, and the box sends no more. */
 export const MAX_QUERY = 200;
 
-/** The query the docs search box sends for its text. The cut never leaves half
- *  an emoji, which Postgres jsonb refuses in the search's event. */
+/** The cut never leaves half an emoji, which Postgres jsonb refuses in the search's event. */
 export const searchQuery = (text: string): string =>
     text
         .trim()
         .slice(0, MAX_QUERY)
         .replace(/[\uD800-\uDBFF]$/, '');
 
-/** The results of `answered` when they belong to the query in the box, else none. */
 export const resultsOfQuery = <TRow>(
     text: string,
     answered: { query: string; rows: TRow[] } | undefined,

@@ -1,7 +1,3 @@
-/**
- * `limitFallback.ts`: the in-memory count a server instance falls back to
- * when the shared count is unavailable.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -55,7 +51,6 @@ test('fallback: memory is bounded, dropping ended windows first and then the old
 
     assert.equal(counter.size(), 3);
 
-    // The oldest were dropped, so 'a' starts over; the newest kept its count.
     assert.equal(counter.hit('e', 10).remaining, 8);
     assert.equal(counter.hit('a', 10).remaining, 9);
 
@@ -74,11 +69,9 @@ test('fallback: goes on from a recorded shared count in the same window', () => 
         [true, false],
     );
 
-    // A refusal recorded keeps the key refused.
     counter.record('api:b', { allowed: false, limit: 3, remaining: 0, reset: 60 }, now);
     assert.equal(counter.hit('api:b', 3).allowed, false);
 
-    // A count from an earlier window does not carry over.
     counter.record('api:c', { allowed: false, limit: 3, remaining: 0, reset: 1 }, now);
     now += 60_000;
     assert.equal(counter.hit('api:c', 3).remaining, 2);
@@ -89,8 +82,6 @@ test('fallback: a count sent before a boundary and back after it does not spend 
     const counter = createFallbackCounter(60, { now: () => now });
     const sentAt = now;
 
-    // The shared count refused the caller in the window ending at the boundary,
-    // and its answer arrived just after it.
     now += 1_000;
     counter.record('api:d', { allowed: false, limit: 3, remaining: 0, reset: 1 }, sentAt);
     assert.equal(counter.hit('api:d', 3).remaining, 2);
@@ -102,19 +93,16 @@ test('fallback: a reply never lowers a count within its window, nor touches a ne
     const refused = { allowed: false, limit: 3, remaining: 0, reset: 60 };
     const first = { allowed: true, limit: 3, remaining: 2, reset: 60 };
 
-    // Replies out of order: the later, refused count arrives first.
     counter.record('api:e', refused, now);
     counter.record('api:e', first, now);
     assert.equal(counter.hit('api:e', 3).allowed, false);
 
-    // A reply after this instance counted in memory does not undo those hits.
     counter.hit('api:f', 3);
     counter.hit('api:f', 3);
     counter.hit('api:f', 3);
     counter.record('api:f', first, now);
     assert.equal(counter.hit('api:f', 3).allowed, false);
 
-    // A late reply from the window before leaves this window's count alone.
     now += 60_000;
     counter.hit('api:g', 1);
     counter.record('api:g', { allowed: true, limit: 1, remaining: 1, reset: 1 }, now - 60_000);
@@ -128,10 +116,8 @@ test('fallback: a lower shared count sent later replaces the one held, as after 
 
     counter.record('apiday:user:a', refused, now);
 
-    // An operator deletes the shared counter; the next call's shared count is 1.
     now += 1_000;
     counter.record('apiday:user:a', { allowed: true, limit: 3, remaining: 2, reset: 59 }, now);
 
-    // The database then fails: the fallback goes on from 1, not from the refusal.
     assert.equal(counter.hit('apiday:user:a', 3).allowed, true);
 });

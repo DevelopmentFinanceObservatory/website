@@ -2,21 +2,16 @@
 @use "mixins" as *;
 @use "shared" as *;
 
-// Download + pin + kebab, 1px apart, top-right of every card, and their
-// menus (the download pair and the kebab's).
 .cardActions {
     @include flex(row, center, center);
 
     gap: 1px;
     flex-shrink: 0;
-
-    // Optical: the buttons' own padding would keep their ink shy of the
-    // card's edge — pull them back out.
     margin-right: rem(-8);
     color: var(--th-muted, var(--color-stone));
 }
 
-// Doubled specificity — the Icon atom's per-name classes must not win.
+// Doubled specificity: the Icon atom's per-name classes must not win.
 .pinBtn .actionIcon,
 .menuBtn .actionIcon {
     width: rem(16);
@@ -40,7 +35,6 @@
     }
 }
 
-// Pinned: the pin fills in and darkens.
 .pinActive {
     color: var(--th-text, var(--color-charcoal));
 
@@ -49,8 +43,6 @@
     }
 }
 
-// The ⋮ and download triggers: quiet like the pin, flip to a dark chip while
-// their menu is open (per the design).
 .menuBtn {
     @include flex(row, center, center);
 
@@ -76,8 +68,6 @@
     }
 }
 
-// The card menu (Radix content): three stacked sage panels — actions, the
-// card-type switcher, and the red remove.
 .cardMenu {
     @include popup-motion;
 
@@ -88,7 +78,6 @@
     max-width: rem(140);
 }
 
-// The Prompt layout's menu: as wide as its longest row, so no row wraps.
 .cardMenuFit {
     max-width: none;
 
@@ -132,7 +121,6 @@
         background-color: rgb(255 255 255 / 45%);
     }
 
-    // A move with nowhere to go (the first or last card on the board).
     &[data-disabled] {
         cursor: default;
         background: none;
@@ -140,9 +128,8 @@
     }
 }
 
-// Doubled specificity on purpose: the Icon atom's per-name classes (pin,
-// edit, … at rem(20)) must not win here — every menu icon is rem(16), so
-// all the labels start on the same x.
+// Doubled specificity on purpose: the Icon atom's per-name classes must not win here. Every menu
+// icon is `rem(16)`, so that all the labels start on the same x.
 .cardMenuRow .cardMenuIcon,
 .cardMenuType .cardMenuIcon {
     flex-shrink: 0;
@@ -150,27 +137,21 @@
     height: auto;
 }
 
-// Two things set the info glyph apart from the rest of the set, both from
-// its viewBox: it is 8.18 units where the others are 20, and like them it
-// strokes at the default 1 unit. At a shared rem(16) box that unit is 1.96px
-// against their 0.8px, and the drawing fills its box where theirs sit in
-// their own air. So the glyph is scaled down inside a full-width box — narrowing the box
-// itself would pull it off the column the row packs against — and the stroke
-// is set back to the 0.8px the others draw at (0.62 units through the same
-// scale).
+// The info glyph's viewBox is 8.18 units where the other icons have 20, so in the same box it draws
+// larger and heavier. It is scaled down inside a full-width box, since a narrower box would leave
+// the column the row packs against, and its stroke is set back to the others' 0.8px (0.62 units
+// through the same scale).
 .cardMenuRow .cardMenuIconTight {
     scale: 0.66;
     stroke-width: 0.62;
 }
 
-// DM Mono carries extra space above its cap height — nudge the labels up so
-// they sit optically centred against the icons.
+// DM Mono has extra space above its cap height, so the labels move up to sit optically centred
+// against the icons.
 .cardMenuLabel {
     translate: 0 rem(-1);
 }
 
-// The type switcher: a row of three plain icon-only buttons, active one
-// inked dark.
 .cardMenuTypes {
     flex-direction: row;
     gap: rem(4);
@@ -214,8 +195,6 @@
     color: var(--color-red);
 }
 
-// A row whose action waits. Its icon fades, and the reason wraps under the
-// label at the menu's narrowest width.
 .cardMenuHeld {
     cursor: default;
 
@@ -233,8 +212,6 @@
     opacity: 0.7;
 }
 
-// The card's Change unit panel (UnitPanel): the clarify picker's box, on
-// white and lifted as a dragged card is, beside the card.
 .unitPanel {
     @include popup-motion;
 

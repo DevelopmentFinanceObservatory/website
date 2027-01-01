@@ -1,9 +1,7 @@
 /**
- * Search catalogue bodies as `GET /api/search/catalogue` serves them.
- * `/internal/search/catalogue` adds `counts.variables` and `counts.by_origin` to
- * the whole one. The whole catalogue counts countries, indicators and datasets; one country's
- * counts variables in their place, and either may carry `aid.years: null` when
- * the build holds no CRS rows.
+ * `/internal/search/catalogue` adds `counts.variables` and `counts.by_origin` to the whole
+ * catalogue. One country's counts variables in place of countries, indicators and datasets, and
+ * either may have `aid.years: null` when the build has no CRS rows.
  */
 
 const HUMANITARIAN =

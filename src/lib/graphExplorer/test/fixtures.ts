@@ -1,8 +1,4 @@
-/**
- * The test documents: cut-down copies of the Graph API's schema, terms and
- * usage responses, and of the base and UN System usage documents, read fresh
- * for each caller so a test may alter its copy.
- */
+/** Read fresh for each caller, so a test may alter its copy. */
 import { readFileSync } from 'node:fs';
 
 const read = (name: string): unknown =>

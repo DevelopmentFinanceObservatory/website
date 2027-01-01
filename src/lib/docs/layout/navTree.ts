@@ -7,10 +7,8 @@ import { tabbedTree } from './tabs.ts';
 export type DocsNavTree = ReturnType<typeof tabbedTree>;
 
 /**
- * The sidebar tree and the tab row of `corpus`, with the API reference's
- * group (`apiFolder`, the held reference's folder) in the Reference tab. The
- * docs shell draws it, and a tab-index page lists from it on the page and in
- * its Markdown twin, so the three agree.
+ * The docs shell, the tab-index pages and their Markdown twins all list from this tree, so they
+ * agree.
  */
 export const docsNavTree = (
     corpus: Pick<DocsCorpus, 'source' | 'tabs' | 'version'>,

@@ -1,8 +1,4 @@
-/**
- * What the chat keeps when the page leaves the harness session behind a
- * conversation (useChat's `leaveSession`): the harness holds no session
- * under the id, or a new one began under it.
- */
+/** What the chat keeps when the page leaves a conversation's harness session. */
 
 import type { ChatMessage, ChatState } from '@/components/organisms/Studio/hooks/useChat';
 
@@ -17,10 +13,7 @@ import {
 } from './transcript.ts';
 
 /**
- * The chat once its session is left: the transcript inherited from `turn`'s
- * prompt back (withSessionLeft), with no answer's chips and no card's unit
- * offers, since the session that offered them is gone, and no plan or
- * question card, since the pause they answer went with it.
+ * What the lost session offered goes with it: chips, unit offers, and a waiting plan or question.
  */
 export const sessionLeftChat = (prev: ChatState, turn?: number): ChatState => ({
     ...prev,
@@ -30,10 +23,8 @@ export const sessionLeftChat = (prev: ChatState, turn?: number): ChatState => ({
     clarify: null,
 });
 
-// `messages` without the turns whose prompt was refunded: each such prompt
-// and what follows it up to the next prompt. The harness never ran them, and
-// the user sends a refused prompt again, so a recap carrying one would carry
-// it twice.
+// The harness never ran these turns, and the user sends a refused prompt again, so a recap with one
+// would say it twice.
 const withoutRefundedTurns = (messages: readonly ChatMessage[]): ChatMessage[] => {
     let dropping = false;
 
@@ -46,22 +37,14 @@ const withoutRefundedTurns = (messages: readonly ChatMessage[]): ChatMessage[] =
     });
 };
 
-/** What the next turn opens a new session with. `text` is the recap its message
- *  starts with. `questions` are the ones in the recap that the user typed,
- *  oldest first, without the replies. */
 export type SessionRecap = { text: string; questions: string[] };
 
-// The most questions sent beside a recap. The harness names the session from
-// them.
+// The harness names the session from them.
 const RECAP_QUESTIONS = 10;
 
 /**
- * The recap the next turn opens a new session with (forkRecap), for a
- * conversation the page left or reopened without its session. With
- * `refused`, the page turn whose request found the session gone, the recap
- * stops before that turn's prompt, since the user sends it again and the
- * recap would carry it twice. Refunded prompts and their replies stay out
- * for the same reason.
+ * Stops before the prompt of page turn `refused`, which found the session gone: the user sends it
+ * again.
  */
 export const sessionRecap = (
     messages: readonly ChatMessage[],
@@ -83,7 +66,6 @@ export const sessionRecap = (
         : {
               text,
               questions: kept
-                  // The page wrote the words of a card change or a chip.
                   .filter(
                       (message) =>
                           isPrompt(message) && !('edit' in message) && !('chip' in message),

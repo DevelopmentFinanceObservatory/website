@@ -1,7 +1,3 @@
-/**
- * `counts.ts`: a value list's size as the screens show it, marked when the
- * list is partial.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

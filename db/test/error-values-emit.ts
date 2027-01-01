@@ -1,8 +1,6 @@
 /**
- * Fails one query on the database at argv[2] whose params and refused cast
- * hold argv[3], reports it to Sentry under the site's options and a fake
- * transport, logs it, and leaves a second one unhandled. Prints the envelopes
- * Sentry would have sent. Run by error-values.test.ts.
+ * Prints the envelopes Sentry would have sent for a failed query whose params and refused cast
+ * contain argv[3], on the database at argv[2]. Run by error-values.test.ts.
  */
 import { createRequire } from 'node:module';
 

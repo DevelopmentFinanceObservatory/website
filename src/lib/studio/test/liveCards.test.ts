@@ -1,9 +1,3 @@
-/**
- * `liveCards.ts`: what a share page hands the browser (a snapshot's stored
- * copy as it is, a live share's with its data cards held), how the browser
- * asks the refresh route for each card, and how an answer is drawn onto a
- * held card.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -47,7 +41,6 @@ const factsOf = (label: string): FactSummary => ({
     series: [{ id: 's_a', label: 'Germany', point_count: 2, first: 1, last: 2 }],
     attribution: { label, source_count: 1, indicator_count: 1 },
     window: { start: '2022', end: '2023' },
-    // The unit text dfo-apis' recorded summary gives (`liveFacts`).
     unit: 'USD',
 });
 
@@ -116,7 +109,6 @@ const table = (heading: string, value: number) => ({
     ],
 });
 
-// One card as the platform sends it, at a revision and a data version.
 const created = (
     id: string,
     revision: number,
@@ -165,8 +157,6 @@ const drawn = (frame: ComponentCreated): Widget => {
     return widget;
 };
 
-// What each card showed when the share was made. Every stored title, value
-// and date is distinct from what `CURRENT` holds.
 const STORED = {
     cmp_chart: created(
         'cmp_chart',
@@ -301,8 +291,6 @@ test('a live share reaches the client with no data card value, title, source or 
         },
     ]);
 
-    // A horizontal bar chart keeps its orientation, as the share's payload
-    // holds it, so its held card has the shape the server's has.
     const bars = sharedViewOf({
         ...row('canvas', 'live'),
         data: {
@@ -375,7 +363,6 @@ test('a slot that names no warnings leaves those the card holds, and an empty li
     const chart = widgetFromLiveCard(heldChart!, liveCardOf(CURRENT.cmp_chart))!;
     const held = { ...chart, info: { ...chart.info!, warnings: own } } as typeof chart;
 
-    // The second answer draws another kind of card in the slot.
     for (const current of [CURRENT.cmp_chart, CURRENT.cmp_stat]) {
         const answer = liveCardOf(current);
 
@@ -416,8 +403,6 @@ test('an answer that resolves no component draws nothing', () => {
         null,
     );
 });
-
-// --- The refresh route, as the browser calls it -----------------------------
 
 type Reply = { status?: number; body: unknown } | Error;
 
@@ -510,7 +495,6 @@ test('each card settles on its own answer, and one failing card leaves the rest 
 
     assert.deepEqual(outcomes, {
         current: { status: 'ready', outcome: 'current', card: CARD, frame: null, freshness: null },
-        // The answer's frame and freshness, which the card's reference takes.
         redrawn: {
             status: 'ready',
             outcome: 'redrawn',
@@ -527,7 +511,6 @@ test('each card settles on its own answer, and one failing card leaves the rest 
         // The route gives no pending answer, so one is outside its contract.
         pending: { status: 'error', code: 'refresh_invalid' },
     });
-    // ... and is asked once.
     assert.equal(calls.filter(({ cardId }) => cardId === 'pending').length, 1);
 });
 
@@ -561,13 +544,9 @@ test("a request is a bare GET to the share-gated route for the card's slot, left
         { 'cmp a/b': 3, snap: 1 },
         pins,
     );
-    // A live share's pinned card, standing alone and in a Library artifact.
     await settle(deps, ['snap'], undefined, { snap: 1 }, pins, 'follow');
     await settle(deps, ['held'], undefined, { held: 1 }, { held: pins.snap }, 'hold');
 
-    // A card with no slot asks with none, which the route answers 404. A
-    // pinned card names the card and frame its page rendered, and a live
-    // share's names what a refused pin draws.
     assert.deepEqual(seen, [
         '/api/share/Ab12Cd34/cards/cmp%20a%2Fb/refresh?slot=3',
         '/api/share/Ab12Cd34/cards/unslotted/refresh',
@@ -612,8 +591,6 @@ test('requests run a few at a time, and a card is reported as soon as it answers
     await tick();
     assert.deepEqual([...release.keys()], cardIds.slice(0, LIVE_REFRESH_CONCURRENCY));
 
-    // The third card answers first: it is reported while the first two are
-    // still in flight, and the next card takes its place.
     release.get('card_2')!();
     await tick();
     assert.deepEqual(order, ['card_2']);
@@ -676,7 +653,6 @@ test('a refreshed card names what its data leaves out, from its coverage_gap war
         ).leftOut,
         ['3 series have no 2024 value: Chad, Mali, Niger', 'Rows for Kosovo were left out'],
     );
-    // No gap, no field: the card and its panel show nothing extra.
     assert.ok(!('leftOut' in infoOf(withWarnings([{ kind: 'provisional', detail: 'Estimate' }]))));
     assert.ok(!('leftOut' in infoOf(answer)));
 });
@@ -740,16 +716,12 @@ test('a card names what its data left out wherever it is shown', () => {
         );
     const view = (mode: string | null) => sharedViewOf({ ...row('canvas', mode), data: withGap });
 
-    // A snapshot, and the owner's own canvas, show the stored line; a card
-    // with no gap shows nothing.
     assert.deepEqual(leftOutBy(view('snapshot')), {
         cmp_chart: [gap],
         cmp_stat: [],
         cmp_table: [],
     });
     assert.deepEqual(faceCaveatsOf(undefined), []);
-    // A live share holds its cards back, so each is drawn with the line of
-    // its current answer instead.
     assert.deepEqual(leftOutBy(view('live')), { cmp_chart: [], cmp_stat: [], cmp_table: [] });
 });
 
@@ -770,12 +742,10 @@ test('a failed card offers a retry only for a fault the same request can outlive
         'frame_not_refreshable',
         'render_target_mismatch',
         'recipe_not_found',
-        // dfo-apis says it is not retryable (a permanent store failure).
         'internal_error',
         LIVE_CLIENT_CODES.unreadable,
         'a_code_no_list_names',
     ];
-    // A pinned frame the slot no longer serves, which a reload shows anew.
     const moved = [LIVE_CLIENT_CODES.lost, 'frame_not_served', 'frame_expired'];
 
     assert.deepEqual(
@@ -790,7 +760,6 @@ test('a failed card offers a retry only for a fault the same request can outlive
         moved.map((code) => liveFailureKind({ code })),
         moved.map(() => 'moved'),
     );
-    // Three messages in all, one per group.
     assert.equal(
         new Set(
             [...transient, ...permanent, ...moved].map((c) => liveCardFailure({ code: c }).message),
@@ -835,10 +804,8 @@ test('the live note dates the text by the UTC day the share was made', () => {
     assert.match(liveNote(on('2026-10-08T00:00:30.000Z')), /written 8 Oct 2026$/);
     // September stays "Sep", whatever the ICU version prints for en-GB.
     assert.match(liveNote(on('2026-09-28T12:00:00.000Z')), /written 28 Sep 2026$/);
-    // A canvas with no creation time.
     assert.doesNotMatch(liveNote(on(undefined)), /written/);
     assert.doesNotMatch(liveNote(on('not a date')), /written|Invalid/);
-    // The period every card reaches (`liveDataThrough`), or none.
     assert.equal(
         liveNote(on('2026-10-07T12:00:00.000Z'), '2024'),
         'Live data through 2024 · titles and notes written 7 Oct 2026',
@@ -884,13 +851,25 @@ test('the live note says the data may not be the latest only when every drawn ca
 
     assert.equal(note({ a: page }, 'stale'), older);
     assert.equal(note({ a: page, b: filled('stale') }, 'stale'), older);
-    // One stale card of two says it on its own face, and so while the other may prove current.
     assert.equal(note({ a: page, b: filled('stale') }, 'current'), 'Live data through 2023');
     assert.equal(note({ a: page, b: { status: 'loading' } }, 'stale'), 'Live data through 2023');
     assert.equal(note({ a: page, b: failed }, 'stale'), older);
     assert.equal(note({ a: page }, 'stale', null), 'Data may not be the latest');
     assert.equal(note({ a: page, b: filled('pending') }, 'current'), 'Live data through 2023');
-    // A failed card draws nothing, so its slot says nothing of the data shown.
+    const ended = { ended: '2027-03-03T23:30:00+00:00' };
+    const over = 'Data through 2023 · no longer updates · last checked 3 Mar 2027';
+
+    assert.equal(note({ a: page }, ended), over);
+    assert.equal(note({ a: page, b: filled({ ended: '2027-03-03T01:00:00Z' }) }, ended), over);
+    assert.equal(
+        note({ a: page, b: filled({ ended: null }) }, ended),
+        'Data through 2023 · no longer updates',
+    );
+    assert.equal(note({ a: page }, { ended: 'not a date' }, null), 'No longer updates');
+    assert.equal(note({ a: page }, ended, null), 'No longer updates · last checked 3 Mar 2027');
+    assert.equal(note({ a: page, b: filled('stale') }, ended), older);
+    assert.equal(note({ a: page, b: filled('current') }, ended), 'Live data through 2023');
+    assert.equal(note({ a: page, b: failed }, ended), older);
     assert.equal(note({ a: failed }, 'stale', null), 'Live data');
 });
 
@@ -943,8 +922,6 @@ test('the browser fills the data cards of a live share its page did not draw, an
         unreadableIds: [],
         lostIds: [],
     });
-    // A card the page read with nothing to draw, or found moved on, is
-    // settled, not read again.
     assert.deepEqual(
         cardsToFill({ id: 'Ab3dEf7h', live: true, drawn: ['c1'], unreadable: ['t1'] }, widgets),
         {
@@ -972,11 +949,9 @@ test('the browser fills the data cards of a live share its page did not draw, an
         unreadableIds: [],
         lostIds: [],
     });
-    // A snapshot whose page drew every card, and no share.
     assert.equal(cardsToFill({ id: 'Ab3dEf7h', live: false, undrawn: [] }, widgets), null);
     assert.equal(cardsToFill(undefined, widgets), null);
 
-    // A snapshot's filled cards carry no live note.
     const states = { t1: { status: 'loading' } as const };
     const retry = () => {};
     const served = {};
@@ -1041,7 +1016,6 @@ test('a refreshed card carries the period fields dfo-apis read for it, and nothi
         assert.ok(!(key in plain), key);
     }
 
-    // A member a read adds beside the period fields stays out of the summary.
     const read: LiveCard = Object.assign({ retention: { pinned: false } }, answer, {
         period_mode: 'fixed' as const,
     });

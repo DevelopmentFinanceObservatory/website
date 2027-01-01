@@ -1,13 +1,10 @@
 /**
- * Pure readers over a `component.created`/`component.revised` frame's
- * `payload`. The platform's resolved revision envelope
- * (`{schema_version, catalog_version, component_id, revision, provenance,
- * component}`) is read first. The older `{stored_intent, fact_summary}`
- * shape an earlier harness sends is the fallback. See wire.ts's `payload`
- * field comment.
+ * Readers of a component frame's `payload`: the platform's resolved revision envelope (`component`
+ * and `provenance`), else the `{stored_intent, fact_summary}` shape an older harness sends.
  */
 
 import { asRecord } from '../asRecord.ts';
+import type { ValueAxis } from '../chat/widgets.ts';
 import { readDescription, type Description } from './description.ts';
 import { readHeld, type HeldPeriod, type Source, type SpecRef } from './wire.ts';
 
@@ -26,9 +23,6 @@ const asSpecRef = (value: unknown): SpecRef | undefined => {
         : undefined;
 };
 
-/** The frame a card draws from is the envelope's first provenance input
- *  (empty for a note, which has no data spec), or the `stored_intent`
- *  payload's `frame_ref`. */
 export const payloadFrameRef = (payload: UnknownRecord | null | undefined): SpecRef | undefined => {
     const inputs = asRecord(payload?.['provenance'])?.['inputs'];
     const envelopeRef = asSpecRef(Array.isArray(inputs) ? inputs[0] : undefined);
@@ -36,9 +30,6 @@ export const payloadFrameRef = (payload: UnknownRecord | null | undefined): Spec
     return envelopeRef ?? asSpecRef(asRecord(payload?.['stored_intent'])?.['frame_ref']);
 };
 
-/** The card's own title is the envelope's `component.title.text` (present
- *  on chart, table, stat and source cards, absent on a note), or the old
- *  payload's `stored_intent.title`. */
 export const payloadTitle = (payload: UnknownRecord | null | undefined): string | undefined => {
     const component = asRecord(payload?.['component']);
     const envelopeTitle = nonBlank(asRecord(component?.['title'])?.['text']);
@@ -46,9 +37,6 @@ export const payloadTitle = (payload: UnknownRecord | null | undefined): string 
     return envelopeTitle ?? nonBlank(asRecord(payload?.['stored_intent'])?.['title']);
 };
 
-/** A note card's body is the envelope's `component.text`, the old
- *  payload's `stored_intent.text`, or a bare top-level `text`, in that
- *  order. */
 export const payloadNoteText = (payload: UnknownRecord | null | undefined): string | undefined => {
     const component = asRecord(payload?.['component']);
     const envelopeText = component?.['text'];
@@ -68,9 +56,8 @@ export const payloadNoteText = (payload: UnknownRecord | null | undefined): stri
     return typeof topText === 'string' && topText ? topText : undefined;
 };
 
-/** A currency amount: its ISO 4217 code, its magnitude, its price basis
- *  and, for constant prices, the base year and, where the conversion names
- *  it, whose prices deflated it (`donor`, `recipient` or `national`). */
+/** `deflation_basis` is whose prices deflated a constant-price amount (`donor`, `recipient` or
+ *  `national`), where the conversion names it. */
 export type StructuredUnit = {
     currency: string | null;
     magnitude: string | null;
@@ -79,15 +66,10 @@ export type StructuredUnit = {
     deflation_basis?: string;
 };
 
-/** A measure that declares no unit, standing as one side of a composed
- *  unit: its StatVar ref and the graph's name for it. */
 export type CountedStatVar = { stat_var: string; label: string };
 
-/** One side of a composed unit. */
 export type UnitPart = string | StructuredUnit | CountedStatVar;
 
-/** A resolved unit: a plain label (`"Year"`), a currency amount, or the
- *  unit of a quotient of two measures (US Dollar per Total population). */
 export type PayloadUnit = string | StructuredUnit | { numerator: UnitPart; denominator: UnitPart };
 
 const asStructuredUnit = (record: UnknownRecord): StructuredUnit => {
@@ -103,8 +85,6 @@ const asStructuredUnit = (record: UnknownRecord): StructuredUnit => {
     };
 };
 
-// A part names something: a label, a StatVar with its label, or a structured
-// unit, read as the top-level unit reads it.
 const asUnitPart = (value: unknown): UnitPart | undefined => {
     if (typeof value === 'string') {
         return nonBlank(value);
@@ -123,14 +103,9 @@ const asUnitPart = (value: unknown): UnitPart | undefined => {
         return statVar && label ? { stat_var: statVar, label } : undefined;
     }
 
-    // A composed unit does not nest.
     return 'numerator' in record || 'denominator' in record ? undefined : asStructuredUnit(record);
 };
 
-/** A card's unit, from the payload or the fact summary. An object naming a
- *  numerator or a denominator is a composed unit, and is no unit when
- *  either part is malformed. Any other object reads as a currency amount,
- *  its unrecognised members null. */
 export const asUnit = (value: unknown): PayloadUnit | undefined => {
     if (typeof value === 'string') {
         return nonBlank(value);
@@ -152,16 +127,18 @@ export const asUnit = (value: unknown): PayloadUnit | undefined => {
     return asStructuredUnit(record);
 };
 
-/** One plotted point: `value` is null where the platform marked the period
- *  with a `status` (`missing`, `suppressed`, `not_applicable`). */
 export type PayloadPoint = { period: string; value: number | null; status?: string };
 
 export type PayloadSeries = { label: string; unit?: PayloadUnit; points: PayloadPoint[] };
 
-/** A line or bar chart's resolved series. `entityPeriod` is set on an
- *  entity-mode bar chart: one bar per series, every bar at that period.
- *  `ordinal` is the payload's own word that the values are ranks. */
-export type PayloadChart = { series: PayloadSeries[]; entityPeriod?: string; ordinal?: true };
+/** `entityPeriod` is set on a bar chart with one bar per series, every bar at that period.
+ *  `ordinal` is the payload's word that the values are ranks. */
+export type PayloadChart = {
+    series: PayloadSeries[];
+    entityPeriod?: string;
+    ordinal?: true;
+    valueAxis?: ValueAxis;
+};
 
 export type PayloadTableRow = {
     dimensions: Record<string, string>;
@@ -171,8 +148,6 @@ export type PayloadTableRow = {
     unit?: PayloadUnit;
 };
 
-/** A table's resolved columns (dimensions in select order, then `period`
- *  and `value`) and its rows, one per coordinate and period. */
 export type PayloadTable = { columns: { key: string; label: string }[]; rows: PayloadTableRow[] };
 
 const asPoint = (value: unknown): PayloadPoint | undefined => {
@@ -219,9 +194,18 @@ const envelopeComponent = (payload: UnknownRecord | null | undefined, types: str
         : undefined;
 };
 
-/** The resolved series of a `line_chart` or `bar_chart` envelope component,
- *  in payload order. Undefined for any other payload, including the older
- *  `stored_intent` shape, which carries no points. */
+const asValueAxis = (component: UnknownRecord): ValueAxis | undefined => {
+    const stated = asRecord(component['y_axis'] ?? component['value_axis']);
+    const { min, max } = asRecord(stated?.['range']) ?? {};
+    const axis: ValueAxis = {
+        ...(stated?.['scale'] === 'log' && { log: true }),
+        ...(typeof min === 'number' && { min }),
+        ...(typeof max === 'number' && { max }),
+    };
+
+    return Object.keys(axis).length > 0 ? axis : undefined;
+};
+
 export const payloadChart = (
     payload: UnknownRecord | null | undefined,
 ): PayloadChart | undefined => {
@@ -238,6 +222,7 @@ export const payloadChart = (
         return undefined;
     }
 
+    const valueAxis = asValueAxis(component);
     const axis = asRecord(component['category_axis']);
     const entityPeriod = axis?.['mode'] === 'entity' ? nonBlank(axis['period']) : undefined;
 
@@ -245,11 +230,10 @@ export const payloadChart = (
         series,
         ...(entityPeriod ? { entityPeriod } : {}),
         ...(payload?.['ordinal'] === true ? { ordinal: true } : {}),
+        ...(valueAxis && { valueAxis }),
     };
 };
 
-/** The resolved columns and rows of a `table` envelope component.
- *  Undefined for any other payload. */
 export const payloadTable = (
     payload: UnknownRecord | null | undefined,
 ): PayloadTable | undefined => {
@@ -293,13 +277,8 @@ export const payloadTable = (
     return columns.length && rows.length ? { columns, rows } : undefined;
 };
 
-/** How a stat card's change was derived, over which two periods, and by
- *  how much: a percentage for `percent_change`, otherwise in the card's
- *  unit. */
 export type PayloadChange = { derivation: string; basis: [string, string]; value: number };
 
-/** A stat card's resolved headline: its value at `period`, the series
- *  label, its unit, and the change when the card asked for one. */
 export type PayloadStat = {
     value: number;
     label: string;
@@ -321,8 +300,6 @@ const asChange = (value: unknown): PayloadChange | undefined => {
         : undefined;
 };
 
-/** The resolved headline of a `stat_card` envelope component. Undefined
- *  for any other payload. */
 export const payloadStat = (payload: UnknownRecord | null | undefined): PayloadStat | undefined => {
     const component = envelopeComponent(payload, ['stat_card']);
     const value = component?.['value'];
@@ -345,18 +322,13 @@ export const payloadStat = (payload: UnknownRecord | null | undefined): PayloadS
     };
 };
 
-/** What the envelope's provenance cites: the citation line, every source,
- *  how fresh the data is, and what the card's data leaves out (the `detail`
- *  of each `coverage_gap` warning, in the platform's words). */
 export type PayloadProvenance = {
     citation: string | null;
     sources: Source[];
     dataThrough: string | null;
     lastRefreshed: string | null;
-    // Periods the data holds that are partial or projected.
     held: HeldPeriod[];
     leftOut: string[];
-    // The codes of the warnings `leftOut` words, of those that name one.
     leftOutCodes: string[];
 };
 
@@ -378,8 +350,6 @@ const asSource = (value: unknown): Source | undefined => {
         : undefined;
 };
 
-/** The envelope's provenance. Undefined for a payload without one, such as
- *  the `stored_intent` shape. */
 export const payloadProvenance = (
     payload: UnknownRecord | null | undefined,
 ): PayloadProvenance | undefined => {
@@ -409,11 +379,8 @@ export const payloadProvenance = (
     };
 };
 
-/** A description read from an untyped value, or why it is refused. */
 export type DescriptionRead = ReturnType<typeof readDescription>;
 
-/** Logs a card revision whose description the reader refused, the record
- *  every path that reads a description shares. */
 export const warnDescriptionRefused = (
     componentId: unknown,
     revision: unknown,
@@ -426,7 +393,6 @@ export const warnDescriptionRefused = (
     });
 };
 
-// `description` with the unit its card's `rows` name, where it states none.
 // A gap at `about.unit` says that the rows are in several units.
 const withRowsUnit = (description: unknown, rows: unknown): unknown => {
     const stated = asRecord(description);
@@ -439,10 +405,6 @@ const withRowsUnit = (description: unknown, rows: unknown): unknown => {
         : description;
 };
 
-/** `payload` with the `description` its card's body states beside it, where
- *  dfo-apis' v2 card reads and drawings put it. A body with none leaves the
- *  payload as it is, its own `description` included. A description with no
- *  unit takes the `unit_label` of the body's `rows`. */
 export const describedPayload = (
     payload: UnknownRecord,
     description: unknown,
@@ -452,11 +414,8 @@ export const describedPayload = (
         ? payload
         : { ...payload, description: withRowsUnit(description, rows) };
 
-/** The envelope's stored `description` as the reader takes it: read, or
- *  refused with the reason. Undefined for a payload without one, such as a
- *  card issued before descriptions existed. A refused description is logged
- *  here, so each frame's reader calls this once and hands the result to
- *  everything that draws from the frame. */
+/** Undefined for a payload without a description, such as a card issued before they existed. A
+ *  refused one is logged here, so each frame's reader calls this once and hands on the result. */
 export const payloadDescription = (
     payload: UnknownRecord | null | undefined,
 ): DescriptionRead | undefined => {
@@ -475,8 +434,6 @@ export const payloadDescription = (
     return read;
 };
 
-/** The description of a component frame, stated beside its payload or in it
- *  (`payloadDescription`). */
 export const frameDescription = (frame: {
     payload?: UnknownRecord | null;
     description?: unknown;
@@ -485,6 +442,5 @@ export const frameDescription = (frame: {
         ? payloadDescription(describedPayload(frame.payload, frame.description))
         : undefined;
 
-/** The description a read holds; undefined when it is absent or refused. */
 export const describedBy = (read: DescriptionRead | undefined): Description | undefined =>
     read && 'description' in read ? read.description : undefined;

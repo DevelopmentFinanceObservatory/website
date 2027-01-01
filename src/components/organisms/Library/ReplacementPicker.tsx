@@ -8,16 +8,10 @@ import styles from './ReplacementPicker.module.scss';
 import Button from '@/components/atoms/Button/Button';
 import type { ReplacementChoice } from '@/lib/library/artifact';
 
-// How many titles the picker lists for one search.
 const SHOWN = 6;
 
 const fold = (text: string): string => text.trim().toLowerCase().replace(/\s+/g, ' ');
 
-/**
- * The optional pick of the artifact a withdrawn one's address links to: a
- * search over the titles of the artifacts on show, and the matches as chips.
- * The picked one stays listed first, and a second press unpicks it.
- */
 const ReplacementPicker = ({
     choices,
     value,

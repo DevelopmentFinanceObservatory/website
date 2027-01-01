@@ -3,21 +3,12 @@ import { ComponentError, mutatePage } from '../components/client.ts';
 import { COMPONENT_ID } from '../components/paths.ts';
 import type { ArtifactShare } from './store.ts';
 
-/**
- * Withdrawing an artifact once its share is settled, with the database reads
- * and writes and the dfo-apis take-down passed in (./admin.ts passes the real ones), so
- * a test can stand in for either.
- */
-
-/** A share the Library made, with its owner token. */
 export type TokenShare = { shareId: string; writeToken: string };
 
-/** Takes down a share with its write token, through the backend
- *  `backendOf` builds. Answers `done` once dfo-apis holds no such share, one
- *  it had already lost included, and otherwise the code of the failure
- *  (`SharesError`) or the error's text, a failure to build the backend
- *  included, so the caller can keep the token for another try or for an
- *  operator. */
+/**
+ * Answers `done` once dfo-apis has no such share, one it had already lost included, and otherwise
+ * the failure's code or text, so the caller can keep the token for another try or for an operator.
+ */
 export const takeDownShare = async (
     backendOf: () => SharesBackend,
     { shareId, writeToken }: TokenShare,
@@ -50,39 +41,22 @@ export const takeDownShare = async (
 };
 
 export type ShareSettling = {
-    /** Answers `done` once dfo-apis holds no such share, else the failure's
-     *  code (`takeDownShare`). */
     takeDown: (share: TokenShare) => Promise<string>;
-    /** Records the share in `share_cleanup` for an operator, and throws when
-     *  the record does not commit (`keepShareForCleanup`). */
+    /** Must throw when the record does not commit. */
     keepForCleanup: (row: TokenShare & { userId: string; reason: string }) => Promise<void>;
 };
 
 export type WithdrawDeps = ShareSettling & {
-    /** The artifact's slug and share, while its row holds the share token
-     *  (`artifactShare`), else null. */
     share: (id: string) => Promise<ArtifactShare | null>;
-    /** Withdraws and erases the row and drops its share token in one
-     *  statement (`withdrawArtifact`). */
+    /** Must drop the share token in the same statement. */
     withdraw: (id: string) => Promise<{ slug: string } | 'not_found'>;
-    /** Whether the artifact's row is withdrawn (`isArtifactWithdrawn`). */
     isWithdrawn: (id: string) => Promise<boolean>;
 };
 
-/**
- * How a withdrawal ended: `withdrawn` once the share is settled and the row
- * withdrawn, `unsettled` when the share is neither taken down nor recorded
- * and nothing changed, and `unwritten` when the share is settled and the row
- * write failed.
- */
+/** `unsettled`: nothing changed. `unwritten`: the share is settled and the row write failed. */
 export type WithdrawOutcome = 'withdrawn' | 'unsettled' | 'unwritten';
 
-/**
- * Takes down a share, or else records it in `share_cleanup` under `adminId`.
- * True once one of the two holds: dfo-apis confirmed the share is gone, or the
- * cleanup record committed. False when both failed, which logs
- * `share_cleanup_not_recorded` with the share id.
- */
+/** True once the share is gone or its `share_cleanup` record committed. */
 export const settleShare = async (
     { takeDown, keepForCleanup }: ShareSettling,
     share: TokenShare,
@@ -110,15 +84,10 @@ export const settleShare = async (
 };
 
 /**
- * Settles artifact `id`'s share first (`settleShare`), then withdraws the
- * row. When the share is not settled, nothing changes: the artifact stays
- * published with its token, and the Edit dialog's Delete runs it all again.
- * When the share is settled and the row write fails, the outcome is
- * `unwritten`, and the next call meets the share gone (dfo-apis' `not_found`
- * counts as done) or its cleanup record already kept, and withdraws the row.
- * When another call withdrew the row between this one's read and its write,
- * the outcome is `withdrawn` too. Answers `not_found` for an id no artifact
- * has and for a withdrawn one.
+ * Settles the share before it withdraws the row, so a failed take-down leaves the artifact
+ * published with its token, ready for another try. After `unwritten`, the next call meets the share
+ * gone or its cleanup record kept, and withdraws the row. When another call withdrew the row
+ * meanwhile, the outcome is `withdrawn` too.
  */
 export const withdraw = async (
     deps: WithdrawDeps,

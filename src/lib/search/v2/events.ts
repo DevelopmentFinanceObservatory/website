@@ -1,17 +1,8 @@
 /**
- * The search usage events (docs/analytics.md) for a run: `search.query` or
- * `search.empty` when a base run answers, `search.edit` when an action on a
- * part answers, `search.error` when either fails, `search.abandon` when one
- * is left in flight, and `search.studio_handoff`'s answer props.
- *
- * Each definite part gives its dataset id to `specIds`; `measures` holds `-`
- * per entry, since a part names no measure token, and each `resolved` entry
- * is empty. `operations` are the verbs of the parts' `steps`. A refused part
- * gives its question as `variableText` and its refusal's code as `reason`,
- * with no entity terms.
- *
- * No runtime imports beyond the event limits, so `node --test` imports it
- * directly.
+ * The search usage events of a run (docs/analytics.md).
+ * A part names no measure token, so `measures` has `-` per entry and each `resolved` entry is
+ * empty. A refused part gives its question as `variableText` and its refusal's code as `reason`.
+ * Imports only the event limits at run time, so `node --test` imports this module directly.
  */
 
 import { fitsProps, MAX_LIST_IDS, NO_ID } from '../../events/limits.ts';
@@ -30,7 +21,6 @@ const clip = (text: string, max: number): string => {
     return /[\uD800-\uDBFF]$/.test(clipped) && text.length > max ? clipped.slice(0, -1) : clipped;
 };
 
-/** What every event of one post carries. */
 export type RunPropsV2 = {
     searchId: string;
     post: number;
@@ -64,8 +54,6 @@ export type SearchEventPropsV2 = Partial<RunPropsV2> & {
     }[];
 };
 
-/** The props that describe the answer on screen: `parts` as shown, and the
- *  answer's status and refusal when it has landed. */
 export const searchEventPropsV2 = ({
     query,
     edited,
@@ -116,13 +104,11 @@ export const searchEventPropsV2 = ({
         refused,
     };
 
-    // The query and the refused list are the only parts that grow with the
-    // question; a v2 answer holds at most six parts.
+    // Only the query and the refused list grow with the question: a v2 answer has at most six
+    // parts.
     return fitsProps(props) ? props : { ...props, query: '', refused: [], truncated: true };
 };
 
-/** A base run's settle is `search.query` when a part resolved, else
- *  `search.empty`; an action's settle is `search.edit`. */
 export const settleEventName = (
     props: SearchEventPropsV2,
 ): 'search.query' | 'search.empty' | 'search.edit' =>
@@ -135,12 +121,9 @@ export const settleEventName = (
 export type PostEventNameV2 =
     'search.query' | 'search.empty' | 'search.edit' | 'search.error' | 'search.abandon';
 
-/**
- * The usage events of one post, a base run (`post` 0) or one part action,
- * ending exactly once on the first of `settle`, `fail` or `abandon`. `hide`
- * sends one `hidden` abandon while the post is in flight and marks its later
- * terminal event `hidden: true`.
- */
+/** The events of one post, a base run (`post` 0) or one part action. It ends once, on the first of
+ *  `settle`, `fail` or `abandon`. `hide` sends one `hidden` abandon while the post is in flight and
+ *  marks its later terminal event `hidden: true`. */
 export const postTrackerV2 = (
     post: {
         searchId: string;

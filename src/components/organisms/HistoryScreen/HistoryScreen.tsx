@@ -6,8 +6,6 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import styles from './HistoryScreen.module.scss';
-// The landing's stage (eyebrow / title / lead) and its drifting tiles — the
-// history page is another Studio surface, so it reads the same.
 import canvas from '@/components/organisms/Studio/Studio.module.scss';
 import landing from '@/components/organisms/Studio/landing/StudioLanding.module.scss';
 import prompt from '@/components/organisms/Studio/prompt/PromptForm.module.scss';
@@ -23,8 +21,7 @@ import { useGridFills } from '@/hooks/useGridFills';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
 import { ConversationMeta, fetchHistory, removeConversation } from '@/lib/chat/historyClient';
 
-// Light-canvas cell tints (the landing's — hardcoded hex by the canvas-layer
-// convention).
+// Hard-coded hex by the canvas-layer convention.
 const FILL_SHADES = ['#ffffff', '#eceada', '#dedcc6', '#cfceb6'];
 
 const PAGE_SIZE = 5;
@@ -32,11 +29,6 @@ const PAGE_SIZE = 5;
 const formatDate = (ms: number) =>
     new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
-/**
- * My History (/history): every conversation saved to the account, newest
- * first — open one in the Studio (its own URL) or remove it (confirmed in
- * the house panel).
- */
 const HistoryScreen = () => {
     const sectionRef = useReveal<HTMLElement>();
     const router = useRouter();
@@ -44,23 +36,18 @@ const HistoryScreen = () => {
     const gridScale = gridCell / GRID_CELL;
     const fills = useGridFills({ shades: FILL_SHADES, cols: 96, rows: 54 });
     const [items, setItems] = useState<ConversationMeta[] | null>(null);
-    // Bumped with every result set: keys the list so its rows remount and
-    // play their entrance again.
+    // Keys the list, so that its rows remount and play their entrance again with every result set.
     const [listSeq, setListSeq] = useState(0);
-    // Five per page; a new result set starts on the first.
     const [page, setPage] = useState(0);
-    // The search box: title + transcript, server-side, debounced.
     const [query, setQuery] = useState('');
     const [searching, setSearching] = useState(false);
-    // The conversation the Remove dialog is about (the house panel); the
-    // dialog stays mounted through its close animation, keyed per opening.
     const [confirming, setConfirming] = useState<ConversationMeta | null>(null);
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [confirmSeq, setConfirmSeq] = useState(0);
     const [removing, setRemoving] = useState<string | null>(null);
 
-    // Fetch on mount and again whenever the query settles (300ms after the
-    // last keystroke); a stale response never overwrites a newer one.
+    // Fetches on mount and 300ms after the last keystroke. A stale response never overwrites a
+    // newer one.
     useEffect(() => {
         let active = true;
         const q = query.trim();
@@ -171,7 +158,6 @@ const HistoryScreen = () => {
                 </p>
 
                 <div className={styles.list}>
-                    {/* The landing prompt's shell, as a search box (title + transcript). */}
                     <form
                         className={classNames(prompt.prompt, styles.search)}
                         role="search"
@@ -204,8 +190,6 @@ const HistoryScreen = () => {
                     </form>
 
                     {items === null || searching ? (
-                        // Reserves the five-row footprint, spinner in the middle —
-                        // the list lands without a jump.
                         <div className={styles.loading}>
                             <Spinner size={22} />
                         </div>
@@ -232,7 +216,6 @@ const HistoryScreen = () => {
                                         styles.row,
                                         removing === item.id && styles.rowBusy,
                                     )}
-                                    // Entrance stagger (CSS keyframes, --i).
                                     style={revealIndex(index)}
                                 >
                                     <Link
@@ -302,8 +285,9 @@ const HistoryScreen = () => {
                 <div className={styles.confirm}>
                     <p className={styles.confirmCopy}>
                         Remove <strong>{confirming?.title}</strong> from your history? The
-                        conversation and its canvas are deleted; share links you already created
-                        keep working (they&apos;re frozen copies).
+                        conversation and its canvas are deleted. The links you shared from it keep
+                        working, and you can no longer remove them: to take one down, use the
+                        conversation&apos;s Share dialog first.
                     </p>
                     <button type="button" className={styles.danger} onClick={remove}>
                         Remove canvas

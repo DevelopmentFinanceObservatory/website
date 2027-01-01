@@ -3,8 +3,6 @@
 @use "breakpoints" as *;
 
 .section {
-    // Section-scoped button theme.
-
     --color-gray-2700: var(--color-stone);
     --color-gray-2700-hover: var(--color-stone-hover);
 
@@ -46,7 +44,7 @@
     inset: 0;
 }
 
-// Positioned from JS in px, not rem() — must sit on the pattern's fixed-px grid.
+// Positioned from JS in px: it must sit on the pattern's fixed-px grid, so no `rem()`.
 .fill {
     position: absolute;
     border-radius: rem(4);
@@ -64,9 +62,6 @@
     }
 }
 
-// One more widget on the sheet: placed on the grid from CreateCanvas.tsx
-// (its slot, cells → px) so the cards keep clear of it; the description
-// and the buttons keep their own stack inside it.
 .content {
     position: absolute;
     display: flex;
@@ -120,8 +115,6 @@
         @include font-size(22, 1.35);
     }
 
-    // No sheet on a phone — the copy sits in the middle of the box and the
-    // one card hangs under it (ShowcaseCards' own styles).
     .content {
         inset: 50% auto auto 50% !important;
         width: 100% !important;

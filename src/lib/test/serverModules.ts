@@ -1,13 +1,8 @@
 /**
- * Lets `node --test` load a server module the way Next's bundler does: `@/`
- * resolves to src/, an extensionless relative import in the repo's own code
- * to its .ts file or index.ts, `server-only` to an empty module (Next
- * resolves it to one in a server bundle), and a `next/` entry such as
- * `next/headers` to its .js file, since `next` has no exports map for Node to
- * read. Everything else resolves as Node would.
- *
- * Import this module before the module under test, and import that module
- * dynamically, since static imports resolve before this one runs.
+ * Lets `node --test` load a server module as Next's bundler does. Import this module first and the
+ * module under test dynamically, since static imports resolve before this one runs. `server-only`
+ * resolves to an empty module, and a `next/` entry to its .js file, since `next` has no exports map
+ * for Node to read.
  */
 import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';

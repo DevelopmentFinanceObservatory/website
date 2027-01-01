@@ -1,8 +1,3 @@
-/**
- * stream.ts: route 4's event stream read into the answer, the problem, or a
- * failure, over the transcripts in fixtures/streams.ts, each event of which
- * is checked against the contract's schema here.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -45,7 +40,6 @@ const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
 ajv.addSchema(contract, 'contract');
 
-// The schema of each event, as the contract's `x-sse-events` names it.
 const sseEvents = contract.paths['/v2/search/resolve']?.post?.['x-sse-events'] ?? {};
 
 const eventValidator = (event: string) => {
@@ -61,7 +55,6 @@ const allFixtures: [string, StreamFixture][] = [
     ...Object.entries(generatedStreams),
 ];
 
-/** `text` as a byte stream in chunks of `size` bytes, split anywhere. */
 const bytes = (text: string, size = 7): ReadableStream<Uint8Array> => {
     const encoded = new TextEncoder().encode(text);
     let offset = 0;
@@ -138,7 +131,6 @@ for (const [name, fixture] of allFixtures) {
                 seen.map(({ event }) => event),
                 fixture.events,
             );
-            // Progress counts the parts read so far.
             assert.deepEqual(
                 seen.map(({ state }) => state.progress),
                 fixture.events.map(
@@ -201,7 +193,6 @@ test('readAnswerStream: the read stops at the terminal event', async () => {
         start(controller) {
             controller.enqueue(encoded);
         },
-        // The stream stays open; the reader must cancel it.
         cancel() {
             cancelled = true;
         },
@@ -228,7 +219,6 @@ test('readAnswerStream: a stream cut before result or error fails as cut', async
             return true;
         },
     );
-    // The half frame at the end is dropped.
     assert.deepEqual(seen, streamFixtures.cut.events);
 });
 
@@ -326,7 +316,6 @@ test('applyAnswerEvent: a later part replaces the earlier part of its index', ()
     assert.equal(state.progress, 2);
 });
 
-// resolveStreamV2 against a stubbed fetch.
 const withFetch = async (
     respond: (url: string, init: RequestInit) => Response,
     run: (calls: { url: string; init: RequestInit }[]) => Promise<void>,

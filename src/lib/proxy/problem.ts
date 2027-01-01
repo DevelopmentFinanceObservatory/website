@@ -1,15 +1,9 @@
 /**
- * The problem documents the proxy answers with when it refuses a call
- * itself: a route it does not have (404), a spent allowance (429), an
- * upstream it cannot reach (502, 503), a bad API key (401). They are in
- * the shape dfo-apis uses for its own refusals (the docs page
- * /docs/api/conventions, "Problem details"): `application/problem+json` with the registry `code`, a
- * `trace_id` repeated in the `x-dfo-trace-id` header, and `retryable`. A
- * client such as the SDK branches on `code`, so a bare status or a body
- * without one reads as a refusal with no cause. The `/v2` gateway answers
- * each in the v2 contract's shape instead (v2ProblemOf): `action` in place
- * of `retryable`, and no member the v2 Problem schema lacks. Kept apart from
- * the route so `node --test` can load it.
+ * The problem documents the proxy answers with when it refuses a call itself, in the shape of
+ * dfo-apis's refusals (/docs/api/conventions, "Problem details"). A client such as the SDK branches
+ * on `code`, so a bare status or a body without one reads as a refusal with no cause. The `/v2`
+ * gateway answers each in the v2 contract's shape instead (v2ProblemOf). Kept apart from the route
+ * so `node --test` can load it.
  */
 import { linkedDocsHref } from '../docs/nav.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
@@ -33,11 +27,7 @@ export const TITLES = {
 
 export type ProblemStatus = keyof typeof TITLES;
 
-/**
- * The codes the API's refusal registry or the client contract's
- * `proxy-codes.json` holds, so `/codes/<code>` resolves to a page. Any other
- * code the site refuses with is its own, and its `type` is `about:blank`.
- */
+/** The codes with a page at `/codes/<code>`. Any other code's `type` is `about:blank`. */
 export const REGISTRY_CODES = [
     'allowance_exhausted',
     'invalid_api_key',
@@ -53,19 +43,15 @@ const registryCodes: ReadonlySet<string> = new Set(REGISTRY_CODES);
 
 type ProblemInit = {
     status: ProblemStatus;
-    /** The status's own title when absent. */
     title?: string;
     code: string;
     detail: string;
     retryable: boolean;
-    // Sent with the document, such as Retry-After or the X-RateLimit-* set.
     headers?: Record<string, string>;
-    // Members the code defines beyond the common set. They never replace one
-    // of the common members.
+    // Members the code defines beyond the common set. They never replace a common member.
     extra?: Record<string, unknown>;
 };
 
-/** A problem document for `code`, with a fresh trace id. */
 export const problem = ({
     status,
     title = TITLES[status],
@@ -100,19 +86,12 @@ export const problem = ({
     );
 };
 
-/** A 404 `not_found` problem document that says what is missing. */
 export const missingProblem = (detail: string): Response =>
     problem({ status: 404, code: 'not_found', detail, retryable: false });
 
-/** A 404 problem document for the route `path`. */
 export const notFoundProblem = (path: string): Response =>
     missingProblem(`There is no route ${path}.`);
 
-/**
- * A 400 `request_invalid` problem document. `pointer` names the invalid
- * member of the request body, such as `/mode`, when one is at fault.
- * `headers` go out with the document.
- */
 export const requestInvalidProblem = (
     detail: string,
     pointer?: string,
@@ -127,12 +106,10 @@ export const requestInvalidProblem = (
         extra: pointer ? { pointer } : undefined,
     });
 
-/** The 400 `request_invalid` refusal of a path segment that would leave its
- *  surface once forwarded (`isForwardablePath` in ./surfaces). */
+/** For a path segment that would leave its surface once forwarded (`isForwardablePath`). */
 export const dotSegmentProblem = (): Response =>
     requestInvalidProblem('A path segment cannot be `.` or `..`, or contain `/` or `\\`.');
 
-/** A 401 `unauthorized` problem document: the call needs a signed-in account. */
 export const unauthorizedProblem = (): Response =>
     problem({
         status: 401,
@@ -142,11 +119,9 @@ export const unauthorizedProblem = (): Response =>
     });
 
 /**
- * A 401 `invalid_api_key` problem document: the call's API key is unknown,
- * disabled, expired or malformed. The call is not treated as anonymous.
- * No `WWW-Authenticate`, which would send a client looking for OAuth.
- * `headers` are the rate headers and limit tier of a call that was counted
- * before its key was found invalid.
+ * For a key that is unknown, disabled, expired or malformed. No `WWW-Authenticate`, which would
+ * send a client looking for OAuth. `headers` are those of a call counted before its key was found
+ * invalid.
  */
 export const invalidKeyProblem = (headers?: Record<string, string>): Response =>
     problem({
@@ -157,13 +132,32 @@ export const invalidKeyProblem = (headers?: Record<string, string>): Response =>
         headers,
     });
 
-/** A 400 `request_invalid` problem document: two different keys on one call. */
 export const conflictingKeysProblem = (): Response =>
-    requestInvalidProblem(
-        'The Authorization bearer and X-API-Key carry different API keys. Send one key.',
-    );
+    problem({
+        status: 400,
+        code: 'request_invalid',
+        detail: 'The Authorization bearer and X-API-Key carry different API keys. Send one key.',
+        retryable: false,
+        extra: { parameter: 'X-API-Key' },
+    });
 
-// A 429 `rate_limited` problem document whose detail ends with `more`.
+export const repeatedCredentialProblem = (header: string): Response =>
+    problem({
+        status: 400,
+        code: 'request_invalid',
+        detail: `Send one ${header} header.`,
+        retryable: false,
+        extra: { parameter: header },
+    });
+
+export const foreignTokenProblem = (): Response =>
+    problem({
+        status: 401,
+        code: 'unauthorized',
+        detail: 'The Authorization bearer is not an API key. Send a key that starts with dfo_k_, or leave it off to call without one.',
+        retryable: false,
+    });
+
 const limitedProblem = (
     { limit, reset }: { limit: number; reset: number },
     headers: Record<string, string>,
@@ -178,32 +172,19 @@ const limitedProblem = (
         headers: { ...headers, 'Retry-After': String(reset) },
     });
 
-/** Whose per-window allowance a 429 `rate_limited` says is spent. */
 export type RateScope = 'visitor' | 'address' | 'account';
 
-/**
- * A 429 `rate_limited` problem document; `headers` carry the rate headers.
- * `scope` says whose allowance is spent: the visitor's (the site's visitor
- * token), the caller's address or, for a call with an API key, its account.
- */
 export const rateLimitedProblem = (
     verdict: { limit: number; reset: number },
     headers: Record<string, string>,
     scope: RateScope = 'address',
 ): Response => limitedProblem(verdict, headers, scope);
 
-/** The docs page on API keys, which a cookieless refusal links. */
 export const API_KEYS_DOCS_PATH = linkedDocsHref('build/keys-and-limits');
 
 const count = new Intl.NumberFormat('en-GB');
 
-/**
- * The 429 `rate_limited` problem document of an anonymous call with no
- * visitor token (src/lib/proxy/access): rateLimitedProblem's document, whose
- * detail goes on to say where to get a free API key, what one gives
- * (`keyed.limit` calls per window and `keyed.dailyLimit` a day, the
- * account's defaults), and links API_KEYS_DOCS_PATH.
- */
+/** Says where to get a free API key and what one gives. */
 export const cookielessLimitedProblem = (
     verdict: { limit: number; reset: number },
     headers: Record<string, string>,
@@ -217,12 +198,9 @@ export const cookielessLimitedProblem = (
     );
 
 /**
- * A 429 `allowance_exhausted` problem document: a daily count of `limit` API
- * calls is used up, the account's quota, which all its keys share, or the
- * key's own cap (`scope`). `reset` is the seconds to 00:00 UTC, when the
- * count starts over. It is not retryable: a client raises it at once
- * (QuotaExceededError in the SDKs) instead of waiting up to a day, and
- * Retry-After says when the count starts over.
+ * `scope` is the account's quota, which all its keys share, or the key's cap. `reset` is the
+ * seconds to 00:00 UTC. Not retryable, so a client raises it at once instead of waiting up to a
+ * day, and Retry-After says when the count starts over.
  */
 export const dailyQuotaProblem = (
     { limit, reset }: { limit: number; reset: number },
@@ -240,22 +218,13 @@ export const dailyQuotaProblem = (
         headers: { ...headers, 'Retry-After': String(reset) },
     });
 
-// Whose daily allowance an anonymous call spent, as anonymousDailyProblem says it.
 const ANONYMOUS_DAILY_SCOPES = {
     visitor: "This visitor's daily allowance of",
     cookieless: "This address's daily allowance, for calls without the site's visitor cookie, of",
     address: "This address's daily allowance, shared by everyone calling from it, of",
 } as const;
 
-/**
- * The 429 `allowance_exhausted` problem document of an anonymous call over
- * a daily allowance of `limit` calls (src/lib/proxy/access): the visitor's,
- * the address's cookieless one, or the address's ceiling (`scope`). Not
- * retryable, as dailyQuotaProblem's. With `keyed`, while keys are on, the
- * detail goes on to say where to get a free API key and the daily quota one
- * gives (`keyed.dailyLimit`, the account's default), and links
- * API_KEYS_DOCS_PATH.
- */
+/** Not retryable, as dailyQuotaProblem. Pass `keyed` only while keys are on. */
 export const anonymousDailyProblem = (
     { limit, reset }: { limit: number; reset: number },
     headers: Record<string, string>,
@@ -275,10 +244,8 @@ export const anonymousDailyProblem = (
     });
 
 /**
- * A 502 `transient_unavailable` problem document: the upstream did not
- * answer. `upstreamStatus` is the status of an upstream that did answer and
- * whose body then failed before the first byte was relayed; the document
- * carries it as `upstream_status`, so a client can tell that the upstream
+ * A 502 `transient_unavailable`. `upstreamStatus` is the status of an upstream that answered and
+ * whose body then failed before its first byte was relayed, so a client can tell that the upstream
  * received the call.
  */
 export const unreachableProblem = (
@@ -296,10 +263,9 @@ export const unreachableProblem = (
     });
 
 /**
- * `upstreamStatus` with a problem document of the proxy's own, for a refusal
- * whose body did not arrive whole in time. Its status says whether it is worth
- * a retry (refusalRetryable). A 4xx with no title in TITLES keeps its status;
- * any other status with none goes out as unreachableProblem's 502.
+ * For a refusal whose body did not arrive whole in time: `upstreamStatus` with a problem document
+ * of the proxy's. A 4xx with no title in TITLES keeps its status, and any other status with none
+ * goes out as a 502.
  */
 export const unreadRefusalProblem = (
     detail: string,
@@ -318,15 +284,9 @@ export const unreadRefusalProblem = (
           })
         : unreachableProblem(detail, headers, upstreamStatus);
 
-/** What a `/v2` problem asks of the client (the contract's `Action`). */
 export type V2Action = 'retry' | 'fix' | 'stop';
 
-/**
- * The `/v2` code and action of each code the proxy refuses with, as the v2
- * contract's problem registry lists them. Two proxy codes take the v2 name
- * of the same refusal: `transient_unavailable` is `upstream_error` and
- * `unauthorized` is `unauthenticated`.
- */
+/** As in the v2 contract's problem registry, which renames two of the codes. */
 const V2_CODES: Record<string, { code: string; action: V2Action }> = {
     allowance_exhausted: { code: 'allowance_exhausted', action: 'retry' },
     invalid_api_key: { code: 'invalid_api_key', action: 'fix' },
@@ -335,15 +295,13 @@ const V2_CODES: Record<string, { code: string; action: V2Action }> = {
     request_invalid: { code: 'request_invalid', action: 'fix' },
     unsupported_media_type: { code: 'unsupported_media_type', action: 'fix' },
     transient_unavailable: { code: 'upstream_error', action: 'retry' },
+    service_unavailable: { code: 'upstream_unavailable', action: 'retry' },
     unauthorized: { code: 'unauthenticated', action: 'fix' },
 };
 
 /**
- * The Bearer challenge of a `/v2` 401, as the contract's `WWW-Authenticate`
- * header gives it: `invalid_token` for a credential that fails a check or
- * is missing where one is needed, and `insufficient_scope` with the scope
- * the call needs (`components` on a component write) for a guest or a
- * caller without a token.
+ * `invalid_token` is for a credential that fails a check or is missing where one is needed, and
+ * `insufficient_scope`, with the scope the call needs, for a guest or a caller without a token.
  */
 export const v2Challenge = (
     challenge:
@@ -354,28 +312,20 @@ export const v2Challenge = (
         ? 'Bearer realm="dfo", error="invalid_token"'
         : `Bearer realm="dfo", error="insufficient_scope", scope="${challenge.scope}"`;
 
-/** Where a `/v2` problem's `type` points, as dfo-apis writes it. */
-export const V2_TYPE_BASE = 'https://docs.developmentfinance.org/codes/';
+export const V2_TYPE_BASE = 'https://developmentfinance.org/codes/';
 
-// The wait a `retry` problem with no Retry-After names, as dfo-apis's.
+// As dfo-apis's, for a `retry` problem with no Retry-After.
 const V2_DEFAULT_RETRY_AFTER = 1;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * `answer`, a problem document the proxy made, in the shape dfo-apis gives
- * its own `/v2` problems: `type` under V2_TYPE_BASE and a `title` from the
- * code, the v2 code with its `action` in place of `retryable`, and, on a
- * `retry` problem, `retry_after` from Retry-After (1 without one).
- * `detail`, `pointer` and `trace_id` stay; `upstream_status` and any other
- * member the v2 Problem schema lacks go. Status stays as it is, and so do
- * the headers, except `Cache-Control: no-store` and, on a `retry` problem, a
- * `Retry-After` the answer lacks, and on a 401 the `invalid_token` challenge
- * (v2Challenge) when the answer names none, so every 401 carries
- * `WWW-Authenticate`. A code the v2 registry has no entry for keeps its code,
- * and its action is `retry` where a retry can outlive it (refusalRetryable),
- * else `stop`. An answer that is not a problem document goes out unchanged.
+ * A problem document the proxy made, in the shape of dfo-apis's `/v2` problems. `upstream_status`
+ * and any other member the v2 Problem schema lacks go. A 401 gets the `invalid_token` challenge
+ * when the answer names none. A code the v2 registry lacks keeps its name, and its action is
+ * `retry` where a retry can outlive it (refusalRetryable), else `stop`. An answer that is not a
+ * problem document goes out unchanged.
  */
 export const v2ProblemOf = async (answer: Response): Promise<Response> => {
     if (!/^application\/problem\+json\b/i.test(answer.headers.get('content-type') ?? '')) {
@@ -404,11 +354,11 @@ export const v2ProblemOf = async (answer: Response): Promise<Response> => {
             retry_after: retryAfter >= 0 ? retryAfter : V2_DEFAULT_RETRY_AFTER,
         }),
         ...(typeof body.pointer === 'string' && { pointer: body.pointer }),
+        ...(typeof body.parameter === 'string' && { parameter: body.parameter }),
         ...(typeof body.trace_id === 'string' && { trace_id: body.trace_id }),
     };
 
-    // The contract's problems are always no-store, and a retry problem names
-    // its wait in Retry-After as well as in `retry_after`.
+    // The contract's problems are always no-store, and a retry problem needs Retry-After.
     const headers = new Headers(answer.headers);
 
     headers.set('Cache-Control', 'no-store');
@@ -428,9 +378,7 @@ export const v2ProblemOf = async (answer: Response): Promise<Response> => {
     });
 };
 
-/** notFoundProblem in the `/v2` problem shape. */
 export const v2NotFoundProblem = (path: string): Promise<Response> =>
     v2ProblemOf(notFoundProblem(path));
 
-/** dotSegmentProblem in the `/v2` problem shape. */
 export const v2DotSegmentProblem = (): Promise<Response> => v2ProblemOf(dotSegmentProblem());

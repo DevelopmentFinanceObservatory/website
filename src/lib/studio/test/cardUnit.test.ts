@@ -1,9 +1,3 @@
-/**
- * `cardUnit.ts`: a card drawn from a `component.created` frame with
- * `unit_change` builds an `apply_unit` request for a pick, says what it
- * changes, and loses its offer when its conversation has no harness session.
- * studioClient.test.ts replays the request against the harness fixture.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

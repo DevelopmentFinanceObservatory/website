@@ -1,9 +1,3 @@
-/**
- * The docs pointer (source/pointer.ts) over a directory bucket laid out as
- * the publisher writes it: `versions/<version>/corpus.tar.gz` built from the
- * fixture corpus and `current.json` naming it. The clock is a counter, so
- * "older than the check interval" is a step of the test.
- */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -45,7 +39,6 @@ const V2 = '20261204T090000Z-5d84559';
 // are served from `files/`.
 const fixtureEntries = dirEntries(FIXTURE).filter(({ name }) => /\.(md|json)$/.test(name));
 
-/** The fixture's entries as `version`, with `edit` applied to each. */
 const corpusEntries = (version: string, edit: (entry: TarEntry) => TarEntry = (e) => e) =>
     fixtureEntries.map((entry) =>
         edit(
@@ -76,11 +69,8 @@ type Setup = {
 };
 
 type SetupOptions = {
-    /** Reads bucket objects in place of the directory bucket. */
     read?: (name: string, maxBytes: number) => Promise<Uint8Array | null>;
-    /** Runs on each corpus the pointer opens, before its checks. */
     afterOpen?: (corpus: DocsCorpus) => void;
-    /** The pointer's `prepare`. */
     prepare?: (corpus: DocsCorpus) => void | Promise<void>;
 };
 
@@ -145,10 +135,9 @@ const refusals = (lines: Record<string, unknown>[]) =>
     lines.filter((line) => line.message === 'docs_corpus_refused');
 
 /**
- * A page renderer for prepareCorpusWith that runs every component: the page's
- * compiled body with `components`, rendered to HTML by React DOM. The site's
- * renderer (prerenderPageBody in DocsShell/pageBody.tsx) is a .tsx module
- * bundled for React Server Components, which `node --test` cannot load.
+ * Runs every component of the page's compiled body through React DOM. The site's renderer
+ * (`prerenderPageBody` in DocsShell/pageBody.tsx) is a .tsx module bundled for React Server
+ * Components, which `node --test` cannot load.
  */
 const reactRenderer =
     (components: BodyComponents = {}) =>
@@ -158,7 +147,6 @@ const reactRenderer =
         renderToStaticMarkup(createElement(Fragment, null, body));
     };
 
-/** The site's prepare with `renderPage`, and the search index it builds. */
 const prepareWith = (renderPage: (page: DocsSourcePage) => Promise<void>) =>
     prepareCorpusWith({
         renderPage,
@@ -253,13 +241,10 @@ test('a new version is served after one check interval, and the old directory go
     await pointer.current();
     publish(V2, tarGz(corpusEntries(V2, withHomeText('Text of the second version.'))));
 
-    // Inside the interval a request reads no pointer.
     clock.now += CHECK_INTERVAL_MS - 1;
     assert.equal((await pointer.current()).version, V1);
     assert.equal(opened.length, 1);
 
-    // The request that finds the pointer stale is answered from the live
-    // version while the check it starts runs beside it.
     clock.now += 1;
     assert.equal((await pointer.current()).version, V1);
     await pointer.check();
@@ -330,7 +315,6 @@ test('a version that fails its checks leaves the live one serving and logs the a
                 })),
                 [{ severity: 'ERROR', stage: 'version', version: V2, live_version: V1 }],
             );
-            // The refused version's directory is gone; the live one's stays.
             assert.equal(readdirSync(tmpRoot).length, 1);
         });
     }
@@ -466,7 +450,6 @@ test('a held draft page that fails to compile refuses the version', async (t) =>
 test('a fresh instance whose pointer names a refused version serves the previous one', async (t) => {
     const { publish, pointer, lines } = setup(t);
 
-    // V1's archive stays in the bucket when V2 is published over it.
     publish(V1, tarGz(corpusEntries(V1)));
     publish(V2, tarGz(corpusEntries(V2)), { sha256: '0'.repeat(64), previous: V1 });
 
@@ -502,12 +485,10 @@ test('with no live version, a failed check is not repeated within the interval',
     await assert.rejects(pointer.current());
     assert.equal(reads.length, 2);
 
-    // Requests inside the interval fail at once and read nothing.
     clock.now += CHECK_INTERVAL_MS - 1;
     await assert.rejects(pointer.current());
     assert.equal(reads.length, 2);
 
-    // After it, a request checks again and loads the repaired pointer.
     publish(V1, tarGz(corpusEntries(V1)));
     clock.now += 1;
     assert.equal((await pointer.current()).version, V1);
@@ -536,7 +517,6 @@ test('a refused archive is not downloaded again, and each check logs its refusal
         await pointer.check();
     }
 
-    // V1's archive, then V2's once.
     assert.equal(archiveReads.length, 2);
     assert.deepEqual(
         refusals(lines).map(({ stage, version, live_version, reason }) => ({
@@ -563,7 +543,6 @@ test('a refused archive is not downloaded again, and each check logs its refusal
     assert.equal(refusals(lines).length, 5);
 });
 
-/** GET /api/docs/corpus over `pointer`: its status code and body. */
 const probe = async (pointer: Setup['pointer']) => {
     const response = await createDocsCorpusHandler(() => pointerStatus(pointer))();
 
@@ -638,7 +617,6 @@ test('the corpus probe answers 503 while current.json names a refused version, l
         assert.equal(refusals(lines).length, expected);
     }
 
-    // Inside the interval: the same answer, and no new line.
     assert.equal((await probe(pointer)).status, 503);
     assert.equal(refusals(lines).length, 2);
 
@@ -866,8 +844,6 @@ test('the archive reader refuses what is not a plain file tree of bounded size',
         { name: 'CorpusArchiveError' },
         'data after the end marker',
     );
-    // Twenty-one files of 1 MiB each stay under the file limit and run past
-    // the unpacked-bytes limit together.
     await assert.rejects(
         unpackCorpusArchive(
             tarGz(

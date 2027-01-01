@@ -75,7 +75,6 @@ const twoSeries: ChartWidget = {
 
 test('the height range follows the kind the card reads as', () => {
     const tableRange = { min: SPAN_MIN.table.h, max: FITTED_ROWS_MAX };
-    // A chart's own band bounds its height, down to a sparkline's.
     const chartRange = { min: 1, max: FITTED_ROWS_MAX };
 
     assert.deepEqual(heightRange(chart, 'chart-table'), tableRange);
@@ -126,10 +125,8 @@ test('a fresh chart of many vertical bars starts no narrower than it reads', () 
 test('a fresh note takes the rows its text wraps to', () => {
     const rows = (body: string) => spawnSpan({ ...note, body }, resolveCardView(note, undefined)).h;
 
-    // A 14 px title and 16 px gap over 14.4 px lines, in 34 px of card edges.
     assert.equal(rows('Read this.'), 5);
     assert.equal(rows('One\n\nthree\nfour\nfive\nsix'), 8);
-    // A link wider than the note breaks over 8 lines, or 162 px of card.
     assert.equal(rows(`https://example.org/${'x'.repeat(250)}`), 9);
 });
 
@@ -153,7 +150,6 @@ test('a table is read once, however many widths its height is asked at', () => {
     };
     const first = readsAt(22);
 
-    // The empty-table check reads the rows each time, and no cell of them.
     assert.ok(first > 1);
     assert.equal(readsAt(30), 1);
 });
@@ -221,12 +217,10 @@ test('a key number is estimated taller by each line its source, caption, caution
     const gap = ['No value for Kenya, Uganda or Tanzania in the latest year of the period'];
 
     assert.equal(rowsAt(plain, 14), 8);
-    // Three source lines beside the mark at 14 cells, and two at 18.
     assert.equal(rowsAt(longName, 14), 10);
     assert.equal(rowsAt(longName, 18), 9);
     assert.equal(rowsAt(caption, 14), 9);
     assert.equal(rowsAt(caption, 18), 8);
-    // A caution wraps at every width, and a note under 18 cells, from where it is cut to one line.
     const noted: KeyNumberWidget = {
         ...plain,
         info: {
@@ -239,9 +233,7 @@ test('a key number is estimated taller by each line its source, caption, caution
     assert.equal(rowsAt(sourced('Aid', 'OECD DAC2A', gap), 18), 10);
     assert.equal(rowsAt(noted, 14), 10);
     assert.equal(rowsAt(noted, 18), 9);
-    // Each caution takes its own lines.
     assert.equal(rowsAt(sourced('Aid', 'OECD DAC2A', [gap[0]!, `${gap[0]!} shown`]), 18), 12);
-    // A long source takes its lines under a caution too.
     assert.equal(rowsAt(sourced('Aid', LONG_SOURCE, gap), 14), 12);
     assert.equal(rowsAt(sourced('Aid', LONG_SOURCE, gap), 18), 12);
 });

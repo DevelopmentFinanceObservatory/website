@@ -1,10 +1,3 @@
-/**
- * A v2 answer's search share (versionShare.ts): the request it reads, the
- * one create it sends the shares door as the end caller, the route 8 read
- * and second create a `version_required` refusal asks for, and the payload
- * dfo-apis writes, which the search page and the step 4 release read back
- * (searchShareOf).
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -30,7 +23,6 @@ const LATEST_CV = 'cv_ffffffffffffffffffffffffffffffff';
 
 type Sent = { url: string; method: string; headers: Headers; body: unknown };
 
-/** A counting fetch: each request recorded, each answered by `answer`. */
 const countingFetch = (answer: (sent: Sent, index: number) => Response) => {
     const sent: Sent[] = [];
     const fetchImpl = apisReplies(async (input: string | URL | Request, init?: RequestInit) => {
@@ -60,15 +52,12 @@ const versionRequired = () =>
         { status: 409 },
     );
 
-/** dfo-apis' refusal of a live part whose dataset has no version. */
 const frameUnknown = () =>
     Response.json(
         { code: 'frame_unavailable', retryable: false, cause: { code: 'unknown' } },
         { status: 404 },
     );
 
-/** createVersionShare's deps over `fetchImpl`, naming the caller of
- *  `incoming` for `userId`, as createSearchVersionShare builds them. */
 const depsOver = (
     fetchImpl: typeof fetch,
     {
@@ -112,7 +101,6 @@ test('a share request names each part by its dataset id and drawn version, and a
         { ...body, mode: 'forever' },
         { ...body, parts: [] },
         { ...body, parts: [body.parts[0], body.parts[0]] },
-        // One part more than a share takes (SEARCH_SHARE_MAX_PARTS).
         {
             ...body,
             parts: Array.from({ length: 7 }, (_, partIndex) => ({ partIndex, dataset: SPEC })),
@@ -233,7 +221,6 @@ for (const [mode, refusal] of [
                 `POST ${BASE}/internal/presentation/shares`,
             ],
         );
-        // Each part takes the version and the id of the dataset ref the facts name.
         assert.deepEqual(
             (
                 sent[2]!.body as { answer: { parts: { dataset: string; version?: string }[] } }
@@ -332,7 +319,6 @@ for (const mode of ['live', 'snapshot'] as const) {
         assert.equal(share.identityVersion, 2);
         assert.equal(share.refs[0]?.specId, SPEC);
         assert.equal(share.refs[0]?.version, mode === 'snapshot' ? CV : undefined);
-        // The step 4 reader knows only `parts`: the same version, in v1 form.
         assert.partialDeepStrictEqual(step4.searchShareOf(record(mode))?.refs[0], v1Form);
         assert.equal(selectShareDownload({ share, query: new URLSearchParams() }).kind, mode);
     });

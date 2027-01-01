@@ -9,17 +9,11 @@ import { revealIndex, useReveal } from '@/hooks/useReveal';
 import WorldMap from '@/components/atoms/WorldMap/WorldMap';
 
 type NotFoundProps = {
-    // The big word in the box; null leaves it out.
     code?: string | null;
     title?: string;
     lead?: string;
 };
 
-/**
- * The 404: the light hero, page-tall — the map lines, the pale box with a
- * big "404", one line of copy and the ways out (home, the data search).
- * A page that is offline on purpose passes its own copy.
- */
 const NotFound = ({
     code = '404',
     title = 'Page not found',
@@ -43,8 +37,8 @@ const NotFound = ({
                 <p className={styles.lead} data-reveal="text" style={revealIndex(2)}>
                     {lead}
                 </p>
-                {/* Not on the scroll reveal: the buttons sit at the fold's foot,
-                    outside the reveal band — they fade in on their own. */}
+                {/* The buttons sit at the fold's foot, outside the scroll reveal's band, so they
+                    fade in by themselves. */}
                 <div className={styles.actions}>
                     <Button variant="dark" icon="arrow" onClick={() => router.push('/')}>
                         Back to home

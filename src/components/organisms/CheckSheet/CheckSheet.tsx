@@ -50,16 +50,12 @@ import {
 
 type Switch = 'property' | 'ignored';
 
-/** The rows and columns a check ran on, kept with its result. */
 type Checked = {
     readonly result: CheckResult;
     readonly mapping: Mapping;
     readonly pasted: PastedRange;
-    /** The sheet row of each checked row. */
     readonly sheetRows: readonly number[];
-    /** The sheet rows the check was not sent, as rows that reuse a StatVar. */
     readonly skipped: ReadonlySet<number>;
-    /** The cells that lack the `dcid:` prefix, as the page read them. */
     readonly prefix: readonly PrefixFinding[];
 };
 
@@ -69,7 +65,6 @@ type Run =
           readonly status: 'running';
           readonly checked: number;
           readonly total: number;
-          /** The wait under way, when the Graph API or the proxy asked for one. */
           readonly waiting: { readonly retryInMs: number; readonly cause: WaitCause } | null;
       }
     | { readonly status: 'done'; readonly checked: Checked }
@@ -84,16 +79,10 @@ type ColumnRowProps = {
     header: string;
     read: ColumnTarget;
     target: ColumnTarget;
-    /** The earlier column this one repeats, when it is ignored for that reason. */
     repeats: { readonly index: number; readonly header: string } | null;
     onSwitch: (to: Switch | null) => void;
 };
 
-/**
- * One pasted column: how the page read it, a switch between property and
- * ignored, and the earlier column it repeats, which keeps it ignored
- * whatever the switch says.
- */
 const ColumnRow = ({ header, read, target, repeats, onSwitch }: ColumnRowProps) => {
     const model = useModel();
     const selectId = useId();
@@ -151,7 +140,6 @@ const ColumnRow = ({ header, read, target, repeats, onSwitch }: ColumnRowProps) 
 const Message = ({ parts }: { parts: readonly MessagePart[] }) => (
     <>
         {parts.map((part, at) => {
-            // The parts are a fixed sequence built once per finding.
             if (part.kind === 'term') return <TermLink key={at} id={part.id} />;
             if (part.kind === 'value') {
                 return (
@@ -192,7 +180,6 @@ type SheetTableProps = {
     rowId: (row: number) => string;
 };
 
-/** The shown rows of the pasted table, flagged cells marked. */
 const SheetTable = ({ pasted, rows, marks, skipped, cellId, rowId }: SheetTableProps) => {
     const captionId = useId();
     return (
@@ -260,15 +247,12 @@ const SheetTable = ({ pasted, rows, marks, skipped, cellId, rowId }: SheetTableP
 };
 
 type ShowMoreProps = {
-    /** The line saying what is not shown. */
     note: string;
     hidden: number;
     step: number;
-    /** Shows one more step. `last` is true when it shows everything left. */
     onShow: (last: boolean) => void;
 };
 
-/** "N more ... not shown" and a "Show N More" button, while anything is hidden. */
 const ShowMore = ({ note, hidden, step, onShow }: ShowMoreProps) => {
     if (hidden <= 0) return null;
     return (
@@ -281,7 +265,6 @@ const ShowMore = ({ note, hidden, step, onShow }: ShowMoreProps) => {
     );
 };
 
-/** "N more rows without findings and M skipped rows not shown." */
 const quietNote = (quiet: number, skipped: number): string => {
     const parts = [
         ...(quiet > 0 ? [`${plural(quiet, 'more row')} without findings`] : []),
@@ -290,10 +273,8 @@ const quietNote = (quiet: number, skipped: number): string => {
     return `${parts.join(' and ')} not shown.`;
 };
 
-/** Where focus goes once a "Show N More" that showed its last step unmounts. */
 type FocusAfter = { readonly list: 'flagged' | 'quiet' | 'findings'; readonly from: number };
 
-/** The pasted table with flagged cells marked, then one line per finding. */
 const Results = ({ checked }: { checked: Checked }) => {
     const model = useModel();
     const prefix = useId();
@@ -302,7 +283,6 @@ const Results = ({ checked }: { checked: Checked }) => {
     const [findingsShown, setFindingsShown] = useState(FLAGGED_ROWS_STEP);
     const lit = useRef<HTMLElement | null>(null);
     const focusAfter = useRef<FocusAfter | null>(null);
-    // The cell to light and focus once the row holding it is rendered.
     const pending = useRef<string | null>(null);
     const { result, mapping, pasted, sheetRows, skipped, prefix: prefixFound } = checked;
 
@@ -315,7 +295,6 @@ const Results = ({ checked }: { checked: Checked }) => {
         [lines, result.refused, sheetRows, prefixFound],
     );
     const shownLines = useMemo(() => lines.slice(0, findingsShown), [lines, findingsShown]);
-    // The closest values for the lines on screen only, each property and value pair once per model.
     const closest = useMemo(() => closestLookup(model), [model]);
     const suggestions = useMemo(
         () => shownLines.map((line) => closest(line.finding)),
@@ -371,12 +350,10 @@ const Results = ({ checked }: { checked: Checked }) => {
         if (row !== undefined) document.getElementById(rowId(row))?.focus();
     }, [shown, findingsShown, marks.flaggedRows, lineId, rowId]);
 
-    /** Records where focus goes when this step is the last, from the count shown before it. */
     const showStep = (list: FocusAfter['list'], from: number, last: boolean) => {
         if (last) focusAfter.current = { list, from };
     };
 
-    // A finding on a flagged row not yet shown reveals the steps up to it first.
     const show = (key: string, row: number) => {
         if (light(key)) return;
         pending.current = key;
@@ -419,7 +396,6 @@ const Results = ({ checked }: { checked: Checked }) => {
                         const key = row !== null && column !== null ? cellKey(row, column) : null;
                         const place = `Row ${row ?? '?'}, ${columnLabel}`;
                         return (
-                            // Findings carry no id, and their order is fixed for a result.
                             <li
                                 key={index}
                                 id={lineId(index)}
@@ -521,13 +497,10 @@ const statusText = (run: Run): string => {
     return '';
 };
 
-/** How long typing in the paste box pauses before the pasted text is read again. */
 const READ_PAUSE_MS = 300;
 
-/** The largest file the page reads, well past any seed or StatVar output. */
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-/** The cells of a checked seed column that lack the `dcid:` prefix, one line each. */
 const PrefixLines = ({ found }: { found: readonly PrefixFinding[] }) => {
     if (found.length === 0) return null;
     return (
@@ -552,18 +525,13 @@ const PrefixLines = ({ found }: { found: readonly PrefixFinding[] }) => {
     );
 };
 
-/** The status line for a check whose columns read differently since it ran. */
 const STALE_TEXT =
     'The columns read differently from when this check ran, so its result is not shown. Check again for a result that matches the current columns.';
 
-/**
- * The check step. A filled seed or StatVar output, pasted or chosen as a
- * `.csv` file, is read into check rows, summarised, and checked against the
- * graph. A sheet for a base or UN dataset (`outsideDataset`) reads its
- * headers against every usage document loaded, so a seed copied from it
- * keeps its outside properties whatever the switches say. A sheet for a
- * DFO dataset reads them against the scoped model's schema alone.
- */
+/** The check step for a filled seed or StatVar sheet. A base or UN sheet (`outsideDataset`) reads
+ *  its headers against every usage document loaded, so a seed copied from it keeps its outside
+ *  properties whatever the switches say. A DFO sheet reads them against the scoped model's schema
+ *  alone. */
 const CheckSheet = ({ title, outsideDataset }: { title: string; outsideDataset: boolean }) => {
     const model = useModel();
     const full = useExplorerData().full;
@@ -573,9 +541,7 @@ const CheckSheet = ({ title, outsideDataset }: { title: string; outsideDataset: 
     const [text, setText] = useState('');
     // The text as last set, which a file read that finishes late compares against.
     const latest = useRef('');
-    // The text the columns and rows are read from, which is `text` once typing pauses.
     const [settled, setSettled] = useState('');
-    // What came of the last chosen file, until the text changes.
     const [fileNote, setFileNote] = useState<string | null>(null);
     const [switches, setSwitches] = useState<ReadonlyMap<number, ColumnSwitch>>(new Map());
     const [run, setRun] = useState<Run>({ status: 'idle' });
@@ -588,7 +554,6 @@ const CheckSheet = ({ title, outsideDataset }: { title: string; outsideDataset: 
         return () => clearTimeout(timer);
     }, [text, settled]);
 
-    // The page's own reading of each column, which a reader's switch overrides.
     const read = useMemo(
         () => readPasted(headerModel, settled, new Map(), { outsideDataset }),
         [headerModel, settled, outsideDataset],
@@ -701,10 +666,9 @@ const CheckSheet = ({ title, outsideDataset }: { title: string; outsideDataset: 
     };
 
     const canCheck = sheet.rows.length > 0 && problems.length === 0;
-    // A reading that changed under a finished check, as when an outside usage document lands or
-    // the seed's dataset changes, leaves its result describing other columns, so a line replaces it.
+    // The reading can change under a finished check, as when an outside usage document lands or the
+    // seed's dataset changes. The result then describes other columns, so a line replaces it.
     const stale = run.status === 'done' && !sameReading(run.checked.mapping, mapping);
-    // A check with nothing to show is its result line alone, marked as passed.
     const clean =
         !stale &&
         run.status === 'done' &&

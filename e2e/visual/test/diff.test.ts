@@ -14,7 +14,6 @@ function solid(width: number, height: number, rgb: [number, number, number]): Bu
     return PNG.sync.write(png);
 }
 
-// A white image with black pixels at the given (x, y) positions.
 function dotted(width: number, height: number, dots: [number, number][]): Buffer {
     const png = PNG.sync.read(solid(width, height, WHITE));
     for (const [x, y] of dots) png.data.set([...BLACK, 255], (y * width + x) * 4);
@@ -41,7 +40,6 @@ describe('compareImages', () => {
         const noise = measureNoise(base, baseAgain);
         assert.equal(noise.count, 1);
 
-        // The head differs at the noisy pixel and at one that the base shots agree on.
         const head = dotted(10, 10, [
             [1, 1],
             [5, 5],

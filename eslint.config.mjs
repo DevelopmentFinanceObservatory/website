@@ -14,29 +14,26 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // Not a default of eslint-config-next: pnpm run build:migrate bundles the
-    // migrate entrypoint here, and linting a 10mb generated bundle reports
-    // thousands of problems in vendored code.
+    // Not a default of eslint-config-next: the bundle that pnpm run build:migrate generates.
     "dist/**",
-    // The prototypes app's generated files. Its source stays linted.
+    // Generated. The app's source stays linted.
     "prototypes/next-env.d.ts",
     "prototypes/.next/**",
     "prototypes/out/**",
     "prototypes/dist/**",
     "prototypes/node_modules/**",
   ]),
-  // Every module receives dfo-apis' replies through apisCall (src/lib/apis/call.ts), so a test run
-  // checks them. Each module ignored here makes no call to /v2, /v or /internal.
+  // Every module takes dfo-apis' replies through apisCall, so a test run checks them. Each module
+  // ignored here makes no call to /v2, /v or /internal.
   {
     files: ["{src,db,scripts}/**/*.{ts,tsx}"],
     ignores: [
       "**/test/**",
       // The seam itself.
       "src/lib/apis/call.ts",
-      // dfo-apis' share import route and OpenAPI document.
-      "db/share-migrate.ts",
+      // dfo-apis' OpenAPI document.
       "src/lib/docs/reference/served.ts",
-      // The site's own /api routes and pages.
+      // The site's /api routes and pages.
       "src/components/organisms/ApiKeys/accountApi.ts",
       "src/components/organisms/DocsShell/DocsPageActions.tsx",
       "src/components/organisms/DocsShell/DocsSearchBox.tsx",
@@ -63,7 +60,7 @@ const eslintConfig = defineConfig([
     languageOptions: { parserOptions: { projectService: true } },
     rules: { "dfo/apis-call": "error" },
   },
-  // A connection of pg's own would give errors that quote stored values.
+  // A plain pg connection gives errors that quote stored values.
   {
     files: ["{src,db,scripts}/**/*.{ts,tsx}"],
     ignores: [
@@ -90,10 +87,8 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  // The export Job reaches Postgres and BigQuery only through db/bounded.ts,
-  // whose clients bound every call in time. It imports the Cloud SQL
-  // connector's setup from db/connection.ts and none of its pool builders,
-  // and imports no module at run time, where these rules cannot follow it.
+  // db/bounded.ts bounds every call in time. Run-time imports are refused, since these rules cannot
+  // follow them.
   {
     files: [
       "db/event-export.ts",

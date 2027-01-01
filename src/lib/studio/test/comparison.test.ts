@@ -1,8 +1,7 @@
 /**
- * Bars over a single period are a comparison, not a time series: the series
- * become the categories, the card draws them horizontally in one colour, and
- * the period moves into the title. `widgetWithPoints` re-runs the same test
- * once the full rows arrive, so a chart can gain or lose the shape.
+ * Bars over a single period are a comparison, not a time series: the series become the categories
+ * and the period moves into the title. `comparison` runs again on a fresh payload, so a chart can
+ * gain or lose the shape.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -19,8 +18,6 @@ const chart = (): ChartWidget => ({
     series: [],
 });
 
-// The shape widgets.ts hands over once the rows are grouped: one entry per
-// series, one value per period.
 const entry = (label: string, ...values: (number | null)[]) => ({ label, values });
 
 test('one period, several places: the places become the categories', () => {
@@ -45,8 +42,6 @@ test('the period moves into the title, and is not repeated', () => {
     assert.equal(comparison(titled, ['2023'], entries).title, 'Life expectancy, 2023');
 });
 
-// The period arrives as "2015/2024"; a title that says it in any of the
-// producers' three spellings gains nothing.
 for (const [title, period, expected = title] of [
     ['Health aid by donor', '2023', 'Health aid by donor, 2023'],
     ['Health aid by donor in 2023', '2023'],

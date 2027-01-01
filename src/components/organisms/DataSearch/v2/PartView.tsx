@@ -21,6 +21,7 @@ import Button from '@/components/atoms/Button/Button';
 import { useIsPhone } from '@/hooks/useMediaQuery';
 import { calloutScopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
+import { problemText } from '@/lib/search/problemText';
 import type { EditKind } from '@/lib/search/searchEvents';
 import {
     canRetry,
@@ -79,7 +80,6 @@ import {
 import { savedEditNotices } from '@/lib/search/v2/warnings';
 import { isWithdrawn, WITHDRAWN_TEXT } from '@/lib/search/withdrawn';
 
-/** Runs a view entry's action on the part, as the kind of edit it is. */
 export type ActV2 = (action: ViewAction, editKind: EditKind) => void;
 
 const EntryRows = ({
@@ -103,8 +103,6 @@ const MenuHeading = ({ children }: { children: string }) => (
     <p className={styles.slotMenuTitle}>{children}</p>
 );
 
-/** The measure token's menu: the other measures and the nearest readings
- *  with data. The related measures are under "Also available". */
 const MeasureMenu = ({ part, label, onAct }: { part: Part; label: string; onAct: ActV2 }) => {
     const menu = measureMenu(part);
     const empty = menu.measures.length === 0 && menu.nearest.length === 0;
@@ -120,7 +118,6 @@ const MeasureMenu = ({ part, label, onAct }: { part: Part; label: string; onAct:
     );
 };
 
-/** The answer's own scope options on one axis, as menu rows. */
 const ScopeRows = ({ axis, onAct }: { axis: ScopeAxis; onAct: ActV2 }) =>
     axis.options.map((option) => (
         <DropdownMenu.Item
@@ -142,8 +139,6 @@ const ScopeRows = ({ axis, onAct }: { axis: ScopeAxis; onAct: ActV2 }) =>
         </DropdownMenu.Item>
     ));
 
-/** A scope token's menu: the answer's own scope options on the token's
- *  axis. */
 const ScopeMenu = ({ axis, label, onAct }: { axis: ScopeAxis; label: string; onAct: ActV2 }) => (
     <SlotMenu label={label} title={axis.axis} ariaLabel={`${axis.axis}: ${label}`}>
         <ScopeRows axis={axis} onAct={onAct} />
@@ -162,21 +157,24 @@ const ROLE_PLURALS: Record<EntityRole, string> = {
     place: 'places',
 };
 
-// A constraint slot's picker, whose role is the slot's property id.
 const SLOT_TITLE = 'Options';
 const SLOT_PLURAL = 'options';
 
-const pickerFailureText = (failure: RunFailure): string =>
-    failure.kind === 'problem'
-        ? (failure.problem.detail ?? failure.problem.title ?? 'The options could not be read.')
-        : 'The options could not be read.';
+export const SearchGuestContext = createContext(false);
 
-/** Why a picker's options could not be read, with Retry where the same read
- *  can succeed. */
+const PickerFailureText = ({ failure }: { failure: RunFailure }) => {
+    const guest = use(SearchGuestContext);
+    const fallback = 'The options could not be read.';
+
+    return failure.kind === 'problem'
+        ? problemText(failure.problem, { fallback, guest })
+        : fallback;
+};
+
 const PickerFailure = ({ failure, onRetry }: { failure: RunFailure; onRetry: () => void }) => (
     <div className={styles.slotFailed}>
         <p className={styles.slotNote} role="alert">
-            {pickerFailureText(failure)}
+            <PickerFailureText failure={failure} />
         </p>
         {canRetry(failure) && (
             <Button
@@ -192,10 +190,9 @@ const PickerFailure = ({ failure, onRetry }: { failure: RunFailure; onRetry: () 
     </div>
 );
 
-/** Keeps the keyboard in the menu: when a change of `shown` takes the focused
- *  row or button away, the menu itself takes the focus, on none of its rows
- *  (focusMenuItself). An effect, since Radix lists the removed rows until its
- *  own have run. */
+/** Keeps the keyboard in the menu: when a change of `shown` takes the focused row or button away,
+ *  the menu itself takes the focus, on none of its rows. An effect, since Radix lists the removed
+ *  rows until its effects have run. */
 const MenuFocus = ({ shown }: { shown: string | null }) => {
     const anchor = useRef<HTMLSpanElement>(null);
     const before = useRef(shown);
@@ -215,10 +212,6 @@ const MenuFocus = ({ shown }: { shown: string | null }) => {
     return <span ref={anchor} hidden />;
 };
 
-/** What a picker shows until its first page is in: why the read failed, the
- *  answer's own options (`seed`), and `checking` while it is read. The rows
- *  stay mounted from one phase to the other, so a focused one keeps the
- *  focus. */
 const PickerWait = ({
     picker,
     seed,
@@ -245,19 +238,10 @@ const PickerWait = ({
     );
 };
 
-/**
- * A role token's picker: the role's options for the part's dataset, read from
- * route 7 when the menu opens, with More for the next page and a filter over
- * the loaded options past pickerState's threshold. The option the part reads
- * now is checked and listed first. While the first page is read, the answer's
- * own scope options on the token's axis show in its place, and below the
- * reason when it cannot be: after a refusal that stands, only those that name
- * another dataset (datasetScope). An entity role is a multi-select: a row posts the
- * edit route 7 gives it, `add` on an entity the role does not bind and
- * `remove` on one it binds, and Clear posts the page's `clear` edit. Any other
- * role's pick posts its `set` edit. A row or Clear route 7 gives no edit shows
- * disabled and muted.
- */
+/** A role token's picker, read from route 7 when the menu opens. Until the first page is in, and
+ *  below the reason when it cannot be read, the answer's scope options on the token's axis show:
+ *  after a refusal that stands, only those that name another dataset (`datasetScope`). An entity
+ *  role is a multi-select. A row or Clear that route 7 gives no edit shows disabled and muted. */
 const RolePicker = ({
     part,
     dataset,
@@ -367,7 +351,7 @@ const RolePicker = ({
             )}
             {picker.phase === 'ready' && picker.failure && (
                 <p className={styles.slotNote} role="alert">
-                    {pickerFailureText(picker.failure)}
+                    <PickerFailureText failure={picker.failure} />
                 </p>
             )}
             {picker.phase === 'ready' && picker.next && (
@@ -388,11 +372,6 @@ const RolePicker = ({
 
 const PRICE_SWITCH: Record<UnitPrices, string> = { current: 'Current', constant: 'Constant' };
 
-/**
- * One currency's base years at constant prices: route 7's `axis=base_year`
- * for the currency, read when the list opens, each row posting the edit
- * route 7 gives for that year. Back returns to the currencies.
- */
 const BaseYearList = ({
     dataset,
     currency,
@@ -438,7 +417,7 @@ const BaseYearList = ({
             )}
             {years.failure && years.phase === 'ready' && (
                 <p className={styles.slotNote} role="alert">
-                    {pickerFailureText(years.failure)}
+                    <PickerFailureText failure={years.failure} />
                 </p>
             )}
             <MenuFocus shown={years.phase} />
@@ -477,16 +456,10 @@ const BaseYearList = ({
     );
 };
 
-/**
- * A unit token's picker: the currencies route 7 (`axis=currency`) lists
- * for the part's dataset, read when the menu opens, at the price basis the
- * switch shows. A currency row posts the edit route 7 gives for it at that
- * basis; the unit in force shows checked, and one route 7 gives no edit
- * for shows muted. The picker opens on the unit in force's price basis. At
- * constant prices a currency with more than one base year opens
- * its base years (BaseYearList). While the first page is read, and below the
- * reason when it cannot be, the answer's own unit scope options show.
- */
+/** A unit token's picker: the currencies route 7 (`axis=currency`) lists for the part's dataset, at
+ *  the price basis the switch shows. At constant prices a currency with more than one base year
+ *  opens its base years. Until the first page is in, and below the reason when it cannot be read,
+ *  the answer's unit scope options show. */
 const CurrencyPicker = ({
     dataset,
     token,
@@ -598,7 +571,7 @@ const CurrencyPicker = ({
                     )}
                     {picker.failure && (
                         <p className={styles.slotNote} role="alert">
-                            {pickerFailureText(picker.failure)}
+                            <PickerFailureText failure={picker.failure} />
                         </p>
                     )}
                     {picker.next && (
@@ -619,17 +592,14 @@ const CurrencyPicker = ({
     );
 };
 
-/** The scope axis a token is about: `unit:` reads the `unit` axis. */
 const tokenAxis = (token: Token, axes: ScopeAxis[]): ScopeAxis | null => {
     const about = token.about?.replace(/:$/, '');
 
     return about ? (axes.find((axis) => axis.axis === about) ?? null) : null;
 };
 
-/** One run of the sentence's tokens: the measure token, the unit token,
- *  role and slot tokens and scope tokens as menus, any other token as its
- *  words (a unit token too when the answer states no unit scope alternative). A unit, role or slot token's picker needs the part's dataset, so
- *  only a definite part has one. */
+/** One run of the sentence's tokens, as menus where a token has one and as words where not. A unit,
+ *  role or slot token's picker needs the part's dataset, so only a definite part has one. */
 const TokenRun = ({
     part,
     tokens,
@@ -692,7 +662,6 @@ const TokenRun = ({
     });
 };
 
-/** The class each segment's block takes: the heading is the part's <h2>. */
 const SEGMENT_CLASS: Record<Exclude<TokenSegment, 'heading'>, string | undefined> = {
     coverage: styles.coverageLead,
     byline: styles.byline,
@@ -700,14 +669,6 @@ const SEGMENT_CLASS: Record<Exclude<TokenSegment, 'heading'>, string | undefined
     assumption: styles.assumptions,
 };
 
-/**
- * The part's sentence, drawn from its tokens alone: each run of one segment
- * (sentenceBlocks) as a block, the heading as the part's <h2> after the
- * part's question when the answer has several, the coverage, byline,
- * departure and assumption runs each as a paragraph in sentence order. A
- * part with no tokens shows its sentence, else its question, as the
- * heading.
- */
 const PartSentence = ({
     part,
     prefix,
@@ -762,15 +723,8 @@ const PartSentence = ({
     });
 };
 
-/** The whole catalogue the page was served with (DataSearchV2's
- *  `catalogue`), which a catalogue callout with no place shows. */
 export const SearchCatalogueContext = createContext<SearchCatalogue | null>(null);
 
-/** A catalogue question's callout: what DFO holds, with each example as a
- *  question to ask, and a link to every source. At the place the refusal
- *  names, the place's catalogue read on the client, as the v1 starting point
- *  reads `?place=`; with no place, the whole catalogue the page was served
- *  with, its counts and examples, as the v1 starting point shows them. */
 const CatalogueCallout = ({
     catalogue,
     detail,
@@ -833,7 +787,6 @@ const CatalogueCallout = ({
     );
 };
 
-/** A no_data, unsupported or declined refusal's callout. */
 export const RefusalCallout = ({
     callout,
     onAct,
@@ -860,8 +813,6 @@ export const RefusalCallout = ({
         </div>
     );
 
-    // Every group the refusal offers shows: its lead group under the
-    // callout's title, the others after it.
     const { lead, more } = calloutChoices(callout);
     const others = more.length > 0 && cards(more);
 
@@ -934,7 +885,6 @@ export const RefusalCallout = ({
     );
 };
 
-/** A candidates part's readings, one card each. */
 const CandidateList = ({
     cards,
     total,
@@ -968,9 +918,9 @@ const CandidateList = ({
     </div>
 );
 
-const previewFailureText = (failure: RunFailure): string => {
+const previewFailureText = (failure: RunFailure, guest: boolean): string => {
     if (failure.kind === 'problem') {
-        return failure.problem.detail ?? failure.problem.title ?? 'The rows could not be read.';
+        return problemText(failure.problem, { fallback: 'The rows could not be read.', guest });
     }
 
     if (failure.code === 'building') {
@@ -982,19 +932,17 @@ const previewFailureText = (failure: RunFailure): string => {
     return 'The rows could not be read.';
 };
 
-/** The first rows of the part's version (route 8, then route 11): a control that asks for them, a loading line, the
- *  failure, with a control that asks again unless the data was withdrawn, or the
- *  table. */
 const PreviewRowsTable = ({
     preview,
     total,
     onPreview,
 }: {
     preview: PreviewRows | undefined;
-    /** what the part's whole result holds */
     total: PreviewPage['total'];
     onPreview: () => void;
 }) => {
+    const guest = use(SearchGuestContext);
+
     if (preview?.phase === 'ready') return <PreviewGrid rows={{ ...preview.rows, total }} />;
 
     return (
@@ -1013,7 +961,7 @@ const PreviewRowsTable = ({
             {preview?.phase === 'failed' && (
                 <>
                     <p className={styles.resultsEmpty} role="alert">
-                        {previewFailureText(preview.failure)}
+                        {previewFailureText(preview.failure, guest)}
                     </p>
                     {canRetryPreview(preview.failure) && (
                         <Button variant="outline" small onClick={onPreview}>
@@ -1026,13 +974,11 @@ const PreviewRowsTable = ({
     );
 };
 
-// Phone: a little air past the widest cell of each column.
 const PHONE_CELL_PAD = 12;
 
-/** A version's first rows as a table: the sticky head outside
- *  the scroll box, which follows the rows' sideways scroll, and on a phone a
- *  hidden copy of the head inside it, so the measured column template fits
- *  the labels as well as the cells. */
+/** The sticky head is outside the scroll box and follows the rows' sideways scroll. On a phone the
+ *  box has a hidden copy of the head, so that the measured column template fits the labels as well
+ *  as the cells. */
 export const PreviewGrid = ({ rows }: { rows: PreviewPage }) => {
     const table = previewTable(rows);
     const phone = useIsPhone();
@@ -1151,26 +1097,17 @@ export const PreviewGrid = ({ rows }: { rows: PreviewPage }) => {
     );
 };
 
-const actionNote = (action: PartAction | undefined): string | null => {
+const actionNote = (action: PartAction | undefined, guest: boolean): string | null => {
     if (action?.phase === 'loading') return 'Updating this part…';
     if (action?.phase === 'failed') {
         return action.failure.kind === 'problem'
-            ? (action.failure.problem.detail ??
-                  action.failure.problem.title ??
-                  'This change failed.')
+            ? problemText(action.failure.problem, { fallback: 'This change failed.', guest })
             : 'This change failed.';
     }
 
     return null;
 };
 
-/**
- * One part of a v2 answer: its sentence with the measure, role and scope
- * menus, its own preview reading, the first rows of its version when
- * asked, "Also
- * available", the Why rows, and the part's callout or candidate cards. A
- * part whose data was withdrawn has its sentence and a line that says so.
- */
 export const PartView = ({
     part,
     prefix,
@@ -1183,14 +1120,10 @@ export const PartView = ({
     onStudio,
 }: {
     part: Part;
-    /** the part's question, when the answer has several parts */
     prefix: string | null;
     action: PartAction | undefined;
-    /** the rows read for the part's dataset; undefined until asked */
     preview: PreviewRows | undefined;
-    /** route 7's read, for the role pickers */
     options: ReadOptions;
-    /** asks for the first rows of the part's dataset */
     onPreview: (dataset: SpecId) => void;
     onAct: ActV2;
     onPickReading: (card: CandidateCard) => void;
@@ -1203,7 +1136,7 @@ export const PartView = ({
     const callout = noDataCallout(part);
     const candidates = candidateCards(part);
     const loose = looseMatch(part);
-    const note = actionNote(action);
+    const note = actionNote(action, use(SearchGuestContext));
     const why: DepartureItem[] = (withdrawn ? [] : whyRows(part)).map((line) => {
         const lineAction = line.action;
 

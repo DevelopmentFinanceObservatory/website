@@ -1,25 +1,14 @@
-/**
- * A chart's alt text (QA-87).
- *
- * Chart.js draws into a canvas and marks it `role="img"`, which leaves a
- * screen reader announcing "graphic" and nothing else. The card's title
- * sits beside the canvas in its own paragraph, so it never reaches the
- * image either.
- *
- * Everything needed for a real description already comes down with the
- * card — the presentation MCP's years, unit and series — so the text is
- * built from that: what the chart is, what it covers, and where each
- * series starts and ends. Where there is nothing to read off, it falls
- * back to the title alone, which is the minimum the ticket asks for.
- */
+/** A chart's alt text. Chart.js draws into a canvas marked `role="img"`, so a screen reader
+ *  announces only "graphic", and the card's title is in a paragraph of its own. The text says what
+ *  the chart is, what it covers, and where each series starts and ends, or falls back to the title
+ *  alone. */
 
-import { type ChartWidget, firstCreditName } from '../chat/widgets.ts';
+import { chartUnit, type ChartWidget, firstCreditName } from '../chat/widgets.ts';
 
 import { legendLabels } from './seriesLabels.ts';
-import { compact, shownUnit } from './statFace.ts';
+import { figureText, shownUnit } from './statFace.ts';
 
-// Series read out in full before the rest are counted. Past this a listener
-// is being read a spreadsheet, not a description.
+// Series read out in full before the rest are counted. Past this a listener is read a spreadsheet.
 const SERIES_READ = 8;
 
 const sentence = (text: string): string => {
@@ -29,11 +18,10 @@ const sentence = (text: string): string => {
     return /[.!?]$/.test(opened) ? opened : `${opened}.`;
 };
 
-// Periods ("2000", "2000-Q1") read as a range; anything else is a list of
-// things, and saying the first "to" the last would be nonsense.
+// Periods ("2000", "2000-Q1") read as a range. Anything else is a list, where "first to last" would
+// be nonsense.
 const arePeriods = (categories: string[]): boolean => categories.every((c) => /^\d/.test(c));
 
-/** The first and last category a series actually has a value for. */
 const span = (
     values: (number | null)[],
     categories: string[],
@@ -54,8 +42,7 @@ const span = (
     };
 };
 
-// The table->chart converter's placeholder name: a lone "Value" says
-// nothing a listener does not already have from the title.
+// The table-to-chart converter's placeholder name, which says nothing beyond the title.
 const PLACEHOLDER = 'Value';
 
 const seriesLine = (
@@ -63,6 +50,7 @@ const seriesLine = (
     values: (number | null)[],
     categories: string[],
     several: boolean,
+    unit: string | null,
 ): string | null => {
     const reach = span(values, categories);
 
@@ -72,18 +60,16 @@ const seriesLine = (
 
     const name = label && label !== PLACEHOLDER ? `${label}: ` : '';
 
-    // One point, or a series that never moves off its category, reads as a
-    // value rather than a journey.
+    // One point, or a series that never moves off its category, reads as a value.
     if (reach.from === reach.to) {
-        return `${name}${compact(reach.first)} in ${reach.from}`;
+        return `${name}${figureText(reach.first, unit)} in ${reach.from}`;
     }
 
     return several
-        ? `${name}${compact(reach.first)} in ${reach.from} to ${compact(reach.last)} in ${reach.to}`
-        : `${name}from ${compact(reach.first)} in ${reach.from} to ${compact(reach.last)} in ${reach.to}`;
+        ? `${name}${figureText(reach.first, unit)} in ${reach.from} to ${figureText(reach.last, unit)} in ${reach.to}`
+        : `${name}from ${figureText(reach.first, unit)} in ${reach.from} to ${figureText(reach.last, unit)} in ${reach.to}`;
 };
 
-/** What a screen reader is told the chart shows. */
 export const chartAlt = (widget: ChartWidget, line: boolean): string => {
     const kind = line ? 'Line chart' : 'Bar chart';
     const title = widget.title?.trim();
@@ -109,8 +95,7 @@ export const chartAlt = (widget: ChartWidget, line: boolean): string => {
         unit ? `in ${unit.toLowerCase()}` : null,
     ].filter(Boolean);
 
-    // The same shortening the legend does: long indicator names repeat the
-    // whole query, and a listener would hear it once per series.
+    // Long indicator names repeat the whole query, and a listener would hear it once per series.
     const names = legendLabels(named.map((entry) => entry.label));
     const read = named
         .slice(0, SERIES_READ)
@@ -121,6 +106,7 @@ export const chartAlt = (widget: ChartWidget, line: boolean): string => {
                     entry.values,
                     categories,
                     named.length > 1,
+                    chartUnit(widget),
                 ) ?? [],
         );
     const rest = named.length - SERIES_READ;

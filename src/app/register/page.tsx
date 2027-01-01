@@ -1,8 +1,6 @@
 import { redirect } from 'next/navigation';
 
-// There is no separate sign-up any more: an account is made by the first
-// sign-in through a provider. Old links to /register keep working — they
-// land on the sign-in page with their `next` intact.
+// The first sign-in makes an account. Old links to /register keep working and keep their `next`.
 const RegisterPage = async ({
     searchParams,
 }: {

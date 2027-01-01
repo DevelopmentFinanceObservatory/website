@@ -9,14 +9,12 @@ import styles from './Button.module.scss';
 import Icon, { IconProps } from '@/components/atoms/Icon/Icon';
 
 const SWAP_MS = 1000;
-// The arrow's flight (out one side, the ghost in from the other). The
-// label's word-roll is detached — the swap is arrows-only.
+// The arrow goes out one side and the ghost comes in from the other.
 const ARROW_MS = 750;
-// Pointer must rest on the button this long before the swap fires (skips fly-bys).
+// The pointer must rest this long before the swap fires, which skips fly-bys.
 const HOVER_INTENT_MS = 150;
 
-/** A Button with `href` renders Next's Link, an anchor that navigates, with
- *  the same look and hover; without it, a `<button>`. */
+/** With `href` it renders Next's Link, without it a `<button>`. */
 export type ButtonProps = {
     variant?:
         'light' | 'dark' | 'outline' | 'bordered' | 'plain' | 'paper' | 'inline' | 'card' | 'chip';
@@ -26,13 +24,13 @@ export type ButtonProps = {
     icon?: IconProps['name'];
     children?: React.ReactNode;
     className?: string;
-    // A Radix trigger (asChild) hands the rendered element its own ref.
+    // A Radix trigger (asChild) gives the rendered element its ref.
     ref?: React.Ref<HTMLElement>;
 } & (
     | ({ href?: undefined } & React.ButtonHTMLAttributes<HTMLButtonElement>)
     | ({
           href: string;
-          // Next's Link prefetch, false for a per-item dynamic page (AGENTS.md).
+          // False for a per-item dynamic page (AGENTS.md).
           prefetch?: boolean;
       } & Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>)
 );
@@ -49,7 +47,7 @@ const Button = ({
     ref,
     ...rest
 }: ButtonProps) => {
-    // Plain, inline and chip buttons skip the word-roll machinery, so their words wrap as text.
+    // Plain, inline and chip buttons have no word-roll markup, so their words wrap as text.
     const words =
         variant !== 'plain' &&
         variant !== 'inline' &&
@@ -58,20 +56,17 @@ const Button = ({
             ? children.split(' ')
             : null;
 
-    // One-shot swap (arrow + label words): hover starts it, it always plays to
-    // the end. Hover is watched on the closest [data-button-zone] ancestor when
-    // present (whole-card triggers), otherwise on the button itself.
+    // Hover is watched on the closest [data-button-zone] ancestor when present, for whole-card
+    // triggers.
     const [swapping, setSwapping] = useState(false);
     const swappingRef = useRef(false);
-    // The rendered <button> or <a>, held in state so the hover effect
-    // rebinds when the element changes.
+    // In state, so the hover effect rebinds when the element changes.
     const [element, setElement] = useState<HTMLElement | null>(null);
     const timeoutRef = useRef(0);
     const intentRef = useRef(0);
     const suppressUntilRef = useRef(0);
 
-    // The element state and a caller's ref (a Radix asChild trigger) both
-    // get the node.
+    // The element state and a caller's ref (a Radix asChild trigger) both get the node.
     const setNode = useCallback(
         (node: HTMLElement | null) => {
             setElement(node);
@@ -85,9 +80,8 @@ const Button = ({
         [ref],
     );
 
-    // A programmatic label change (e.g. "Download CSV" → "Download PARQUET")
-    // must not fire the roll: cancel anything in flight and ignore the hover
-    // re-entry that closing a menu over the button tends to produce.
+    // A label change must not fire the roll: ignore the hover re-entry that closing a menu over the
+    // button tends to produce.
     const label = typeof children === 'string' ? children : null;
 
     useEffect(() => {
@@ -151,8 +145,7 @@ const Button = ({
             className,
         ),
         style: {
-            // Single source for the SCSS animation timings — the JS timeout
-            // that ends the swap must match them exactly.
+            // The JS timeout that ends the swap must match the SCSS timings exactly.
             '--swap-duration': `${SWAP_MS}ms`,
             '--arrow-duration': `${ARROW_MS}ms`,
             ...style,
@@ -163,8 +156,8 @@ const Button = ({
         <>
             {children && (
                 <span className={styles.label}>
-                    {/* The word spans and their hidden copies are drawn only; this one copy of the
-                        label is what assistive technology reads, so the name says each word once. */}
+                    {/* The one copy assistive technology reads, so the name says each word
+                        once. */}
                     {words && <span className={styles.spoken}>{children}</span>}
                     {words
                         ? words.map((word, index) => (

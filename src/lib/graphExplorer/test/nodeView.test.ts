@@ -1,8 +1,3 @@
-/**
- * `nodeView.ts`: the model for a centre the DFO document does not declare
- * joins the view's centre and neighbours to the DFO document's nodes, and
- * reads every usage document the full model holds.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -68,7 +63,6 @@ const full = buildModel(
     readUsage(unUsageBody()),
 );
 
-/** A UN series' view: its series class, and a stub of a class the DFO document holds. */
 const seriesView: SchemaNodeView = {
     generation: 'un-generation',
     centre: node(SERIES, {
@@ -101,7 +95,6 @@ test("a series' model holds the view's nodes beside the DFO document's, which wi
     assert.deepEqual(model.node('FinancialFlow'), full.node('FinancialFlow'));
     assert.equal(model.nodes.length, full.nodes.length + 2);
     assert.equal(model.generation, full.generation);
-    // Held or outside stays a fact of the full model.
     assert.equal(full.node(SERIES), undefined);
 });
 
@@ -169,7 +162,6 @@ test('a centre draws from the full model, its view, a wait or a refusal by what 
         if (line.kind === 'refused') return { draws, links, line: line.refusal };
         return { draws, links, line: line.retrying ? 'retrying' : 'failed' };
     };
-    // A term no usage document names, which the schema lacks too.
     const unnamed = 'undata/eclac/SERIES-UNNAMED';
     const rows: [
         string,
@@ -178,7 +170,6 @@ test('a centre draws from the full model, its view, a wait or a refusal by what 
         NodeViewFailure | null,
         unknown,
     ][] = [
-        // A DFO-declared term and a dataset draw from the full model at once.
         [
             'dfo term',
             node('FinancialFlow'),
@@ -200,8 +191,6 @@ test('a centre draws from the full model, its view, a wait or a refusal by what 
             null,
             { draws: 'full', links: 'complete', line: null },
         ],
-        // A held base term paints from the full model and redraws once its view lands. A
-        // refusal other than notHeld, which the picture would contradict, is its line.
         ['held', node('amount'), null, null, { draws: 'full', links: 'loading', line: null }],
         ['held', node('amount'), LOADING, null, { draws: 'full', links: 'loading', line: null }],
         [
@@ -240,7 +229,6 @@ test('a centre draws from the full model, its view, a wait or a refusal by what 
             { draws: 'full', links: 'loading', line: 'retrying' },
         ],
         ['held', node('amount'), ready, failed, { draws: 'centre', links: 'complete', line: null }],
-        // A term the document lacks waits, or reads its refusal.
         ['outside', node(SERIES), null, null, { kind: 'loading', waiting: null }],
         ['outside', node(SERIES), waiting, null, { kind: 'loading', waiting: waiting.waiting }],
         [
@@ -250,7 +238,6 @@ test('a centre draws from the full model, its view, a wait or a refusal by what 
             null,
             { draws: 'full', links: 'unresolved', line: 'failed' },
         ],
-        // A retry keeps the failed picture and its line, so focus stays on Try Again.
         [
             'outside',
             node(SERIES),
@@ -266,7 +253,6 @@ test('a centre draws from the full model, its view, a wait or a refusal by what 
             { draws: 'full', links: 'loading', line: 'retrying' },
         ],
         ['outside', node(SERIES), ready, null, { draws: 'centre', links: 'complete', line: null }],
-        // A refused term the usage documents name keeps its use, with the refusal as a line.
         [
             'named',
             node(SERIES),
@@ -288,7 +274,6 @@ test('a centre draws from the full model, its view, a wait or a refusal by what 
             null,
             { draws: 'full', links: 'unresolved', line: 'originNotServed' },
         ],
-        // A refused term a loaded terms list holds keeps its heading, with the refusal as a line.
         [
             'listed',
             node(unnamed),
@@ -296,7 +281,6 @@ test('a centre draws from the full model, its view, a wait or a refusal by what 
             null,
             { draws: 'full', links: 'unresolved', line: 'notServed' },
         ],
-        // Any other refused term shows the refusal alone.
         ['unnamed', node(unnamed), TOO_LARGE, null, { kind: 'refused', refusal: 'tooLarge' }],
         ['unnamed', node(unnamed), NOT_HELD, null, { kind: 'refused', refusal: 'notHeld' }],
         [
@@ -337,14 +321,11 @@ test('a named dataset the full model lacks waits while an outside usage document
         Servable<unknown> | null,
         string | null,
     ][] = [
-        // A dataset outside usage may bring waits for it.
         ['centred, base loading', [base, null], LOADING, ready, base],
         ['filtered, UN not started', [null, base], ready, null, base],
         ['both named, the missing one', ['provenance/OECDDAC1', base], LOADING, LOADING, base],
-        // Once every document has settled, the dataset is missing.
         ['all settled', [base, base], failed, NOT_SERVED, null],
         ['all ready', [base, null], ready, ready, null],
-        // A dataset the model holds, or none named, gives null.
         ['held', ['provenance/OECDDAC1', 'provenance/OECDDAC2A'], LOADING, LOADING, null],
         ['none named', [null, null], LOADING, LOADING, null],
     ];
@@ -421,7 +402,6 @@ test("a box and a class's list name the gaps their listings leave", () => {
             boxes.map((box) => [box.key, boxGaps(box, CLASS, completeness).join(' ')]),
         );
     };
-    /** What the line over the picture names, with each cut box by its key. */
     const cutsOn = (capped: SchemaNodeView['capped']) => {
         const each = view(capped);
         const model = centreModel(full, each);
@@ -432,7 +412,6 @@ test("a box and a class's list name the gaps their listings leave", () => {
     };
 
     assert.deepEqual(gapsOf([]), { up: '', measured: '', split: '', down: '' });
-    // With the direct listing capped, its box is cut and the walk below stops with it.
     assert.deepEqual(
         gapsOf([
             { ref: CLASS, property: 'subClassOf' },
@@ -447,7 +426,6 @@ test("a box and a class's list name the gaps their listings leave", () => {
         ]),
         { up: '', measured: 'capped descendants', split: 'capped descendants', down: '' },
     );
-    // The direct listing capped alone cuts the walk below it too.
     assert.deepEqual(gapsOf([{ ref: CLASS, property: 'subClassOf' }]), {
         up: '',
         measured: 'descendants',
@@ -465,14 +443,12 @@ test("a box and a class's list name the gaps their listings leave", () => {
         ]),
         { lists: ['measured', 'split'], walk: true },
     );
-    // A cut open property marks its panel line and leaves the boxes whole.
     const open = [{ ref: CLASS, property: 'geoJsonCoordinates' }];
     assert.deepEqual(gapsOf(open), { up: '', measured: '', split: '', down: '' });
     assert.ok(openLineCut(viewCompleteness(view(open)), CLASS, 'geoJsonCoordinates'));
     assert.equal(openLineCut(viewCompleteness(view(open)), CLASS, 'name'), false);
     assert.deepEqual(cutsOn(open).walk, false);
     assert.equal(cutsOn(open).lists.length, 1);
-    // A cap no drawn listing reads, on the centre or another node, cuts nothing.
     for (const capped of [
         [{ ref: CLASS, property: 'containedInPlace' }],
         [{ ref: 'Adult', property: DESCENDANTS }],
@@ -519,7 +495,6 @@ test('a typeOf cap on the centre marks its members incomplete, and the line name
     const cut = read([{ ref: LIST, property: 'typeOf' }]);
     assert.equal(cut.complete, false);
     assert.equal(cut.lists.length, 1);
-    // On another node, typeOf cuts nothing drawn here.
     assert.deepEqual(read([{ ref: 'Thing', property: 'typeOf' }]), { complete: true, lists: [] });
 });
 

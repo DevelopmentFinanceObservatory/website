@@ -1,43 +1,16 @@
 'use client';
 
 /**
- * The search page's v2 logic, under DataSearchV2: a useSearchRunV2 run, the
- * question it asks and where it came from, the usage events v1 sends at the
- * same moments (events.ts), and the Studio route's handoff.
- *
- * - `submit(text, source, { routingOff })` asks a typed question, opted in
- *   to the Studio route while `studioRouting` is on and the URL does not
- *   keep it off. The starting point's own question shows the page's
- *   catalogue with no search call and records `search.start_point`.
- * - `act(index, action, editKind)` runs a view entry's action: `dataset`,
- *   `edit` and an `ask` that changes one part (askChangesPart) change the
- *   part at `index` and leave every other part as it is (a `search.edit`
- *   post each); any other `ask`, or one with no shown part at `index`, as on
- *   a declined or failed answer, asks route 4 again (a new base run, source
- *   `refine`).
- * - `retry()` sends the failed run's own request again (source `retry`).
- * - `preview(dataset)` reads the first rows of a part's dataset, only when
- *   the reader asks (useSearchRunV2's `preview`), into `previews`.
- * - `pickReading(index, card)` records `search.action` `pick_reading`, then
- *   picks the candidate's dataset.
- * - `studio(trigger)` records `search.studio_handoff` and opens Studio on the
- *   question with the trace id of route 4's `accepted` event; `studioClick`
- *   is a click on any Studio action, the route's offer while one shows.
- * - `autoMove` says the page moves the reader to Studio now: the route says
- *   `auto` and `interpretation` has arrived (moveArmed), before any part.
- *   `moveToStudio()` ends the move: the handoff with the route's
- *   probability and the `accepted` trace id, once per search.
- * - `stay(trigger)` keeps the reader on the data search of a question the
- *   route sent to Studio: `search.route_stay`, then the question again with
- *   the route off. A stay out of an automatic move keeps its route as an
- *   offer (`offerRoute`) for that search. Once the move has started, a stay
- *   does nothing and returns false.
- * - `declined` is a declined answer's callout, which offers only asks
- *   (`answerCallout`).
- *
- * The browser's pieces (`navigate`, `track`, the page path, the seed store)
- * come in as arguments, so node --test drives the hook through
- * hookRuntime.ts.
+ * The search page's v2 logic: a `useSearchRunV2` run, the question it asks and where it came from,
+ * its usage events, and the handoff to Studio.
+ * The starting point's own question shows the page's catalogue with no search call. An `ask` that
+ * is not for one shown part, as on a declined or failed answer, asks route 4 again as a new base
+ * run.
+ * `moveToStudio()` runs once per search. `stay(trigger)` asks the question again with the route off
+ * and, out of an automatic move, keeps the route as an offer. Once the move has started, a stay
+ * does nothing and returns false.
+ * The browser's pieces (`navigate`, `track`, the page path, the seed store) are arguments, so `node
+ * --test` drives the hook through hookRuntime.ts.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -63,24 +36,19 @@ import { answerCallout, type CandidateCard, type ViewAction } from './view.ts';
 export type TrackV2 = (name: string, props: Record<string, unknown>, page: string) => void;
 
 export type DataSearchV2Options = {
-    /** The server's STUDIO_ROUTING_ENABLED setting. */
     studioRouting: boolean;
     /** A guest with no free Studio prompt left is offered Studio, not moved. */
     guestOutOfPrompts: boolean;
     navigate: (href: string) => void;
     track: TrackV2;
-    /** The page path events are recorded against. */
     page: () => string;
     newId: () => string;
-    /** Stores the seeds a handoff carries and returns the token they are
-     *  stored under, or null when they cannot be stored (seedStore's
-     *  writeSeeds). */
     storeSeeds: (seeds: Seed[]) => string | null;
     now?: () => number;
 };
 
-/** A move the reader stayed out of, kept as an offer while the page
- *  searches the same question as data. */
+/** A move the reader stayed out of, kept as an offer while the page searches the same question as
+ *  data. */
 export type StayedRoute = {
     query: string;
     route: Route;
@@ -93,9 +61,8 @@ const failureFields = (failure: RunFailure) =>
         ? { code: failure.problem.code, status: failure.status }
         : { code: failure.code, status: null };
 
-/** The question an edited answer hands to Studio: each definite part's
- *  sentence and every other part's question, in part order. A no-data
- *  part's sentence states its refusal, which is no question to ask. */
+/** Each definite part's sentence and every other part's question. A no-data part's sentence states
+ *  its refusal, which is no question to ask. */
 export const editedQuestion = (parts: Part[]): string | null =>
     parts
         .flatMap((part) =>
@@ -130,7 +97,6 @@ export const useDataSearchV2 = ({
     const movedRef = useRef<string | null>(null);
 
     const traceId = run.stream.accepted?.trace_id ?? null;
-    // Read by the handlers and the abandons, which run after render.
     const traceRef = useRef(traceId);
     useEffect(() => {
         traceRef.current = traceId;
@@ -165,7 +131,6 @@ export const useDataSearchV2 = ({
         partRefs.current.clear();
     }, []);
 
-    // A base run ends on its answer or its failure.
     useEffect(() => {
         const base = baseRef.current;
 
@@ -178,7 +143,6 @@ export const useDataSearchV2 = ({
         }
     }, [run.phase, run.answer, run.failure, traceId]);
 
-    // An action's post ends when its part answers or fails.
     useEffect(() => {
         for (const [index, tracker] of partRefs.current) {
             const action = run.actions[index];
@@ -191,7 +155,7 @@ export const useDataSearchV2 = ({
         }
     }, [run.actions, traceId]);
 
-    // A hidden page marks the posts in flight; leaving the page ends them.
+    // A hidden page marks the posts in flight, and leaving the page ends them.
     useEffect(() => {
         if (typeof document === 'undefined') return;
 

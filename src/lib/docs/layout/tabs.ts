@@ -1,30 +1,18 @@
 import type * as PageTree from 'fumadocs-core/page-tree';
 
 /**
- * The docs area tabs: the `tabs` list in the corpus's root `meta.json`
- * (dfo-docs docs/contracts/docs-corpus.md, "Tabs"). Each tab names folder or
- * page paths under /docs, and a page belongs to the tab whose entry is its
- * longest prefix on path-segment boundaries. The home page belongs to the
- * first tab, which links to it. The site keeps no folder names of its own:
- * the tab row, the sidebar each tab shows and the active tab all come from
- * this list.
+ * A page belongs to the tab whose entry is its longest prefix on path-segment boundaries. The home
+ * page belongs to the first tab, which links to it.
  */
 
-/** One area tab of the root `meta.json`; `source.ts` parses it. */
 export type DocsTab = {
     title: string;
-    /** A site icon name (`Icon`'s `name`); one the site lacks shows no icon. */
     icon?: string;
-    /** Folder or page paths under /docs, without slashes at either end. */
     paths: string[];
 };
 
-/** One tab as the tab row draws it: where it links, and the entries the
- *  active tab is worked out from. */
 export type DocsTabLink = { title: string; icon?: string; url: string; paths: string[] };
 
-/** A page's path under /docs from its URL: `/docs/start/quickstart` is
- *  `start/quickstart`, `/docs` is `""`, and a URL outside /docs is null. */
 export const docsPathOf = (url: string): string | null => {
     const pathname = url.split(/[?#]/, 1)[0]!.replace(/\/+$/, '');
 
@@ -38,9 +26,8 @@ export const docsPathOf = (url: string): string | null => {
 const within = (pagePath: string, entry: string): boolean =>
     pagePath === entry || pagePath.startsWith(`${entry}/`);
 
-/** The index of the tab `pagePath` belongs to: for the home page the first
- *  tab, unless its `paths` is empty and so the tab is hidden; otherwise the
- *  tab whose entry is its longest prefix; -1 for a path no tab covers. */
+/** The home page is in the first tab, unless its `paths` is empty and so the tab is hidden. -1
+ *  for a path no tab covers. */
 export const tabIndexOf = (pagePath: string, tabs: readonly Pick<DocsTab, 'paths'>[]): number => {
     if (pagePath === '') {
         return tabs[0] && tabs[0].paths.length > 0 ? 0 : -1;
@@ -61,8 +48,6 @@ export const tabIndexOf = (pagePath: string, tabs: readonly Pick<DocsTab, 'paths
     return best;
 };
 
-// A folder's path under /docs: its corpus directory (`$id`) without the
-// `(group)` segments, which add nothing to a page's URL.
 const folderPathOf = (folder: PageTree.Folder): string | null =>
     folder.$id === undefined
         ? null
@@ -73,9 +58,6 @@ const folderPathOf = (folder: PageTree.Folder): string | null =>
 
 type Owner = (pagePath: string) => number;
 
-// The tab of the first page at or after the start of `nodes`, in reading
-// order, with folder index pages first; undefined when there is none. A link
-// outside /docs takes `inherited`, the tab of the folder it sits in.
 const leadTab = (nodes: PageTree.Node[], owner: Owner, inherited: number): number | undefined => {
     for (const node of nodes) {
         if (node.type === 'page') {
@@ -103,12 +85,8 @@ const leadTab = (nodes: PageTree.Node[], owner: Owner, inherited: number): numbe
     return undefined;
 };
 
-// The nodes of `nodes` that belong to tab `tab`. `inherited` is the tab of the
-// folder they sit in, which a link outside /docs takes. A folder of another
-// tab gives up its own entry and keeps its children that belong here in its
-// place, so `build/share` sits at the top of its tab when another tab owns
-// the Build folder; its index page goes the same way when this tab
-// owns it. A separator belongs to the tab of the first page after it.
+// A link outside /docs takes `inherited`, the tab of the folder it sits in. A separator belongs to
+// the tab of the first page after it.
 const nodesOf = (
     nodes: PageTree.Node[],
     tab: number,
@@ -159,19 +137,14 @@ const nodesOf = (
         }
     });
 
-    // A separator heads the nodes after it, so one with none before the next
-    // separator, or at the end, goes.
     return kept.filter(
         (node, i) =>
             node.type !== 'separator' || (kept[i + 1] && kept[i + 1]!.type !== 'separator'),
     );
 };
 
-/** The docs home's URL, which the first tab links to. */
-// The folder of a tab's first path holds the tab's landing and every page
-// under it, so it stays open and cannot fold. The home, which belongs to the
-// first tab, becomes that folder's link when the folder has no index page of
-// its own: Get started opens on the docs home with its pages under it.
+// The folder of a tab's first path stays open and cannot fold. The home becomes that folder's link
+// when the folder has no index page.
 const withLandingFolder = (nodes: PageTree.Node[], tab: DocsTab): PageTree.Node[] => {
     const home = nodes.find((node) => node.type === 'page' && node.url === DOCS_HOME_URL);
     const landing = nodes.find(
@@ -212,15 +185,8 @@ const firstUrl = (nodes: PageTree.Node[]): string | undefined => {
 };
 
 /**
- * The page tree the docs layout shows, and the tab row above it. With tabs,
- * each tab that holds a page becomes a root folder of the tree, so the
- * sidebar shows the tree of the tab the current page belongs to; a tab with
- * no pages is left out of both, and so is a tab whose `paths` is empty. The
- * first tab holds the home and links to it; every other tab links to its
- * first page in reading order. With no tabs, the tree is the corpus's own
- * and the row is empty. `version` names the tree. Each docs page renders its
- * own shell, so a client navigation shows the tree of the corpus version that
- * served that page.
+ * `version` names the tree: each docs page renders its own shell, so a client navigation shows the
+ * tree of the corpus version that served that page.
  */
 export const tabbedTree = (
     tree: PageTree.Root,
@@ -258,8 +224,6 @@ export const tabbedTree = (
     return { tree: { $id, name: tree.name, children: roots }, tabs: links };
 };
 
-/** One group of a tab-index page's list: a heading, when the tab's tree
- *  names one, and its pages in reading order. */
 export type TabListGroup = { name?: PageTree.Folder['name']; pages: PageTree.Item[] };
 
 const holds = (nodes: PageTree.Node[], url: string): boolean =>
@@ -270,14 +234,8 @@ const holds = (nodes: PageTree.Node[], url: string): boolean =>
     );
 
 /**
- * The list a tab-index page (`template: tab-index`) shows under its body:
- * the tree of the tab in `tree` (tabbedTree's) that holds `landingUrl`,
- * without the landing itself. A separator, or a folder at the top of the
- * tab, starts a group under its name; the landing's own folder starts none.
- * Pages in no named group form one group with no heading, first in the list.
- * A folder further down reads as one link: to its index page, or, when it
- * has none, under its own name and description to its first page.
- * Empty when no tab holds `landingUrl`.
+ * Pages in no named group come first, with no heading. A folder below the top of the tab reads as
+ * one link.
  */
 export const tabListOf = (tree: PageTree.Root, landingUrl: string): TabListGroup[] => {
     const tab = tree.children.find(
@@ -344,9 +302,6 @@ export const tabListOf = (tree: PageTree.Root, landingUrl: string): TabListGroup
 
 const twinOf = (url: string): string => (docsPathOf(url) === null ? url : `${url}.md`);
 
-/** A tab-index page's list (tabListOf) as Markdown for its twin: a `##`
- *  heading for each named group, then one `- [Title](twin): description`
- *  line per page, linking to the page's twin. */
 export const tabListMarkdown = (groups: TabListGroup[]): string =>
     groups
         .map((group) =>

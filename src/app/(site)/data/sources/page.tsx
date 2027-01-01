@@ -10,14 +10,10 @@ export const metadata: Metadata = {
         'Where the DFO data comes from, how it was processed, and what to know before using it.',
 };
 
-// Rendered per request, so `next build` (CI, the Docker image) does not
-// depend on the API answering. The catalogue fetch has an hour-long
-// revalidate, so the graph is read at most hourly however many requests
-// arrive, and only a 200 answer enters that cache.
+// Per request, so `next build` does not depend on the API. The read is cached for an hour, and only
+// a 200 enters that cache.
 export const dynamic = 'force-dynamic';
 
-// The cards come from one cached catalogue read on the server, so a visitor
-// makes no graph calls.
 // Suspense: the filters read the URL (useSearchParams).
 const SourcesPage = async () => {
     const sources = await loadSources();

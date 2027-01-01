@@ -13,12 +13,6 @@ import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
 
-/**
- * Docs → Status Tracker: the light hero (title + the overall status chip,
- * "last checked" at right), then the notify box, the
- * services (rows opening to a 90-day strip and four stats) and the incident
- * history. Placeholder content (see statusData) — no status endpoint yet.
- */
 const StatusTracker = () => {
     const sectionRef = useReveal<HTMLElement>();
     const allUp = SERVICES.every((s) => s.status === 'operational');
@@ -29,9 +23,8 @@ const StatusTracker = () => {
                 tone="light"
                 boxMinHeight={140}
                 aside={
-                    // No "subscribe" link here on purpose: the notify box is
-                    // the very next thing on the page, so a link that only
-                    // scrolls a screen's width down is noise (DFO's call).
+                    // No "subscribe" link here on purpose: the notify box is the next thing on the
+                    // page.
                     <div className={styles.heroAside} data-reveal="text" style={revealIndex(1)}>
                         <p>Last checked 2 min ago.</p>
                     </div>

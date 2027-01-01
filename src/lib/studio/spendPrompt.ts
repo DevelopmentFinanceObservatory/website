@@ -13,32 +13,23 @@ import { guestPromptAllowance, USER_DAILY_PROMPTS } from './promptAllowance.ts';
 import type { ToolError } from './wire.ts';
 
 /**
- * The Studio's prompt allowances, spent by the proxy
- * (src/lib/studio/studioProxy.ts) before it forwards a turn. A
- * signed-in user is counted by the inbox their address reaches (inboxOf).
- * An email code makes a separate account for each spelling of an address
- * (`ana.silva@gmail.com`, `anasilva+1@gmail.com`), and those accounts share
- * one allowance. A guest is counted by network
- * address, an IPv6 one by its /56 (countedBucket, the block dfo-apis and the
- * Studio visitor key count by), so a cleared or private
- * browser starts no fresh allowance. Guests behind one shared address (an
- * office, a carrier's NAT) share its allowance and are asked to sign in
- * sooner. Both allowances run per UTC day.
+ * The Studio's prompt allowances, spent by the proxy before it forwards a turn. A signed-in user is
+ * counted by the inbox their address reaches, since an email code makes a separate account for each
+ * spelling of an address (`ana.silva@gmail.com`, `anasilva+1@gmail.com`). A guest is counted by
+ * network address, an IPv6 one by its /56, so a cleared or private browser starts no fresh
+ * allowance. Guests behind one shared address (an office, a carrier's NAT) share its allowance and
+ * are asked to sign in sooner.
  *
- * Only a turn spends one, and a turn the harness never starts gets it back.
- * An interrupt answers a pause the turn itself raised, and the harness
+ * Only a turn spends a prompt. An interrupt answers a pause the turn itself raised, and the harness
  * bounds how many a turn can raise.
  */
 
 const DAY_S = 86_400;
 
-// How long a turn waits on its allowance before it is refused.
 const ADMIT_TIMEOUT_MS = 5_000;
 
-// The harness routes the browser calls (src/lib/studio/studioClient.ts).
-// Only `turn` spends a prompt. `state` reads a conversation, `places` the
-// places a card can change to, and `resume` continues a turn already paid
-// for.
+// The harness routes the browser calls. Only `turn` spends a prompt: `resume` continues a turn
+// already paid for.
 const STUDIO_ROUTES = new Set([
     'turn',
     'interrupt',
@@ -50,23 +41,18 @@ const STUDIO_ROUTES = new Set([
 ]);
 
 /**
- * The harness route a proxied path names, or null for any other path. The
- * proxy builds its target from the name returned, so no spelling of a path
- * that the harness would decode to `turn` (`%74urn`, say) can reach the
- * turn route without spending a prompt.
+ * The target is built from the name returned, so no spelling of a path that the harness would
+ * decode to `turn` (`%74urn`) can reach it without spending a prompt.
  */
 export const studioRoute = (path: readonly string[]): string | null =>
     path.length === 1 && STUDIO_ROUTES.has(path[0]!) ? path[0]! : null;
 
-// A signed-in user by their account's email, or a guest by the client
-// address the proxy resolved (src/lib/proxy/forward's clientIp).
 export type Prompter = { email: string } | { address: string };
 
 export type PromptSpend =
     { receipt: Reservation; refusal: null } | { receipt: null; refusal: ToolError };
 
-// A signed-in key holds a SHA-256 digest of the inbox, so the table holds no
-// email address.
+// A signed-in key is a SHA-256 digest of the inbox, so the table has no email address.
 const counterOf = (prompter: Prompter) =>
     'address' in prompter
         ? {
@@ -78,10 +64,6 @@ const counterOf = (prompter: Prompter) =>
               allowance: USER_DAILY_PROMPTS,
           };
 
-/**
- * Spend one of `prompter`'s prompts for today. An admitted spend returns its
- * receipt; a refusal returns the HTTP 429 body. Throws what the database throws.
- */
 export const spendPrompt = async (db: CounterDb, prompter: Prompter): Promise<PromptSpend> => {
     const { key, allowance } = counterOf(prompter);
     const reservation = await reserveHit(db, key, allowance, DAY_S);
@@ -109,17 +91,10 @@ export const spendPrompt = async (db: CounterDb, prompter: Prompter): Promise<Pr
     };
 };
 
-/** Give back a prompt spent today on a turn the harness never started. */
 export const refundPrompt = (db: CounterDb, receipt: Reservation): Promise<void> =>
     refundReservation(db, receipt);
 
-/**
- * The proxy's answer to a turn before it is forwarded, given `spend`, which
- * spends the caller's prompt: null to forward the turn, 429 when `spend`
- * refuses it, 503 when `spend` throws or has not answered within
- * `timeoutMs`. The allowance caps model spend, so a turn whose allowance
- * cannot be read is refused rather than run.
- */
+/** The allowance caps model spend, so a turn whose allowance cannot be read is refused (503). */
 export const admitTurn = async (
     spend: () => Promise<ToolError | null>,
     timeoutMs: number = ADMIT_TIMEOUT_MS,
@@ -164,26 +139,24 @@ export const admitTurn = async (
 };
 
 /**
- * Run a turn through `forward` with its prompt spent first. `forward`
- * receives `admit`, which spends the caller's prompt through `spend` and
- * answers as admitTurn does. The prompt comes back, through `refund`, when
- * the response `forward` returns is not ok, since the turn never started.
- * It also comes back when a spend lands after admitTurn gave up on it and
- * refused the turn. A prompt is refunded once. The spend refunds when it
- * finds the turn already answered, and the turn's end refunds when it finds
- * a recorded spend. A refused or failed spend records nothing, so nothing
- * is refunded.
+ * Runs a turn through `forward` with its prompt spent first. The prompt comes back once, when the
+ * response is not ok, since the turn never started, or when a spend lands after `admitTurn` gave up
+ * on it. A caller that left (`left`) after its turn went out, and before a refusal of it, keeps the
+ * charge: the harness may have the turn, which the caller can resume.
  */
 export const meterTurn = async <R>(
     spend: () => Promise<{ receipt: R | null; refusal: ToolError | null }>,
     refund: (receipt: R) => Promise<void>,
-    forward: (admit: () => Promise<Response | null>) => Promise<Response>,
+    left: AbortSignal,
+    forward: (
+        admit: () => Promise<Response | null>,
+        onUpstream: (step: 'sent' | 'refused') => void,
+    ) => Promise<Response>,
     timeoutMs: number = ADMIT_TIMEOUT_MS,
 ): Promise<Response> => {
-    // Whoever spent a prompt on this call, and whether the call has been
-    // answered, so exactly one side gives a prompt back.
     let receipt: R | null = null;
     let answered = false;
+    let held = false;
 
     const spendAndRecord = async () => {
         const result = await spend();
@@ -199,11 +172,16 @@ export const meterTurn = async <R>(
         return result.refusal;
     };
 
-    const response = await forward(() => admitTurn(spendAndRecord, timeoutMs));
+    const response = await forward(
+        () => admitTurn(spendAndRecord, timeoutMs),
+        (step) => {
+            held = step === 'sent';
+        },
+    );
 
     answered = true;
 
-    if (receipt !== null && !response.ok) {
+    if (receipt !== null && !response.ok && !(held && left.aborted)) {
         await refund(receipt);
     }
 

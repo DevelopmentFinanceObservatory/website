@@ -3,24 +3,14 @@ import { type CardView, clamp, effectiveKind, type Slots } from './layout';
 
 import type { Widget } from '@/lib/chat/widgets';
 
-/**
- * Off-screen beacons. Every card above or below the current view gets an
- * arrow pinned to the view's top or bottom edge, pointing at it (title +
- * distance in cells), so nothing parked far away ever gets lost. The sheet
- * is as wide as the view, so a card is only ever out of view vertically.
- * Neighbours along an edge within a pill's footprint merge into a stacked
- * cluster. All coordinates are VIEW-space, since the pills live in a sticky
- * layer and panning never moves them.
- */
+/** Off-screen beacons: every card above or below the view gets an arrow at the view's edge. The
+ *  sheet is as wide as the view, so a card is only ever out of view vertically. Coordinates are in
+ *  view space, since the pills live in a sticky layer. */
 
-// Beacons hug the VISIBLE canvas edge at this constant distance, identical
-// on both edges. (The canvas bottom runs past the viewport; the measured
-// overhang is subtracted so "visible edge" really means visible.)
+// The same distance from the visible edge on both sides. The canvas bottom runs past the viewport,
+// so the measured overhang is subtracted.
 const BEACON_PAD = 4;
-// Pins closer than this to a side bloom their hover panel inward from that
-// side instead of centred (so it never clips outside the canvas).
 const BEACON_CORNER = 140;
-// Per-edge clustering span (collapsed beacons are small circles, so tight).
 const EDGE_SPAN = 40;
 
 export type BeaconEdge = 'top' | 'bottom';
@@ -28,14 +18,11 @@ export type BeaconEdge = 'top' | 'bottom';
 type RawBeacon = {
     id: string;
     title: string;
-    // Card centre in view space (drives the distance) and board space
-    // (drives the click-to-fly scroll).
     cxV: number;
     cyV: number;
     cx: number;
     cy: number;
     edge: BeaconEdge;
-    // Position along the edge (the pill's free coordinate).
     pos: number;
 };
 
@@ -55,7 +42,6 @@ export type Beacon = {
     x: number;
     y: number;
     translate: string;
-    // Group centroid in board coords — the whole-beacon click target.
     cx: number;
     cy: number;
 };
@@ -66,8 +52,6 @@ type ComputeArgs = {
     origin: { x: number; y: number };
     CELL: number;
     f: number;
-    // An active card-type filter narrows the beacons too — they only point
-    // at what's currently in focus.
     dimKind?: Widget['kind'];
     views: Record<string, CardView>;
     titleOf: (widget: Widget) => string;
@@ -110,7 +94,6 @@ export const computeBeacons = ({
             const cxV = (cardLeft + cardRight) / 2;
             const cyV = (cardTop + cardBottom) / 2;
             const edge: BeaconEdge = cardBottom <= 0 ? 'top' : 'bottom';
-            // Kept clear of the corners.
             const pos = clamp(cxV, 20, viewW - 20);
 
             return [
@@ -158,8 +141,6 @@ export const computeBeacons = ({
                     cells: Math.max(1, Math.round(Math.abs(item.cyV - pinY) / CELL)),
                 }))
                 .sort((a, b) => a.cells - b.cells);
-            // Pins near a side bloom their panel inward from it so it never
-            // pokes outside the canvas.
             const align = pinX < corner ? 'start' : pinX > viewW - corner ? 'end' : 'center';
 
             return {

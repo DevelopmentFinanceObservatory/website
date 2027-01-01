@@ -1,8 +1,3 @@
-/**
- * `payload.ts`'s readers against real captured frames: the resolved
- * revision envelope, the older `stored_intent` shape an earlier harness
- * sends, and the edge cases in between.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

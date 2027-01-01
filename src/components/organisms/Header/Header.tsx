@@ -18,10 +18,8 @@ import { DOCS_MENU, DOCS_MENU_ACTION } from '@/lib/docs/nav';
 import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 
-// "Data" in the nav is the Sources page (the search lives behind Get Data /
-// the prompt); the tab still reads current on every /data/* page.
-// Each section unfolds a hover dropdown: plain rows, and optionally one
-// action row whose arrow segment slides out on hover.
+// "Data" in the nav is the Sources page, since search is behind Get Data and the prompt. The tab
+// reads as current on every /data/* page.
 type NavMenuEntry = { label: string; href: string };
 
 const navItems: {
@@ -35,10 +33,8 @@ const navItems: {
         label: 'Data',
         href: '/data/sources',
         section: '/data',
-        // Coverage is deliberately absent: it isn't being built yet, so it
-        // stays out of both menus until it is (DFO's own call). Whatever
-        // lands here lands in the footer's Data column too, which also
-        // lists Studio, and Library while LIBRARY_ENABLED is on.
+        // Coverage is left out of both menus until it is built. The footer's Data column has the
+        // same entries, and also lists Studio, and Library while LIBRARY_ENABLED is on.
         menu: [
             { label: 'Sources', href: '/data/sources' },
             { label: 'Roadmap', href: '/data/roadmap' },
@@ -49,8 +45,8 @@ const navItems: {
         label: 'Docs',
         href: '/docs',
         section: '/docs',
-        // The static list in lib/docs/nav, which dfo-docs required-pages.yaml
-        // guarantees. Status is hidden for launch (src/app/(site)/docs/status/page.tsx).
+        // The static list in `lib/docs/nav`, which the docs repository's `required-pages.yaml`
+        // guarantees. Status is hidden for launch (`src/app/(site)/docs/status/page.tsx`).
         menu: DOCS_MENU,
         action: DOCS_MENU_ACTION,
     },
@@ -61,29 +57,16 @@ type IndicatorPosition = { left: number; width: number };
 const INDICATOR_STRETCH_MS = 220;
 
 export type HeaderProps = {
-    /** 'studio': static light bar — back arrow, logo, title; no nav. */
     variant?: 'site' | 'studio';
-    /** Studio bar title (falls back to "Studio"). */
     title?: string;
-    /** Studio: show the rename pencil next to the title. */
     titleEditable?: boolean;
-    // Studio: the pencil next to the title opens the rename dialog.
     onEditTitle?: () => void;
-    /** Studio: back-arrow handler; without it the arrow links to the homepage. */
     onBack?: () => void;
-    /** Studio: hide the back arrow altogether (e.g. the sign-in page). */
     back?: boolean;
-    /** Studio: hide the account button (a public read-only share). */
     account?: boolean;
-    /** Studio on a scrolling page (My History): fixed on top like the site
-     *  header — transparent, hides on scroll down, returns on scroll up. */
     fixed?: boolean;
-    /** Studio: extra actions rendered before the divider + account button. */
     children?: React.ReactNode;
-    /** Studio: drawn after the title, in the left group (the Prompt
-     *  layout's session title). */
     titleAfter?: React.ReactNode;
-    /** Studio: icon buttons at the start of the actions, kept on a phone. */
     tools?: React.ReactNode;
 };
 
@@ -102,10 +85,8 @@ const Header = ({
 }: HeaderProps) => {
     const studio = variant === 'studio';
     const pathname = usePathname();
-    // The site page shown, for marking the current entry. Null in the
-    // prototypes app, whose pages are none of the menu's.
+    // Null in the prototypes app, whose pages are none of the menu's.
     const sitePath = IS_SITE ? pathname : null;
-    // A nav item is current on its page and its sub-pages (/data/sources → Data).
     const isCurrent = (href: string) => {
         const section = navItems.find((item) => item.href === href)?.section ?? href;
 
@@ -116,10 +97,8 @@ const Header = ({
     const headerRef = useRef<HTMLElement>(null);
     const navRef = useRef<HTMLElement>(null);
 
-    // Touch fallback for the nav dropdowns: no hover there, so a tap on the
-    // label toggles instead (desktop keeps pure hover — the handler checks).
+    // Touch has no hover, so a tap on the label toggles instead.
     const [openNav, setOpenNav] = useState<string | null>(null);
-    // The phone menu's accordion: which section's pages are unfolded.
     const [openSection, setOpenSection] = useState<string | null>(null);
 
     useEffect(() => {
@@ -148,8 +127,7 @@ const Header = ({
         };
     }, [openNav]);
 
-    // Studio title: when it needs a second line it drops a size (measured —
-    // wrapping depends on the viewport, not just the text length).
+    // Measured, since wrapping depends on the viewport as well as the text length.
     const titleRef = useRef<HTMLParagraphElement>(null);
     const [titleWrapped, setTitleWrapped] = useState(false);
 
@@ -162,8 +140,6 @@ const Header = ({
 
         let raf = 0;
         const measure = () => {
-            // Measure at the base size: strip the wrapped class, compare the
-            // natural (single-line) width against the available width.
             el.classList.remove(styles.studioTitleWrapped!);
 
             const oneLine = parseFloat(getComputedStyle(el).lineHeight) * 1.5;
@@ -214,10 +190,9 @@ const Header = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pathname]);
 
-    // Hide on scroll down, show on scroll up (with a small hysteresis so tiny
-    // jitters don't flip it); always visible near the top of the page. The
-    // studio bar is static in-flow — no probing, no hiding — unless `fixed`
-    // (a scrolling studio page), which hides/shows but never probes.
+    // Hides on scroll down and shows on scroll up, with a small hysteresis so that jitters do not
+    // flip it. The studio bar is static and does neither, unless it is `fixed`, which hides and
+    // shows but never probes.
     const scrollFrame = useCallback(() => {
         if (studio && !fixed) {
             return;
@@ -240,14 +215,13 @@ const Header = ({
 
     useScrollFrame(scrollFrame);
 
-    // Global CSS hook: sticky elements offset by the header (e.g. the results
-    // table head) ride along with the hide/show transition.
+    // Global CSS hook: sticky elements offset by the header move with the hide/show transition.
     useEffect(() => {
         document.documentElement.toggleAttribute('data-nav-hidden', hidden);
     }, [hidden]);
 
-    // Scroll frames alone miss sections that mount AFTER navigation (Suspense,
-    // client-only pages) — re-probe whenever the document's structure changes.
+    // Scroll frames alone miss sections that mount after navigation (Suspense, client-only pages),
+    // so this probes again whenever the document's structure changes.
     useEffect(() => {
         if (studio) {
             return;
@@ -281,10 +255,9 @@ const Header = ({
             return null;
         }
 
-        // Fixed 14px (raw, not rem — it keeps its size on every screen),
-        // flush with the label's left edge, same as the hover underline.
-        // Rect-based: the links sit inside positioned .navItem wrappers (the
-        // dropdown anchors), so offsetLeft would be wrapper-relative.
+        // Fixed 14px, so that it keeps its size on every screen like the hover underline. Measured
+        // from rects, since the links sit inside positioned `.navItem` wrappers and `offsetLeft`
+        // would be relative to those.
         return {
             left: active.getBoundingClientRect().left - nav.getBoundingClientRect().left,
             width: 14,
@@ -300,11 +273,10 @@ const Header = ({
             const previous = indicatorRef.current;
 
             if (!target) {
-                // Fade out in place — keep the last position so the line doesn't jump while hiding.
+                // Keeps the last position, so that the line does not jump while hiding.
                 indicatorRef.current = null;
                 setIndicatorVisible(false);
             } else if (previous) {
-                // Organic slide: first stretch over both positions, then contract to the target.
                 const left = Math.min(previous.left, target.left);
                 const right = Math.max(previous.left + previous.width, target.left + target.width);
 
@@ -312,7 +284,6 @@ const Header = ({
                 applyIndicator({ left, width: right - left });
                 settle = window.setTimeout(() => applyIndicator(target), INDICATOR_STRETCH_MS);
             } else {
-                // Appearing from hidden: snap into place, no slide from the stale position.
                 setIndicatorSnap(true);
                 setIndicatorVisible(true);
                 applyIndicator(target);
@@ -334,7 +305,6 @@ const Header = ({
     }, [pathname, applyIndicator, measureIndicator]);
 
     useEffect(() => {
-        // Only reposition an existing indicator — pre-setting it would bypass the snap logic.
         const remeasure = () => {
             const position = measureIndicator();
 
@@ -384,8 +354,6 @@ const Header = ({
                         <Logo />
                     </Link>
                     <span className={styles.studioDivider} aria-hidden="true" />
-                    {/* The pencil rides INLINE after the last word (inside the
-                        clamped box), so it hugs the text on one line or two. */}
                     <p
                         ref={titleRef}
                         className={classNames(
@@ -412,8 +380,6 @@ const Header = ({
                 <div className={styles.actions}>
                     {tools && <span className={styles.tools}>{tools}</span>}
                     {children}
-                    {/* The divider separates the bar's actions from the account —
-                        nothing to separate when there are none. */}
                     {children && account && <span className={styles.divider} aria-hidden="true" />}
                     {account && <AccountMenu className={styles.account} />}
                 </div>
@@ -447,8 +413,6 @@ const Header = ({
                     sideOffset={8}
                     onCloseAutoFocus={(event) => event.preventDefault()}
                 >
-                    {/* The bar's own actions first (they hide on phone), then
-                        the sections. */}
                     {[
                         { label: 'Get Data', href: '/data' },
                         { label: 'Open Studio', href: '/studio' },
@@ -460,9 +424,8 @@ const Header = ({
                         </DropdownMenu.Item>
                     ))}
                     <DropdownMenu.Separator className={styles.menuSeparator} />
-                    {/* The sections as headings, their pages indented
-                        under each (the actions above already cover Get Data /
-                        Open Studio, so only the plain rows repeat here). */}
+                    {/* The actions above already cover Get Data and Open Studio, so only the plain
+                        rows repeat here. */}
                     {navItems.map(({ label, href, menu }) => (
                         <Fragment key={href}>
                             <button
@@ -479,9 +442,9 @@ const Header = ({
                                 {label}
                                 <Icon name="chevron-down" />
                             </button>
-                            {/* The grid-rows trick (0fr → 1fr) animates the
-                                unfold without measuring heights; inert keeps
-                                the folded rows out of focus order. */}
+                            {/* The grid-rows change (0fr → 1fr) animates the unfold without
+                                measuring heights. `inert` keeps the folded rows out of focus
+                                order. */}
                             <div
                                 className={classNames(
                                     styles.menuSub,
@@ -498,7 +461,6 @@ const Header = ({
                                         >
                                             <Link
                                                 href={siteHref(entry.href)}
-                                                // Docs pages render per request (isDocsHref).
                                                 prefetch={
                                                     isDocsHref(entry.href) ? false : undefined
                                                 }
@@ -527,10 +489,8 @@ const Header = ({
                         className={styles.navItem}
                         data-open={openNav === href || undefined}
                     >
-                        {/* Not a link: the section labels only unfold their
-                            dropdowns — on hover (desktop) or on tap (touch,
-                            where hover has no meaning; the handler checks).
-                            The aria-current still drives the indicator. */}
+                        {/* No link: the section labels only unfold their dropdowns, on hover or on
+                            tap. `aria-current` still drives the indicator. */}
                         <span
                             className={styles.link}
                             aria-current={isCurrent(href) ? 'page' : undefined}
@@ -543,8 +503,6 @@ const Header = ({
                             {label}
                         </span>
                         <div className={styles.navMenu} aria-label={`${label} submenu`}>
-                            {/* Every row wears the same split: label + an
-                                arrow segment that slides out on its hover. */}
                             {[...menu, ...(action ? [action] : [])].map((entry, index) => (
                                 <Link
                                     key={entry.href}

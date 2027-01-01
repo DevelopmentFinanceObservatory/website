@@ -17,8 +17,6 @@ import {
 import { fetchPlaceCatalogue } from '@/lib/search/placeCatalogue';
 import type { GraphRef, PartlessAnswer } from '@/lib/search/types';
 
-/** One country's catalogue from `?place=`, and whether it is still on its
- *  way. No place reads nothing. */
 export const usePlaceCatalogue = (place: string | null) => {
     const [loaded, setLoaded] = useState<{
         place: string;
@@ -46,9 +44,6 @@ export const usePlaceCatalogue = (place: string | null) => {
     return { placeCatalogue: current?.catalogue ?? null, pending: !!place && !current };
 };
 
-/** The answer's actions row: an optional lead action, Start New, then an
- *  optional quiet arrow that runs the catalogue query or links to the
- *  source list. */
 const AnswerActions = ({
     lead,
     onStartNew,
@@ -75,7 +70,6 @@ const AnswerActions = ({
     </div>
 );
 
-/** The examples as the landing's Try chips. A click runs the sentence. */
 const AnswerExamples = ({
     examples,
     onRun,
@@ -91,8 +85,6 @@ const AnswerExamples = ({
         />
     ) : null;
 
-/** The starting point: what DFO holds and example sentences, for the whole
- *  catalogue or, with a place, for one country from `?place=`. */
 const StartingPoint = ({
     catalogue,
     place,
@@ -161,7 +153,6 @@ export const SearchDecline = ({
     </div>
 );
 
-/** out_of_scope: the scope of DFO and three examples to run instead. */
 const OutOfScope = ({
     catalogue,
     place,
@@ -191,11 +182,9 @@ const OutOfScope = ({
     );
 };
 
-/** requires_analysis: search holds no data to show, so Studio takes it.
- *  With no `onStudio`, the route's Studio card beside it is the answer's
- *  one way to Studio. `onData` adds "Search the data instead", which
- *  searches the question as data and takes the catalogue link's place, so
- *  the row fits the callout's width on one line. */
+/** requires_analysis: search has no data to show, so Studio takes it. With no `onStudio`, the
+ *  route's Studio card beside it is the answer's one way to Studio. `onData` adds "Search the data
+ *  instead" in the catalogue link's place, so the row fits the callout's width on one line. */
 const RequiresAnalysis = ({
     onStudio,
     onData,
@@ -229,13 +218,6 @@ const RequiresAnalysis = ({
     </SearchDecline>
 );
 
-/**
- * The body of an answer with no parts, under the page's "Your Query" heading:
- * the starting point for a catalogue answer, a callout for a declined one,
- * each with an actions row led by Start New and the examples as Try chips.
- * Examples come from the catalogue the page loaded on the server, or from
- * `?place=` when the answer names a confirmed country.
- */
 const SearchAnswer = ({
     answer,
     catalogue,
@@ -247,16 +229,11 @@ const SearchAnswer = ({
 }: {
     answer: PartlessAnswer;
     catalogue: SearchCatalogue | null;
-    // Runs an example sentence as a fresh search.
     onRun: (text: string) => void;
-    // Returns to the landing with an empty, focused prompt.
     onStartNew: () => void;
-    // Shows the whole catalogue's starting point, with no search call.
     onShowCatalogue: () => void;
-    // Hands the question to Studio. Absent while the route's Studio card
-    // stands in for it.
+    // Absent while the route's Studio card stands in for it.
     onStudio?: () => void;
-    // Searches a requires_analysis question as data, beside its Studio action.
     onData?: () => void;
 }) => {
     const place = answer.scope.place ?? null;

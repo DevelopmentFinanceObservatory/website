@@ -85,7 +85,6 @@ const PIN = {
     frame: { spec_id: 'spec&1', content_version: 'v=2' },
 };
 
-// A live view whose cards c1 and c2 slots 1 and 2 draw.
 const liveView = {
     id: 'abc123',
     kind: 'canvas',
@@ -99,7 +98,6 @@ const liveView = {
     servedAt: {},
 } as unknown as SharedView;
 
-// The `pin` values of an embed path, as the embed page reads its query.
 const pinsOfPath = (path: string) =>
     embedPinsOfQuery(new URL(path, 'https://site.example').searchParams.getAll('pin'));
 
@@ -111,7 +109,6 @@ test('the embed draws each live card on the pin its path names, and a malformed 
     assert.deepEqual(withEmbedPins(liveView, pinsOfPath(path)).pins, { c1: PIN });
 
     const whole = new URL(path, 'https://site.example').searchParams.get('pin') ?? '';
-    // `whole` with part `index` set to `part`.
     const withPart = (index: number, part: string) =>
         whole
             .split(',')
@@ -132,14 +129,12 @@ test('the embed draws each live card on the pin its path names, and a malformed 
     ];
 
     for (const value of malformed) {
-        // Each bad value beside a good one is dropped alone.
         assert.deepEqual(embedPinsOfQuery([value, whole]), { c1: PIN }, value);
     }
 
     assert.deepEqual(embedPinsOfQuery(undefined), {});
     assert.deepEqual(embedPinsOfQuery(whole), { c1: PIN });
 
-    // Every value a part holds comes back whole, the separator among them.
     const odd = {
         card: { component_id: 'cmp,a~1', revision: 12 },
         frame: { spec_id: 'spec,%2C&1', content_version: 'v=2 é' },
@@ -147,8 +142,6 @@ test('the embed draws each live card on the pin its path names, and a malformed 
 
     assert.deepEqual(pinsOfPath(hostEmbedPath('abc123', { 'c,1': odd })), { 'c,1': odd });
 
-    // A pin of a card no slot draws, the server drew or found unreadable,
-    // or of a snapshot, changes nothing.
     const unchanged: [SharedView, Record<string, typeof PIN>][] = [
         [liveView, { c3: PIN, toString: PIN }],
         [{ ...liveView, drawn: ['c1'] }, { c1: PIN }],

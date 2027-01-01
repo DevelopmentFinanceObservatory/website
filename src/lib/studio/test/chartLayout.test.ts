@@ -1,7 +1,6 @@
 /**
- * The options and plugins chartSetup.ts gives a ranking, laid out by Chart.js
- * on a canvas that draws nothing. chartSetup.ts is bundled with `@` aliased to
- * `src` and its stylesheet left empty.
+ * Laid out by Chart.js on a canvas that draws nothing. chartSetup.ts is bundled with its stylesheet
+ * left empty.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -15,6 +14,7 @@ import { build } from 'esbuild';
 
 import { readSketch } from '../../../components/organisms/Studio/canvas/sketch.ts';
 import type * as ChartSetup from '../../../components/organisms/Studio/canvas/chart/chartSetup.ts';
+import type { ValueAxis } from '../../chat/widgets.ts';
 import { DEFAULT_THEME, deriveTheme } from '../theme.ts';
 
 const REPO = join(import.meta.dirname, '../../../..');
@@ -64,8 +64,6 @@ after(async () => {
     await rm(out, { recursive: true, force: true });
 });
 
-// Runs the frames due `ms` later, by default after every running animation's
-// duration.
 const runFrame = (ms = 2000) => {
     mock.timers.tick(ms);
 
@@ -106,7 +104,6 @@ const context = (height: number) => {
     return Object.assign(canvas, { getContext: () => ctx }) as unknown as HTMLCanvasElement;
 };
 
-// A one-bar ranking in a plot of `height` px, and the band it last reported.
 const ranking = (height: number) => {
     let band = 0;
     const chart = new chartjs.Chart(context(height), {
@@ -133,7 +130,6 @@ const ranking = (height: number) => {
 test('a resize held on the last frame of an animation does not undo a later one', () => {
     const { chart } = ranking(140);
 
-    // The first frame draws the end of the animation, and the second ends it.
     runFrame();
     chart.resize(400, 141);
     runFrame();
@@ -155,7 +151,6 @@ test('a ranking reports the same band in a short plot as in a tall one', () => {
 
 for (const kind of ['line', 'ranking'] as const) {
     test(`a ${kind} starts from its sketch once, and later updates are Chart.js's own`, (t) => {
-        // An outline with a line and one bar, over the whole plot.
         const sketched = { getBoundingClientRect: () => box(40, 60, 200, 60) };
 
         Object.assign(globalThis, {
@@ -190,7 +185,6 @@ for (const kind of ['line', 'ranking'] as const) {
                 chart
                     .getDatasetMeta(0)
                     .data.map((each) => each.getProps(['x', 'y'], true)[line ? 'y' : 'x']);
-            // The time each point's animation takes, in a kind of update.
             const lasts = () =>
                 ['default', 'active', 'resize', 'show', 'hide'].map(
                     (mode) =>
@@ -212,7 +206,6 @@ for (const kind of ['line', 'ranking'] as const) {
         const edge = readSketch(canvas, kind)!;
         const { x, y } = chart.scales as { x: ChartJS.Scale; y: ChartJS.Scale };
 
-        // The animation starts at the frame after the draw.
         runFrame(0);
         assert.deepEqual(
             at().map(Math.round),
@@ -224,12 +217,9 @@ for (const kind of ['line', 'ranking'] as const) {
         assert.deepEqual(at(), end());
         runFrame();
 
-        // A resize puts the points in place at once.
         chart.resize(300, 100);
         assert.deepEqual(at(), end());
 
-        // New data, a hover and a hidden series take the time they take on a
-        // chart that landed on nothing.
         chart.data.datasets[0]!.data = [36, 12, 24];
         chart.update();
         runFrame(0);
@@ -241,8 +231,10 @@ for (const kind of ['line', 'ranking'] as const) {
     });
 }
 
-// A line through `values`, one a year, on the value axis `ordinal` picks.
-const line = (values: number[], options: { ordinal?: boolean; spark?: boolean }) =>
+const line = (
+    values: number[],
+    options: { ordinal?: boolean; spark?: boolean; valueAxis?: ValueAxis },
+) =>
     new chartjs.Chart(context(240), {
         type: 'line',
         platform: class extends chartjs.BasicPlatform {
@@ -279,6 +271,62 @@ test('a line of ranks has whole ticks from 1 at its top, and a line of amounts r
 
     assert.equal(y!.min, 0);
     assert.equal(y!.getPixelForValue(0), y!.bottom);
+});
+
+test('a line keeps the bounds its author fixed, and a log axis runs between powers of ten', () => {
+    const axis = (values: number[], valueAxis: ValueAxis, spark = false) => {
+        const { y } = line(values, { valueAxis, spark }).scales;
+
+        return { y: y!, ticks: y!.ticks.map(({ value }) => Number(value.toPrecision(3))) };
+    };
+    const fixed = axis([60, 80], { min: 50, max: 100 });
+
+    assert.deepEqual([fixed.y.min, fixed.y.max], [50, 100]);
+    assert.equal(axis([60, 80], { min: 50 }).y.min, 50);
+    assert.equal(axis([60, 80], { max: 100 }).y.min, 0);
+
+    for (const [values, stated, low, high, ticks] of [
+        [[3, 40_000], {}, 1, 100_000, [1, 10, 100, 1000, 10_000, 100_000]],
+        [[0.002, 900_000], {}, 0.001, 1_000_000, [0.001, 0.1, 10, 1000, 100_000]],
+        [[20, 60], {}, 10, 100, [10, 17.8, 31.6, 56.2, 100]],
+        [[10, 10], {}, 1, 100, [1, 10, 100]],
+        [[20, 4000], { min: 5, max: 5000 }, 5, 5000, [10, 100, 1000]],
+    ] as [number[], ValueAxis, number, number, number[]][]) {
+        for (const spark of [false, true]) {
+            const drawn = axis(values, { log: true, ...stated }, spark);
+
+            assert.ok(Math.abs(drawn.y.min / low - 1) < 1e-9, String(values));
+            assert.ok(Math.abs(drawn.y.max / high - 1) < 1e-9, String(values));
+            if (!spark) assert.deepEqual(drawn.ticks, ticks);
+        }
+    }
+
+    assert.deepEqual(
+        axis([0.002, 0.007], { log: true }).y.ticks.map(({ label }) => label),
+        ['0.001', '0.00178', '0.0032', '0.0056', '0.01'],
+    );
+    assert.deepEqual(
+        axis([1002, 1008], { log: true, min: 1000, max: 1010 }).y.ticks.map(({ label }) => label),
+        ['1.0000K', '1.0025K', '1.0050K', '1.0075K', '1.0100K'],
+    );
+    assert.deepEqual(
+        axis([1002, 1008], { min: 1000, max: 1010 }).y.ticks.map(({ label }) => label),
+        ['1.000K', '1.005K', '1.010K'],
+    );
+
+    const long = axis([3, 40_000], { log: true }).y as unknown as {
+        ticks: unknown[];
+        _computeGridLineItems: (area: unknown) => unknown[];
+        chart: { chartArea: unknown };
+    };
+
+    assert.equal(long._computeGridLineItems(long.chart.chartArea).length, long.ticks.length);
+
+    const { y } = axis([1, 10, 100], { log: true });
+
+    assert.match(String((y.options as { title?: { text: string } }).title?.text), /log scale$/);
+
+    assert.ok(Math.abs(y.getPixelForValue(10) - (y.top + y.bottom) / 2) < 1e-6);
 });
 
 test('a sparkline of ranks has the first rank at its top', () => {

@@ -1,19 +1,13 @@
-// Gives Studio cards stored without a component reference their `ref` and
-// `frame`, in `conversation.data` and `share.data`, so they can be shared
-// live. src/lib/studio/cardRefMatch.ts holds the matching rule and
-// db/card-ref-backfill.ts the queries. docs/development.md says how to run
-// it.
+// Gives Studio cards stored without a component reference their `ref` and `frame`, so they can be
+// shared live. docs/development.md says how to run it.
 //
-//   node scripts/backfill-card-refs.ts                # dry run: report only
-//   node scripts/backfill-card-refs.ts --validate     # validation only
-//   node scripts/backfill-card-refs.ts --write        # write matched cards
+// node scripts/backfill-card-refs.ts # dry run: report only
+// node scripts/backfill-card-refs.ts --validate # validation only
+// node scripts/backfill-card-refs.ts --write # write matched cards
 //
-// It reads the database from DATABASE_URL, or from the WEBSITE_DB_* Cloud
-// SQL variables the runtime uses, and component revisions from
-// SEARCH_API_BASE. The dev apis admits only invokers, so against dev that is
-// http://localhost:8083 behind `gcloud run services proxy dfo-dev-apis
-// --region northamerica-northeast1 --project dev-fin-observatory --port 8083`
-// (docs/development.md, "Reach the dev APIs").
+// Connects through DATABASE_URL or the WEBSITE_DB_* Cloud SQL variables, and reads component
+// revisions from SEARCH_API_BASE. The dev apis admits only invokers (docs/development.md, "Reach
+// the dev APIs").
 import { parseArgs } from 'node:util';
 
 import type { Pool } from 'pg';
@@ -63,7 +57,6 @@ const USAGE = `usage: node scripts/backfill-card-refs.ts [--validate | --write [
                          validation finds no wrong match over ${MIN_VALIDATED} or more cards
   --override-validation  with --write, write even when validation refuses`;
 
-/** Reads component revisions from their saved drawings, each one once. */
 const componentReader = (base: string): ReadComponent => {
     const reads = new Map<string, Promise<ComponentRead | null>>();
 
@@ -151,8 +144,6 @@ const tally = <Key extends string>(keys: Key[]): string =>
 const share = (part: number, whole: number): string =>
     whole ? `${part} (${((100 * part) / whole).toFixed(1)}%)` : String(part);
 
-// Runs the match over every distinct component revision a stored card
-// names, and reports how often it recovers that revision.
 const validate = async (pool: Pool, read: ReadComponent): Promise<boolean> => {
     const known = new Map<string, Parameters<typeof validateCard>[0]>();
 
@@ -201,8 +192,7 @@ const validate = async (pool: Pool, read: ReadComponent): Promise<boolean> => {
     return allowed;
 };
 
-// Matches every card without `ref`, row by row, and writes the matches
-// when `write` is set.
+// Matches every card without `ref`, and writes the matches when `write` is set.
 const backfill = async (pool: Pool, read: ReadComponent, write: boolean): Promise<void> => {
     for (const table of TABLES) {
         const unmatched: UnmatchedReason[] = [];

@@ -39,21 +39,17 @@ import {
 import { anchorsOf, answeringTurn } from '@/lib/studio/questions';
 import { themeVars } from '@/lib/studio/theme';
 
-// The landing prompt's move into the dock: 0.9 s after 0.1 s (--ws-dur and
-// --ws-delay), with a margin for the transition's own end event.
+// --ws-delay (0.1 s) and --ws-dur (0.9 s), with a margin for the transition's end event.
 const TRAVEL_MS = 1100;
 
-// The longest wait for the landed copy's fade to end (.travel[data-fading]).
 const FADE_MAX_MS = 300;
 
-/** A CSS time (`0.9s`, `100ms`) in ms. */
 const cssMs = (value: string): number => {
     const time = value.trim();
 
     return time.endsWith('ms') ? parseFloat(time) : parseFloat(time) * 1000;
 };
 
-/** Px per design px: rem() scales with the root font. */
 const designUnit = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
 
 const useDesignUnit = () =>
@@ -76,7 +72,6 @@ const place = (node: HTMLElement, rect: Rect) => {
     node.style.height = `${rect.height}px`;
 };
 
-/** The dock's resting box with the panel open (beside the canvas) or not. */
 const arrival = (besidePanel: boolean): Rect => {
     const unit = designUnit();
 
@@ -89,34 +84,27 @@ const arrival = (besidePanel: boolean): Rect => {
 };
 
 /**
- * A copy of the landing's prompt that travels from its place to the dock's
- * box while the landing leaves. The dock is laid out, hidden, from the start
- * of the move, so the copy heads for the box it lands on from its first
- * frame. At TRAVEL_MS the dock shows (`onLanded`) and the copy fades away
- * over it (`onDone` once gone).
+ * A copy of the landing's prompt that travels to the dock's box while the landing leaves. The dock
+ * is laid out, hidden, from the start of the move, so the copy heads for the box it lands on from
+ * its first frame. At TRAVEL_MS the dock shows (`onLanded`) and the copy fades away over it
+ * (`onDone` once gone).
  */
 const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () => void }) => {
     const { query, inputRef } = useStudioModel().drafts;
-    // The question as it left the landing.
     const [text] = useState(query);
     const { panelOpen, overlay } = usePromptShell();
     const besidePanel = panelOpen && !overlay;
     const box = useRef<HTMLDivElement>(null);
-    // The question in the landing field's type, and in the dock's.
     const fromText = useRef<HTMLSpanElement>(null);
     const toText = useRef<HTMLSpanElement>(null);
-    // When the move lands, and the box it heads for.
     const lands = useRef(0);
     const target = useRef<Rect | null>(null);
-    // A copy of the dock's rows, drawn inside the travelling box.
     const rows = useRef<HTMLElement | null>(null);
 
-    // Draws the dock's own rows inside the travelling box, laid out as the
-    // dock lays them out, so the box shows what the dock shows before it
-    // lands and the two match when it does. The copy carries no surface and
-    // no question: the box is the surface, and the two lines of text above
-    // are the question. The first copy fades in as the move starts; a copy
-    // taken after the dock changed takes its place at once.
+    // Draws the dock's rows inside the travelling box, so the two match when it lands. The copy has
+    // no surface and no question: the box is the surface, and the two lines of text above are the
+    // question. The first copy fades in, and a copy taken after the dock changed takes its place at
+    // once.
     const drawRows = (node: HTMLElement, dock: HTMLElement) => {
         const frame = dock.parentElement;
         const copy = frame?.cloneNode(true);
@@ -136,7 +124,6 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
             'visibility',
             'hidden',
         );
-        // The copy is not the dock's box, which this move heads for.
         surface?.removeAttribute('data-dock-box');
 
         if (surface) {
@@ -167,9 +154,8 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
         }
     };
 
-    // Heads for `rect`, and says whether that changed the target. A new
-    // target mid-move takes the time the move has left, with no delay, so the
-    // copy lands when the dock shows.
+    // Heads for `rect`, and says whether that changed the target. A new target mid-move takes the
+    // time the move has left, so the copy lands when the dock shows.
     const head = (node: HTMLElement, rect: Rect): boolean => {
         const last = target.current;
 
@@ -210,10 +196,8 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
 
         place(node, from);
 
-        // The question starts in the landing field's type, over the field's
-        // own text, and ends in the dock's type, where the dock's head row
-        // draws it. Each copy of the line carries a transform between the
-        // two places and sizes, and the two cross-fade.
+        // The question starts over the landing field's text, in its type, and ends where the dock's
+        // head row draws it. Two copies of the line, one in each type, cross-fade as they move.
         const look = getComputedStyle(field);
         const inner = node.getBoundingClientRect();
         const line = field.getBoundingClientRect();
@@ -230,9 +214,8 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
             width: `${field.clientWidth}px`,
         });
 
-        // The lines' layout offsets, which no transform moves: a transition
-        // from an earlier run of this effect may still hold one line over
-        // the other.
+        // Layout offsets, which no transform moves: a transition from an earlier run of this effect
+        // may still show one line over the other.
         const scale = parseFloat(getComputedStyle(dockType).fontSize) / parseFloat(look.fontSize);
         const dx = dockType.offsetLeft - landingType.offsetLeft;
         const dy =
@@ -243,7 +226,6 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
         dockType.style.transform = `translate(${-dx}px, ${-dy}px) scale(${1 / scale})`;
         dockType.style.opacity = '0';
 
-        // Read layout once so the start rect is committed before the move.
         void node.offsetWidth;
         node.dataset.moving = '';
         landingType.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
@@ -251,7 +233,6 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
         dockType.style.removeProperty('transform');
         dockType.style.removeProperty('opacity');
 
-        // The move runs on the Studio's clock: --ws-delay, then --ws-dur.
         const clock = getComputedStyle(node);
 
         lands.current =
@@ -259,8 +240,6 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
             cssMs(clock.getPropertyValue('--ws-delay')) +
             cssMs(clock.getPropertyValue('--ws-dur'));
 
-        // The copy stands in for the landing's prompt, which hides while
-        // the landing fades, so one prompt shows at a time.
         const landing = inputRef.current?.closest('form');
 
         landing?.style.setProperty('visibility', 'hidden');
@@ -273,8 +252,8 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
         };
         const landed = window.setTimeout(() => {
             onLanded();
-            // The dock's identical shadow lies under the copy, so the copy's
-            // own goes at once and the two do not double while it fades.
+            // The dock's identical shadow lies under the copy, so the copy's goes at once and the
+            // two do not double while it fades.
             node.style.removeProperty('transition-delay');
             node.style.removeProperty('transition-duration');
             node.style.boxShadow = 'none';
@@ -290,9 +269,8 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
             node.removeEventListener('transitionend', finish);
             landing?.style.removeProperty('visibility');
 
-            // React runs this effect twice in development. The second run
-            // measures from the landing's field again, so the first leaves
-            // no move, target or text transform behind.
+            // React runs this effect twice in development. The second run measures from the
+            // landing's field again, so the first leaves no move, target or text transform behind.
             delete node.dataset.moving;
             target.current = null;
             node.style.removeProperty('transition-delay');
@@ -305,9 +283,6 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // Heads for the dock's box, following it if it changes on the way (the
-    // panel opening on a reopened conversation); without a box, for the
-    // dock's resting place beside the panel or not.
     useLayoutEffect(() => {
         const node = box.current;
 
@@ -327,8 +302,6 @@ const LandingTravel = ({ onLanded, onDone }: { onLanded: () => void; onDone: () 
             const rect = dock?.getBoundingClientRect();
 
             if (dock && rect && rect.height > 0) {
-                // The remaining duration is set before the shadow changes,
-                // so the shadow rides the same remaining time.
                 const moved = head(node, {
                     left: rect.left,
                     top: rect.top,
@@ -416,24 +389,18 @@ const PromptStage = () => {
         report,
     } = shell;
     const unit = useDesignUnit();
-    // The page turn of the question being answered (answeringTurn).
     const answering = answeringTurn(model.chat.messages, model.chat.thinking);
-    // The cards the running turn announced (useChat), drawn as placeholders.
     const coming = model.chat.coming;
     const viewPlanIds = useMemo(() => new Set(links.plans.flatMap((plan) => plan.cards)), [links]);
     const litIds = useMemo(
         () => litCards({ state, panelOpen, planOf: links.planOf, plans: links.plans }),
         [state, panelOpen, links],
     );
-    // Fresh cards are placed against the width they will have once the panel
-    // opens by itself, on the first card.
     const reserveRight =
         !overlay && !state.focus && state.panelChoice === null && !panelOpen
             ? (PANEL_WIDTH + SHELL_GUTTER) * unit
             : 0;
 
-    // A card's `More info` or `View plan` opens its page, and the panel too
-    // when it was closed.
     const reportCardOpens = useCallback(
         (page: 'card' | 'plan') => {
             if (!panelOpen) report('studio.panel', { action: 'open', how: 'card' });
@@ -444,9 +411,8 @@ const PromptStage = () => {
     const planOf = links.planOf;
     const { titleOf } = canvas;
     const editId = editTarget?.id ?? null;
-    // The card each question was asked about, by turn (the prompt's
-    // `cardId`). Held while its content holds, so a message that changes no
-    // anchor leaves the canvas props alone.
+    // The card each question was asked about, by turn. The object is kept while its content stays
+    // the same, so a message that changes no anchor leaves the canvas props alone.
     const found = useMemo(() => anchorsOf(model.chat.messages), [model.chat.messages]);
     const [anchors, setAnchors] = useState(found);
 
@@ -454,9 +420,8 @@ const PromptStage = () => {
         setAnchors(found);
     }
 
-    // A selected card shows its page in a panel that shows, and clearing
-    // the selection returns to the page under it. A closed panel stays
-    // closed: over a narrow window it would cover the card just pressed.
+    // A closed panel stays closed when a card is selected: over a narrow window it would cover the
+    // card just pressed.
     const selectCard = useCallback(
         (id: string | null) => {
             if (id === editId) return;
@@ -516,9 +481,6 @@ const PromptStage = () => {
         ],
     );
 
-    // The landing's prompt travels into the dock from the moment the
-    // landing starts to leave (`moving`), then fades away over the shown dock
-    // (`fading`).
     const [travel, setTravel] = useState<'moving' | 'fading' | null>(null);
     const [seenLeaving, setSeenLeaving] = useState(leaving);
 
@@ -533,8 +495,8 @@ const PromptStage = () => {
     useEscape(
         ESCAPE_OVERLAY_PANEL,
         () => {
-            // The closing panel turns inert and drops the focus it holds, so
-            // focus goes back to the toggle that opened it.
+            // The closing panel turns inert and drops the focus inside it, so focus goes back to
+            // the toggle that opened it.
             if (panelRef.current?.contains(document.activeElement)) {
                 document.querySelector<HTMLElement>(`[aria-controls="${PANEL_ID}"]`)?.focus();
             }
@@ -551,8 +513,8 @@ const PromptStage = () => {
         startNew(() => report('studio.new_session', { how }));
 
     const docked = mode !== 'start';
-    // One callback for the life of the shell, so a re-render never detaches
-    // the root while children's layout effects read it.
+    // One callback for the life of the shell, so a re-render never detaches the root while
+    // children's layout effects read it.
     const sectionNode = useCallback(
         (node: HTMLElement | null) => {
             sectionRef.current = node;
@@ -561,8 +523,8 @@ const PromptStage = () => {
         [sectionRef, rootRef],
     );
 
-    // The header's text buttons on a desktop and the phone's `More actions`
-    // menu read this one list, so the two cannot drift.
+    // The header's text buttons on a desktop and the phone's `More actions` menu read this one
+    // list.
     const sessionActions: (MoreMenuItem & { id: 'customize' | 'share' })[] = [
         {
             id: 'customize',
@@ -597,9 +559,7 @@ const PromptStage = () => {
             <Header
                 variant="studio"
                 onBack={mode === 'start' ? undefined : () => newSession('back')}
-                // A phone has room for the session title alone, in place of
-                // the bar's own `Studio`. The bar settles once, as the move
-                // into the workspace starts.
+                // A phone has room for the session title alone, in place of the bar's `Studio`.
                 title={docked && phone ? '' : undefined}
                 titleAfter={docked ? <TopBarTitle compact={phone} /> : undefined}
                 tools={
@@ -644,8 +604,8 @@ const PromptStage = () => {
                     examples={examples}
                     inputRef={inputRef}
                     history={account ? landingHistory.history : null}
-                    openingId={landingHistory.openingId}
-                    onOpenHistory={landingHistory.openHistory}
+                    reading={landingHistory.reading}
+                    onOpenSaved={landingHistory.open}
                     leaving={leaving}
                     wall={walled ? <GuestWall prompts={guestPrompts} /> : null}
                 />
@@ -669,8 +629,7 @@ const PromptStage = () => {
                             <div
                                 className={styles.board}
                                 style={themeVars(theme) as CSSProperties}
-                                // Its cards carry the focus stops; an empty board
-                                // is no stop of its own.
+                                // Its cards have the focus stops, so an empty board is no stop.
                                 tabIndex={-1}
                             >
                                 <Whiteboard
@@ -701,8 +660,6 @@ const PromptStage = () => {
                             id={PANEL_ID}
                             className={styles.panel}
                             aria-label="This session"
-                            // The closed panel keeps its place off the stage and
-                            // its contents out of the focus order.
                             inert={!panelOpen}
                         >
                             <SessionPanel />
@@ -723,7 +680,8 @@ const PromptStage = () => {
                     shareData={shareData}
                     cardTitleOf={canvas.titleOf}
                     createShare={save.createShare}
-                    buildSnapshot={save.buildSnapshot}
+                    shareSnapshot={save.shareSnapshot}
+                    publicSnapshot={save.publicSnapshot}
                     guest={guest}
                     onClear={clear}
                     onSignIn={putAside}
@@ -736,9 +694,8 @@ const PromptStage = () => {
 };
 
 /**
- * The Prompt layout: the canvas under the top bar, the prompt dock floating
- * over its foot and the session panel at the right. shellFor picks it
- * for the prompt variant on an unshared page, so nothing here is read-only.
+ * shellFor picks this layout for the prompt variant on an unshared page, so nothing here is
+ * read-only.
  */
 const PromptShell = () => (
     <PromptShellProvider>

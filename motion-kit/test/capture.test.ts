@@ -1,9 +1,4 @@
-/**
- * Page capture: the page spec's validation, the sanitiser's leak check, and
- * captures of a small fixture page served from this process, so the tests
- * need Chrome (or CHROMIUM_PATH) but not the site. The browser tests skip
- * when no browser starts, and fail under CI.
- */
+/** The browser tests need Chrome (or CHROMIUM_PATH) but not the site. */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -264,7 +259,6 @@ test('a fixture page captures as static markup and the CSS its states use', asyn
         assert.deepEqual(htmlLeaks(html), []);
         assert.doesNotMatch(html, /<script|<canvas|<iframe|<noscript|\son[a-z]+=/i);
         assert.doesNotMatch(html, /(?:src|href)="(?!data:|#)/);
-        // The canvas's pixels, as an image of the size it was laid out at.
         assert.match(html, /<img class="chart" [^>]*src="data:image\/png;base64,/);
         assert.match(html, /src="data:image\/png;base64,[^"]+" alt=""/);
         assert.match(html, /^<div class="dfo-ui" data-viewport="800x600" data-state="\w+"/);
@@ -282,14 +276,11 @@ test('a fixture page captures as static markup and the CSS its states use', asyn
     assert.match(filled, /<textarea class="note"[^>]*>a &lt;note&gt;<\/textarea>/);
     assert.match(filled, /class="tick" type="checkbox"[^>]*checked=""/);
     assert.doesNotMatch(start, /checked/);
-    // The list's children move up by its scroll; the body's by the window's,
-    // and the fixed bar stays where it shows.
     assert.match(filled, /<p style="translate: 0px -50px;">one/);
     assert.match(
         filled,
         /<div class="tile" data-v="tile" data-mk-hover="" style="translate: 0px -40px;">/,
     );
-    // A style rewritten for its url() keeps the shift.
     assert.match(
         filled,
         /<div class="banner" style="background-image: url\(&quot;data:image\/png;base64,[^"]+; translate: 0px -40px;">/,
@@ -331,7 +322,6 @@ test('a fixture page captures as static markup and the CSS its states use', asyn
         'html',
     );
 
-    // The preview plays the capture's cue sheet on the state it opens.
     const page = await browser.newPage();
 
     try {
@@ -342,13 +332,11 @@ test('a fixture page captures as static markup and the CSS its states use', asyn
         assert.equal(await page.locator('#error').textContent(), '');
         assert.equal(await page.locator('#state').inputValue(), 'filled');
         assert.equal(await page.locator('[data-v="field"]').inputValue(), 'Kenya');
-        // The runtime places a hook where the capture saw it, scrolled.
         const placed = (await page.evaluate(
             `film.box(document.querySelector('[data-v="tile"]')).y`,
         )) as number;
         const fit = Math.min(1920 / 800, 1080 / 600);
 
-        // Within two px of the page; ignoring the scroll puts it 40 px off.
         assert.ok(
             Math.abs(placed - (1080 - 600 * fit) / 2 - boxes.tile!.filled!.y * fit) < 2 * fit,
             `placed at ${placed}`,
@@ -362,11 +350,8 @@ test('a fixture page captures as static markup and the CSS its states use', asyn
 
         assert.ok(Math.abs(pinned - 20 * fit) < 2 * fit, `pinned at ${pinned}`);
 
-        // The cue `in` the other state is left out.
         assert.ok(await page.locator('[data-v="field"]').isVisible());
 
-        // In its own state the `remove` hides the field from 1 s, and
-        // scrubbing back before it shows the field again.
         const scrub = (t: number) =>
             page.locator('#scrub').evaluate((input: HTMLInputElement, value) => {
                 input.value = String(value);

@@ -17,20 +17,6 @@ import { addressLabelOf } from './blocks.ts';
 import { corpusHref } from './href.ts';
 import { FIGURE_SVG_MAX_BYTES, sanitiseSvg } from './svg.ts';
 
-/**
- * The remark plugins that read the corpus contract's block syntax (GitHub
- * alerts, `:::tabs` lines, Mermaid fences) and rewrite its relative links.
- * They emit elements named `docs-*`, which the renderer maps to components:
- * `docs-callout` (`data-kind`, and `data-title` when the alert opens with a
- * bold line), `docs-tabs`, `docs-tab` (`data-label`) and `docs-mermaid`
- * (`data-source`), `docs-address` (`data-address`, `data-label`) and
- * `docs-figure` (`data-wide-svg` and `data-narrow-svg`, the sanitised markup
- * of its two drawings, and `data-stepped` when the figure builds step by
- * step), and `docs-note`, a phrase with a note shown on hover or focus.
- */
-
-/** The address block remarkAddress folds a fence into; remark-rehype draws
- *  it as the element its `data.hName` names. */
 export type DocsAddressNode = Node & {
     type: 'docsAddress';
     data: Data & {
@@ -66,10 +52,8 @@ const plainText = (node: Nodes): string =>
           : '';
 
 /**
- * `> [!WARNING]` as the first line of a block quote: the marker goes, and the
- * quote renders as a `docs-callout` element with the kind. The corpus build
- * writes an admonition's title as a bold line straight after the marker, so a
- * first paragraph that opens with a bold run on a line of its own becomes the
+ * The corpus build writes an admonition's title as a bold line straight after the `[!WARNING]`
+ * marker, so a first paragraph that opens with a bold run on a line of its own becomes the
  * callout's title.
  */
 export const remarkAlerts = () => (tree: Root) => {
@@ -134,8 +118,6 @@ export const OPEN = /^:::tabs\s*$/;
 export const CLOSE = /^:::\s*$/;
 export const TAB = /^::tab\{label="([^"]*)"\}\s*$/;
 
-/** The text of a paragraph that is one line of text, or `""`: the form a tab
- *  line takes once parsed. */
 export const lineOf = (node: RootContent | undefined): string =>
     node?.type === 'paragraph' && node.children.length === 1 && node.children[0]?.type === 'text'
         ? node.children[0].value.trim()
@@ -168,12 +150,11 @@ const foldTabs = (children: RootContent[]): void => {
             cursor += 1;
         }
 
-        // Unclosed, or nothing labelled: the lines stay as text.
         if (!panels.length || cursor >= children.length) {
             continue;
         }
 
-        // mdast has no tab node; the fold builds one that only `data.hName` names.
+        // mdast has no tab node, so this one is named only by `data.hName`.
         children.splice(index, cursor - index + 1, {
             type: 'docsTabs',
             data: { hName: 'docs-tabs' },
@@ -182,9 +163,7 @@ const foldTabs = (children: RootContent[]): void => {
     }
 };
 
-/** `:::tabs` / `::tab{label="…"}` / `:::` lines, found after parsing (no
- *  remark-directive), folded into `docs-tabs` and `docs-tab` elements at every
- *  level, since tab sets sit inside list items. */
+/** Found after parsing at every level, since tab sets sit inside list items. */
 export const remarkTabs = () => (tree: Root) => {
     walk(tree, (node) => {
         if ('children' in node && node.type !== 'paragraph') {
@@ -193,8 +172,6 @@ export const remarkTabs = () => (tree: Root) => {
     });
 };
 
-/** A `mermaid` fence becomes a `docs-mermaid` element holding its source, in
- *  place of the code block, ahead of the highlighter. */
 export const remarkMermaid = () => (tree: Root) => {
     walk(tree, (node) => {
         if (!('children' in node)) {
@@ -203,12 +180,10 @@ export const remarkMermaid = () => (tree: Root) => {
 
         node.children.forEach((child, index) => {
             if (child.type === 'code' && child.lang === 'mermaid') {
-                // mdast has no diagram node; this one is named only by `data.hName`.
                 (node.children as RootContent[])[index] = {
                     type: 'docsMermaid',
                     data: {
                         hName: 'docs-mermaid',
-                        // As a code block's text, which ends in a newline.
                         hProperties: { 'data-source': `${child.value}\n` },
                     },
                     children: [],
@@ -220,8 +195,6 @@ export const remarkMermaid = () => (tree: Root) => {
 
 const FIGURE_KEYS = ['wide', 'narrow', 'alt', 'stepped'] as const;
 
-/** The key and value lines of a `figure` fence, resolved for the page `file`
- *  (a path relative to the corpus root). Throws an error naming the page. */
 const readFigureFence = (value: string, file: string) => {
     const fields = new Map<string, string>();
 
@@ -277,8 +250,7 @@ const readFigureFence = (value: string, file: string) => {
     };
 };
 
-// The phrasing a step of a stepped figure may hold. A step's sentence sits
-// beside a button that already speaks it, so it holds nothing a reader could
+// A step's sentence sits beside a button that already speaks it, so it has nothing a reader could
 // focus or follow.
 const STEP_PHRASING = new Set(['text', 'emphasis', 'strong', 'delete', 'inlineCode']);
 
@@ -286,9 +258,6 @@ const isStepPhrasing = (node: Nodes): boolean =>
     STEP_PHRASING.has(node.type) &&
     (!('children' in node) || node.children.every((child) => isStepPhrasing(child)));
 
-/** The steps of a stepped figure, checked: each item one paragraph of text,
- *  emphasis and code, drawn tight (no `<p>` inside the item) and carrying
- *  its plain text as `data-step-text`. Throws an error naming the page. */
 const readSteps = (list: List, page: string): void => {
     list.spread = false;
 
@@ -313,8 +282,6 @@ const readSteps = (list: List, page: string): void => {
     });
 };
 
-/** The text of the figure file at `name` (a path inside the corpus at
- *  `dir`), sanitised for the page (svg.ts). Throws an error naming the page. */
 const readFigureSvg = (
     dir: string,
     page: string,
@@ -350,16 +317,10 @@ const readFigureSvg = (
     }
 };
 
-/** A `figure` fence (`wide`, `narrow`, `alt` and optional `stepped` lines)
- *  becomes a `docs-figure` element carrying the markup of its two SVG files,
- *  read from the corpus version at `dir` as the page compiles, resolved
- *  against the page and sanitised (svg.ts), with the alt text as each
- *  drawing's label. Each drawing's ids take a prefix unique on the page.
- *  With `stepped: true` the ordered list right after the fence moves inside
- *  the element as its steps (readSteps). A paragraph that is wholly italic,
- *  right after the fence (or after the steps), moves inside it as a
- *  `figcaption`. An invalid fence, step or file throws an error that names
- *  the page. */
+/** A `figure` fence has `wide`, `narrow`, `alt` and optional `stepped` lines. With `stepped:
+ *  true` the ordered list right after the fence becomes its steps. A wholly italic paragraph
+ *  after the fence or its steps becomes its `figcaption`. An invalid fence, step or file throws
+ *  an error that names the page. */
 export const remarkFigure =
     ({ dir }: { dir: string }) =>
     (tree: Root, file: { path: string }) => {
@@ -417,7 +378,6 @@ export const remarkFigure =
                     children: emphasis.children,
                 };
 
-                // mdast has no figure node; this one is named only by `data.hName`.
                 children.splice(index, (stepped ? 2 : 1) + (caption ? 1 : 0), {
                     type: 'docsFigure',
                     data: {
@@ -434,8 +394,7 @@ export const remarkFigure =
         });
     };
 
-/** A `text` fence holding only an address a reader pastes elsewhere
- *  (blocks.ts) becomes a `docs-address` element, ahead of the highlighter. */
+/** Must run ahead of the highlighter. */
 export const remarkAddress = () => (tree: Root) => {
     walk(tree, (node) => {
         if (!('children' in node)) {
@@ -461,19 +420,12 @@ export const remarkAddress = () => (tree: Root) => {
     });
 };
 
-// A bracketed phrase at the end of a text run, straight before a footnote
-// reference: `[across publishers][^note]`.
+// A bracketed phrase straight before a footnote reference: `[across publishers][^note]`.
 const NOTE_PHRASE = /\[([^[\]]+)\]$/;
 
 /**
- * `[phrase][^name]` becomes a `docs-note` element: the phrase, which shows
- * the footnote's text on hover or focus, then that text, each in a `span`.
- * GFM parses the bracketed phrase as plain text, so a renderer without this
- * plugin shows it in brackets with a numbered footnote. A footnote used only
- * by notes leaves the page's footnote list; a reference with no phrase
- * before it stays a footnote. A note's footnote is one paragraph, since the
- * note sits inside a sentence; any other footnote used as a note throws an
- * error naming the page.
+ * `[phrase][^name]` shows its footnote on hover or focus. A note's footnote is one paragraph, since
+ * the note sits inside a sentence, and any other throws an error naming the page.
  */
 export const remarkNotes =
     ({ dir }: { dir: string }) =>
@@ -558,8 +510,6 @@ const rewriteLinks = (tree: Root, file: string) => {
     });
 };
 
-/** Relative links and images resolved to absolute `/docs` URLs, against the
- *  path of the file being compiled inside the corpus at `dir`. */
 export const remarkCorpusLinks =
     ({ dir }: { dir: string }) =>
     (tree: Root, file: { path: string }) =>

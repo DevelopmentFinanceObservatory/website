@@ -21,7 +21,6 @@
     letter-spacing: -0.02em;
 }
 
-// House inputs: white face, sage hairline, Outfit 500 (the landing prompt).
 .input,
 .textarea,
 .titleArea {
@@ -49,8 +48,6 @@
     }
 }
 
-// Multi-line fields (note, text-card body) grow with their content — no
-// resize handle, no inner scroll until the modal itself would overflow.
 .textarea {
     min-height: rem(96);
     max-height: 50vh;
@@ -58,8 +55,6 @@
     field-sizing: content;
 }
 
-// The title field: a short wrapping textarea (titles are one logical line
-// but may be long) — same face as .input.
 .titleArea {
     min-height: rem(60);
     resize: none;

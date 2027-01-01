@@ -63,7 +63,6 @@ test('sessionRecap: a turn refused for want of the session leaves its prompt out
 
     assert.equal(recap?.text, forkRecap(transcript.slice(0, 2)));
     assert.ok(!recap?.text.includes('and in 2021?'));
-    // A session left for any other reason recaps the whole transcript.
     assert.ok(sessionRecap(transcript)?.text.includes('and in 2021?'));
 });
 
@@ -88,6 +87,5 @@ test('sessionRecap: a refunded prompt and its note stay out of the recap', () =>
         sessionRecap(reopened)?.text,
         forkRecap([...reopened.slice(0, 2), ...reopened.slice(4)]),
     );
-    // Only the questions the user typed go beside the recap.
     assert.deepEqual(sessionRecap(reopened)?.questions, ['Health aid to Ghana', 'and in Kenya?']);
 });

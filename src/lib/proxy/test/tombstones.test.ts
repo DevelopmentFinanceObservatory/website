@@ -51,7 +51,6 @@ test('issued dataset links redirect to the v2 read, and explain a selection the 
 
 test('retired dataset reads expose recovery to keyed browsers on an allowed origin', async () => {
     const origin = 'https://preview.developmentfinance.org';
-    // A selection keeps the read from redirecting, so it answers the recovery.
     const path = `/api/v1/datasets/${dataset}/${version}?format=csv`;
 
     for (const [credential, value] of [

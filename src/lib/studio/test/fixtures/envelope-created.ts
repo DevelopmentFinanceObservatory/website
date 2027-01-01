@@ -1,8 +1,5 @@
 /**
- * A `component.created` `payload`, trimmed from a Studio transcript the ai
- * harness recorded (`studio_transcript.jsonl`, line_chart,
- * cmp_01M3KK0ZXJ24DJFK401ZVTW7MG), in the platform's resolved revision
- * envelope shape.
+ * Trimmed from a Studio transcript the ai harness recorded (`studio_transcript.jsonl`, line_chart).
  */
 export const envelopeCreated = {
     schema_version: 1,
@@ -58,8 +55,10 @@ export const envelopeCreated = {
     },
 };
 
-/** The same frame's own `provenance`, which the harness writes: its source id
- *  is the graph dcid, and its freshness is filled where the payload's is null. */
+/**
+ * The harness writes the frame's `provenance`: its source id is the graph dcid, and its freshness
+ * is filled where the payload's is null.
+ */
 export const envelopeCreatedFrameProvenance = {
     inputs: [
         {

@@ -1,10 +1,8 @@
 import { uuid } from './uuid.ts';
 
 /**
- * The idempotency keys of one screen's submits, by slot: the key a slot's
- * first try makes goes out again on every retry, until `forget` drops it. A
- * new share is a new slot, or the same slot of a newly opened dialog, so it
- * gets a key of its own.
+ * Every retry sends the key of the slot's first try, until `forget` drops it. A new share needs a
+ * new slot or a newly opened dialog.
  */
 export type ActionKeys = {
     of: (slot: string) => string;

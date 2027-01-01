@@ -16,23 +16,18 @@
     }
 }
 
-// The whole design is sized in rem off a width-driven root, so without a
-// ceiling a wide monitor simply zooms the site (at 3440px the root reaches
-// 43px and body copy 51px — QA-74). The root holds from $size-hd up; past
-// that the window only adds width, never size.
+// The design is sized in rem off a width-driven root, so without a ceiling a wide monitor simply
+// zooms the site. The root stops growing at $size-hd; past that the window only adds width.
 html {
     font-size: min(
         #{vw($browser-context)},
         #{math.div(strip-units($size-hd), map.get($widths, desktop)) * $browser-context}
     );
-
-    // What shows behind the safe areas and on overscroll.
     background-color: var(--color-bg);
 
-    // Every scroll region inherits this, so a bar shows wherever content
-    // overflows. A region that pans by drag hides its own bar. The thumb
-    // keeps 3:1 contrast (WCAG non-text) against --color-bg and
-    // --color-popup, which show through the transparent track.
+    // Every scroll region inherits this, so a bar shows wherever content overflows. The thumb keeps
+    // 3:1 contrast (WCAG non-text) against --color-bg and --color-popup, which show through the
+    // transparent track.
     scrollbar-color: var(--color-scrollbar) transparent;
 
     @include breakpoint(tablet) {
@@ -52,7 +47,6 @@ html {
     background-color: var(--color-bg);
 }
 
-// Keeps the footer pinned to the bottom on short pages.
 main {
     flex: 1 0 auto;
 }
@@ -61,10 +55,9 @@ body {
     font-family: var(--font-outfit);
     background-color: var(--color-bg);
 
-    // On body alone, so it passes to the viewport. Set on html as well,
-    // html's value would win, and a dialog's scroll lock (overflow: hidden
-    // on body) would keep the page scrollbar while adding a margin in its
-    // place, shifting the page 15 px sideways.
+    // On body alone, so it passes to the viewport. Set on html as well, html's value would win, and
+    // a dialog's scroll lock (overflow: hidden on body) would keep the page scrollbar while adding
+    // a margin in its place, shifting the page 15 px sideways.
     overflow-x: clip;
 }
 
@@ -74,8 +67,7 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
-// In the reset layer with _reset.scss, so the docs' layered focus rings and
-// box model outrank it.
+// In the reset layer with _reset.scss, so the docs' layered focus rings and box model outrank it.
 
 @layer reset {
     * {
@@ -88,7 +80,7 @@ body {
         box-sizing: border-box;
     }
 
-    // Script-focused containers take no ring; a component's own rule still wins.
+    // Script-focused containers take no ring; a component's rule still wins.
     [tabindex="-1"]:focus-visible {
         outline: none;
     }

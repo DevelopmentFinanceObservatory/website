@@ -1,7 +1,3 @@
-/**
- * The Roadmap page's addresses and the Released view's Markdown twin
- * (released.ts), over the fixture corpus's roadmap.
- */
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
@@ -59,8 +55,6 @@ test('a release or a filter the page writes on its first track reopens on that t
     const data = ROADMAP.tracks[0]!;
     const release = data.entries.find((e) => e.status === 'released')!;
     const category = release.categories![0]!;
-    // The first track's page leaves `tab` out; each write names it, as Roadmap.tsx's
-    // `alongside` does.
     const page = `${SITE_ORIGIN}/data/roadmap?view=released`;
     const written = {
         release: urlAfterWrite(page, 'release', release.id, { tab: data.id })!,
@@ -90,7 +84,6 @@ test('the twin query keeps known categories and refuses an unknown track', () =>
     assert.equal(query('tab=nowhere'), null);
 });
 
-/** Each `##` track and the `###` entries under it, with each entry's facts. */
 const outline = (markdown: string) =>
     markdown
         .split(/^## /m)

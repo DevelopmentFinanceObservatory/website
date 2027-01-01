@@ -1,10 +1,6 @@
 /**
- * The labelled sentences the evergreen threshold is fitted on, and their
- * replay. scripts/fit-evergreen.mjs packs the scored sentences of
- * labelled.json into groups, one sentence per line of a section text, sends
- * each group exactly as the routes send an artifact's text, and writes
- * recorded.json. ../evergreenReplay.test.ts replays recorded.json through
- * `decide` in CI.
+ * scripts/fit-evergreen.mjs sends the scored sentences of labelled.json in groups, exactly as the
+ * routes send an artifact's text, and writes recorded.json.
  */
 
 import {
@@ -25,30 +21,24 @@ export type Label = 'evergreen' | 'not_evergreen';
 
 export type Labelled = { id: string; text: string; label: Label; kind: string | null };
 
-/** A run of labelled sentences, one per line of `content`, which the fit
- *  sends as one artifact's section text. */
 export type Group = {
     ids: string[];
     content: string;
     spans: { id: string; start: number; end: number }[];
 };
 
-/** One request's digest and answers, as a recording keeps them. */
 export type RecordedRequest = { digest: string; answers: Record<string, unknown> };
 
-/** A group's requests, one per candidate of its content, in order. */
 export type RecordedGroup = { ids: string[]; content: string; requests: RecordedRequest[] };
 
 export type Recorded = { model: string; groups: RecordedGroup[] };
 
-/** Labelled sentences per group. It sets only how the fit's text is cut up,
- *  since each sentence goes in a request of its own. */
+/** It sets only how the fit's text is cut up, since each sentence goes in a separate request. */
 export const FIT_GROUP_SIZE = 20;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** labelled.json, narrowed. Throws on an entry that is not one. */
 export const readLabelled = (raw: unknown): Labelled[] => {
     if (!Array.isArray(raw)) {
         throw new Error('labelled.json is not a list.');
@@ -70,12 +60,12 @@ export const readLabelled = (raw: unknown): Labelled[] => {
     });
 };
 
-/** The labelled sentences that are scored. The questions' criteria quote
- *  the rest, so scoring them would test the model on its own examples. */
+/**
+ * The questions' criteria quote the rest, so scoring them would test the model on its own examples.
+ */
 export const scoredOf = (labelled: readonly Labelled[]): Labelled[] =>
     labelled.filter((item) => !EXAMPLE_SENTENCES.has(item.text));
 
-/** A recording's list of requests, narrowed. Throws when it is not one. */
 export const readRequests = (raw: unknown, where: string): RecordedRequest[] => {
     if (!Array.isArray(raw)) {
         throw new Error(`${where} has no requests.`);
@@ -90,7 +80,6 @@ export const readRequests = (raw: unknown, where: string): RecordedRequest[] => 
     });
 };
 
-/** recorded.json, narrowed. Throws when it is not one. */
 export const readRecorded = (raw: unknown): Recorded => {
     if (!isRecord(raw) || typeof raw.model !== 'string' || !Array.isArray(raw.groups)) {
         throw new Error('recorded.json is not { model, groups }.');
@@ -117,8 +106,6 @@ export const readRecorded = (raw: unknown): Recorded => {
     };
 };
 
-/** `items` in runs of `FIT_GROUP_SIZE`, in order, each sentence on its own
- *  line. */
 export const groupsOf = (items: readonly Labelled[]): Group[] => {
     const groups: Group[] = [];
 
@@ -142,8 +129,6 @@ export const groupsOf = (items: readonly Labelled[]): Group[] => {
     return groups;
 };
 
-/** The requests the routes would send for `content` as an artifact's
- *  section text, one per candidate, each with its digest. */
 export const groupRequests = (content: string) =>
     candidatesOf({ content }).map((candidate: Candidate) => {
         const request = evergreenRequest(candidate);
@@ -154,8 +139,6 @@ export const groupRequests = (content: string) =>
 const within = (span: { start: number; end: number }, at: { start: number; end: number }) =>
     at.start >= span.start && at.end <= span.end;
 
-/** Each sentence's highest refresh Noul over the candidates inside it, by
- *  id. */
 export const sentenceScores = (
     group: Group,
     requests: readonly RecordedRequest[],
@@ -178,18 +161,12 @@ export const sentenceScores = (
 };
 
 export type Replay = {
-    /** Evergreen sentences a refusal falls on. */
     falseBlocks: string[];
-    /** Sentences that are not evergreen and that no refusal falls on. */
     misses: string[];
-    /** Refusals outside every sentence, or pointing at another field. */
     stray: EvergreenRefusal[];
-    /** Requests `decide` found unanswered. */
     unanswered: number;
 };
 
-/** What `decide` at `thresholds` does with every recorded group of the
- *  scored sentences. */
 export const replay = (
     labelled: readonly Labelled[],
     recorded: Recorded,

@@ -1,34 +1,22 @@
-/**
- * A publisher's own series codes ("World Bank code DT.TDS.DEGG.CD"), as Get
- * Data's "About this answer" and Studio's More Info panel both name them.
- * Search serves them as `stat_vars.source_codes` and a card's description
- * as `about.source_codes` and on each drawn value, one shape in both: the
- * provenance issuing the code, the code, and `exact` when the code names
- * the whole of what lists it.
+/** A publisher's series code ("World Bank code DT.TDS.DEGG.CD"), in the one shape Search and a
+ *  card's description both serve. `exact` is true when the code names the whole of what lists it.
  */
 
 export type SourceCode = { provenance: string; code: string; exact?: boolean | null };
 
-/** Codes grouped by publisher. `exact` is true when each code names the
- *  whole of what lists it; otherwise that is built from them. Each
- *  publisher lists its first codes and counts the rest as `more`. */
+/** `exact` is true when each code names the whole of what lists it. Otherwise that is built from
+ *  them. `more` counts the codes a publisher does not list. */
 export type SourceCodeGroups = {
     exact: boolean;
     publishers: { publisher: string; codes: string[]; more: number }[];
 };
 
-/** A run of the sentence naming the codes: words, or one code. */
 export type SourceCodePart = { text: string } | { code: string };
 
-// The codes each publisher lists before the rest are counted as "more".
 const LISTED = 3;
 
-// The name for a publisher the caller cannot name.
 const UNNAMED = 'Source';
 
-/** The codes to name, grouped by the publisher `publisherOf` names for each
- *  provenance: the exact codes when any is exact, else every code. Null
- *  when there are none. */
 export const groupSourceCodes = (
     entries: readonly SourceCode[],
     publisherOf: (provenance: string) => string | null,
@@ -55,9 +43,8 @@ export const groupSourceCodes = (
           };
 };
 
-/** The sentence naming the codes, as parts: "World Bank code
- *  DT.TDS.DEGG.CD", or "Built from World Bank codes A, B and C" when no
- *  code names the whole. */
+/** "World Bank code DT.TDS.DEGG.CD", or "Built from World Bank codes A, B and C" when no code names
+ *  the whole. */
 export const sourceCodeParts = ({ exact, publishers }: SourceCodeGroups): SourceCodePart[] => {
     const parts: SourceCodePart[] = exact ? [] : [{ text: 'Built from ' }];
 
@@ -83,8 +70,6 @@ export const sourceCodeParts = ({ exact, publishers }: SourceCodeGroups): Source
     return parts;
 };
 
-/** The codes to show as chips, across publishers, and how many more the
- *  groups count without listing. */
 export const sourceCodeChips = ({
     publishers,
 }: SourceCodeGroups): { codes: string[]; more: number } => ({
@@ -92,7 +77,6 @@ export const sourceCodeChips = ({
     more: publishers.reduce((total, publisher) => total + publisher.more, 0),
 });
 
-/** The sentence naming the codes as plain text. */
 export const sourceCodeText = (groups: SourceCodeGroups): string =>
     sourceCodeParts(groups)
         .map((part) => ('code' in part ? part.code : part.text))

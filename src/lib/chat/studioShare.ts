@@ -38,17 +38,12 @@ import { TABLE_ROWS_COLLAPSED } from '@/lib/studio/tableFit';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 
 /**
- * The steps every route that makes a Studio share runs before it creates
- * one: `POST /api/share` and the Library's publish (src/lib/library/admin.ts).
- * Both read the same body and send dfo-apis the same share, so a Library
- * artifact's share is made exactly as a share link is.
+ * `POST /api/share` and the Library's publish both go through these steps, so a Library artifact's
+ * share is made exactly as a share link is.
  */
 
-/** The largest share request read, in bytes. A larger one gets 413. */
 export const MAX_SHARE_BODY = 10_000_000;
 
-/** A share request's JSON body, null when it is not JSON, or the 413
- *  problem document for a body over `MAX_SHARE_BODY`. */
 export const readShareJson = async (body: ReadableStream<Uint8Array> | null): Promise<unknown> => {
     const text = await readBoundedText(body, MAX_SHARE_BODY).catch(() => '');
 
@@ -68,7 +63,6 @@ export const readShareJson = async (body: ReadableStream<Uint8Array> | null): Pr
     }
 };
 
-/** The title the owner of `saved` sees on each card a share stores, by id. */
 const cardTitles = (saved: SavedConversation): ((id: string) => string) => {
     const titles = new Map(
         [...saved.widgets, ...(saved.textCards ?? [])].map((widget) => [
@@ -80,8 +74,7 @@ const cardTitles = (saved: SavedConversation): ((id: string) => string) => {
     return (id) => titles.get(id) || 'Untitled';
 };
 
-/** The 422 that refuses the share `request` asks for when dfo-apis refuses `cards`.
- *  `dataWithdrawn` says that the share names withdrawn data outside those cards too. */
+/** `dataWithdrawn` says that the share names withdrawn data outside `cards` too. */
 const cardsRefusedProblem = (
     { saved, kind, cardId }: StudioShareRequest,
     cards: RefusedCard[],
@@ -105,7 +98,6 @@ const cardsRefusedProblem = (
     });
 };
 
-/** The 400 that refuses a share a component page cannot hold. */
 const pageLimitsProblem = (saved: SavedConversation, limits: PageLimit[]): Response => {
     const titleOf = cardTitles(saved);
 
@@ -128,11 +120,7 @@ const pageLimitsProblem = (saved: SavedConversation, limits: PageLimit[]): Respo
     });
 };
 
-/** What a route answers when the create of the Studio share `request` asks for is refused with
- *  `error`: `sharesRefusal`, the page limits only the components' own text shows, or the cards
- *  dfo-apis refuses. A create whose payload shows withdrawn data is refused `frame_unavailable`
- *  with cause `revoked`, which apisShares reads as VERSION_WITHDRAWN, and names the cards when it
- *  can. */
+/** apisShares reads `frame_unavailable` with cause `revoked` as VERSION_WITHDRAWN. */
 export const studioShareRefusal = (request: StudioShareRequest, error: SharesError): Response => {
     if (error instanceof PageLimitsError) {
         return pageLimitsProblem(
@@ -161,26 +149,19 @@ export const studioShareRefusal = (request: StudioShareRequest, error: SharesErr
           });
 };
 
-// Whether the size of a canvas's card `id` is its owner's choice. `mine` is the
-// canvas's record of the cards they moved or resized, and the board sizes the
-// others itself, to fill and level its lines. A `tidied` card may keep the
-// height or rows they chose. Every size of a canvas with no record counts as
-// its owner's.
+// The board sizes cards absent from `mine` itself. A `tidied` card may keep the height or rows its
+// owner chose. Every size of a canvas with no record counts as its owner's.
 const isOwnersSize = (mine: unknown, id: string): boolean => {
     const marks = asRecord(mine);
 
     return !marks || marks[id] === 'sized' || marks[id] === 'tidied';
 };
 
-// Whether the cards `saved` shows stand in the plain column of a component page
-// with no layout, one above another at the width each kind of card starts with
-// and the height its content takes. The rows are the save's own, or read from
-// its rects. A card with no saved place may land beside another. A size counts
-// only where the owner set it (`isOwnersSize`).
+// A component page with no layout is one plain column. A card with no saved place may land beside
+// another.
 const inDefaultColumn = (saved: SavedConversation): boolean => {
     const cards = savedCanvasWidgetsOf(saved);
     const ids = cards.map(({ id }) => id);
-    // The request's body is read with no check of its layout.
     const layout: SavedConversation['layout'] = saved.layout ?? {};
     const { rows } = Array.isArray(saved.order)
         ? rowsFromOrder(ids, saved.order, Object.fromEntries(ids.map((id) => [id, { w: 1, h: 1 }])))
@@ -211,25 +192,13 @@ const inDefaultColumn = (saved: SavedConversation): boolean => {
 };
 
 /**
- * The create body for the Studio share `request` asks for, or the 400
- * problem document that refuses it. A live share is checked before it is
- * made (`liveCardsRefusal`), so none is left behind when its cards fail:
- * `live_cards_blocked` names a data card it shows that names no component
- * revision, or one that cannot follow newer data, and `live_too_many_cards`
- * gives the cap. A canvas share with no card to show is `canvas_empty`. A
- * card share whose card has no saved revision is
- * `request_invalid`. `deps` reads the live cards (`slotDepsFor`).
+ * A live share is checked before it is made, so none is left behind when its cards fail.
  *
- * A canvas or card of v2 components is made as a component page. When a page
- * cannot hold a part of it, a live share is refused with `share_page_limits`,
- * which names each part, and a snapshot is made with every card stored in its
- * payload, which keeps them all. So is a snapshot of cards side by side or of
- * a size their owner gave them. A snapshot page is one plain column, and a live
- * page keeps the canvas's layout (`pageLayoutOf`), as a publish does.
- * A snapshot that no page can be made of, such as one of v1 and v2 cards, is
- * stored whole as well. `stored: false` refuses all of these, for a caller
- * that needs a slot for each card. The stored form of a card is a canvas of
- * one card, since a card share takes a slot.
+ * A share of v2 components is made as a component page. When a page cannot have a part of it, a
+ * live share is refused with `share_page_limits`, and a snapshot is made with every card stored in
+ * its payload. A snapshot of cards side by side or of a size their owner gave them, or of v1 and v2
+ * cards, is stored that way too. `stored: false` refuses these, for a caller that needs a slot for
+ * each card. The stored form of a card is a canvas of one card, since a card share takes a slot.
  */
 export const buildStudioShare = async (
     deps: SlotDeps,
@@ -257,8 +226,7 @@ export const buildStudioShare = async (
         });
     }
 
-    // A card saved before cards kept their revision has nothing dfo-apis
-    // can draw, and a card share takes at least one card.
+    // A card saved before cards kept their revision has nothing dfo-apis can draw.
     if (share.kind === 'card' && share.cards.length === 0) {
         return requestInvalidProblem('This card has no saved revision, so it cannot be shared.');
     }
@@ -329,7 +297,6 @@ export const buildStudioShare = async (
 
         if (!('limits' in page)) {
             if (!keepsWhole) return draft;
-            // With no layout in its payload, the page is a plain column.
             if (inDefaultColumn(saved))
                 return { ...draft, payload: { ...payload, layout: undefined } };
         }

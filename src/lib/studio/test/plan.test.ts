@@ -1,7 +1,3 @@
-/**
- * The plan card's switch: the reply a pick sends, the picks the card
- * refuses before sending, and the card after a refusal or a fresh plan.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -112,7 +108,6 @@ const frame = (overrides: Partial<PlanProposed> = {}): PlanProposed => ({
 
 const PICK = { choiceId: 'spec_1:measure_basis', optionId: 'measure_basis:net' };
 
-/** The fresh plan a switch to net disbursements re-offers. */
 const switchedFrame = (overrides: Partial<PlanProposed> = {}): PlanProposed =>
     frame({
         interrupt_id: 'int-2',
@@ -258,7 +253,6 @@ test('a switch announces "Steps updated to match." only when the step labels dif
         });
     }
 
-    // A plan no switch produced, and one whose next switch has started, announce nothing.
     const unswitched = planFromFrame(frame({ steps: [{ id: 's1', label: 'Other' }] }));
     const fresh = planFromFrame(switchedFrame({ steps: [{ id: 's1', label: 'Other' }] }), waiting);
 
@@ -301,7 +295,6 @@ test('a switch back to the first option still announces that the plan updated', 
     assert.deepEqual(switchOutcome(planView(v3), v3), ['Plan updated.']);
 });
 
-/** A sector choice on spec `spec`, holding `active`. */
 const sectorDecision = (
     active: 'sector:120' | 'sector:120+130',
     spec = 'spec_1',
@@ -417,9 +410,6 @@ test('a plan that drops one of two choices keeps Changed and the focus target', 
             'r2:measure_basis',
         ],
         [
-            // A merged row keeps its first member's id in plan order, so a
-            // switch of the second member finds no row of its own and focus
-            // goes to the first row, which is the merged one.
             'a merge of the switched choice keeps the first member id, the first row',
             [numerator(gross), denominator(gross)],
             'r2:measure_basis',
@@ -670,7 +660,6 @@ test('without active_option_id the chosen label marks the active option', () => 
 
 const STALE_DETAIL = 'This plan changed in another window. Here is the current plan.';
 
-/** A 409 `plan_revision_stale`, with the harness's current card when given. */
 const staleRefusal = (currentPlan?: PlanProposed): StreamRefusal => ({
     status: 409,
     detail: STALE_DETAIL,
@@ -804,7 +793,6 @@ test('an unavailable option keeps the card and shows the harness reason', () => 
     });
 
     assert.equal(refused.switching, null);
-    // The same pick would be refused again, so the row offers no Try again.
     assert.deepEqual(refused.notice, {
         lead: 'Could not switch to Net disbursements.',
         text: 'Net disbursements cannot be counted for this plan.',
@@ -829,7 +817,6 @@ test('a refusal that leaves the pause alone keeps the card and says on the row w
     const lead = 'Could not switch to Net disbursements.';
     // [name, refusal, lead, text, retryable]
     const cases: [string, StreamRefusal, string | null, string, boolean][] = [
-        // A detail without a ToolError is written for developers.
         ['a 429', { status: 429, detail: 'Too many requests.', error: null }, null, generic, false],
         ['a 429 without detail', { status: 429, detail: null, error: null }, null, generic, false],
         [
@@ -1244,8 +1231,6 @@ test('a switch stopped and re-offered by the harness is live again, with Try aga
 
     assert.equal(reoffered.live, true);
     assert.equal(reoffered.interruptId, 'int-2');
-    // The user stopped it, so the notice is the reason alone, said quietly,
-    // with a null lead.
     assert.deepEqual(reoffered.notice, {
         lead: null,
         text: 'The switch was stopped. The plan still counts gross.',
@@ -1258,7 +1243,6 @@ test('a switch stopped and re-offered by the harness is live again, with Try aga
     assert.ok(switchReply(reoffered, PICK.choiceId, PICK.optionId));
 });
 
-/** The conversation fields switchEnded reads, around a paused turn. */
 const pausedTurn = (plan: PlanState | null) => ({
     messages: [
         { role: 'user', text: 'What share of US aid went to health in 2023?' },
@@ -1409,8 +1393,6 @@ const approvedFrame: PlanApproved = {
     ],
 };
 
-/** The harness's wire fixture (`services/harness/tests/wire_fixtures/studio`
- *  in dfo-ai), copied. */
 const approvedFixture = JSON.parse(
     readFileSync(new URL('./fixtures/event-16-plan-approved.json', import.meta.url), 'utf8'),
 ) as PlanApproved;
@@ -1483,7 +1465,6 @@ test('an approved plan files planner decisions under their own head, by choice i
         ],
     );
 
-    // Saved before the harness sent choice ids: every choice counts as scope.
     const stored = JSON.parse(
         JSON.stringify({
             ...approvedFixture,
@@ -1515,7 +1496,6 @@ test('yearsText joins ranges and prints a one-year range once', () => {
     assert.equal(yearsText(countDecision.options![1]!.years!), '2015–2019, 2022');
 });
 
-/** A planner decision the card can switch, as the harness sends it. */
 const donorsDecision: PlanDecision = {
     id: 'd3',
     question: 'How many donors?',
@@ -1586,7 +1566,6 @@ test("a planner decision's switch that did not apply says the plan keeps its opt
     );
 });
 
-/** A one-question planner question on pause `interruptId`. */
 const question = (interruptId: string) =>
     clarifyFromFrame({
         event: 'elicitation.request',
@@ -1639,7 +1618,6 @@ test("answering a switch's question resumes the switch: its fresh plan, switch_f
     assert.ok(card);
     assert.equal(resumed?.interruptId, 'int-q');
     assert.deepEqual(card, waiting);
-    // A new object, so the stream that asked the question cannot end it.
     assert.notEqual(card, waiting);
     assert.deepEqual(card.switching, PICK);
 
@@ -1647,10 +1625,8 @@ test("answering a switch's question resumes the switch: its fresh plan, switch_f
 
     assert.equal(switchEnded(before, waiting, endedPlan(waiting)), before);
 
-    // The fresh plan marks the switched choice.
     assert.equal(planFromFrame(switchedFrame(), card).switched, PICK.choiceId);
 
-    // The plan re-offered on cancel says why on the choice's row.
     const reoffered = planFromFrame(
         frame({
             interrupt_id: 'int-2',
@@ -1668,7 +1644,6 @@ test("answering a switch's question resumes the switch: its fresh plan, switch_f
     assert.equal(reoffered.notice?.choiceId, PICK.choiceId);
     assert.equal(reoffered.live, true);
 
-    // A Stop with no plan re-offered ends the card read-only.
     const { plan: ended, activity } = endedSwitch(card, {
         error: null,
         stopped: true,
@@ -1680,7 +1655,6 @@ test("answering a switch's question resumes the switch: its fresh plan, switch_f
     assert.equal(after.plan?.live, false);
     assert.equal(after.plan?.notice?.choiceId, PICK.choiceId);
 
-    // A second question during the resumed switch carries it again.
     assert.equal(questionPause(question('int-q2'), resumed).switch, card);
 });
 
@@ -1723,7 +1697,6 @@ test('a count row renders and switches as a scope row does', () => {
         plan_revision: 'rev-a',
     });
     assert.equal(switchReply(plan, 'req_1:count', 'option_0a1b2c3d4e5f'), null);
-    // The chat line words the switch as the count chip does.
     assert.equal(
         switchLine(
             'req_1:count',
@@ -1733,8 +1706,6 @@ test('a count row renders and switches as a scope row does', () => {
     );
 });
 
-/** The harness's unit-row fixtures (`services/harness/tests/wire_fixtures/
- *  studio` in dfo-ai), copied. */
 const unitFixture = (name: string): unknown =>
     JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
 
@@ -1747,7 +1718,6 @@ test('a unit row switches to any unit its offer serves, posting the harness fixt
 
     assert.ok(row && offer && request.choice_id);
     assert.deepEqual(offer.start, { currency: 'EUR', prices: 'constant', base_year: 2020 });
-    // The unit re-reads the parts it covers, as a scope choice does.
     assert.deepEqual(
         ledgerSections(planView(plan)).map((section) => section.head),
         [SCOPE_HEAD],
@@ -1768,8 +1738,6 @@ test('a unit row switches to any unit its offer serves, posting the harness fixt
         { ...request, client_features: ['unit_question', 'multi_select', 'session_title'] },
     );
 
-    // The unit it starts on, and units the offer does not serve, send
-    // nothing.
     for (const optionId of [
         'EUR-constant-2020',
         'KES-constant-2015',
@@ -1780,7 +1748,6 @@ test('a unit row switches to any unit its offer serves, posting the harness fixt
         assert.equal(switchReply(plan, request.choice_id, optionId), null, optionId);
     }
 
-    // A failed switch names the unit on the row, and Try again resends it.
     const failed = planFromFrame({
         ...unitFrame,
         switch_failed: {

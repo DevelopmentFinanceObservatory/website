@@ -1,11 +1,10 @@
 import type { SavedConversation } from './history';
+import type { ConversationSave } from './saveChanges';
 
 import type { ConversationMeta } from '@/lib/chat/conversationSearch';
 
 /**
- * Browser side of the account history: the /api/conversations calls the
- * Studio makes. All best-effort — a failed save is logged, never surfaced as
- * a blocking error (the canvas keeps working; the next change retries).
+ * Best-effort: a failed save is logged and never blocks the Studio, and the next change retries.
  */
 
 export type { ConversationMeta };
@@ -23,37 +22,54 @@ export const fetchHistory = async (q?: string): Promise<ConversationMeta[]> => {
     return body.conversations ?? [];
 };
 
-export const fetchConversation = async (id: string): Promise<SavedConversation | null> => {
+/** Null when the account has no such conversation, and throws when the answer does not say. */
+export const fetchConversation = async (
+    id: string,
+    signal?: AbortSignal,
+): Promise<SavedConversation | null> => {
     const res = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
         cache: 'no-store',
+        signal,
     });
 
-    if (!res.ok) {
+    if (res.status === 404 || res.status === 410) {
         return null;
     }
 
-    const body = (await res.json()) as { conversation?: SavedConversation };
+    if (!res.ok) {
+        throw new Error(`The conversation was answered ${res.status}.`);
+    }
 
-    return body.conversation ?? null;
+    return ((await res.json()) as { conversation: SavedConversation }).conversation;
 };
 
-export const pushConversation = async (saved: SavedConversation): Promise<boolean> => {
+/** `behind` is a save stored without its session part, since another page wrote a newer one. */
+export type SaveOutcome = 'saved' | 'behind' | 'failed' | 'deleted';
+
+// Later saves wait for this one. A large one gets the time a slow uplink (about 128 kbit/s) needs.
+const saveTimeout = (body: string) => 30_000 + Math.ceil(body.length / 16);
+
+export const pushConversation = async (saved: ConversationSave): Promise<SaveOutcome> => {
     try {
+        const body = JSON.stringify(saved);
         const res = await fetch(`/api/conversations/${encodeURIComponent(saved.id)}`, {
             method: 'PUT',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(saved),
+            body,
+            signal: AbortSignal.timeout(saveTimeout(body)),
         });
 
-        if (!res.ok) {
-            console.warn('History save failed', res.status);
+        if (res.ok) {
+            return ((await res.json()) as { behind?: boolean }).behind ? 'behind' : 'saved';
         }
 
-        return res.ok;
+        console.warn('History save failed', res.status);
+
+        return res.status === 410 ? 'deleted' : 'failed';
     } catch (error) {
         console.warn('History save failed', error);
 
-        return false;
+        return 'failed';
     }
 };
 

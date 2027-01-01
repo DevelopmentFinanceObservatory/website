@@ -1,8 +1,6 @@
 /**
- * Seeds as the public repository DevelopmentFinanceObservatory/pipelines
- * keeps them under `dbt/seeds/`: the header and up to the first 20 rows of
- * `weo_indicator_mapping`, `dac1_indicator_mapping`,
- * `dac2a_indicator_mapping` and `ids_measure_mapping`.
+ * The header and up to the first 20 rows of each seed, as `dbt/seeds/` in the public repository
+ * DevelopmentFinanceObservatory/pipelines has them.
  */
 import { readFileSync } from 'node:fs';
 

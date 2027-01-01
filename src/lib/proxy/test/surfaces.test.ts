@@ -1,6 +1,3 @@
-/**
- * The proxy's path guards and the route handlers that use them.
- */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';

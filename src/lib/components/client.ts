@@ -24,28 +24,21 @@ export type ComponentBackend = {
     signal?: AbortSignal;
 };
 
-/** The ways a line or bar component can be shown. */
 const VIEWS = ['line', 'bar', 'table'] as const;
 
 export type ComponentView = (typeof VIEWS)[number];
 
-/** What dfo-apis finds wrong with one item of a page: its place in `items`, the `member` of it at
- *  fault, such as `title`, if one is, and whether asking again can succeed. */
 export type ItemFault = Pick<ItemProblem, 'code' | 'cause'> & {
     place: number;
     member?: string;
     retryable: boolean;
 };
 
-/** What a read of a component and the answer to a write both state. */
 type ComponentBase = {
     id: string;
-    /** What the page's `/s/` and `/embed/` addresses show in place of its id. Null on every other
-     *  kind, and from an API that gives pages no code. */
     shareCode: string | null;
     kind: ComponentKind;
-    /** How a line or bar component is shown, or null when it is shown as its
-     *  kind, as it is for a view the site does not know. */
+    /** Null when shown as its kind, as it is for a view the site does not know. */
     view: ComponentView | null;
     revision: number;
     createdAt: string;
@@ -57,42 +50,27 @@ type ComponentBase = {
     selection: Record<string, unknown> | null;
     drawnVersion: string | null;
     since: string | null;
-    /** How the page's author laid out its items, one entry each, or null when it states none. */
     layout: LayoutCard[] | null;
-    /** Whether a page can show a change made after its own revision. Null on
-     *  every other kind. */
     live: boolean | null;
 };
 
-/** A component as a write stored it, which every write answers. */
 export type ComponentStored = ComponentBase & { items: string[] };
 
-/** A component as a read gives it. */
 export type Component = ComponentBase & {
-    /** The version this revision drew, from its entry in `revisions`. A read of an earlier revision
-     *  has it where `drawnVersion` is null. */
     revisionVersion: string | null;
-    /** Whether the drawing may not be the latest, of a card that follows its dataset
-     *  (`drawn_on.stale`). False from a read that does not say. */
+    /** Whether the drawing may not be the latest. False from a read that does not say. */
     stale: boolean;
-    /** Why a stale drawing gets no later version (`drawn_on.stale_reason`), as served. Null when it is
-     *  only behind, and from a read that does not say. */
+    /** Why a stale drawing gets no later version, as served. Null when it is only behind. */
     staleReason: string | null;
     history: { version: string; since: string }[];
     items: (string | Component)[];
-    /** The fault that keeps each item an id, by its place in `items`. Empty from
-     *  a read that does not expand the items. */
     problems: Record<number, ItemFault>;
     rows: FrameRow[];
-    /** How many of the drawing's rows are not frame rows (isFrameRow), and so
-     *  are left out of `rows`. */
     droppedRows: number;
-    /** The warnings of the version drawn, in the order served. */
     warnings: Warning[];
-    /** The card a data component draws, which only the first-party routes
-     *  serve (`readSharedComponent`). Null from every other read. */
+    /** Only the first-party routes serve this (`readSharedComponent`). Null from every other
+     *  read. */
     chart: SharedWidget | null;
-    /** The link a citation's version is cited by. */
     citeAs: string | null;
     rowsHref: string | null;
     versionDataHref: string | null;
@@ -106,13 +84,9 @@ export type DrawnKind = (typeof DRAWN_KINDS)[number];
 export const isDrawn = (kind: unknown): kind is DrawnKind =>
     DRAWN_KINDS.some((drawn) => drawn === kind);
 
-/** Whether dfo-apis draws a card: a data component whose selection has an `intent`. One chosen
- *  without it is rows alone. */
 export const hasDrawing = ({ kind, selection }: Pick<Component, 'kind' | 'selection'>): boolean =>
     isDrawn(kind) && asRecord(selection?.intent) !== undefined;
 
-/** What a share's record says of its kind, mode and slots, read from component `share`, whose data
- *  cards are its slots, numbered by their place on the page. */
 export const componentRecordOf = (
     share: Component,
 ): Pick<ShareRecord, 'id' | 'mode' | 'slots'> & { kind: 'canvas' | 'card' } => {
@@ -153,10 +127,7 @@ const STRONG_ETAG = /^"[^"\x00-\x20\x7f]+"$/;
 export class ComponentError extends Error {
     readonly code: string;
     readonly status?: number;
-    /** Whether asking again can succeed: a call that got no answer, or a
-     *  refusal a retry can outlive (refusalRetryable). */
     readonly retryable: boolean;
-    /** The items at fault, where a refused write of a page names them. */
     readonly items: ItemFault[];
 
     constructor(code: string, status?: number, retryable = false, items: ItemFault[] = []) {
@@ -171,11 +142,9 @@ export class ComponentError extends Error {
 
 export const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-/** The faults that a list of problems (`ItemProblem`) finds in the items of a page. */
 const itemFaultsOf = (value: unknown): ItemFault[] =>
     (Array.isArray(value) ? value : []).flatMap((entry) => {
         const { pointer, code, cause, action } = asRecord(entry) ?? {};
-        // The item itself, as /items/3, or a member of it, as /items/3/title.
         const [, place, member] = /^\/items\/(\d+)(?:\/(.+))?$/.exec(text(pointer) ?? '') ?? [];
 
         return place !== undefined && typeof code === 'string'
@@ -231,7 +200,6 @@ const baseOf = (body: Record<string, unknown>): ComponentBase | null => {
     };
 };
 
-/** The component the body of an answer to a write gives, or null. */
 const componentStoredOf = (value: unknown): ComponentStored | null => {
     const body = asRecord(value);
     const base = body && baseOf(body);
@@ -246,7 +214,6 @@ const componentStoredOf = (value: unknown): ComponentStored | null => {
     return items.length === served.length ? { ...base, items } : null;
 };
 
-/** The component the body of a read gives, or null. */
 export const componentOf = (value: unknown, expanded = true): Component | null => {
     const body = asRecord(value);
     const base = body && baseOf(body);
@@ -314,31 +281,25 @@ export const componentOf = (value: unknown, expanded = true): Component | null =
     };
 };
 
-// The 410 codes of a component or data taken back. `version_expired`, a 410 as well, is a file
-// past its keeping.
+// `version_expired`, a 410 as well, is left out: it is a file past its keeping.
 const WITHDRAWAL_CODES: ReadonlySet<string> = new Set([
     'component_withdrawn',
     'version_withdrawn',
     'version_replaced',
 ]);
 
-/** Whether `error` refuses a read because the component or its data was withdrawn. */
 export const isWithdrawal = (error: unknown): boolean =>
     error instanceof ComponentError && error.status === 410 && WITHDRAWAL_CODES.has(error.code);
 
-/** Whether the item at `place` of `page` is served as an id because it or its data was withdrawn. */
 export const isWithdrawnItem = ({ problems }: Component, place: number): boolean =>
     WITHDRAWAL_CODES.has(problems[place]?.code ?? '');
 
-/** The faults that may pass of the items of `page` served as ids. */
 export const passingFaults = ({ problems }: Component): ItemFault[] =>
     Object.values(problems).filter(({ retryable }) => retryable);
 
-/** The code of a call that got no reply the site takes. */
 const unsentCode = (error: unknown): string =>
     error instanceof ApisRedirectError ? error.code : 'backend_unreachable';
 
-/** Logs one drawing read of `component` that failed: its code, and the status of a reply. */
 export const logDrawingFailure = (component: string, error: unknown): void => {
     const { code, status } =
         error instanceof ComponentError ? error : new ComponentError(unsentCode(error));
@@ -346,7 +307,6 @@ export const logDrawingFailure = (component: string, error: unknown): void => {
     console.error('component drawing failed', { component, status, code });
 };
 
-// The longest a call to dfo-apis takes.
 const READ_TIMEOUT_MS = 30_000;
 
 export const send = async (
@@ -384,12 +344,10 @@ export const refusal = async (res: Response): Promise<ComponentError> => {
         typeof code === 'string' && ERROR_CODE.test(code) ? code : 'backend_refused',
         res.status,
         refusalRetryable(body, res.status),
-        // A refusal that lists no items is of the one its own pointer leads to, if any.
         itemFaultsOf(asRecord(body?.params)?.items ?? [body]),
     );
 };
 
-/** What a reply's body gives, as `read` reads it. Throws a refusal, and a body `read` cannot take. */
 const replyBody = async <T>(res: Response, read: (body: unknown) => T | null): Promise<T> => {
     if (!res.ok) throw await refusal(res);
 
@@ -400,8 +358,6 @@ const replyBody = async <T>(res: Response, read: (body: unknown) => T | null): P
     return body;
 };
 
-/** The component the reply to a read gives, as `read` reads it. Throws a refusal, and a body that is
- *  no component or not `id`'s. */
 export const readBody = async (
     res: Response,
     id: string,
@@ -461,7 +417,6 @@ export const readComponent = async (
     return { component: await readBody(res, id), etag: res.headers.get('etag') };
 };
 
-/** A checked same-origin alias published by the current component map. */
 export const resolveComponentAlias = async (
     backend: ComponentBackend,
     oldId: string,
@@ -510,8 +465,8 @@ export const resolveComponentAlias = async (
     return { id: match[1], ...(match[2] ? { revision: Number(match[2]) } : {}) };
 };
 
-/** Whether `code` is the code of page `id`. The code of a page made from a v1 share is that share's
- *  id, and a v1 share's id can lead to a page that has another code or none. */
+/** The code of a page made from a v1 share is that share's id, and a v1 share's id can lead to a
+ *  page that has another code or none. */
 export const isCodeOfPage = async (
     backend: ComponentBackend,
     code: string,
@@ -519,11 +474,10 @@ export const isCodeOfPage = async (
 ): Promise<boolean> =>
     (await readComponent(backend, id, { throwWithdrawn: true }))?.component.shareCode === code;
 
-/** An item of a page to create: a note, or component `from` at its `revision`, shown with the
- *  words and view given here. A `saved` item stays as it is when the page is made, and any other
- *  follows its component. */
+/** A `saved` item stays as it is when the page is made. A `live` one follows its component's
+ *  dataset, and any other its component. */
 export type PageItem =
-    | ComponentShownRequest
+    | (ComponentShownRequest & { live?: true })
     | (Pick<ComponentItemRequest, 'title' | 'saved'> & { kind: 'note'; text: string });
 
 export type NewPage = {
@@ -531,13 +485,11 @@ export type NewPage = {
     text?: string;
     items: PageItem[];
     layout?: LayoutCard[];
-    /** Only the Library's token may list a page. */
     listed?: true;
 };
 
-/** Creates a published page with its items, all or none. Under one `idempotencyKey` (16 to 128
- *  characters of `[A-Za-z0-9_-]`) the API makes one page: the same body again answers it, and
- *  another body is refused `idempotency_key_reused`. */
+/** One `idempotencyKey` (16 to 128 characters of `[A-Za-z0-9_-]`) makes one page. Another body
+ *  under it is refused `idempotency_key_reused`. */
 export const createPage = async (
     backend: ComponentBackend,
     page: NewPage,
@@ -558,8 +510,46 @@ export const createPage = async (
         componentStoredOf,
     );
 
-/** Fixes the caller's own page `id` to the data it shows, or withdraws it. False when there is no
- *  such page. */
+export const ownPages = async (
+    backend: ComponentBackend,
+    ids: readonly string[],
+    token: string,
+): Promise<ComponentStored[]> => {
+    const sought = new Set(ids);
+    const pages: ComponentStored[] = [];
+    let next: string | null = null;
+
+    while (sought.size > 0) {
+        const query = new URLSearchParams({
+            owner: 'me',
+            page_size: '500',
+            ...(next !== null && { page_token: next }),
+        });
+        const body = await replyBody(
+            await send(backend, `/v2/components?${query}`, {}, token),
+            (value) => {
+                const listing = asRecord(value);
+
+                return Array.isArray(listing?.items) ? { ...listing, items: listing.items } : null;
+            },
+        );
+
+        for (const item of body.items as unknown[]) {
+            if (!sought.delete(String(asRecord(item)?.id))) continue;
+
+            const page = componentStoredOf(item);
+
+            if (page?.published) pages.push(page);
+        }
+
+        next = text((body as Record<string, unknown>).next_page_token);
+
+        if (next === null) break;
+    }
+
+    return pages;
+};
+
 export const mutatePage = async (
     backend: ComponentBackend,
     id: string,

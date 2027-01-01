@@ -1,8 +1,3 @@
-/**
- * The docs source over the fixture corpus (fixtures/corpus, in the layout of
- * the docs corpus contract): pages, the nav-derived breadcrumb and title,
- * redirects and Markdown twins.
- */
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -44,7 +39,6 @@ test('the breadcrumb walks the nav folders above a page', () => {
                 { title: 'Build', href: '/docs/build' },
             ],
         ],
-        // A folder's own index page stops at the folder.
         [
             '/docs/tools/oda-reader',
             [{ title: 'Docs', href: '/docs' }, { title: 'Python packages' }, { title: 'ODA' }],
@@ -58,7 +52,6 @@ test('the breadcrumb walks the nav folders above a page', () => {
                 { title: 'ODA reader', href: '/docs/tools/oda-reader' },
             ],
         ],
-        // An external package sits in the nav as its link out.
         ['/docs/tools/pydeflate', [{ title: 'Docs', href: '/docs' }, { title: 'Python packages' }]],
     ] as const) {
         assert.deepEqual(corpus.trailOf(page(url)), trail, url);
@@ -115,15 +108,12 @@ test('a twin writes a tab set as plain Markdown', () => {
 test('a twin rewrites each relative destination where it is written, and only there', () => {
     const rows: [string, string][] = [
         ['[a](embed.md)', '[a](/docs/build/embed)'],
-        // A title that repeats the URL keeps its text.
         ['[a](embed.md "embed.md")', '[a](/docs/build/embed "embed.md")'],
         ["[a](embed.md 'see embed.md')", "[a](/docs/build/embed 'see embed.md')"],
         ['[embed.md]: embed.md "embed.md"', '[embed.md]: /docs/build/embed "embed.md"'],
-        // A destination written with an escape or an entity decodes to node.url.
         ['[a](em\\_bed.md "em_bed.md")', '[a](/docs/build/em_bed "em_bed.md")'],
         ['[a](em&#95;bed.md "em_bed.md")', '[a](/docs/build/em_bed "em_bed.md")'],
         ['[a](<embed.md> "embed.md")', '[a](</docs/build/embed> "embed.md")'],
-        // An image inside a link text: each destination is its own.
         ['[![i](x.png)](embed.md)', '[![i](/docs/build/x.png)](/docs/build/embed)'],
         ['![a](x.png "x.png")', '![a](/docs/build/x.png "x.png")'],
         ['[a](/docs/data "embed.md")', '[a](/docs/data "embed.md")'],

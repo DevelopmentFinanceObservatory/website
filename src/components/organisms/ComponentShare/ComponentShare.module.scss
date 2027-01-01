@@ -17,12 +17,10 @@ $key-number-width: 20 * 24px;
     padding: var(--padding);
 }
 
-// A key number alone takes the column down to its own width, so that it stands in the middle.
 .lone {
     max-width: calc(#{$key-number-width} + 2 * var(--padding));
 }
 
-// A page with a layout takes its board's width: its cells (GRID_CELL) and one spare on each side.
 .laidOut {
     --cell: #{rem(20)};
 
@@ -33,7 +31,6 @@ $key-number-width: 20 * 24px;
     }
 }
 
-// The server sends both, and SharedBoard keeps the one the screen takes.
 .column,
 .wide {
     display: grid;
@@ -53,12 +50,10 @@ $key-number-width: 20 * 24px;
     }
 }
 
-// Holds the height of the lines before the cards are drawn.
 .board {
     min-height: calc((var(--rows) + 2) * var(--cell));
 }
 
-// What stands beside a card, in small type.
 .data,
 .facts {
     @include font-size(13px, 1.4);
@@ -67,7 +62,6 @@ $key-number-width: 20 * 24px;
     color: var(--color-charcoal);
 }
 
-// The date, files and versions of a card in the column, on one line where they fit.
 .facts {
     display: flex;
     flex-wrap: wrap;
@@ -82,7 +76,6 @@ $key-number-width: 20 * 24px;
         gap: 0 rem(16);
     }
 
-    // A finger's height each, 44 px with the line.
     a,
     summary {
         @media (pointer: coarse), (max-width: 659px) {
@@ -99,7 +92,6 @@ $key-number-width: 20 * 24px;
     }
 }
 
-// The files of the board's cards, a row each.
 .data {
     max-width: 72rem;
 
@@ -141,14 +133,13 @@ $key-number-width: 20 * 24px;
 
     thead th,
     time,
-    .downloads,
+    .downloads a,
     summary {
         white-space: nowrap;
     }
 
     .downloads {
-        flex-wrap: nowrap;
-        gap: rem(16);
+        gap: 0 rem(16);
     }
 }
 
@@ -182,7 +173,6 @@ $key-number-width: 20 * 24px;
     white-space: pre-wrap;
 }
 
-// A long period takes a second line on a narrow screen.
 .stale .staleLine {
     white-space: normal;
 }
@@ -198,7 +188,6 @@ $key-number-width: 20 * 24px;
     }
 }
 
-// The site's quiet notice, one per sentence.
 .warnings {
     display: grid;
     gap: rem(6);
@@ -226,6 +215,11 @@ $key-number-width: 20 * 24px;
     list-style: none;
 }
 
+// Out of the layout while it says nothing, and there for a screen reader to watch.
+.fileStatus:empty {
+    position: absolute;
+}
+
 .chart,
 .table,
 .keyNumber {
@@ -234,7 +228,6 @@ $key-number-width: 20 * 24px;
     min-width: 0;
 }
 
-// The plot has a height of its own, and the card grows with the text around it.
 .chart {
     --plot-height: clamp(15.5rem, 55vw - 5.5rem, 31.5rem);
 }

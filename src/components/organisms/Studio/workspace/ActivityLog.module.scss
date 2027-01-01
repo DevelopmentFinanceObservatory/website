@@ -1,14 +1,12 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The rail, its dots and kind lines come from CardInfoPanel.module.scss
-// (.rail, .step, .stepCard, .stepKind); these rules add the Activity
-// states. Selectors under .rail outrank the shared single-class ones.
+// The rail, its dots and kind lines come from CardInfoPanel.module.scss. These rules add the
+// Activity states, and selectors under .rail outrank the shared single-class ones.
 
 .log {
     @include flex(column, flex-start, stretch);
 
-    // Full panel width (the scroll column right-aligns shrink-wrapped children).
     align-self: stretch;
     gap: rem(20);
 }
@@ -21,7 +19,6 @@
     color: var(--color-stone);
 }
 
-// One turn, separated from the previous one by a hairline.
 .turn {
     @include flex(column, flex-start, stretch);
 
@@ -33,7 +30,6 @@
     }
 }
 
-// The turn's head: its question, then the outcome line and the fold chevron.
 .head {
     @include flex(column, flex-start, stretch);
 
@@ -65,8 +61,6 @@
     border-radius: 6px;
 }
 
-// Two lines at most. The clamp sits inside the padded box, so the padding
-// holds no part of a third line.
 .questionText {
     display: -webkit-box;
     overflow: hidden;
@@ -74,7 +68,6 @@
     -webkit-line-clamp: 2;
 }
 
-// The outcome line, then the chevron on its first line.
 .meta {
     @include flex(row, flex-start, flex-start);
     @include font-size(10px, 1.3);
@@ -95,7 +88,6 @@
     }
 }
 
-// The parts wrap as wholes, each with the dot before it.
 .outcome {
     @include flex(row, flex-start, center);
 
@@ -116,7 +108,6 @@
     color: var(--color-charcoal);
 }
 
-// The live turn's dot, pinging.
 .live {
     position: relative;
     display: inline-block;
@@ -167,8 +158,6 @@
     gap: rem(10);
 }
 
-// --- The rail ----------------------------------------------------------------
-
 .rail {
     .stepFailed::before {
         background-color: var(--color-red-light);
@@ -187,7 +176,6 @@
         animation: dot 1.6s ease-in-out infinite;
     }
 
-    // The line out of a step not run, and into the running one, is dashed.
     .stepSkipped:not(:last-child)::after,
     .step:has(+ .stepRunning)::after {
         width: 0;
@@ -251,7 +239,6 @@
     border: 0;
 }
 
-// A step's duration: on hover or focus, or always when it ran long.
 .duration {
     @include font-size(10px, 1.3);
 
@@ -285,7 +272,6 @@
     overflow-wrap: anywhere;
 }
 
-// The tries before a retry worked: the cause once, then each try.
 .tries {
     @include flex(column, flex-start, stretch);
     @include font-size(11px, 1.4);
@@ -323,7 +309,6 @@
     }
 }
 
-// A card the step made: its title, which brings the card into view.
 .card {
     @include flex(row, flex-start, center);
     @include font-size(11px, 1.2);
@@ -382,8 +367,6 @@
         opacity: 0.6;
     }
 }
-
-// --- The full log ------------------------------------------------------------
 
 .full {
     @include flex(column, flex-start, stretch);
@@ -456,7 +439,6 @@
     margin-top: rem(4);
 }
 
-// The toggle between the rail and the full log.
 .fold {
     @include font-size(11px, 1);
 
@@ -478,7 +460,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    // The live dot sits still: no ping ring, no pulse on the running step.
     .live::after {
         display: none;
     }

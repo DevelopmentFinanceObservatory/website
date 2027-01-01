@@ -25,19 +25,14 @@ import {
 const parseQuery = (raw: string | null) => raw ?? '';
 const serializeQuery = (q: string) => (q.trim() ? q : null);
 
-// Sources a row names before "+N more".
 const SOURCES_SHOWN = 2;
 
-// A filter picked by hand is a history entry, so Back undoes it. The search
-// text, written per keystroke, replaces the entry.
+// A filter picked by hand is a history entry, so Back undoes it. The search text, written per
+// keystroke, replaces the entry.
 const PICKED = { history: 'push' } as const;
 
-/**
- * The Library: the dark hero (title, count, lead, the search field and the
- * four filters), then the artifacts as rows on the light ground, each opening
- * its page. Every filter lives in the URL (lib/library/artifact.ts), so a
- * view is shareable and survives a reload.
- */
+/** The Library. Every filter is in the URL (`lib/library/artifact.ts`), so a view is shareable and
+ *  survives a reload. */
 const Library = ({ artifacts }: { artifacts: LibraryArtifact[] }) => {
     const sectionRef = useReveal<HTMLElement>();
     const [q, setQ] = useUrlParam('q', parseQuery, serializeQuery);
@@ -121,9 +116,7 @@ const Library = ({ artifacts }: { artifacts: LibraryArtifact[] }) => {
                     <ul className={styles.rows}>
                         {visible.map((artifact) => (
                             <li key={artifact.id} className={styles.row}>
-                                {/* The whole row opens the artifact's page. A
-                                    per-item dynamic page, so no prefetch
-                                    (AGENTS.md). */}
+                                {/* A per-item dynamic page, so no prefetch (AGENTS.md). */}
                                 <Link
                                     href={artifactPath(artifact.slug)}
                                     prefetch={false}

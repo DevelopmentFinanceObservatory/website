@@ -38,26 +38,16 @@ import { DOCS_UNCONFIGURED, docsCorpusSetting } from './setting.ts';
 import { blocksAsMarkdown, rewriteTwinLinks } from './twin.ts';
 
 /**
- * The docs corpus: a directory in the layout of the docs corpus contract
- * (dfo-docs docs/contracts/docs-corpus.md), read by `@fumadocs/local-md`.
- * `DOCS_BUCKET` names a bucket, and the site serves the version its
- * `current.json` names, checked once a minute (pointer.ts). Without it,
- * `DOCS_CORPUS_DIR` names a directory, and without that there is no corpus
- * and the docs routes answer 503 (setting.ts).
- *
- * Each corpus is one `staticSource()` under one `loader()`, built once and
- * held by reference, so a new version means a new corpus object. A dynamic
- * source re-reads the directory on every call and can serve half of it while
- * files change.
+ * A directory in the layout of the docs repository's corpus contract
+ * (docs/contracts/docs-corpus.md), read by `@fumadocs/local-md`. Each corpus is one
+ * `staticSource()`, built once: a dynamic source re-reads the directory on every call and can serve
+ * half of it while files change.
  */
 
-// A page path in front matter: no slash at either end.
 const frontmatterPath = z.string().regex(/^[^/](?:.*[^/])?$/);
 const homeLinks = z.array(frontmatterPath);
 const homeText = z.string().trim().min(1);
 
-// The docs home's text and page lists, on the corpus home (contract "Pages",
-// `template: home`).
 const docsHomeSchema = z.object({
     heading: homeText,
     jobs: z
@@ -75,11 +65,8 @@ const docsHomeSchema = z.object({
 
 export type DocsHomeBlock = z.infer<typeof docsHomeSchema>;
 
-// An essay without a calendar `date` (contract "Essays") fails the schema, as
-// do malformed `blocks` or `home`. local-md then
-// leaves the page out, and the docs pointer refuses a version
-// with fewer pages than .md files (pointer.ts), so the site keeps serving the
-// version before it.
+// local-md leaves out a page whose front matter fails this schema, and the docs pointer then
+// refuses the version.
 const frontmatterSchema = pageSchema
     .extend({
         id: z.string(),
@@ -89,17 +76,14 @@ const frontmatterSchema = pageSchema
         source_path: z.string().optional(),
         source_commit: z.string().optional(),
         last_modified: z.string().optional(),
-        // Any string: the template rules key on the names they know, so a
-        // page whose template the site does not know draws as a plain page
-        // (contract "Pages": template keys are optional and additive).
+        // Any string, since the contract lets the corpus add templates. A page with an unknown one
+        // draws as a plain page.
         template: z.string().optional(),
         date: z.iso.date().optional(),
         author: z.string().trim().min(1).optional(),
         tags: z.array(z.string().trim().min(1)).optional(),
-        // Words docs search matches as it matches the title; no page shows them.
         keywords: z.array(z.string().trim().min(1)).optional(),
         status: z.literal('draft').optional(),
-        // A pattern's building blocks, as page paths (contract "Patterns").
         blocks: z.array(frontmatterPath).optional(),
         home: docsHomeSchema.optional(),
     })
@@ -115,9 +99,8 @@ const frontmatterSchema = pageSchema
 
 export type DocsFrontmatter = z.infer<typeof frontmatterSchema>;
 
-// Fumadocs' meta schema drops keys it does not name, so the root meta.json's
-// `tabs` list (the docs area tabs) is named here. It stays unparsed so a
-// malformed row drops that row (`parseTabs`) and leaves the corpus open.
+// Fumadocs' meta schema drops keys it does not name. `tabs` stays unparsed here, so a malformed row
+// drops that row and leaves the corpus open.
 const metaSchema = baseMetaSchema.extend({ tabs: z.unknown().optional() });
 
 const docsTabSchema = z.object({
@@ -130,8 +113,6 @@ export const logWarning = (message: string, fields: Record<string, unknown>) => 
     console.warn(JSON.stringify({ severity: 'WARNING', message, ...fields }));
 };
 
-// The valid rows of the `tabs` value. A row that fails its schema, or a value
-// that is no list, is dropped with one `docs_tabs_rows_dropped` line.
 const parseTabs = (raw: unknown): DocsTab[] | undefined => {
     if (raw === undefined) {
         return undefined;
@@ -163,8 +144,8 @@ const parseTabs = (raw: unknown): DocsTab[] | undefined => {
     return tabs;
 };
 
-// A redirect target is a page path: the site prefixes it with /docs, and a
-// path that cannot climb or name a host keeps every redirect inside the docs.
+// The site prefixes a redirect target with /docs, and a path that cannot climb or name a host keeps
+// every redirect inside the docs.
 const pagePath = z
     .string()
     .refine(
@@ -184,8 +165,8 @@ const corpusInfoSchema = z.object({
 const createLoader = async (dir: string) => {
     const docs = localMd({
         dir,
-        // `.mdx` runs as code and meta.js / meta.ts are imported, so the corpus
-        // reads only Markdown and meta.json.
+        // `.mdx` runs as code and meta.js / meta.ts are imported, so the corpus reads only Markdown
+        // and meta.json.
         include: ['**/*.md', '**/meta.json'],
         frontmatterSchema,
         metaSchema,
@@ -202,14 +183,8 @@ const createLoader = async (dir: string) => {
             remarkCodeTabOptions: false,
             remarkNpmOptions: false,
             rehypeCodeOptions: {
-                // One light theme whose colours are the site's tokens
-                // (codeTheme.ts), inlined so highlighting shows without a
-                // stylesheet.
                 themes: { light: dfoCodeTheme },
                 defaultColor: 'light',
-                // `language-*` on each <code>, which names the block's header
-                // (`components.pre` in DocsShell/pageBody.tsx) when the fence
-                // has no title.
                 addLanguageClass: true,
                 // An unknown fence language would throw while compiling.
                 fallbackLanguage: 'text',
@@ -248,33 +223,20 @@ export type DocsCorpus = {
     dir: string;
     version: string;
     source: DocsLoader;
-    /** Every page local-md parsed from the directory, taken before the blog
-     *  hold (essaysPublished) leaves the tech-blog folder out of `source`:
-     *  its path in the corpus and the compile `source` pages share. */
     parsedPages: DocsParsedPage[];
-    /** The area tabs of the root meta.json, or undefined when it has none. */
     tabs: DocsTab[] | undefined;
-    /** The roadmap the Roadmap page draws, or null when the version has none
-     *  (contract "Roadmap"). */
     roadmap: RoadmapData | null;
-    /** The target of the redirect from a page path (`""` is the home page). */
     redirect: (pagePath: string) => string | undefined;
     redirectPaths: string[];
-    /** The `<title>` of a page. */
     titleOf: (page: DocsSourcePage) => string;
-    /** The breadcrumb above a page. */
     trailOf: (page: DocsSourcePage) => DocsCrumb[];
 };
 
-/** Where the nav shows a page: an external package's page is the nav's link
- *  to that package's own docs. */
 export const navUrl = (page: DocsSourcePage): string =>
     (page.data.frontmatter.kind === 'external' && page.data.frontmatter.external_url) || page.url;
 
 const nameOf = (node: PageTree.Node): string => (typeof node.name === 'string' ? node.name : '');
 
-/** The folder that lists the page at `url` as one of its entries. A folder's
- *  own index page is the folder itself, so it has none. */
 const parentFolder = (nodes: PageTree.Node[], url: string): PageTree.Folder | undefined => {
     for (const node of nodes) {
         if (node.type !== 'folder') {
@@ -295,8 +257,7 @@ const parentFolder = (nodes: PageTree.Node[], url: string): PageTree.Folder | un
     return undefined;
 };
 
-/** The folders above the page at `url`, outermost first, as crumbs. A folder
- *  links when it has an index page, which is where its walk stops. */
+/** A folder links when it has an index page, which is where its walk stops. */
 const folderTrail = (
     nodes: PageTree.Node[],
     url: string,
@@ -328,10 +289,8 @@ const folderTrail = (
     return undefined;
 };
 
-/** Opens the corpus in `dir`: reads its `corpus.json` and its roadmap, then
- *  every page's front matter and every `meta.json`. Pages compile when first
- *  rendered. A roadmap that breaks its schemas rejects, so the docs pointer
- *  refuses the version. */
+/** Pages compile when first rendered. A roadmap that breaks its schemas rejects, so the docs
+ *  pointer refuses the version. */
 export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
     const info = corpusInfoSchema.parse(
         JSON.parse(readFileSync(path.join(dir, 'corpus.json'), 'utf8')),
@@ -341,8 +300,6 @@ export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
     const redirects = new Map(info.redirects.map(({ from, to }) => [from, to]));
     const tree = source.getPageTree();
 
-    // A page no tab covers drops out of the tabbed navigation; the docs
-    // publish check refuses such a corpus, so this is a backstop.
     if (tabs && tabs.length > 0) {
         const untabbed = source
             .getPages()
@@ -355,8 +312,8 @@ export const openDocsCorpus = async (dir: string): Promise<DocsCorpus> => {
         }
     }
 
-    // A page whose title another page shares, in any case, names its folder,
-    // so the "Changelog" of each tool reads "Changelog — IMF reader — DFO Docs".
+    // A page whose title another page shares names its folder, so each tool's "Changelog" can be
+    // told apart.
     const seen = new Set<string>();
     const repeated = new Set<string>();
 
@@ -399,14 +356,11 @@ type Served = {
     bucket?: { bucket: DocsBucket; pointer: DocsPointer };
 };
 
-// Next bundles the docs pages and the docs route handlers apart, each with
-// its own copy of this module, so the served corpus lives on globalThis: one
-// per process, one pointer check a minute, and every route on one version.
+// Next bundles the docs pages and route handlers apart, each with its copy of this module, so the
+// served corpus lives on globalThis and every route is on one version.
 const SERVED = Symbol.for('dfo.docs.served');
 const served = ((globalThis as { [SERVED]?: Served })[SERVED] ??= {});
 
-// Builds a version's docs search index, so its first search answers as fast
-// as the rest.
 const indexCorpus = async (corpus: DocsCorpus): Promise<void> => {
     const [{ docsSearchIndex }, { searchedApiOperations }] = await Promise.all([
         import('@/lib/docs/search/search'),
@@ -416,9 +370,6 @@ const indexCorpus = async (corpus: DocsCorpus): Promise<void> => {
     await docsSearchIndex(corpus, searchedApiOperations());
 };
 
-/** The pointer's `prepare`: renders every page body with `renderPage`
- *  (renderCorpusPages), then builds the search index with `index`. A page
- *  that fails to render rejects it, and the pointer refuses the version. */
 export const prepareCorpusWith =
     ({
         renderPage,
@@ -432,8 +383,8 @@ export const prepareCorpusWith =
         await index(corpus);
     };
 
-// The renderer is imported when a version loads, so this module stays free of
-// components and `node --test` can load it.
+// Imported when a version loads, so this module stays free of components and `node --test` can load
+// it.
 const prepareCorpus = prepareCorpusWith({
     renderPage: async (page) => {
         const { prerenderPageBody } = await import('@/components/organisms/DocsShell/pageBody');
@@ -460,9 +411,7 @@ const servedBucket = (location: string) => {
     return served.bucket;
 };
 
-/** The corpus the site serves. Within one request (a page and its
- *  generateMetadata) every call answers the same version. Rejects while no
- *  corpus is set; the docs routes answer 503 before they ask. */
+/** Every call within one request answers the same version. Rejects while no corpus is set. */
 export const docsCorpus = cache((): Promise<DocsCorpus> => {
     const setting = docsCorpusSetting();
 
@@ -474,8 +423,8 @@ export const docsCorpus = cache((): Promise<DocsCorpus> => {
         return servedBucket(setting.bucket).pointer.current();
     }
 
-    // A corpus that fails to open is tried again on the next call. Its search
-    // index builds in the background; a search before it finishes waits for it.
+    // A corpus that fails to open is tried again on the next call. A search before its index is
+    // built waits for it.
     served.fixed ??= openDocsCorpus(setting.dir).then(
         (corpus) => {
             void indexCorpus(corpus).catch(() => undefined);
@@ -491,9 +440,6 @@ export const docsCorpus = cache((): Promise<DocsCorpus> => {
     return served.fixed;
 });
 
-/** Where the files of the served version (its skill zips) are read from:
- *  the live version's `files/` in the docs bucket, or the corpus directory,
- *  where they sit at their paths under /docs. Rejects while no corpus is set. */
 export const docsFiles = async (): Promise<
     { bucket: DocsBucket; prefix: string } | { dir: string }
 > => {
@@ -511,10 +457,6 @@ export const docsFiles = async (): Promise<
     return { bucket: current.bucket, prefix: await current.pointer.files() };
 };
 
-/** The Markdown twin of a page: its title as a heading, then its body with
- *  each block the page draws in its plain Markdown form (blocksAsMarkdown)
- *  and relative links made absolute. A tab-index page then lists its tab's
- *  pages from `tree` (docsNavTree's), as the page does (tabListOf). */
 export const docsTwin = (page: DocsSourcePage, tree?: PageTree.Root): string => {
     const twin = `# ${page.data.title}\n\n${rewriteTwinLinks(page.path, blocksAsMarkdown(page.data.content)).trimStart()}`;
     const list =
@@ -525,10 +467,6 @@ export const docsTwin = (page: DocsSourcePage, tree?: PageTree.Root): string => 
     return list ? `${twin.trimEnd()}\n\n${list}\n` : twin;
 };
 
-/** The corpus the site serves against the one current.json names
- *  (DocsCorpusStatus), after the pointer's check when one is due or running
- *  (refresh). In DOCS_CORPUS_DIR mode the directory's version, with no
- *  pointer; with no corpus set, or one that fails to open, no live version. */
 export const docsCorpusStatus = async (): Promise<DocsCorpusStatus> => {
     const setting = docsCorpusSetting();
     const none = { live_version: null, pointer_version: null, fallback: false };
@@ -544,7 +482,6 @@ export const docsCorpusStatus = async (): Promise<DocsCorpusStatus> => {
     try {
         return { ...none, live_version: (await docsCorpus()).version };
     } catch {
-        // The 503 reports it; the docs pages surface the error itself.
         return none;
     }
 };

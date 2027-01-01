@@ -2,22 +2,16 @@ import { streamFile, type BucketObject } from '@/lib/docs/source/bucket';
 import { docsRoute, logDocsRead } from '@/lib/docs/llms/log';
 import { docsFiles } from '@/lib/docs/source/source';
 
-// A file of the served corpus version at its path under /docs, such as a
-// skill's zip: a beforeFiles rewrite in next.config.ts maps /docs/<path>.zip
-// here. With DOCS_BUCKET set it streams from the live version's `files/` in
-// the bucket; with DOCS_CORPUS_DIR, from the corpus directory. Dynamic so
-// each read follows the pointer and reaches the request log.
+// A beforeFiles rewrite maps /docs/<path>.zip here. Dynamic so each read follows the pointer and
+// reaches the request log.
 export const dynamic = 'force-dynamic';
 
 const CONTENT_TYPES: Record<string, string> = { '.zip': 'application/zip' };
 
-// The object under a version is immutable, but the URL follows the pointer,
-// so caches keep it no longer than the pointer's check interval.
+// The URL follows the pointer, so caches keep it no longer than its check interval.
 const CACHE_CONTROL = 'public, max-age=60';
 
-// The corpus's `files/` holds skill zips (`skills/<name>.zip`) and the
-// publisher serves nothing else from it, so a request names path segments of
-// plain characters ending in a `.zip` file. Anything else is a 404.
+// The publisher serves only skill zips (`skills/<name>.zip`) from `files/`.
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
 
 const isServedPath = (segments: string[]): boolean =>
@@ -43,8 +37,7 @@ export const GET = docsRoute(
             try {
                 file = await readFile(name);
             } catch (error) {
-                // One JSON line, with the name as a field: a name cannot add log
-                // entries of its own.
+                // One JSON line, with the name as a field, so a name cannot add log entries.
                 console.error(
                     JSON.stringify({
                         severity: 'ERROR',

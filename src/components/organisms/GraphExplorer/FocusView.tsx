@@ -42,24 +42,17 @@ import {
 
 type FocusViewProps = {
     centre: Centre;
-    /** The dataset filter, already checked against the full model's datasets. */
     show: DatasetFilter;
-    /** The full model, over every usage document loaded. */
     full: Model;
 };
 
 type CentredProps = Omit<FocusViewProps, 'full'> & {
-    /** The node view's failure or refusal, for the line over the picture, or null. */
     line: CentreLine | null;
-    /** Loads the node view again, from the failure line. */
     onRetry: () => void;
-    /** How completely the model holds the centre's links. */
     completeness: Completeness;
-    /** The centre's heading, which takes focus when a retried node view lands. */
     headingRef: React.Ref<HTMLHeadingElement>;
 };
 
-/** Names the centred term in the document title while it is centred. */
 const useDocumentTitle = (name: string) => {
     useEffect(() => {
         const previous = document.title;
@@ -77,11 +70,6 @@ const subText = (sub: CentreSub | null): string | null => {
     return sub.id;
 };
 
-/**
- * The dataset filter as one line. While a dataset is chosen, the line says
- * what it shows and offers a way to clear it. On a dataset's own view with no
- * filter, it offers a way to choose that dataset.
- */
 const FilterLine = ({ lens, dataset }: { lens: PanelLens; dataset: string | null }) => {
     const { setShow } = useExplore();
 
@@ -109,18 +97,11 @@ const FilterLine = ({ lens, dataset }: { lens: PanelLens; dataset: string | null
     );
 };
 
-/**
- * One term or dataset at the centre, drawn from the model `useModel` reads:
- * the line over the picture (CentreNotice), the dataset filter's line, the
- * focus picture and the panel beside it with the definition, or with a
- * box's full list while one is open.
- */
 const Centred = ({ centre, show, line, onRetry, completeness, headingRef }: CentredProps) => {
     const model = useModel();
     const sources = useTermSources();
     const { go } = useExplore();
     const [open, setOpen] = useState<string | null>(null);
-    // The "All N" control that opened the full list, which takes focus back on close.
     const opener = useRef<HTMLElement | null>(null);
 
     const lens: PanelLens =
@@ -229,11 +210,7 @@ const Centred = ({ centre, show, line, onRetry, completeness, headingRef }: Cent
     );
 };
 
-/**
- * The line over a picture drawn without its node view, offering to load the
- * view again. While a retry loads, the line says so and its button stays in
- * place, so focus stays on it.
- */
+/** While a retry loads, the line says so and its button stays in place, so focus stays on it. */
 export const FailedLine = ({
     failure,
     retrying,
@@ -259,24 +236,19 @@ export const FailedLine = ({
     </p>
 );
 
-/** Each name in quotes, joined with commas and a final "and". */
 const quotedList = (names: readonly string[]): string => {
     const quoted = names.map((name) => `\u201c${name}\u201d`);
     if (quoted.length <= 2) return quoted.join(' and ');
     return `${quoted.slice(0, -1).join(', ')}, and ${quoted.at(-1)}`;
 };
 
-/** What the line over a picture says is cut, as pictureCuts reads it. */
 type PictureCuts = ReturnType<typeof pictureCuts>;
 
 const NO_CUTS: PictureCuts = { lists: [], walk: false };
 
-/**
- * The line over a picture drawn from a model that may hold less than the
- * graph: the node view loading or unavailable, the drawn lists a capped
- * listing cuts (`cuts.lists`), or the walk down the class tree stopped
- * (`cuts.walk`). Nothing for a complete model, or when no drawn list is cut.
- */
+/** The line over a picture whose model may have less than the graph: its node view is loading or
+ *  unavailable, a capped listing cuts drawn lists (`cuts.lists`), or the walk down the class tree
+ *  stopped (`cuts.walk`). */
 const CompletenessLine = ({
     name,
     completeness,
@@ -312,11 +284,6 @@ const CompletenessLine = ({
     );
 };
 
-/**
- * What a refusal says about the term whose dcid is `id`: as the line over
- * a picture or list drawn without its node view (`drawn`), or as a screen
- * that shows nothing else.
- */
 const RefusalText = ({
     refusal,
     id,
@@ -359,7 +326,6 @@ const RefusalText = ({
     }
 };
 
-/** The line over a picture or list drawn without its node view, after the view was refused. */
 const RefusedLine = ({ refusal, id }: { refusal: RefusalKind; id: string }) => (
     <p className={styles.filter} role="status">
         <span>
@@ -368,12 +334,6 @@ const RefusedLine = ({ refusal, id }: { refusal: RefusalKind; id: string }) => (
     </p>
 );
 
-/**
- * The line over a centre's picture: its node view's failure or refusal, or
- * else what its model may leave out (`completeness`, complete by default
- * for a screen that marks its own list) and which drawn lists are cut
- * (`cuts`).
- */
 export const CentreNotice = ({
     id,
     name,
@@ -396,7 +356,6 @@ export const CentreNotice = ({
     return <CompletenessLine name={name} completeness={completeness} cuts={cuts} />;
 };
 
-/** The screen while the node view of a term the DFO document lacks loads, or waits before a retry. */
 export const ViewLoading = ({ id, waiting }: { id: string; waiting: Waiting | null }) => (
     <div className={styles.loading} role="status">
         <Spinner size={24} label="Loading" />
@@ -416,10 +375,8 @@ export const ViewLoading = ({ id, waiting }: { id: string; waiting: Waiting | nu
     </div>
 );
 
-/**
- * A term whose node view was refused for good, with a way back to the
- * start. Its text takes focus through `textRef` when a retry ends here.
- */
+/** A term whose node view was refused for good. Its text takes focus through `textRef` when a retry
+ *  ends here. */
 export const Refused = ({
     id,
     refusal,
@@ -442,13 +399,9 @@ export const Refused = ({
     );
 };
 
-/**
- * Focus after Try Again, whose button unmounts once the retried node view
- * settles. Focus goes to the screen's heading (`heading`) when it draws
- * one, else to the text of the refusal or missing screen it ends on
- * (`text`). `onRetry` loads the view again through `retry`. `failing` is
- * true while the screen shows the view's failure line.
- */
+/** Focus after Try Again, whose button unmounts once the retried node view settles. Focus goes to
+ *  the screen's `heading` when it draws one, else to the `text` of the refusal or missing screen.
+ *  `failing` is true while the screen shows the view's failure line. */
 export const useRetryFocus = (failing: boolean, retry: () => void) => {
     const heading = useRef<HTMLHeadingElement | null>(null);
     const text = useRef<HTMLParagraphElement | null>(null);
@@ -467,19 +420,10 @@ export const useRetryFocus = (failing: boolean, retry: () => void) => {
     return { heading, text, onRetry };
 };
 
-/**
- * A centred term or dataset, drawn from the model its route names. A
- * dataset or a term the DFO document declares draws from the full model.
- * Any other term loads its node view: a term the document holds (Person)
- * paints from the full model at once and redraws when the view lands; a
- * term it lacks waits for the view. A refused view reads "not on the
- * graph" or "not served here", beside the term's heading and use when the
- * usage documents name it or a loaded terms list holds it. A failed view
- * keeps what the full model shows, with a line that loads it again, and
- * the heading or the refusal takes focus once a retried view settles
- * (`useRetryFocus`). The line over the picture says what the model may
- * leave out (`Completeness`).
- */
+/** A dataset or a term the DFO document declares draws from the full model. Any other term loads
+ *  its node view: a term the document has (Person) draws from the full model at once and redraws
+ *  when the view lands, and a term it lacks waits for the view. A failed view keeps what the full
+ *  model shows, with a line that loads it again. */
 const FocusView = ({ centre, show, full }: FocusViewProps) => {
     const sources = useTermSources();
     const { state, lastFailure, retry } = useNodeView(

@@ -1,18 +1,5 @@
 /**
- * `access.ts`: the decision for a call to the platform proxy, with a fake
- * limiter and key verifier so the order of counts and lookups can be seen.
- * With visitor limits off an anonymous call is counted by address. A call with
- * a key on 'api' is checked for its signed tag, then counted against its
- * account and against its own daily quota, and never its address. Only a key with a good
- * tag that the store does not hold is counted against the address. A key on
- * any other surface, /mcp included, is ignored. While visitor limits are on,
- * an anonymous 'api' call is counted per visitor when it
- * carries a valid visitor token, and on its address's cookieless count when
- * it does not, and on its address's backstop either way. Every anonymous
- * 'api' call is also counted on its own daily count and its
- * address's daily ceiling, unless the caller or a 0 allowance turns it off.
- * The fake limiter is the in-memory one (admitInMemory), which takes a
- * plan's counts in the order the shared statement does, so the log shows
+ * The fake limiter takes a plan's counts in the order the shared statement does, so the log shows
  * each read (`peek`) and count (`hit`) of a counter key.
  */
 import '../../test/serverModules.ts';
@@ -70,8 +57,8 @@ const DAILY_ON: AnonymousLimits = {
     dailyAddress: 5000,
 };
 
-// A world of fakes: `answer` is what the key store says, `cached` whether the
-// cache already holds it, `used` how many calls each counter already has.
+// `answer` is what the key store says, `cached` whether the cache has it already, `used` how many
+// calls each counter already has.
 const world = ({
     answer = VALID as KeyVerdict,
     cached = false,
@@ -108,7 +95,6 @@ const world = ({
     anonymousLimits?: AnonymousLimits;
 } = {}) => {
     const calls: string[] = [];
-    // How many calls a counter key holds before the test, by its kind.
     const usedBefore = (key: string): number =>
         /^anonday:\w+:addr:/.test(key)
             ? addressDailyUsed
@@ -123,8 +109,6 @@ const world = ({
                     : addressUsed;
     const minuteCounter = createFallbackCounter(60, { now: () => NOW });
     const dayCounter = createFallbackCounter(DAY_S, { now: () => NOW });
-    // `counter`, seeded with usedBefore on a key's first touch, logging
-    // each read and count.
     const logged = (counter: FallbackCounter): FallbackCounter => {
         const seeded = new Set<string>();
         const seed = (key: string): void => {
@@ -199,7 +183,6 @@ const world = ({
         },
     };
 
-    // The calls a daily counter key holds now.
     const dailyCount = (key: string): number => 1e9 - dayCounter.peek(key, 1e9).remaining;
 
     return { calls, deps, dailyCount };
@@ -318,8 +301,6 @@ test("a key's own cap is counted before the account's quota, which a refused cal
     assert.equal(access.refusal?.headers.get('x-ratelimit-limit'), '50');
     assert.equal(access.scope, 'key');
 
-    // A call the cap admits goes on to the account's quota, which can still
-    // refuse it, and then gives its hit on the cap back.
     const spent = world({ cached: true, answer: { ...VALID, dailyLimit: 50 }, dailyUsed: 1000 });
     const refused = await decide(spent.deps, { 'x-api-key': KEY });
 
@@ -377,7 +358,6 @@ test('a key not in the cache is looked up and counted against its account, not i
         'daily:apiday:user:acct-1:1000',
     ]);
     assert.equal(access.outcome, 'allowed');
-    // The headers describe the account's allowance, not the address's.
     assert.equal(access.verdict?.limit, 600);
 });
 
@@ -470,8 +450,6 @@ test('an invalid key is a 401 problem document and does not fall back to anonymo
     assert.equal(body.type, '/codes/invalid_api_key');
     assert.equal(access.outcome, 'invalid');
     assert.deepEqual(access.identity, { kind: 'anonymous' });
-    // A deleted key keeps a good tag, so a miss costs its address a call,
-    // and no account count. The 401 carries the address's count and tier.
     assert.deepEqual(calls, ['cache', 'lookup', 'hit:api:203.0.113.7:120']);
     assert.equal(access.tier, 'address');
     assert.equal(access.refusal?.headers.get('x-ratelimit-limit'), '120');
@@ -568,7 +546,6 @@ test('ten visitors from one address meet the address backstop', async () => {
 
     const statuses: number[] = [];
 
-    // Thirty calls each, every one within its own allowance of 120.
     for (let call = 0; call < 30; call++) {
         for (let visitor = 0; visitor < 10; visitor++) {
             visitorId = `v-${visitor}`;
@@ -635,7 +612,6 @@ test('a cookieless 429 links the API key docs while keys are on', async () => {
     };
 
     assert.equal(await hint({}), true);
-    // The backstop refusing a cookieless call.
     assert.equal(await hint({}, 600), true);
     assert.equal(await hint({ keys: false }), false);
 });
@@ -664,10 +640,8 @@ test('cookieless callers and visitors at one address share its backstop', async 
         return seen;
     };
 
-    // Sixty cookieless calls fit their own count, and spend sixty of the 240.
     assert.deepEqual(await statuses(60), Array(60).fill(200));
 
-    // Two visitors at 120 each then meet the backstop's last 180.
     visitorId = 'v-1';
     assert.deepEqual(await statuses(120), Array(120).fill(200));
     visitorId = 'v-2';
@@ -744,7 +718,6 @@ test('an anonymous call past its own daily count or its address ceiling is a 429
         });
         const last = await decide(admitted.deps, headers);
 
-        // The 1,000th call on its own count, and the 5,000th at the address, are within both.
         assert.ok(admitted.calls.includes(ownKey), name);
         assert.ok(admitted.calls.includes(ceilingKey), name);
         assert.notEqual(last.refusal?.status, 429, name);
@@ -767,7 +740,6 @@ test('an anonymous call past its own daily count or its address ceiling is a 429
             assert.equal(access.scope, scope, name);
             assert.ok(document.detail.includes('/docs/build/keys-and-limits'), name);
 
-            // Only a call that meets the cookieless count with visitor limits on gets the cookieless wording.
             const whose = 'anonymousDailyUsed' in used ? wording : 'address';
             const expected = await anonymousDailyProblem(
                 { limit: Number(limit), reset: 30 },
@@ -792,8 +764,6 @@ test('an anonymous call past its own daily count or its address ceiling is a 429
     );
 });
 
-// A world whose daily counters count for real, at `daily` per visitor or
-// cookieless count and `dailyAddress` per address, every per-minute count admitting.
 const countingDaily = (daily: number, dailyAddress: number) => {
     const { calls, deps, dailyCount } = world({
         visitorLimits: true,
@@ -832,12 +802,10 @@ test('two visitors at one address each get their own daily count', async () => {
 test('visitor and cookieless calls at one address stop at its daily ceiling', async () => {
     const { dailyCount, statuses } = countingDaily(4, 10);
 
-    // Two visitors and the cookieless count fill the ceiling of 10 between them.
     assert.deepEqual(await statuses('v-1', 4), [200, 200, 200, 200]);
     assert.deepEqual(await statuses(null, 4), [200, 200, 200, 200]);
     assert.deepEqual(await statuses('v-2', 4), [200, 200, 429, 429]);
     assert.deepEqual(await statuses(null, 1), [429]);
-    // A call the ceiling refuses spends nothing on its own count.
     assert.equal(dailyCount('anonday:api:visitor:v-2'), 2);
 });
 

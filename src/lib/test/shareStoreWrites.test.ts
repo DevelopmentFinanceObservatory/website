@@ -1,5 +1,3 @@
-/** The share store's writes: a page made of components, a share made on the shares door, and an
- *  owner's writes to either. */
 import './serverModules.ts';
 
 import assert from 'node:assert/strict';
@@ -37,7 +35,6 @@ const storedShareCreated = (writeToken: string) =>
 const stubs = new Map([
     ['next/cache', 'export const revalidateTag = () => {};'],
     ['next/headers', 'export const headers = async () => new Headers();'],
-    // A share the store keeps no write token for.
     [
         '@/lib/db',
         `const none = { from: () => none, where: () => none, limit: () => none, then: (done) => done([]) };
@@ -62,6 +59,7 @@ process.env.DFO_TOKEN_SIGNING_KEY = JSON.stringify({
     kid: 'website-test',
 });
 process.env.CALLER_HMAC_KEY = 'test-hmac-key';
+process.env.DFO_CALLER_PRINCIPAL = 'test-principal';
 
 const {
     getLibraryComponent,
@@ -76,6 +74,20 @@ const { buildStudioShare, studioShareRefusal } = await import('../chat/studioSha
 const { makeStudioShare } = await import('../chat/makeStudioShare.ts');
 const { publish } = await import('../library/admin.ts');
 const { GUEST_COOKIE, issueGuestCookie } = await import('../tokens/guest.ts');
+
+test("a share call counts an IPv6 visitor by the /56 the API's own limits count", () => {
+    const named = (address: string) => {
+        const headers = new Headers();
+
+        sharesBackendFor(new Headers({ 'x-forwarded-for': address })).nameCaller(headers);
+
+        return headers.get('x-dfo-caller');
+    };
+
+    assert.ok(named('2001:db8:0:100::1'));
+    assert.equal(named('2001:db8:0:100::1'), named('2001:db8:0:1ff::1'));
+    assert.notEqual(named('2001:db8:0:100::1'), named('2001:db8:0:200::1'));
+});
 
 test('an owner withdraws and fixes a component page', async (t) => {
     const calls: string[] = [];
@@ -134,7 +146,6 @@ test('a retried submit makes one page, and two shares of the same cards make two
     const pages = new Map<string, { id: string; body: string }>();
     let loseAnswer = true;
 
-    // dfo-apis' creates, each under the key its caller sends.
     t.mock.method(globalThis, 'fetch', async (_input: string | URL, init?: RequestInit) => {
         if (init?.method !== 'POST') {
             return componentJson({
@@ -208,8 +219,6 @@ test('a retried submit makes one page, and two shares of the same cards make two
     assert.notEqual(second.id, first.id);
     assert.equal(pages.size, 2);
 
-    // Another body under one key is another page, and so is a request that
-    // sends no key.
     await submit('second-share-key', 'Renamed');
     await submit();
     await submit();
@@ -260,7 +269,6 @@ test("a file asked for by a page's code is found after its proxy check failed", 
     assert.deepEqual(await answered(200), [200, null]);
     assert.deepEqual(await answered(404), [307, `/s/${PAGE}/data.csv?slot=1`]);
 
-    // A share under the id keeps its own refusals, and the files of the page made from it are the page's.
     share = () =>
         Response.json({
             id: CODE,
@@ -318,7 +326,6 @@ const boardOf = (refs: readonly [string, string], removedIds: string[] = []) =>
 
 type Way = StudioShareRequest['kind'] | 'library';
 
-/** Shares a snapshot of `saved` as its route does, and answers the refusal, or null. */
 const shareAs = async (
     way: Way,
     saved: SavedConversation,
@@ -376,8 +383,6 @@ type SentPayload = {
     activity: { tools: { widgetId?: string }[] }[];
 };
 
-/** Record each request and either create the share or refuse it with issues
- *  keyed to the place of the card `second` in the submitted payload. */
 const sharesDoor = (
     t: TestContext,
     issuesOf?: (
@@ -429,7 +434,6 @@ for (const [way, cards, place] of [
     const label = `a ${way} share of ${cards} cards, one withdrawn and ${place} the canvas`;
 
     test(`${label}, is one create, whose refusal names the card`, async (t) => {
-        // An issue names the card by its id, or only by its place in the payload sent.
         for (const [member, beyond] of [
             [{ member: 'second' }, false],
             [{}, false],
@@ -457,7 +461,6 @@ for (const [way, cards, place] of [
     });
 
     test(`${label}, says data was withdrawn when the refusal names no card`, async (t) => {
-        // A slot card at fault gives no `issues`.
         for (const issues of [[{ pointer: '/payload' }], undefined]) {
             const calls = sharesDoor(t, () => issues);
             const refusal = await shareAs(way, saved);
@@ -475,7 +478,6 @@ test('a chat whose step made the withdrawn card is told of no other data', async
         activity: [{ turn: 1, tools: [{ id: 'step', name: 'Chart', args: 'x', widgetId: V2 }] }],
     } as unknown as SavedConversation;
 
-    // dfo-apis names a withdrawn card, and `/payload` when a step of the payload made it.
     sharesDoor(t, (place, { widgets, activity }) => [
         { pointer: `/payload/widgets/${place}`, member: widgets[place]?.id },
         ...(activity.some(({ tools }) =>
@@ -494,7 +496,6 @@ test('a chat whose step made the withdrawn card is told of no other data', async
 
     assert.match(chat, /"Aid"/);
     assert.doesNotMatch(chat, /other data/i);
-    // The canvas holds the named card, so it is refused unless the card is left out.
     assert.match(chat, /canvas alone, without the cards named/);
     assert.match(refusedCardsText(answer.refusal, false), /other data/i);
 });
@@ -511,7 +512,6 @@ test('a Library publish of v1 and v2 cards, which have no slots in common, sends
     const refusal = await shareAs('library', boardOf(REFS.mixed));
 
     assert.equal(refusal?.code, 'request_invalid');
-    // The publish body itself was taken.
     assert.equal('pointer' in refusal, false);
     assert.deepEqual(calls, []);
 });

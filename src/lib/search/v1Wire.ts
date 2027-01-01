@@ -1,12 +1,9 @@
 /**
- * The v1 bodies the site reads: the parts of an answer that stored search shares hold, and the
- * API's refusals. The API client types `/v2` alone, so these are written by hand, with only the
- * members the site reads or posts. An object the site passes through unread is typed `object`.
- *
+ * The v1 bodies the site reads, written by hand because the API client types `/v2` alone. They name
+ * only the members the site reads or posts, and an object passed through unread is typed `object`.
  * String enums are open unions, so a value outside the named set typechecks.
  */
 
-/** Any string outside a named set, kept apart from its literals. */
 type OtherString = string & {};
 
 export type GraphRef = {
@@ -18,10 +15,6 @@ export type DataCommonsRef = {
     id: 'dfo' | 'base' | 'un_system' | OtherString;
     label: string;
 };
-
-// ---------------------------------------------------------------------------
-// Answers: what a stored share or snapshot holds of each part
-// ---------------------------------------------------------------------------
 
 export type Assumption = {
     kind: 'name_corrected' | 'declared_default' | 'open_role' | 'place_scope' | OtherString;
@@ -95,10 +88,6 @@ export type ParsedPart = {
     entities?: { text: string; role_text?: string | null; dcid?: string | null }[] | null;
 };
 
-// ---------------------------------------------------------------------------
-// Resubmit entries, which edited links and stored shares hold
-// ---------------------------------------------------------------------------
-
 export type ResubmitIdentityEntry = {
     entry_kind: 'identity';
     variable_text: string;
@@ -112,10 +101,6 @@ export type ResubmitParsedEntry = {
     entry_kind: 'parsed';
     part: ParsedPart;
 };
-
-// ---------------------------------------------------------------------------
-// Refusals
-// ---------------------------------------------------------------------------
 
 export type ProblemDetails = {
     title: string;

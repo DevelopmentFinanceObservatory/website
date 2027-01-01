@@ -1,7 +1,3 @@
-/**
- * The remark plugins for the corpus contract's blocks and links, checked on
- * the HTML they produce.
- */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,7 +22,6 @@ import {
     remarkTabs,
 } from '../source/remark.ts';
 
-// A corpus directory holding the figure files the figure tests name.
 const CORPUS = mkdtempSync(path.join(tmpdir(), 'remark-corpus-'));
 const DRAWING =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect id="r" width="4" height="4"/></svg>';
@@ -42,20 +37,16 @@ for (const [file, svg] of [
 
 test.after(() => rmSync(CORPUS, { recursive: true, force: true }));
 
-// remarkCorpusLinks as the corpus loader (source.ts) runs it, on `file` inside
-// the corpus directory.
 const remarkPageLinks =
     ({ file }: { file: string }) =>
     (tree: Root) =>
         remarkCorpusLinks({ dir: CORPUS })(tree, { path: path.join(CORPUS, file) });
 
-// remarkFigure as the corpus loader runs it, on `file` inside the corpus directory.
 const remarkPageFigure =
     ({ file }: { file: string }) =>
     (tree: Root) =>
         remarkFigure({ dir: CORPUS })(tree, { path: path.join(CORPUS, file) });
 
-// remarkNotes as the corpus loader runs it, on `file` inside the corpus directory.
 const remarkPageNotes =
     ({ file }: { file: string }) =>
     (tree: Root) =>
@@ -82,8 +73,6 @@ const fullHtml = (markdown: string, file = 'build/share.md'): string =>
         ),
     );
 
-// fullHtml with each drawing's markup shown as `…`, for the tests on the
-// figure's structure.
 const html = (markdown: string, file = 'build/share.md'): string =>
     fullHtml(markdown, file).replace(/(data-(?:wide|narrow)-svg)="[^"]*"/g, '$1="…"');
 
@@ -101,7 +90,6 @@ test('an alert becomes a callout, and a bold first line its title', () => {
             '> [!TIP]\n> **Before `2010`**\n>\n> Old sectors.',
             '<docs-callout data-kind="tip" data-title="Before 2010">\n<p>Old sectors.</p>\n</docs-callout>',
         ],
-        // A bold run inside the sentence is body text.
         [
             '> [!NOTE]\n> **Old** sectors.',
             '<docs-callout data-kind="note">\n<p><strong>Old</strong> sectors.</p>\n</docs-callout>',
@@ -133,7 +121,6 @@ test('tab lines fold into a tab set, inside a list item too', () => {
         html(markdown),
         /<docs-tabs><docs-tab data-label="uv"><p>Run uv\.<\/p><\/docs-tab><docs-tab data-label="pip"><p>Run pip\.<\/p><\/docs-tab><\/docs-tabs>/,
     );
-    // Unclosed: the lines stay as text.
     assert.match(html(':::tabs\n\n::tab{label="uv"}\n\nRun uv.'), /<p>:::tabs<\/p>/);
 });
 
@@ -179,7 +166,6 @@ test('a corpus link becomes its site URL', () => {
         ['build/share.md', '../index.md', '/docs'],
         ['index.md', 'build/share.md?x=1', '/docs/build/share?x=1'],
         ['skills/oda-measures/index.md', '../oda-measures.zip', '/docs/skills/oda-measures.zip'],
-        // Left as written: site paths, URLs, anchors, and links out of the corpus.
         ['build/share.md', '/data/sources', '/data/sources'],
         ['build/share.md', 'https://example.org/a.md', 'https://example.org/a.md'],
         ['build/share.md', 'mailto:a@example.org', 'mailto:a@example.org'],
@@ -199,7 +185,6 @@ test('a figure fence becomes a figure carrying its two drawings, read against th
         '<docs-figure data-wide-svg="…" data-narrow-svg="…"></docs-figure>',
     );
 
-    // Two figures on a page: each drawing's ids take a prefix of its own.
     const drawings = [
         ...fullHtml(`${FENCE()}\n\n${FENCE()}`, 'blog/essay.md').matchAll(
             /data-(wide|narrow)-svg="([^"]*)"/g,
@@ -233,7 +218,6 @@ test('a stepped figure takes the numbered list after it, and a plain one leaves 
         html(`${FENCE('stepped: false\n')}${list}`, 'blog/essay.md'),
         /<\/docs-figure>\n<ol>/,
     );
-    // A loose list is drawn tight, so no paragraph sits inside a step.
     assert.match(
         html(`${FENCE('stepped: true\n')}\n\n1. One *and* \`a\`.\n\n2. Two.`, 'blog/essay.md'),
         /<ol>\n<li data-step-text="One and a\.">One <em>and<\/em> <code>a<\/code>\.<\/li>\n<li data-step-text="Two\.">Two\.<\/li>\n<\/ol>/,

@@ -1,13 +1,7 @@
 /**
- * Every docs URL in fixtures/corpus-urls.json answers as listed when the site
- * serves the fixture corpus: each page and each file with a 200, each Markdown
- * twin with a 200 in text/markdown, and each redirect, of a page or of its
- * twin, with a 308 to its target. e2e/docs checks the same list on a running
- * build serving the fixture corpus.
- *
- * `answer` follows the site's routing in the order `next start` applies it:
- * redirects, files under public/, rewrites, then the docs routes. A change to
- * how the site serves docs changes `answer`; the list stays as it is.
+ * `answer` follows the site's routing in the order `next start` applies it. A change to how the
+ * site serves docs changes `answer`; the URL list stays as it is. e2e/docs checks the same list on
+ * a running build.
  */
 import assert from 'node:assert/strict';
 import { existsSync, statSync } from 'node:fs';
@@ -34,7 +28,6 @@ const { docsCorpus } = await import('@/lib/docs/source/source');
 const twinRoute = await import('@/app/docs-md/[[...slug]]/route');
 const fileRoute = await import('@/app/docs-files/[...path]/route');
 
-// Next's matching options for custom routes (see its resolve-routes).
 const match = (source: string, pathname: string) =>
     getPathMatch(source, { removeUnnamedParams: true, strict: true })(pathname);
 
@@ -140,7 +133,6 @@ const answer = async (url: string): Promise<Answer> => {
         return docs;
     }
 
-    // Fallback rewrites apply after the docs route answers 404.
     for (const route of routes.fallback) {
         if (dependsOnRequest(route)) {
             continue;

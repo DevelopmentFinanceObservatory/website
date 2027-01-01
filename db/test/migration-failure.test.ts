@@ -1,7 +1,3 @@
-/**
- * A failed migration names its file and the statement's place in it, and
- * prints nothing of the query (db/apply-migrations.ts).
- */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,7 +11,6 @@ import { createTestDatabase } from './harness.ts';
 const BREAK = '\n--> statement-breakpoint\n';
 const REFUSED = `insert into probe (mail) values ('ana@example.org')`;
 
-// A migrations folder whose journal lists `files`, a map of tag to statements.
 const folderOf = (files: Record<string, string[]>): string => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'migration-failure-'));
 

@@ -15,14 +15,12 @@ import styles from './DataSearch.module.scss';
 import Button from '@/components/atoms/Button/Button';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 
-/** How long the automatic move holds its callout before Studio opens. It is
- *  the time to see the move coming and the window in which the reader can
- *  stay. The line under the callout's title fills over it. */
+/** How long the automatic move holds its callout before Studio opens: the time to see the move
+ *  coming, and the window in which the reader can stay. */
 export const MOVE_HOLD_MS = 1200;
 
-// When the clock arms if the callout's entrance (`move-in`, 200 ms in
-// DataSearch.module.scss) reports no end: CSS that drops the animation
-// fires neither animationend nor animationcancel.
+// When the clock arms if the callout's entrance (`move-in`, 200 ms in `DataSearch.module.scss`)
+// reports no end: CSS that drops the animation fires neither animationend nor animationcancel.
 const ENTRANCE_FALLBACK_MS = 250;
 
 const subscribeVisibility = (listener: () => void) => {
@@ -31,22 +29,14 @@ const subscribeVisibility = (listener: () => void) => {
     return () => document.removeEventListener('visibilitychange', listener);
 };
 
-/** What a search shows while the search API's router moves the question to
- *  Studio (a route in `auto` mode). The loading view stays, with this in
- *  its status line's place, from the declined answer until Studio's sheet
- *  covers the page. Its button keeps the reader on the data search
- *  (`onStay`).
- *
- *  The line under the title is the hold's clock. Once `armed` and the
- *  callout's entrance has ended, one linear animation fills it over
- *  MOVE_HOLD_MS (under reduced motion it sits full and its opacity ramps
- *  instead). `onStart` runs once, when the fill first plays, and
- *  `onElapsed` once it ends.
- *  Focus inside the callout or a hidden tab pauses it in place, and it
- *  resumes with the time it had left. The pointer leaves it running, since
- *  the callout spans the page and appears under a resting pointer, where a
- *  hover would hold the move with no sign of why. Once it has ended,
- *  nothing pauses or replays it. */
+/**
+ * What a search shows while the router moves the question to Studio (a route in `auto` mode). Its
+ * button keeps the reader on the data search (`onStay`). The line under the title is the hold's
+ * clock.
+ * Focus inside the callout or a hidden tab pauses it. The pointer leaves it running, since the
+ * callout spans the page and appears under a resting pointer, where a hover would hold the move
+ * with no sign of why.
+ */
 const StudioMove = ({
     armed,
     onStart,
@@ -66,16 +56,14 @@ const StudioMove = ({
         () => false,
     );
     const reducedMotion = usePrefersReducedMotion();
-    // Set once the clock ends, which leaves the line full.
     const [elapsed, setElapsed] = useState(false);
     const held = focusIn && !elapsed;
     const root = useRef<HTMLDivElement>(null);
     const fill = useRef<HTMLDivElement>(null);
     const clock = useRef<Animation | null>(null);
-    // onStart runs once per mount, on the fill's first frame of play, so a
-    // clock that arms paused (a hidden tab, focus on the callout)
-    // waits for its release. Strict Mode's second run of the clock's effect
-    // cancels the first clock, whose `ready` then rejects.
+    // `onStart` runs once per mount, on the fill's first frame of play, so a clock that arms paused
+    // waits for its release. Strict Mode's second run of the clock's effect cancels the first
+    // clock, whose `ready` then rejects.
     const started = useRef(false);
     const startOnPlay = useEffectEvent((animation: Animation) => {
         animation.ready.then(
@@ -89,15 +77,12 @@ const StudioMove = ({
         );
     });
     const paused = useEffectEvent(() => held || hidden);
-    // Read as the clock starts, so a change of setting mid-hold leaves the
-    // running clock alone.
     const keyframes = useEffectEvent((): Keyframe[] =>
         reducedMotion ? [{ opacity: 0.2 }, { opacity: 1 }] : [{ scale: '0 1' }, { scale: '1 1' }],
     );
     const elapse = useEffectEvent(onElapsed);
 
-    // The entrance ends at its animationend or animationcancel, which React
-    // has no prop for, or else at the fallback.
+    // React has no prop for `animationcancel`.
     useEffect(() => {
         const callout = root.current;
         const enter = (event?: Event) => {
@@ -143,7 +128,6 @@ const StudioMove = ({
                 setElapsed(true);
                 elapse();
             },
-            // cancel() rejects `finished` when the clock stops mid-hold.
             () => {},
         );
 

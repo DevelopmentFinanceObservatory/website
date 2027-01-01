@@ -6,8 +6,7 @@ import styles from '../Studio.module.scss';
 import GridPattern from '@/components/atoms/GridPattern/GridPattern';
 
 /**
- * The grid behind the Studio and its drifting cell fills. `className` places
- * the clip box; the inner layer stays screen-sized, so the grid holds still
+ * `className` places the clip box. The inner layer stays screen-sized, so the grid does not move
  * while the box docks.
  */
 const CanvasBackdrop = ({ className }: { className?: string }) => {

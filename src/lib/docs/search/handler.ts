@@ -8,14 +8,8 @@ import { searchDocs, type DocsSearchResult } from './search.ts';
 import { MAX_QUERY } from './text.ts';
 
 /**
- * GET /api/docs/search?query=<text>&limit=<n>: the docs search route's
- * handler, apart from its wiring (src/app/api/docs/search/route.ts) so
- * `node --test` can run it. Every call is counted against its caller's
- * allowance before the query is read; a call over it answers 429
- * `rate_limited` with Retry-After. `query` is required and at most
- * MAX_QUERY characters; `limit` is a whole number from 1 to MAX_LIMIT
- * (default DEFAULT_LIMIT). Either out of bounds answers 400
- * `request_invalid`.
+ * Apart from its wiring so that `node --test` can run it. Every call is counted against its
+ * caller's allowance before the query is read.
  */
 
 export const DEFAULT_LIMIT = 8;
@@ -23,16 +17,13 @@ export const MAX_LIMIT = 20;
 
 export type DocsSearchResponse = {
     query: string;
-    /** The corpus version the results come from. */
     version: string;
     results: DocsSearchResult[];
 };
 
 export type DocsSearchDeps = {
     corpus: () => Promise<DocsCorpus>;
-    /** The API reference's operations to search beside the corpus; none when absent. */
     operations?: () => readonly ApiOperation[];
-    /** Count one call from the request's caller and give the verdict. */
     hit: (request: Request) => Promise<RateVerdict>;
 };
 
@@ -75,7 +66,6 @@ const answer = async (request: Request, deps: DocsSearchDeps): Promise<Response>
     return Response.json(body, { headers: { 'Cache-Control': 'no-store' } });
 };
 
-/** The route's GET handler over `deps`. */
 export const createDocsSearchHandler =
     (deps: DocsSearchDeps) =>
     async (request: Request): Promise<Response> => {
@@ -89,7 +79,7 @@ export const createDocsSearchHandler =
             response.headers.set(name, value);
         }
 
-        // The request log reads the tier and removes it (src/lib/proxy/requestLog).
+        // The request log reads the tier and removes it.
         response.headers.set(LIMIT_TIER_HEADER, 'address');
 
         return response;

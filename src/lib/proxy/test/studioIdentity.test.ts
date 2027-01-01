@@ -1,6 +1,6 @@
 /**
- * `studioIdentity.ts`: the default account resolver is built once, so an
- * unset EXPORT_ID_HMAC_KEY logs one warning however many calls are made.
+ * The default account resolver is built once, so an unset EXPORT_ID_HMAC_KEY logs one warning
+ * however many calls are made.
  */
 import '../../test/serverModules.ts';
 

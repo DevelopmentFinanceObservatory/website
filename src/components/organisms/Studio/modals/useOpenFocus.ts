@@ -3,19 +3,12 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Put the caret in a dialog's own field when it opens (QA-23).
+ * Puts the caret in a dialog's field when it opens, after any text already there.
  *
- * The field's `autoFocus` cannot do it: Modal keeps focus out of the dialog
- * by default, which suits a drawer opened beside the content it edits, and
- * that blocking lands after React's autofocus. Letting the dialog take focus
- * instead is no better — it would go to the first tabbable thing, which is a
- * header button, not the field.
- *
- * So the field is named outright, a frame after opening: by then the dialog
- * has finished its own focus work and nothing takes the caret back.
- *
- * Editing an existing note or title puts the caret after the text rather
- * than before it, so typing continues what is there.
+ * The field's `autoFocus` cannot do it: Modal keeps focus out of the dialog by default, and that
+ * blocking lands after React's autofocus. Letting the dialog take focus would send it to the first
+ * tabbable element, a header button. A frame after opening, the dialog has finished its focus work
+ * and nothing takes the caret back.
  */
 export const useOpenFocus = <T extends HTMLInputElement | HTMLTextAreaElement>(open: boolean) => {
     const ref = useRef<T>(null);

@@ -3,11 +3,7 @@ import { applyMigrations } from './apply-migrations';
 import { buildMigratorPool, readMigratorEnv } from './connection';
 import { syncWebmailDomains } from './webmail-domains';
 
-// Resolved from cwd, not `__dirname`. The compiled bundle
-// (dist/migrate.cjs) and the migrations directory (db/migrations) are
-// copied to fixed, sibling paths under the Cloud Run Job's working
-// directory (deploy/Dockerfile), and cwd is more robust than __dirname
-// against exactly how esbuild lays out the bundle.
+// From cwd, which does not depend on esbuild's layout: deploy/Dockerfile fixes both paths.
 const MIGRATIONS_FOLDER = path.resolve(process.cwd(), 'db/migrations');
 
 async function main(): Promise<void> {
@@ -24,9 +20,7 @@ async function main(): Promise<void> {
 
         console.log('migrations applied');
     } finally {
-        // Order matters. Closing the pool first lets in-flight queries
-        // finish over the connector's tunnel before the connector itself
-        // (and the background refresh thread it started) shuts down.
+        // The pool closes first, so in-flight queries finish over the connector's tunnel.
         await pool.end();
         connector.close();
     }

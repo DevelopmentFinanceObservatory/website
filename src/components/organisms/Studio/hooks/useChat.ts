@@ -173,7 +173,6 @@ import {
 import {
     ensureTurn,
     heldTurns,
-    isUnkeyedSave,
     keyUnkeyedSave,
     promptTurns,
     readSince,
@@ -221,7 +220,7 @@ import {
     type StreamRefusal,
 } from '@/lib/studio/studioClient';
 import { createReplyStore, type ReplyStream } from '@/lib/studio/replyStream';
-import { sessionLeftChat, type SessionRecap, sessionRecap } from '@/lib/studio/sessionLeft';
+import { sessionLeftChat, sessionRecap } from '@/lib/studio/sessionLeft';
 import { reviseWidget, widgetFromComponent } from '@/lib/studio/widgets';
 import type {
     ApplyChoiceSuggestion,
@@ -238,46 +237,26 @@ import type {
 import { uuid } from '@/lib/uuid';
 import type { CardRef, Widget } from '@/lib/chat/widgets';
 
-// A user message sent from a card's "Ask follow up" keeps that card's title,
-// so the transcript shows what the question was about. `answer` marks the
-// user's answer to a paused turn (a clarify choice or text, a plan
-// amendment): shown like any user message, but part of the turn it answers.
-// `refunded` marks a prompt whose turn was refused, which the site's prompt
-// meter gave back. `harnessTurn` is the harness's index of the turn a prompt
-// opened, as its stream's x-dfo-turn-index header or a state read named it,
-// and keys the prompt and its reply to the harness's turns. A prompt's
-// `turn` is the page turn it opened (`turnCount` when it joined the
-// transcript), which numbers its cards, its Activity entry and its plan
-// wherever the prompt sits (messageTurns).
-// `fromNewQuestion` marks a prompt sent as the new question that harness
-// turn handed back (`done`'s `new_question`), so it is sent once.
-// `inherited` marks a message a fork copied from another conversation,
-// whose turn keys belong to that conversation's session. `unkeyed` marks a
-// prompt whose turn the harness's record does not name: one of a save from
-// before prompts carried their turn (keyUnkeyedSave), or one a state read
-// shows the harness never admitted (withReadPrompts). It keeps its text and
-// numbers no harness turn. `edit` marks the prompt of a card change
-// (applyUnit, applyChange), a turn that asks nothing new of the
-// conversation, naming the card it changed, the row, and for a change of
-// places the role.
-// A bot turn's `newQuestion` is the new question its turn handed back that
-// the page offers among its `followups` for the user to send
-// (withOfferedQuestion).
-// A bot turn's `followups` are prompts a click sends as the next message,
-// and its `chips` switch a scope choice of the answer's readings. `plan` is
-// the plan the user approved for this answer, saved with the transcript so
-// a reopened conversation can show it. `refusal` is the code of the
-// harness's refusal a card change's reply holds (changeRefusalCode).
+// `turn` is the page turn a prompt opened, which numbers its cards, its Activity entry and its plan
+// wherever the prompt sits. `harnessTurn` is the harness's index of that turn, from the stream's
+// x-dfo-turn-index header or a state read.
+//
+// `refunded` marks a prompt whose turn was refused, which the site's prompt meter gave back.
+// `inherited` marks a message a fork copied, whose turn keys belong to another conversation's
+// session. `unkeyed` marks a prompt whose turn the harness's record does not name, so it numbers no
+// harness turn. `fromNewQuestion` names the harness turn that handed the question back, so it is
+// sent once. `edit` marks the prompt of a card change, which asks nothing new of the conversation.
+//
+// On a bot turn, `newQuestion` is offered among `followups` for the user to send, `chips` switch a
+// scope choice of the answer's readings, and `refusal` is the harness's code for a refused card
+// change.
 export type ChatMessage =
     | {
           role: 'user';
           text: string;
           card?: { title: string };
-          // The id of the card the prompt was asked about or changes (its
-          // CardTarget), as the card stood when the prompt went.
           cardId?: string;
           answer?: true;
-          // On an answer to a clarifying question: the question it answered.
           asked?: string;
           refunded?: true;
           harnessTurn?: number;
@@ -286,8 +265,6 @@ export type ChatMessage =
           inherited?: true;
           unkeyed?: true;
           edit?: ChangeEdit;
-          // Set on the prompt of a clicked `apply_choice` chip, whose words the
-          // page wrote.
           chip?: true;
       }
     | {
@@ -301,47 +278,29 @@ export type ChatMessage =
           refusal?: ChangeRefusalCode;
       };
 
-// A widget stamped with the send() turn it arrived in. A save from before
-// the harness manifest decided the canvas shows the latest turn's widgets
-// plus whatever the user pinned (legacyCanvasWidgetsOf).
-// `madeIn` is the turn of the question that made the first card of a
-// replacement's chain, and `replaced` and `changedIn` the chain's ids and
-// the card change turns that drew it (CardHistory), set when the card takes
-// another's place (placeCard) and saved with it; a card that replaced none
-// has none. Saves from before `replaced` and `changedIn` lack them.
-// `placeholderId` is the announced placeholder a card filled when it landed
-// (comingCards.ts), where the canvas puts it.
+// A widget stamped with the send() turn it arrived in. `madeIn` is the turn of the question that
+// made the first card of a replacement's chain, and `replaced` and `changedIn` the chain's ids and
+// the card change turns that drew it. A card that replaced none has none of them, and older saves
+// lack the last two. `placeholderId` is the announced placeholder a card filled when it landed.
 export type TurnWidget = Widget & {
     turn: number;
     madeIn?: number;
     placeholderId?: string;
 } & CardHistory;
 
-// How long a card page waits for the places a role can change to before it
-// says the list could not be loaded.
 const PLACES_READ_MS = 10_000;
 
 export type { PlanState };
 
-/**
- * A card-scoped turn's target: which card the question is about, and whether
- * the agent should answer about it (`follow_up`) or revise it (`edit`). Sent
- * as the turn's `component_ref`.
- */
 export type CardTarget = {
     componentId: string;
     intent: 'follow_up' | 'edit';
     title?: string;
 };
 
-// A message sent while a request was in flight: it waits for the
-// conversation to be free and enters the transcript when it is sent. A
-// clicked `apply_choice` chip waits the same way, under its label, and a
-// card's change of unit, years or places under its bubble's words. A new question a harness turn
-// handed back carries that turn's index (`fromNewQuestion`), which its
-// prompt keeps, and `handedBack`, since it joined the queue without passing
-// the page's prompt gate (admitHandedBack). A picked example keeps its
-// `source` for the request that sends it.
+// A message sent while a request was in flight, which enters the transcript when it is sent. A
+// clicked chip and a card change wait the same way. `handedBack` marks a new question that joined
+// the queue without passing the page's prompt gate (admitHandedBack).
 export type QueuedMessage = {
     id: string;
     text: string;
@@ -358,45 +317,27 @@ export type QueuedMessage = {
 export type ChatState = {
     messages: ChatMessage[];
     widgets: TurnWidget[];
-    // Messages waiting behind the in-flight request, in send order.
     queued: QueuedMessage[];
-    // Card changes the queue could not send, since the card they were asked
-    // of was replaced by one that does not take them, or left the canvas.
+    // Card changes the queue could not send, since the card they were asked of was replaced by one
+    // that does not take them, or left the canvas.
     dropped: DroppedChange[];
-    // The Activity view's data — one entry per turn (an answered pause
-    // continues the same entry).
     activity: ActivityEntry[];
-    // The chat line, set while a turn streams: what the agent is doing (the
-    // latest running step's label, the preamble's first sentence, or the note
-    // of a resumed pause).
     status: string | null;
-    // The running step's `detail`, when the line shows a step that has one.
     statusDetail: string | null;
-    // When `status` last changed to a different label (ms epoch).
     statusSince: number | null;
-    // True after STALL_MS of silence on an open stream (no frame, no
-    // keep-alive).
     stalled: boolean;
     thinking: boolean;
     clarify: Clarify | null;
     plan: PlanState | null;
 };
 
-// A saved conversation's chat half — what hydrate() restores and what a
-// shared/forked copy starts from. Approved plans ride on their answers in
-// `messages`.
 export type ChatSnapshot = {
     sessionId: string | null;
     componentRefs?: CardRef[];
     messages: ChatMessage[];
     widgets: TurnWidget[];
     activity?: SavedActivityEntry[];
-    // The display ordinal of the latest turn, which numbers the widgets and
-    // the Activity entries. The harness's own turn index rides on each
-    // prompt (`harnessTurn`).
     turnCount: number;
-    // The harness canvas this conversation last saw (see useChat's
-    // canvasRef). Optional: saves from before this didn't have it.
     canvas?: CanvasBaseline | null;
     localIds?: string[];
     owedRemovals?: OwedRemoval[];
@@ -408,27 +349,20 @@ export type ChatSnapshot = {
 
 const NO_LOCAL: LegacyLocal = { shown: [], hidden: [] };
 
-// The reply of a turn the proxy refused because a guest asked about a
-// conversation an account owns (isSignInRequired).
+// The reply when a guest asked about a conversation an account owns (isSignInRequired).
 const SIGN_IN_NOTE = '_Sign in to the account that owns this conversation to continue it._';
 
-// The reply of a turn the harness refused because it holds no session for the
-// conversation (isSessionGone). The next turn starts afresh with a recap.
+// The reply when the harness has no session for the conversation (isSessionGone). The next turn
+// starts afresh with a recap.
 const SESSION_GONE_NOTE =
     '_The server no longer holds this conversation. Send your message again to continue it._';
 
-// The reply of a turn the harness refused because it cannot convert the
-// conversation (isConversationUnconvertible). Asking again changes nothing.
 const UNCONVERTIBLE_NOTE =
     '_This conversation can no longer be opened. Start a new conversation to continue._';
 
 const NO_LINE = { status: null, statusDetail: null, statusSince: null, stalled: false } as const;
-// How long the read after a stale resend of an owed removal may take before
-// the drain leaves the card for the run (rereadCanvas).
 const REREAD_TIMEOUT_MS = 15_000;
 
-// The state with the chat line set; `statusSince` moves only when the label
-// changes.
 const withLine = (prev: ChatState, status: string, statusDetail: string | null = null) => ({
     ...prev,
     status,
@@ -436,19 +370,15 @@ const withLine = (prev: ChatState, status: string, statusDetail: string | null =
     statusSince: status === prev.status ? prev.statusSince : Date.now(),
 });
 
-// The chat line the state shows, null for none.
 const lineOf = (state: ChatState): ChatLine | null =>
     state.status === null ? null : { label: state.status, detail: state.statusDetail };
 
-// The state showing `line`, or no line.
 const withChatLine = (prev: ChatState, line: ChatLine | null): ChatState =>
     line
         ? withLine(prev, line.label, line.detail)
         : { ...prev, status: null, statusDetail: null, statusSince: null };
 
-// How a stream ended: its error frame, whether `done` arrived, whether the
-// user stopped it, whether it broke, and whether its request started (a Stop
-// while it waited in the queue skips the request).
+// `sent` is false for a stream stopped while it waited in the queue, whose request never went.
 type StreamEnding = {
     error: ToolError | null;
     done: boolean;
@@ -457,31 +387,24 @@ type StreamEnding = {
     sent: boolean;
 };
 
-// What a stream's request can ask of its stream: whether the user stopped
-// it, and to mark a carried-on turn (`carries`) as this page's own while the
-// page carries it (`carry(true)`), so leaving the conversation cancels it,
-// or as another stream's while that one holds it (`carry(false)`).
+// What a stream's request can ask of its stream. `carry(true)` marks a carried-on turn (`carries`)
+// as this page's, so leaving the conversation cancels it, and `carry(false)` marks it as another
+// stream's.
 type StreamControl = { stopped: () => boolean; carry: (own: boolean) => void };
 
-// The stream whose request runs, as leaving the conversation (reset,
-// hydrate) sees it: `leave` does to its turn what a Stop would, when this
-// page carries the turn, asking the harness to cancel it in `session`.
-// True when the request stays open until the harness names its turn, which
-// is then cancelled; the caller must not close it. A carried-on turn whose
-// resume the harness has not granted yet is not this page's, so leaving
-// closes the request with no cancel and the turn stays as the page found it.
+// The stream whose request runs, as leaving the conversation (reset, hydrate) sees it. `leave` asks
+// the harness to cancel its turn in `session` when this page carries the turn. It returns true when
+// the request must stay open until the harness names its turn, which is then cancelled, so the
+// caller must not close it. A carried-on turn whose resume the harness has not granted is left as
+// the page found it.
 type RunningStream = { leave: (session: string) => boolean };
 
-// Whether page turn `turn`'s reply (pageTurnReplyAt) has text.
 const hasAnswer = (messages: ChatMessage[], turn: number): boolean => {
     const reply = messages[pageTurnReplyAt(messages, turn)];
 
     return reply?.role === 'bot' && !!reply.text;
 };
 
-// A turn's end on screen, however it ended: its Activity entry closes and
-// the chat line clears. `answered` is read before a failure's detail fills
-// an empty reply, so a caller that fills it passes the earlier messages'.
 const endTurn = (
     prev: ChatState,
     turn: number,
@@ -494,34 +417,29 @@ const endTurn = (
     thinking: false,
 });
 
-// A conversation restored WITHOUT its server-side session (a fork of a
-// share, or a save whose session is gone) primes the next turn with a compact
-// recap of the transcript (sessionRecap), so the agent picks up the thread
-// instead of starting cold. Sent with the message, hidden from the chat.
-
-// A saved transcript as the chat shows it. Without its harness session the
-// conversation starts afresh on the harness, which holds none of the answers
-// that offered its chips, so they go. Each prompt carries the page turn the
-// saved transcript numbers it (withTurnStamps) before any state read merges
-// turns in.
+// A saved transcript as the chat shows it. Without its harness session the harness has none of the
+// answers that offered chips, so the chips go. Each prompt is stamped with its page turn before any
+// state read merges turns in.
 const restoredMessages = (saved: ChatSnapshot): ChatMessage[] =>
     withTurnStamps(
         saved.sessionId ? saved.messages : withoutChips(saved.messages),
         restoreActivity(saved.activity),
     );
 
-// A restored conversation's page turn count: the saved one, raised past any
-// stamped prompt, so the next turn takes a number no prompt holds.
 const restoredTurnCount = (saved: number, messages: readonly ChatMessage[]): number =>
     Math.max(
         saved,
         ...messages.map((message) => (message.role === 'user' ? (message.turn ?? 0) : 0)),
     );
 
-// A saved canvas as the chat holds it. Without its harness session no card
-// can change its unit, years or places, so the offers go, as the chips do.
-// A save is read back as data, so its years and places offers are narrowed
-// as a frame's are (cardChangesOf).
+// The transcript the next turn opens a new session with a recap of.
+type RecapSource = { messages: ChatMessage[]; refused?: number };
+
+const recapSource = (messages: ChatMessage[], refused?: number): RecapSource | null =>
+    sessionRecap(messages, refused) && { messages, refused };
+
+// Without the saved harness session no card can change its unit, years or places, so the offers
+// go. A save is read back as data, so its offers are narrowed as a frame's are (cardChangesOf).
 const restoredWidgets = (saved: ChatSnapshot): TurnWidget[] =>
     saved.sessionId
         ? saved.widgets.map((widget) => {
@@ -536,18 +454,13 @@ const restoredWidgets = (saved: ChatSnapshot): TurnWidget[] =>
         : withoutCardOffers(saved.widgets);
 
 /**
- * Drives one Studio conversation against the harness's `/api/studio/*`
- * frames. Pauses (`plan.proposed`, `elicitation.request`) END the stream and
- * are answered on `/interrupt`, which streams the same turn onward; activity
- * arrives as labelled steps; cards arrive as `component.created` frames
- * mapped onto canvas widgets drawn from the component payload, and a stat
- * card upgrades in place with the statistics the datasets door measured.
- * `initial` seeds the hook from a saved conversation (a shared/forked copy)
- * instead of an empty chat. `onCardReplaced` hears of a card the harness
- * redrew under a new id (`replaces`), in the same update that swaps it, so
- * the canvas moves the old card's settings across. `onTitle` hears each
- * title the harness holds for the conversation, from a stream (`streamed`)
- * or a read.
+ * Drives one Studio conversation against the harness's `/api/studio/*` frames. A pause
+ * (`plan.proposed`, `elicitation.request`) ends the stream and is answered on `/interrupt`, which
+ * streams the same turn onward.
+ *
+ * `onCardReplaced` hears of a card the harness redrew under a new id in the same update that swaps
+ * it, so the canvas moves the old card's settings across. `onTitle` hears each title the harness
+ * has for the conversation, from a stream (`streamed`) or a read.
  */
 export const useChat = (
     initial?: ChatSnapshot,
@@ -559,43 +472,31 @@ export const useChat = (
         shownCards,
         pausesHoldChanges = false,
         holdRemovals = false,
+        recapOf,
     }: {
         onCardReplaced?: (from: string, to: string) => void;
         onTitle?: (title: string, streamed: boolean) => void;
-        // The page may read the harness's state (reattach): a signed-in
-        // user's own conversation. A guest's read is refused.
+        // The page may read the harness's state (reattach), which is refused to a guest.
         readsState?: boolean;
-        // The page's prompt gate for a new question a harness turn handed
-        // back, as the queue sends it: whether the prompt may go (it runs
-        // `send` when it may). `queued` counts the prompts still waiting.
+        // The page's prompt gate for a new question a harness turn handed back. It runs `send` when
+        // the prompt may go. `queued` counts the prompts still waiting.
         admitHandedBack?: (text: string, queued: number, send: () => void) => boolean;
-        // The ids of the cards the page's canvas shows (canvasWidgetsOf),
-        // which a page with no manifest baseline keeps when it leaves its
-        // session (leaveSession).
         shownCards?: () => readonly string[];
-        // A plan or a question holds card changes while it waits
-        // (changesHeld). `applyUnit` and `applyChange` send nothing and
-        // return false, and the changes queued behind its turn are dropped
-        // (dropChangesForPause). Without it a change sent while a plan
-        // waits goes, and a queued one waits for the answer.
+        // A waiting plan or question stops card changes: `applyUnit` and `applyChange` return
+        // false, and queued changes are dropped. Without it a change sent while a plan waits goes,
+        // and a queued one waits for the answer.
         pausesHoldChanges?: boolean;
-        // Every stream the page starts asks the harness to hold a removal's
-        // canvas frame until after the turn's next drawing line
-        // (`hold_removals`), as the Prompt layout's canvas moves cards in
-        // one step with the cards on their way. Without it the requests
-        // carry no such member.
+        // Every stream asks the harness to send a removal's canvas frame only after the turn's next
+        // drawing line (`hold_removals`), so the Prompt layout's canvas moves cards in one step.
         holdRemovals?: boolean;
+        recapOf?: (messages: ChatMessage[]) => Promise<ChatMessage[]>;
     } = {},
 ) => {
-    // What each stream request asks beyond its own members (StreamAsk), read
-    // by the request builders.
     const askRef = useRef<StreamAsk>({ holdRemovals });
 
     useEffect(() => {
         askRef.current = { holdRemovals };
     }, [holdRemovals]);
-    // The saved transcript as restored, computed once for the refs and the
-    // state seeded from it.
     const [restored] = useState(() => (initial ? restoredMessages(initial) : []));
     const [state, setState] = useState<ChatState>(() => ({
         messages: restored,
@@ -608,19 +509,15 @@ export const useChat = (
         clarify: null,
         plan: null,
     }));
-    // Why card changes wait, or null when they can go (changesHeld), as the
-    // edit commands read it when called.
     const changeHold = pausesHoldChanges ? changesHeld(state.plan, state.clarify) : null;
     const changeHoldRef = useRef(changeHold);
 
     useEffect(() => {
         changeHoldRef.current = changeHold;
     }, [changeHold]);
-    // The answer text a stream has received since the transcript last took
-    // it (replyStream.ts), and the number of the transcript's latest commit
-    // of that text, which the ref holds ahead of the render. Only the
-    // components that draw a reply, or change when it begins, read the
-    // store, so a delta re-renders nothing else.
+    // The answer text a stream has received since the transcript last took it (replyStream.ts), and
+    // the number of the transcript's latest commit of that text. Only the components that draw a
+    // reply read the store, so a delta re-renders nothing else.
     const [replyStore] = useState(createReplyStore);
     const replyAtRef = useRef(0);
     const [replyAt, setReplyAt] = useState(0);
@@ -633,8 +530,6 @@ export const useChat = (
         () => ({ store: replyStore, at: replyAt }),
         [replyStore, replyAt],
     );
-    // Writes `fn` into page turn `turn`'s reply (pageTurnReplyAt) as a new
-    // commit, so the text streamed in before it stops counting as pending.
     const commitReply = useCallback(
         (turn: number, fn: (reply: Extract<ChatMessage, { role: 'bot' }>) => ChatMessage) => {
             replyAtRef.current += 1;
@@ -651,8 +546,6 @@ export const useChat = (
         },
         [],
     );
-    // Moves the text streamed into page turn `turn`'s reply since the last
-    // commit into the transcript.
     const flushReply = useCallback(
         (turn: number) => {
             const pending = replyStore.since(turn, replyAtRef.current);
@@ -663,10 +556,6 @@ export const useChat = (
         },
         [replyStore, commitReply],
     );
-    // Moves the text streamed into every reply since the last commit into the
-    // transcript in one commit, before a state read rewrites replies
-    // (takeRead). The read's reply holds that text already, so only one of
-    // the store and the transcript holds it afterwards.
     const flushReplies = useCallback(() => {
         const pending = replyStore
             .turns()
@@ -690,20 +579,14 @@ export const useChat = (
             return messages === prev.messages ? prev : { ...prev, messages };
         });
     }, [replyStore]);
-    // Leaving the conversation drops any text no commit took.
     const dropReply = useCallback(() => {
         replyAtRef.current += 1;
         setReplyAt(replyAtRef.current);
     }, []);
 
-    // The conversation id doubles as the snapshot's sessionId, so saves and
-    // shares reopen the same server-side conversation.
     const sessionRef = useRef<string | null>(initial?.sessionId ?? null);
-    // The places each card's roles can change to (placeOptions), read once
-    // per conversation, card revision and role. Past PLACES_READ_MS a read
-    // answers as no answer. A revision or a replacement drops the card's
-    // lists and stops their reads, and leaving the conversation drops every
-    // card's.
+    // The places each card's roles can change to, read once per conversation, card revision and
+    // role. Past PLACES_READ_MS a read counts as no answer.
     const [lists] = useState(() =>
         placeLists(({ conversation, componentId, role }, signal) =>
             runPlaceOptions(
@@ -715,14 +598,11 @@ export const useChat = (
         ),
     );
     const abortRef = useRef<AbortController | null>(null);
-    // Stops the running stream's turn (set while a request runs).
     const haltRef = useRef<(() => void) | null>(null);
-    // The stream whose request runs, which leaving the conversation stops.
     const runningRef = useRef<RunningStream | null>(null);
-    // The harness cards the user took off whose removal the harness has not
-    // confirmed (owedRemovals.ts), which stay off the canvas and its saves,
-    // and the ones with a `remove` in flight. The ref lets callbacks read the
-    // set between renders.
+    // The harness cards the user took off whose removal the harness has not confirmed
+    // (owedRemovals.ts), which stay off the canvas and its saves, and the ones with a `remove` in
+    // flight.
     const [owedRemovals, setOwedRemovals] = useState<OwedRemoval[]>(() =>
         initial ? owedRemovalsOf(initial) : [],
     );
@@ -732,17 +612,10 @@ export const useChat = (
         setOwedRemovals(owedRef.current);
     }, []);
     const removingRef = useRef(new Map<string, number>());
-    // The cards drawn from a read before their turn closed, which wait for
-    // the stored card a later read brings (reconcileCards).
     const awaitingStoredRef = useRef(new Set<string>());
-    // How many times this page load sent each owed removal again
-    // (resendsOf), and whether a reopened page still waits for the harness's
-    // state before it sends any (set by hydrate, cleared by reattach's read
-    // and by any manifest the page takes).
+    // How many times this page load sent each owed removal again, and whether a reopened page still
+    // waits for the harness's state before it sends any.
     const resentRef = useRef(new Map<string, number>());
-    // How many drain runs in a row left owed cards behind, and the timer
-    // that runs the drain again (owedRetryAfter). Whether the page has
-    // unmounted, which stops a drain in flight and arms no timer.
     const owedRetryRef = useRef<{ runs: number; timer?: ReturnType<typeof setTimeout> }>({
         runs: 0,
     });
@@ -753,39 +626,29 @@ export const useChat = (
         owedHeldRef.current = held;
         setOwedHeldState(held);
     }, []);
-    // The queue itself; `queued` in state mirrors it for rendering.
     const queueRef = useRef<QueuedMessage[]>([]);
-    // Requests run one after another on this chain (the harness serves one
-    // per conversation at a time).
+    // Requests run one after another on this chain, since the harness serves one per conversation
+    // at a time.
     const chainRef = useRef<Promise<void>>(Promise.resolve());
-    // Requests on the chain that have not settled yet.
     const inFlightRef = useRef(0);
-    // Bumped by reset/hydrate so a late settle cannot act on the
-    // conversation that replaced the one it belonged to.
+    // Bumped by reset and hydrate so a late settle cannot act on the conversation that replaced its
+    // conversation.
     const generationRef = useRef(0);
-    // Set below: the settle handler reaches send() through it.
     const drainRef = useRef<() => void>(() => {});
+    const catchUpRef = useRef<(signal: AbortSignal) => Promise<void>>(async () => {});
     const turnCount = useRef(initial ? restoredTurnCount(initial.turnCount, restored) : 0);
-    // The transcript as last rendered, for the callbacks that read which
-    // harness turns it holds (heldTurns) outside a state update.
     const messagesRef = useRef<ChatMessage[]>([]);
 
     useEffect(() => {
         messagesRef.current = state.messages;
     }, [state.messages]);
-    // The revisions of the approved plans the page holds, so a repeated
-    // plan.approved, or a state read's, attaches none again.
     const [restoredApprovals] = useState(() => approvalKeys(restored));
     const approvalsRef = useRef(restoredApprovals);
-    // The cards, set here the moment a frame or a read places one and
-    // mirrored into state (setWidgets), so the queue and the state reads see
-    // a card a chunk brings before React renders it.
+    // Set the moment a frame or a read places a card and mirrored into state (setWidgets), so the
+    // queue and the state reads see a card before React renders it.
     const widgetsRef = useRef<TurnWidget[]>(state.widgets);
-    // Each card that took another's place since the page loaded, mapped to
-    // the card it replaced, set with the card (cardIdentity.ts reads it). It
-    // is replaced whole, never changed in place, since cardIdentity indexes
-    // each map once.
-    // A saved conversation's cards record their chains (replacementsOf).
+    // Each card that took another's place since the page loaded, mapped to the card it replaced. It
+    // is replaced whole, never changed in place, since cardIdentity indexes each map once.
     const [initialReplaced] = useState<Record<string, string>>(() =>
         initial ? replacementsOf(initial.widgets) : {},
     );
@@ -798,25 +661,19 @@ export const useChat = (
         widgetsRef.current = widgets;
         setState((prev) => ({ ...prev, widgets }));
     }, []);
-    const recapRef = useRef<SessionRecap | null>(
-        initial && !initial.sessionId ? sessionRecap(initial.messages) : null,
+    const recapRef = useRef<RecapSource | null>(
+        initial && !initial.sessionId ? recapSource(restored) : null,
     );
-    // The pending pause's addressing (interrupt_id) with, for elicitations,
-    // the normalized clarify that answerClarify() builds its reply and
-    // status note from, and that skipClarify() reads `skippable` from.
-    // For plans, the plan that switchChoice() checks a pick against. A
-    // question a switch's replan asked carries the switch's waiting plan.
     const pendingInterruptRef = useRef<Pause | null>(null);
-    // The page turn of the stream that offered the pending pause, which the
-    // answer's stream carries on, so it writes into that turn's reply.
+    // The page turn of the stream that offered the pending pause. The answer's stream continues
+    // that turn, so it writes into that turn's reply.
     const pauseTurnRef = useRef(0);
-    // The page turn of a card change sent while a pause waits and not yet
-    // admitted, or null. Until the harness says whether the change closes
-    // the pause, an answer to the pause sends nothing (respondPlan,
-    // answerClarify, switchChoice), since an admitted change closes it.
+    // The page turn of a card change sent while a pause waits and not yet admitted, or null. Until
+    // the harness says whether the change closes the pause, an answer to the pause sends nothing,
+    // since an admitted change closes it.
     const unadmittedRef = useRef<number | null>(null);
-    // The cards on their way (comingCards.ts). They come from the stream's
-    // frames alone, a save holds none, and reset and hydrate clear them.
+    // The cards on their way (comingCards.ts). They come from the stream's frames alone, and no
+    // save has them.
     const comingRef = useRef<ComingState>(NO_COMING);
     const [coming, setComing] = useState<ComingState>(NO_COMING);
     const takeComing = useCallback((next: ComingState) => {
@@ -825,19 +682,14 @@ export const useChat = (
         comingRef.current = next;
         setComing(next);
     }, []);
-    // The latest plan this turn offered, or is waiting on a switch of. A
-    // fresh plan.proposed carries its baseline (what the turn's first plan
-    // held) and learns which choice its switch moved. A new turn clears it.
+    // The latest plan this turn offered, or is waiting on a switch of. A fresh plan.proposed takes
+    // its baseline (what the turn's first plan had) and learns which choice its switch moved.
     const turnPlanRef = useRef<PlanState | null>(null);
-    // The card an in-flight `edit` turn is changing. The harness answers an
-    // edit with a REPLACEMENT component under a new id (and drops the old one
-    // from its composition) rather than a component.revised, so the canvas has
-    // to retire the original — otherwise an edit leaves two cards behind.
+    // The card an in-flight `edit` turn is changing. The harness answers an edit with a replacement
+    // component under a new id, not a component.revised, so the canvas has to retire the original.
     const editingRef = useRef<string | null>(null);
-    // Whether the turn streaming is a card change (unit, years or places),
-    // whose replacement card keeps the old card's turn (see placeCard): set
-    // when the page sends one (applyEdit) and when it carries one on from a
-    // state read (reattach), whose prompt is then marked `edit` too.
+    // Whether the turn streaming is a card change, whose replacement card keeps the old card's turn
+    // (see placeCard).
     const unitTurnRef = useRef(false);
     const onCardReplacedRef = useRef(onCardReplaced);
 
@@ -849,8 +701,6 @@ export const useChat = (
     useEffect(() => {
         onTitleRef.current = onTitle;
     }, [onTitle]);
-    // A card another took the place of, on the stream or from a read: its
-    // places lists go, and the page's owner hears of it.
     const cardReplaced = useCallback(
         (from: string, to: string) => {
             lists.drop(from);
@@ -858,38 +708,27 @@ export const useChat = (
         },
         [lists],
     );
-    // component_id → the revision we're currently holding. A card-scoped turn
-    // has to address both (the contract rejects a stale revision). Frames
-    // keep it current; a reopened conversation starts from its saved cards.
+    // component_id → the revision the page has. A card-scoped turn sends both, and the contract
+    // rejects a stale revision.
     const revisionsRef = useRef(restoreCardRevisions(initial));
-    // The harness's latest canvas manifest as this page saw it. Its ids are
-    // the harness cards the canvas shows (canvasWidgetsOf). Saved with the
-    // conversation, so a reopened one keeps it. A share's copy has no
-    // session, so it shows the canvas it was saved with.
+    // The harness's latest canvas manifest as this page saw it, whose ids are the harness cards the
+    // canvas shows. A share's copy has no session, so it shows the canvas it was saved with.
     const canvasRef = useRef<CanvasBaseline | null>(restoreCanvas(initial));
     const [canvas, setCanvas] = useState<CanvasBaseline | null>(
         () => restoreCanvas(initial) ?? initial?.canvas ?? null,
     );
-    // Every manifest goes through here: stream frames, `done`, state reads,
-    // and the responses to the user's own edits. A late, older one is
-    // ignored. While the canvas is legacy (see createLegacyCanvas) the
-    // manifest goes to it first.
+    // Every manifest goes through here, and a late, older one is ignored. While the canvas is
+    // legacy (see createLegacyCanvas) the manifest goes to it first.
     const canvasEditsRef = useRef<ReturnType<typeof createCanvasEdits> | null>(null);
     const legacyRef = useRef<LegacyCanvas | null>(null);
-    // Why each canvas edit the harness did not answer failed, by its
-    // operations, for syncCanvas to read once the edit settles.
     const editFailuresRef = useRef(new WeakMap<MutationOperation[], unknown>());
-    // Bumped each time the page leaves a harness session (leaveSession), so
-    // an answer to a canvas edit sent to the old session acts on nothing.
+    // Bumped each time the page leaves a harness session, so an answer to a canvas edit sent to the
+    // old session acts on nothing.
     const sessionLeftRef = useRef(0);
-    // The cards a legacy canvas's save held that its harness session never
-    // held (a fork's inherited cards), for the canvas document to keep as
-    // local, the ones the legacy canvas hid staying off the canvas.
     const [localCards, setLocalCards] = useState<LegacyLocal>(NO_LOCAL);
-    // Settles the `produced` read of the legacy canvas startLegacy began:
-    // reattach's state read, from turn 0, resolves it with the cards the
-    // harness session's turns drew (producedCards), or null when the read
-    // failed. A legacy canvas takes no manifest before it settles.
+    // Settles the legacy canvas's `produced` read: reattach's state read resolves it with the cards
+    // the session's turns drew, or null when the read failed. A legacy canvas takes no manifest
+    // before it settles.
     const producedRef = useRef<((cards: ReadonlySet<string> | null) => void) | null>(null);
     const applyManifest = useCallback(
         (manifest: CompositionManifest) => {
@@ -901,16 +740,12 @@ export const useChat = (
 
             const taken = takeManifest(canvasRef.current, manifest);
 
-            // A manifest from the harness is current, so owed removals a
-            // reopened page held can go against it.
             setOwedHeld(false);
 
             if (taken) {
                 canvasRef.current = taken.baseline;
                 setCanvas(taken.baseline);
 
-                // The cards of a composition left behind turn local, the ones
-                // owed removal off the canvas.
                 if (taken.local.length > 0) {
                     const owed = owedIds(owedRef.current);
 
@@ -923,13 +758,10 @@ export const useChat = (
         },
         [setOwedHeld],
     );
-    // A legacy canvas a reopened conversation (hydrate) restored for
-    // `saved`'s session is brought to the harness's manifest once one
-    // arrives and reattach has read the cards the session's turns drew
-    // (producedRef), by removing the cards the save hid (legacyHiddenCards).
-    // Until then it shows the legacy cards and the cards drawn since. A
-    // share's copy (`initial`) runs no turn and edits nothing, so it starts
-    // none.
+    // A legacy canvas that hydrate restored is brought to the harness's manifest once one arrives
+    // and reattach has read the cards the session's turns drew, by removing the cards the save hid.
+    // Until then it shows the legacy cards and the cards drawn since. A share's copy runs no turn
+    // and edits nothing, so it starts none.
     const startLegacy = useCallback(
         (saved: ChatSnapshot, baseline: CanvasBaseline | null) => {
             const session = saved.sessionId;
@@ -981,15 +813,10 @@ export const useChat = (
         },
         [applyManifest],
     );
-    // The harness turns whose new question (see askNewQuestion) is queued,
-    // being sent, or admitted, so a stream's `done` and a later state read
-    // send it once. A send the harness did not admit leaves it (send).
     const askedRef = useRef(new Set<number>());
-    // A turn the harness ended because the user's change to its plan asked
-    // something else. The text goes to the front of the queue and is sent as
-    // the next turn (metered, as typed) once the conversation is free, as
-    // the turn that follows `turnIndex` (sendNewQuestion), so of two pages
-    // that send it the harness begins one turn.
+    // A turn the harness ended because the user's change to its plan asked something else. The text
+    // goes to the front of the queue as the turn that follows `turnIndex`, so of two pages that
+    // send it the harness begins one turn.
     const askNewQuestion = useCallback((turnIndex: number, text: string) => {
         if (askedRef.current.has(turnIndex)) {
             return;
@@ -1006,13 +833,9 @@ export const useChat = (
         queueRef.current.unshift(queued);
         setState((prev) => ({ ...prev, queued: [queued, ...prev.queued] }));
     }, []);
-    // The pin and unpin edits the harness has not answered yet. Each shows
-    // at once, and once answered the manifest decides again: the answer's,
-    // or for a refused edit the one held before it (shownPins).
+    // The pin and unpin edits the harness has not answered yet. Each shows at once. Once answered
+    // the manifest decides again: the answer's, or for a refused edit the one from before it.
     const [pendingPins, setPendingPins] = useState<PendingPins>(() => new Map());
-    // The add and remove edits the harness has not answered yet, which show
-    // at once the same way (editedCanvasCards). The ref lets leaveSession
-    // keep them.
     const [pendingCards, setPendingCardsState] = useState<PendingCards>(() => new Map());
     const pendingCardsRef = useRef<PendingCards>(pendingCards);
     const setPendingCards = useCallback((update: (prev: PendingCards) => PendingCards) => {
@@ -1024,23 +847,16 @@ export const useChat = (
     useEffect(() => {
         shownCardsRef.current = shownCards;
     }, [shownCards]);
-    // Called when the harness holds no session for this conversation: a state
-    // read or a request answered that the harness holds no
-    // conversation under its id (isSessionGone), or a new turn was admitted
-    // at an index a prompt holds, since `/turn` begins a new conversation
-    // under an id the harness lacks and numbers its turns from 1 again. The
-    // page leaves the session as a fork leaves the one it copies: the
-    // transcript is inherited (withSessionLeft), the answers' chips and unit
-    // offers go, the harness's cards become local cards, shown or hidden as
-    // the canvas shows them with the user's unanswered edits (shownCanvas),
-    // and answers to canvas edits sent to the old session are dropped. With `turn`, the
-    // page turn of the prompt the new session admitted, that turn stays the
-    // session's own and the id stays. Without it the next turn opens a new id
-    // with a recap of the transcript (sessionRecap), which stops before the
-    // prompt of `refused`, the page turn the harness refused for want of the
-    // session, since the user sends that prompt again. A plan or question
-    // card goes, since the pause it answers went with the session, and the
-    // queue it held back is free to go.
+    // Called when the harness has no session for this conversation: a read or a request said so
+    // (isSessionGone), or a new turn was admitted at an index a prompt already has, since `/turn`
+    // begins a new conversation under an id the harness lacks and numbers its turns from 1 again.
+    // The page leaves the session as a fork leaves the one it copies: the transcript is inherited,
+    // chips and offers go, and the harness's cards become local, shown or hidden as the canvas
+    // shows them.
+    //
+    // With `turn`, the page turn of the prompt the new session admitted, that turn and the id stay.
+    // Without it the next turn opens a new id with a recap of the transcript, which stops before
+    // the prompt of `refused`, since the user sends that prompt again.
     const leaveSession = useCallback(
         (turn?: number, { refused }: { refused?: number } = {}) => {
             const pageIds = shownCardsRef.current?.() ?? [];
@@ -1063,7 +879,7 @@ export const useChat = (
             if (turn === undefined) {
                 sessionRef.current = null;
                 lists.clear();
-                recapRef.current = sessionRecap(messagesRef.current, refused);
+                recapRef.current = recapSource(messagesRef.current, refused);
             }
 
             pendingInterruptRef.current = null;
@@ -1071,6 +887,7 @@ export const useChat = (
 
             approvalsRef.current = approvalKeys(messagesRef.current);
             askedRef.current.clear();
+            revisionsRef.current.clear();
             canvasRef.current = null;
             setCanvas(null);
             legacyRef.current = null;
@@ -1079,8 +896,6 @@ export const useChat = (
             canvasEditsRef.current?.reset();
             setPendingPins(new Map());
             setPendingCards(() => new Map());
-            // The cards owed removal are local now, and off the canvas, and
-            // no read of the session left brings a stored card.
             setOwed(() => []);
             removingRef.current.clear();
             awaitingStoredRef.current.clear();
@@ -1096,15 +911,10 @@ export const useChat = (
         },
         [lists, setOwed, setPendingCards],
     );
-    // A new question the page sent once and the harness never admitted
-    // (refused, never reached, stopped, or taken out of the queue) is offered
-    // on the reply of the turn that asked it, for the user to send, and the
-    // page sends it only on that click (owedNewQuestion reads the offer). Its
-    // unsent prompt leaves the transcript with its reply and its Activity
-    // entry, and its page turn is free again when it was the latest.
-    // `droppedRefunds` counts the refunded prompts that leave the transcript
-    // this way or with a moved question (dropMovedQuestion), for a guest's
-    // meter, which counts refunds on the transcript.
+    // A new question the page sent once and the harness never admitted is offered on the reply of
+    // the turn that asked it, and goes again only on the user's click. Its unsent prompt leaves the
+    // transcript. `droppedRefunds` counts the refunded prompts that leave the transcript, for a
+    // guest's meter, which counts refunds on the transcript.
     const [droppedRefunds, setDroppedRefunds] = useState(0);
     const offerNewQuestion = useCallback((turnIndex: number, text: string) => {
         const offer = (messages: ChatMessage[]) => withOfferedQuestion(messages, turnIndex, text);
@@ -1133,17 +943,10 @@ export const useChat = (
                     : prev.activity.filter((entry) => !dropped.has(entry.turn)),
         }));
     }, []);
-    // A canvas edit the user made to a card the harness holds (Remove, Pin,
-    // Add), sent to the harness, whose manifest then decides whether the
-    // card shows and whether it is pinned, so the canvas the agent reads
-    // matches this one. Nothing to send before the conversation has a
-    // session. The edit shows at once (shownPins, editedCanvasCards) until the
-    // harness answers; a refusal rolls it back, and one saying the session is
-    // gone keeps it, as the cards turn local (leaveSession). A refusal as
-    // busy or briefly unavailable is sent again (createCanvasEdits).
-    // Edits go one after another, so a Remove then an Add land in order; a
-    // response for a conversation since left is dropped.
-    // Resolves with how the harness answered (ResendOutcome).
+    // Sends the user's edit of a harness card (Remove, Pin, Add) to the harness, whose manifest
+    // then decides, so the canvas the agent reads matches this one. The edit shows at once. A
+    // refusal rolls it back, and one saying the session is gone keeps it, as the cards turn local.
+    // Edits go one after another, so a Remove then an Add land in order.
     const syncCanvas = useCallback(
         (operations: MutationOperation[], against?: EditAgainst): Promise<ResendOutcome> => {
             const session = sessionRef.current;
@@ -1169,9 +972,8 @@ export const useChat = (
                 }
             }
 
-            // A Remove is owed until the harness confirms it, and an Add
-            // takes the card out of the owed set first, so a late remove
-            // cannot take an added card off.
+            // A Remove is owed until the harness confirms it, and an Add takes the card out of the
+            // owed set first, so a late remove cannot take an added card off.
             const removes = operations.flatMap((operation) =>
                 operation.op === 'remove' ? [operation.component_id] : [],
             );
@@ -1199,8 +1001,6 @@ export const useChat = (
                 removingRef.current.set(id, (removingRef.current.get(id) ?? 0) + 1),
             );
 
-            // The entries these removes owe, which the harness's answer
-            // settles (confirm). A later Remove of the same card owes its own.
             const entries = owedRef.current.filter((entry) => removes.includes(entry.id));
 
             canvasEditsRef.current ??= createCanvasEdits({
@@ -1211,8 +1011,7 @@ export const useChat = (
                         sentAgainst?.revision,
                         sentAgainst?.compositionId,
                     ),
-                // A busy answer while this page's turn runs is sent again
-                // until the turn ends.
+                // A busy answer while this page's turn runs is sent again until the turn ends.
                 ownTurn: () => inFlightRef.current > 0,
                 onManifest: applyManifest,
                 onFailure: (failedOperations, error) => {
@@ -1246,8 +1045,6 @@ export const useChat = (
                     const error = answered ? null : editFailuresRef.current.get(operations);
                     const refusal = error instanceof CompositionRefusal ? error : null;
 
-                    // Left with the edit still showing, so the cards turn local
-                    // as the user left them.
                     if (refusal && isSessionGone(refusal)) {
                         leaveSession();
 
@@ -1263,8 +1060,6 @@ export const useChat = (
                         return 'answered';
                     }
 
-                    // A resend met a canvas that moved on. Its sender reads the
-                    // canvas again (drainOwedRemovals).
                     if (refusal && isStaleRevision(refusal)) {
                         return 'stale';
                     }
@@ -1283,9 +1078,8 @@ export const useChat = (
                         return 'failed';
                     }
 
-                    // A remove refused for a card the manifest held: the harness
-                    // has taken it off already, so it goes from the baseline and
-                    // the next manifest is taken.
+                    // A remove refused for a card the manifest had: the harness has taken it off
+                    // already, so it goes from the baseline and the next manifest is taken.
                     const next = withoutRemovedCards(canvasRef.current, removed);
 
                     if (next) {
@@ -1295,10 +1089,6 @@ export const useChat = (
                         return 'gone';
                     }
 
-                    // A legacy canvas learns which removes the harness holds no
-                    // block for: a card it never held, such as a fork's inherited
-                    // card, then stays on the page as a local card
-                    // (createLegacyCanvas's `unheld`).
                     for (const id of removed) {
                         legacy?.unheld(id);
                     }
@@ -1308,14 +1098,9 @@ export const useChat = (
         },
         [applyManifest, leaveSession, setOwed, setPendingCards],
     );
-    // The harness cards the page shows pinned, or null while the canvas
-    // holds no manifest's pins and the save's pins stand.
     const pins = useMemo(() => shownPins(canvas, pendingPins), [canvas, pendingPins]);
-    // Put a plan card up as the pending pause, whether from the stream or
-    // from a refusal that answered a stale card with the current one.
-    // With `pausesHoldChanges`, a pause drops the card changes queued
-    // behind its turn (dropChangesForPause): the queue loses them now, and
-    // the returned update moves them from `queued` to `dropped`.
+    // With `pausesHoldChanges`, a pause drops the card changes queued behind its turn: the queue
+    // loses them now, and the returned update moves them from `queued` to `dropped`.
     const dropQueuedChanges = useCallback(
         (pause: ChangePause) => {
             const { kept, dropped } = pausesHoldChanges
@@ -1347,7 +1132,6 @@ export const useChat = (
         },
         [dropQueuedChanges],
     );
-    // Swap one widget in place, wherever it sits in the list.
     const patchWidget = useCallback(
         (id: string, fn: (widget: TurnWidget) => TurnWidget) => {
             setWidgets((widgets) =>
@@ -1357,9 +1141,6 @@ export const useChat = (
         [setWidgets],
     );
 
-    // Ask the harness to cancel turn `turnIndex`, or the conversation's turn
-    // when the harness has named none (cancelTurn). Requests queued behind
-    // the stream also wait for the cancel request to answer.
     const requestCancel = useCallback((turnIndex: number | null) => {
         const conversation = sessionRef.current;
 
@@ -1374,23 +1155,16 @@ export const useChat = (
         });
     }, []);
 
-    // `onRefusal` answers an HTTP refusal of the request, and `onUnreachable`
-    // a request that got no response (see StreamHandlers); each returns true
-    // when it has dealt with it, and anything else ends the turn as an error.
-    // Once the stream ends, at its `done` or `error` frame or else when it
-    // closes, `onEnd` gets how it ended (see StreamEnding) and ends the turn
-    // on screen. A caller without one gets `endOwn`. A caller with one (a
-    // switch, whose harness may re-offer the plan after a Stop) also keeps
-    // the frames after Stop, for up to SWITCH_STOP_GRACE_MS, with the chat
-    // line on "Stopping". `onSettled` runs once, right after that end on
-    // screen, unless reset or hydrate has walked away from the stream.
-    // `metered` marks a POST turn, whose prompt the site's meter gives back
-    // when the response is a refusal (meterTurn), so a refusal marks the
-    // turn's prompt refunded. `carries` is the harness turn a stream carries
-    // on, which the harness admitted already (a reopened page's). Leaving
-    // the conversation ends such a stream here without asking the harness to
-    // cancel the turn, except while `start` carries the turn itself (its
-    // `control`).
+    // `onRefusal` answers an HTTP refusal, and `onUnreachable` a request that got no response. Each
+    // returns true when it has dealt with it, and anything else ends the turn as an error. `onEnd`
+    // gets how the stream ended and ends the turn on screen, in place of `endOwn`. A caller with
+    // one (a switch, whose harness may re-offer the plan after a Stop) also keeps the frames after
+    // Stop, for up to SWITCH_STOP_GRACE_MS. `onSettled` runs once after that end, unless reset or
+    // hydrate has left the stream.
+    //
+    // `metered` marks a turn whose prompt the site's meter gives back on a refusal. `carries` is
+    // the harness turn a stream continues. Leaving the conversation does not cancel that turn on
+    // the harness, except while `start` carries it (its `control`).
     const stream = useCallback(
         (
             turn: number,
@@ -1404,6 +1178,7 @@ export const useChat = (
                 onUnreachable,
                 onEnd,
                 onSettled,
+                ready,
                 metered = false,
                 carries = null,
             }: {
@@ -1411,46 +1186,37 @@ export const useChat = (
                 onUnreachable?: () => boolean;
                 onEnd?: (ending: StreamEnding) => void;
                 onSettled?: () => void;
+                ready?: Promise<unknown> | null;
                 metered?: boolean;
                 carries?: number | null;
             } = {},
         ) => {
             const controller = new AbortController();
             const generation = generationRef.current;
-            // The user stopped the stream (Stop).
             let stopped = false;
-            // Set by Stop without `onEnd`: the stream is read to its end and
-            // its frames are ignored.
             let muted = false;
             let harnessError: ToolError | null = null;
             let done = false;
             let failed = false;
-            // The request has started.
             let sent = false;
-            // The turn's end on screen has run (finish).
             let finished = false;
             let stopGrace: ReturnType<typeof setTimeout> | null = null;
-            // The session the page left while this stream's request was on
-            // its way (RunningStream's `leave`): once the harness names the
-            // turn it admitted, that turn is cancelled there and the request
-            // closes, and a busy answer closes it.
+            // The session the page left while this stream's request was on its way. Once the
+            // harness names the turn it admitted, that turn is cancelled there and the request
+            // closes.
             let leftSession: string | null = null;
-            // Runs from the request's start until the stream ends or pauses.
             const stall = createStallWatch((stalled) => {
                 if (generationRef.current === generation && !muted) {
                     setState((prev) => ({ ...prev, stalled }));
                 }
             });
 
-            // The fall back to "Working", held back while a finished step may
-            // hand over to the next one.
             const grace = createWorkingGrace(() => {
                 if (generationRef.current === generation && !stopped) {
                     setState((prev) => withLine(prev, WORKING));
                 }
             });
 
-            // A step's chat line. After Stop the line stays on "Stopping".
             const showLine = (label: string, detail: string | null = null) => {
                 if (!stopped) {
                     setState((prev) =>
@@ -1469,8 +1235,6 @@ export const useChat = (
                     ),
                 }));
 
-            // The stream writes into its own turn's reply (pageTurnReplyAt),
-            // which an unsent prompt may follow.
             const patchBot = (
                 fn: (message: Extract<ChatMessage, { role: 'bot' }>) => ChatMessage,
             ) =>
@@ -1484,22 +1248,16 @@ export const useChat = (
                     return messages === prev.messages ? prev : { ...prev, messages };
                 });
 
-            // Deltas BEFORE any step are the agent's preamble ("Checking the
-            // growth of …"). The chat line shows its first sentence; the full
-            // text reaches the transcript with message.complete. Deltas after
-            // the steps are the answer streaming in, which wait in the reply
-            // store until a commit (flushReply).
+            // Deltas before any step are the agent's preamble, whose first sentence the chat line
+            // shows. Deltas after the steps are the answer, which waits in the reply store until a
+            // commit (flushReply).
             let sawStep = false;
             let preamble = '';
             const stepLine = createStepLine();
 
-            // The harness's index of the turn this stream carries, from its
-            // x-dfo-turn-index header. The prompt of page turn `turn` takes
-            // it, unless a prompt holds it already, so the prompt and its
-            // reply are keyed on the harness's turn. A new turn admitted at
-            // an index a prompt holds opened a new harness conversation
-            // under the same id, so the page leaves the old session first
-            // (leaveSession).
+            // The harness's index of the turn this stream carries. A new turn admitted at an index
+            // a prompt already has opened a new harness conversation under the same id, so the page
+            // leaves the old session first (leaveSession).
             let turnIndex: number | null = null;
 
             const keyTurn = (index: number) => {
@@ -1520,15 +1278,11 @@ export const useChat = (
             };
 
             const handle = (frame: StudioFrame) => {
-                // A stream that reset/hydrate walked away from must not
-                // write into the conversation. One the user stopped must not
-                // write into the transcript.
                 if (generationRef.current !== generation) {
                     return;
                 }
 
-                // The title belongs to the conversation, so a stopped turn's
-                // title counts too.
+                // The title belongs to the conversation, so a stopped turn's title counts too.
                 if (frame.event === 'session.title') {
                     onTitleRef.current?.(frame.title, true);
                 }
@@ -1554,25 +1308,20 @@ export const useChat = (
                             break;
                         }
 
-                        // Deltas after the steps are the answer.
                         grace.cancel();
                         showLine('Writing the answer');
                         replyStore.append(turn, replyAtRef.current, frame.text);
                         break;
                     case 'message.complete':
-                        // The authoritative text replaces the deltas. Pause
-                        // decisions ("Plan approved.") show on the status
-                        // line and do not enter the record.
+                        // The authoritative text replaces the deltas. Pause decisions ("Plan
+                        // approved.") show on the status line and do not enter the record.
                         commitReply(turn, (last) => ({ ...last, text: frame.text }));
                         break;
                     case 'activity.step': {
                         sawStep = true;
 
-                        // Only running frames open a chat line. A step that
-                        // ends hands the line back to the step still running,
-                        // else keeps its label for a grace period and then
-                        // shows "Working". Complete and failed frames update
-                        // the Activity record.
+                        // A step that ends hands the line back to the step still running, else
+                        // keeps its label for a grace period and then shows "Working".
                         const line = stepLine(frame);
 
                         if (line === IDLE) {
@@ -1582,8 +1331,6 @@ export const useChat = (
                             showLine(line.label, line.detail);
                         }
 
-                        // One Activity line per step_id. A later frame for the
-                        // same step closes or updates the line it opened.
                         const arrived = Date.now();
 
                         patchActivity((entry) => recordStep(entry, frame, arrived));
@@ -1599,11 +1346,9 @@ export const useChat = (
                             break;
                         }
 
-                        // A card that takes over another (the one its
-                        // frame `replaces`, else the card this edit turn
-                        // set out to edit) takes that card's slot, and on a
-                        // Change unit turn its turn (see placeCard). The
-                        // canvas moves the old card's settings to it.
+                        // A card that takes over another (the one its frame `replaces`, else the
+                        // card this edit turn set out to edit) takes that card's slot, and on a
+                        // card change turn its turn.
                         const takeover = {
                             replaces: frame.replaces ?? null,
                             editing: editingRef.current,
@@ -1616,16 +1361,13 @@ export const useChat = (
                         if (from)
                             replacedRef.current = { ...replacedRef.current, [widget.id]: from };
 
-                        // A legacy canvas shows the card at once, and drops
-                        // the card it replaced.
                         legacyRef.current?.keep(widget.id);
 
                         if (from) {
                             legacyRef.current?.drop(from);
 
-                            // The held manifest names the replacement in the
-                            // same render, so the canvas never shows neither
-                            // card while the manifest frame is on its way.
+                            // The canvas baseline names the replacement in the same render, so the
+                            // canvas never lacks both cards while the manifest frame is on its way.
                             const renamed = withReplacedCard(canvasRef.current, from, widget.id);
 
                             if (renamed !== canvasRef.current) {
@@ -1634,8 +1376,6 @@ export const useChat = (
                             }
                         }
 
-                        // A replacement keeps the plan step of the card it
-                        // replaced when its own frame names none.
                         setWidgets((widgets) => {
                             const old = from && widgets.find((other) => other.id === from);
                             const kept =
@@ -1671,9 +1411,8 @@ export const useChat = (
                         if (frame.payload) {
                             revise(frame);
                         } else {
-                            // The card keeps what it shows until the
-                            // revision's payload is read by id. A newer
-                            // revision, or a reset, makes the read stale.
+                            // The card keeps what it shows until the revision's payload is read by
+                            // id. A newer revision, or a reset, makes the read stale.
                             void fetchComponentRevision(frame.component_id, frame.revision).then(
                                 (read) => {
                                     if (
@@ -1691,17 +1430,12 @@ export const useChat = (
                         break;
                     }
                     case 'plan.proposed': {
-                        // Also the answer to a switch or an amendment, whose
-                        // fresh plan replaces the card and marks what changed
-                        // since the turn's first plan.
                         stall.stop();
                         grace.cancel();
                         flushReply(turn);
                         pauseTurnRef.current = turn;
                         offerPlan(planFromFrame(frame, turnPlanRef.current ?? undefined));
 
-                        // The turn waits on the user again, so a Stop has
-                        // nothing to cancel.
                         if (haltRef.current === halt) {
                             haltRef.current = null;
                         }
@@ -1710,12 +1444,9 @@ export const useChat = (
                         break;
                     }
                     case 'plan.approved': {
-                        // Comes first on the approve's stream, so the reply it
-                        // writes into is the transcript's last message. The
-                        // turn's Activity entry records the approval time,
-                        // which places the plan among its steps. A resume and
-                        // an /interrupt retry open with the approvals the turn
-                        // already took, which are ignored by revision
+                        // Comes first on the approve's stream, so the reply it writes into is the
+                        // transcript's last message. A resume and an /interrupt retry open with the
+                        // approvals the turn already took, which are ignored by revision
                         // (takeApproval).
                         const approved = takeApproval(frame, turnIndex, approvalsRef.current);
 
@@ -1739,12 +1470,8 @@ export const useChat = (
                         break;
                     }
                     case 'plan.versioned':
-                        // Transient bookkeeping — the fresh plan.proposed that
-                        // follows re-renders the card.
                         break;
                     case 'elicitation.request': {
-                        // Also a question a switch's replan asks, which takes
-                        // the waiting card's place and carries the switch.
                         const clarify = clarifyFromFrame(frame);
 
                         stall.stop();
@@ -1778,8 +1505,8 @@ export const useChat = (
                         break;
                     }
                     case 'composition.updated':
-                        // The whiteboard keeps its own layout; a manifest only
-                        // says which cards the harness took off the canvas.
+                        // The whiteboard keeps its layout. A manifest only says which cards are on
+                        // the canvas.
                         applyManifest(frame.manifest);
                         break;
                     case 'error':
@@ -1799,8 +1526,6 @@ export const useChat = (
 
                         if (frame.new_question) {
                             const question = frame.new_question;
-                            // The turn the question is owed by. A stream that
-                            // named no turn leaves it for the user to send.
                             const origin = turnIndex;
 
                             setState((prev) => {
@@ -1829,11 +1554,6 @@ export const useChat = (
                 }
             };
 
-            // Carries out what Stop does to the request (stopAction), at
-            // the Stop and again when the harness answers a request the
-            // Stop left open (watchAdmission's `onStopChange`): it gives a
-            // metered prompt back, asks the harness to cancel the turn, and
-            // closes the request at once or after the grace.
             const carryOut = (action: StopAction) => {
                 if (leftSession !== null) {
                     if (action.cancel === 'now') {
@@ -1873,16 +1593,13 @@ export const useChat = (
                 }
             };
 
-            // Stop ends the turn on screen at once and keeps what arrived (an
-            // empty answer takes the preamble, else a note). The stream is
-            // read until the harness ends it, so the request counts as in
-            // flight, and queued sends wait, until the conversation is free.
-            // A caller that ends the turn itself keeps the frames (a switch's
-            // stream may re-offer the plan). A Stop before the request left,
-            // or while it waits on another stream (whileBusy), ends it at once
-            // and sends nothing more. A Stop once it left asks the harness to
-            // cancel the turn as soon as the harness has named it
-            // (stopAction).
+            // Stop ends the turn on screen at once and keeps what arrived. The stream is read until
+            // the harness ends it, so the request counts as in flight and queued sends wait until
+            // the conversation is free. A caller that ends the turn itself keeps the frames. A Stop
+            // before the request left, or while it waits on another stream, sends nothing more.
+            // A Stop after the request left asks the harness to cancel the turn as soon as it has
+            // named it (stopAction), and only once: a second cancel on a switch would end the stream
+            // before the harness re-offers the plan.
             const halt = () => {
                 if (stopped || generationRef.current !== generation) {
                     return;
@@ -1893,14 +1610,10 @@ export const useChat = (
                 stopped = true;
                 grace.cancel();
                 carryOut(action);
-                // A stopped turn draws no more cards, so their places go at
-                // the Stop, before the stream itself ends.
                 takeComing(comingStopped(comingRef.current, turn));
 
                 if (onEnd) {
                     if (action.abort === 'now') {
-                        // Stop is free for the next stream queued behind this
-                        // one, which the chain has not reached yet.
                         if (haltRef.current === halt) {
                             haltRef.current = null;
                         }
@@ -1931,11 +1644,8 @@ export const useChat = (
                 });
             };
 
-            // The end of a turn whose caller leaves it to the stream: `done`
-            // ends it, an error frame ends it failed with its detail as an
-            // empty reply's text, and a broken stream ends it failed. A
-            // stream that paused leaves the turn open, and one the user
-            // stopped ended on screen at the Stop.
+            // The end of a turn without `onEnd`. A stream that paused leaves the turn open, and one
+            // the user stopped ended on screen at the Stop.
             const endOwn = (ending: StreamEnding) => {
                 if (ending.stopped) {
                     return;
@@ -1963,18 +1673,12 @@ export const useChat = (
                 }
             };
 
-            // The turn stops counting as this stream's for leaving the
-            // conversation (RunningStream's `leave`) once it ends or waits on
-            // the user, since a turn that ended or paused is not this
-            // stream's to cancel.
             const release = () => {
                 if (runningRef.current === running) {
                     runningRef.current = null;
                 }
             };
 
-            // The turn's end on screen, once: at the `done` or `error` frame,
-            // or else when the stream closes.
             const finish = () => {
                 release();
 
@@ -1991,15 +1695,11 @@ export const useChat = (
                 }
             };
 
-            // A refusal or a failed fetch of a stream that reset/hydrate
-            // walked away from, or that the user stopped, is dropped, as
-            // handle() drops frames. A switch the user stopped then ends as
-            // stopped (its `onEnd`), not on a live card whose buttons the
-            // cancel has made useless.
-            // A refusal saying the harness holds no conversation under the
-            // id leaves the session (leaveSession). That one, and a guest's
-            // refusal on a conversation an account owns, end a turn the
-            // stream ends (no `onEnd`) with a note saying what to do.
+            // A refusal of a stream that reset or hydrate left, or that the user stopped, is
+            // dropped. A switch the user stopped then ends as stopped (its `onEnd`), since the
+            // cancel has made the live card's buttons useless. A refusal saying the session is gone
+            // leaves it (leaveSession). That one, and a guest's refusal on a conversation an
+            // account owns, end a turn without `onEnd` with a note saying what to do.
             const refuse = (refusal: StreamRefusal): boolean => {
                 if (generationRef.current !== generation) {
                     return true;
@@ -2035,7 +1735,6 @@ export const useChat = (
 
                 return true;
             };
-            // The turn ended failed, with `note` as an empty reply's text.
             const failWith = (note: string) => {
                 flushReply(turn);
                 setState((prev) => {
@@ -2053,10 +1752,6 @@ export const useChat = (
                     );
                 });
             };
-            // A state read found the conversation begun afresh under its id
-            // (carryOnTurn): the page leaves the session, as for a refusal
-            // saying the harness holds none, and the turn ends with that
-            // refusal's note.
             const sessionGone = () => {
                 if (generationRef.current !== generation) {
                     return;
@@ -2068,10 +1763,6 @@ export const useChat = (
                     failWith(SESSION_GONE_NOTE);
                 }
             };
-            // A request another stream's turn holds back says so on the
-            // chat line while it waits, and the refusal stays out of the
-            // transcript (whileBusy).
-            // When the wait ends the line goes back to the turn's own.
             let heldLine: ChatLine | null = null;
             const busy = (seconds: number | null) => {
                 if (generationRef.current !== generation || stopped) {
@@ -2091,9 +1782,6 @@ export const useChat = (
                 muted ||
                 stopped ||
                 (onUnreachable?.() ?? false);
-            // Where the request stands, which decides what Stop does
-            // (halt), and what a Stop that waited on the harness's answer
-            // does once it comes (carryOut).
             const admission = watchAdmission(
                 {
                     onFrame: handle,
@@ -2106,8 +1794,6 @@ export const useChat = (
                 },
                 { onStopChange: carryOut, admittedTurn: carries },
             );
-            // Whether this page carries the stream's turn: one it sent, or a
-            // carried-on turn while this page resumes it.
             let own = carries === null;
             const control: StreamControl = {
                 stopped: () => stopped,
@@ -2137,42 +1823,62 @@ export const useChat = (
                 },
             };
 
-            // Queue behind whatever is in flight. The controller is published
-            // when the request actually starts, so reset aborts the fetch
-            // that is running, not one still waiting here. The halt is
-            // published at once for a switch when no stream holds Stop (the
-            // one ahead paused on a plan but has not closed yet), so a Stop
-            // while it waits skips its request. A resume has no such halt:
-            // it has already cleared its card, so skipping its request would
-            // lose the approval while the pause waits.
+            // The controller is published when the request starts, so reset aborts the fetch that
+            // is running, not one still waiting here. A switch's halt is published at once when no
+            // stream has Stop, so a Stop while it waits skips its request. A resume has no such
+            // halt: it has already cleared its card, so skipping its request would lose the
+            // approval while the pause waits.
             if (onEnd && haltRef.current === null) {
                 haltRef.current = halt;
             }
 
             inFlightRef.current += 1;
             chainRef.current = chainRef.current
-                .then(() => {
+                .then(async () => {
                     if (generationRef.current !== generation || stopped) {
                         return;
                     }
 
-                    sent = true;
-                    admission.start();
                     abortRef.current = controller;
                     haltRef.current = halt;
                     runningRef.current = running;
+
+                    if (ready) {
+                        await Promise.race([
+                            ready.catch(() => {}),
+                            new Promise((resolve) =>
+                                controller.signal.addEventListener('abort', resolve),
+                            ),
+                        ]);
+
+                        if (generationRef.current !== generation || controller.signal.aborted) {
+                            return;
+                        }
+                    }
+
+                    sent = true;
+                    admission.start();
                     stall.beat();
 
-                    return start(admission.handlers, controller.signal, control).catch(
-                        (error: Error) => {
+                    return start(admission.handlers, controller.signal, control)
+                        .catch((error: Error) => {
                             if (
                                 error.name !== 'AbortError' &&
                                 generationRef.current === generation
                             ) {
                                 failed = true;
                             }
-                        },
-                    );
+                        })
+                        .then(() => {
+                            stall.stop();
+
+                            return done && generationRef.current === generation
+                                ? catchUpRef.current(controller.signal)
+                                : undefined;
+                        })
+                        .catch((error: unknown) => {
+                            console.error('studio: the read at the end of a turn failed', error);
+                        });
                 })
                 .finally(() => {
                     stall.stop();
@@ -2196,9 +1902,8 @@ export const useChat = (
 
                     inFlightRef.current -= 1;
 
-                    // A stream that broke mid-way says nothing about whether
-                    // the harness has let go of the conversation, so the
-                    // queue holds until the user acts again.
+                    // A stream that broke mid-way says nothing about whether the harness has let go
+                    // of the conversation, so the queue waits until the user acts again.
                     if (!failed) {
                         drainRef.current();
                     }
@@ -2222,10 +1927,8 @@ export const useChat = (
         ],
     );
 
-    // While a request is in flight a new turn waits its turn; the settle
-    // handler sends it (then the next) once the conversation is free. During
-    // a pause it also waits behind turns already held, so it cannot overtake
-    // them. Returns whether the turn was held.
+    // During a pause a new turn also waits behind turns already queued, so it cannot overtake them.
+    // Returns whether the turn was queued.
     const holdTurn = useCallback((item: Omit<QueuedMessage, 'id'>): boolean => {
         if (
             inFlightRef.current === 0 &&
@@ -2242,13 +1945,10 @@ export const useChat = (
         return true;
     }, []);
 
-    // Open a turn on screen: the user's message and an empty reply join the
-    // transcript, the turn gets its Activity entry, and the chat line shows
-    // `line`. A new turn on a paused conversation abandons the pause (the
-    // contract's rule), so any plan or clarify card goes with it.
-    // A card change keeps the pause (`keepPause`) until the harness admits
-    // its turn (dropPause), since the harness refuses some changes before
-    // any turn opens and the pause then still waits.
+    // Opens a turn on screen. A new turn on a paused conversation abandons the pause (the
+    // contract's rule), so its card goes too. A card change keeps the pause (`keepPause`) until the
+    // harness admits its turn, since the harness refuses some changes before any turn opens and the
+    // pause then still waits.
     const startTurn = useCallback(
         (user: ChatMessage & { role: 'user' }, line: string, { keepPause = false } = {}) => {
             const conversation = sessionRef.current ?? uuid();
@@ -2279,8 +1979,6 @@ export const useChat = (
         },
         [],
     );
-    // The pause a new turn ends, once the harness admitted that turn: the
-    // admission closes the paused turn on the harness.
     const dropPause = useCallback(() => {
         pendingInterruptRef.current = null;
         turnPlanRef.current = null;
@@ -2289,14 +1987,10 @@ export const useChat = (
         );
     }, []);
 
-    // A new question the harness refused because a later turn began first
-    // (sendNewQuestion) takes its prompt and empty reply back off the
-    // transcript, with the turn's Activity entry. A page that reads state
-    // then reads in and carries on the turns it lacks (reattach); a guest's
-    // keeps the question offered on the turn's reply (withMovedQuestion).
-    // The prompt leaves refunded, as the site's meter gave it back, and
-    // `droppedRefunds` counts the refunded prompts that left the transcript
-    // this way.
+    // A new question the harness refused because a later turn began first leaves the transcript
+    // with its empty reply. A page that reads state then reads in the turns it lacks (reattach),
+    // and a guest's keeps the question offered on the turn's reply. The prompt leaves refunded, as
+    // the site's meter gave it back.
     const reattachRef = useRef<() => void>(() => {});
     const readsStateRef = useRef(readsState);
 
@@ -2323,7 +2017,6 @@ export const useChat = (
             setDroppedRefunds((prev) => prev + refunds);
         }
 
-        // Set at once, since reattach() reads it before the next render.
         messagesRef.current = kept;
         setState((prev) => ({
             ...prev,
@@ -2338,13 +2031,10 @@ export const useChat = (
         }
     }, []);
 
-    // `fromNewQuestion` is the harness turn whose new question this sends
-    // (askNewQuestion), or whose offer the user sent from the last reply
-    // (offeredQuestionTurn). The request names that turn as the one it
-    // follows, so a turn another page began first refuses it `turn_moved`.
-    // A send the harness never admits (refused, never reached, or stopped)
-    // is offered on that turn's reply for the user to send, and not sent
-    // again on its own (offerNewQuestion).
+    // `fromNewQuestion` is the harness turn whose new question this sends. The request names that
+    // turn as the one it follows, so a turn another page began first refuses it `turn_moved`. A
+    // send the harness never admits is offered for the user to send, and not sent again by itself
+    // (offerNewQuestion).
     const send = useCallback(
         (
             message: string,
@@ -2372,15 +2062,13 @@ export const useChat = (
                 },
                 OPENING,
             );
-            const recap = recapRef.current;
+            const quoted = recapRef.current;
+            const recapping =
+                quoted &&
+                Promise.resolve(recapOf?.(quoted.messages) ?? quoted.messages).then((messages) =>
+                    sessionRecap(messages, quoted.refused),
+                );
 
-            recapRef.current = null;
-
-            // A turn about a specific card carries its component_ref, so the
-            // harness scopes the work to that card — an `edit` intent revises
-            // it in place instead of answering with a new one. The revision
-            // has to be the one we're holding: the contract addresses a card
-            // by id AND revision.
             editingRef.current = card?.intent === 'edit' ? card.componentId : null;
 
             const revision = card ? revisionsRef.current.get(card.componentId) : undefined;
@@ -2393,13 +2081,24 @@ export const useChat = (
                       }
                     : undefined;
 
-            // A question handed over from search carries its seeds, the
-            // datasets the user saw there, so the harness starts from them.
-            const run = (handlers: StreamHandlers, signal: AbortSignal, afterTurn?: number) =>
-                runTurn(
+            const run = async (
+                handlers: StreamHandlers,
+                signal: AbortSignal,
+                afterTurn?: number,
+            ) => {
+                const recap = recapping && (await recapping);
+
+                return runTurn(
                     conversation,
                     recap ? `${recap.text}${text}` : text,
-                    handlers,
+                    {
+                        ...handlers,
+                        onTurnIndex: (index) => {
+                            if (recapRef.current === quoted) recapRef.current = null;
+
+                            handlers.onTurnIndex?.(index);
+                        },
+                    },
                     signal,
                     {
                         ...(componentRef && { component_ref: componentRef }),
@@ -2409,10 +2108,9 @@ export const useChat = (
                     },
                     askRef.current,
                 );
+            };
 
             const generation = generationRef.current;
-            // Whether the harness admitted the new question's turn, or
-            // answered that a later turn took it.
             let admitted = false;
             let moved = false;
 
@@ -2445,7 +2143,7 @@ export const useChat = (
                 },
                 {
                     metered: true,
-                    // Sent once and never admitted: offered, not sent again.
+                    ready: recapping,
                     ...(fromNewQuestion !== undefined && {
                         onSettled: () => {
                             if (!admitted && !moved && generationRef.current === generation) {
@@ -2456,11 +2154,9 @@ export const useChat = (
                 },
             );
         },
-        [dropMovedQuestion, holdTurn, offerNewQuestion, startTurn, stream],
+        [dropMovedQuestion, holdTurn, offerNewQuestion, recapOf, startTurn, stream],
     );
 
-    // A queued message taken out of the queue. A new question taken out is
-    // offered on its turn's reply instead (offerNewQuestion).
     const unqueue = useCallback(
         (id: string) => {
             const item = queueRef.current.find((other) => other.id === id);
@@ -2478,19 +2174,14 @@ export const useChat = (
         [offerNewQuestion],
     );
 
-    // A switch's stream, from the pick (switchChoice) or from the answer to
-    // a question its replan asked (resume), while `waiting` is the pending
-    // plan. A fresh plan.proposed, its `switch_failed` included, replaces
-    // the card through the stream; after Stop the frames are still read, so
-    // the plan the harness re-offers on cancel ends the switch. A stream that
-    // ends without a plan (it closed, broke, sent `done` or an error, or was
-    // stopped) ends the card read-only, once, closing the turn's Activity
-    // entry (endedSwitch) and leaving the reply alone. `refuse` gives the card
-    // for a refusal, which stays up when live and is the read-only end
-    // otherwise; `unreached` and `unsent` give the live card for a request
-    // that never reached the harness and one stopped before it started.
-    // Without them a refusal or an unreached request ends as an error, and a
-    // Stop before the request started as stopped.
+    // A switch's stream, while `waiting` is the pending plan. A fresh plan.proposed, its
+    // `switch_failed` included, replaces the card through the stream. After Stop the frames are
+    // still read, so the plan the harness re-offers on cancel ends the switch. A stream that ends
+    // without a plan ends the card read-only.
+    //
+    // `refuse` gives the card for a refusal, which stays up when live and is the read-only end
+    // otherwise. `unreached` and `unsent` give the live card for a request that never reached the
+    // harness and one stopped before it started.
     const streamSwitch = useCallback(
         (
             turn: number,
@@ -2506,8 +2197,6 @@ export const useChat = (
                 unsent?: () => PlanState;
             } = {},
         ) => {
-            // The read-only card a refusal that may have used up the pause
-            // ends on.
             let refused: PlanState | null = null;
 
             stream(turn, start, {
@@ -2532,8 +2221,6 @@ export const useChat = (
                         return true;
                     }),
                 onEnd: ({ error, stopped, sent }) => {
-                    // A fresh plan, a refusal or a question replaced the
-                    // waiting card.
                     if (pendingInterruptRef.current?.plan !== waiting) {
                         return;
                     }
@@ -2565,12 +2252,9 @@ export const useChat = (
         [offerPlan, stream],
     );
 
-    // Continue a paused turn on /interrupt — shared by clarify answers, the
-    // skip button and the plan actions. `answer` is what the user chose or
-    // wrote, which enters the transcript.
-    // A stale plan answer (an approve sent from an out-of-date card) is
-    // refused with the current card, which replaces it to be answered again.
-    // The answer to a question a switch's replan asked puts the waiting card
+    // Continues a paused turn on /interrupt. `answer` is what the user chose or wrote, which enters
+    // the transcript. An approve sent from an out-of-date card is refused with the current card, to
+    // be answered again. The answer to a question a switch's replan asked puts the waiting card
     // back and resumes as the switch (streamSwitch).
     const resume = useCallback(
         (
@@ -2584,8 +2268,6 @@ export const useChat = (
             const after = answeredPause(pending);
             const turn = pauseTurnRef.current;
 
-            // With no session there is no pause to answer: the card goes and
-            // no line says the turn goes on.
             if (!conversation) {
                 pendingInterruptRef.current = null;
                 setState((prev) => ({
@@ -2602,9 +2284,8 @@ export const useChat = (
             pendingInterruptRef.current = after;
 
             setState((prev) => ({
-                // The decision shows on the status line; the user's answer
-                // also stays in the transcript, once (a repeated click finds
-                // no pause left to answer), before the paused turn's reply.
+                // The user's answer stays in the transcript once, before the paused turn's reply: a
+                // repeated click finds no pause left to answer.
                 ...withLine(prev, note ? plainTextFromNote(note) : 'Thinking'),
                 messages:
                     answer && pending
@@ -2655,10 +2336,6 @@ export const useChat = (
         [offerPlan, stream, streamSwitch],
     );
 
-    // Answer every question of the pending clarify at once, keyed by
-    // question id. The reply takes the frame's shape (`answers`, or a legacy
-    // frame's `payload`); the note and the transcript name the chosen labels
-    // and typed text.
     const answerClarify = useCallback(
         (answers: ClarifyAnswers) => {
             const clarify = pendingInterruptRef.current?.clarify;
@@ -2679,9 +2356,9 @@ export const useChat = (
         [resume],
     );
 
-    // Skip: an explicit decision when the elicitation permits one (the agent
-    // continues on its default); otherwise just dismiss the picker — the
-    // turn stays paused and the next message abandons it.
+    // Sends an explicit skip when the elicitation permits one, and the agent continues on its
+    // default. Otherwise it only dismisses the picker: the turn stays paused and the next message
+    // abandons it.
     const skipClarify = useCallback(() => {
         const pending = pendingInterruptRef.current;
 
@@ -2693,13 +2370,9 @@ export const useChat = (
 
         pendingInterruptRef.current = null;
         setState((prev) => ({ ...prev, clarify: null }));
-        // Dismissing the picker lifts the hold on the queue.
         drainRef.current();
     }, [resume]);
 
-    // The plan card's three buttons. An amendment carries the user's change
-    // request; the stream then proposes a fresh plan version. A read-only
-    // card has no pause to answer.
     const respondPlan = useCallback(
         (decision: 'approve' | 'amend' | 'reject', payload?: string) => {
             if (!pendingInterruptRef.current?.plan || unadmittedRef.current !== null) {
@@ -2724,16 +2397,11 @@ export const useChat = (
         [resume],
     );
 
-    // A scope choice's or planner decision's option, picked on the plan card.
-    // The card stays, its controls waiting, until the harness re-offers the
-    // plan with what changed, or with `switch_failed` saying why it did not
-    // apply. The page sets no deadline of its own, since a planner
-    // decision's replan takes tens of seconds. A refusal that leaves the
-    // pause alone keeps the card live and says why on the choice's row
-    // (refusedSwitch); a stale one (the plan moved on elsewhere) is answered
-    // with the current card, and any other ends the card read-only. A
-    // request that never reached the harness keeps the card live, with "Try
-    // again". The rest of the switch's end is streamSwitch's.
+    // An option picked on the plan card. The card stays, its controls waiting, until the harness
+    // re-offers the plan. The page sets no deadline, since a planner decision's replan takes tens
+    // of seconds. A refusal that leaves the pause alone keeps the card live, a stale one is
+    // answered with the current card, and any other ends the card read-only. A request that never
+    // reached the harness keeps the card live, with "Try again".
     const switchChoice = useCallback(
         (choiceId: string, optionId: string) => {
             const conversation = sessionRef.current;
@@ -2748,9 +2416,8 @@ export const useChat = (
             const label = optionLabel(plan.decisions, choiceId, optionId);
             const turn = pauseTurnRef.current;
 
-            // The pause stays pending with the waiting plan. switchReply
-            // refuses a second pick while it waits, and the plan the harness
-            // re-offers is compared against it.
+            // The pause stays pending with the waiting plan, so switchReply refuses a second pick
+            // while it waits.
             const waiting = startSwitch(plan, { choiceId, optionId });
 
             pendingInterruptRef.current = { interruptId: pending.interruptId, plan: waiting };
@@ -2775,19 +2442,13 @@ export const useChat = (
                     ),
                 {
                     refuse: (refusal) => {
-                        // The card shows only a harness ToolError's detail.
                         if (!refusal.error && refusal.detail) {
                             console.warn('Studio: a switch was refused', refusal);
                         }
 
                         return refusedSwitch(waiting, refusal);
                     },
-                    // The request never reached the harness, so the pause
-                    // waits.
                     unreached: () => unreachableSwitch(waiting),
-                    // Stopped while it waited behind the stream that offered
-                    // the plan. Nothing reached the harness, so the pause
-                    // waits.
                     unsent: () => stoppedQueuedSwitch(waiting),
                 },
             );
@@ -2795,11 +2456,8 @@ export const useChat = (
         [streamSwitch],
     );
 
-    // A clicked `apply_choice` chip runs a turn with the chip's choice and no
-    // message, which the transcript shows as the chip's action (chipAction). A click while
-    // a request is in flight waits in the queue, as a typed message does. A
-    // chip the harness refuses (the answer moved on, or Search cannot serve
-    // the option) leaves the reply saying why, with the answer's other chips.
+    // A clicked `apply_choice` chip runs a turn with the chip's choice and no message. A refused
+    // one leaves the reply saying why, with the answer's other chips.
     const applyChoice = useCallback(
         (chip: ApplyChoiceSuggestion) => {
             if (holdTurn({ text: chipAction(chip), chip })) {
@@ -2852,17 +2510,10 @@ export const useChat = (
         [holdTurn, startTurn, stream],
     );
 
-    // A card change: a turn that redraws one card with no message and no
-    // model reply, for its unit (applyUnit) or its years or places
-    // (applyChange). The transcript shows the change under the card's tag,
-    // marked `edit` with the card, the row and the role. The harness redraws
-    // the card under a new id that `replaces` the old one, which keeps the
-    // old card's slot, turn and settings, so the answer's other cards stay
-    // on the canvas. A change asked while a request is in flight waits in
-    // the queue. A change the harness refuses leaves the reply saying why,
-    // and a refusal as stale clears the card's offer (`clearStale`). A
-    // change asked while a pause holds changes (`pausesHoldChanges`) sends
-    // nothing. Returns whether the change went or was queued.
+    // A card change: a turn that redraws one card with no message and no model reply. The harness
+    // redraws the card under a new id that `replaces` the old one. A change asked while a request
+    // is in flight waits in the queue. A refusal leaves the reply saying why, and a stale one
+    // clears the card's offer (`clearStale`). Returns whether the change went or was queued.
     const applyEdit = useCallback(
         ({
             text,
@@ -2893,8 +2544,6 @@ export const useChat = (
 
             const card = { title };
 
-            // A new change to the row replaces the note of one the queue
-            // dropped.
             setState((prev) =>
                 prev.dropped.length === 0
                     ? prev
@@ -2932,18 +2581,14 @@ export const useChat = (
 
             if (pendingInterruptRef.current) unadmittedRef.current = turn;
 
-            // The page turn's hold on the pause's answers ends once the
-            // harness admits or refuses the change, or its stream ends.
             const settleAdmission = () => {
                 if (unadmittedRef.current === turn) unadmittedRef.current = null;
             };
 
-            // The harness admitted the turn once it names it, or once a frame
-            // other than an error arrives from a harness that names none (a
-            // request that failed before any turn opened ends in an error
-            // frame).
-            // A page that moved on to another conversation, or left this
-            // one's session, keeps the pause it holds.
+            // The turn counts as admitted once the harness names it or, when it names none, once a
+            // frame other than an error arrives: a request that failed before any turn opened ends
+            // in an error frame. A page that moved on to another conversation, or left this one's
+            // session, keeps its pause.
             let admitted = false;
             const generation = generationRef.current;
             const sessionLeft = sessionLeftRef.current;
@@ -2982,10 +2627,9 @@ export const useChat = (
                     ),
                 {
                     metered: true,
-                    // The change's card and turn kind belong to its own
-                    // stream. Once it ends, a later stream that starts no
-                    // turn of its own (the answer to a plan the change kept
-                    // waiting) places its cards as new ones.
+                    // The change's card and turn kind end with its stream, so a later stream that
+                    // starts no turn (the answer to a plan the change kept waiting) places its
+                    // cards as new ones.
                     onSettled: () => {
                         settleAdmission();
 
@@ -3037,7 +2681,6 @@ export const useChat = (
         [dropPause, holdTurn, patchWidget, startTurn, stream],
     );
 
-    // A card's Change unit. A refusal is a 422 under `/apply_unit`.
     const applyUnit = useCallback(
         (change: CardUnitChange) =>
             applyEdit({
@@ -3060,9 +2703,6 @@ export const useChat = (
         [applyEdit],
     );
 
-    // A card's change of years or places. A refusal is a 422 under
-    // `/apply_change`, or the 503 of a places change whose list the harness
-    // could not read.
     const applyChange = useCallback(
         (change: CardChangeRequest) =>
             applyEdit({
@@ -3089,11 +2729,9 @@ export const useChat = (
         [applyEdit],
     );
 
-    // The places role `role` of card `componentId` can change to, for the
-    // conversation and the card revision the page holds (lists). Without a
-    // conversation there is nothing to read. Callers share a read, and each
-    // passes `signal` to leave it: its own promise then rejects, and the read
-    // stops once every caller has left.
+    // The places role `role` of card `componentId` can change to. Callers share a read, and each
+    // passes `signal` to leave it: its promise then rejects, and the read stops once every caller
+    // has left.
     const placeOptions = useCallback(
         (componentId: string, role: string, signal?: AbortSignal): Promise<PlaceOptionsRead> => {
             const conversation = sessionRef.current;
@@ -3112,13 +2750,9 @@ export const useChat = (
                 {
                     conversation,
                     componentId,
-                    // The latest revision the page has heard of, as the
-                    // places route answers for the card the harness holds.
-                    // It can be ahead of the card on screen while a
-                    // revision's payload is read, and a picker open on that
-                    // card closes once the card redraws. A card the page
-                    // holds no revision for reads as revision 0, which no
-                    // card has.
+                    // It can be ahead of the card on screen while a revision's payload is read, and
+                    // a picker open on that card closes once the card redraws. Revision 0 matches
+                    // no card.
                     revision: revisionsRef.current.get(componentId) ?? 0,
                     role,
                 },
@@ -3134,25 +2768,18 @@ export const useChat = (
         admitHandedBackRef.current = admitHandedBack;
     }, [admitHandedBack]);
 
-    // The queue head goes next, unless a pause (plan or clarify) is waiting
-    // on the user: a new turn would abandon it, so the answer goes first.
-    // A handed-back question goes through the page's prompt gate, which the
-    // user's own prompts passed when they were queued; one the gate refuses
-    // is offered on its turn's reply, as a question taken out of the queue
-    // is, and the next item goes.
+    // The queue waits while a plan or question does, since a new turn would abandon the pause. A
+    // handed-back question goes through the page's prompt gate, which the user's prompts passed
+    // when they were queued. One the gate refuses is offered on its turn's reply.
     useEffect(() => {
-        // The card standing in the place of card `id` now (currentCard): the
-        // latest of its replacements the canvas shows, the reader's
-        // unanswered adds and removes included (shownCanvas), read from what
-        // the frames applied so far placed, also those in the chunk that
-        // ended the turn. Null once the chain left the canvas. A legacy
-        // canvas names no cards here, so every held card counts.
+        // The latest of card `id`'s replacements the canvas shows, read from what the frames
+        // applied so far placed. Null once the chain left the canvas. A legacy canvas names no
+        // cards here, so every card counts.
         const standingCard = (id: string): TurnWidget | null => {
             const shown =
                 canvasRef.current && !legacyRef.current
                     ? shownCanvas(canvasRef.current, pendingCardsRef.current)
                     : null;
-            // A card whose removal the harness still owes is off the canvas.
             const owed = owedIds(owedRef.current);
 
             return currentCard(
@@ -3163,11 +2790,6 @@ export const useChat = (
             );
         };
 
-        // A queued card change goes to the card standing in its card's place
-        // when its turn comes, rebuilt from that card's offer, since an
-        // earlier turn may have replaced the card. One the standing card
-        // does not take is dropped, with the reason on its row, and the
-        // queue goes on.
         const sendQueuedChange = ({ unit, change }: QueuedMessage) => {
             const asked = unit?.request.component_id ?? change?.request.component_id;
 
@@ -3245,27 +2867,16 @@ export const useChat = (
         };
     }, [applyChange, applyChoice, applyUnit, offerNewQuestion, send]);
 
-    // The Stop control: end the running turn (see `halt` in stream()), which
-    // asks the harness to cancel once per stream, as soon as the harness has
-    // named the turn. On a switch, a second cancel would end the stream
-    // before the harness re-offers the plan.
     const stop = useCallback(() => {
         haltRef.current?.();
     }, []);
 
-    // The card reads in flight (drawCards), by id and revision, so reads
-    // that overlap ask for each once.
     const cardReadsRef = useRef(new Set<string>());
-    // Draw the cards a state read's manifest names that the page lacks: one
-    // it never saw (another tab's turn drew it, or a turn the page was not
-    // streaming), and one it holds at an older revision (drawManifestCards).
-    // Each is drawn as its frame would have drawn it (widgetFromRead), and a
-    // new one is kept on a legacy canvas as a streamed card is. A new card
-    // joins the turn that made it, when `turnOf` names that turn, else the
-    // latest, and one a card change turn (`changes`, changeTurns) drew in
-    // another card's place keeps that card's turn, as on the stream. A read
-    // answered after a newer revision arrived, or after a reset, is dropped,
-    // and a failed one leaves the card for the next state read.
+    // Draws the cards a state read's manifest names that the page lacks or has at an older
+    // revision, each as its frame would have drawn it. A new card joins the turn that made it, when
+    // `turnOf` names that turn, else the latest. One a card change turn (`changes`) drew in another
+    // card's place keeps that card's turn. A read answered after a newer revision or a reset is
+    // dropped, and a failed one leaves the card for the next state read.
     const drawCards = useCallback(
         (
             manifest: CompositionManifest,
@@ -3290,11 +2901,6 @@ export const useChat = (
                     const id = block.component_id;
                     const card = stored.get(id);
                     const isNew = !widgetsRef.current.some((widget) => widget.id === id);
-                    // The cards a new card took the slots of in turn, as
-                    // their frames' `replaces` would have said
-                    // (storedReplacements). The first is a card the page holds
-                    // and the manifest lacks. The rest are cards the page
-                    // never drew.
                     const chain = isNew
                         ? storedReplacements(
                               id,
@@ -3313,9 +2919,6 @@ export const useChat = (
                         };
                     }
 
-                    // A card of a turn still open has no stored card yet.
-                    // The read that closes the turn brings it
-                    // (reconcileStoredCards).
                     if (isNew && !card && turnOpen) {
                         awaitingStoredRef.current.add(id);
                     }
@@ -3351,8 +2954,6 @@ export const useChat = (
                             : placeCard(widgets, { ...widget, turn }, {});
                     });
 
-                    // The canvas moves the old card's settings to it once,
-                    // as on the stream.
                     if (from && widgetFromRead(block, read, undefined, card)) {
                         legacyRef.current?.drop(from);
                         cardReplaced(from, id);
@@ -3363,11 +2964,9 @@ export const useChat = (
         [cardReplaced, setWidgets],
     );
 
-    // Bring the cards drawn from a read before their turn closed to what
-    // their frames would have drawn, once `read` carries their stored cards
-    // (`stored`, reconcileStoredCards): the unit offer, and the slot,
-    // settings and, for a card change turn (`changes`), the turn of the card
-    // each replaced.
+    // Brings the cards drawn from a read before their turn closed to what their frames would have
+    // drawn, once `read` has their stored cards (`stored`): the unit offer, and the slot, settings
+    // and, for a card change turn, the turn of the card each replaced.
     const reconcileCards = useCallback(
         (
             read: ConversationRead,
@@ -3375,11 +2974,8 @@ export const useChat = (
             changes: ReadonlySet<number>,
             turnOf: ReadonlyMap<string, number>,
         ) => {
-            // A card whose drawn widget the page does not hold yet waits on
-            // while a turn is open. A read with no open turn closed every
-            // turn, so after it no card waits: one it carries is reconciled
-            // here or drawn from its stored card, and one it does not carry
-            // gets none.
+            // A card whose widget the page does not have yet waits while a turn is open. A read
+            // with no open turn closed every turn, so after it no card waits.
             const ids = [...awaitingStoredRef.current].filter(
                 (id) => stored.has(id) && widgetsRef.current.some((widget) => widget.id === id),
             );
@@ -3423,17 +3019,43 @@ export const useChat = (
         [cardReplaced, setWidgets],
     );
 
-    // Merge a state read into the conversation. The harness's closed turns
-    // the page does not hold join the transcript (mergeClosedTurns), each
-    // with a closed Activity entry, and its manifest says which cards are on
-    // the canvas, the ones the page lacks drawn from their reads
-    // (drawCards). A latest turn ended by a new question no tab has sent yet
-    // queues it (owedNewQuestion), as that turn's `done` would have, and a
-    // send of it the harness never admitted leaves the transcript.
-    // Returns the transcript with the read's closed turns merged in.
+    // Gives the page's prompts the turns a state read shows they opened. A prompt whose stream
+    // never named its turn takes it only where the read confirms it, and one the harness lacks
+    // shows as unsent. A prompt already keyed keeps its turn.
+    const keyPrompts = useCallback(({ closed_since: closed, turn: open }: ConversationRead) => {
+        const recorded = [
+            ...closed,
+            ...(open &&
+            open.user_message !== undefined &&
+            !closed.some((turn) => turn.turn_index === open.index)
+                ? [
+                      {
+                          turn_index: open.index,
+                          user_message: open.user_message,
+                          card_change: open.card_change,
+                      },
+                  ]
+                : []),
+        ];
+        const keyed = (messages: ChatMessage[]) =>
+            withReadPrompts(keyUnkeyedSave(messages, recorded), recorded);
+
+        messagesRef.current = keyed(messagesRef.current);
+        setState((prev) => {
+            const messages = keyed(prev.messages);
+
+            return messages === prev.messages ? prev : { ...prev, messages };
+        });
+    }, []);
+
+    // Merges a state read into the conversation: closed turns the page lacks join the transcript,
+    // and the manifest says which cards are on the canvas. A latest turn ended by a new question no
+    // tab has sent yet queues it, as that turn's `done` would have. Returns the transcript with the
+    // read's closed turns merged in.
     const takeRead = useCallback(
         (read: ConversationRead): ChatMessage[] => {
             flushReplies();
+            keyPrompts(read);
 
             const before = messagesRef.current;
             const owed = owedNewQuestion(read, before);
@@ -3447,16 +3069,12 @@ export const useChat = (
 
             turnCount.current += appended.length;
 
-            // Each card a closed turn made is filed under that turn, whether
-            // the page held it or the read appended it.
             const turnOf = cardTurns(merged, read.closed_since);
             const stored = storedCards(read.closed_since);
             const changes = changeTurns(merged);
 
             reconcileCards(read, stored, changes, turnOf);
 
-            // The approvals of the turns the read names, the open one's
-            // included when the page holds it (reattach adds one it lacks).
             const approvals = [
                 ...read.closed_since.map((turn) => [turn.turn_index, turn.approved] as const),
                 ...(read.turn ? [[read.turn.index, read.turn.approved] as const] : []),
@@ -3503,12 +3121,9 @@ export const useChat = (
             });
 
             if (owed?.tried) {
-                // Sent once and never admitted: the user sends it, if at all.
                 askedRef.current.add(owed.turnIndex);
                 offerNewQuestion(owed.turnIndex, owed.text);
             } else if (owed && !askedRef.current.has(owed.turnIndex)) {
-                // A turn the page held keeps the typed text as its answer
-                // until the next turn opens with it.
                 const held = owed.turnIndex <= heldTurns(before);
 
                 setState((prev) => ({
@@ -3518,9 +3133,9 @@ export const useChat = (
                 askNewQuestion(owed.turnIndex, owed.text);
             }
 
-            // A turn streaming elsewhere may have a later title than the stored
-            // one, so the read's title is left. A turn no stream holds has
-            // stored its title, and a resume does not send it again.
+            // A turn streaming elsewhere may have a later title than the stored one, so the read's
+            // title is left. A turn that no stream holds has stored its title, and a resume does not
+            // send the title again.
             if (read.title && !(read.turn?.status === 'running' && read.turn.lease_live)) {
                 onTitleRef.current?.(read.title, false);
             }
@@ -3532,22 +3147,72 @@ export const useChat = (
 
             return merged;
         },
-        [applyManifest, askNewQuestion, drawCards, flushReplies, offerNewQuestion, reconcileCards],
+        [
+            applyManifest,
+            askNewQuestion,
+            drawCards,
+            flushReplies,
+            keyPrompts,
+            offerNewQuestion,
+            reconcileCards,
+        ],
     );
 
-    // The user's canvas edit, sent to the harness (syncCanvas).
+    // Reads the harness's state at the end of a turn when the page is behind it: another tab ran a
+    // turn the transcript lacks, the canvas names a card the page never drew, or a card waits for
+    // its stored card.
+    const catchUp = useCallback(
+        async (signal: AbortSignal) => {
+            const session = sessionRef.current;
+            const messages = messagesRef.current;
+            const drawn = new Set(widgetsRef.current.map((widget) => widget.id));
+            const behind =
+                awaitingStoredRef.current.size > 0 ||
+                readSince(messages) < heldTurns(messages) - 1 ||
+                canvasRef.current?.ids.some(
+                    (id) => !drawn.has(id) && !revisionsRef.current.has(id),
+                );
+
+            if (!session || !behind) {
+                return;
+            }
+
+            const generation = generationRef.current;
+            const sessionLeft = sessionLeftRef.current;
+            const answer = await readConversation(
+                session,
+                readSince(messages),
+                AbortSignal.any([signal, AbortSignal.timeout(REREAD_TIMEOUT_MS)]),
+            ).catch(() => null);
+
+            if (
+                answer &&
+                !isStateRefusal(answer) &&
+                !signal.aborted &&
+                generationRef.current === generation &&
+                sessionLeftRef.current === sessionLeft &&
+                sessionRef.current === session
+            ) {
+                takeRead(answer);
+            }
+        },
+        [takeRead],
+    );
+
+    useEffect(() => {
+        catchUpRef.current = catchUp;
+    }, [catchUp]);
+
     const editCanvas = useCallback(
         (operations: MutationOperation[]) => {
             void syncCanvas(operations);
         },
         [syncCanvas],
     );
-    // Read the harness's state again after an owed removal's resend met a
-    // canvas that had moved on, and take it (takeRead). While a request is
-    // in flight, a read can lack the turn a prompt's POST is opening, so the
-    // page takes only the manifest and draws the cards the page holds or
-    // whose turn the transcript holds, leaving the rest to the next read.
-    // True when the page took a newer canvas.
+    // Reads the harness's state again after an owed removal's resend met a canvas that had moved
+    // on. While a request is in flight, a read can lack the turn a prompt's POST is opening, so the
+    // page then takes only the manifest and the cards it can place. True when the page took a newer
+    // canvas.
     const rereadCanvas = useCallback(
         async (session: string): Promise<boolean> => {
             const generation = generationRef.current;
@@ -3596,21 +3261,15 @@ export const useChat = (
         [applyManifest, drawCards, takeRead],
     );
 
-    // Each canvas the page takes settles the owed removals it confirms
-    // (settle), and the ones the harness still holds go again, one card at a
-    // time and each against the canvas's revision when the edit queue
-    // reaches it (drainOwedRemovals), so one card the harness has dropped
-    // since refuses no other card's removal. One run goes at a time per
-    // conversation, and it reads the set and the canvas afresh before each
-    // send. A run that left cards behind runs again after a wait that
-    // doubles with each such run in a row (owedRetryAfter). A reopened page
-    // holds them until it has taken the harness's state (`owedHeld`).
+    // Owed removals the harness still has go again one card at a time, each against the canvas's
+    // current revision, so one card the harness has dropped since refuses no other card's removal.
+    // One run goes at a time per conversation. A run that left cards behind runs again after a wait
+    // that doubles each time. A reopened page waits until it has taken the harness's state
+    // (`owedHeld`).
     const drainingRef = useRef<number | null>(null);
     const [owedRetryTick, setOwedRetryTick] = useState(0);
 
     useEffect(() => {
-        // One object for the hook's life, whose latest timer the cleanup
-        // clears.
         const retry = owedRetryRef.current;
 
         unmountedRef.current = false;
@@ -3630,8 +3289,6 @@ export const useChat = (
 
         const session = sessionRef.current;
         const generation = generationRef.current;
-        // The session the run sends in, which leaveSession ends whether or
-        // not it keeps the id.
         const sessionLeft = sessionLeftRef.current;
 
         if (!session || owedHeld || drainingRef.current === generation) {
@@ -3687,8 +3344,6 @@ export const useChat = (
             },
         })
             .then((left) => {
-                // A page that left the session, by this run's own resend
-                // among others, owes the harness nothing more there.
                 if (
                     unmountedRef.current ||
                     generationRef.current !== generation ||
@@ -3714,21 +3369,11 @@ export const useChat = (
             });
     }, [canvas, owedHeld, owedRemovals, owedRetryTick, rereadCanvas, setOwed, syncCanvas]);
 
-    // Bring a reopened conversation up to the harness's copy (see
-    // conversationState.ts). Its closed turns, read from the lowest one the
-    // transcript lacks (readSince) up to `closed_total`, merge in along with
-    // its canvas. A save from before prompts carried their turn is read from
-    // turn 0 and keyed against every turn the harness recorded
-    // (keyUnkeyedSave) first. A pause comes back as its card, and a running
-    // turn is carried on (carryOnTurn). An open turn the snapshot never got
-    // joins the transcript as its prompt and an empty reply (ensureTurn),
-    // with its own Activity entry. Sends made while the state is read wait
-    // for it, as they wait for a stream. Called after hydrate(), for a
-    // signed-in user's own conversation. The proxy answers 404 for anyone
-    // else, and the page then keeps its snapshot.
+    // Brings a reopened conversation up to the harness's copy (see conversationState.ts): closed
+    // turns merge in, a pause comes back as its card, and a running turn is carried on. Sends made
+    // while the state is read wait for it. Called after hydrate(), for a signed-in user's
+    // conversation. The proxy answers 404 for anyone else, and the page then keeps its snapshot.
     const reattach = useCallback(() => {
-        // The cards the page holds from the read's open turn: those of the
-        // page turn whose prompt holds it.
         const openTurnCards = (answer: ConversationRead): string[] => {
             const messages = messagesRef.current;
             const at = [...promptTurns(messages)].find(
@@ -3749,16 +3394,11 @@ export const useChat = (
 
         const generation = generationRef.current;
 
-        // Carry on the read's open turn (carryOnTurn) in a stream bound to
-        // the reply of the prompt that holds it, `merged` being the
-        // transcript with the read's closed turns in. An open turn the
-        // transcript lacks joins it first. The stream carries the turn the
-        // read names (`carries`), which counts as this page's own while the
-        // harness grants its resume and as another tab's while the page waits
-        // on that tab's stream. A poll that finds a later turn open, begun by
-        // another tab once this one closed, ends this turn and comes back
-        // here for that one, unless the user stopped the stream. A poll that
-        // finds this turn closed and no later one open yet ends the stream.
+        // Carries on the read's open turn in a stream bound to the reply of its prompt, `merged`
+        // being the transcript with the read's closed turns in. The turn counts as this page's
+        // while the harness grants its resume, and as another tab's while the page waits on that
+        // tab's stream. A poll that finds a later turn open ends this turn and comes back here for
+        // that one, unless the user stopped the stream.
         const follow = (read: ConversationRead, merged: ChatMessage[]) => {
             const step = attachStep(read);
 
@@ -3767,15 +3407,12 @@ export const useChat = (
             }
 
             const held = heldTurns(merged);
-            // The page turn of the prompt that holds the open turn.
             const holding = [...promptTurns(merged)].findLast(
                 ([, index]) => index === step.turnIndex,
             )?.[0];
             const holder = holding === undefined ? undefined : merged[holding];
             let streamTurn = holder?.role === 'user' ? holder.turn : undefined;
 
-            // A held open turn streams into its own reply, also when an
-            // unsent prompt follows it (pageTurnReplyAt).
             if (step.turnIndex > held) {
                 const prompt = recordedPromptText(read.turn?.user_message ?? '');
 
@@ -3785,8 +3422,6 @@ export const useChat = (
 
                 streamTurn = turn;
 
-                // The turn's approvals ride on its reply, as the stream
-                // would have put them.
                 const approved = read.turn?.approved;
 
                 approvalsRef.current = new Set([
@@ -3821,8 +3456,6 @@ export const useChat = (
                 }));
             }
 
-            // A card change carried on places its card as the page's own
-            // change would have: in the changed card's slot and turn.
             const change = read.turn?.index === step.turnIndex ? read.turn.card_change : undefined;
 
             unitTurnRef.current = !!change;
@@ -3831,12 +3464,7 @@ export const useChat = (
             stream(
                 streamTurn ?? turnCount.current,
                 (handlers, signal, { stopped, carry }) => {
-                    // The transcript with the stream's latest read merged in.
                     let latest = merged;
-                    // Whether a poll handed the page on to a later turn.
-                    let handedOn = false;
-                    // The session the turn runs in, which leaveSession ends.
-                    const sessionLeft = sessionLeftRef.current;
 
                     return carryOnTurn({
                         conversationId: conversation,
@@ -3850,66 +3478,33 @@ export const useChat = (
                             latest = takeRead(next);
                         },
                         onNextTurn: (next) => {
-                            handedOn = true;
-
                             if (!stopped() && !signal.aborted) {
                                 follow(next, latest);
                             }
                         },
                         onCarry: carry,
-                    }).then(async () => {
-                        // A card drawn from a read while the turn ran waits
-                        // for its stored card, which only a read brings
-                        // (reconcileCards). A turn that ended on this
-                        // stream's own `done` gets that read here. A hand-off
-                        // took the read that found the next turn, and a page
-                        // that left the session reads it no more.
-                        const current = () =>
-                            !signal.aborted &&
-                            generationRef.current === generation &&
-                            sessionLeftRef.current === sessionLeft &&
-                            sessionRef.current === conversation;
-
-                        if (handedOn || awaitingStoredRef.current.size === 0 || !current()) {
-                            return;
-                        }
-
-                        const answer = await readConversation(
-                            conversation,
-                            readSince(messagesRef.current),
-                            signal,
-                        );
-
-                        if (answer && !isStateRefusal(answer) && current()) {
-                            takeRead(answer);
-                        }
                     });
                 },
                 { carries: step.turnIndex },
             );
         };
 
-        // The read waits behind any request in flight, as a turn does, so it
-        // never reads the harness while a prompt's POST is on its way: such a
-        // read lacks that turn and would mark its prompt unsent. Counting it
-        // in flight at once holds the sends made meanwhile behind it.
+        // The read waits behind any request in flight, as a turn does: a read made while a prompt's
+        // POST is on its way lacks that turn and would mark its prompt unsent. Counting it in
+        // flight at once makes the sends made meanwhile wait behind it.
         const readHarness = () => {
             if (generationRef.current !== generation) {
                 return;
             }
 
-            const unkeyed = isUnkeyedSave(messagesRef.current);
-            // A legacy canvas waits for the cards every turn of the session
-            // drew, so its read starts at turn 0.
+            // A legacy canvas waits for the cards every turn of the session drew, so its read
+            // starts at turn 0.
             const produced = producedRef.current;
             let read: ConversationRead | null = null;
 
             producedRef.current = null;
 
-            return readConversation(
-                conversation,
-                unkeyed || produced ? 0 : readSince(messagesRef.current),
-            )
+            return readConversation(conversation, produced ? 0 : readSince(messagesRef.current))
                 .then((answer) => {
                     if (generationRef.current !== generation) {
                         return;
@@ -3918,13 +3513,10 @@ export const useChat = (
                     if (!answer || isStateRefusal(answer)) {
                         produced?.(null);
 
-                        // A 401 keeps the conversation the page holds.
                         if (answer?.refusal === 'session_gone') {
                             leaveSession();
                         }
 
-                        // The conversation cannot be opened; the page says
-                        // so once and the user starts a new one.
                         if (answer?.refusal === 'unconvertible') {
                             const noted = (messages: ChatMessage[]) =>
                                 messages.some(
@@ -3947,32 +3539,7 @@ export const useChat = (
 
                     read = answer;
 
-                    const open = answer.turn;
-                    const recorded = [
-                        ...answer.closed_since,
-                        ...(open &&
-                        open.user_message !== undefined &&
-                        !answer.closed_since.some((turn) => turn.turn_index === open.index)
-                            ? [
-                                  {
-                                      turn_index: open.index,
-                                      user_message: open.user_message,
-                                      card_change: open.card_change,
-                                  },
-                              ]
-                            : []),
-                    ];
-
-                    // The prompts saved before prompts carried their turn are
-                    // keyed first (keyUnkeyedSave). A prompt saved before its
-                    // stream named its turn then takes the turn after the ones
-                    // the page holds only where the read confirms it; the rest
-                    // the harness lacks show as unsent (withReadPrompts).
-                    const keyed = (messages: ChatMessage[]) =>
-                        withReadPrompts(keyUnkeyedSave(messages, recorded), recorded);
-
-                    messagesRef.current = keyed(messagesRef.current);
-                    setState((prev) => ({ ...prev, messages: keyed(prev.messages) }));
+                    keyPrompts(answer);
                     produced?.(producedCards(answer, openTurnCards(answer)));
                 })
                 .finally(() => {
@@ -3995,14 +3562,12 @@ export const useChat = (
         chainRef.current = chainRef.current.then(readHarness).catch((error: unknown) => {
             console.error('studio: the harness state read failed', error);
         });
-    }, [leaveSession, setOwedHeld, stream, takeRead]);
+    }, [keyPrompts, leaveSession, setOwedHeld, stream, takeRead]);
 
     useEffect(() => {
         reattachRef.current = reattach;
     }, [reattach]);
 
-    // Leave the stream whose request runs (RunningStream's `leave`), in the
-    // session the page holds. True when its request stays open.
     const leaveStream = useCallback((): boolean => {
         const running = runningRef.current;
         const session = sessionRef.current;
@@ -4013,14 +3578,9 @@ export const useChat = (
     }, []);
 
     const reset = useCallback(() => {
-        // Ask the harness to stop the turn this page carries, naming it
-        // (closing the fetch reaches it late, or not at all, through the
-        // proxy), then leave the old request and its queue behind on a fresh
-        // chain. A turn this page only watches, or a state read, ends here
-        // alone. A request the harness has not answered stays open until it
-        // names its turn, which is then cancelled (RunningStream).
-        // A kept request closes itself (RunningStream), so a later leave
-        // must not close it first.
+        // The cancel names the turn, since closing the fetch reaches the harness late, or not at
+        // all, through the proxy. A turn this page only watches, or a state read, ends here alone.
+        // A kept request closes itself (RunningStream), so a later leave must not close it first.
         if (leaveStream()) {
             abortRef.current = null;
         } else {
@@ -4076,8 +3636,6 @@ export const useChat = (
 
     const hydrate = useCallback(
         (saved: ChatSnapshot) => {
-            // As in reset(): ask the harness to stop the turn this page
-            // carries, abandon the old chain and queue.
             if (leaveStream()) {
                 abortRef.current = null;
             } else {
@@ -4105,8 +3663,7 @@ export const useChat = (
             askedRef.current.clear();
             cardReadsRef.current.clear();
             canvasEditsRef.current?.reset();
-            recapRef.current = saved.sessionId ? null : sessionRecap(saved.messages);
-            // Set at once, since reattach() reads it before the next render.
+            recapRef.current = saved.sessionId ? null : recapSource(restoredMessages(saved));
             messagesRef.current = restoredMessages(saved);
             turnCount.current = restoredTurnCount(saved.turnCount, messagesRef.current);
             approvalsRef.current = approvalKeys(messagesRef.current);
@@ -4124,16 +3681,14 @@ export const useChat = (
                 plan: null,
             });
 
-            // The removals the save owes the harness (owedRemovalsOf), which
-            // go again once the page holds the canvas (the effect above).
             removingRef.current.clear();
             resentRef.current.clear();
             clearTimeout(owedRetryRef.current.timer);
             owedRetryRef.current.runs = 0;
             awaitingStoredRef.current.clear();
             setOwed(() => owedRemovalsOf(saved));
-            // The saved canvas can be older than the harness's, so the owed
-            // removals wait for reattach's read before any goes again.
+            // The saved canvas can be older than the harness's, so the owed removals wait for
+            // reattach's read before any goes again.
             setOwedHeld(saved.sessionId !== null);
         },
         [
@@ -4148,9 +3703,6 @@ export const useChat = (
         ],
     );
 
-    // The transcript as last drawn, `messages`, with the answer text that
-    // has streamed in since (replyStream.ts), for a save taken mid-turn.
-    // The pieces the store keeps are the ones no drawn commit holds.
     const withStreamedReply = useCallback(
         (messages: ChatMessage[]): ChatMessage[] =>
             replyStore.turns().reduce((withText, turn) => {
@@ -4164,16 +3716,14 @@ export const useChat = (
         [replyStore],
     );
 
-    // The plan or question the page waits on, to open again after hydrate()
-    // (reopenPause). A guest's page puts it away, since the harness's state,
-    // which gives an account its pause back (reattach), is refused to a guest.
+    // The plan or question the page waits on, to open again after hydrate(). A guest's page keeps
+    // it, since the harness refuses its state to a guest and gives an account its pause back
+    // through reattach.
     const heldPause = useCallback((): HeldPause | null => {
         const pause = pendingInterruptRef.current;
 
         return pause && { turn: pauseTurnRef.current, pause, turnPlan: turnPlanRef.current };
     }, []);
-    // Ends hydrate() for a page that reads no harness state: removals owed go
-    // again at once, and `held` waits for its answer.
     const reopenPause = useCallback(
         (held: HeldPause | null) => {
             setOwedHeld(false);
@@ -4208,8 +3758,6 @@ export const useChat = (
         [],
     );
 
-    // The cards on their way: the announced ones, then a waiting or running
-    // plan's planned ones (comingCards.ts).
     const waitingPlan = state.plan?.live ? state.plan : null;
     const comingList = useMemo(
         () =>
@@ -4229,23 +3777,15 @@ export const useChat = (
 
     return {
         ...state,
-        // Why every control's card change waits, or null (changesHeld).
         changesHeld: changeHold,
-        // The cards on their way, for the Prompt layout's canvas.
         coming: comingList,
         droppedRefunds,
         localCards,
         syncCanvas: editCanvas,
-        // The harness's manifest as the page holds it, and the user's
-        // unanswered adds and removes, which editedCanvasCards shows on it.
         canvas,
         pendingCards,
-        // The streaming reply's text since the transcript's last commit,
-        // which the component that draws the reply adds (useStreamedText).
         replyStream,
         withStreamedReply,
-        // The harness cards owed removal, which every canvas this page draws
-        // or saves leaves off (canvasWidgetsOf).
         owedRemovals,
         pins,
         send,

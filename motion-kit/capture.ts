@@ -20,18 +20,13 @@ import { pageCss, parseSheet, type ParsedSheet, usageSelectors } from './pageCss
 import { type Box, matchSelectors, snapshotPage, stampHooks } from './snapshot.ts';
 import { DEFAULT_VIEWPORT, type PageSpec, type PageStep, pageSteps, readPageSpec } from './spec.ts';
 
-/**
- * `pnpm motion-kit capture`: drives a route of the running site through a
- * page spec's steps in Chrome and writes each captured state as a static
- * fragment, with one stylesheet for all of them. See motion-kit/README.md.
- */
+/** Captures states of a running page as static fragments. See motion-kit/README.md. */
 
 export const DEFAULT_BASE = 'http://localhost:3000';
 
 // A search answer can take two minutes to stream in.
 const STEP_TIMEOUT = 180_000;
 
-// The longest a capture waits for finite CSS animations to come to rest.
 const SETTLE_MS = 3_000;
 
 const runStep = async (page: Page, step: Exclude<PageStep, { type: 'capture' }>) => {
@@ -70,8 +65,7 @@ const runStep = async (page: Page, step: Exclude<PageStep, { type: 'capture' }>)
     }
 };
 
-// Fonts loaded and every finite animation and transition finished, so the
-// live page shows the resting state the film's CSS freezes it in.
+// The live page must show the resting state the film's CSS freezes it in.
 const settle = (page: Page) =>
     page.evaluate(async (limit) => {
         await document.fonts.ready;
@@ -97,10 +91,8 @@ export type Capture = {
 };
 
 /**
- * Opens `spec.path` on `base`, runs the steps and snapshots the page at
- * each capture step. The stylesheet keeps the rules any state uses. Fails
- * when a hook's selector finds more than one element in a state or nothing
- * in every state, or when a fragment still holds something a film cannot.
+ * Fails when a hook's selector finds more than one element in a state or nothing in every state, or
+ * when a fragment still has something a film cannot.
  */
 export const capturePage = async ({
     spec,
@@ -111,7 +103,6 @@ export const capturePage = async ({
     spec: PageSpec;
     base: string;
     browser: Browser;
-    // How long a step waits for its element, in ms.
     stepTimeout?: number;
 }): Promise<Capture> => {
     const viewport = spec.viewport ?? DEFAULT_VIEWPORT;
@@ -219,8 +210,6 @@ export type GeneratedPage = {
     dropped: string[];
 };
 
-/** Reads the page spec at `specPath`, captures it from `base` and writes
- *  the film's modules to `outDir` (`motion-kit/dist/<spec file name>`). */
 export const generatePage = async ({
     specPath,
     base = DEFAULT_BASE,
@@ -231,7 +220,6 @@ export const generatePage = async ({
     specPath: string;
     base?: string;
     outDir?: string;
-    // A running browser to capture in; one is launched and closed when absent.
     browser?: Browser;
     stepTimeout?: number;
 }): Promise<GeneratedPage> => {
@@ -239,8 +227,6 @@ export const generatePage = async ({
     const viewport = spec.viewport ?? DEFAULT_VIEWPORT;
     const target = outDir ?? join(KIT, 'dist', basename(specPath, extname(specPath)));
     const hooks = (spec.hooks ?? []).map(({ v }) => v);
-    // A capture has no app motion or states, so its cue sheet may name
-    // neither.
     const rawCues = await cuesBeside(specPath);
     const states = pageSteps(spec).flatMap((step) => (step.type === 'capture' ? [step.state] : []));
     const cues =
@@ -278,7 +264,6 @@ export const generatePage = async ({
             dropped: capture.dropped,
         };
 
-        // Once captured, each cue's hooks are checked against its states.
         if (cues) {
             readCues(cues, hooks, {
                 keyframes: [],

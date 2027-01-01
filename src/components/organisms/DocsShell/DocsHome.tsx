@@ -12,22 +12,9 @@ import { essayDay, type Essay } from '@/lib/docs/source/essays';
 import type { DocsSourcePage } from '@/lib/docs/source/source';
 import { SITE_ORIGIN } from '@/lib/site';
 
-/**
- * The docs home in the Fumadocs page frame, organised by what a reader came
- * to do: a lede from the corpus home, the jobs for people, the endpoints for
- * machines, and the MCP server's address with its setup pages. The heading,
- * jobs, Connect text and links come from the corpus home's `home` block
- * (resolveDocsHome). Under the lede, one bar carries the MCP server's
- * address and the first Connect page; the Connect text stays in the data and
- * out of the page. The heading, lede and latest essay sit in the page's text
- * column; the Connect bar, the job grid and the endpoints (`docs-wide`) run
- * to the page's width. One column below 1100 px.
- *
- * From 1100 px the jobs share one set of row tracks for the key, the title,
- * the lede and each page entry: each job is a subgrid spanning those rows,
- * and its page list a subgrid of its own, so a title or note that wraps to
- * more lines moves the same row in every column.
- */
+/** The docs home, from the corpus home's `home` block (`resolveDocsHome`). From 1100 px each job is
+ *  a subgrid over one shared set of row tracks, and its page list a subgrid inside it, so a title
+ *  or note that wraps moves the same row in every column. */
 
 export const KEY =
     'm-0 font-(family-name:--font-dm-mono) text-xs tracking-[0.05em] uppercase text-fd-muted-foreground';
@@ -39,7 +26,6 @@ const MORE =
     'text-base font-medium text-fd-foreground underline decoration-(--color-sage-dark) underline-offset-[0.2em]';
 
 const JOB_TITLE = 'm-0 text-2xl leading-[1.25] font-medium tracking-[-0.01em]';
-// The rows a job spans above its page list: the key, the title and the lede.
 const JOB_HEAD_ROWS = 3;
 
 const JobKey = ({ index, name }: { index: number; name: string }) => (
@@ -65,16 +51,12 @@ const DocsHome = ({
 }: {
     home: DocsHomeLinks;
     page: DocsSourcePage;
-    /** The newest essay that is not a draft (latestEssay), shown last. */
     essay: Essay | undefined;
 }) => {
     const lede = docsHomeLede(page.path, page.data.content);
-    // A group whose pages all dropped out of the corpus shows nothing.
     const jobs = home.jobs.filter((job) => job.links.length > 0);
-    // Every job spans as many entry rows as the longest list, so all of them
-    // end on the same row.
+    // Every job spans as many entry rows as the longest list, so all of them end on the same row.
     const jobPages = Math.max(0, ...jobs.map((job) => job.links.length));
-    // The bar has room for one setup page; the first is the reader's next step.
     const [connectLink] = home.connect.links;
 
     return (
@@ -108,8 +90,6 @@ const DocsHome = ({
                 )}
             </header>
 
-            {/* One bar under the lede: the title, the server address with its
-                Copy button, and the first setup page. */}
             <section aria-labelledby="docs-connect" className="docs-home-connect">
                 <h2 id="docs-connect" className="docs-home-connect-title">
                     {connectLink ? (
@@ -186,9 +166,8 @@ const DocsHome = ({
                                             {body}
                                         </Link>
                                     ) : (
-                                        // A file the site serves (llms.txt, a twin, the
-                                        // OpenAPI document), which a client navigation
-                                        // cannot render.
+                                        // A file the site serves (llms.txt, a twin, the OpenAPI
+                                        // document), which a client navigation cannot render.
                                         <a href={entry.href} className={ENTRY}>
                                             {body}
                                         </a>

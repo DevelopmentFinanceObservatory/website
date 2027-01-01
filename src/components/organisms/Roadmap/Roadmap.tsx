@@ -30,19 +30,10 @@ const VIEWS = [
 
 const parseView = (raw: string | null): View => (raw === 'released' ? 'released' : 'upcoming');
 
-/**
- * Data → Roadmap: what's in the graph and what's on the horizon. The dark
- * hero (title, lead, the area tabs Data / Platform / AI Tools) over the map,
- * then on the light ground: the Upcoming / Released toggle and the group
- * filters, and either the staged sections or the release timeline (a card
- * opens the release panel, and its category chips filter the view).
- * Everything lives in the URL:
- * ?tab=platform&view=released&filter=debt,climate&release=<id>, so each
- * release has a permalink (src/lib/roadmap/released.ts) and the Released
- * view copies as its Markdown twin, built from the roadmap this page
- * rendered. Content: the roadmap of the docs corpus version the site serves
- * (see roadmapData).
- */
+/** Data → Roadmap, from the docs corpus version the site serves. Everything is in the URL
+ *  (?tab=platform&view=released&filter=debt,climate&release=<id>), so each release has a permalink
+ *  (`src/lib/roadmap/released.ts`). The Released view copies as its Markdown twin, built from the
+ *  roadmap this page rendered. */
 const Roadmap = ({ roadmap }: { roadmap: RoadmapData }) => {
     const content = useMemo(() => roadmapView(roadmap), [roadmap]);
     const { areas, groupsByArea, upcoming: allUpcoming, releases: allReleases } = content;
@@ -61,8 +52,8 @@ const Roadmap = ({ roadmap }: { roadmap: RoadmapData }) => {
     const [area, setArea] = useUrlParam<RoadmapArea>('tab', parseArea, (a) =>
         a === firstArea ? null : a,
     );
-    // Every other write names the track in the same history update, so a URL
-    // the page writes keeps its track when the corpus reorders the tracks.
+    // Every other write names the track in the same history update, so that a URL the page writes
+    // keeps its track when the corpus reorders the tracks.
     const withTrack = { alongside: { tab: area } };
     const [view, setView] = useUrlParam<View>(
         'view',
@@ -76,8 +67,6 @@ const Roadmap = ({ roadmap }: { roadmap: RoadmapData }) => {
         (s) => (s.length ? s.join(',') : null),
         withTrack,
     );
-    // The categories the URL names that this track declares: the filter the
-    // list, the chips and the copied Markdown all apply.
     const trackGroups = groupsByArea[area] ?? [];
     const selected = filter.filter((id) => trackGroups.some((group) => group.id === id));
     const [release, setRelease] = useUrlParam<ReleaseEntry | null>(
@@ -88,12 +77,11 @@ const Roadmap = ({ roadmap }: { roadmap: RoadmapData }) => {
     );
     // The panel keeps its release while it slides out, so `open` is separate.
     const [releaseOpen, setReleaseOpen] = useState(() => release !== null);
-    // An area tab or the Upcoming/Released switch brings the body into view.
     const bodyRef = useRef<HTMLDivElement>(null);
     const selectedKey = selected.join(',');
     const scrollToBody = usePendingScroll(bodyRef, [area, view, selectedKey]);
-    // A card's chip remounts the list it sits in, so once the filtered list
-    // renders, focus moves to the filter chip it selected.
+    // A card's chip remounts the list it sits in, so once the filtered list renders, focus moves to
+    // the filter chip it selected.
     const controlsRef = useRef<HTMLDivElement>(null);
     const focusChip = useRef(false);
 
@@ -115,10 +103,9 @@ const Roadmap = ({ roadmap }: { roadmap: RoadmapData }) => {
         scrollToBody();
         setView(next);
     };
-    // A card's category chip: the Released view of this track, filtered to it.
     const filterTo = (group: RoadmapGroup) => {
-        // An unchanged filter renders nothing new, so it requests no scroll
-        // and the chip keeps its focus.
+        // An unchanged filter renders nothing new, so it requests no scroll and the chip keeps its
+        // focus.
         if (selected.length !== 1 || selected[0] !== group) {
             scrollToBody();
             focusChip.current = true;
@@ -137,7 +124,6 @@ const Roadmap = ({ roadmap }: { roadmap: RoadmapData }) => {
         setRelease(null);
     };
 
-    // The pool behind the filters: this area, this view.
     const inArea = (view === 'upcoming' ? allUpcoming : allReleases).filter(
         (entry) => entry.area === area,
     );
@@ -167,8 +153,8 @@ const Roadmap = ({ roadmap }: { roadmap: RoadmapData }) => {
                     What is available in the graph and what is currently on the horizon
                 </p>
                 <div className={styles.tabs} data-reveal style={revealIndex(2)}>
-                    {/* From the design: "Data" + rem(120) of air spans exactly the
-                        rem(160) tongue, so the next tab starts where it ends. */}
+                    {/* "Data" plus `rem(120)` spans exactly the `rem(160)` tongue, so the next tab
+                        starts where it ends. */}
                     <HeroTabs
                         tabs={areas}
                         value={area}

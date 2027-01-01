@@ -1,8 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The WidgetChips row: paper fill, sage line, the state pill flush right,
-// one line tall.
 .pill {
     @include flex(row, flex-start, center);
 
@@ -22,7 +20,6 @@
     }
 }
 
-// Three ruled lines: a plan.
 .icon {
     @include flex(column, center, flex-start);
 
@@ -50,8 +47,6 @@
     }
 }
 
-// The title sits on one line and clips with an ellipsis (the tooltip has it
-// whole).
 .title {
     @include font-size(12px, 1.1);
 

@@ -1,9 +1,3 @@
-/**
- * Docs search over the fixture corpus (fixtures/corpus): a query finds its
- * page and passage, excerpts read as prose without the corpus's block
- * syntax, a new corpus object gets its own index, and the route's handler
- * refuses a caller over its allowance with 429.
- */
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,7 +22,6 @@ const FIXTURE = path.join(import.meta.dirname, 'fixtures/corpus');
 
 const corpus = await openDocsCorpus(FIXTURE);
 
-/** A copy of the fixture corpus with `files` (path → Markdown) added. */
 const corpusWith = async (
     t: test.TestContext,
     files: Record<string, string>,
@@ -45,9 +38,7 @@ const corpusWith = async (
     return openDocsCorpus(dir);
 };
 
-/** The heading ids on `page` as the docs page renders its body: the page's
- *  compiled Markdown (DocsShellPage renders it with its own components,
- *  which keep each heading's id). */
+/** The docs page renders with different components, which keep each heading's id. */
 const renderedIds = async (page: DocsSourcePage): Promise<string[]> => {
     const { body } = await (await page.data.load()).render();
 
@@ -81,7 +72,6 @@ test('a query finds its page, heading and passage', async () => {
                 heading: 'Live or snapshot',
             },
         ],
-        // An external package's page has a twin like any other.
         ['pydeflate', { url: '/docs/tools/pydeflate', twin: '/docs/tools/pydeflate.md' }],
     ] as const) {
         const [top] = await searchDocs(corpus, query, 5);
@@ -186,7 +176,6 @@ test('a new corpus object gets its own index', async (t) => {
 });
 
 test('the route answers JSON within the allowance and 429 with Retry-After over it', async () => {
-    // The site's in-memory window counter, which the limiter falls back on.
     const counter = createFallbackCounter(60);
     const GET = createDocsSearchHandler({
         corpus: async () => corpus,
@@ -299,7 +288,6 @@ test('heading paths run from the first heading below the title, skipping code fe
         [...headingPaths(markdown, headings).values()],
         [[], ['A'], ['A', 'A1'], ['B']],
     );
-    // A body that does not match its headings falls back to each heading alone, and the level-1 title to no path.
     assert.deepEqual(
         [...headingPaths('# Title\n## A', headings).values()],
         [[], ['A'], ['A1'], ['B']],

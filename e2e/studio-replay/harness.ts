@@ -1,27 +1,8 @@
 /**
- * A stand-in for the Studio harness that plays one recorded scenario. The
- * page's /api/studio/* requests reach
- * it through Playwright's `route.continue({ url })`, which keeps a
- * server-sent event stream flowing frame by frame (`route.fulfill` can only
- * send a whole body).
- *
- * It answers the routes the page calls while a conversation plays:
- *
- *   POST /api/studio/turn        the next turn's first segment, as SSE, or
- *                                a card change (`apply_change`,
- *                                `apply_unit`) as `answerChange` says
- *   POST /api/studio/interrupt   the open turn's next segment, as SSE
- *   POST /api/studio/resume      the rest of a running card change, as SSE
- *   POST /api/studio/cancel      200 {}, and the open stream ends
- *   GET  /api/studio/state       the turns played so far and the canvas
- *   GET  /api/studio/places      what `answerPlaces` says
- *   POST /api/studio/composition the canvas with the page's operations
- *   GET  /api/studio/components/{id}   a card the scenario drew
- *
- * Anything else, a request out of the scenario's order or a question other
- * than the scenario's, and a turn or interrupt request while a stream is
- * open, is a fault, kept in `faults`. Every turn request's body is kept in
- * `requests`.
+ * Plays one recorded scenario. Requests reach it through Playwright's `route.continue({ url })`,
+ * which keeps an event stream flowing frame by frame (`route.fulfill` can only send a whole body).
+ * A request out of the scenario's order, or a second one while a stream is open, is kept in
+ * `faults`.
  */
 import { EventEmitter } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -29,7 +10,6 @@ import type { AddressInfo } from 'node:net';
 
 import { type Frame, type Manifest, manifestAfter, type Scenario } from './scenario.ts';
 
-// The pause between two frames, and between two message.delta frames.
 const FRAME_MS = 30;
 const DELTA_MS = 15;
 
@@ -49,60 +29,44 @@ type Closed = {
 
 type Card = Frame & { payload: Record<string, unknown>; fact_summary: unknown };
 
-/** The card a change turn changed, as the state read names it. */
 export type CardChange = {
     component_id: string;
     kind: 'unit' | 'window' | 'places';
     role?: string;
 };
 
-/** The harness's answer to a card change: a refusal (422, or 503 for a
- *  places door that is down) in its problem shape, or the change turn's
- *  frames and what the state read records of it. */
 export type ChangeAnswer =
     | { refusal: { status: number; body: Record<string, unknown> } }
     | { frames: Frame[]; userMessage: string; change: CardChange };
 
-/** Holds the next stream at its first frame that matches `at`: the frames
- *  before it go out, the player emits `held`, and the stream waits for
- *  `until` and sends the rest in one chunk, or, when another hold was set
- *  meanwhile, goes on frame by frame to that one. A page that leaves
- *  meanwhile, or a connection the harness breaks there (`drop`), leaves a card change's
- *  turn running without a stream, as the harness's turns outlive their
- *  streams, until the page resumes it. */
+/**
+ * Holds the next stream at its first frame that matches `at` until `until`. When the page leaves,
+ * or `drop` breaks the connection there, a card change's turn runs on without a stream, as the
+ * harness's turns do.
+ */
 export type Hold = { at: (frame: Frame) => boolean; until: Promise<void>; drop?: boolean };
 
-// A card change turn running with no stream: its answer and the frames it
-// has yet to send.
 type Running = { index: number; answer: Extract<ChangeAnswer, { frames: Frame[] }>; rest: Frame[] };
 
-/** Plays `scenario`'s turns in order and emits `segment-end` with the turn
- *  (from 1) and segment (from 0) after each segment's last frame. */
+/** Emits `segment-end` with the turn (from 1) and segment (from 0). */
 export class Player extends EventEmitter {
     readonly scenario: Scenario;
     readonly faults: string[] = [];
-    // Interrupt requests received: the page's answers to pauses.
     interrupts = 0;
-    // The next turn to play, and the segment of it to play next.
     turn = 1;
     segment = 0;
-    // Every turn request's body, in order.
     readonly requests: Record<string, unknown>[] = [];
-    // How a card change is answered; none answers it as a fault.
     answerChange: ((request: Record<string, unknown>) => ChangeAnswer) | null = null;
-    // What GET /api/studio/places answers; none answers it as a fault.
     answerPlaces: ((query: URLSearchParams) => { status: number; body: unknown }) | null = null;
     private hold: Hold | null = null;
     private running: Running | null = null;
-    // The harness's own turn index: scenario turns and change turns alike.
     private index = 0;
     private manifest: Manifest | null = null;
     private readonly closed: Closed[] = [];
     private readonly cards = new Map<string, Card>();
     private open: ServerResponse | null = null;
 
-    // Whether the page asks every stream to hold removals (`hold_removals`):
-    // the Prompt layout sends it true, and the classic layout leaves it out.
+    // The Prompt layout sends `hold_removals` true, and the classic layout leaves it out.
     readonly holdsRemovals: boolean;
 
     constructor(scenario: Scenario, { holdsRemovals = false } = {}) {
@@ -115,17 +79,14 @@ export class Player extends EventEmitter {
         this.faults.push(text);
     }
 
-    /** The canvas as the frames sent so far leave it. */
     get canvas(): Manifest | null {
         return this.manifest;
     }
 
-    /** The latest `component.created` frame sent for card `id`. */
     card(id: string): Card | undefined {
         return this.cards.get(id);
     }
 
-    /** Holds the next stream (Hold) until the returned call releases it. */
     holdNext(at: Hold['at'], { drop = false } = {}): () => void {
         let release = () => {};
 
@@ -134,14 +95,11 @@ export class Player extends EventEmitter {
         return () => release();
     }
 
-    /** Whether a card change runs with no stream (Hold). */
     get changeRunning(): boolean {
         return this.running !== null;
     }
 
-    /** Ends the card change running with no stream (Hold) as the harness
-     *  does on its own: its cards drawn, its canvas set and the turn closed,
-     *  with nothing sent. */
+    /** Ends a card change that runs with no stream, with nothing sent. */
     finishRunning() {
         const running = this.running;
 
@@ -163,8 +121,6 @@ export class Player extends EventEmitter {
         this.emit('change-end', { index: running.index });
     }
 
-    // Sends `frames` on `res` as one turn's stream, paced. Resolves with the
-    // frames left unsent when the stream broke at a hold (Hold), else null.
     private async send(res: ServerResponse, frames: Frame[]): Promise<Frame[] | null> {
         let hold = this.hold;
         let gone = false;
@@ -266,15 +222,11 @@ export class Player extends EventEmitter {
         this.emit('segment-end', ended);
     }
 
-    // A card change the harness admitted: its own turn, streamed, or left
-    // running when its stream broke at a hold.
     private async change(res: ServerResponse, answer: Running['answer']) {
         this.index += 1;
         await this.carry(res, this.index, answer, answer.frames);
     }
 
-    // Streams `frames` of change turn `index`, and closes the turn once its
-    // last frame is out.
     private async carry(
         res: ServerResponse,
         index: number,
@@ -295,7 +247,6 @@ export class Player extends EventEmitter {
         this.emit('change-end', { index });
     }
 
-    // The closed turn the state read reports.
     private close(question: string, frames: Frame[], change?: CardChange) {
         const created = frames.filter((frame) => frame.event === 'component.created');
         const failed = frames.find((frame) => frame.event === 'error')?.error as
@@ -308,8 +259,6 @@ export class Player extends EventEmitter {
                 frames.findLast((frame) => frame.event === 'message.complete')?.text ?? '',
             ),
             component_ids: created.map((frame) => String(frame.component_id)),
-            // Each card as the harness stores it: its frame's offers, the
-            // card it replaced, and the plan step it was drawn for.
             cards: created.map((frame) => {
                 const from = frame.created_from as Record<string, unknown> | undefined;
 
@@ -358,8 +307,7 @@ export class Player extends EventEmitter {
 
         const route = `${req.method} ${url.pathname}`;
 
-        // Every request that starts or carries on a stream asks for held
-        // removals as its layout does, and only as a boolean `true`.
+        // Each stream request asks for held removals as its layout does, and only as `true`.
         if (
             route === 'POST /api/studio/turn' ||
             route === 'POST /api/studio/interrupt' ||
@@ -375,8 +323,7 @@ export class Player extends EventEmitter {
             }
         }
 
-        // A page sends one request at a time for a conversation. A second
-        // turn or answer while a stream is open would be streamed twice.
+        // A second turn or answer while a stream is open would be streamed twice.
         if (
             this.open &&
             (route === 'POST /api/studio/turn' || route === 'POST /api/studio/interrupt')
@@ -544,7 +491,6 @@ export class Player extends EventEmitter {
         });
     }
 
-    // The canvas with the page's own operations applied, one revision on.
     private compose(operations: Operation[]): Manifest {
         const manifest: Manifest = structuredClone(this.manifest) ?? {
             revision: 0,
@@ -593,10 +539,7 @@ type StreamSeries = {
     last?: number;
 };
 
-/** A card's Studio stream fact summary in the Presentation API's own shape
- *  (dfo-apis `FactSummaryModel`), which a component read answers with: each
- *  series with its coordinates and formatted first and last values, and the
- *  count of series the cap cut. */
+/** The Presentation API's shape (dfo-apis `FactSummaryModel`), as a component read answers. */
 const presentationFacts = (facts: unknown) => {
     const {
         series = [],
@@ -633,7 +576,6 @@ type Operation = {
     meta?: unknown;
 };
 
-/** Serves `player` on a free localhost port. */
 export const serveHarness = async (player: Player) => {
     const server = createServer((req, res) => {
         player.handle(req, res).catch((error: unknown) => {

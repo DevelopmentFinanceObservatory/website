@@ -1,15 +1,10 @@
 /**
- * The Sentry options shared by the Node and Edge configs
- * (sentry.server.config.ts, sentry.edge.config.ts), kept here so a test can
- * run them through a fake transport (src/lib/test/sentryHeaders.test.ts).
- *
- * Request headers stay off every event and span. Sentry's request data
- * integration copies every request header except cookies and IP headers onto
- * error and transaction events, whatever `sendDefaultPii` says, and those
- * headers carry API keys (`Authorization: Bearer dfo_…`, `X-API-Key`).
- * `beforeSend` sees only errors, so the headers are dropped at the
- * integration. The user agent alone is put back, since it helps triage and
- * holds no secret.
+ * Sentry options shared by the Node and Edge configs, kept here so a test can run them through a
+ * fake transport.
+ * Request headers stay off every event and span. Sentry's request data integration copies all but
+ * cookies and IP headers onto error and transaction events, whatever `sendDefaultPii` says, and
+ * they include API keys. `beforeSend` sees only errors, so the headers are dropped at the
+ * integration. The user agent alone is put back, since it helps triage and is no secret.
  */
 import type { Event, requestDataIntegration } from '@sentry/nextjs';
 
@@ -21,7 +16,6 @@ type SentryRuntime = {
 
 const USER_AGENT = 'user-agent';
 
-/** The request's user agent, read from the SDK's copy of the request. */
 const userAgentOf = (event: Event): string | undefined => {
     const headers = (
         event.sdkProcessingMetadata?.normalizedRequest as
@@ -32,7 +26,6 @@ const userAgentOf = (event: Event): string | undefined => {
     return Array.isArray(value) ? value[0] : value;
 };
 
-/** Puts the user agent, and no other header, back on an event's request. */
 export const userAgentIntegration = (): Integration => ({
     name: 'UserAgentOnly',
     processEvent(event: Event) {

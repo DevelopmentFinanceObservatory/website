@@ -31,51 +31,25 @@ import {
 const serializeQuery = (q: string) => (q.trim() ? q : null);
 const serializeVia = (via: Provenance | null) => via;
 
-/**
- * Data → Sources: where the data comes from. The dark hero (title, count,
- * lead, the filters, the summary line), then the source cards on the light
- * ground, three to a row.
- *
- * Cards come from the graph (see lib/sources/graph.ts) in one server-side
- * read of the source catalogue: each Dataset row carries the name,
- * description, licence, update cadence, years covered and publisher link a
- * card shows, under its publisher and Data Commons. A card shows only what
- * its row declares: a good share of the graph's Datasets carry a name and a
- * publisher and nothing else, so those render in a short form with no empty
- * fields.
- *
- * Three filters (lib/sources/search.ts), all in the URL so a filtered view
- * is shareable and survives a reload, Back and Forward. The search box
- * (SourceSearch) matches part of a title or a publisher's name (`?q=`) and
- * offers the matching publishers to pick (`?publisher=`), any number of
- * them, so "World Bank" lists every World Bank source, the one the
- * Observatory imports itself alongside the ones that arrive via Google. The
- * chips (`?via=`) narrow by provenance, meaning the Observatory's own
- * imports or the Data Commons that delivered the data. Each federated
- * card's org line names that Data Commons, and a card the Observatory
- * imports itself carries no "via". With a filter on, the summary line
- * reports how many sources are showing, from how many publishers when any
- * are picked, and the chosen provenance.
- */
+/** Data → Sources, from one server-side read of the source catalogue (`lib/sources/graph.ts`). Many
+ *  of the graph's Datasets have a name and a publisher and nothing else, so a card shows only what
+ *  its row declares. The filters (`lib/sources/search.ts`) are all in the URL. */
 const Sources = ({ sources }: { sources: SourceCard[] }) => {
     const sectionRef = useReveal<HTMLElement>();
 
-    // The chips' colours are the page's own content colours, one per
-    // provenance, and a card's swatch follows its provenance's chip.
     const groups = provenanceGroups(sources).map((group, index) => ({
         ...group,
         color: SOURCE_SWATCHES[index % SOURCE_SWATCHES.length]!,
     }));
 
-    // A `?filter=` link, a list of Data Commons ids and publisher dcids, fills
-    // the filters it names, unless the URL carries that filter itself. Read
-    // through Next's params so the server render and the hydration agree.
+    // A `?filter=` link, a list of Data Commons ids and publisher dcids, fills the filters it
+    // names, unless the URL has that filter itself. Read through Next's params so that the server
+    // render and the hydration agree.
     const params = useSearchParams();
     const legacy = useMemo(() => legacyFilter(params.get('filter'), sources), [params, sources]);
 
-    // On arrival the link's filter becomes the page's own params and
-    // `?filter=` leaves the URL, so a choice the reader clears later stays
-    // cleared instead of falling back to the link's.
+    // On arrival the link's filter becomes the page's params and `?filter=` leaves the URL, so that
+    // a choice the reader clears later stays cleared.
     useEffect(() => {
         const url = new URL(window.location.href);
         const filter = legacyFilter(url.searchParams.get('filter'), sources);
@@ -127,8 +101,8 @@ const Sources = ({ sources }: { sources: SourceCard[] }) => {
     );
 
     const visible = filterCards(sources, { q, via, publishers });
-    // Each chip counts the cards the search box leaves it, so the counts
-    // say what picking the chip would show.
+    // Each chip counts the cards the search box leaves it, so the count is what picking the chip
+    // would show.
     const searched = filterCards(sources, { q, via: null, publishers });
     const counts = Object.fromEntries(
         groups.map((group) => [
@@ -137,9 +111,8 @@ const Sources = ({ sources }: { sources: SourceCard[] }) => {
         ]),
     );
     const colorOf = (id: Provenance) => groups.find((group) => group.id === id)?.color;
-    // The publisher list offers what the chosen provenance holds, so a row's
-    // count is what picking it shows. A pick the text or the chip would hide
-    // leads the list, so each can be unticked.
+    // Offers what the chosen provenance has, so a row's count is what picking it shows. A pick the
+    // text or the chip would hide leads the list, so that each can be unticked.
     const offered = publisherOptions(
         via ? sources.filter((source) => source.dataCommons.id === via) : sources,
         q,
@@ -169,9 +142,8 @@ const Sources = ({ sources }: { sources: SourceCard[] }) => {
                         onToggle={(name) => setPublishers(togglePublisher(publishers, name))}
                         onClearSelected={() => setPublishers([])}
                     />
-                    {/* One provenance at a time: a source has exactly one, so
-                        stacking chips would widen the list where a filter is
-                        read as narrowing it. */}
+                    {/* A source has exactly one provenance, so stacking chips would widen the list
+                        where a filter is read as narrowing it. */}
                     <FilterChips
                         groups={groups}
                         counts={counts}
@@ -193,12 +165,11 @@ const Sources = ({ sources }: { sources: SourceCard[] }) => {
                 </p>
             </PageHero>
 
-            {/* Keyed on the picks, so a new pick replays the cards' entrance
-                and typing in the field does not. */}
+            {/* Keyed on the picks, so that a new pick replays the cards' entrance and typing in the
+                field does not. */}
             <ul className={styles.grid} key={`${via ?? 'all'}:${publishers.join('|')}`}>
                 {visible.map((source, index) => (
                     <li key={source.id} className={styles.card} style={revealIndex(index)}>
-                        {/* The whole card opens the source's page. */}
                         <SourceLink
                             dcid={source.id}
                             className={styles.cardLink}
@@ -248,7 +219,6 @@ const Sources = ({ sources }: { sources: SourceCard[] }) => {
     );
 };
 
-// The chips' own row labels, in the order lib/sources/graph.ts emits them.
 const CHIP_LABELS: Record<SourceCard['chips'][number]['kind'], string> = {
     licence: 'License',
     currency: 'Update Cadence',

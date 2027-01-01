@@ -5,31 +5,23 @@ import nodemailer, { type Transporter } from 'nodemailer';
 import { mintIdToken } from '../googleIdToken.ts';
 
 /**
- * The deployed mail transport: the Amazon SES v2 API, signed with temporary
- * credentials for the role in SES_ROLE_ARN. No AWS secret exists. AWS STS
- * (AssumeRoleWithWebIdentity) trades the Cloud Run runtime service
- * account's Google ID token for the credentials. The role's trust policy
- * names that service account and requires the token's audience to be
- * SES_TOKEN_AUDIENCE, which differs per environment.
+ * The deployed mail transport: the Amazon SES v2 API, signed with temporary credentials for
+ * SES_ROLE_ARN. No AWS secret exists. AWS STS trades the Cloud Run service account's Google ID
+ * token for the credentials, and the role's trust policy names that service account and requires
+ * the audience SES_TOKEN_AUDIENCE, which differs per environment.
  *
- * The SES client holds the credentials until five minutes before they
- * expire and then asks for new ones, minting a fresh ID token for each
- * exchange (@aws-sdk/core's normalizeCredentialProvider memoizes a
- * `credentials` function with @smithy/core's memoizeIdentityProvider). So
- * the client, and the transport over it, live as long as the process.
+ * The SES client keeps the credentials until five minutes before they expire, so it and the
+ * transport must live as long as the process.
  */
 
-/** The STS role session name, which shows in the role owner's CloudTrail. */
+/** Shows in the role owner's CloudTrail. */
 export const ROLE_SESSION_NAME = 'dfo-website';
 
 export type SesDeps = {
-    /** Returns a Google ID token for the audience (the metadata server on the site). */
     idToken?: (audience: string) => Promise<string>;
-    /** Where STS requests go, when not AWS's regional endpoint. */
     stsEndpoint?: string;
-    /** Where SES requests go, when not AWS's regional endpoint. */
     sesEndpoint?: string;
-    /** How long one STS or SES request may take in ms; tests shorten it. */
+    /** Per STS or SES request, in ms. Tests shorten it. */
     requestTimeout?: number;
 };
 
@@ -44,12 +36,9 @@ export const sesTransport = (
         requestTimeout = 10_000,
     }: SesDeps = {},
 ): Transporter => {
-    // A sign-in code is sent while the visitor waits. Each STS or SES
-    // request fails after 10 s (the handler only warns unless
-    // throwOnRequestTimeout is set) and a failed request is tried once more.
-    // A send therefore takes at most about 20 s with the credentials held,
-    // and about 46 s when it also refreshes them (metadata 5 s, then STS and
-    // SES at about 20 s each).
+    // A sign-in code is sent while the visitor waits. Each request fails after 10 s (the handler
+    // only warns unless throwOnRequestTimeout is set) and is tried once more, so a send takes at
+    // most about 20 s, and about 46 s when it also refreshes the credentials.
     const network = {
         region,
         maxAttempts: 2,

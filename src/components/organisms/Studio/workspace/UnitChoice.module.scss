@@ -1,11 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The unit choice: chips, the open chip's list under them, then Skip and
-// Send at the right, as on the plan card's approve bar. The list is the
-// plan ledger's radio list (PlanLedger.module.scss `.options`); the chips
-// are the follow-up chip (ChatPanel.module.scss `.followupChip`) in
-// charcoal with a chevron.
 .choice {
     @include flex(column, flex-start, stretch);
 
@@ -43,7 +38,6 @@
     }
 }
 
-// The 20px icon grid drawn at 11px puts the glyph near 7px.
 .chip .chevron {
     width: rem(11);
     height: rem(11);
@@ -60,7 +54,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-// The rows under a filter field scroll, about six at a time.
 .scroll {
     @include flex(column, flex-start, stretch);
 
@@ -71,7 +64,6 @@
     scrollbar-width: thin;
 }
 
-// Indented to the row labels, past the radio.
 .filter {
     @include font-size(11px, 1.34);
 
@@ -101,7 +93,6 @@
     letter-spacing: -0.031em;
 }
 
-// "Change to any currency" takes the plan card's underlined link treatment.
 .all {
     @include font-size(11px, 1.3);
 
@@ -134,8 +125,8 @@
 
     gap: rem(10);
 
-    // Send while its unit applies: dimmed like a disabled button, but kept
-    // focusable (`aria-disabled`) so focus stays on it.
+    // Dimmed like a disabled button while its unit applies, but with
+    // `aria-disabled`, so focus stays on it.
     > button[aria-disabled="true"] {
         pointer-events: none;
         opacity: 0.45;

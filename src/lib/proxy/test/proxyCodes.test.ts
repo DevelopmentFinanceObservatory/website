@@ -1,6 +1,3 @@
-/**
- * `proxyCodes.ts`: the `/codes/{code}` answers for the codes the proxy raises itself.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

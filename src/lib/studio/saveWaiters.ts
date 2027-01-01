@@ -1,20 +1,16 @@
 import { uuid } from '../uuid.ts';
 
 /**
- * Callers waiting for a conversation's next save to land. A guest canvas
- * restored after sign-in has no owner until its first save claims it, and
- * the harness state read answers 404 before then, so the reopened canvas
- * reads the harness only once `wait` resolves true. Saves of one
- * conversation can be in flight together. `sending` marks a save sent and
- * answers the function that hears its outcome: a save the server took
- * settles the conversation's waiters true, and a refused one settles them
- * false once no other save of it is in flight, since that one may still
- * land. `track` resolves false for the waiters of any other conversation,
- * since the page has left theirs.
+ * Callers waiting for a conversation's next save to land. A guest canvas restored after sign-in has
+ * no owner until its first save claims it, and the harness state read answers 404 before then, so
+ * the reopened canvas reads the harness only once `wait` resolves true.
+ *
+ * Saves of one conversation can be in flight together, so a refused one settles the waiters false
+ * only once no other is in flight. `track` resolves false for the waiters of any other
+ * conversation, since the page has left theirs.
  */
 export const createSaveWaiters = () => {
     let waiting: { id: string; resolve: (saved: boolean) => void }[] = [];
-    // Saves sent and not yet answered, by conversation.
     const inFlight = new Map<string, number>();
 
     const settle = (keep: (id: string) => boolean, saved: boolean) => {
@@ -50,13 +46,7 @@ export const createSaveWaiters = () => {
     };
 };
 
-/**
- * The fields that order one page's saves of a conversation on the server: a
- * writer id minted once (`saveWriter`), and a sequence number that grows
- * with each snapshot built (`saveSeq`). The server ignores a save when the
- * stored row has the same writer and a higher sequence number, so an older
- * snapshot that lands last changes nothing.
- */
+/** The server ignores a save with the same writer and a lower number than the stored row's. */
 export const createSaveStamp = (saveWriter: string = uuid()) => {
     let saveSeq = 0;
 

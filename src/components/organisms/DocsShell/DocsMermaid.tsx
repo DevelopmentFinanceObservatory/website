@@ -4,23 +4,14 @@ import { useEffect, useId, useState } from 'react';
 
 import styles from './DocsMermaid.module.scss';
 
-/**
- * A `mermaid` fence, drawn.
- *
- * Mermaid measures the text it lays out, so it needs a browser: drawing it
- * on the server would mean running Chromium for the one diagram the corpus
- * has. It draws on the client, and imports the library only once a diagram
- * is on the page, so every other docs page loads none of it.
- *
- * Until it has drawn, and when it cannot, the source stays on the page as a
- * code block, so a diagram with broken syntax reads as a mistake on the page.
- */
+/** Mermaid measures the text it lays out, so drawing on the server would mean running Chromium. The
+ *  library is imported only once a diagram is on the page. Until it has drawn, and when it cannot,
+ *  the source stays as a code block, so that broken syntax shows as a mistake on the page. */
 const DocsMermaid = ({ source }: { source: string }) => {
     const [svg, setSvg] = useState('');
-    // One id per instance: mermaid puts it on the <svg> and on every marker
-    // it defines, and two diagrams sharing an id share their arrowheads.
-    // React's own id carries punctuation that is not valid in the `#id`
-    // selectors mermaid writes, so only the word characters survive.
+    // Mermaid puts the id on the <svg> and on every marker it defines, and two diagrams sharing an
+    // id share their arrowheads. React's id has punctuation that is not valid in the `#id`
+    // selectors mermaid writes, so only the word characters stay.
     const id = `mermaid-${useId().replace(/\W/g, '')}`;
 
     useEffect(() => {
@@ -34,8 +25,6 @@ const DocsMermaid = ({ source }: { source: string }) => {
                 securityLevel: 'strict',
                 fontFamily: 'var(--font-outfit), sans-serif',
                 theme: 'base',
-                // The house palette: a white node on a sage outline, charcoal
-                // text, stone edges. Mermaid derives the rest from these.
                 themeVariables: {
                     background: '#f7f7ee',
                     primaryColor: '#ffffff',
@@ -77,8 +66,8 @@ const DocsMermaid = ({ source }: { source: string }) => {
     return (
         <figure
             className={styles.diagram}
-            // mermaid's own output, from markdown we ship ourselves, with
-            // the library's `strict` sanitiser over the labels on top.
+            // Mermaid's output, from markdown we ship, with the library's `strict` sanitiser over
+            // the labels.
             dangerouslySetInnerHTML={{ __html: svg }}
         />
     );

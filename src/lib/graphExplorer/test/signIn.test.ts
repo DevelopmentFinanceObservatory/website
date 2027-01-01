@@ -1,7 +1,3 @@
-/**
- * `signIn.ts`: which requests carry their path to the layout, and the
- * sign-in address that brings a signed-out visitor back.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

@@ -3,8 +3,7 @@ import { docsRoute, textResponse } from '@/lib/docs/llms/log';
 import { servedApiFolder } from '@/lib/docs/reference/served';
 import { docsCorpus } from '@/lib/docs/source/source';
 
-// /docs/<section>/llms-full.txt rewrites here (next.config.ts). Dynamic so
-// each read reaches the request log.
+// /docs/<section>/llms-full.txt rewrites here. Dynamic so each read reaches the request log.
 export const dynamic = 'force-dynamic';
 
 export const GET = docsRoute(

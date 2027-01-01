@@ -26,15 +26,9 @@ import { pageOpenGraph, SITE_ORIGIN } from '@/lib/site';
 
 type ApiPageProps = { params: Promise<{ slug?: string[] }> };
 
-// The API reference (src/lib/docs/reference): at /docs/reference/api the
-// index of every surface and its operations, and below it one page per
-// operation of the API document dfo-apis serves. The pages answer 404 while
-// the reference is not served (apiReferenceServed, DOCS_API_REFERENCE not
-// `on`). While no reference can be built a page answers 500
-// (requiredApiReference); a slug the built reference lacks is a 404, or a
-// redirect to the page that replaces it (movedOperation). One
-// optional catch-all serves both, so the index keeps its Markdown twin
-// (src/lib/proxy/markdownAccept's APP_DOCS_ROUTES lists routes without one).
+// 404 while the reference is not served (DOCS_API_REFERENCE), 500 while none can be built. One
+// optional catch-all, so the index keeps its Markdown twin (APP_DOCS_ROUTES in
+// src/lib/proxy/markdownAccept lists routes without one).
 export const dynamic = 'force-dynamic';
 
 const INDEX_URL = `/docs/${API_REFERENCE_PATH}`;
@@ -84,7 +78,6 @@ export const generateMetadata = async ({ params }: ApiPageProps): Promise<Metada
     };
 };
 
-// Each tag's description by tag name: a surface is its operations' first tag.
 const tagDescriptions = (document: ApiReference['document']): Record<string, string> => {
     const tags = Array.isArray(document.tags) ? document.tags : [];
 

@@ -70,7 +70,6 @@ test('a query matches part of the title or the publisher, ignoring case and spac
     assert.equal(matchesQuery(cards[3]!, ''), true);
     assert.equal(matchesQuery(cards[3]!, '   '), true);
     assert.equal(matchesQuery(card('Nameless', 'x', null, BASE), 'name'), true);
-    // A card with no publisher label matches on the dcid the publisher list names it by.
     assert.equal(matchesQuery(card('Untitled', 'dc/s/None', null, BASE), 'none'), true);
 });
 
@@ -134,7 +133,6 @@ test('the summary line counts the sources, the publishers showing, and names the
         '4 sources from 2 publishers.',
     );
     assert.equal(summaryLine([cards[1]!], true), '1 source from 1 publisher.');
-    // Two picked, one showing under the chip: the line counts the one.
     assert.equal(
         summaryLine(
             filterCards(cards, filters({ publishers: ['World Bank', 'FAO'], via: 'base' })),
@@ -171,7 +169,6 @@ test('the search box offers the publishers whose name holds the query, most sour
     assert.deepEqual(publisherOptions([card('X', 'dc/s/None', null, BASE)], 'none'), [
         { label: 'dc/s/None', count: 1 },
     ]);
-    // An empty label names the publisher by its dcid, as a missing one does.
     assert.deepEqual(publisherOptions([card('X', 'dc/s/Blank', '', BASE)], ''), [
         { label: 'dc/s/Blank', count: 1 },
     ]);
@@ -180,14 +177,12 @@ test('the search box offers the publishers whose name holds the query, most sour
 test('picked publishers the query or the chip would hide lead the list, counting 0 where the cards hold none', () => {
     const google = cards.filter((c) => c.dataCommons.id === 'base');
 
-    // With FAO picked and then the Google chip, FAO stays offered to be unticked.
     assert.deepEqual(publisherOptions(google, 'f', ['FAO']), [{ label: 'FAO', count: 0 }]);
     assert.deepEqual(publisherOptions(cards, 'alpha', ['Zeta', 'World Bank']), [
         { label: 'Zeta', count: 1 },
         { label: 'World Bank', count: 3 },
         { label: 'Alpha', count: 2 },
     ]);
-    // A pick the list holds anyway keeps its place.
     assert.deepEqual(
         publisherOptions(cards, '', ['OECD']).map((o) => o.label),
         ['World Bank', 'Alpha', 'OECD', 'FAO', 'WFP', 'Zeta'],
@@ -228,7 +223,6 @@ test('the URL values parse to a known provenance, the query as typed, and known 
     ]);
     assert.deepEqual(parsePublishers(null, cards), []);
     assert.deepEqual(parsePublishers('', cards), []);
-    // A card with an empty label names its publisher by dcid, so no URL picks ''.
     const blank = [...cards, card('Blank', 'dc/s/Blank', '', BASE)];
     assert.deepEqual(parsePublishers(null, blank), []);
     assert.deepEqual(parsePublishers('|OECD|', blank), ['OECD']);
@@ -257,20 +251,15 @@ test('a publisher name holding a bar or a percent sign survives the URL', () => 
         assert.deepEqual(parsePublishers(value, named), picked);
     }
 
-    // Escapes read in either case.
     assert.deepEqual(parsePublishers('A %7c B|100%25 C', named), ['A | B', '100% C']);
-    // A value with unescaped names reads as written.
     assert.deepEqual(parsePublishers('World Bank|OECD', cards), ['World Bank', 'OECD']);
 });
 
 test('an old ?filter= link reads as a provenance or picked publishers', () => {
     for (const [raw, expected] of [
         ['un_system', { via: 'un_system' }],
-        // A publisher's dcid picks the publisher, with its sources from every
-        // provenance.
         ['dc/s/WorldBank', { publishers: ['World Bank'] }],
         ['dc/s/WorldBank,dc/s/OECD', { publishers: ['World Bank', 'OECD'] }],
-        // A Data Commons id beside a publisher is dropped.
         ['dc/s/WorldBank,base', { publishers: ['World Bank'] }],
         ['base,dc/s/Alpha', { publishers: ['Alpha'] }],
         ['base,un_system', {}],

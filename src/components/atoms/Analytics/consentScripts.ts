@@ -1,16 +1,11 @@
 import { CMP_LOADER_SRC, CMP_SETTINGS_ID } from '@/lib/consent';
 import { EMBED_PREFIX } from '@/lib/embed';
 
-// The consent scripts as source text. Analytics renders them as inline
-// <script> tags, and ConsentRecovery runs them again after React commits the
-// root layout on the client. Each sets a window flag on its first run and does
-// nothing on a second, so each runs exactly once per page load whichever path
-// ran it first.
+// Analytics renders these inline, and ConsentRecovery runs them again after React commits the root
+// layout. Each sets a window flag, so it runs exactly once per page load.
 
-// Google Consent Mode v2 defaults, all denied until the visitor chooses and
-// Usercentrics sends the update. Runs on every host. gtag is assigned to window
-// because a function declaration inside a block is hoisted to the global scope
-// only when the block runs.
+// All denied until the visitor chooses. gtag is assigned to window because a function declaration
+// inside a block is hoisted to the global scope only when the block runs.
 const CONSENT_DEFAULTS = `if (!window.__dfoConsentDefaults) {
     window.__dfoConsentDefaults = true;
     window.dataLayer = window.dataLayer || [];
@@ -24,20 +19,13 @@ const CONSENT_DEFAULTS = `if (!window.__dfoConsentDefaults) {
     });
 }`;
 
-// Usercentrics (the CMP ONE pays for; DFO has its own settings id, styled to
-// match this site, with the logo served from public/logo.svg). Embeds
-// (/embed/) run inside other sites and load no consent manager, so this script
-// injects the loader everywhere else. A separate root layout for /embed would
-// allow a plain <script src>, but Next 16 then serves unknown URLs' 404 either
-// without the consent scripts or only behind its experimental globalNotFound
-// flag.
+// Embeds (/embed/) run inside other sites and load no consent manager. A separate root layout for
+// them would leave unknown URLs' 404 without the consent scripts in Next 16, or need its
+// experimental globalNotFound flag.
 //
-// Usercentrics appends its UI root (aside#usercentrics-cmp-ui) and its consent
-// sharing iframe to <body>, and with the loader inline it can do so before
-// hydration ends. When hydration fails and React renders the root on the
-// client, React removes every <body> child it does not own except scripts and
-// styles, and the banner vanishes. Usercentrics never removes either node
-// itself, so the observer puts them back.
+// When hydration fails, React renders the root on the client and removes every <body> child it does
+// not own except scripts and styles, the banner and the consent sharing iframe included.
+// Usercentrics never removes either node itself, so the observer puts them back.
 const CMP_LOADER = `if (!window.__dfoCmpLoader && !location.pathname.startsWith(${JSON.stringify(EMBED_PREFIX)})) {
     window.__dfoCmpLoader = true;
     const cmp = document.createElement('script');

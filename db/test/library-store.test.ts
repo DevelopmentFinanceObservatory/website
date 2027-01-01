@@ -9,19 +9,10 @@ import { createTestDatabase } from './harness.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
-/**
- * The Library's store (src/lib/library/store.ts) against the migrated tables
- * as the runtime role. A publish key makes one artifact however many tries
- * send it, at once or in turn. A withdrawn artifact keeps its slug, and its
- * share token until the take-down is settled, and its address follows its
- * chain of replacements to the first one published. A topic label is taken
- * in any case.
- */
 test('library store', async (t) => {
     const database = await createTestDatabase();
 
-    // src/lib/db caches its pools on globalThis. They end before the
-    // database goes.
+    // src/lib/db caches its pools on globalThis, and they must end before the database goes.
     t.after(async () => {
         const pools = globalThis as unknown as Record<string, Pool | undefined>;
 
@@ -270,7 +261,6 @@ test('library store', async (t) => {
         assert.equal(await store.withdrawArtifact(id), 'not_found');
         assert.equal(await store.withdrawArtifact('no-such-id'), 'not_found');
 
-        // A retry of the withdrawn artifact's publish says so.
         assert.deepEqual(await store.insertArtifact(input(key), 'admin'), {
             slug: 'health-oda',
             title: '',
@@ -278,7 +268,6 @@ test('library store', async (t) => {
             withdrawn: true,
         });
 
-        // The withdrawn slug stays taken.
         const again = await store.insertArtifact(input('key-i', 'Health ODA'), 'admin');
 
         assert.ok(typeof again === 'object');
@@ -301,8 +290,6 @@ test('library store', async (t) => {
             ),
             { slug: 'aid-chart', title: 'Debt service', created: true },
         );
-        // A retry of that publish, whose first try committed before its
-        // read, is that try, and its slug is not another artifact's.
         assert.deepEqual(await store.publishTarget('key-k', 'aid-chart'), {
             earlier: { slug: 'aid-chart', title: 'Debt service', withdrawn: false },
             slugHeld: false,
@@ -311,8 +298,6 @@ test('library store', async (t) => {
             earlier: null,
             slugHeld: true,
         });
-        // A retry of that publish answers it, and another publish of the
-        // slug gets no number.
         assert.deepEqual(
             await store.insertArtifact(
                 { ...input('key-k', 'Debt service'), slug: 'aid-chart' },
@@ -368,7 +353,6 @@ test('library store', async (t) => {
             .runtimePool()
             .query('update library_artifact set withdrawn_at = now() where id = $1', [id]);
 
-        // A row inserted withdrawn is erased too.
         await database.runtimePool().query(
             `insert into library_artifact
                  (id, slug, publish_key, share_id, kind, mode, title, description,
@@ -411,7 +395,6 @@ test('library store', async (t) => {
             ['old-writer', 'key-o', published.shareWriteToken, 'admin'],
         );
     });
-    // The id of the artifact under `slug`.
     const idOf = async (slug: string) =>
         (
             await admin.query<{ id: string }>('select id from library_artifact where slug = $1', [
@@ -477,7 +460,6 @@ test('library store', async (t) => {
             content: null,
         };
 
-        // The same text with a new topic.
         assert.deepEqual(await store.updateArtifact(id, { ...text, topics: ['Health'] }, 0), {
             slug: 'edited-chart',
             revision: 1,
@@ -509,13 +491,10 @@ test('library store', async (t) => {
 
         const id = await idOf('raced-chart');
         const base = { description: 'Aid to health.', contentTitle: null, topics: [] };
-        // Editor A opens the artifact at revision 0 and starts a slow edit
-        // that keeps the old content.
         const opened = await store.artifactText(id);
 
         assert.equal(opened?.revision, 0);
 
-        // Editor B replaces the title, the content and the topics meanwhile.
         assert.deepEqual(
             await store.updateArtifact(
                 id,
@@ -547,7 +526,6 @@ test('library store', async (t) => {
             ['Raced chart, revised', 'Aid rose.', ['Health'], 1],
         );
 
-        // Two edits from one revision at once: one lands.
         const raced = await Promise.all(
             ['First', 'Second'].map((title) =>
                 store.updateArtifact(id, { ...base, title, content: null }, 1),
@@ -594,7 +572,6 @@ test('library store', async (t) => {
                 violates('library_artifact_replaced_by_library_artifact_id_fk'),
             );
 
-            // The erasing trigger leaves the pointer as the withdrawal wrote it.
             assert.deepEqual(await store.withdrawArtifact(replaced, replacement), {
                 slug: 'replaced',
                 replacement: 'set',
@@ -618,8 +595,6 @@ test('library store', async (t) => {
                 title: 'Replacement',
             });
 
-            // A published artifact cannot be given one later, and a withdrawn one
-            // can be pointed elsewhere or nowhere.
             assert.equal(await store.setReplacement(replacement, replaced), 'not_found');
             assert.deepEqual(await store.setReplacement(replaced, null), { slug: 'replaced' });
             assert.equal(await store.replacementOf(replaced), null);
@@ -636,7 +611,6 @@ test('library store', async (t) => {
                 false,
             );
 
-            // A deleted replacement leaves the pointer null.
             await admin.query('delete from library_artifact where id = $1', [replacement]);
             assert.equal(
                 (
@@ -651,8 +625,6 @@ test('library store', async (t) => {
     );
 
     await t.test('a withdrawn address follows its replacements to a published one', async () => {
-        // chain-0 to chain-6, each withdrawn in turn naming the next while it
-        // is still on show, and chain-6 published.
         const ids: string[] = [];
 
         for (let n = 0; n <= 6; n += 1) {
@@ -669,15 +641,13 @@ test('library store', async (t) => {
 
         const published = { slug: 'chain-6', title: 'Chain 6' };
 
-        // Five hops reach chain-6 from chain-1, and six from chain-0 do not.
         assert.deepEqual(await store.replacementOf(ids[5]), published);
         assert.deepEqual(await store.replacementOf(ids[1]), published);
         assert.equal(await store.replacementOf(ids[0]), null);
         assert.equal(await store.replacementOf(ids[6]), null);
 
-        // A loop of withdrawn artifacts links nowhere.
-        // The store writes no pointer to a withdrawn artifact, so the loop is
-        // written as an older release could.
+        // The store writes no pointer to a withdrawn artifact, so the loop is written as an older
+        // release could.
         assert.equal(await store.setReplacement(ids[5], ids[4]), 'replacement_unavailable');
         await admin.query('update library_artifact set replaced_by = $1 where id = $2', [
             ids[4],
@@ -691,8 +661,6 @@ test('library store', async (t) => {
 
         const one = await idOf('mutual-one');
         const two = await idOf('mutual-two');
-        // Both read the other as on show before either commits, as two
-        // admins' Delete checks do.
         const done = await Promise.all([
             store.withdrawArtifact(one, two),
             store.withdrawArtifact(two, one),
@@ -713,7 +681,6 @@ test('library store', async (t) => {
         assert.equal(await store.replacementOf(one), null);
         assert.equal(await store.replacementOf(two), null);
 
-        // A later pointer to a withdrawn artifact, or to itself, is refused.
         assert.equal(await store.setReplacement(one, two), 'replacement_unavailable');
         assert.equal(await store.setReplacement(one, one), 'replacement_unavailable');
     });
@@ -752,7 +719,6 @@ test('library store', async (t) => {
             const sharePage = pageAt(`/s/${made.shareId}`);
             const cited = (shareId: string) => citableAddressOf(shareId);
 
-            // The SQL each read sends, from src/lib/db's bounded lookup pool.
             const { libraryLookupPool } = globalThis as unknown as { libraryLookupPool: Pool };
             const query = sub.mock.method(libraryLookupPool, 'query');
             const sent = async (read: () => Promise<unknown>) => {
@@ -765,8 +731,6 @@ test('library store', async (t) => {
             };
 
             process.env.LIBRARY_ENABLED = 'true';
-            // The address reads the slug alone, and the embed text reads the
-            // artifact's stored citations in the same read as its slug.
             const addressSql = await sent(async () =>
                 assert.equal(await cited(made.shareId), libraryPage),
             );
@@ -794,7 +758,6 @@ test('library store', async (t) => {
                 cardCites: null,
             });
 
-            // A closed Library's page answers 404 to a reader.
             process.env.LIBRARY_ENABLED = '';
             assert.equal(await cited(made.shareId), sharePage);
 
@@ -804,7 +767,6 @@ test('library store', async (t) => {
             );
             assert.equal(await cited(made.shareId), sharePage);
 
-            // A failed read of the table leaves the share's own page as the address.
             const warn = sub.mock.method(console, 'warn', () => {});
 
             assert.equal(
@@ -821,8 +783,6 @@ test('library store', async (t) => {
             );
             assert.equal(warn.mock.callCount(), 2);
 
-            // A lookup that never settles cites the share's own page at the
-            // deadline, and one that rejects after it logs no second warning.
             const { CITE_LOOKUP_DEADLINE_MS } = await import('../../src/lib/share/readBudgets.ts');
 
             for (const [label, settleLate] of [
@@ -852,8 +812,7 @@ test('library store', async (t) => {
         },
     );
 
-    // The lookups run on the bounded lookup pool, so Postgres stops each
-    // while the table is locked, before the page's deadline, and the
+    // Postgres stops each lookup while the table is locked, before the page's deadline, and the
     // connection returns to the pool.
     for (const [name, lookup] of [
         ['slug', (shareId: string) => store.publishedSlugOfShare(shareId)],

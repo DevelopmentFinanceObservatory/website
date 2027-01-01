@@ -17,10 +17,8 @@ import { SERVICE_TOKEN, withMetadata } from '../../../lib/test/siteProof.ts';
 
 const SHARE = 'Abcd1234';
 const PAGE = 'comp_00000000000000000000000001';
-// The ids of the cards, short of their last character.
 const ITEM = 'comp_0000000000000000000000000';
 const OLD_CARD = 'cmp_0000000000000000000000000';
-// The old frame of each card, short of its last character.
 const OLD_FRAME = 'cv_0000000000000000000000000000007';
 const APIS = 'http://127.0.0.1:29996';
 const PAGE_READ = `/v2/components/${PAGE}`;
@@ -44,14 +42,11 @@ const { NextRequest } = await import('next/server.js');
 
 test('issued share and embed URLs redirect only to readable equivalent component pages', async (t) => {
     let kind = 'canvas';
-    // Each card of the share: its kind, and whether its selection holds an intent.
     let cards: [kind: string, intent: boolean][] = [['line', true]];
-    // What the page serves for the card at a place, when it is not the card with its chart.
     let undrawn: Record<number, object | string> = {};
     let mode = 'snapshot';
     let legacyVersion = 'cv_00000000000000000000000000000061';
-    // Whether the old frame of the card at a place leads to the one its component draws. When
-    // set, each card has an old frame of its own.
+    // When set, each card has a different old frame.
     let sameFrame: ((at: number) => boolean) | null = null;
     let underWay = 0;
     let mostUnderWay = 0;
@@ -106,7 +101,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     };
     const visit = (path: string, method = 'GET') =>
         proxy(new NextRequest(`https://developmentfinance.org${path}`, { method }));
-    // A visit after the last decision was forgotten.
     const call = (path: string, method?: string) => {
         t.mock.timers.tick(60_000);
 
@@ -261,14 +255,12 @@ test('issued share and embed URLs redirect only to readable equivalent component
         assert.equal(response.headers.has('set-cookie'), false);
     }
 
-    // A page with a code is addressed by it.
     code = 'Page5678';
     assert.equal(
         (await call(`/embed/${SHARE}`)).headers.get('location'),
         'https://developmentfinance.org/embed/Page5678',
     );
 
-    // A page made from the share has the share's id as its code, and is served there.
     const servedBy = async (path: string) =>
         (await call(path)).headers
             .get('x-middleware-rewrite')
@@ -278,7 +270,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     assert.equal(await servedBy(`/s/${SHARE}`), `/s/${PAGE}`);
     assert.equal(await servedBy(`/embed/${SHARE}`), `/embed/${PAGE}`);
 
-    // The files the page links name its revision, and the share's own files stay the share's.
     assert.equal(
         await servedBy(`/s/${SHARE}/data.csv?page_revision=1&slot=1`),
         `/s/${PAGE}/data.csv?page_revision=1&slot=1`,
@@ -292,8 +283,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
         assert.equal((await call(path)).headers.get('x-middleware-next'), '1', path);
     }
 
-    // The API states no code for a page that cannot hold the share's note, so an edit to the page
-    // leaves the share at its link.
     payload = { textCards: [{ id: 'note', kind: 'text', body: 'Keep this text' }] };
     code = undefined;
     pageRevision = 2;
@@ -301,7 +290,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
         assert.equal((await call(path)).headers.get('x-middleware-next'), '1', path);
     }
 
-    // A share whose arrangement the page lacks stays until the owner edits the page.
     payload = { ratios: { a: 2 } };
     code = SHARE;
     pageRevision = 1;
@@ -331,7 +319,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     assert.equal((await call(`/s/${SHARE}`, 'POST')).headers.get('x-middleware-next'), '1');
     assert.deepEqual(calls, [`/v2/components/${SHARE}`, SHARE_READ, PAGE_READ]);
 
-    // A link moves only when every card of its page draws.
     const moves = async () => {
         calls.length = 0;
         const { status } = await call(`/s/${SHARE}`);
@@ -352,7 +339,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     ];
     assert.deepEqual(await moves(), { moved: false, pageReads: 1 });
 
-    // Several cards move only with an arrangement that the page holds.
     const saved = { col: 0, row: 0, w: 22, h: 14 };
     const held = { place: 'new_line', width: 22, height: 14 };
     const column = Array.from({ length: 5 }, (_, slot) => ({ id: `${slot}`, kind: 'chart', slot }));
@@ -373,7 +359,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     layout = column.map(() => held);
     assert.deepEqual(await moves(), { moved: true, pageReads: 1 });
 
-    // A card without its chart keeps the link, and so does one the page cannot show.
     t.mock.method(console, 'error', () => {});
     for (const card of [cardBody(1), { ...drawnCard(1), revision: 2 }, cardBody(1).id]) {
         undrawn = { 1: card };
@@ -381,7 +366,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     }
     undrawn = {};
 
-    // The old frames are asked about three at a time, up to the first that is another.
     const frameChecks = () => calls.filter((path) => path.includes(OLD_FRAME)).length;
 
     sameFrame = () => true;
@@ -416,7 +400,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     payload = { textCards: [{ id: 'note', kind: 'text', body: 'Keep this text' }] };
     assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
 
-    // A share moves only to a page that looks as it was saved, on the page and in an embed.
     const widgets = [{ id: 'a', kind: 'chart', slot: 0 }];
 
     for (const [label, body, page, status] of [
@@ -441,8 +424,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
         assert.equal((await call(`/s/${SHARE}`)).headers.get('x-middleware-next'), '1');
     }
 
-    // Either decision holds for a minute, on the page and in an embed, while a withdrawal shows at
-    // once.
     kind = 'canvas';
     for (const intent of [true, false]) {
         const status = intent ? 308 : 200;
@@ -470,7 +451,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
         assert.equal((await visit(`/s/${SHARE}`)).status, intent ? 200 : 308);
     }
 
-    // A reader who leaves cuts the reads short, which decides nothing.
     cards = [['line', true]];
     t.mock.timers.tick(60_000);
 
@@ -486,7 +466,6 @@ test('issued share and embed URLs redirect only to readable equivalent component
     onPageRead = () => {};
     assert.equal((await visit(`/s/${SHARE}`)).status, 308);
 
-    // The three seconds running out decides that the link stays, for a minute too.
     const deadline = new AbortController();
     const limit = t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
 
@@ -559,19 +538,16 @@ test("a component page's code serves the page, its files and its embed at the ad
         assert.equal(await servedBy(path, method), path.replace(CODE, PAGE), path);
     }
 
-    // The page's visitors get the cookie that any page gives them, and its files none.
     assert.equal((await visit(`/embed/${CODE}`)).headers.has('set-cookie'), false);
     assert.equal(
         (await visit(`/s/${CODE}`)).headers.has('set-cookie'),
         (await visit('/about')).headers.has('set-cookie'),
     );
 
-    // Whether the id is a code holds for a minute, so a file is served on one read.
     calls.length = 0;
     await visit(`/s/${CODE}/data.csv?slot=1`);
     assert.deepEqual(calls, [`/v2/components/${CODE}`]);
 
-    // A withdrawn page is gone from its code at once.
     read = () => problemReply(410, 'component_withdrawn');
     assert.equal((await visit(`/s/${CODE}`)).status, 410);
 

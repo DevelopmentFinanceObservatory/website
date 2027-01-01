@@ -10,8 +10,10 @@ import test from 'node:test';
 const root = path.resolve(import.meta.dirname, '../../..');
 const isGroup = (name: string) => /^\(.+\)$/.test(name);
 
-/** Directories named `prototypes` that become the /prototypes URL segment: the
- * top of `appDir`, or reached through route groups only, which add no segment. */
+/**
+ * The directory is at the top of `appDir`, or reached through route groups only, which add no URL
+ * segment.
+ */
 function prototypesRoutes(appDir: string): string[] {
     if (!existsSync(appDir)) return [];
     const found: string[] = [];
@@ -24,7 +26,6 @@ function prototypesRoutes(appDir: string): string[] {
     return found;
 }
 
-/** Redirect, rewrite and header sources in a Next config that start at /prototypes. */
 function prototypesSources(configText: string): string[] {
     return [...configText.matchAll(/\bsource:\s*['"`](\/prototypes[^'"`]*)['"`]/g)].map(
         (match) => match[1],

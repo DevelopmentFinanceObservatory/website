@@ -1,9 +1,6 @@
 /**
- * `navFocus.ts` over a stand-in DOM whose elements are attribute maps and
- * whose selector lookup evaluates the real `VIEW_HEADING` selector: focus
- * follows each move to a new view, waits for a view that is still loading,
- * leaves focus the reader moved elsewhere, and stays put on the first view of
- * a page load.
+ * A stand-in DOM: elements are attribute maps, and the selector lookup evaluates the real
+ * `VIEW_HEADING` selector.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,11 +12,9 @@ type Attributes = Readonly<Record<string, string>>;
 type Element = {
     readonly tag: string;
     readonly attributes: Attributes;
-    /** Focus on it does nothing, as on a hidden or disabled element. */
     readonly inert?: true;
 };
 
-/** One compound selector such as `h1[tabindex="-1"]` or `[data-view-heading]`, against an element. */
 const matches = (element: Element, compound: string): boolean => {
     const [, tag = '', rest = ''] = /^([a-z0-9]*)(.*)$/.exec(compound) ?? [];
     if (tag !== '' && tag !== element.tag) return false;
@@ -28,7 +23,6 @@ const matches = (element: Element, compound: string): boolean => {
     );
 };
 
-/** The page: the view's elements in document order, the focused one, and what `focus()` does. */
 const page = (views: readonly Element[], options: { onFocus?: () => void } = {}) => {
     const state = { active: null as Element | null };
     const body = { tag: 'body', attributes: {} };
@@ -65,7 +59,6 @@ const page = (views: readonly Element[], options: { onFocus?: () => void } = {})
             body,
         },
         focused: () => state.active,
-        // The reader moves focus to something outside the view, such as the search box.
         focusOutside: (element: Element) => {
             state.active = element;
         },

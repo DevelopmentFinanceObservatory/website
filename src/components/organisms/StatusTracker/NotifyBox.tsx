@@ -10,8 +10,7 @@ import Icon from '@/components/atoms/Icon/Icon';
 export const NOTIFY_ID = 'subscribe';
 export const NOTIFY_INPUT_ID = 'subscribe-email';
 
-// "Get notified about incidents" — the dark box with the email form. No
-// subscription endpoint yet: the form only acknowledges locally.
+// There is no subscription endpoint yet: the form only acknowledges locally.
 const NotifyBox = () => {
     const [email, setEmail] = useState('');
     const [subscribed, setSubscribed] = useState(false);

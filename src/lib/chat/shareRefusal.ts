@@ -1,32 +1,15 @@
 import { problem } from '../proxy/problem.ts';
 import type { SharesError } from './apisShares.ts';
 
-/**
- * The problem documents the share routes answer when dfo-apis refuses or
- * fails a call. No path-alias dependency, so `node --test` imports it.
- */
-
-/** Whether asking again can succeed: what the error says, and else whether
- *  it names no status, as one does when dfo-apis gave no readable answer. */
 export const isRetryable = ({
     retryable,
     status,
 }: Pick<SharesError, 'retryable' | 'status'>): boolean => retryable ?? status === undefined;
 
 /**
- * What `POST /api/share` answers when dfo-apis refuses a share create. A
- * spent share allowance (counted by dfo-apis per network address) is 429
- * `share_limit`, with dfo-apis' Retry-After. A payload over dfo-apis' bound
- * (10 MiB) is 413 `payload_too_large`, the code the route gives a request
- * body over its own bound. A refusal a retry can outlive, and a call dfo-apis
- * never answered, is 502 `transient_unavailable`, with dfo-apis' Retry-After.
- * An idempotency key dfo-apis holds for another body is 422
- * `idempotency_key_reused`, on which the browser starts again with a new key.
- * Any other refusal, such as `frame_unavailable` or `binding_invalid`, would
- * meet the same answer again, so it is `share_refused`: 422 for a refusal of
- * the request, 502 for a fault of dfo-apis' own. Both carry dfo-apis' code in
- * `upstream_code`, and its cause (`expired` on a `frame_unavailable`) in
- * `cause`, which the share box words (postVersionShare, shareFailure).
+ * A refusal a retry can outlive, and a call dfo-apis never answered, is 502
+ * `transient_unavailable`. On `idempotency_key_reused` the browser starts again with a new key. Any
+ * other refusal would meet the same answer again, so it is `share_refused`.
  */
 export const sharesRefusal = (error: SharesError): Response => {
     if (error.code === 'payload_too_large') {
@@ -100,8 +83,7 @@ export const sharesRefusal = (error: SharesError): Response => {
     });
 };
 
-/** A withdrawal stays gone. Other read failures answer 502 with dfo-apis'
- *  code, retryable when a retry can outlive the refusal or none came. */
+/** A withdrawal stays gone. Other read failures are retryable when a retry can outlive them. */
 export const sharesReadFailure = (error: SharesError): Response => {
     if (error.status === 410 && error.code === 'version_withdrawn') {
         return problem({

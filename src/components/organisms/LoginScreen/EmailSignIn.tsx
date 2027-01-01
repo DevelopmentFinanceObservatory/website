@@ -8,24 +8,19 @@ import Button from '@/components/atoms/Button/Button';
 import Turnstile from '@/components/atoms/Turnstile/Turnstile';
 import { emailOtp, signIn } from '@/lib/auth/client';
 
-/**
- * Email sign-in on /login. The address and a Turnstile check send a
- * six-digit code (Better Auth's emailOTP, see lib/auth/auth), then the code
- * signs in. The first code sign-in for an address creates the account.
- */
+/** Email sign-in on /login by a six-digit code (Better Auth's emailOTP, `lib/auth/auth`). The first
+ *  code sign-in for an address creates the account. */
 type EmailSignInProps = {
     next: string;
     turnstileSiteKey: string;
     codeMinutes: number;
-    // A provider redirect is under way.
     disabled: boolean;
-    // Shown (its accordion open). Opening it from "Use email instead" moves
-    // focus to the field. A page where email is the only way in does not.
+    // Shown (its accordion open). Opening it from "Use email instead" moves focus to the field. A
+    // page where email is the only way in does not.
     open: boolean;
     focusWhenOpened: boolean;
 };
 
-// What the server can refuse with (Better Auth's error `code`).
 const ERRORS: Record<string, string> = {
     INVALID_EMAIL: 'Enter a valid email address.',
     THROWAWAY_EMAIL: 'That looks like a throwaway address. Please use a permanent one.',
@@ -66,8 +61,7 @@ const EmailSignIn = ({
     const [email, setEmail] = useState('');
     const [code, setCode] = useState('');
     const [token, setToken] = useState<string | null>(null);
-    // Each Turnstile token is good for one send. A new key remounts the
-    // widget for the next one.
+    // Each Turnstile token is good for one send. A new key remounts the widget for the next one.
     const [check, setCheck] = useState(0);
     const [checkDown, setCheckDown] = useState(false);
     const [busy, setBusy] = useState(false);

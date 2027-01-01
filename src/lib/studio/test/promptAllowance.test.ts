@@ -1,7 +1,3 @@
-/**
- * The `studio.prompt` event and the guest limit every Studio prompt passes:
- * typed text and clicked chips alike.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

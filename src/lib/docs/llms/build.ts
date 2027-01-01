@@ -6,15 +6,10 @@ import type { ApiOperation } from '../reference/reference.ts';
 import { docsTwin, navUrl, type DocsCorpus, type DocsSourcePage } from '../source/source.ts';
 import { LLMS_PREFACE, LLMS_SUMMARY, LLMS_TITLE } from './preface.ts';
 
-/** The twin's path beside a page: `/docs/<path>.md`, and `/docs.md` for the home page. */
 export const twinPath = (page: DocsSourcePage): string => `${page.url}.md`;
 
-/** The section a page belongs to, its first path segment; the home page has none. */
 export const sectionOf = (page: DocsSourcePage): string | undefined => page.slugs[0];
 
-/** Every page in the order of the nav tree, folder index first, then any page
- *  the tree leaves out. The tree lists an external package's page by its
- *  external URL (navUrl), so tree entries match pages through navUrl. */
 export const orderedPages = ({ source }: DocsCorpus): DocsSourcePage[] => {
     const all = source.getPages();
     const byNavUrl = new Map(all.map((page) => [navUrl(page), page]));
@@ -48,7 +43,6 @@ export const orderedPages = ({ source }: DocsCorpus): DocsSourcePage[] => {
     return [...pages];
 };
 
-/** The sections of the corpus in nav order, each with its pages. */
 export const sections = (corpus: DocsCorpus): { slug: string; pages: DocsSourcePage[] }[] => {
     const bySlug = new Map<string, DocsSourcePage[]>();
 
@@ -68,7 +62,6 @@ const oneLine = (text: string | undefined): string => (text ?? '').replace(/\s+/
 const entry = (page: DocsSourcePage): string => {
     const description = oneLine(page.data.description);
 
-    // An unfinished essay or pattern (status: draft) says so, as the docs pages do.
     const draft = page.data.frontmatter.status === 'draft' ? 'Draft: ' : '';
 
     return `- ${draft}[${page.data.title}](${SITE_ORIGIN}${twinPath(page)})${description ? `: ${description}` : ''}`;
@@ -80,9 +73,8 @@ const sectionTitle = (corpus: DocsCorpus, slug: string, pages: DocsSourcePage[])
     slug.charAt(0).toUpperCase() + slug.slice(1).replace(/-/g, ' ');
 
 /**
- * The API reference's operations as the llms files list them: the
- * operations, none (`[]`, while the new docs are off), or null while the
- * site has no reference built because the API's document could not be read.
+ * `[]` while the reference is not served, and null while it is but the API's document could not be
+ * read.
  */
 export type LlmsApiOperations = readonly ApiOperation[] | null;
 
@@ -96,11 +88,6 @@ const methodAndPath = (operation: ApiOperation): string =>
 const apiEntry = (operation: ApiOperation): string =>
     `- [${operation.title}](${SITE_ORIGIN}${operation.url}.md): ${methodAndPath(operation)}`;
 
-/**
- * /llms.txt: the preface, then every page as title, twin URL and
- * description, and last the API reference's operations (`api`), each as
- * title, twin URL, method and path.
- */
 export const llmsIndex = (corpus: DocsCorpus, api: LlmsApiOperations = []): string => {
     const home = corpus.source.getPage([]);
     const groups = sections(corpus).map(({ slug, pages }) =>
@@ -124,8 +111,6 @@ export const llmsIndex = (corpus: DocsCorpus, api: LlmsApiOperations = []): stri
     );
 };
 
-/** Every twin of `pages` in `corpus`, one after another. A tab-index page's
- *  list reads the nav tree with the API reference's group (`apiFolder`). */
 const join = (
     corpus: DocsCorpus,
     pages: DocsSourcePage[],
@@ -136,8 +121,6 @@ const join = (
     return pages.map((page) => docsTwin(page, tree).trimEnd()).join('\n\n---\n\n') + '\n';
 };
 
-// An operation in /llms-full.txt: title, method and path, description and
-// twin URL. The twin holds the parameters and schemas.
 const apiBlock = (operation: ApiOperation): string => {
     const description = oneLine(operation.description);
 
@@ -165,22 +148,13 @@ const buildFullAll = (
     return `${docs}\n---\n\n${['# API reference', ...blocks].join('\n\n')}\n`;
 };
 
-// The last /llms-full.txt, kept for the corpus version and API reference it
-// was built from. The text is about 500 KB and costs a few hundred
-// milliseconds to build, and a corpus version never changes once loaded.
+// The text is about 500 KB and slow to build, and a corpus version never changes once loaded.
 let fullCache: { key: string; apiFolder: PageTree.Folder | undefined; text: string } | undefined;
 let fullBuilds = 0;
 
-/** How many times llmsFullAll has built the text rather than reused it. */
 export const llmsFullBuilds = (): number => fullBuilds;
 
-/**
- * /llms-full.txt: every twin in the corpus, then the API reference's
- * operations (`api`) in short (apiBlock). `apiFolder` is the held
- * reference's sidebar group, which a tab-index page's list includes. The text
- * is built once per corpus version, API reference operations and `apiFolder`;
- * one entry is kept.
- */
+/** Built once per corpus version, operations and `apiFolder`. */
 export const llmsFullAll = (
     corpus: DocsCorpus,
     api: LlmsApiOperations = [],
@@ -206,8 +180,6 @@ export const llmsFullAll = (
     return fullCache.text;
 };
 
-/** /docs/<section>/llms-full.txt: the twins of one section, or undefined for
- *  an unknown one. `apiFolder` as for llmsFullAll. */
 export const llmsFullSection = (
     corpus: DocsCorpus,
     slug: string,

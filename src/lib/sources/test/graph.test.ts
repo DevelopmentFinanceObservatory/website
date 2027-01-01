@@ -27,7 +27,6 @@ const { GET: sourceDocumentation } = await import('../../../app/api/source-doc/[
 // graph.ts reads its API origin at call time; every fetch below is mocked.
 process.env.SEARCH_API_BASE = 'https://apis.example.org';
 
-// Each test starts with an empty read cache.
 beforeEach(nextCache.clear);
 
 // loadSources remembers a failed catalogue read across tests. Every test that
@@ -42,7 +41,19 @@ beforeEach(() => {
 const json = (body: unknown): Response =>
     Response.json(body, { headers: { 'cache-control': CACHE.short } });
 
-/** One page of the source roots, a root for each of `entries`. */
+const v2Entry = (entry: SourceCatalogueEntry) => {
+    const origin = entry.data_commons.id;
+
+    return {
+        ...entry,
+        datasets: entry.datasets.map((dataset) => ({
+            ...dataset,
+            origin,
+            provenances: dataset.provenances.map((provenance) => ({ ...provenance, origin })),
+        })),
+    };
+};
+
 const sourcePage = (entries: SourceCatalogueEntry[], next?: string): Response =>
     json({
         mode: 'browse',
@@ -52,7 +63,7 @@ const sourcePage = (entries: SourceCatalogueEntry[], next?: string): Response =>
             kind: 'source',
             label: entry.source.ref,
             origin: 'dfo',
-            catalogue: entry,
+            catalogue: v2Entry(entry),
         })),
         ...(next && { next_page_token: next }),
     });
@@ -70,7 +81,6 @@ const DOCUMENTATION = {
     gaps: [],
 };
 
-/** A source's node, with `documentation` over DOCUMENTATION. */
 const sourceDetail = (id: string, documentation: Record<string, unknown> = {}): Response =>
     json({
         id,
@@ -80,7 +90,6 @@ const sourceDetail = (id: string, documentation: Record<string, unknown> = {}): 
         documentation: { ...DOCUMENTATION, ...documentation },
     });
 
-/** The node each detail read asks for. */
 const askedId = (url: string | URL | Request): string =>
     new URL(String(url)).searchParams.get('id') ?? '';
 
@@ -387,12 +396,10 @@ test('a failed catalogue read is rethrown without a read for 15 s, then read aga
 
     assert.match(String(failure), /HTTP 500/);
 
-    // Within the 15 s every caller gets the same error and the graph is not read.
     t.mock.timers.tick(14_999);
     await assert.rejects(loadSources(), (error) => error === failure);
     assert.equal(fetchMock.mock.callCount(), 1);
 
-    // After it, the read goes out and its answer is served from then on.
     t.mock.timers.tick(1);
     assert.deepEqual(
         (await loadSources()).map((card) => card.id),
@@ -698,7 +705,6 @@ test('source details read the nested document and do not cache a cut read', asyn
     });
     assert.equal(answer.status, 200);
     assert.equal((await answer.json()).name, 'IDS');
-    // The page reads the licence under the documentation door's member name.
     assert.equal((await loadSourceDoc(IDS.ref))?.license.type, 'CC BY 4.0');
     assert.equal(fetchMock.mock.callCount(), 2);
 });

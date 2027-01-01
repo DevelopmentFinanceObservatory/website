@@ -1,10 +1,5 @@
-// OpenAI's domain-verification token for the app directory. It must be the
-// exact token as plain text: no JSON, no list, no trailing newline. The
-// value is trimmed, so a secret stored with a trailing newline is still
-// served exactly. One that is empty after trimming answers 404 like an unset
-// one.
-// The variable is read per request so the deployed value wins over whatever
-// the build saw; without `dynamic` Next would prerender this GET.
+// OpenAI needs the exact token as plain text, with no trailing newline. Dynamic, or Next would
+// prerender this GET with the build's value.
 export const dynamic = 'force-dynamic';
 
 export const GET = (): Response => {

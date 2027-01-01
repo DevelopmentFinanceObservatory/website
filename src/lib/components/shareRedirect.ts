@@ -13,12 +13,9 @@ import { pageLayoutOf } from './pageBoard.ts';
 import { readDrawnComponent } from './shareChart.ts';
 
 const SHARE_PATH = /^\/(s|embed)\/([A-Za-z0-9]{8})$/;
-// What a v1 share says of its cards that their components do not hold, so a
-// share with any of it stays on its v1 page. `views` is the share's own choice
-// for a card, and mapping the card does not carry it over.
+// A share with any of these stays on its v1 page, since components do not have them.
 const PAGE_ONLY_CONTENT = ['notes', 'titles', 'textCards', 'views', 'pitches', 'shownRows'];
 
-// How a share's cards are arranged, which a component holds as its layout or not at all.
 const ARRANGEMENT = ['layout', 'order', 'pads', 'ratios'];
 
 const hasEntries = (value: unknown): boolean =>
@@ -52,9 +49,8 @@ const legacySlots = (share: ShareRecord): ShareRecord['slots'] | null => {
     return share.slots;
 };
 
-// Whether `component` looks as the share was saved: in the site's own theme, and with each card
-// where and as large as it was. An old page places several cards itself when the share saved no
-// arrangement, and a component's page draws them as a column.
+// A share that saved no arrangement of several cards places them itself, and a component's page
+// draws them as a column.
 const looksAlike = (share: ShareRecord, component: Component): boolean => {
     const payload = asRecord(share.payload) ?? {};
 
@@ -128,12 +124,9 @@ const equivalentFrame = async (
     return response.status === 308 && response.headers.get('location') === canonical;
 };
 
-/** Whether `page`, made from `share`, was edited since. Its revisions carry on from the share's. */
 export const editedSince = (share: ShareRecord, page: Component): boolean =>
     share.revision !== null && page.revision > share.revision;
 
-// What component page `target` is addressed by when it shows all that share `id` does, each card's
-// drawing included, and null when it does not.
 const pageReplacesShare = async (
     backend: SharesBackend,
     drawingFetch: SharesBackend['fetch'],
@@ -160,18 +153,14 @@ const pageReplacesShare = async (
 };
 
 const REMEMBERED_MS = 60_000;
-// Where each link moves, or null when it stays, by the link and the component it names. A decision takes up to one read
-// for each card beside those of the share and its page, and they count against the one allowance
-// every visitor shares.
+// A decision takes up to one read for each card, and reads count against the one allowance every
+// visitor shares.
 const decisions = boundedCache<string | null>(500, () => Date.now());
 
 /**
- * The component page an old share link moves to, or null when it stays. It moves only when the page
- * shows all the share does, each card's drawing included. The path is `pathname` itself when the page
- * has the share's id as its code. The page is read with `drawingFetch`,
- * which must carry the site's proof (`apisFirstPartyFetch`). A decision not made within the deadline
- * keeps the link. A decision, that one included, holds for REMEMBERED_MS. The link's component is
- * asked for on every visit, so a withdrawn one throws its 410 at once.
+ * Null when the link stays. It moves only when the page shows all the share does. A decision not
+ * made within the deadline keeps the link. The link's component is asked for on every visit, so a
+ * withdrawn one throws its 410 at once.
  */
 export const legacyShareRedirect = async (
     backend: SharesBackend,

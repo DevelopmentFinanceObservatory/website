@@ -1,11 +1,3 @@
-/**
- * About → Publications: research built on the DFO knowledge graph. The
- * two launch reports from the design, with the live links the DFO team
- * handed over — View Report opens the report on data.one.org. A future
- * publication with no link yet leaves `reportUrl` null and its button is
- * simply not offered.
- */
-
 export type Publication = {
     id: string;
     title: string;
@@ -13,7 +5,6 @@ export type Publication = {
     date: string;
     abstract: string;
     reportUrl: string | null;
-    // The report's cover artwork (design handoff, public/images/publications).
     coverSrc: string;
 };
 

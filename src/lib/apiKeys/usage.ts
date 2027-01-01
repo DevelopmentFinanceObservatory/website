@@ -1,13 +1,7 @@
 /**
- * Today's call counts of accounts and their keys, for the account panel and
- * the operator's page.
- *
- * dfo-apis counts a keyed `/v2` call: the gateway hands it the key, and it
- * applies the account's limits and the key's cap itself, so its counts are the
- * ones to show. It counts a call it refuses in neither. This site holds the
- * few keyed calls it counts itself (`/openapi.json`, `/codes`, and a
- * Studio card's data, src/lib/proxy/access) to the same limits on counters of
- * its own, which are not shown and which a reset clears as well.
+ * dfo-apis counts a keyed `/v2` call and applies the limits, so its counts are the ones to show.
+ * This site's counters for the few keyed calls it counts itself are not shown, and a reset clears
+ * them as well.
  */
 import { inArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -22,16 +16,14 @@ import { userSubject } from '../tokens/subject.ts';
 
 export type Counted = { accounts?: string[]; keys?: string[] };
 
-/** The calls of each account and key asked for, by the site's ids. */
 export type CallCounts = {
     accounts: ReadonlyMap<string, number>;
     keys: ReadonlyMap<string, number>;
 };
 
 export type KeyUsage = {
-    /** Today's counts, 0 for an id with none, or null when they cannot be read. */
+    /** 0 for an id with none, or null when the counts cannot be read. */
     read: (asked: Counted) => Promise<CallCounts | null>;
-    /** Sets today's counts back to 0. Throws when they cannot be written. */
     reset: (asked: Counted) => Promise<void>;
 };
 
@@ -49,7 +41,6 @@ const countOf = (counts: unknown, id: string): number => {
     return count;
 };
 
-/** The counts dfo-apis keeps, read as the site's own service account. */
 export const upstreamUsage = ({
     fetchImpl = apisServiceFetch,
     base = searchApiBase(),
@@ -106,14 +97,12 @@ export const upstreamUsage = ({
     };
 };
 
-/** The counts to show, and the reset of every count that holds a caller. */
 export const keyUsage = (
     db: Pick<NodePgDatabase, 'delete'>,
     { read, reset }: KeyUsage = upstreamUsage(),
 ): KeyUsage => ({
     read,
-    // dfo-apis first: it is the one more likely to fail, and then neither
-    // count has changed.
+    // dfo-apis first, since it is more likely to fail, and then neither count has changed.
     async reset(asked) {
         await reset(asked);
 

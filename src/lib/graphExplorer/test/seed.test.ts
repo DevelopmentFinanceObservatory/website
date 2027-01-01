@@ -1,7 +1,3 @@
-/**
- * `seed.ts` over datasets shaped like three production datasets: OECD DAC2A,
- * OECD Climate-related Development Finance and ONE Data Climate Finance.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -44,13 +40,11 @@ const pattern = (fields: Partial<SchemaPattern>): SchemaPattern => ({
     ...fields,
 });
 
-/** A constraint's values as the usage document lists them, each held by one StatVar. */
 const values = (property: string, ...ids: string[]): SchemaConstraintValues => ({
     property,
     values: ids.map((value) => ({ value, stat_var_count: 1 })),
 });
 
-/** A constraint's one value, held by `count` StatVars. */
 const counted = (property: string, value: string, count: number): SchemaConstraintValues => ({
     property,
     values: [{ value, stat_var_count: count }],
@@ -104,7 +98,6 @@ const oneClimate: SeedDataset = {
             constraint_properties: ['financialObligationType', 'climateFinanceType'],
         }),
     ],
-    // One flow type, but the obligation pattern carries no flow type.
     constraint_values: [values('financialFlowType', 'Disbursement')],
 };
 
@@ -129,22 +122,18 @@ test('a column is pre-filled only when every pattern gives it one value', () => 
     });
     assert.equal(fills(crdf).population_type, 'dcid:FinancialObligation');
     assert.equal(fills(crdf).measured_property, 'dcid:amount');
-    // A pattern that leaves the field null breaks the agreement.
     const mixed = { ...crdf, patterns: [...crdf.patterns, pattern({ stat_type: null })] };
     assert.equal(fills(mixed).stat_type, '');
     assert.equal(fills(oneClimate).population_type, '');
     assert.equal(fills(oneClimate).stat_type, 'dcid:measuredValue');
-    // A constraint: one value on every pattern, else empty.
     assert.equal(fills(crdf).financial_obligation_type, 'dcid:Commitment');
     assert.equal(fills(crdf).climate_policy_objective, '');
     assert.equal(fills(oneClimate).financial_flow_type, '');
-    // One value held by one of the two StatVars leaves the other's unknown.
     const partial = {
         ...dac2a,
         constraint_values: [counted('financialFlowType', 'Disbursement', 1)],
     };
     assert.equal(fills(partial).financial_flow_type, '');
-    // An added column is on no pattern of the dataset.
     const added = seedColumns(crdf, { dropped: [], added: ['financialFlowType'] });
     assert.equal(added.find((column) => column.property === 'financialFlowType')?.fill, '');
 });
@@ -159,11 +148,9 @@ test('a dataset whose patterns cover part of its StatVars pre-fills nothing', ()
         seedColumns(dac1).filter((column) => column.fill !== ''),
         [],
     );
-    // With the patterns covering every StatVar, the shared fields fill.
     const covered = fills({ ...dac1, stat_var_count: 554 });
     assert.equal(covered.stat_type, 'dcid:measuredValue');
     assert.equal(covered.measurement_qualifier, 'dcid:Nominal');
-    // A one-value constraint fills only when its count is the dataset's.
     assert.equal(fills({ ...dac2a, stat_var_count: 3 }).financial_flow_type, '');
 });
 
@@ -201,7 +188,6 @@ test('dropping and adding constraint columns changes the columns and the constra
     const names = seedColumns(dac2a, choice).map((column) => column.name);
     assert.ok(names.includes('climate_policy_objective'));
     assert.ok(!names.includes('netting_basis'));
-    // Adding a column the dataset already has adds nothing.
     assert.deepEqual(activeConstraints(crdf, { dropped: [], added: ['climatePolicyObjective'] }), [
         'climatePolicyObjective',
         'financialObligationType',
@@ -209,8 +195,7 @@ test('dropping and adding constraint columns changes the columns and the constra
 });
 
 /**
- * A dataset shaped like the UN System's WHO: many split combinations over
- * one large constraint set, with a long tail of properties. The first
+ * Many split combinations over one large constraint set, with a long tail of properties. The first
  * pattern names a small property, so first-named order differs from share.
  */
 const who: SeedDataset = {
@@ -428,7 +413,6 @@ test('pasted codes make one row each, the second tab-separated cell filling stat
     assert.equal(rows.length, 3);
     assert.equal(merged, 2);
     assert.deepEqual(rows[0]?.slice(0, 3), ['106', 'Bilateral, total', 'dcid:FinancialFlow']);
-    // A repeated code merges into its first row, which takes the first label given.
     assert.deepEqual(rows[1]?.slice(0, 2), ['218', 'Multilateral']);
     assert.deepEqual(rows[2]?.slice(0, 2), ['=SUM', 'quoted']);
     assert.ok(rows.every((row) => row.length === columns.length));
@@ -453,7 +437,6 @@ test('the CSV writes cells verbatim and quotes only what RFC 4180 requires', () 
     assert.ok(lines[1]?.startsWith('-1,"Say ""hi"", then",dcid:FinancialObligation'));
     assert.ok(lines[2]?.startsWith('+2,=x,'));
     assert.equal(lines.length, 3);
-    // The rows whose code or label a spreadsheet would run as a formula.
     assert.deepEqual(formulaRows(seedRows(columns, '-1\tA\nB\t@x\nC\tsafe').rows), [0, 1]);
 });
 
@@ -467,7 +450,6 @@ test('the seeds.yml stub types every column as a string and tests source_code al
     const block = (column: string) =>
         yml.split('      - name: ').find((part) => part.startsWith(`${column}\n`)) ?? '';
     assert.match(block('source_code'), /data_tests:\n\s+- unique\n\s+- not_null\n$/);
-    // A row that reuses a StatVar leaves the identity columns empty.
     for (const column of [
         'population_type',
         'measured_property',

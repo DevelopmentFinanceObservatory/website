@@ -1,8 +1,4 @@
-/**
- * `scripts/check-contract-copies.mjs` over a tree of its own, with a `gh` that
- * serves the apis files from a directory per ref and, as `gh api` does, replaces
- * the escaped control characters of a JSON body.
- */
+/** The `gh` here replaces the escaped control characters of a JSON body, as `gh api` does. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

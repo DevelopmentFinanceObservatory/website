@@ -24,8 +24,6 @@ import { type Dataset } from '@/lib/studio/sessionView';
 const plural = (count: number, one: string, many = `${one}s`) =>
     `${count} ${count === 1 ? one : many}`;
 
-/** A question's page: its reply's first sentence, the data it used, its
- *  plan and its cards, and `Gather on the canvas` for two or more cards. */
 export const QuestionPage = ({ page, newest }: { page: TurnPage; newest: boolean }) => {
     const { dispatch, focusField, report } = usePromptShell();
     const { show } = usePanelNav();
@@ -50,8 +48,6 @@ export const QuestionPage = ({ page, newest }: { page: TurnPage; newest: boolean
                                 action: 'open',
                                 how: 'panel',
                             });
-                            // On an older question the conversation sheet
-                            // moves focus to that question itself.
                             if (newest) focusField();
                         }}
                     >
@@ -107,7 +103,6 @@ export const QuestionPage = ({ page, newest }: { page: TurnPage; newest: boolean
     );
 };
 
-/** The datasets a question's cards drew. */
 export const DataUsedPage = ({ datasets }: { datasets: Dataset[] }) => (
     <PageShell kind="stage" title="Data used" meta={plural(datasets.length, 'dataset')}>
         <Section label="Data source">
@@ -130,8 +125,6 @@ export const DataUsedPage = ({ datasets }: { datasets: Dataset[] }) => (
     </PageShell>
 );
 
-/** A question's plan: its steps and what each gave, its choices and
- *  caveats, and the full plan in a dialog. */
 export const PlanPage = ({ page }: { page: PlanPageView }) => {
     const [open, setOpen] = useState(false);
 
@@ -202,8 +195,6 @@ export const PlanPage = ({ page }: { page: PlanPageView }) => {
     );
 };
 
-/** A source the canvas's cards use: its coverage, licence and freshness, the cards
- *  that use it, its page on this site and its citation. */
 export const SourcePage = ({ source }: { source: SourceRow }) => {
     const { outcome, run } = useConfirm();
     const usedId = useId();

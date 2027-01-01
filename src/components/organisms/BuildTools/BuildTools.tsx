@@ -36,11 +36,8 @@ const renderBox = (index: number) => {
     const { title, text, href } = boxes[index]!;
 
     return (
-        // The zone is the box: hovering anywhere on it flies the button's arrow
-        // (see the Button atom), and the link fills it.
         <article className={styles.box} data-reveal-group="soft" data-button-zone>
-            {/* Every box opens a docs page, and docs pages render per request
-                (isDocsHref), so neither link prefetches. */}
+            {/* Docs pages render per request (`isDocsHref`), so neither link prefetches. */}
             <Link href={href} prefetch={false} className={styles.boxLink}>
                 <h3 className={styles.boxTitle} data-reveal="text" style={revealIndex(0)}>
                     {title}
@@ -49,9 +46,8 @@ const renderBox = (index: number) => {
                     {text}
                 </p>
             </Link>
-            {/* Beside the link, since an anchor cannot hold another one. The box
-                is the link, so this copy stays out of the tab order and the
-                accessibility tree. */}
+            {/* Beside the link, since an anchor cannot hold another one. The link fills the box, so
+                this copy stays out of the tab order and the accessibility tree. */}
             <Button
                 href={href}
                 prefetch={false}

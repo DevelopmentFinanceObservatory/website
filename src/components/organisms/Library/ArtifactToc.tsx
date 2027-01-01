@@ -7,10 +7,6 @@ import styles from './LibraryArtifact.module.scss';
 
 type Section = { id: string; label: string };
 
-/**
- * The page's sections, the one being read marked: the last whose top has
- * passed the band under the header.
- */
 const ArtifactToc = ({ sections }: { sections: readonly Section[] }) => {
     const [current, setCurrent] = useState<string | undefined>(sections[0]?.id);
 

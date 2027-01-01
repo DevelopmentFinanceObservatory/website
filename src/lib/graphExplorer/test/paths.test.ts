@@ -1,6 +1,3 @@
-/**
- * `paths.ts`: the screen a path belongs to.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

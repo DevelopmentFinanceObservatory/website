@@ -1,7 +1,3 @@
-/**
- * `graphSearch.ts`: when the box asks the graph, which graph hits it adds
- * under the model's, and the answer's wire shape.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

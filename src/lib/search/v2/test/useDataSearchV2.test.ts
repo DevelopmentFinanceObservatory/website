@@ -1,11 +1,3 @@
-/**
- * `useDataSearchV2`, the search page's v2 logic under DataSearchV2, driven
- * through hookRuntime.ts against a scripted `fetch` that answers route 4
- * with the stream fixtures: the usage events of a mixed, a declined, a
- * failed and a candidates answer, a candidate pick as an edit post, a
- * retry of the failed run's request, a declined callout's changes, and the
- * Studio route's handoff with the trace id of `accepted`.
- */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -79,8 +71,6 @@ const json = (body: unknown) =>
 
 const VERSION = 'cv_0123456789abcdef0123456789abcdef';
 
-/** Route 4 answers each request with `transcriptFor(body)`; the version
- *  path and its rows answer for any dataset. */
 const scriptFetch = (transcriptFor: (body: Record<string, unknown>) => BodyInit) => {
     const bodies: Record<string, unknown>[] = [];
 
@@ -454,7 +444,6 @@ test('choosing a place on one part asks for that part alone and keeps every othe
         ],
     );
     assert.equal(hook.result().edited, true);
-    // The choice is an edit of the same search, not a new one.
     assert.equal(named(events, 'search.query').length, 1);
     assert.equal(named(events, 'search.edit').at(-1)?.props.post, 1);
     hook.unmount();
@@ -483,7 +472,6 @@ test("a declined answer's ask, which has no part to change, asks a new answer", 
 test('an automatic move starts at interpretation, before any part arrives', async () => {
     const route: Route = { mode: 'auto', probability: 0.9 };
     const [accepted, interpretation] = routedEvents(route);
-    // Route 4 sends `accepted` and `interpretation`, then holds every part.
     scriptFetch(
         () =>
             new ReadableStream<Uint8Array>({

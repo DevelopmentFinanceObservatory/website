@@ -1,11 +1,8 @@
 const GMAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com']);
 
 /**
- * The inbox an email address reaches: lower-case and without a `+tag`, and
- * for Gmail also without dots, since each of those variants reaches the
- * same inbox. The sign-in code caps (./codeLimit) and the Studio's
- * signed-in allowance (src/lib/studio/spendPrompt) count per inbox, so every
- * spelling of one address shares them.
+ * The `+tag` variants of an address, and for Gmail the dotted ones, reach one inbox, so they share
+ * its limits.
  */
 export const inboxOf = (email: string): string => {
     const normalised = email.trim().toLowerCase();

@@ -8,22 +8,17 @@ import { ESSAY_AUTHOR, ESSAYS_FEED_URL, ESSAYS_URL, essayOf } from './source/ess
 import type { DocsCorpus, DocsSourcePage } from './source/source.ts';
 
 /**
- * What a docs page tells link previews and search engines: its metadata
- * (title, description, Open Graph, alternates) and its schema.org JSON-LD.
- * Link previews name the card and the page on the request origin, so a dev
- * link previews from dev. The canonical link and the JSON-LD name
- * SITE_ORIGIN, the site search engines index.
+ * Link previews name the card and the page on the request origin, so a dev link previews from dev.
+ * The canonical link and the JSON-LD name SITE_ORIGIN, which search engines index.
  */
 
 const titleOf = (page: DocsSourcePage): string =>
     page.url === '/docs' ? DOCS_HOME_TITLE : page.data.title;
 
-/** The page's card (src/app/docs-card) on `origin`. The corpus version in
- *  the query gives each version's card its own URL, so caches refresh. */
+/** The corpus version in the query gives each version's card another URL, so caches refresh. */
 export const docsCardUrl = (corpus: DocsCorpus, page: DocsSourcePage, origin: string): string =>
     `${origin}/docs-card${page.url.slice('/docs'.length)}?v=${encodeURIComponent(corpus.version)}`;
 
-/** The card's words as its alt text, or the page's title. */
 const cardAlt = (corpus: DocsCorpus, page: DocsSourcePage): string => {
     const card = docsCardOf(corpus, page.slugs);
 
@@ -34,12 +29,7 @@ const cardAlt = (corpus: DocsCorpus, page: DocsSourcePage): string => {
     return `${card.kicker}: ${card.title}${card.line ? `. ${card.line}` : ''}`;
 };
 
-/**
- * The metadata of the docs page `page`, the reader having asked on
- * `origin`. Next replaces each top-level key whole, so this builds the one
- * `alternates` object, with the canonical link beside the Markdown twin and,
- * on the blog index, the feed.
- */
+/** Next replaces each top-level key whole, so this builds the one `alternates` object. */
 export const docsPageMetadata = (
     corpus: DocsCorpus,
     page: DocsSourcePage,
@@ -84,13 +74,7 @@ export const docsPageMetadata = (
     };
 };
 
-/**
- * The schema.org description of `page` as one JSON-LD object: a
- * `BlogPosting` for an essay, a `Blog` for the blog index and a
- * `TechArticle` for any other page, with a `BreadcrumbList` of the trail's
- * linked crumbs and the page itself. The byline ESSAY_AUTHOR names the
- * Observatory as the author. Any other byline names a person.
- */
+/** The byline ESSAY_AUTHOR names the Observatory as the author. Any other byline names a person. */
 export const docsStructuredData = (corpus: DocsCorpus, page: DocsSourcePage): object => {
     const url = `${SITE_ORIGIN}${page.url}`;
     const title = titleOf(page);
@@ -125,8 +109,8 @@ export const docsStructuredData = (corpus: DocsCorpus, page: DocsSourcePage): ob
                 publisher: DFO_ORGANIZATION,
             };
 
-    // A crumb without an href is a folder with no page of its own. Google
-    // asks for a URL on every item but the last.
+    // A crumb without an href is a folder with no page. Google asks for a URL on every item but the
+    // last.
     const crumbs = corpus
         .trailOf(page)
         .flatMap(({ title: name, href }) =>

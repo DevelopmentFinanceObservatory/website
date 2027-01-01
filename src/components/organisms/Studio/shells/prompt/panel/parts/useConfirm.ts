@@ -2,24 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 
 import { usePromptShell } from '../../shellContext';
 
-/** How long a control shows how its action ended (the tick, `Copied`, a
- *  failure line), in ms. */
 export const CONFIRM_MS = 1600;
 
 export type Outcome = 'done' | 'failed';
 
-/** The words a control shows and announces when its action ends. */
 export type OutcomeWords = {
-    /** Without them a success shows nothing. */
     done?: string;
     failed: string;
 };
 
 /**
- * Runs a panel control's action (a copy, an image) and holds how it ended
- * for CONFIRM_MS, announcing the matching words. A rejection, or a result
- * of `false`, is a failure. The action is called before anything is
- * awaited, so a clipboard write it starts runs inside the click.
+ * Runs a panel control's action (a copy, an image) and announces how it ended. A rejection, or a
+ * result of `false`, is a failure. The action is called before anything is awaited, so a clipboard
+ * write it starts runs inside the click.
  */
 export const useConfirm = () => {
     const { announce } = usePromptShell();

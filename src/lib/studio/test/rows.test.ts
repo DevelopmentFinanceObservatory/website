@@ -41,8 +41,6 @@ const MIXED_ROWS = [
     [['t2a'], ['t2b']],
 ];
 
-// A chart, a stack of two key numbers beside it, a row of a chart and a
-// note, and a second turn's table and key number.
 const mixed = (): RowsState => ({
     rows: MIXED_ROWS.map((row) => row.map((cell) => [...cell])),
     size: {
@@ -57,8 +55,6 @@ const mixed = (): RowsState => ({
     drawn: {},
 });
 
-// Seven cards: a chart above three rows of two key numbers, the last pair
-// staggered by a row.
 const SEVEN_CARDS = ['drc', 'peak', 'low', 'avg', 'change', 'avgProj', 'peakProj'].map((id) => ({
     id,
     small: id !== 'drc',
@@ -307,7 +303,6 @@ test('legacy boards keep side-by-side neighbours in one row and keep reading ord
                 label,
             );
 
-            // A cell is a stack, so no two cards of one cell sit side by side.
             for (const cell of state.rows.flat()) {
                 for (const a of cell) {
                     for (const b of cell) {
@@ -320,9 +315,8 @@ test('legacy boards keep side-by-side neighbours in one row and keep reading ord
                 }
             }
 
-            // Each card's side neighbours to its right: column-disjoint,
-            // overlapping by at least half the shorter, with no card between
-            // them across the rows they share.
+            // A side neighbour is column-disjoint and overlaps by at least half the shorter, with
+            // no card between them across the rows they share.
             const right = new Map<string, string[]>(sorted.map((id) => [id, []]));
             const left = new Map<string, string[]>(sorted.map((id) => [id, []]));
             for (const a of sorted) {
@@ -428,8 +422,6 @@ describe('rectsOf', () => {
     });
 
     test('one column puts each card on a line of its own in reading order and leaves the rows', () => {
-        // Two 10-cell sparklines and their gap fill 21 columns, then a chart
-        // with two key numbers stacked beside it.
         const state: RowsState = {
             rows: [
                 [['a'], ['b']],
@@ -480,7 +472,6 @@ describe('rectsOf', () => {
             flex: { min: rows, max: 13, ideal: rows },
         });
         const saved = saveOf(state, 21);
-        // `k1` reported at the column's width, and `k2` at another column's.
         const drawn = fit(fit(state, 'k1', report(21, 8)), 'k2', report(19, 9));
         const { rects } = rectsOf(drawn, 21, { column });
         assert.deepEqual(rects.spark, { col: 0, row: 0, w: 10, h: 7 });
@@ -729,9 +720,6 @@ describe('restoreChoices', () => {
         },
         drawn: {},
     };
-    // After a press: the note lost its pad and its text grew by two rows, the
-    // chart was asked a height, `gone` was removed, and `late` arrived beside
-    // the chart.
     const now: RowsState = {
         rows: [[['chart'], ['late']], [['note']]],
         size: {
@@ -816,8 +804,6 @@ describe('remove and rename', () => {
 });
 
 describe('drag', () => {
-    // Without `avg`, the seven-card board has rows at 0, 19, 29 and 40, and
-    // cells at columns 0 and 21.
     const zones: {
         name: string;
         id: string;
@@ -883,8 +869,6 @@ describe('drag', () => {
     });
 
     test('a drag that has not moved far keeps the card in place', () => {
-        // A tall card above two shorter ones. With it taken out, the next
-        // row slides up into its place.
         const tall = rowsFromOrder(['A', 'B', 'C'], [[['A']], [['B']], [['C']]], {
             A: { w: 20, h: 20 },
             B: { w: 20, h: 10 },
@@ -917,7 +901,6 @@ describe('drag', () => {
     test('a zone edge keeps the target until the pointer is 0.75 cells inside', () => {
         const state = seven();
         const first = dragTarget(state, 'avg', { col: 23, row: 21 }, null, 54);
-        // `low` spans columns 21 to 41, split at its centre, column 31.
         assert.deepEqual(dragTarget(state, 'avg', { col: 31.3, row: 21 }, first, 54), first);
         assert.notDeepEqual(dragTarget(state, 'avg', { col: 32, row: 21 }, first, 54), first);
     });
@@ -951,15 +934,12 @@ describe('drag', () => {
 });
 
 describe('a drag on a board drawn in one column', () => {
-    // Reading order a, b, c, d, e. At 21 columns `a`, `b` and `c` wrap to a
-    // line each, and `d` and `e` are a stack.
     const sized = (rows: string[][][], h: (id: string) => number): RowsState => ({
         rows,
         size: Object.fromEntries(rows.flat(2).map((id) => [id, { w: 20, h: h(id) }])),
         drawn: {},
     });
     const board = () => sized([[['a'], ['b'], ['c']], [['d', 'e']]], () => 9);
-    // A tall card and three short ones, each a row, and the tall card last.
     const tallFirst = () =>
         sized([[['tall']], [['p']], [['q']], [['r']]], (id) => (id === 'tall' ? 24 : 4));
     const tallLast = () =>
@@ -970,7 +950,6 @@ describe('a drag on a board drawn in one column', () => {
         assert.ok(target, `${id} at ${row}`);
         return moveTo(state, id, target);
     };
-    // The gap under a card in the column as drawn when the card is lifted.
     const under = (state: RowsState, above: string) => {
         const rect = rectsOf(state, COLS, { column: true }).rects[above];
         return rect.row + rect.h + GAP / 2;

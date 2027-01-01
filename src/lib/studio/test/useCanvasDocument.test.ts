@@ -1,8 +1,3 @@
-/**
- * `useCanvasDocument`, driven through hookRuntime.ts: which name a session
- * shows as the reader types and clears one and the harness writes its own.
- * The hook is bundled with `react` aliased to hookRuntime.ts and `@` to `src`.
- */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -54,7 +49,6 @@ test('a typed name stands until the reader clears it, and the harness’s shows 
         await hook.settle();
         assert.equal(hook.result().conversationName, name);
     };
-    // Saves the session, opens it again and reads the harness's `title`.
     const reopen = async (title: string) => {
         await hook.settle();
 
@@ -77,7 +71,6 @@ test('a typed name stands until the reader clears it, and the harness’s shows 
     hook.result().takeWrittenTitle('Health aid to Kenya', true);
     await shows('Health aid to Kenya');
 
-    // The first question is a name like any other once the reader types it.
     hook.result().setConversationTitle(QUESTION);
     await reopen('Health aid to Kenya');
     await shows(QUESTION);
@@ -87,7 +80,6 @@ test('a typed name stands until the reader clears it, and the harness’s shows 
     await reopen('Health aid to Kenya');
     await shows('Health aid to Kenya');
 
-    // Each choice is later than the last, also when the clock went back.
     const { typedAt = 0 } = hook.result().conversationTitle;
 
     t.mock.method(Date, 'now', () => typedAt - 60_000);

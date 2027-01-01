@@ -6,10 +6,8 @@ import DocsPageActions from './DocsPageActions';
 
 import { ESSAYS_URL, essayDay, type Essay } from '@/lib/docs/source/essays';
 
-/** The draft label beside an unfinished essay's date or title. */
 export const DocsDraftMark = () => <span className="docs-draft">Draft</span>;
 
-/** An essay's topics, each in a hairline box. */
 export const DocsEssayTags = ({ tags }: { tags: string[] }) =>
     tags.map((tag) => (
         <span key={tag} className="docs-tag">
@@ -17,12 +15,6 @@ export const DocsEssayTags = ({ tags }: { tags: string[] }) =>
         </span>
     ));
 
-/**
- * One essay of the Technical blog: a link back to the list with the page
- * actions at the row's end, the eyebrow (Essay, date, reading time), the
- * title and lede, a byline row with the author and the tags, then the body in
- * the page column with no outline.
- */
 const DocsEssay = ({
     essay,
     body,

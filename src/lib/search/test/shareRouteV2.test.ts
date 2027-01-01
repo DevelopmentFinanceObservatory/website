@@ -1,8 +1,6 @@
 /**
- * POST /api/share (src/app/api/share/route.ts) for a v2 answer's share
- * (`identity_version: 2`), stored through createSearchVersionShare. The route is
- * bundled with its platform and store modules stubbed, and its request readers
- * are the real ones.
+ * The route is bundled with its platform and store modules stubbed, and its request readers are the
+ * real ones.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -22,19 +20,21 @@ const STUBS: Record<string, string> = {
     '@/lib/auth/session': 'export const getUser = async () => null;',
     '@/lib/chat/apisShares': 'export class SharesError extends Error {}',
     '@/lib/chat/makeStudioShare': 'export const makeStudioShare = async () => ({ id: "x" });',
-    '@/lib/chat/shareRefusal':
-        'export const sharesRefusal = () => new Response(null, { status: 500 });',
+    '@/lib/chat/shareRefusal': `
+        export const sharesRefusal = () => new Response(null, { status: 500 });
+        export const sharesReadFailure = sharesRefusal;`,
     '@/lib/chat/shareMode':
         'export const readStudioShareRequest = () => null; export const shareCreateProps = () => ({});',
     '@/lib/chat/shareStore':
-        'export const getShare = async () => null; export const makeShare = async () => ({ id: "x" }); export const slotDepsFor = () => ({});',
+        'export const getShare = async () => null; export const ownLinks = async () => []; export const makeShare = async () => ({ id: "x" }); export const slotDepsFor = () => ({});',
     '@/lib/chat/studioShare': `
         export const buildStudioShare = async () => null;
         export const studioShareRefusal = () => new Response(null, { status: 500 });
         export const readShareJson = async (body) => JSON.parse(await new Response(body).text());`,
     '@/lib/proxy/problem': `
         export const problem = ({ status, code, detail, retryable, extra }) => new Response(JSON.stringify({ code, detail, retryable, ...extra }), { status });
-        export const requestInvalidProblem = (detail) => new Response(JSON.stringify({ code: 'request_invalid', detail }), { status: 400 });`,
+        export const requestInvalidProblem = (detail) => new Response(JSON.stringify({ code: 'request_invalid', detail }), { status: 400 });
+        export const unauthorizedProblem = () => new Response(null, { status: 401 });`,
     '@/lib/proxy/requestLog': 'export const logAccount = async () => {};',
     '@/lib/events/track': 'export const track = async () => {}; export const userWho = () => ({});',
     '@/lib/search/createVersionShare': `
@@ -106,7 +106,6 @@ const share = (body = shareBody()) =>
         }),
     );
 
-// What createSearchVersionShare throws for the 'refused on route 8' query.
 const failWith = (failure: Error) => {
     (globalThis as { shareRouteFailure?: Error }).shareRouteFailure = failure;
 };

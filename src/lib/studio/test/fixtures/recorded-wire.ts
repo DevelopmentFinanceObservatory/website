@@ -1,7 +1,6 @@
 /**
- * The recorded wire of dfo-apis' live-refresh routes (`wire-pairs.json`, a
- * full copy of the recording dfo-apis makes from its composed test app):
- * each pair's request and response as the service sent them.
+ * `wire-pairs.json` is a full copy of the recording dfo-apis makes from its composed test app: each
+ * pair's request and response as the service sent them.
  */
 import { readFileSync } from 'node:fs';
 
@@ -41,6 +40,5 @@ export const pairOf = (name: string): RecordedPair => {
 export const bodyOf = (name: string): Record<string, any> =>
     structuredClone(pairOf(name).response.body ?? {});
 
-/** The `{spec_id, content_version}` pair of a recorded `frame` answer. */
 export const frameOfAnswer = (name: string): { spec_id: string; content_version: string } =>
     bodyOf(name)['frame'];

@@ -28,28 +28,16 @@ import Icon from '@/components/atoms/Icon/Icon';
 
 type UnitChoiceProps = {
     offer: UnitOffer;
-    // The unit the chips open on, `offer.start` when not given: on the plan
-    // card, the unit a switch in flight or its failure names.
     initial?: Unit | null;
     onSend: (unit: Unit) => void;
-    // Skip renders only when given.
     onSkip?: () => void;
-    // Send stays dimmed until a chip moves off `offer.start`.
     sendDisabledUntilChanged?: boolean;
-    // Send and the lists' rows ignore clicks while what Send sends elsewhere
-    // waits, and keep focus (`aria-disabled`).
     busy?: boolean;
-    // What the sent unit says while it applies (the plan card's switch),
-    // beside Send.
     pendingText?: string | null;
 };
 
-// Where focus goes after the next render: a chip, once its list closes, or
-// the filter field, once the full currency list opens.
 type FocusTarget = UnitChipKey | 'filter';
 
-// The list a chip opens: radio rows with the picked one marked, and, when the
-// list is long, a field above them that narrows the rows as the user types.
 const UnitList = <TValue extends string | number>({
     id,
     label,
@@ -122,10 +110,6 @@ const UnitList = <TValue extends string | number>({
     );
 };
 
-// The unit choice a unit question, a card's Change unit and a plan card's
-// unit row show: three chips (currency, prices, and the base year on
-// constant prices), each opening its list below them, then Send and an
-// optional Skip. The pure rules live in lib/studio/unitChoice.ts.
 const UnitChoice = ({
     offer,
     initial,
@@ -142,8 +126,7 @@ const UnitChoice = ({
     const rootRef = useRef<HTMLDivElement>(null);
     const focusRef = useRef<FocusTarget | null>(null);
 
-    // A pick unmounts the list that held focus. Move it to the chip, or to
-    // the filter field the full currency list brings.
+    // A pick unmounts the list that held focus, so move it to the chip or the filter field.
     useEffect(() => {
         const target = focusRef.current;
 
@@ -158,10 +141,8 @@ const UnitChoice = ({
     });
 
     const chips = unitChips(offer, unit);
-    // The base-year list closes when the prices move off constant.
     const shownList = open === 'year' && unit.prices !== 'constant' ? null : open;
-    // Send is natively disabled only when it has nothing to send; while busy
-    // it stays focusable and ignores clicks.
+    // While busy it stays focusable and ignores clicks.
     const sendable =
         servesUnit(offer, unit) && (!sendDisabledUntilChanged || unitChanged(offer.start, unit));
     const listId = useId();

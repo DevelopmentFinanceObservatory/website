@@ -3,27 +3,40 @@ import Image from 'next/image';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { CanvasNote } from '@/components/organisms/Studio/canvas/LiveNote';
-import { type Component, hasDrawing, isDrawn, type ItemFault } from '@/lib/components/client';
+import {
+    type Component,
+    componentRecordOf,
+    hasDrawing,
+    isDrawn,
+    type ItemFault,
+} from '@/lib/components/client';
 import { boardOf } from '@/lib/components/pageBoard';
-import { sharedComponentBundleHref, sharedComponentCsvHref } from '@/lib/components/paths';
-import type { SharedWidget } from '@/lib/components/shareChart';
+import {
+    sharedComponentBundleHref,
+    sharedComponentCsvHref,
+    sharedComponentFileHref,
+} from '@/lib/components/paths';
+import { drawnTitle, type SharedWidget } from '@/lib/components/shareChart';
 import { creditedNames, sourceLine, type Widget, withoutExpiry } from '@/lib/chat/widgets';
 import type { ComponentKindKnown } from '@/lib/search/v2/types';
+import { DATASET_FORMATS } from '@/lib/search/searchClient';
 import { columnReader } from '@/lib/search/v2/view';
 import { keptUntil, warningSentences } from '@/lib/search/v2/warnings';
+import { cardFileName } from '@/lib/studio/cardDownload';
 import { cardDataDates, dataThroughText } from '@/lib/studio/dataThrough';
 import { cardDescription, legacySources } from '@/lib/studio/infoPanel';
-import { refusedUpdateText, staleText } from '@/lib/studio/liveCards';
-import { shownUnit } from '@/lib/studio/statFace';
-import { widgetTitle } from '@/lib/studio/widgetTitle';
+import { isStaleCanvas, liveNote, refusedUpdateText, staleText } from '@/lib/studio/liveCards';
+import { type Figure, figureCell, shownUnit } from '@/lib/studio/statFace';
+import { cellText } from '@/lib/studio/tableView';
 import { httpUrl } from '@/lib/structuredData';
 
+import { type FileLink, FileLinks } from './FileLinks';
 import { type BoardCards, SharedBoard } from './SharedBoard';
 import { SharedCard } from './SharedCard';
 import styles from './ComponentShare.module.scss';
 
-// The kinds a card shows by its own members. A kind outside them is one this site does not know,
-// which the API gives as an image, or as its id alone.
+// The kinds a card shows by its own members. The API gives a kind this site does not know as an
+// image, or as its id alone.
 const KNOWN_KINDS: ReadonlySet<string> = new Set([
     'line',
     'bar',
@@ -42,9 +55,9 @@ const cell = (value: unknown) =>
           ? value
           : JSON.stringify(value);
 
-// The variable shows once: by its name, with its id beside a name two variables share, and by its
-// id in a row that has no name.
-export const rowTable = (rows: Component['rows']): { columns: string[]; cells: string[][] } => {
+export const rowTable = (
+    rows: Component['rows'],
+): { columns: string[]; cells: (string | Figure)[][] } => {
     const named = rows.some((row) => typeof row.stat_var_label === 'string');
     const columns = [...new Set(rows.flatMap(Object.keys))].filter(
         (column) => column !== (named ? 'stat_var' : 'stat_var_label'),
@@ -54,6 +67,10 @@ export const rowTable = (rows: Component['rows']): { columns: string[]; cells: s
         if (column === 'stat_var_label') return variable(row) ?? '';
 
         const value = row[column];
+
+        if (column === 'value' && typeof value === 'number') {
+            return figureCell(value, typeof row.unit === 'string' ? row.unit : null, 'exact');
+        }
 
         return column === 'unit' && typeof value === 'string'
             ? (shownUnit(value, typeof row.value === 'number' ? row.value : undefined) ?? '')
@@ -82,7 +99,7 @@ const Rows = ({ rows }: { rows: Component['rows'] }) => {
                     {cells.map((row, index) => (
                         <tr key={index}>
                             {row.map((value, at) => (
-                                <td key={columns[at]}>{value}</td>
+                                <td key={columns[at]}>{cellText(value)}</td>
                             ))}
                         </tr>
                     ))}
@@ -103,9 +120,9 @@ const Warnings = ({ warnings }: Pick<Component, 'warnings'>) =>
 
 const isKeeping = ({ code }: Component['warnings'][number]): boolean => code === 'not_kept';
 
-// A page and its cards with how long the data is kept said once. The page's own warning can give no
-// day where its cards' do, so it goes unless it gives a day that no card gives. Where several data
-// cards all say the same, the page says it for them, and otherwise each keeps its own sentence.
+// Says once how long the data is kept. The page's own warning goes unless it gives a day that no
+// card gives. Where several data cards all say the same, the page says it for them, and otherwise
+// each keeps its sentence.
 const withKeepingOnce = (page: Component): Component => {
     const cards = page.items.filter((item) => typeof item !== 'string');
     const keeping = ({ warnings }: Component) => warnings.filter(isKeeping);
@@ -140,43 +157,55 @@ const withKeepingOnce = (page: Component): Component => {
 
 type CardProps = { component: Component; share: Component; slot?: number };
 
-// The title the card itself draws, its own or its drawing's.
-export const titleOf = ({ title, chart }: Component): string =>
-    title || (chart && widgetTitle(chart)) || '';
-
 const Since = ({ since }: { since: string }) => <time dateTime={since}>{since.slice(0, 10)}</time>;
 
-// The files of a card, each link read out with the card's title, `of`.
 const Downloads = ({ component, share, slot, of }: CardProps & { of: string }) => {
     const version = component.drawnVersion ?? component.sourceVersion;
-    // A table or file short of rows would read as whole, so neither is offered.
-    const csv =
-        version && component.rows.length && component.droppedRows === 0
-            ? sharedComponentCsvHref(share, component, version, slot)
-            : null;
-    const bundle =
-        version && component.versionDataHref
-            ? sharedComponentBundleHref(share, component, version, slot)
-            : null;
-    const files = [
-        { href: csv, name: 'Data (CSV)' },
-        { href: bundle, name: 'Version bundle' },
-    ].filter(({ href }) => href !== null);
 
-    return (
-        files.length > 0 && (
-            <ul className={styles.downloads}>
-                {files.map(({ href, name }) => (
-                    <li key={name}>
-                        <a href={href!} download>
-                            {name}
-                            {of && <span className={styles.srOnly}> for {of}</span>}
-                        </a>
-                    </li>
-                ))}
-            </ul>
-        )
-    );
+    if (!version) return null;
+
+    // By the page's id, since its code redirects and each hop counts against the reader's
+    // allowance.
+    const page = { id: share.id, revision: share.revision };
+    const drawing = [page, component, version, slot] as const;
+    const link = (
+        name: string,
+        href: string,
+        options: Parameters<typeof cardFileName>[1],
+    ): FileLink => ({
+        name,
+        href,
+        format: options.format,
+        fileName: cardFileName(
+            { component_id: component.id, revision: component.revision },
+            options,
+        ),
+    });
+    // A table or file short of rows would read as whole, so neither is offered.
+    const whole = component.rows.length > 0 && component.droppedRows === 0;
+    const files = [
+        ...DATASET_FORMATS.flatMap(({ id: format, label }) =>
+            (format === 'csv' ? whole : component.versionDataHref)
+                ? link(
+                      `Data (${label})`,
+                      format === 'csv'
+                          ? sharedComponentCsvHref(...drawing)
+                          : sharedComponentFileHref(format, ...drawing),
+                      { format, bundle: false },
+                  )
+                : [],
+        ),
+        ...(component.versionDataHref
+            ? [
+                  link('Version bundle', sharedComponentBundleHref(...drawing), {
+                      format: 'csv',
+                      bundle: true,
+                  }),
+              ]
+            : []),
+    ];
+
+    return files.length > 0 && <FileLinks files={files} of={of} />;
 };
 
 const hasHistory = ({ history }: Component): boolean => history.length > 1;
@@ -194,7 +223,6 @@ const History = ({ history }: Pick<Component, 'history'>) => (
     </details>
 );
 
-/** The date, files and versions of a card, in a line. */
 export const CardFiles = (props: CardProps & { of: string }) => {
     const { component } = props;
 
@@ -211,7 +239,6 @@ export const CardFiles = (props: CardProps & { of: string }) => {
     );
 };
 
-// What stands in for the drawing of a card whose drawing was not read: why, and its rows.
 const Undrawn = ({ component }: { component: Component }) => {
     if (component.chart) return null;
     if (component.droppedRows > 0) {
@@ -232,8 +259,6 @@ const Undrawn = ({ component }: { component: Component }) => {
     );
 };
 
-// `chart` with the sources its More Info lists: each name it credits, once. A described card lists
-// those of its description.
 const withSources = (chart: SharedWidget): SharedWidget => {
     const { info } = chart;
 
@@ -256,45 +281,72 @@ const withSources = (chart: SharedWidget): SharedWidget => {
     return { ...chart, info: { ...info, sources } };
 };
 
-// What is said of `cards`, each of which may not be the latest, in the words of the live note of a
-// Studio canvas, with the period their data runs through.
-const staleTextOf = (cards: readonly Component[]): string =>
-    staleText(dataThroughText(cards.map(({ chart }) => cardDataDates(chart?.info).dataThrough)));
+const throughOf = (cards: readonly Component[]): string | null =>
+    dataThroughText(cards.map(({ chart }) => cardDataDates(chart?.info).dataThrough));
 
-// Why a later version of a card was not used, for a cause this site has words for, or null. A warning
-// of the version drawn names the same cause where its own figures have the fault.
+const staleTextOf = (cards: readonly Component[]): string => staleText(throughOf(cards));
+
+// Why a later version of a card was not used, for a cause this site has words for, or null. A
+// warning of the version drawn names the same cause where its figures have the fault.
 export const refusedLineOf = ({ chart, staleReason, warnings }: Component): string | null =>
     refusedUpdateText(staleReason, {
         through: cardDataDates(chart?.info).dataThrough,
         alsoShown: warnings.some(({ params }) => params?.cause === staleReason),
     });
 
-// What a stale card says of itself.
 const staleLineOf = (card: Component): string => refusedLineOf(card) ?? staleTextOf([card]);
 
-const StaleNote = ({ children }: { children: string }) => (
+const DataNote = ({ children, stale = true }: { children: string; stale?: boolean }) => (
     <p className={styles.stale}>
-        <CanvasNote stale className={styles.staleLine}>
+        <CanvasNote stale={stale} className={styles.staleLine}>
             {children}
         </CanvasNote>
     </p>
 );
 
-// The data cards of a page when it says once, above them, that they may not be the latest: several,
-// every one of them stale and none for a cause of its own. Otherwise null, and each stale card says it
-// itself.
-const staleTogether = (items: Component['items']): Component[] | null => {
-    const cards = items
+const drawnCards = (share: Component): Component[] =>
+    (share.kind === 'page' ? share.items : [share])
         .filter((item) => typeof item !== 'string')
         .filter(({ kind }) => isDrawn(kind));
 
-    return cards.length > 1 && cards.every((card) => card.stale && !refusedLineOf(card))
+/** The line a live share says once of its cards that follow their data, and whether all of those
+ *  may be out of date. Null where no card follows its data. */
+export const liveLineOf = (share: Component): { text: string; stale: boolean } | null => {
+    const cards = drawnCards(share).filter((card) => card.drawnVersion && !card.sourceVersion);
+
+    if (componentRecordOf(share).mode !== 'live' || cards.length === 0) return null;
+
+    const live = {
+        createdAt: share.createdAt,
+        states: Object.fromEntries(
+            cards.map((_, at) => [at, { status: 'ready', outcome: 'page' } as const]),
+        ),
+        served: Object.fromEntries(
+            cards.map(({ stale }, at) => [
+                at,
+                { freshness: stale ? ('stale' as const) : ('current' as const) },
+            ]),
+        ),
+    };
+
+    return { text: liveNote(live, throughOf(cards)), stale: isStaleCanvas(live) };
+};
+
+const LiveLine = ({ line }: { line: ReturnType<typeof liveLineOf> }) =>
+    line && <DataNote stale={line.stale}>{line.text}</DataNote>;
+
+// The data cards of a share when it says once, above them, that they may not be the latest:
+// several, or those of a share with a live line, every one of them stale and none for a cause of
+// its own. Otherwise null, and each stale card says it itself.
+const staleTogether = (share: Component): Component[] | null => {
+    const cards = drawnCards(share);
+
+    return cards.length > (liveLineOf(share) ? 0 : 1) &&
+        cards.every((card) => card.stale && !refusedLineOf(card))
         ? cards
         : null;
 };
 
-// `rowsShown` is the rows a table opens at when the page's author set them, and `staleAbove` whether
-// the page says above that the card may not be the latest.
 const Card = ({
     component,
     share,
@@ -303,9 +355,8 @@ const Card = ({
     staleAbove = false,
 }: CardProps & { rowsShown?: number; staleAbove?: boolean }) => {
     const { id, kind, imageHref } = component;
-    const title = titleOf(component);
+    const title = drawnTitle(component);
     const known = KNOWN_KINDS.has(kind);
-    // The image draws a chart as its kind, so one shown another way falls back to its rows.
     const charted = (kind === 'line' || kind === 'bar') && (component.view ?? kind) === kind;
     const image = charted || !known ? imageHref : null;
     const citeHref = httpUrl(component.citeAs);
@@ -314,7 +365,6 @@ const Card = ({
         <section className={styles.card}>
             {/* Studio's card draws its title as text, so its heading is for screen readers. */}
             {title && <h2 className={component.chart ? styles.srOnly : undefined}>{title}</h2>}
-            {/* The author's words on a drawn card stand in its foot, as on the board. */}
             {!component.chart && component.text && <p className={styles.text}>{component.text}</p>}
             {citeHref && (
                 <p className={styles.text}>
@@ -344,7 +394,7 @@ const Card = ({
             {!known && !image && <p>{id}</p>}
             {!component.chart?.info && <Warnings warnings={component.warnings} />}
             {component.stale && !staleAbove && !component.chart && (
-                <StaleNote>{staleLineOf(component)}</StaleNote>
+                <DataNote>{staleLineOf(component)}</DataNote>
             )}
             <Undrawn component={component} />
             {kind !== 'note' && (
@@ -354,7 +404,6 @@ const Card = ({
     );
 };
 
-// Whether the page shows one key number and nothing else.
 const isLoneNumber = ({ kind, items }: Component): boolean => {
     const [only, ...others] = items;
 
@@ -364,10 +413,9 @@ const isLoneNumber = ({ kind, items }: Component): boolean => {
     );
 };
 
-// The id on the board of a page's item at `index`.
 export const cardId = (index: number): string => `card-${index + 1}`;
 
-// `component` with the widget each of its cards draws, which the column and the board both take, so
+// `component` with the widget each of its cards draws. The column and the board both take it, so
 // the browser is sent one of each. An item's widget has the item's id on the board.
 export const withWidgets = (component: Component): Component => ({
     ...component,
@@ -381,8 +429,8 @@ export const withWidgets = (component: Component): Component => ({
 
 const UNAVAILABLE = 'This component is unavailable.';
 
-/** What stands in for an item served as an id, by its `problem`. A withdrawn, private or unknown item
- *  has one sentence, since a reader may not learn which it is. */
+/** What stands in for an item served as an id. A withdrawn, private or unknown item has one
+ *  sentence, since a reader may not learn which it is. */
 const unavailableText = (problem: ItemFault | undefined): string => {
     if (problem?.retryable) return 'This card could not be loaded. Try again in a minute.';
 
@@ -391,9 +439,9 @@ const unavailableText = (problem: ItemFault | undefined): string => {
         : UNAVAILABLE;
 };
 
-/** The cards of a page as the Studio board draws them. A card the board has no form for, such as a
- *  citation or bare rows, is drawn as the widget `plain` makes of it, or as unavailable when it makes
- *  none. Null for a page with one, without `plain`. */
+/** The cards of a page as the Studio board draws them. `plain` makes a widget of a card the board
+ *  has no form for, such as a citation or bare rows, and the card is unavailable when it makes
+ *  none. Without `plain`, a page with such a card gives null. */
 export const boardCardsOf = (
     { items, problems }: Pick<Component, 'items' | 'problems'>,
     plain?: (item: Component, id: string) => Widget | null,
@@ -417,7 +465,7 @@ export const boardCardsOf = (
             continue;
         }
 
-        const title = titleOf(item);
+        const title = drawnTitle(item);
 
         cards.titles[id] = title;
 
@@ -469,8 +517,8 @@ const Items = ({ items, share, staleAbove }: ItemsProps) =>
         ),
     );
 
-// A row for each data card on the board, with its files. A card with no More Info has its warnings
-// there too, and one the board could not draw its values and whether they may not be the latest.
+// A card with no More Info has its warnings here too, and one the board could not draw has its
+// values and whether they may not be the latest.
 const DataAndDownloads = ({ items, share, staleAbove }: ItemsProps) => {
     const cards = items.flatMap((item, index) =>
         typeof item === 'string' || item.kind === 'note'
@@ -479,7 +527,7 @@ const DataAndDownloads = ({ items, share, staleAbove }: ItemsProps) => {
                   {
                       item,
                       slot: index + 1,
-                      title: titleOf(item) || `Card ${index + 1}`,
+                      title: drawnTitle(item) || `Card ${index + 1}`,
                       cautions: item.chart?.info ? [] : warningSentences(item.warnings),
                   },
               ],
@@ -529,7 +577,7 @@ const DataAndDownloads = ({ items, share, staleAbove }: ItemsProps) => {
                                             </ul>
                                         )}
                                         {item.stale && !staleAbove && !item.chart && (
-                                            <StaleNote>{staleLineOf(item)}</StaleNote>
+                                            <DataNote>{staleLineOf(item)}</DataNote>
                                         )}
                                         <Undrawn component={item} />
                                     </td>
@@ -547,7 +595,8 @@ const Page = ({ component }: { component: Component }) => {
     const { warnings, items } = withKeepingOnce(component);
     const cards = component.layout && boardCardsOf({ items, problems: component.problems });
     const board = component.layout && cards && boardOf(component.layout, cards.widgets);
-    const together = staleTogether(items);
+    const line = liveLineOf(component);
+    const together = staleTogether(component);
     const staleAbove = together !== null;
     const column = <Items items={items} share={component} staleAbove={staleAbove} />;
 
@@ -556,7 +605,8 @@ const Page = ({ component }: { component: Component }) => {
             <h1>{component.title ?? 'Shared page'}</h1>
             {component.text && <p className={styles.text}>{component.text}</p>}
             <Warnings warnings={warnings} />
-            {together && <StaleNote>{staleTextOf(together)}</StaleNote>}
+            <LiveLine line={line} />
+            {together && !line && <DataNote>{staleTextOf(together)}</DataNote>}
             {cards && board ? (
                 <SharedBoard
                     cards={cards}
@@ -574,7 +624,6 @@ const Page = ({ component }: { component: Component }) => {
     );
 };
 
-// `cols` is the width of the page's board in cells, or null for a column.
 const Frame = ({
     component,
     cols = null,
@@ -602,7 +651,8 @@ export const ComponentShare = ({ component }: { component: Component }) => {
         <Page component={shown} />
     ) : (
         <Frame component={shown}>
-            <Card component={shown} share={shown} />
+            <LiveLine line={liveLineOf(shown)} />
+            <Card component={shown} share={shown} staleAbove={staleTogether(shown) !== null} />
         </Frame>
     );
 };

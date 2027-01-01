@@ -1,7 +1,6 @@
 import pg from 'pg';
 
-// What a refused statement's error keeps. Postgres quotes the refused row in
-// its message, `detail` and `where`, and a hint or an inner query can quote it.
+// The fields that never quote the refused row, as the message, `detail`, `where` and hint can.
 const KEPT = [
     'name',
     'length',
@@ -18,10 +17,9 @@ const KEPT = [
     'routine',
 ];
 
-// Postgres names a missing table or column, and what a role may not use, in its
-// message alone. The name is no stored value when Postgres points at it in the
-// statement (`position`) or refuses an object it has found (`aclcheck_error`).
-// Without those it can be a param, as in `select $1::regclass`.
+// Postgres names a missing object only in its message. The name is no stored value when Postgres
+// points at it in the statement (`position`) or refuses an object it has found (`aclcheck_error`).
+// Otherwise it can be a param, as in `select $1::regclass`.
 const namesObject = ({ code, position, routine }: pg.DatabaseError): boolean =>
     code === '42P01' || code === '42703'
         ? position !== undefined
@@ -29,9 +27,7 @@ const namesObject = ({ code, position, routine }: pg.DatabaseError): boolean =>
 
 const NAMES = ['schema', 'table', 'column', 'constraint'] as const;
 
-// Rewrites `error` in place: its message becomes the code and the names, and
-// every field that can quote a value goes. The drizzle-orm patch puts this
-// message in its own error, so it must hold no value.
+// The drizzle-orm patch puts this message in its error, so it must have no value in it.
 const dropValues = (error: pg.DatabaseError): void => {
     const { message } = error;
 
@@ -55,10 +51,8 @@ const dropValues = (error: pg.DatabaseError): void => {
 };
 
 /**
- * The `pg` client every connection of the site uses. The driver hands each
- * error Postgres sends to the connection's `errorMessage` event before any
- * callback, promise or `error` listener, so the error has lost its values by
- * the time anything can log, store or report it.
+ * The driver emits `errorMessage` before any callback, promise or `error` listener, so an error has
+ * lost its values before anything can log or store it.
  */
 export class Client extends pg.Client {
     constructor(config?: string | pg.ClientConfig) {
@@ -70,7 +64,6 @@ export class Client extends pg.Client {
     }
 }
 
-/** A pool of those clients. */
 export class Pool extends pg.Pool {
     constructor(config?: pg.PoolConfig) {
         super({ ...config, Client });

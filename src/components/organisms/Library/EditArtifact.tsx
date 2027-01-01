@@ -29,24 +29,14 @@ import {
 import type { ArtifactText } from '@/lib/library/publish';
 
 /**
- * The artifact page's Edit button and its dialog, which admins alone are
- * given: the artifact's text and topics, Save Changes, and Delete from
- * Library. Delete swaps itself for a question with "Keep it" in its place and
- * "Delete" below, so a double-click lands on "Keep it", and offers a pick of
- * the artifact on show (`replacements`) the withdrawn address then links
- * to. The artifact's share,
- * type and status stay as published, and the Studio publishes a different one.
- *
- * An edit someone else's save overtook is merged with it field by field
- * against the text the draft started from: a field one editor changed keeps
- * that change. A field both changed to different values shows both, and the
- * editor picks one for each before the merge is saved from the latest
- * revision, or takes the latest version whole. A merge with no such field
- * goes into the draft, and the dialog says which of their changes it took.
- * Closing the dialog keeps an unsaved draft for the next opening, and Cancel
- * discards it. A save that answers after the dialog was closed leaves the
- * dialog shut and says how it went under the Edit button. The draft's state
- * and its transitions are `editDraftReducer`'s.
+ * The artifact page's Edit button and its dialog, which only admins are given. The artifact's
+ * share, type and status stay as published.
+ * An edit someone else's save overtook is merged field by field against the text the draft started
+ * from (`editDraftReducer`). A field both changed to different values shows both, and the editor
+ * picks one, or takes the latest version whole.
+ * Closing the dialog keeps an unsaved draft for the next opening, and Cancel discards it. A save
+ * that answers after the dialog was closed leaves it shut and says how it went under the Edit
+ * button.
  */
 
 const FIELD_LABEL: Record<keyof ArtifactText, string> = {
@@ -59,7 +49,6 @@ const FIELD_LABEL: Record<keyof ArtifactText, string> = {
 
 const NAMES = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });
 
-// A field's value as the conflict shows it.
 const display = (value: string | null): string => (value?.trim() ? value : '(empty)');
 
 const EditArtifact = ({
@@ -88,14 +77,12 @@ const EditArtifact = ({
 
         dispatch({ type: 'saveAnswered', request, answer });
 
-        // The page behind shows the saved text, or the version that
-        // overtook the draft.
+        // The page behind shows the saved text, or the version that overtook the draft.
         if (answer.ok || isArtifactChangedRefusal(answer.problem)) {
             router.refresh();
         }
     };
 
-    // The latest version, for a conflict whose answer carried none.
     const loadLatest = async () => {
         dispatch({ type: 'loadStarted' });
         dispatch({ type: 'loadAnswered', answer: await loadStored(artifact.id) });
@@ -142,8 +129,8 @@ const EditArtifact = ({
                 <Button variant="bordered" full icon="edit" onClick={() => show(true)}>
                     Edit
                 </Button>
-                {/* In the page from the start, so a save that answers after the
-                    dialog was closed is announced. */}
+                {/* In the page from the start, so that a save that answers after the dialog was
+                    closed is announced. */}
                 <div className={styles.notice} role="status">
                     {state.notice?.saved && (
                         <>
@@ -163,8 +150,7 @@ const EditArtifact = ({
                 </div>
             </div>
             <Modal open={state.open} onOpenChange={show} title="Edit" fit initialFocus="form input">
-                {/* Mounted in both views, so the saved message is announced as
-                    it appears. */}
+                {/* Mounted in both views, so that the saved message is announced as it appears. */}
                 <div role="status">
                     {state.warnings && (
                         <>
@@ -297,16 +283,16 @@ const EditArtifact = ({
                             </Button>
                             {confirming ? (
                                 <>
-                                    {/* In the place of "Delete from Library", so a
-                                    second click of a double-click keeps it. */}
+                                    {/* In the place of "Delete from Library", so that a second
+                                        click of a double-click keeps it. */}
                                     <Button
                                         variant="bordered"
                                         full
                                         autoFocus
                                         onClick={() => {
                                             dispatch({ type: 'keep' });
-                                            // The question's buttons leave the page, so
-                                            // focus goes back to the one that asked it.
+                                            // The question's buttons leave the page, so focus goes
+                                            // back to the one that asked it.
                                             queueMicrotask(() => deleteRef.current?.focus());
                                         }}
                                         disabled={busy !== null}

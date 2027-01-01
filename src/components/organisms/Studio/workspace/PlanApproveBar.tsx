@@ -6,9 +6,6 @@ import styles from './PlanApproveBar.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
 
-/** "Start building?" with Cancel and Approve, under the plan card and in the
- *  full plan's footer. While a switch is in flight it says the plan is
- *  updating and both buttons wait. */
 export const PlanApproveBar = ({
     busy,
     onApprove,

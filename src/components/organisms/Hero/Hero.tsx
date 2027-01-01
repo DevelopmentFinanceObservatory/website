@@ -12,35 +12,21 @@ import { revealIndex, useReveal } from '@/hooks/useReveal';
 import LogoSignature from '@/assets/svg/logo-signature.svg';
 import WorldMap from '@/components/atoms/WorldMap/WorldMap';
 
-// The Get Started arrow plays the Button atom's swap on hover: the same
-// intent window, flight time and play-to-the-end behaviour (Button.tsx has
-// the canonical constants — keep these in step with ARROW_MS there).
+// Keep in step with `ARROW_MS` in `Button.tsx`.
 const ARROW_SWAP_MS = 750;
 const HOVER_INTENT_MS = 150;
 
 type HeroProps = {
-    /** the tagline's line breaks for desktop and tablet */
     lines: string[];
-    /** the phone's own breaking of the same copy; falls back to `lines` */
     phoneLines?: string[];
-    /** the cue under the tagline and where it goes */
     scrollLabel: string;
     scrollHref: string;
-    /** the paragraph beside the cue — omitted where the page has none */
     description?: string;
-    /** the wordmark in the bottom-right corner */
     signature?: boolean;
-    /** a small attribution line under the intro paragraph, e.g. the platform credit */
     credit?: { label: string; href: string };
-    /** the id the section's aria-labelledby points at */
     titleId?: string;
 };
 
-/**
- * The house hero: the world map, the three telescoping panels with the
- * particle mosaic running inside the middle one, a tagline and a scroll cue.
- * Structure and entrance are fixed — the copy is the caller's.
- */
 const Hero = ({
     lines,
     phoneLines,
@@ -56,8 +42,6 @@ const Hero = ({
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const reducedMotion = usePrefersReducedMotion();
 
-    // One-shot arrow swap (mirrors Button): hover must rest a beat to start
-    // it, and once started it always plays out — leaving doesn't cut it off.
     const [arrowSwapping, setArrowSwapping] = useState(false);
     const swappingRef = useRef(false);
     const intentRef = useRef(0);
@@ -91,19 +75,16 @@ const Hero = ({
             return;
         }
 
-        // The CSS entrances replay by themselves (the reveal system resets
-        // off-screen elements); the net replays its own entrance when the
-        // section comes back after having fully left, and pauses while away.
+        // The CSS entrances replay by themselves. The net replays its entrance when the section
+        // comes back after having fully left, and pauses while away.
         return startHeroNet(innerRef.current, canvasRef.current, sectionRef.current);
         // The net reads the motion preference itself when it starts (a still
         // frame, or the live field); it restarts whenever the reader flips it.
         // eslint-disable-next-line react-hooks/exhaustive-deps -- sectionRef is stable (useReveal's ref)
     }, [reducedMotion]);
 
-    // One reveal GROUP for the whole hero: the observer watches the
-    // full-viewport section (the telescoping panels start at scale 0, boxes
-    // too small for their own observers), and every child's entrance plays on
-    // its own delay and replays when the section's parking comes off.
+    // One reveal group for the whole hero: the panels start at scale 0, too small for observers of
+    // their own, so the observer watches the full-viewport section.
     return (
         <section
             ref={sectionRef}
@@ -118,10 +99,8 @@ const Hero = ({
                 <div ref={innerRef} className={styles.inner}>
                     <canvas ref={canvasRef} className={styles.net} aria-hidden="true" />
                     <div className={styles.core} data-reveal>
-                        {/* Two breakings of the same copy — the reveal spans
-                            force their line breaks, so each breakpoint gets
-                            the split that reads right (CSS shows one set):
-                            desktop/tablet two lines, phone three. */}
+                        {/* Two breakings of the same copy, since the reveal spans force their line
+                            breaks. CSS shows one set. */}
                         <h1 id={titleId} className={styles.tagline}>
                             {lines.map((line, index) => (
                                 <span

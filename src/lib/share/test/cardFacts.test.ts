@@ -3,14 +3,7 @@ import test from 'node:test';
 
 import type { CardSource } from '../../chat/widgets.ts';
 import computed from '../../studio/test/fixtures/descriptions/description-computed-quotient-credited.json' with { type: 'json' };
-import {
-    cardFactsOf,
-    formatTableValue,
-    hasRows,
-    type Row,
-    rowsOf,
-    tableColumnsOf,
-} from '../cardFacts.ts';
+import { cardFactsOf, hasRows, type Row, rowsOf, tableColumnsOf } from '../cardFacts.ts';
 
 test('a key number saved with its change as text gives its stored row, and a file holding more', () => {
     // As a share's payload stores a card saved before `stat`: its one
@@ -38,7 +31,6 @@ test('a key number saved with its change as text gives its stored row, and a fil
     );
 });
 
-// A key number holding `description` and the stored `sources` beside it.
 const described = (description: unknown, sources: CardSource[]) =>
     cardFactsOf({
         kind: 'key_number',
@@ -297,19 +289,3 @@ for (const [name, columns, rows, expected, made] of [
         assert.deepEqual([hasRows(values), rowsMade], [expected, made]);
     });
 }
-
-test('a table cell keeps every stored digit, and an exponent where digits would read as 0', () => {
-    const cases: [number, string][] = [
-        [1357452310, '1,357,452,310'],
-        [48.477, '48.477'],
-        [0, '0'],
-        [-2.5, '-2.5'],
-        [1e-21, '1e-21'],
-        [-3e-25, '-3e-25'],
-        [0.000001, '0.000001'],
-    ];
-
-    for (const [value, shown] of cases) {
-        assert.equal(formatTableValue(value), shown, String(value));
-    }
-});

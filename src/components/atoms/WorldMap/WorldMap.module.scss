@@ -1,6 +1,4 @@
-// A box at the drawing's own ratio shows all of it. A caller that sets both
-// width and height gets the drawing covering the box, cropped about the
-// centre.
+// A caller that sets both width and height crops the drawing about its centre.
 .map {
     aspect-ratio: 1280 / 826;
     pointer-events: none;

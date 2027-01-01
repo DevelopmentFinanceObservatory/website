@@ -1,11 +1,6 @@
 /**
- * A signed-in reader, for the regressions whose behaviour belongs to an
- * account. The page saves its conversation and reads the harness's state
- * only for one. The site reads its sessions from Postgres, so this makes a
- * throwaway database on the server the PG* variables name, as `pnpm test`
- * does (db/test/harness.ts), migrates it, and adds one user with one
- * session. The site runs on that database with the same `secret`, and the
- * browser carries `cookie`, the session cookie Better Auth signs.
+ * The site reads its sessions from Postgres, so this makes a throwaway database on the server the
+ * PG* variables name, with one user and one session. The site must run with the same `secret`.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -24,7 +19,6 @@ export type Reader = {
 
 const MIGRATIONS = path.resolve(import.meta.dirname, '..', '..', 'db', 'migrations');
 
-/** Where the reader's database lives, for a failure to name. */
 export const postgresAt = () =>
     `${process.env.PGUSER ?? 'postgres'}@${process.env.PGHOST ?? 'localhost'}:${process.env.PGPORT ?? 5433}`;
 
@@ -38,8 +32,7 @@ export const makeReader = async (): Promise<Reader> => {
             migratorDbUser: database.migratorUser,
         });
 
-        // Made for this run alone and kept out of every log. The site gets
-        // the secret in its own environment only.
+        // Made for this run alone and kept out of every log.
         const secret = randomBytes(32).toString('base64');
         const token = randomBytes(24).toString('base64url');
         const userId = randomUUID();
@@ -62,9 +55,8 @@ export const makeReader = async (): Promise<Reader> => {
         return {
             databaseUrl: `postgresql://${runtime}@${host}:${port}/${database.databaseName}`,
             secret,
-            // Signed as better-call's signCookieValue signs it (Better Auth's
-            // setSignedCookie). The value is the token, a dot and the base64
-            // HMAC-SHA256 of the token under the secret, URI-encoded.
+            // As Better Auth's setSignedCookie: token, dot, base64 HMAC-SHA256 under the secret,
+            // URI-encoded.
             cookie: {
                 name: 'better-auth.session_token',
                 value: encodeURIComponent(`${token}.${await makeSignature(token, secret)}`),

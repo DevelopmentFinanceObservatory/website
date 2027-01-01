@@ -1,8 +1,4 @@
-/**
- * `sentence.ts` over the test documents: patterns grouped by split
- * combination, and a group or pattern read as text and term references.
- * Expected strings were read from the fixture documents.
- */
+/** Expected strings were read from the fixture documents. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -21,7 +17,6 @@ import { baseUsageBody, schemaBody, unUsageBody, usageBody } from './fixtures.ts
 
 const model = buildModel(readSchema(schemaBody()), readUsage(usageBody()));
 
-/** The DFO, base and UN System test documents in one model. */
 const everyModel = buildModel(
     readSchema(schemaBody()),
     readUsage(usageBody()),
@@ -88,9 +83,8 @@ test('clauses with nothing to say are left out', () => {
 });
 
 /**
- * The reference sentence for one pattern, written out term by term, which a
- * group of that pattern alone must match. "of a" goes before a Class only,
- * which `isClass` reads from the test documents.
+ * A group of this pattern alone must match. "of a" goes before a Class only, which `isClass` reads
+ * from the test documents.
  */
 const singleSentence = (
     model: Model,

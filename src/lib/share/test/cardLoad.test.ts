@@ -25,8 +25,7 @@ const CARD = { component_id: 'cmp_big00000', revision: 2 };
 const LIVE: SlotTarget = { slot: 1, card: CARD, frame: null };
 const held = heldDataCard({ kind: 'chart', id: 'c1', turn: 1, chartType: 'line' }, CARD);
 
-/** A dfo-apis whose slot reads answer `reply` after `delayMs`. `reads`
- *  counts them, less those it answers 304. */
+/** `reads` leaves out the reads it answers 304. */
 const apisOf = (reply: () => Response, delayMs = 5) => {
     const reads: string[] = [];
     const backend: SharesBackend = {
@@ -68,7 +67,6 @@ test('a card at the size cap is cached in one entry of its values, well under th
     assert.ok(size < NEXT_ENTRY_LIMIT / 2, `${size} characters`);
     assert.ok(size < 1.5 * upstream, `${size} characters for ${upstream} upstream`);
 
-    // A second view draws the card from the entry, which dfo-apis confirms.
     const second = await cachedCardLoad(backend, SHARE, LIVE, held);
 
     assert.deepEqual(second, first);
@@ -98,7 +96,6 @@ test('concurrent cold reads of one card make one request, and a failure reaches 
     assert.equal(reads.length, 2);
     assert.deepEqual(new Set(drawn.map((load) => load.state)), new Set(['drawn']));
 
-    // Another frame of the card is another reference, read on its own.
     const named = { ...LIVE, frame: DATASET_FRAME };
 
     await Promise.all([
@@ -118,7 +115,6 @@ test('a joined read runs under its own deadline: a caller that stops waiting lea
         ...storeFetches(async (_input, init) => {
             const upstream = init?.signal as AbortSignal;
 
-            // A read that confirms an entry is answered at once.
             if (new Headers(init?.headers).has('if-none-match')) {
                 return new Response(null, { status: 304, headers: { etag: '"a1"' } });
             }
@@ -138,7 +134,6 @@ test('a joined read runs under its own deadline: a caller that stops waiting lea
             });
         }),
     });
-    // A share page's 4 s budget and a Library fill's 10 s, shortened.
     const [page, fill] = await Promise.all([
         cachedCardLoad(backendOf(AbortSignal.timeout(50)), SHARE, LIVE, held),
         cachedCardLoad(backendOf(AbortSignal.timeout(10_000)), SHARE, LIVE, held),
@@ -153,14 +148,12 @@ test('a joined read runs under its own deadline: a caller that stops waiting lea
     assert.equal(reads[0]?.aborted, false);
     assert.equal(nextCache.stored.size, 1);
 
-    // The entry answers the next view, once confirmed.
     assert.equal(
         (await cachedCardLoad(backendOf(AbortSignal.timeout(50)), SHARE, LIVE, held)).state,
         'drawn',
     );
     assert.equal(reads.length, 1);
 
-    // Another card, whose every caller stops waiting: the read is stopped.
     const other = { ...LIVE, slot: 2 };
     const loads = await Promise.all([
         cachedCardLoad(backendOf(AbortSignal.timeout(20)), SHARE, other, held),
@@ -208,8 +201,6 @@ test("a live reply of another card than the target's is drawn and stored nowhere
     assert.equal(reads.length, 2);
 });
 
-// A slot whose card a first view cached, and what dfo-apis then answers a read
-// that names the entry's ETag. `view` confirms by 20 ms.
 const cachedView = async () => {
     const etag = '"a1"';
     const asked: (string | null)[] = [];
@@ -245,7 +236,6 @@ const refusal =
     async () =>
         Response.json({ code, retryable: status !== 404, ...extra }, { status });
 
-// Answers nothing until its read is stopped.
 const hung = (signal: AbortSignal) =>
     new Promise<Response>((_resolve, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason));
@@ -328,7 +318,6 @@ test('a stored withdrawal is asked about on every view, stands an hour without a
     t.mock.timers.tick(1);
     assert.equal(await view(down), 'service_unavailable');
 
-    // The card is served again, and what was served stands from then on.
     nextCache.clear();
     assert.equal(await view(revoked), 'version_withdrawn');
     asked.length = 0;

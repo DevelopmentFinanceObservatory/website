@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server';
 
 import { limitHeaders, type LimitScope } from '@/lib/proxy/access';
 import { apisCall } from '@/lib/apis/call';
+import { asRecord } from '@/lib/asRecord';
 import { apisFirstPartyFetch } from '@/lib/apisAuth';
 import { countAnonymous } from '@/lib/proxy/forward';
 import {
@@ -13,29 +14,19 @@ import {
     versionReplacement,
     type VersionReplacement,
 } from '@/lib/search/withdrawn';
+import type { DatasetFormat } from '@/lib/search/searchClient';
 import { searchApiBase } from '@/lib/searchApi';
 
-/**
- * The server half of the site's download redirects (server only):
- * `/api/version-download/<spec>/<cv>` and `/s/<id>/download`. Each reads the
- * version's facts at click time (shareDownload.ts), and a version `/v2` does not
- * know from the archive of files the API keeps, which answers a freshly signed
- * URL.
- */
+/** The server half of the site's download redirects. A version `/v2` does not know is read from the
+ *  API's archive of files, which answers a freshly signed URL. */
 
 const STORAGE_ORIGIN = 'https://storage.googleapis.com';
 
 const VERSION_READ_TIMEOUT_MS = 20_000;
 
-/**
- * Counts the call on the proxy's `api` surface as any anonymous site call
- * is counted, per visitor or per address (countAnonymous in
- * src/lib/proxy/forward), off the daily allowances. `refusal` is the 429
- * problem document when the call is over its allowance, and `scope` whose
- * count refused it, the visitor's or the address's. `headers` are the
- * X-RateLimit-* set and the limit tier, with `Retry-After` added on a
- * refusal.
- */
+/** Counts the call on the proxy's `api` surface as an anonymous call, off the daily allowances.
+ *  `refusal` is the 429 when the call is over its allowance, and `scope` says whether the visitor's
+ *  or the address's count refused it. */
 export const downloadAllowance = async (
     req: NextRequest,
 ): Promise<{ refusal?: Response; scope?: LimitScope; headers: Record<string, string> }> => {
@@ -106,7 +97,14 @@ const readHistoricalFile = async (
     if (!/^(?:spec|ops)_[a-z0-9]+$/.test(specId) || !/^o?cv_[a-z0-9]+$/.test(contentVersion)) {
         return { status: 404, message: 'No stored file for this version' };
     }
-    const path = `/internal/presentation/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}/${member}`;
+    return readStoredFile(
+        `datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}/${member}`,
+        signal,
+    );
+};
+
+const readStoredFile = async (member: string, signal?: AbortSignal): Promise<FileResult> => {
+    const path = `/internal/presentation/${member}`;
     const base = searchApiBase();
     const response = await apisCall(apisFirstPartyFetch, `${base}${path}`, {
         cache: 'no-store',
@@ -114,10 +112,15 @@ const readHistoricalFile = async (
             ? AbortSignal.any([signal, AbortSignal.timeout(VERSION_READ_TIMEOUT_MS)])
             : AbortSignal.timeout(VERSION_READ_TIMEOUT_MS),
     }).catch(() => null);
-    if (response?.status === 404 || response?.status === 409 || response?.status === 410) {
+    if (response && [403, 404, 409, 410].includes(response.status)) {
         const body: unknown = await response.json().catch(() => null);
         const replacement = response.status === 410 && versionReplacement(body);
         if (replacement) return { status: 410, message: THIS_VERSION_REPLACED, ...replacement };
+
+        // Any other 403 refuses the site's own proof, which says nothing of the file.
+        if (response.status === 403 && asRecord(body)?.code !== 'licence_not_redistributable') {
+            return { status: 502, message: 'The file could not be read' };
+        }
 
         return isWithdrawnRefusal(body)
             ? { status: 410, message: THIS_VERSION_WITHDRAWN }
@@ -144,7 +147,7 @@ const readHistoricalFile = async (
     return { url };
 };
 
-/** Read only the exact recorded artifact, without following a first-party redirect. */
+/** Reads only the exact recorded artifact, without following a first-party redirect. */
 export const readExactHistoricalFile = async (
     { digest, ...version }: HistoricalVersion & { digest: string },
     signal?: AbortSignal,
@@ -155,13 +158,26 @@ export const readExactHistoricalFile = async (
     return readHistoricalFile(version, `files/${encodeURIComponent(digest)}`, signal);
 };
 
-/** Resolve the archive's downloadable file for an exact standalone version link. */
 export const readHistoricalVersionDownload = (
     version: HistoricalVersion,
     signal?: AbortSignal,
 ): Promise<FileResult> => readHistoricalFile(version, 'download', signal);
 
-/** Resolve a retired public artifact link through the private exact-file reader. */
+export const readStoredRendering = async (
+    version: HistoricalVersion,
+    { format, bundle, frame }: { format: DatasetFormat; bundle: boolean; frame: boolean },
+    signal?: AbortSignal,
+): Promise<FileResult> => {
+    const query = new URLSearchParams({ format, bundle: String(bundle) });
+
+    if (frame) query.set('layout', 'frame');
+
+    return readHistoricalFile(version, `download?${query}`, signal);
+};
+
+export const readStoredExport = (id: string, signal?: AbortSignal): Promise<FileResult> =>
+    readStoredFile(`exports/${encodeURIComponent(id)}`, signal);
+
 export const resolveRetiredArtifact = async (
     url: string,
     request: Pick<Request, 'headers' | 'signal'>,

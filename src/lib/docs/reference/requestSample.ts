@@ -1,23 +1,13 @@
 /**
- * The request body the API reference's Try-it box (DocsTryIt) starts from: a
- * skeleton of the operation's request schema. An object carries its required
- * properties; a value takes its `const`, then its `default`, then its first
- * `enum` value, then an empty value of its type ("" for a string, 0 for a
- * number, false for a boolean, [] for an array). A union (`oneOf` or
- * `anyOf`) takes its first branch that is not `null`, and a discriminated
- * union also sets the discriminator property to that branch's tag, since the
- * API refuses a body without it. `allOf` merges its parts. `$ref` nodes go
- * through `resolve`. Nesting stops at MAX_DEPTH, where a cycle would loop.
- *
- * The skeleton is the fallback: requestExample and requestTarget take the
- * document's own examples first, for the box and the code samples alike.
+ * The request body the Try-it box starts from when the document has no example. A union takes its
+ * first branch that is not `null`, and a discriminated union also sets the discriminator property,
+ * since the API refuses a body without it.
  *
  * No Next.js or React imports, so `node --test` loads it.
  */
 
 type Schema = Record<string, unknown>;
 
-/** Resolves one `$ref` node to the schema it names; other nodes come back as given. */
 export type SchemaResolver = (node: unknown) => unknown;
 
 const MAX_DEPTH = 12;
@@ -38,8 +28,8 @@ const resolved = (node: unknown, resolve: SchemaResolver): Schema | undefined =>
 const isNull = (schema: Schema | undefined): boolean =>
     schema?.type === 'null' || ('const' in (schema ?? {}) && schema?.const === null);
 
-// The tag of `branch` in a discriminated union: the mapping key that names the
-// branch's $ref, else the branch's own `const` or `default` for the property.
+// The mapping key that names the branch's $ref, else the branch's own `const` or `default` for the
+// property.
 const tagOf = (
     discriminator: Schema,
     branch: unknown,
@@ -154,35 +144,29 @@ const sampleOf = (node: unknown, resolve: SchemaResolver, depth: number): unknow
     }
 };
 
-/** The skeleton body for `schema`, with `$ref` nodes resolved through `resolve`. */
 export const requestSample = (schema: unknown, resolve: SchemaResolver): unknown =>
     sampleOf(schema, resolve, 0);
 
-// The value of an Example Object: `dataValue` (OpenAPI 3.2), else `value`.
 const exampleValue = (node: unknown, resolve: SchemaResolver): unknown => {
     const example = resolved(node, resolve);
 
     return example?.dataValue ?? example?.value;
 };
 
-// The first entry of an `examples` record (an OpenAPI media or parameter).
 const firstNamedExample = (examples: unknown, resolve: SchemaResolver): unknown => {
     const first = isSchema(examples) ? Object.values(examples)[0] : undefined;
 
     return first === undefined ? undefined : exampleValue(first, resolve);
 };
 
-// A JSON Schema's own example: the first of its `examples` array, else its `example`.
 const schemaExample = (schema: Schema | undefined): unknown =>
     Array.isArray(schema?.examples) && schema.examples.length > 0
         ? schema.examples[0]
         : schema?.example;
 
 /**
- * The request body for one media type object of a request body: its first
- * named example's value, else its `example`, else its schema's own example
- * (`examples[0]`, then `example`), else the skeleton of its schema
- * (requestSample). The Try-it box and the code samples both start from it.
+ * The Try-it box and the code samples both start from it. The document's examples come before the
+ * schema's.
  */
 export const requestExample = (media: unknown, resolve: SchemaResolver): unknown => {
     const object = resolved(media, resolve);
@@ -201,11 +185,6 @@ export const requestExample = (media: unknown, resolve: SchemaResolver): unknown
     );
 };
 
-/**
- * One parameter's example value: its `example`, else its first named
- * example, else its schema's own example (`examples[0]`, then `example`).
- * `undefined` when it has none; an example of `null` counts as none.
- */
 export const parameterExample = (parameter: unknown, resolve: SchemaResolver): unknown => {
     const object = resolved(parameter, resolve);
 
@@ -224,13 +203,8 @@ const asText = (value: unknown): string =>
     typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value);
 
 /**
- * The path and query a request starts from. A path parameter with a
- * non-empty example replaces its `{name}`; one without keeps the placeholder. The query carries
- * each required parameter and each optional one with an example, in order,
- * as `name=value` URL-encoded, with `name=` where a required one has no
- * example and one `name=value` per item of an array. A later parameter with
- * the same name and location replaces an earlier one, as an operation's
- * parameter replaces its path item's.
+ * A path parameter without an example keeps its `{name}` placeholder. An operation's parameter
+ * replaces its path item's of the same name and location.
  */
 export const requestTarget = (
     path: string,

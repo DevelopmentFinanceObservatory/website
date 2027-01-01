@@ -1,8 +1,6 @@
 /**
- * Shares the v1 search page stored: fixtures/stored-v1-shares.json holds the
- * payloads it wrote, the share each reads back as, and the reader a download
- * of each part takes. These payloads are in dfo-apis for good, so their
- * reading stays as it is.
+ * The payloads in fixtures/stored-v1-shares.json are in dfo-apis for good, so their reading stays
+ * as it is.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,7 +21,6 @@ const stored: Record<string, StoredShare> = JSON.parse(
     readFileSync(new URL('./fixtures/stored-v1-shares.json', import.meta.url), 'utf8'),
 );
 
-/** The reader the download route takes for `part` of `share`. */
 const decide = (share: SearchShare, part: string) => {
     const query = new URLSearchParams(part === 'null' ? {} : { part });
     const target = selectShareDownload({ share, query });

@@ -1,12 +1,9 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// Scroll-scrubbed text fill. Set --text-fill-color on the element (or ancestor)
-// to pick the full color; the dim state derives from it, mixed with the
-// section's ground (--text-fill-bg) rather than transparency — an opaque
-// dim, so decor behind the section (the map's strokes) never shows through
-// the letters.
-// No --fill-progress default here: in external mode it must inherit from the ancestor.
+// The dim state is mixed with the section's ground (--text-fill-bg) and not transparent, so decor
+// behind never shows through. --fill-progress has no default here: in external mode it must
+// inherit.
 .wrapper {
     display: block;
 }

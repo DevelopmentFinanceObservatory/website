@@ -1,7 +1,3 @@
-/**
- * `studioHandoff.ts`: the question and seeds a Studio action hands over,
- * and Studio's URL for them.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -56,7 +52,6 @@ test("handoffSeedsV2 hands over each definite part's dataset and the steps Studi
         definiteV2(KENYA_ID, [
             { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
             { verb: 'growth', phrase: 'change since 2015', over: null },
-            // A verb, an axis, a phrase or a period Studio's wire does not take stays out.
             { verb: 'tally', phrase: 'tally them' },
             { verb: 'rank', phrase: 'top regions', over: 'region' },
             { verb: 'rank' } as AnswerStep,
@@ -137,8 +132,6 @@ test('studioHref carries the question, and the token when there is one', () => {
     );
 });
 
-// A routed question keeps its example source beside the route's `via`; a
-// click on an example says so in `via` itself.
 test('studioHref marks a routed example question, and only a routed one', async (t) => {
     const cases: [Parameters<typeof studioHref>[2], string | null][] = [
         [{ via: 'route_auto', fromExample: true }, '1'],
@@ -190,7 +183,6 @@ test('a search asks an example when it was picked as one or reruns one that was'
         assert.equal(searchFromExample(...args), expected, JSON.stringify(args));
     }
 
-    // A retried example handed to Studio unedited is still the example.
     assert.equal(
         handoffFromExample({ fromExample: searchFromExample('retry', true), edited: false }),
         true,
@@ -207,7 +199,6 @@ const v2Part = (id: string, index: number, warnings?: Part['warnings']): Part =>
 });
 const v2Parts = [
     v2Part('spec_gone', 0, [{ code: WITHDRAWN_CODE, severity: 'warn' }]),
-    // A warning about another dataset leaves the part as it is.
     v2Part('spec_kept', 1, [
         { code: WITHDRAWN_CODE, severity: 'warn', dataset: datasetRef('spec_gone') },
     ]),

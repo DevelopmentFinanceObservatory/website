@@ -1,7 +1,3 @@
-/**
- * `search.ts` over the test documents: fields, ranking, datasets, the cap,
- * and base and UN System terms outside the model when their lists are given.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -66,7 +62,6 @@ test('exact beats whole words beats prefix beats substring', () => {
             ['Wholesale', 'prefix'],
         ],
     );
-    // A run of capitals ends a word before the capital that starts the next.
     assert.deepEqual(
         search(edited, 'gdp').hits.map((hit) => [hit.id, hit.match]),
         [['GDPPerCapita', 'word']],
@@ -195,7 +190,6 @@ test('a base term the model holds is found once, as part of the model', () => {
         hits.filter((hit) => hit.match === 'exact').map((hit) => [hit.id, hit.inModel]),
         [['AdministrativeArea', true]],
     );
-    // Its narrower levels are base classes outside the model.
     assert.deepEqual(
         hits.slice(1, 3).map((hit) => [hit.id, hit.match, hit.inModel]),
         [

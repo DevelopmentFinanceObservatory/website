@@ -1,7 +1,3 @@
-/**
- * `widgets.ts`: the card-type switcher's conversions keep the card's
- * revision, frame and values, and a table charts from its structured data.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -12,7 +8,6 @@ import {
     chartFromTable,
     type ChartWidget,
     type CardInfo,
-    formatAxis,
     type SourceCredit,
     sourceDetail,
     sourceLine,
@@ -99,7 +94,6 @@ test('chartFromTable: null for data one bar per value cannot show', () => {
         rows: [...donorYears.rows, ['Germany', '2022', 11, 'USD']],
     };
 
-    // A column empty on every row is constant, so it labels nothing.
     const loneWithEmptyNote: CardData = {
         columns: [...donorYears.columns, { key: 'note', label: 'Note' }],
         rows: [[...donorYears.rows[0]!, null]],
@@ -122,23 +116,28 @@ test('chartFromTable and tableFromChart keep the ref, frame, values and source',
     }
 });
 
-test('formatAxis and tableFromChart compact a number, rolling up at a letter boundary', () => {
-    assert.equal(formatAxis(37_000), '37.0K');
-    assert.equal(formatAxis(999_950), '1.0M');
-
-    const chart: ChartWidget = {
+test('tableFromChart holds each value as a figure in the unit of the chart', () => {
+    const chart = (unit?: string, info?: CardInfo): ChartWidget => ({
         kind: 'chart',
         id: 'cmp_1',
         chartType: 'line',
         title: 'Aid',
+        ...(unit ? { unit } : {}),
+        ...(info ? { info } : {}),
         categories: ['2023', '2024'],
-        series: [{ label: 'Kenya', values: [37_000, 999_950] }],
-    };
+        series: [{ label: 'Kenya', values: [11.84, 999_950] }],
+    });
 
-    assert.deepEqual(tableFromChart(chart).rows, [
-        ['2023', '37.0 K'],
-        ['2024', '1.0 M'],
+    assert.deepEqual(tableFromChart(chart()).rows, [
+        ['2023', { text: '11.84', value: 11.84 }],
+        ['2024', { text: '1.0 M', value: 999_950 }],
     ]);
+
+    const growth: Partial<CardInfo> = { unit: 'RelativeChange' };
+
+    for (const grown of [chart('RelativeChange'), chart(undefined, growth as CardInfo)]) {
+        assert.deepEqual(tableFromChart(grown).rows[0], ['2023', { text: '1,184%', value: 1184 }]);
+    }
 });
 
 test('tableFromChart marks the series names as the names column only when they run down', () => {
@@ -154,32 +153,10 @@ test('tableFromChart marks the series names as the names column only when they r
         ],
     });
 
-    // One year: one row per series, its names down the first column.
     assert.equal(tableFromChart(chart(['2023'])).namesColumn, 0);
-    // Categories down (countries, years): names that must stay whole.
     assert.equal(tableFromChart(chart(['South Sudan', 'South Africa'])).namesColumn, undefined);
-    // Either way the table is pivoted from series.
     assert.equal(tableFromChart(chart(['2023'])).series, true);
     assert.equal(tableFromChart(chart(['South Sudan', 'South Africa'])).series, true);
-});
-
-test('formatAxis writes a percentage with its sign, two decimals at most and no letter', () => {
-    const cases: [number, string | undefined, string][] = [
-        [5.333, 'Percent', '5.33%'],
-        [2, '%', '2%'],
-        [0.762, 'percentage', '0.76%'],
-        [1_250, 'Percent', '1,250%'],
-        [-1.5, 'Percent', '-1.5%'],
-        [0.3158, 'RelativeChange', '31.58%'],
-        [-0.05, 'RelativeChange', '-5%'],
-        [5.333, 'US Dollar', '5.33'],
-        [37_000, 'Percent of GDP', '37.0K'],
-        [37_000, undefined, '37.0K'],
-    ];
-
-    for (const [value, unit, text] of cases) {
-        assert.equal(formatAxis(value, unit), text, `${value} ${unit}`);
-    }
 });
 
 const info = (sources: string[], sourceName: string | null = sources[0] ?? null): CardInfo => ({
@@ -202,9 +179,7 @@ const info = (sources: string[], sourceName: string | null = sources[0] ?? null)
     })),
 });
 
-// A stored description the reader refuses, with the members the card face
-// reads of one: what it describes, its citation's id, and its sources, among
-// them a computed version's inputs, which name the content version they read.
+// A stored description the reader refuses. Its `inputs` name the content version they read.
 const stored = (kind: string, citeId: string, sources: string[], inputs: string[] = []) => ({
     describes: { kind },
     cite: { id: citeId },
@@ -221,7 +196,6 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
         ...info(inputs),
         description: stored(kind, 'ops_1', sources, inputs),
     });
-    // A card revision whose one source has a publisher its label leaves out.
     const described = {
         ...info(['Old name']),
         description: {
@@ -258,15 +232,11 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
             { lead: 'Sources:', first: 'OECD CRS', more: 3 },
             { label: 'Sources', value: '4 sources' },
         ],
-        // A described card credits its description's sources, named as its
-        // More Info panel names them.
         [
             described,
             { lead: 'Source:', first: 'World Bank World Development Indicators', more: 0 },
             { label: 'Source', value: 'World Bank World Development Indicators' },
         ],
-        // A card whose description the reader refuses credits the stored
-        // sources the description names.
         [
             {
                 ...info(['OECD CRS', 'Gross ODA disbursements']),
@@ -275,16 +245,12 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
             { lead: 'Source:', first: 'OECD CRS', more: 0 },
             { label: 'Source', value: 'OECD CRS' },
         ],
-        // A refused description whose names no stored source carries
-        // credits the names it gives.
         [
             { ...info(['Old name']), description: stored('card_revision', 'spec_1', ['OECD CRS']) },
             { lead: 'Source:', first: 'OECD CRS', more: 0 },
             { label: 'Source', value: 'OECD CRS' },
         ],
-        // Each credited name resolves on its own, in the description's
-        // order: a name no stored source carries stays credited beside one
-        // that a stored source carries.
+        // A name that no stored source has stays credited beside one that a stored source has.
         [
             {
                 ...info(['IMF WEO']),
@@ -310,9 +276,8 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
             { label: 'Sources', value: '2 sources' },
         ],
         [{ ...info([]), description: stored('card_revision', 'spec_1', []) }, null, null],
-        // A computed card credits its inputs' sources as any card credits its
-        // own, else DFO's calculation, and never the inputs, which a card saved
-        // before computed versions credited sources holds as its sources.
+        // A computed card credits its inputs' sources, else DFO's calculation, and never the
+        // inputs, which older saved cards list as their sources.
         [
             computedCredited,
             { lead: 'Sources:', first: 'OECD Creditor Reporting System (CRS)', more: 1 },
@@ -323,20 +288,16 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
             { lead: 'Source: DFO calculation', first: null, more: 0 },
             { label: 'Source', value: 'DFO calculation' },
         ],
-        // A card drawn from a computed version is computed too.
         [
             computed([], ['GNI'], 'card_revision'),
             { lead: 'Source: DFO calculation', first: null, more: 0 },
             { label: 'Source', value: 'DFO calculation' },
         ],
-        // A card saved before its sources were kept names the one it held.
         [
             { ...info([], 'World Bank IDS'), sources: undefined },
             { lead: 'Source:', first: 'World Bank IDS', more: 0 },
             { label: 'Source', value: 'World Bank IDS' },
         ],
-        // Such a card that held several sources keeps their count in its
-        // download details.
         [
             {
                 ...info([], 'World Bank IDS'),
@@ -347,8 +308,6 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
             { lead: 'Source:', first: 'World Bank IDS', more: 0 },
             { label: 'Sources', value: '3 sources' },
         ],
-        // A card saved with neither names what its attribution label names,
-        // the count dropped.
         [
             { ...info([], null), sources: undefined },
             { lead: 'Source:', first: 'IDS; WDI', more: 0 },
@@ -375,9 +334,8 @@ test('sourceLine credits the first source, counts the rest once each, and DFO wh
         cases.map(([card]) => sourceLine(card)),
         cases.map(([, credit]) => credit),
     );
-    // The download's Source row reads the same credited sources: a name, a
-    // count of names, or DFO's calculation, and a card with none and no
-    // description its stored source name, else its attribution label's.
+    // The download's Source row reads the same credited sources. A card with none and no
+    // description gives its stored source name, else its attribution label's.
     assert.deepEqual(
         cases.map(([card]) => sourceDetail(card)),
         cases.map(([, , detail]) => detail),

@@ -1,12 +1,11 @@
 /**
  * Screenshots the same routes on two running servers and reports the pixels that differ.
  *
- *   pnpm test:visual --base http://localhost:3201 --head http://localhost:3202
+ * pnpm test:visual --base http://localhost:3201 --head http://localhost:3202
  *
- * Options: `--out <dir>` (default `visual-report`), `--max-pixels <n>` (default 0, the most
- * pixels a capture may differ in outside its masks and noise). Exits 1 when a capture differs,
- * changes size, answers an unexpected status, raises a page error or fails to load, and 2 on
- * bad arguments.
+ * Options: `--out <dir>` (default `visual-report`), `--max-pixels <n>` (default 0). Exits 1 when a
+ * capture differs, changes size, answers an unexpected status, raises a page error or fails to
+ * load, and 2 on bad arguments.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -26,11 +25,9 @@ import { NAVIGATION, ROUTES, VIEWPORTS, type Viewport } from './routes.ts';
 type Capture = {
     name: string;
     viewport: Viewport;
-    // The main document's status on both servers.
     status: number;
     css?: string;
     mask?: string[];
-    // Loads the page and returns the status of the main document.
     open: (page: Page, origin: string) => Promise<number>;
 };
 
@@ -57,7 +54,6 @@ const captures: Capture[] = VIEWPORTS.flatMap((viewport) => [
         open: async (page: Page, origin: string) => {
             const status = await goto(page, new URL(NAVIGATION.start, origin).href);
             await page.evaluate('window.__reseed()');
-            // A hard navigation loads a new document and drops the marker.
             await page.evaluate('window.__clientNavigation = true');
             await Promise.all([
                 page.waitForURL((url) => url.pathname === NAVIGATION.end),
@@ -72,11 +68,9 @@ const captures: Capture[] = VIEWPORTS.flatMap((viewport) => [
     },
 ]);
 
-// Each capture shoots the base twice and the head once. Pixels that differ between the two
-// base shots (hero scenes redraw on timers) are left out of the head comparison, so noise
-// never counts and a real change that touches only those pixels is the one thing missed.
+// Pixels that differ between two shots of the base are left out, so a real change that touches only
+// those is missed.
 
-// Entrance animations and canvas scenes that start after the network goes idle.
 const SETTLE_MS = 1500;
 
 const SEED_RANDOM = `(() => {
@@ -90,8 +84,7 @@ const SEED_RANDOM = `(() => {
     };
 })();`;
 
-// Scroll-driven sections (reveals, cards that move with the scroll) end in the same state
-// only when every capture scrolls the page the same way before the shot.
+// Scroll-driven sections end in the same state only after the same scroll.
 async function scrollThrough(page: Page, step: number): Promise<void> {
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
     for (let y = 0; y < height; y += step) {
@@ -110,8 +103,7 @@ async function shoot(browser: Browser, capture: Capture, origin: string): Promis
         deviceScaleFactor: 1,
     });
     try {
-        // The site picks Studio's example questions and decorative scatter at random, so
-        // each page load starts from the same seed.
+        // The site picks examples and scatter at random, so each page load gets the same seed.
         await context.addInitScript(SEED_RANDOM);
         const page = await context.newPage();
         const pageErrors: string[] = [];

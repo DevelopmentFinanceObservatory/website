@@ -35,7 +35,6 @@ const read: ReadComponent = async (componentId, revision) => {
 };
 
 const NOTE = { kind: 'text', id: 'note', title: 'Note', body: 'Text' };
-// A card saved with its revision: it has `data` where the others have `csv`.
 const SAVED_WITH_REF = {
     ...csvCharts[0],
     csv: undefined,
@@ -43,12 +42,6 @@ const SAVED_WITH_REF = {
     frame: FRAME,
 };
 
-/**
- * The card reference backfill over a migrated database, as the runtime
- * role: a matched card gains `ref` and `frame` and nothing else in the row
- * changes, an unmatched card, a text card, a card that has `ref` and a
- * search share are left as they were, and a second run writes nothing.
- */
 test('the backfill writes ref and frame to matched cards only', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -113,7 +106,6 @@ test('the backfill writes ref and frame to matched cards only', async (t) => {
 
     assert.equal(await writeCardRefs(pool, 'share', 'card0001', sharePatches), 1);
     assert.equal(await writeCardRefs(pool, 'conversation', 'conv0001', conversationPatches), 1);
-    // The cards no longer equal the cards the match read.
     assert.equal(await writeCardRefs(pool, 'share', 'card0001', sharePatches), 0);
     assert.equal(await writeCardRefs(pool, 'conversation', 'conv0001', conversationPatches), 0);
     assert.deepEqual(await patchesOf('conversation', 'conv0001'), []);

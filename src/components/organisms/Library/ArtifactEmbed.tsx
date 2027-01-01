@@ -31,14 +31,11 @@ import {
 
 type ImageState = 'idle' | 'writing' | 'written' | 'failed';
 
-// How long the embed has to write the picture before Download image reports
-// it failed, and how long the line saying it was written stays.
 const IMAGE_TIMEOUT_MS = 20_000;
 const WRITTEN_NOTICE_MS = 4_000;
 
-// The frame's inner height, which the embed code gives the frame on another
-// page while the embed has posted no height of its own. Zero until the frame
-// has laid out.
+// The frame's inner height, which the embed code uses while the embed has posted no height. Zero
+// until the frame has laid out.
 const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => {
     const [height, setHeight] = useState(0);
 
@@ -60,28 +57,14 @@ const useFrameHeight = (frameRef: React.RefObject<HTMLIFrameElement | null>) => 
 };
 
 /**
- * A chart, table, key number or canvas artifact, drawn by its share's embed
- * with a bar under it. `pins` names the frame the page served for each live
- * card, which the embed draws, so the chart shows the values the page's
- * table and download hold (lib/studio/embedHost). The bar says how recent a live artifact's data is,
- * the line the embed draws at its own foot on any other page. The embed
- * hides that line once this page answers its foot (lib/studio/embedHost).
- * A foot that names a share revision, after the embed found a card moved
- * on, puts that revision in this page's address, so a reload pins the
- * current cards.
- * `download`, a single card's data download, comes first in the bar, then
- * Download image, which writes a card's PNG as Studio's card download does.
- * A canvas has no one card to download or photograph and offers neither;
- * each card's data section carries its download. Embed shows the code
- * that puts the share on another page, at its content's natural height plus
- * the embed's live strip, then `embedText`, the text and links a host page
- * keeps in its own HTML, which the page read from its card loads. When
- * `embedText` is not `complete`, opening Embed asks the share's embed text
- * route (`embedFallbackPath`, lib/studio/embedFallback) for it and swaps in
- * the answer when it lands. A failed or incomplete answer is asked again on
- * the next opening and after a few seconds (`useEmbedFallback`). While the
- * text is not complete, the code is its short form, the links without the
- * source line, and the panel and the Copy button say so.
+ * An artifact drawn by its share's embed with a bar under it. `pins` names the frame the page
+ * served for each live card, so that the chart shows the values the page's table and download have.
+ * The embed hides its live line once this page answers its foot (`lib/studio/embedHost`). A foot
+ * that names a share revision puts it in this page's address, so that a reload pins the current
+ * cards.
+ * When `embedText`, the text and links a host page keeps in its HTML, is not `complete`, opening
+ * Embed asks the share's embed text route for it, and again after a failure (`useEmbedFallback`).
+ * Until then the code is its short form, without the source line, and the panel says so.
  */
 const ArtifactEmbed = ({
     shareId,
@@ -139,8 +122,8 @@ const ArtifactEmbed = ({
             setFoot(next);
             frameRef.current?.contentWindow?.postMessage(embedFootAck(), window.location.origin);
 
-            // A card the embed found moved on asks for a reload, which reads
-            // the share's record afresh when the page's entry is older.
+            // A card the embed found moved on asks for a reload, which reads the share's record
+            // afresh when the page's entry is older.
             if (next.revision !== null) {
                 window.history.replaceState(
                     window.history.state,

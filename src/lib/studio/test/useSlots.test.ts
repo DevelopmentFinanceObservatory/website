@@ -1,9 +1,6 @@
 /**
- * `useSlots`, driven through hookRuntime.ts: a card's fit and an arrival
- * that start in the same task both survive, unmount clears the prune timers
- * of a card and a placeholder still fading, and placeholders (`coming`)
- * stand in the rows until their cards take their places. The hook is
- * bundled with `react` aliased to hookRuntime.ts and `@` to `src`.
+ * A card's fit and an arrival that start in the same task must both survive, and unmount clears the
+ * prune timers of a card and a placeholder still fading.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -100,7 +97,6 @@ after(async () => {
 const stat = (id: string): Widget =>
     ({ kind: 'key_number', id, label: id, value: '1', turn: 1 }) as Widget;
 
-// The props the hook reads besides the widgets, held stable across renders.
 const fixed = {
     views: {},
     notes: {},
@@ -146,7 +142,6 @@ test('a card fit and an arrival that start in one task both survive', async () =
     hook.unmount();
 });
 
-// The timers the hook has set and not yet fired or cleared, on mocked time.
 const timersOf = (t: TestContext) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     // The hook stamps a fade with performance.now(), which runs on the mocked
@@ -182,15 +177,12 @@ test('a card and a placeholder taken off fade and are pruned, and unmount clears
 
     await hook.settle();
 
-    // Card b and the placeholders come off and are pruned once their sync's
-    // timer fires.
     props.widgets = [stat('a')];
     props.coming = [];
     hook.result().bump(1);
     await hook.settle();
     assert.equal(hook.result().slots.slots['b']?.leaving, true);
 
-    // The placeholders keep their places while their cards may still land.
     const leaving = () => hook.result().slots.ghosts.map((ghost) => [ghost.id, ghost.leaving]);
 
     assert.deepEqual(leaving(), [
@@ -209,7 +201,6 @@ test('a card and a placeholder taken off fade and are pruned, and unmount clears
     assert.deepEqual(Object.keys(hook.result().slots.slots), ['a']);
     assert.deepEqual(hook.result().slots.ghosts, []);
 
-    // A timer still pending at unmount is cleared there.
     props.widgets = [];
     hook.result().bump(2);
     await hook.settle();
@@ -218,23 +209,17 @@ test('a card and a placeholder taken off fade and are pruned, and unmount clears
     assert.equal(pending.size, 0);
 });
 
-// The harness's running line announcing a key number (s1.0) and a line
-// chart (s1.1) in page turn 2, as the stream gives them to the canvas.
 const read = <T>(name: string): T =>
     JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')) as T;
 const line = read<StudioFrame>('event-24-activity-step-coming-cards.json');
 const approved = read<StudioFrame>('event-16-plan-approved.json');
 const shown = (state: ComingState) =>
     comingCards(state.announced, plannedCards({ state, waiting: null, cards: [] }));
-// The titles are long enough for the key number's outline to stand level with the
-// chart's.
 const announced = (): readonly ComingCard[] =>
     shown(comingAfter(NO_COMING, line, 2)).map((ghost) => ({
         ...ghost,
         title: `${ghost.title}, as the donors reported it to the OECD`,
     }));
-// A second line of the turn: a line chart and two key numbers, the second of
-// which stacks under the first beside the chart.
 const stacking = {
     ...line,
     step_id: 's2',
@@ -245,11 +230,8 @@ const stacking = {
     ],
 } as StudioFrame;
 
-// A card of `turn`, naming the placeholder it fills as useChat's TurnWidget does.
-// A note of a few lines.
 const NOTE = 'The figures are net of repayments. '.repeat(10);
 
-// A key number as tall as most, which a narrow chart can stand level with.
 const card = (id: string, turn: number, placeholderId?: string): Widget =>
     ({
         kind: 'key_number',
@@ -277,7 +259,6 @@ type Props = {
 const ghostBoard = (props: Props) =>
     renderHook(() => {
         const [, bump] = useState(0);
-        // The turn useChat stamps on each card (TurnWidget).
         const turns = Object.fromEntries(
             props.widgets.flatMap((widget) => {
                 const { turn } = widget as { turn?: number };
@@ -315,7 +296,6 @@ const apart = (ids: string[], h = 8): Pick<Props, 'initialLayout' | 'initialOrde
     initialOrder: ids.map((id) => [[id]]),
 });
 
-// One stable save callback per props object.
 const savers = new WeakMap<Props, (saved: unknown) => void>();
 const saving = (props: Props) => {
     let save = savers.get(props);
@@ -342,7 +322,6 @@ test('a card lands on the line its placeholder held, and only it is quiet', asyn
     const props: Props = {
         widgets: [card('a', 1)],
         coming: shown(comingAfter(comingAfter(NO_COMING, line, 2), stacking, 2)),
-        // Too narrow for the second line's chart to join the first line's row.
         viewCols: 54,
     };
     const hook = ghostBoard(props);
@@ -356,10 +335,6 @@ test('a card lands on the line its placeholder held, and only it is quiet', asyn
 
     assert.ok(stat0 && chart1 && last);
 
-    // The key number lands in s1.0, the line chart's placeholder is taken
-    // by a key number (another kind), and the last key number lands, in
-    // the update that drops all three. Another card of the turn names no
-    // placeholder.
     props.widgets = [
         card('a', 1),
         card('k', 2, 's1.0'),
@@ -378,11 +353,9 @@ test('a card lands on the line its placeholder held, and only it is quiet', asyn
     assert.deepEqual(where(after.rows.rows, 'k'), stat0);
     assert.deepEqual(order.slice(0, 3), ['a', 'k', 'n']);
     assert.ok(order.indexOf('s') < order.indexOf('o'));
-    // A card of another kind is sized as its own kind, not as its outline was.
     assert.ok(Math.abs(after.rows.size['n']!.w - after.rows.size['k']!.w) <= 1);
     assert.ok(['k', 'n'].every((id) => after.claimed.has(id)));
     assert.equal(after.claimed.has('o'), false);
-    // Each outline fades under the card that took its place.
     assert.deepEqual(
         after.ghosts
             .filter((ghost) => ghost.id.startsWith('s1.'))
@@ -413,8 +386,6 @@ test('a card naming a placeholder the board does not hold arrives as any card do
 });
 
 test("a placeholder id a card of an earlier turn named stands again for a later turn's card", async () => {
-    // Turn 1 drew `old` from step s1's first placeholder, and turn 2's line
-    // announces placeholders under the same ids.
     const props: Props = { widgets: [card('old', 1, 's1.0')], coming: announced() };
     const hook = ghostBoard(props);
 
@@ -441,7 +412,6 @@ test('a card that redraws a card in its place leaves its placeholder where it st
     const outline = hook.result().slots.ghosts.find((ghost) => ghost.id === 's1.0');
 
     assert.ok(outline);
-    // The answer redraws `a` as `a2`, which names turn 2's first placeholder.
     props.widgets = [card('a2', 2, 's1.0')];
     props.replacedIds = { a2: 'a' };
     hook.result().bump(1);
@@ -461,10 +431,29 @@ test('a card that redraws a card in its place leaves its placeholder where it st
     hook.unmount();
 });
 
+test('a card lands in its placeholder in the update that takes the card beside it off', async () => {
+    const props: Props = {
+        widgets: [card('a', 1), card('b', 2)],
+        coming: announced().filter((ghost) => ghost.id === 's1.0'),
+    };
+    const hook = ghostBoard(props);
+
+    await hook.settle();
+
+    assert.deepEqual(hook.result().slots.rows.rows, [[['a'], ['b'], ['coming:2:s1.0']]]);
+    props.widgets = [card('k', 2, 's1.0')];
+    props.coming = [];
+    hook.result().bump(1);
+    await hook.settle();
+
+    const { rows } = hook.result().slots;
+
+    assert.deepEqual(rows.rows, [[['k']]]);
+    assert.deepEqual(Object.keys(rows.size), ['k']);
+    hook.unmount();
+});
+
 test('a turn whose placeholders change ids in one update keeps its place', async () => {
-    // A running plan's planned placeholder for turn 2 stands between a card
-    // of turn 1 and a note with no turn. Its drawing line then retires it
-    // for the announced placeholders in one update.
     const running = comingAfter(NO_COMING, approved, 2);
     const planned = 'coming:2:planned:plan_01j9ze2k7c/s3';
     const note: Widget = { kind: 'text', id: 'text-1', title: 'Note', body: NOTE };
@@ -477,7 +466,6 @@ test('a turn whose placeholders change ids in one update keeps its place', async
     await hook.settle();
     assert.deepEqual(hook.result().slots.rows.rows, [[['a'], ['text-1'], [planned]]]);
 
-    // The reader moves the note after the outline, in the same row.
     hook.result().slots.update((rows) =>
         moveTo(rows, 'text-1', { type: 'cell', row: 0, index: 2 }),
     );
@@ -494,9 +482,6 @@ test('a turn whose placeholders change ids in one update keeps its place', async
     hook.unmount();
 });
 
-// The outline of turn 2's expected chart, and the state a line announcing
-// `entries` leaves in its place. The harness's line announces a key number,
-// then a line chart.
 const searching = { ...line, step_id: 's0', tool: 'search', coming: undefined } as StudioFrame;
 const guess = (frame = read<StudioFrame>('event-25-activity-step-expected-cards.json')) =>
     comingAfter(comingAfter(NO_COMING, frame, 2), searching, 2);
@@ -508,7 +493,6 @@ test("an expected card's outline and what takes its place change only the line t
     timersOf(t);
 
     const note: Widget = { kind: 'text', id: 'text-1', title: 'Note', body: NOTE };
-    // The first two charts fill a line, which the note's line follows.
     const held = [plot('a', 1), plot('b', 1), note];
     const cases: { name: string; change: Partial<Props>; lands: string[] }[] = [
         {
@@ -581,8 +565,6 @@ test("an expected card's outline and what takes its place change only the line t
 
         const { ghosts, claimed } = hook.result().slots;
 
-        // The element that drew the outline draws the first announced card in
-        // its place, or fades: under the card that landed, or with none.
         assert.deepEqual(
             ghosts
                 .filter((ghost) => ghost.mark === stood.mark)
@@ -599,7 +581,6 @@ test("an expected card's outline and what takes its place change only the line t
             change.coming?.length ? 0 : 1,
             name,
         );
-        // A chart as expected lands with nothing moving.
         if (name === 'a chart as expected') {
             assert.deepEqual(rectOf(lands[0]!), [stood.col, stood.row, stood.w, stood.h], name);
         }
@@ -646,8 +627,6 @@ test('a card that comes an update after its placeholder ended takes its place, a
     assert.equal(stood.length, 2);
     assert.deepEqual(await step({ coming: [line('w.1')] }, 2), stood);
     assert.deepEqual(await step({ widgets: cards.slice(0, 1) }, 3), stood);
-    // The next batch is announced before the last card of this one is on the
-    // canvas.
     assert.deepEqual(await step({ coming: [] }, 4), stood);
     assert.deepEqual(await step({ coming: [line('x.0')] }, 5), stood);
     assert.deepEqual(await step({ widgets: cards }, 6), stood);
@@ -717,7 +696,6 @@ test('several expected cards hand over to the announced ones in order, and the d
         return { stood: stood.map(({ mark }) => mark), ghosts };
     };
 
-    // Three that become one: the first is the card, and the rest leave.
     const fewer = await step(3, [chart1]);
 
     assert.deepEqual(marksOf(fewer.ghosts), [
@@ -726,7 +704,6 @@ test('several expected cards hand over to the announced ones in order, and the d
         ['expected.2', fewer.stood[2], true],
     ]);
 
-    // One that becomes two: the first is the card, and the next comes after.
     const more = await step(1, [stat1, chart1]);
 
     assert.deepEqual(marksOf(more.ghosts).slice(0, 1), [['s1.0', more.stood[0], false]]);
@@ -777,7 +754,6 @@ test('a question asked about a card gets no outline where that pushes rows down,
         expecting: [[['a']], [['text-1']]],
         announcing: [[['a'], ['coming:2:s1.0']], [['text-1']]],
     });
-    // Where the line keeps its height it pushes nothing down, so it stands.
     assert.deepEqual(await rowsOf('a', 12), {
         expecting: [[['a'], ['coming:2:expected.0']], [['text-1']]],
         announcing: [[['a'], ['coming:2:s1.0']], [['text-1']]],
@@ -813,7 +789,6 @@ test('an outline left out when it came stays out once the rows below its card go
 test("a turn's placeholders start after the card it was asked about, through its replacement and a plan's approval", async (t) => {
     timersOf(t);
 
-    // Turn 2 asks about `a`, which a card change then redraws as `a2`.
     const note: Widget = { kind: 'text', id: 'text-1', title: 'Note', body: NOTE };
     const props: Props = {
         widgets: [card('a', 1), note],
@@ -833,13 +808,10 @@ test("a turn's placeholders start after the card it was asked about, through its
     await hook.settle();
     await step({ widgets: [card('a2', 1), note], replacedIds: { a2: 'a' } }, 1);
 
-    // The waiting plan's outlines stand beside the replacement, above the note.
     assert.deepEqual(await step({ coming: announced() }, 2), [
         [['a2'], ['coming:2:s1.0'], ['coming:2:s1.1']],
         [['text-1']],
     ]);
-    // On approval the turn has no placeholder for a moment, and the running
-    // plan's outline stands where the waiting ones stood.
     await step({ coming: [] }, 3);
     t.mock.timers.tick(LAND_MS);
     assert.deepEqual(await step({}, 4), [[['a2']], [['text-1']]]);
@@ -921,7 +893,6 @@ test('a card of another size than its outline stands as it would with no outline
         assert.deepEqual(corners(hook), corners(alone), name);
         alone.unmount();
 
-        // The outline fades, under its card where the card took its place.
         const taken = claimed.has(widget.id);
 
         assert.deepEqual(
@@ -1033,7 +1004,6 @@ test('a placeholder of no kind keeps the size and the line of the one it follows
         assert.deepEqual(lay(), before, id);
     }
 
-    // A placeholder of a known kind takes its own size there.
     props.coming = [outlineOf('c', 'line_chart', 2)];
     hook.result().bump(9);
     await hook.settle();
@@ -1087,7 +1057,6 @@ test('a card that needs more than its outline has its line packed again, once', 
 
             assert.deepEqual([col, row], [0, 0], label);
             assert.ok(w! >= min, `${label}: ${w} cells`);
-            // Its own measurement leaves both where they are.
             hook.result().slots.fitCard('w', {
                 rows: 20,
                 width: w!,
@@ -1186,7 +1155,6 @@ test('a save while placeholders stand holds no placeholder and no hole, and outl
 
     const outlined = props.saves!.length;
 
-    // A card of a later turn lands after the outlines.
     props.widgets = [card('a', 1), card('b', 3)];
     hook.result().bump(2);
     await hook.settle();
@@ -1198,7 +1166,6 @@ test('a save while placeholders stand holds no placeholder and no hole, and outl
     assert.deepEqual(saved.order, [[['a']], [['b']]]);
     assert.equal(saved.layout['b']?.row, hook.result().slots.rows.size['a']!.h + 1);
 
-    // The outlines leaving writes nothing.
     props.coming = [];
     hook.result().bump(3);
     await hook.settle();
@@ -1265,7 +1232,6 @@ test('Undo after Tidy gives back the height a card wider than the view was drawn
     });
 
     await hook.settle();
-    // Drawn at 30 cells, the chart needs 18 rows. It reports once for a width.
     hook.result().slots.fitCard('w', {
         rows: 18,
         width: 30,
@@ -1294,7 +1260,6 @@ test('Undo after Tidy gives back the height a card wider than the view was drawn
 
 test('Undo leaves out an expected outline that would move a card, for the rest of its turn', async () => {
     const charts = ['a', 'b', 'c'].map((id) => plot(id, 1));
-    // The cards it would have moved go after Undo, or in the same update.
     for (const together of [false, true]) {
         const props: Props = {
             widgets: charts,
@@ -1365,13 +1330,28 @@ test('a board saved with a chart held under its least width opens with every car
         [0, 0, 22],
         [23, 0, 14],
     ]);
-    // With no card after it, it stands as it was left too.
     assert.deepEqual((await widthsOf([[['k'], ['w']]]))[0], [15, 0, 22]);
 });
 
+test('a card the saved rows do not name opens at its saved size', async () => {
+    const { initialLayout } = apart(['a', 'b'], 9);
+    const hook = ghostBoard({
+        widgets: [card('a', 1), card('b', 1)],
+        coming: [],
+        initialLayout,
+        initialOrder: [[['a']]],
+    });
+
+    await hook.settle();
+
+    const { rows, size } = hook.result().slots.rows;
+
+    assert.deepEqual(rows.flat(2), ['a', 'b']);
+    assert.deepEqual([size['b']?.w, size['b']?.h], [14, 9]);
+    hook.unmount();
+});
+
 test('on a phone every card and outline fills the column, a fading one too', async () => {
-    // Its title and legend leave its plot little of the height a key number of
-    // another question is raised to, so the packer narrows it.
     const tall = plot('c', 2, {
         title: 'Aid by donor, as the donors reported it to the OECD in 2024',
     });
@@ -1395,7 +1375,6 @@ test('on a phone every card and outline fills the column, a fading one too', asy
 
     await hook.settle();
     assert.deepEqual(drawn(), all);
-    // Their own widths are narrower, so a wider view still packs by those.
     assert.ok(['n', 'c'].every((id) => hook.result().slots.rows.size[id]!.w < 21));
 
     Object.assign(props, { widgets: [], coming: [] });
@@ -1453,7 +1432,6 @@ test("a key number's outline in the place of a chart's stands at its own height"
 });
 
 test('a card too short for the line its outline held has that line packed again', async () => {
-    // A table's outline stands taller than a two-line key number is raised.
     const coming = announced().map((ghost) =>
         ghost.type === 'stat_card' ? ghost : { ...ghost, type: 'table' as const },
     );
@@ -1517,7 +1495,6 @@ test('Tidy packs a placeholder as its card, and finds nothing on a board just fi
     assert.equal(hook.result().slots.actions.tidy(), 'changed');
     await hook.settle();
     assert.equal(right(), 56);
-    // Gather waits while its turn has placeholders standing.
     assert.equal(hook.result().slots.actions.canGather(['a']), false);
     hook.unmount();
 });
@@ -1539,7 +1516,6 @@ test('a new view width packs every line but the reader’s, in one change', asyn
 
     props.viewCols = 46;
     hook.result().bump(1);
-    // The rows are drawn at the width they were packed for until they are packed.
     assert.deepEqual(corners(), wide);
     await hook.settle();
 
@@ -1552,8 +1528,6 @@ test('a new view width packs every line but the reader’s, in one change', asyn
 });
 
 test('an outline arriving after Tidy keeps Undo, which keeps the outline, and its card lands in it', async () => {
-    // Key numbers of turns 1 and 2 on rows of their own, which Tidy merges
-    // into one row, so the running turn's outlines land beside them there.
     const props: Props = {
         widgets: [card('a', 1), card('b', 2)],
         coming: [],
@@ -1561,8 +1535,6 @@ test('an outline arriving after Tidy keeps Undo, which keeps the outline, and it
         ...apart(['a', 'b']),
     };
     const hook = ghostBoard(props);
-    // The same board with no Tidy, where the outlines land beside the card of
-    // their turn.
     const plain = ghostBoard({ ...props, coming: announced() });
     const rectsOf = (ids: string[]) =>
         ids.map((id) => {
@@ -1616,7 +1588,6 @@ test('an outline arriving after Tidy keeps Undo, which keeps the outline, and it
 });
 
 test("a reader's change to a card's rows ends Undo, marks the card and keeps the tidied rows", async () => {
-    // Key numbers of turns 1 and 2 on rows of their own, which Tidy merges.
     const hook = ghostBoard({
         widgets: [card('a', 1), card('b', 2)],
         coming: [],
@@ -1684,7 +1655,6 @@ test('a placeholder takes the place of one whose cards are overdue, which leaves
 
     await hook.settle();
     await step({ coming: [] }, 1);
-    // A card of another turn starts the wait for overdue placeholders again.
     t.mock.timers.tick(LAND_MS - 50);
     await step({ widgets: [card('a', 1), card('b', 1)] }, 2);
     t.mock.timers.tick(LAND_MS - 50);
@@ -1767,7 +1737,6 @@ test('every drop leaves the board as its preview drew it', async () => {
         first.unmount();
     }
 
-    // The boards hold drops that change more than the place of the card.
     assert.ok(repacked > 20, `${repacked}`);
 });
 
@@ -1810,7 +1779,6 @@ test('a reload keeps the marks the reader made, and claims no line the packer la
 
     assert.deepEqual(marks(again), []);
 
-    // A save without the field has the marks read from its widths.
     const { layout, order, pads } = laid;
     const guessed = await reopened(lone, { layout, order, pads });
 
@@ -1849,7 +1817,6 @@ test('a board and its reopened copy answer a new view width the same way', async
         widgets: Widget[];
         from: number;
         acts?: ((rows: RowsState) => RowsState)[];
-        // The rows at 80 cells, where the case names them.
         wide?: string[][][];
     }[] = [
         {
@@ -1963,7 +1930,6 @@ test('a card that comes in an outline is marked as landing while its wipe runs, 
     await hook.settle();
     assert.deepEqual(landing(), ['k1']);
 
-    // Another card's coming does not hold the first one's mark.
     t.mock.timers.tick(WIPE_MS - 100);
     props.widgets = [...props.widgets, card('k2', 2, 'x')];
     hook.result().bump(2);
@@ -1987,7 +1953,6 @@ test('a card’s landing mark lasts for its whole wipe after a render that takes
 
     t.mock.method(performance, 'now', () => Date.now() + spent);
 
-    // Each render reads the anchors, and takes `slow` ms.
     const props: Props = {
         widgets: [],
         coming: [outlineOf('k', 'stat_card', 1)],

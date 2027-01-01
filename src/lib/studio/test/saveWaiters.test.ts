@@ -41,7 +41,6 @@ test('a refused save settles its waiters false once no other save of it is in fl
     await failing;
     assert.deepEqual(heard, [['failing', false]]);
 
-    // A refused save with a later one that lands settles true.
     const landing = waiters.wait('conv_landing');
     const refused = waiters.sending('conv_landing');
     const taken = waiters.sending('conv_landing');
@@ -59,7 +58,6 @@ test("each snapshot carries the page's writer and a sequence number that grows",
         [1, 2, 3].map((saveSeq) => ({ saveWriter: 'writer_a', saveSeq })),
     );
 
-    // Another page load mints its own writer.
     const { saveWriter } = createSaveStamp()();
 
     assert.notEqual(saveWriter, createSaveStamp()().saveWriter);

@@ -1,7 +1,6 @@
 /**
- * `catalogueLoader.ts`: a 200 catalogue is cached for five minutes under its
- * path. Any other answer is not cached, and the loader itself holds off for
- * a minute before it reads again.
+ * Any answer but a 200 is not cached, and the loader itself holds off for a minute before it reads
+ * again.
  */
 import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
@@ -19,7 +18,6 @@ process.env.SEARCH_API_BASE = 'https://apis.example.org';
 
 const emptyOrigin = { indicators: 0, datasets: 0, publishers: 0 };
 
-// The catalogue as the API serves it, with the counts by origin the site does not read.
 const served = (): Response =>
     Response.json(
         {

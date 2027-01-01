@@ -26,8 +26,7 @@ import {
     type SchemaResolver,
 } from '@/lib/docs/reference/requestSample';
 
-// The core highlighter with the four languages the samples and responses use,
-// where `fumadocs-core/highlight/shiki/full` would ship every grammar.
+// Four languages alone, where `fumadocs-core/highlight/shiki/full` would ship every grammar.
 const shikiFactory = createShikiFactory({
     init: () =>
         createHighlighterCore({
@@ -42,8 +41,8 @@ const shikiFactory = createShikiFactory({
         }),
 });
 
-// A sample leaves out an Authorization header whose value is only the scheme:
-// the key field is empty, and the API treats an empty bearer as no key.
+// The key field is empty, and the API treats an empty bearer as no key, so a sample leaves out an
+// Authorization header whose value is only the scheme.
 const withoutEmptyBearer = (generator: CodeUsageGenerator): CodeUsageGenerator => ({
     ...generator,
     generate: (data, context) =>
@@ -77,10 +76,9 @@ for (const [id, generator] of Object.entries(GENERATORS)) {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-// Fumadocs hands `generateCodeSamples` the operation from its magic proxy of
-// the document (@scalar/json-magic), which reads a `$ref` node's target
-// through `$ref-value`. Keys beside `$ref` win over the target's, as in
-// Fumadocs' own `doc.resolve`, which DocsTryIt passes to requestExample.
+// Fumadocs hands `generateCodeSamples` the operation from its magic proxy of the document
+// (`@scalar/json-magic`), which reads a `$ref` node's target through `$ref-value`. Keys beside
+// `$ref` win over the target's, as in Fumadocs' `doc.resolve`.
 const resolveRef: SchemaResolver = (node) => {
     if (!isRecord(node) || typeof node.$ref !== 'string') {
         return node;
@@ -92,10 +90,8 @@ const resolveRef: SchemaResolver = (node) => {
     return isRecord(target) ? { ...target, ...Object.fromEntries(siblings) } : target;
 };
 
-// The operation's first JSON media type and the body the Try-it box starts
-// from for it (DocsTryIt picks the media type the same way). Fumadocs' own
-// sample fills strings with "string" and leaves out the discriminator of a
-// union, which the API refuses.
+// The body the Try-it box starts from, for the same media type DocsTryIt picks. Fumadocs' sample
+// fills strings with "string" and leaves out the discriminator of a union, which the API refuses.
 const tryItBody = (
     operation: OperationObject,
 ): { bodyMediaType: string; body: unknown } | undefined => {
@@ -118,11 +114,9 @@ const tryItBody = (
 
 const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-// Every operation replaces the registry's samples with ones that call the
-// Try-it box's starting path and query and send its starting body. Fumadocs
-// builds `data.url` by joining the server and its own pathname, which puts
-// "string" where a required parameter has no example; the samples swap that
-// pathname for the box's (requestTarget), placeholders included.
+// The samples call the Try-it box's starting path, query and body. Fumadocs builds `data.url` with
+// its pathname, which has "string" where a required parameter has no example, so the samples swap
+// that pathname for the box's (`requestTarget`).
 const generateCodeSamples = ({
     path,
     operation,
@@ -158,11 +152,9 @@ type ExampleLayout = NonNullable<
     NonNullable<OpenAPIRenderOptions['content']>['renderAPIExampleLayout']
 >;
 
-// Fumadocs' sample column (the default layout of renderAPIExampleLayout) lets
-// the request and response panels shrink together inside the sticky column,
-// which leaves the request a few lines high. The request panel keeps its
-// code's height up to 24rem and scrolls beyond; the response panel takes what
-// is left.
+// Fumadocs' default layout lets both panels shrink together inside the sticky column, which leaves
+// the request a few lines high. Here the request panel keeps its code's height up to 24rem, and the
+// response panel takes what is left.
 const renderAPIExampleLayout: ExampleLayout = ({ selector, usageTabs, responseTabs }) => (
     <div className="prose-no-margin flex min-h-0 flex-col">
         {selector}
@@ -171,8 +163,8 @@ const renderAPIExampleLayout: ExampleLayout = ({ selector, usageTabs, responseTa
     </div>
 );
 
-// Fumadocs OpenAPI's section labels in sentence case. A key is the English
-// label and, in brackets, the note its component passes to useTranslations.
+// Fumadocs OpenAPI's section labels in sentence case. A key is the English label and, in brackets,
+// the note its component passes to `useTranslations`.
 const LABELS: Record<string, string> = {
     'Request Body(operation page)': 'Request body',
     'Response Body(operation page)': 'Response body',
@@ -185,14 +177,10 @@ const LABELS: Record<string, string> = {
     'Example Response(operation page)': 'Example response',
 };
 
-/**
- * One operation of the API reference: Fumadocs OpenAPI's page with its code
- * samples in curl, JavaScript and Python, highlighted in the docs code theme,
- * and the Try-it box (DocsTryIt) in place of Fumadocs' playground. The box
- * sends each call through the page's `proxyUrl` (src/app/api/docs/playground)
- * with the reader's cookies, so the call is counted against the reader's own
- * visitor allowance as a direct call from the site would be.
- */
+/** One operation of the API reference, with the Try-it box (DocsTryIt) in place of Fumadocs'
+ *  playground. The box sends each call through the page's `proxyUrl` with the reader's cookies, so
+ *  the call is counted against the reader's visitor allowance, as a direct call from the site would
+ *  be. */
 const OpenApiPage = createOpenAPIPageBase({
     highlighter: createShikiHighlighter(() => shikiFactory.getOrInit(), {
         themes: { light: dfoCodeTheme },

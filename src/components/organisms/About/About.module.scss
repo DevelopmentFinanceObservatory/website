@@ -2,8 +2,7 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// The landing's own measurements, kept: a narrow column parked right of
-// centre, with the panels stepping back out into the left margin.
+// A narrow column right of centre, with the panels stepping out into the left margin.
 $about-col: rem(386);
 $about-step-out: rem(360);
 $about-step-in: rem(101);
@@ -17,8 +16,7 @@ $about-step-in: rem(101);
     background-color: var(--color-bg);
 }
 
-// --- The web behind the prose -----------------------------------------------
-// Fixed: the field holds still while the page scrolls past it.
+// Fixed: the field stays still while the page scrolls past it.
 
 .textNet {
     position: fixed;
@@ -28,15 +26,11 @@ $about-step-in: rem(101);
     width: calc(55% + 10vw);
     height: calc(100svh + 24svh);
 
-    // Parked a whole hero below its resting place and slid up as the hero
-    // scrolls away, so the field arrives with the prose rather than sitting
-    // behind the hero.
+    // Slid up as the hero scrolls away, so the field arrives with the prose.
     translate: 0 var(--about-net-offset, 100vh);
     pointer-events: none;
 
-    // A soft veil over the field's right edge, where the prose begins: the
-    // dots behind the text go quiet without a visible boundary, so the mask
-    // feathers it in from the left.
+    // A veil where the prose begins, feathered in from the left.
     &::after {
         content: "";
         position: absolute;
@@ -61,15 +55,10 @@ $about-step-in: rem(101);
     height: 100%;
 }
 
-// --- The rule ---------------------------------------------------------------
-// Runs the height of the page at the column's left edge, filling from the
-// top as the reader descends.
-
 .rule {
     position: fixed;
 
-    // Pinned to the prose block's own rect: the rule spans exactly the
-    // text, starting below the hero and ending with the last panel.
+    // Pinned to the prose block's rect, so the rule spans exactly the text.
     top: var(--about-rule-top, 100vh);
     left: rem(1108);
     z-index: 2;
@@ -85,8 +74,6 @@ $about-step-in: rem(101);
     pointer-events: none;
 }
 
-// --- The staircase ----------------------------------------------------------
-
 .body {
     position: relative;
     z-index: 1;
@@ -98,14 +85,11 @@ $about-step-in: rem(101);
     @include page-band(rem(30));
 }
 
-// The column sits just past the middle of the page; everything else is
-// measured against it.
 .col {
     width: $about-col;
     margin-left: 50%;
 }
 
-// A step marker: charcoal pill, mono, like the design's numbering.
 .step,
 .stepSmall {
     @include font-size(11px, 1);
@@ -137,10 +121,7 @@ $about-step-in: rem(101);
 }
 
 .title {
-    // 0.9, not the 0.74 the landing's stylesheet names: there each line is a
-    // padded block whose negative margins COLLAPSE against its neighbour, so
-    // the rendered step comes out at 0.9 of the size. Without that machinery
-    // the honest way to land in the same place is to say so.
+    // The landing names 0.74, but its collapsing margins bring the rendered step to 0.9.
     @include font-size(44px, 0.9);
 
     margin-bottom: rem(33);
@@ -196,8 +177,6 @@ $about-step-in: rem(101);
     letter-spacing: -0.01em;
 }
 
-// --- Panels -----------------------------------------------------------------
-
 .panelGroup {
     display: flex;
     flex-direction: column;
@@ -213,8 +192,7 @@ $about-step-in: rem(101);
     gap: 1px;
 }
 
-// Panels that are their own block (not inside a group) carry the column's
-// own placement before stepping out.
+// Panels outside a group need the column's placement before stepping out.
 .panelNear {
     width: $about-col;
     margin-left: 50%;
@@ -225,8 +203,6 @@ $about-step-in: rem(101);
     transform: translateX(-$about-step-out);
 }
 
-// The frosted slab every part of a panel sits on — the number, the title
-// and the copy alike.
 .stat,
 .panelTitle,
 .panel > .panelBody {
@@ -277,22 +253,13 @@ $about-step-in: rem(101);
     padding: rem(6) rem(12);
 }
 
-// --- Narrow screens ---------------------------------------------------------
-// The staircase is a desktop conceit: below it everything is one column and
-// the offsets are dropped, exactly as the landing does.
-
-// --- Narrow screens ----------------------------------------------------------
-// The landing's own cascade: below the desktop grid the staircase unfolds
-// into a left/right zigzag (the second panel of a pair swings to the right
-// edge instead of stepping further left), the field and the rule go away,
-// and the type steps down twice — once for tablets, again for phones.
+// Below desktop the staircase unfolds into a left/right zigzag, and the field and the rule go away.
 
 @include breakpoint(not-desktop) {
     .section {
         padding-bottom: rem(160);
     }
 
-    // The field and the rule belong to the wide layout only.
     .textNet,
     .rule {
         display: none;
@@ -316,8 +283,7 @@ $about-step-in: rem(101);
         align-items: flex-start;
     }
 
-    // The zigzag: the pair's second panel goes to the right edge rather than
-    // stepping further into a margin that no longer exists.
+    // The pair's second panel goes to the right edge.
     .panelFar,
     .panelGroup > .panel:nth-child(2) {
         align-self: flex-end;
@@ -348,7 +314,6 @@ $about-step-in: rem(101);
         max-width: 90%;
     }
 
-    // A panel is inset from the edge; everything inside it fills the panel.
     .lead,
     .stat,
     .panel {

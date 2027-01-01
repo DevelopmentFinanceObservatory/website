@@ -13,12 +13,8 @@ import { type Half, sourceDatasetCount, sourceHref } from '@/lib/studio/dataAvai
 type DataAvailabilityPanelProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    /** the search catalogue's counts */
     counts: Half<CatalogueCounts>;
-    /** the Sources page's publisher list */
     sources: Half<PublisherOption[]>;
-    // Start a canvas on the data-availability question. Null past the guest
-    // wall, where there is nothing to start, so the action is left out.
     onAsk: (() => void) | null;
 };
 
@@ -26,17 +22,11 @@ const isPending = (half: Half<unknown>): boolean =>
     half.status === 'unread' || half.status === 'reading';
 
 /**
- * The landing's "What data is available?" drawer. From the search
- * catalogue's counts it shows the scope line, the aid line, and the
- * indicator and dataset tiles. Below them comes the Sources page's publisher
- * list, each publisher with its dataset count and a link to that page with
- * the publisher picked. Each half shows its own placeholder until it
- * arrives, and a failed half shows as empty. The footer links to the Sources
- * page and offers a canvas where the agent answers questions about the data.
+ * The landing's "What data is available?" drawer. Each half shows its placeholder until it arrives,
+ * and a failed half shows as empty.
  *
- * Every link here sets `prefetch={false}` because /data/sources is
- * force-dynamic, and a viewport prefetch renders it in full, one graph read
- * per link.
+ * Every link here sets `prefetch={false}` because /data/sources is force-dynamic, and a viewport
+ * prefetch renders it in full, one graph read per link.
  */
 const DataAvailabilityPanel = ({
     open,
@@ -71,9 +61,8 @@ const DataAvailabilityPanel = ({
                 </nav>
             }
         >
-            {/* One live region covers both halves. Each placeholder is swapped
-                for its content when its read settles, and the region reads
-                the change out once neither half is pending. */}
+            {/* One live region covers both halves, and reads the change out once neither is
+                pending. */}
             <div
                 className={styles.body}
                 aria-live="polite"

@@ -12,17 +12,12 @@ type ExploreLinkProps = {
     view: ExploreView;
     children: React.ReactNode;
     className?: string;
-    /** Marks the link as the screen on show. */
     current?: boolean;
 };
 
-/**
- * A link to an Explore view. Inside GraphExplorer a plain click moves within
- * the page through history and a modified click (new tab, new window)
- * follows the href. A plain anchor keeps Next from prefetching the dynamic
- * page for every link. Outside it (the sheet pages) the link navigates to
- * the Explore page. Either way it keeps the carried parameters.
- */
+/** A link to an Explore view that keeps the carried parameters. Inside GraphExplorer a plain click
+ *  moves within the page through history. A plain anchor keeps Next from prefetching the dynamic
+ *  page for every link. */
 export const ExploreLink = ({ view, children, className, current }: ExploreLinkProps) => {
     const navigation = useOptionalExplore();
     const carried = useCarried();
@@ -67,22 +62,16 @@ export const ExploreLink = ({ view, children, className, current }: ExploreLinkP
     );
 };
 
-/** The tag text and the origin's name in its title, for the origins that get a tag. */
 const ORIGIN_TAGS: ReadonlyMap<string, { readonly text: string; readonly name: string }> = new Map([
     ['base', { text: 'base', name: 'base Data Commons' }],
     ['un_system', { text: 'UN', name: 'the UN System Data Commons' }],
 ]);
 
-/** The tag a DFO term carries among the terms of an outside dataset (TermLink's `home`). */
 const DFO_TAG = { text: 'DFO', name: 'the DFO' };
 
-/**
- * The origin tag after a name, from its `declared_by`: "base" for base Data
- * Commons, "UN" for the UN System Data Commons, and nothing for any other
- * origin. The DFO gets "DFO" only when `dfo` is set. Its title reads
- * "Declared by …" for a term and "Data from …" for a `dataset`. A leading
- * space separates it from the name.
- */
+/** The origin tag after a name, from its `declared_by`, for base Data Commons and the UN System
+ *  Data Commons. The DFO gets "DFO" only when `dfo` is set. A leading space separates the tag from
+ *  the name. */
 export const OriginTag = ({
     declaredBy,
     dataset = false,
@@ -92,7 +81,6 @@ export const OriginTag = ({
     declaredBy: string | null | undefined;
     dataset?: boolean;
     dfo?: boolean;
-    /** Punctuation that follows the tag, kept on the tag's line. */
     trail?: string;
 }) => {
     const tag = dfo && declaredBy === 'dfo' ? DFO_TAG : ORIGIN_TAGS.get(declaredBy ?? '');
@@ -117,21 +105,13 @@ export const OriginTag = ({
     );
 };
 
-/** True when a term of `origin` differs from `home`, a dataset's origin (null for the DFO's). */
 const differsFromHome = (origin: string | null, home: 'base' | 'un_system' | null): boolean =>
     origin === 'dfo' ? home !== null : origin !== home;
 
-/**
- * A term or dataset by its label, or by `name` where the caller names it,
- * linking to its view: `?dataset=` for a dataset, `?node=` for anything
- * else, with the origin tag on a term base Data Commons or the UN System
- * Data Commons declares, or whose usage document names it (`termOrigin`).
- * With `home`, the origin of the dataset whose terms the link sits among
- * (null for a DFO dataset), the tag shows only where the term's origin
- * differs from it, and a DFO term among an outside dataset's terms is
- * tagged "DFO". `trail` punctuation follows the tag with no break or space
- * before it.
- */
+/** A term or dataset by its label, or by `name`, linking to its view. `home` is the origin of the
+ *  dataset whose terms the link sits among (null for a DFO dataset): the tag then shows only where
+ *  the term's origin differs from it. `trail` punctuation follows the tag with no break or space
+ *  before it. */
 export const TermLink = ({
     id,
     name,
@@ -143,7 +123,6 @@ export const TermLink = ({
     name?: string;
     className?: string;
     home?: 'base' | 'un_system' | null;
-    /** Punctuation that follows the term, kept on the line of its tag. */
     trail?: string;
 }) => {
     const model = useModel();

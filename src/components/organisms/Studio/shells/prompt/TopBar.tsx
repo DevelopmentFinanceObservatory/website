@@ -9,29 +9,25 @@ import styles from './TopBar.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';
 
-/** The id of the session panel's frame, which `Session panel` controls. */
 export const PANEL_ID = 'studio-session-panel';
 
 /**
- * The session title after `Studio` in the top bar, renamed in place: Enter
- * and blur commit, Escape cancels, and a blank or unchanged name keeps the
- * current title, including one that arrived while the field was open.
- * `compact` (a phone) drops the slash and lets the title take two lines.
+ * The session title after `Studio` in the top bar, renamed in place. A blank or unchanged name
+ * keeps the current title, including one that arrived while the field was open. `compact` (a phone)
+ * drops the slash and lets the title take two lines.
  */
 export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
     const { title, doc } = useStudioModel();
     const [draft, setDraft] = useState<string | null>(null);
-    // The title the open field started from.
     const openedOn = useRef('');
     const text = useRef<HTMLSpanElement>(null);
     const pencil = useRef<HTMLButtonElement>(null);
-    // Whether the open field has finished. Enter and Escape remove the
-    // focused field, and the blur that removal can fire must not commit a
-    // second time or move focus.
+    // Enter and Escape remove the focused field, and the blur that removal can fire must not commit
+    // a second time or move focus.
     const finished = useRef(false);
 
-    // `refocus` returns focus to the pencil once the field has gone (Enter
-    // and Escape). A blur leaves focus where the reader sent it.
+    // `refocus` returns focus to the pencil once the field has gone (Enter and Escape). A blur
+    // leaves focus where the reader sent it.
     const finish = (commit: boolean, refocus: boolean) => {
         if (finished.current) return;
 
@@ -86,7 +82,6 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
                     className={styles.input}
                     aria-label="Session title"
                     value={draft}
-                    // The pencil press that opens the field puts the caret in it.
                     autoFocus
                     onFocus={(event) => event.currentTarget.select()}
                     onChange={(event) => setDraft(event.target.value.replace(/\n/g, ' '))}
@@ -96,8 +91,7 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
                             event.preventDefault();
                             finish(true, true);
                         } else if (event.key === 'Escape') {
-                            // Handled here: the shell's Escape listener skips a
-                            // prevented key.
+                            // Handled here: the shell's Escape listener skips a prevented key.
                             event.preventDefault();
                             finish(false, true);
                         }
@@ -108,10 +102,6 @@ export const TopBarTitle = ({ compact = false }: { compact?: boolean }) => {
     );
 };
 
-/**
- * `Focus canvas` and `Session panel`, then the `More actions` menu when
- * `items` is given (a phone), then the rule before `New Session`.
- */
 export const TopBarTools = ({ items }: { items?: MoreMenuItem[] }) => {
     const { state, dispatch, panelOpen, overlay, report } = usePromptShell();
     const focusName = state.focus ? 'Exit focus' : 'Focus canvas';
@@ -140,7 +130,6 @@ export const TopBarTools = ({ items }: { items?: MoreMenuItem[] }) => {
                 aria-label="Session panel"
                 title="Session panel"
                 onClick={() => {
-                    // Closing an overlay records no choice for wider windows.
                     dispatch(
                         overlay && panelOpen
                             ? { type: 'panel.dismiss' }

@@ -23,16 +23,16 @@ just db-up    # local Postgres 18 on port 5433, or checks the one PG* points at
 just check    # what CI runs, one step after another
 ```
 
-`just check` runs what the `ci` workflow runs: the contract copies check, ESLint, Stylelint, `tsc`, the tests, the build, the Studio replay, the migration and event export bundle builds with their smoke tests, and the workflow linters. CI also compares the contract copies with the API's repository and checks the docs URLs against the built site. Run `just format` to apply Prettier and Stylelint fixes.
+CI also compares the contract copies with the API's repository and checks the docs URLs against the built site. Run `just format` to apply Prettier and Stylelint fixes, which no check does for you.
 
 A pull request needs:
 
 - a passing `ci` check (draft pull requests run no CI until marked ready)
 - an approving review from a code owner
-- tests for changed behaviour in the `test` directories under `db/` and `src/lib/`
+- tests for changed behaviour, in the `test` directory beside the code
 - updated documentation when you change a command, an environment variable or an endpoint
 
-If you change `db/schema.ts`, generate the migration with `just db-generate`, review the SQL, and commit it with the schema change. Never edit a migration that has already been applied. Write a new one. `docs/development.md` has the full workflow.
+If you change `db/schema.ts`, generate the migration with `just db-generate`, review the SQL, and commit it with the schema change. Never edit a migration that has been applied. Write a new one.
 
 ## Branches
 
@@ -40,4 +40,4 @@ If you change `db/schema.ts`, generate the migration with `just db-generate`, re
 
 ## Maintainer notes
 
-`docs/development.md` covers code conventions, releases, the deployed services and the deploy configuration. `deploy/README.md` covers the image, migrations on deploy and the environment contract.
+`docs/development.md` covers code conventions, releases, and the deployed services. `deploy/README.md` covers deployment and the runtime settings.

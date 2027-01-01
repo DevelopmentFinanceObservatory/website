@@ -2,7 +2,6 @@
 
 import { useEffect } from 'react';
 
-// rAF-throttled scroll/resize driver. Pass null to disable (e.g. reduced motion).
 export function useScrollFrame(update: (() => void) | null) {
     useEffect(() => {
         if (!update) {

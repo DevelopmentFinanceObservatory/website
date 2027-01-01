@@ -9,9 +9,11 @@ import type { Pool } from 'pg';
 import type { SavedConversation } from '../../src/lib/chat/history.ts';
 import {
     claimSessionOwner,
+    deleteSavedConversation,
     saveConversation,
     sessionOwners,
 } from '../../src/lib/chat/conversationSave.ts';
+import { changesOf } from '../../src/lib/chat/saveChanges.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import { conversation, user } from '../schema.ts';
 import { createTestDatabase, migrationsWhere } from './harness.ts';
@@ -31,11 +33,6 @@ const saved = (id: string, sessionId: string | null): SavedConversation => ({
     layout: {},
 });
 
-/**
- * A harness conversation belongs to the first account that saved it. A save
- * by another account naming the same harness id, or the owner's own save
- * naming a different one, leaves the owner as it was.
- */
 test('a save cannot rebind the account a harness conversation belongs to', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -64,11 +61,6 @@ test('a save cannot rebind the account a harness conversation belongs to', async
     assert.deepEqual(await sessionOwners(db, 'harness-2'), ['user-ana']);
 });
 
-/**
- * Accounts claiming one new harness conversation at once, each on its own
- * connection, all answer the same single owner, and a later save by another
- * account leaves it.
- */
 test('concurrent claims on a harness conversation agree on one owner', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -104,10 +96,7 @@ test('concurrent claims on a harness conversation agree on one owner', async (t)
     assert.deepEqual(await sessionOwners(db, 'harness-new'), [owner]);
 });
 
-/**
- * Deleting an account keeps its harness conversations' owner rows, with no
- * owner, so no later caller can claim one.
- */
+/** The owner row stays, with no owner, so no later caller can claim the conversation. */
 test("a deleted account's harness conversation stays owned by nobody", async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -131,10 +120,6 @@ test("a deleted account's harness conversation stays owned by nobody", async (t)
     assert.deepEqual(await claimSessionOwner(db, 'harness-1', 'user-ben'), [null]);
 });
 
-/**
- * A save whose id belongs to another account writes nothing, so it claims
- * nothing either.
- */
 test("a save refused on another account's id claims no harness conversation", async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -158,11 +143,6 @@ test("a save refused on another account's id claims no harness conversation", as
     assert.deepEqual(await sessionOwners(db, 'harness-1'), ['user-ana']);
 });
 
-/**
- * Saves written without an owner row (rows inserted directly here) give the
- * harness conversation to their account on the next read, save or turn
- * claim, ahead of whichever account asks.
- */
 test('a harness conversation saved without an owner row goes to its saver', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -192,12 +172,8 @@ test('a harness conversation saved without an owner row goes to its saver', asyn
 });
 
 /**
- * Migration 0027's backfill, the read-time claim in `sessionOwners`, and the
- * turn and save claims all give a harness conversation to the account behind
- * the oldest saved conversation naming it, by `created_at`, then `id`,
- * whichever account asks. The migration has already run on the empty tables
- * by the time the rows go in, so the test runs its backfill again over them,
- * then clears the owner rows and claims each id another way.
+ * The migration has already run on the empty tables by the time the rows go in, so the test runs
+ * its backfill again over them, then clears the owner rows and claims each id another way.
  */
 test('migration 0027 and every claim give a session to its oldest saver', async (t) => {
     const database = await createTestDatabase();
@@ -258,10 +234,6 @@ test('migration 0027 and every claim give a session to its oldest saver', async 
     assert.deepEqual(await sessionOwners(db, 'harness-shared'), ['user-ana']);
 });
 
-/**
- * A database migrated through the journal entries `keep` accepts, with an
- * account `user-ana`, and a way to apply the full journal.
- */
 const migratedTo = async (
     t: TestContext,
     keep: (entry: { idx: number; tag: string }) => boolean,
@@ -291,10 +263,8 @@ const migratedTo = async (
 const through26 = (entry: { idx: number }) => entry.idx <= 26;
 
 /**
- * Resolves once a transaction in this database waits for a lock of
- * `locktype`: `relation` for a table, `transactionid` for a row another
- * transaction holds. If `migration` settles first, rethrows its error or
- * fails.
+ * `locktype` is `relation` for a table and `transactionid` for a row another transaction has
+ * locked. If `migration` settles first, rethrows its error or fails.
  */
 const untilWaiting = async (
     pool: Pool,
@@ -326,19 +296,16 @@ const untilWaiting = async (
     }
 };
 
-// 100 SHA-256 digests in base64, 4,400 characters. A repeated character
-// compresses under the 2,704-byte btree limit. These bytes barely compress.
+// 4,400 characters. A repeated character would compress under the 2,704-byte btree limit, and these
+// bytes barely compress.
 const incompressible = Array.from({ length: 100 }, (_, index) =>
     createHash('sha256').update(String(index)).digest('base64'),
 ).join('');
 
 /**
- * Saves before migration 0027_studio_session_owner stored any harness id.
- * Migration 0027_clear_refused_harness_ids clears each one the Studio refused
- * when it ran, so an id too long for a btree key cannot fail the index, and
- * only the ids it keeps get an owner. The ids sit on each side of the length
- * bound in UTF-16 code units, where a character above U+FFFF counts twice,
- * and of each end of the Cc ranges U+0001 to U+001F and U+007F to U+009F.
+ * An id too long for a btree key would fail the index that 0027_studio_session_owner builds. The
+ * ids sit on each side of the length bound in UTF-16 code units, where a character above U+FFFF
+ * counts twice, and of each end of the Cc ranges U+0001 to U+001F and U+007F to U+009F.
  */
 test('migration 0027 clears every harness id the Studio refuses', async (t) => {
     const { database, migrateRest } = await migratedTo(t, through26);
@@ -409,14 +376,11 @@ const insertConversation = (
     );
 
 /**
- * The old service keeps saving while the migration runs. A save that commits
- * after the clear and before the index build would put a refused id under the
- * index, so the clear locks `conversation` against writes until both
- * migrations commit in one transaction. Here a save of a 4,400-character id
- * is open when the migration starts, and the migration waits for it, then
- * clears it. A row lock then holds the migration inside the clear while a
- * second such save queues. That save runs only after the index exists, and
- * fails on it.
+ * A save that commits after the clear and before the index build would put a refused id under the
+ * index, so the clear locks `conversation` against writes until both migrations commit in one
+ * transaction. Here one save of a 4,400-character id is open when the migration starts, and a
+ * second queues while a row lock keeps the migration inside the clear. The second runs only after
+ * the index exists, and fails on it.
  */
 test('migration 0027 holds its lock from the clear until the index is built', async (t) => {
     const { database, migrateRest } = await migratedTo(t, through26);
@@ -465,11 +429,9 @@ test('migration 0027 holds its lock from the clear until the index is built', as
 });
 
 /**
- * Account deletion locks `user`, then `conversation` through its cascade.
- * Migration 0027_studio_session_owner adds a foreign key to `user`, so a clear
- * that locked `conversation` alone would hold it while waiting on `user`, and
- * a deletion in between would deadlock with it. Here a row lock holds the
- * migration inside the clear while an account deletion starts.
+ * Account deletion locks `user`, then `conversation` through its cascade. Migration
+ * 0027_studio_session_owner adds a foreign key to `user`, so a clear that locked `conversation`
+ * alone would wait on `user` while a deletion waits on `conversation`, a deadlock.
  */
 test('migration 0027 and an account deletion lock their tables in one order', async (t) => {
     const { database, migrateRest } = await migratedTo(t, through26);
@@ -508,10 +470,9 @@ test('migration 0027 and an account deletion lock their tables in one order', as
 });
 
 /**
- * The dev database applied 0027_studio_session_owner before
- * 0027_clear_refused_harness_ids existed. drizzle-orm applies only journal
- * entries newer than the last one it recorded, so that database skips the
- * clear, whose `when` is earlier, and keeps the ids it stored.
+ * The dev database applied 0027_studio_session_owner before 0027_clear_refused_harness_ids existed.
+ * drizzle-orm applies only journal entries newer than the last one it recorded, so that database
+ * skips the clear, whose `when` is earlier.
  */
 test('a database that applied 0027_studio_session_owner skips the clear', async (t) => {
     const { database, migrateRest } = await migratedTo(
@@ -542,10 +503,8 @@ test('a database that applied 0027_studio_session_owner skips the clear', async 
 });
 
 /**
- * A page's saves carry its `saveWriter` and a `saveSeq` it raises for each
- * snapshot. A save of that writer with a lower sequence that arrives last
- * changes nothing. A save from another writer, or with no order fields,
- * writes whatever its sequence or clock.
+ * A page raises `saveSeq` for each snapshot. A save from another `saveWriter`, or with no order
+ * fields, writes whatever its sequence or clock.
  */
 test("a page's older save that arrives last leaves its newer one stored", async (t) => {
     const database = await createTestDatabase();
@@ -598,10 +557,137 @@ test("a page's older save that arrives last leaves its newer one stored", async 
     assert.deepEqual(await stored(), ['After no order', 'After no order']);
 });
 
-/**
- * The name the reader typed or cleared last stands, whichever tab saves last.
- * A tab opened before that choice still saves the older names.
- */
+test('a deleted conversation stays deleted when another tab saves it', async (t) => {
+    const database = await createTestDatabase();
+    t.after(() => database.teardown());
+
+    await applyMigrations(database.migratorPool(), {
+        migrationsFolder: MIGRATIONS_FOLDER,
+        runtimeDbUser: database.runtimeUser,
+        migratorDbUser: database.migratorUser,
+    });
+
+    const db = drizzle(database.runtimePool());
+    const ids = async () =>
+        (await db.select({ id: conversation.id }).from(conversation)).map(({ id }) => id);
+
+    await db.insert(user).values([
+        { id: 'user-ana', name: 'Ana', email: 'ana@example.org' },
+        { id: 'user-ben', name: 'Ben', email: 'ben@example.org' },
+    ]);
+    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), 'saved');
+
+    await deleteSavedConversation(db, 'user-ben', 'conv-ana');
+    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), 'saved');
+
+    await deleteSavedConversation(db, 'user-ana', 'conv-ana');
+    assert.equal(await saveConversation(db, 'user-ana', saved('conv-ana', 'harness-1')), 'deleted');
+    assert.deepEqual(await ids(), []);
+
+    await saveConversation(db, 'user-ana', saved('conv-two', null));
+
+    const deleting = await database.runtimePool().connect();
+
+    await deleting.query('begin');
+    await deleting.query("delete from conversation where id = 'conv-two'");
+    await deleting.query(
+        "insert into deleted_conversation (id, user_id) values ('conv-two', 'user-ana')",
+    );
+
+    const late = saveConversation(db, 'user-ana', saved('conv-two', null));
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await deleting.query('commit');
+    deleting.release();
+
+    assert.equal(await late, 'deleted');
+    assert.deepEqual(await ids(), []);
+});
+
+/** A tab opened before the reader's choice still saves the older names. */
+test('a save from a tab left open keeps what another tab saved', async (t) => {
+    const database = await createTestDatabase();
+    t.after(() => database.teardown());
+
+    await applyMigrations(database.migratorPool(), {
+        migrationsFolder: MIGRATIONS_FOLDER,
+        runtimeDbUser: database.runtimeUser,
+        migratorDbUser: database.migratorUser,
+    });
+
+    const db = drizzle(database.runtimePool());
+
+    await db.insert(user).values({ id: 'user-ana', name: 'Ana', email: 'ana@example.org' });
+
+    const text = (id: string, body = id) => ({ kind: 'text' as const, id, title: 'Text', body });
+    const opened: SavedConversation = {
+        ...saved('conv-1', null),
+        pinnedIds: ['card-1', 'card-2'],
+        notes: { 'card-1': 'First' },
+        titles: { 'card-1': 'Aid', 'card-2': 'Debt' },
+        textCards: [text('text-1')],
+    };
+    const save = (next: SavedConversation) =>
+        saveConversation(db, 'user-ana', { ...next, changed: changesOf(opened, next) });
+
+    await saveConversation(db, 'user-ana', opened);
+    await save({
+        ...opened,
+        messages: [{ role: 'user', text: 'Aid to Kenya' }],
+        notes: { 'card-1': 'First', 'card-2': 'Second' },
+        titles: { 'card-1': 'Aid' },
+        textCards: [text('text-1', 'edited'), text('text-2')],
+    });
+    await save({
+        ...opened,
+        updatedAt: opened.updatedAt + 1,
+        pinnedIds: ['card-2', 'card-3'],
+        notes: {},
+        textCards: [text('text-1'), text('text-3')],
+        shownRows: { 'card-2': 5 },
+    });
+
+    const [row] = await db.select().from(conversation);
+
+    assert.deepEqual(row?.data, {
+        ...opened,
+        updatedAt: opened.updatedAt + 1,
+        messages: [{ role: 'user', text: 'Aid to Kenya' }],
+        pinnedIds: ['card-2', 'card-3'],
+        notes: { 'card-2': 'Second' },
+        titles: { 'card-1': 'Aid' },
+        textCards: [text('text-1', 'edited'), text('text-2'), text('text-3')],
+        shownRows: { 'card-2': 5 },
+    });
+
+    const page = (saveWriter: string, next: Partial<SavedConversation>) => {
+        const sent = { ...opened, ...next, saveWriter, saveSeq: 1 };
+
+        return saveConversation(db, 'user-ana', { ...sent, changed: changesOf(opened, sent) });
+    };
+
+    assert.equal(await page('theirs', { sessionId: 'harness-2', turnCount: 4 }), 'saved');
+    assert.equal(
+        await page('ours', { canvas: { compositionId: 'c' } as never, ratios: { 'card-1': 2 } }),
+        'behind',
+    );
+    assert.equal(await page('ours', { withheld: { turns: [1], askedFrom: {} } }), 'saved');
+
+    const [kept] = await db.select().from(conversation);
+    const { turnCount, canvas, ratios, withheld } = kept?.data as SavedConversation;
+
+    assert.deepEqual(
+        { turnCount, canvas, ratios, withheld },
+        {
+            turnCount: 4,
+            canvas: undefined,
+            ratios: { 'card-1': 2 },
+            withheld: { turns: [1], askedFrom: {} },
+        },
+    );
+    assert.equal(kept?.turnCount, 4);
+});
+
 test('a save from a tab that missed a rename leaves the name the reader chose last', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -623,9 +709,7 @@ test('a save from a tab that missed a rename leaves the name the reader chose la
         ['Aid', { written: 'Aid' }, { written: 'Aid' }],
         ['Aid', undefined, { written: 'Aid' }],
         ['My notes', { typed: 'My notes', typedAt: 5 }, { typed: 'My notes', typedAt: 5 }],
-        // A page of a release before `sessionTitle`.
         ['A question', undefined, { typed: 'My notes', typedAt: 5 }],
-        // A tab that never heard of the rename, then one with an older name.
         [
             'Health aid',
             { written: 'Health aid' },
@@ -636,7 +720,6 @@ test('a save from a tab that missed a rename leaves the name the reader chose la
             { typed: 'Old name', typedAt: 3 },
             { typed: 'My notes', typedAt: 5, written: 'Health aid' },
         ],
-        // The reader clears the name, and the older tabs save again.
         [
             'Health aid',
             { written: 'Health aid', typedAt: 8 },
@@ -671,10 +754,7 @@ test('a save from a tab that missed a rename leaves the name the reader chose la
     }
 });
 
-/**
- * A turn claim by a user id with no user row raises, so the Studio proxy
- * answers 503, and leaves the harness conversation without an owner.
- */
+/** The raise makes the Studio proxy answer 503. */
 test('a claim by an account with no user row raises and claims nothing', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());

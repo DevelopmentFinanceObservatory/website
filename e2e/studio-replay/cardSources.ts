@@ -1,9 +1,4 @@
-/**
- * How a card's bottom bar holds its source's name: a number, a chart and a
- * table, each with and without a line for what its data leaves out, drawn once
- * for every name in NAMES at desktop and phone width. Every check reads the
- * geometry the reader sees.
- */
+/** How a card's bottom bar fits its source's name, at desktop and phone width. */
 import assert from 'node:assert/strict';
 
 import type { Page } from 'playwright-core';
@@ -20,7 +15,6 @@ const NAMES = [
 ];
 const LEFT_OUT = 'No figures for Italy, Portugal or Spain in the latest year of the period shown.';
 
-// A recorded card of each kind, by its turn's fixture and its id.
 const CARDS = {
     number: ['five', 'cmp_replay_five_c1'],
     chart: ['five', 'cmp_replay_five_c4'],
@@ -82,8 +76,6 @@ const frameOf = ({ kind, source, title, leftOut }: SourcedCard, id: string): Fra
     };
 };
 
-/** One answer that draws `cards` in order, each under the id `idOf` gives its
- *  place. */
 export const sourcedCards = (cards: readonly SourcedCard[]): Scenario => {
     const turn = turnOf('five');
     const [segment] = turn.segments;
@@ -128,7 +120,6 @@ const GRID: SourcedCard[] = (['number', 'chart', 'table'] as const).flatMap((kin
     ),
 );
 
-/** Each card's bottom bar as laid out, in px. */
 export const bars = (page: Page) =>
     page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>('[data-card-id]')]
@@ -144,8 +135,6 @@ export const bars = (page: Page) =>
                 const range = document.createRange();
                 let name = '';
 
-                // The bar's last words are the name, after a lead that is
-                // read out and not shown.
                 while (words.nextNode()) {
                     if (words.currentNode.nodeValue!.trim()) {
                         range.selectNodeContents(words.currentNode);
@@ -157,8 +146,8 @@ export const bars = (page: Page) =>
                 const last = lines.at(-1)!;
                 const logo = mark.getBoundingClientRect();
 
-                // Every box from the name to the card that cuts the name, by
-                // a scroll width past its own or by an ellipsis.
+                // Every box that cuts the name, by a scroll width past its client width or by an
+                // ellipsis.
                 const cuts: string[] = [];
 
                 for (
@@ -191,7 +180,6 @@ export const bars = (page: Page) =>
                     }
                 }
 
-                // Whether the foot runs into the card's content over it.
                 const foot = card.lastElementChild!;
                 const covered =
                     foot.previousElementSibling!.getBoundingClientRect().bottom >
@@ -207,8 +195,6 @@ export const bars = (page: Page) =>
                     height: box.height,
                     width: box.width,
                     markTop: logo.top,
-                    // The mark's distance from the card's foot, its place on
-                    // the name's last line, and its room beside the name.
                     markFoot: box.bottom - logo.bottom,
                     level: logo.top >= last.top - 1 && logo.bottom <= last.bottom + 1,
                     beside: Math.max(...lines.map((line) => line.right)) <= logo.left,
@@ -239,7 +225,6 @@ const readsInFull = async (page: Page) => {
         );
     }
 
-    // Cards of one height on one line show their marks on one line.
     const twins = shown.flatMap((one, at) =>
         shown
             .slice(at + 1)
@@ -274,8 +259,7 @@ export const CARD_SOURCES: Regression[] = [
 
         assert.ok(twins.length > 0, 'some cards of one height share a line');
 
-        // The number card with the longest name, made as narrow as it goes,
-        // takes the lines the name wraps to there.
+        // The longest name in the narrowest number card takes as many lines as it wraps to.
         const at = GRID.findIndex(({ kind, source }) => kind === 'number' && source === NAMES[3]);
         const barOf = (all: typeof shown) => all.find(({ id }) => id === idOf(at))!;
         const before = barOf(shown);
@@ -283,7 +267,7 @@ export const CARD_SOURCES: Regression[] = [
 
         await slot.hover();
 
-        const grip = (await slot.locator('[data-nowave][data-no-drag]').boundingBox())!;
+        const grip = (await slot.locator('span[data-no-drag]:not([data-note])').boundingBox())!;
         const x = grip.x + grip.width / 2;
         const y = grip.y + grip.height / 2;
 

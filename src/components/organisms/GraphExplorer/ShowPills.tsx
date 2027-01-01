@@ -14,19 +14,12 @@ import type { ProvenanceUsage } from '@/lib/graphExplorer/wire';
 type ShowPillsProps = {
     value: DatasetFilter;
     onChange: (next: DatasetFilter) => void;
-    /** Offers "All datasets", every dataset side by side. */
     withAll?: boolean;
 };
 
 const same = (a: DatasetFilter, b: DatasetFilter): boolean =>
     a.kind === b.kind && (a.kind !== 'dataset' || (b.kind === 'dataset' && a.id === b.id));
 
-/**
- * The dataset filter: Everything, one pill per dataset of the scoped model,
- * most StatVars first, and All datasets. A long list shows its first pills
- * and "All N", and the chosen dataset's pill stays on show, read from the
- * full model when the switches leave its origin out.
- */
 const ShowPills = ({ value, onChange, withAll = false }: ShowPillsProps) => {
     const model = useModel();
     const full = useFullModel();

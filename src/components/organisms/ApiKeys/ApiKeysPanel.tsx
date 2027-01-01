@@ -20,7 +20,7 @@ type ApiKeysPanelProps = {
     onOpenChange: (open: boolean) => void;
 };
 
-// The panel's data, or the message to show in its place.
+// A string is the message to show in place of the data.
 const fetchKeys = async (): Promise<ApiKeysData | string> => {
     const result = await listKeys();
 
@@ -29,12 +29,7 @@ const fetchKeys = async (): Promise<ApiKeysData | string> => {
 
 type View = { name: 'list' } | { name: 'create' } | { name: 'reveal'; key: string };
 
-/**
- * The account's API keys in the house side panel, opened from the account
- * menu: list, create and delete, and the one-time view of a new key.
- * It reads and writes through the JSON routes under /api/account/api-keys, so it
- * works on any page, the prototypes app's static export included.
- */
+/** Uses JSON routes, so it also works in the prototypes app's static export. */
 const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
     const [data, setData] = useState<ApiKeysData | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -129,8 +124,8 @@ const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
                         <span className={styles.muted}>{data.user.email}</span>
                     </div>
 
-                    {/* The daily quota is the account's: every key's calls count
-                        against it, so a new key does not start a new count. */}
+                    {/* Every key's calls count against the quota, so a new key does not start a
+                        new count. */}
                     <div>
                         <UsageMeter
                             used={data.quota.usedToday}
@@ -139,7 +134,8 @@ const ApiKeysPanel = ({ open, onOpenChange }: ApiKeysPanelProps) => {
                         />
                         <p className={styles.caption}>
                             of {data.quota.dailyLimit.toLocaleString('en-GB')} calls today across
-                            all your keys · resets 00:00 UTC
+                            all your keys · resets 00:00 UTC. Searches, charts and new datasets
+                            count. Reading a dataset, its rows or its files does not.
                         </p>
                     </div>
 

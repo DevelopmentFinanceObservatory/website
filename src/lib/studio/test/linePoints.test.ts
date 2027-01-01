@@ -1,7 +1,4 @@
-/**
- * Tests for `linePoints.ts`, which finds the points of a line that a segment
- * cannot draw.
- */
+/** The points of a line that a segment cannot draw. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

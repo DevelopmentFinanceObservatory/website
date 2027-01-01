@@ -2,9 +2,6 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// The whole column caps at rem(600) and the spacing is tight enough for the
-// full view to sit inside 100dvh.
-// Vertically centered between the bar and the viewport bottom.
 .stage {
     @include flex(column, center, center);
 
@@ -17,12 +14,9 @@
     padding: rem(24) var(--page-gutter, rem(32)) rem(16);
     text-align: center;
 
-    // The section is a fixed 100dvh with its overflow hidden (the workspace's
-    // chat scrolls inside it), so a landing taller than the window used to
-    // lose its bottom — the prompt included — with nothing to scroll
-    // (QA-101). It scrolls here instead. `safe` centring, because a centred
-    // flex column that overflows pushes its first child past the top edge,
-    // out of reach of the scroll.
+    // The section is 100dvh with its overflow hidden, so a landing taller than the window scrolls
+    // here. `safe`, because a centred flex column that overflows pushes its first child past the
+    // top edge, out of reach of the scroll.
     justify-content: safe center;
     overflow-y: auto;
 }
@@ -30,10 +24,8 @@
 .eyebrow {
     @include font-size(14px, 1.3);
 
-    // The caps below read off the height. The root font is 1.25vw, so a
-    // short window — a 13" laptop, or any window zoomed in — scales the
-    // copy UP as the room runs out, which is how the landing came to
-    // overflow (QA-101).
+    // The caps below depend on the height. The root font is 1.25vw, so a short window, such as a
+    // 13" laptop or a zoomed page, scales the copy up as the room runs out.
     font-size: min(#{rem(14)}, 2.4dvh);
     margin-bottom: min(#{rem(20)}, 2dvh);
     font-family: var(--font-dm-mono);
@@ -61,8 +53,6 @@
     letter-spacing: -0.01em;
 }
 
-// The "What data is available?" text link under the lead, which opens the
-// drawer. Its bottom margin sets the gap above the prompt.
 .dataLink {
     @include font-size(14px, 1.3);
 
@@ -86,16 +76,28 @@
     }
 }
 
+.unopened {
+    @include flex(row, center, center);
+    @include font-size(14px, 1.3);
+
+    gap: rem(12);
+    font-family: var(--font-outfit);
+    color: var(--color-red);
+
+    &:not(:empty) {
+        margin-bottom: rem(20);
+    }
+}
+
 .tabs {
     @include flex(row, center, center);
 
     margin-bottom: rem(20);
 }
 
-// The two landing panels (Try one of these / My History) share one grid cell,
-// so the box is always as tall as the taller one and the vertically centred
-// stage stays put while they cross-fade. The closed panel is `inert`, so it
-// takes no click or Tab stop while it fades.
+// The two panels share one grid cell, so the box is always as tall as the taller one and the
+// centred stage stays put while they cross-fade. The closed panel is `inert`, so it takes no click
+// or Tab stop while it fades.
 .panels {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -142,13 +144,11 @@
     }
 }
 
-// A history row while its document is being fetched.
 .suggestionBusy {
     pointer-events: none;
     opacity: 0.5;
 }
 
-// Under the landing's three most recent canvases: the way to the full list.
 .historyAll {
     @include flex(row, center, center);
     @include font-size(12px, 1.3);
@@ -186,7 +186,6 @@
     opacity: 0.7;
 }
 
-// History rows reuse the suggestion pill; the date rides along quietly.
 .historyTitle {
     display: inline-block;
     overflow: hidden;
@@ -204,18 +203,14 @@
     color: var(--color-stone);
 }
 
-// --- Landing → workspace choreography --------------------------------------
-
-// The landing staggers out child by child (an animation, not a transition —
-// it has to override the reveal system's own opacity styling cleanly). The
-// repeated class lifts the selector to (0,4,0), above every reveal rule that
-// sets `animation` on a child, the parked-group rule (0,3,0) included
+// An animation, since a transition would not override the reveal system's opacity styling. The
+// repeated class lifts the selector above every reveal rule that sets `animation` on a child
 // (styles/_reveal.scss), so cascade order never decides.
 .stage.stageOut.stageOut.stageOut > * {
     animation: stage-out 0.35s $ease-out both;
 }
 
-@for $i from 1 through 7 {
+@for $i from 1 through 8 {
     .stage.stageOut.stageOut.stageOut > *:nth-child(#{$i}) {
         animation-delay: #{($i - 1) * 40}ms;
     }
@@ -229,9 +224,8 @@
 }
 
 @include breakpoint(phone) {
-    // Top-anchored, not centred: the eyebrow sits rem(160) from the viewport
-    // top (bar rem(60) + rem(100)) — the same line My History and Sign in
-    // start on, so the pages don't jump between each other.
+    // Top-anchored at rem(160) from the viewport top, the line My History and Sign in start on, so
+    // the pages do not jump between each other.
     .stage {
         justify-content: flex-start;
         padding-top: rem(100);
@@ -255,7 +249,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    // The landing leaves at once, with no stagger.
     .stage.stageOut.stageOut.stageOut > * {
         animation: none;
     }

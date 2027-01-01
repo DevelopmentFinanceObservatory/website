@@ -2,15 +2,12 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// The rem(836) content column's insets.
 .section {
     --search-inset: #{rem(30)};
 
     position: relative;
     background-color: var(--color-bg);
 }
-
-// --- Hero contents (the box itself is PageHero) -------------------------------
 
 .title {
     @include flex(row, flex-start, center);
@@ -22,7 +19,6 @@
     letter-spacing: -0.04em;
 }
 
-// "Last checked…" and the subscribe link (PageHero's aside, right of the box).
 .heroAside {
     @include font-size(19px, 1.3);
 
@@ -31,8 +27,6 @@
     text-align: right;
     letter-spacing: -0.01em;
 }
-
-// --- Status chip: dot + label on the status colour --------------------------
 
 .chip {
     @include flex(row, center, center);
@@ -50,7 +44,6 @@
     border-radius: rem(4);
 }
 
-// The marker: a small empty square.
 .chipDot {
     width: rem(3);
     height: rem(3);
@@ -74,15 +67,12 @@
 }
 // stylelint-enable selector-class-pattern
 
-// --- Body: the rem(836) column ----------------------------------------------
-
 .body {
     max-width: calc(#{rem(836)} + 2 * var(--search-inset));
     padding: rem(100) var(--search-inset) 0;
     margin-inline: auto;
 }
 
-// The notify box: dark, copy left, the email form bottom-right.
 .notify {
     @include flex(row, space-between, flex-end);
 
@@ -165,7 +155,6 @@
     }
 }
 
-// "All Services" / "Incident History"
 .heading {
     @include font-size(24px, 0.95);
 
@@ -180,8 +169,6 @@
 .headingIncidents {
     margin-top: rem(60);
 }
-
-// --- Services: hairline rows opening to the strip and the stats -------------
 
 .services {
     list-style: none;
@@ -238,7 +225,6 @@
     }
 }
 
-// Grid-rows accordion.
 .serviceBody {
     display: grid;
     grid-template-rows: 0fr;
@@ -265,12 +251,9 @@
     letter-spacing: -0.02em;
 }
 
-// 90 thin bars, oldest left; up green, degraded amber, down red.
 .strip {
     display: grid;
     grid-template-columns: repeat(90, #{rem(2)});
-
-    // The bars run edge to edge (≈ rem(7) between them at the column's width).
     justify-content: space-between;
     height: rem(45);
 }
@@ -314,8 +297,6 @@
     text-transform: uppercase;
     letter-spacing: -0.02em;
 }
-
-// --- Incidents: the date chip glued to a white card -------------------------
 
 .incidents {
     @include flex(column, flex-start, stretch);
@@ -382,10 +363,7 @@
     margin-top: rem(60);
 }
 
-// rem(100) from View All to the footer's dark.
-
 @include breakpoint(not-desktop) {
-    // Over the box (PageHero moves the aside up there): left-aligned.
     .heroAside {
         text-align: left;
     }
@@ -424,7 +402,6 @@
         width: 100%;
     }
 
-    // As tall as the (phone-size) button beside it.
     .emailInput {
         @include font-size(13px, 1);
 
@@ -457,7 +434,6 @@
         grid-template-columns: repeat(2, 1fr);
     }
 
-    // The date chip over the card, the facts stacked.
     .incident {
         grid-template-columns: 1fr;
     }

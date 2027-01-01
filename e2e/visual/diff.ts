@@ -3,18 +3,15 @@ import { PNG } from 'pngjs';
 
 export const DEFAULT_MAX_PIXELS = 0;
 
-// Fills the area one image has and the other lacks, so a page that grew or shrank differs
-// there whatever colour its background is.
+// Fills what one image lacks, so a changed size differs whatever the background's colour.
 const PAD = [255, 0, 255, 255] as const;
 
-// pixelmatch paints each differing pixel with this colour and every other pixel grey, so a
-// pixel of exactly this colour in its output is a differing one.
+// pixelmatch paints only differing pixels in this colour, so it marks them in the output.
 const DIFF_COLOR: [number, number, number] = [255, 0, 0];
 
 export type Noise = {
     width: number;
     height: number;
-    // One byte per pixel, 1 where two shots of the same build differ.
     mask: Uint8Array;
     count: number;
     sizeChanged: boolean;
@@ -23,7 +20,6 @@ export type Noise = {
 export type Comparison = {
     width: number;
     height: number;
-    // Pixels that differ outside the noise mask.
     differing: number;
     sizeChanged: boolean;
     diff: Buffer;
@@ -50,7 +46,6 @@ function match(base: PNG, head: PNG, width: number, height: number) {
     return { out, count };
 }
 
-/** Finds the pixels that differ between two shots of one build. */
 export function measureNoise(firstPng: Buffer, secondPng: Buffer): Noise {
     const first = PNG.sync.read(firstPng);
     const second = PNG.sync.read(secondPng);
@@ -76,11 +71,7 @@ export function measureNoise(firstPng: Buffer, secondPng: Buffer): Noise {
     };
 }
 
-/**
- * Compares a base shot with a head shot and counts the pixels that differ, leaving out the
- * pixels in `noise`. A noise mask of another size is ignored, since a size change fails the
- * capture anyway.
- */
+/** A mask of another size is ignored, since a size change fails the capture anyway. */
 export function compareImages(basePng: Buffer, headPng: Buffer, noise?: Noise): Comparison {
     const base = PNG.sync.read(basePng);
     const head = PNG.sync.read(headPng);
@@ -89,8 +80,7 @@ export function compareImages(basePng: Buffer, headPng: Buffer, noise?: Noise): 
     const paddedBase = pad(base, width, height);
     const paddedHead = pad(head, width, height);
     if (noise && noise.width === width && noise.height === height) {
-        // Copy the base's pixels over the head's where the base itself is unstable, so the
-        // pixels cannot differ.
+        // The base itself is unstable here, so its pixels replace the head's.
         for (let i = 0; i < noise.mask.length; i++) {
             if (noise.mask[i])
                 paddedHead.data.set(paddedBase.data.subarray(i * 4, i * 4 + 4), i * 4);
@@ -109,12 +99,10 @@ export function compareImages(basePng: Buffer, headPng: Buffer, noise?: Noise): 
     };
 }
 
-/** A capture fails when more pixels differ than `maxPixels` allows. */
 export function exceedsMaxPixels(differing: number, maxPixels: number): boolean {
     return differing > maxPixels;
 }
 
-/** Reads the most pixels a capture may differ in, a whole number from 0 up. */
 export function parseMaxPixels(value: string): number {
     const parsed = Number(value);
     if (value.trim() === '' || !Number.isInteger(parsed) || parsed < 0) {

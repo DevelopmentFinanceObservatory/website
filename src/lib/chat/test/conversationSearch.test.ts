@@ -1,7 +1,3 @@
-/**
- * The snippet in `conversationSearch.ts` reads message texts and the title of
- * the card a user message names. Other stored fields do not match.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

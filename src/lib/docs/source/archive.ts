@@ -6,32 +6,23 @@ import { gunzip } from 'node:zlib';
 const gunzipAsync = promisify(gunzip);
 
 /**
- * Unpacks a published corpus archive (`corpus.tar.gz`, docs corpus contract
- * "Published versions") into a directory. The publisher writes a PAX tar of
- * regular files with paths relative to the corpus root, so this reads ustar
- * headers, PAX and GNU long-name records, and directories, and refuses any
- * other entry: a link or device in the archive is a fault, never content.
+ * The publisher writes a PAX tar of regular files with paths relative to the corpus root. Any entry
+ * but a file or directory is refused.
  */
 
 const BLOCK = 512;
 
-// The limits sit at about 20 times a real corpus archive (245 KB compressed,
-// a 940 KiB tar of 143 files, the largest 31 KB) and bound a corrupt or
-// hostile archive before it fills memory, which on Cloud Run holds /tmp too.
+// The limits are about 20 times a real corpus archive, and stop a corrupt or hostile one before it
+// fills memory, which on Cloud Run holds /tmp too.
 
-/** The compressed archive, checked by the reader of the bucket object. */
 export const MAX_ARCHIVE_BYTES = 5 * 1024 * 1024;
 
-/** The tar after gunzip, headers and padding included. */
 const MAX_TAR_BYTES = 20 * 1024 * 1024;
 
-/** The bytes written to disk across all files. */
 const MAX_UNPACKED_BYTES = 20 * 1024 * 1024;
 
-/** One file; a few hundred entries is the real count. */
 const MAX_FILE_BYTES = 1024 * 1024;
 
-/** Tar headers read, extended and long-name records included. */
 const MAX_ENTRIES = 3000;
 
 export class CorpusArchiveError extends Error {
@@ -49,8 +40,7 @@ const octal = (header: Buffer, start: number, length: number): number => {
     const digits = field(header, start, length).trim();
 
     if (!/^[0-7]*$/.test(digits)) {
-        // The field's offset in the header, since its bytes may be binary
-        // and the reason reaches the log on every pointer check.
+        // Names the field's offset, since its bytes may be binary and the reason reaches the log.
         throw new CorpusArchiveError(
             `a tar header holds a malformed number in the field at byte ${start}`,
         );
@@ -70,8 +60,7 @@ const checksumMatches = (header: Buffer): boolean => {
     return sum === octal(header, 148, 8);
 };
 
-/** The `path` of a PAX extended header (`<length> <key>=<value>\n` records).
- *  The ustar size field rules the entry's size, so a `size` record is refused. */
+/** The ustar size field rules the entry's size, so a `size` record is refused. */
 const paxPath = (data: Buffer): string | undefined => {
     let found: string | undefined;
     let offset = 0;
@@ -108,7 +97,6 @@ const paxPath = (data: Buffer): string | undefined => {
     return found;
 };
 
-/** `name` as a path below the corpus root, or an error when it leaves it. */
 const safeRelative = (name: string): string => {
     // Tested before normalising, which can fold a hostile name into a clean one.
     if (name.includes('\\') || name.includes('\0') || name.endsWith('/')) {
@@ -129,21 +117,14 @@ const safeRelative = (name: string): string => {
     return relative;
 };
 
-/** The error from a failed write, as a CorpusArchiveError: a duplicate, a file
- *  that is also a directory, or a name the disk refuses is a fault in the
- *  archive. */
 const writeFault = (relative: string, error: unknown): CorpusArchiveError =>
     new CorpusArchiveError(`the archive entry ${JSON.stringify(relative)} cannot be written`, {
         cause: error,
     });
 
 /**
- * Writes every file in the gzip tar `archive` below `dir` and returns their
- * paths relative to it. Throws a CorpusArchiveError when the archive is not a
- * complete gzip tar of regular files below its root, or runs past a size or
- * entry limit; files written before the fault stay, so the caller removes
- * `dir`. The writes are asynchronous, so a large archive yields to other
- * requests between files.
+ * Returns the paths written, relative to `dir`. Files written before a fault stay, so the caller
+ * removes `dir`.
  */
 export const unpackCorpusArchive = async (archive: Uint8Array, dir: string): Promise<string[]> => {
     let tar: Buffer;
@@ -263,8 +244,8 @@ export const unpackCorpusArchive = async (archive: Uint8Array, dir: string): Pro
         throw new CorpusArchiveError('the archive ends after a name record with no entry');
     }
 
-    // The writer pads the end with zero blocks; anything else after the
-    // marker is content no reader would extract.
+    // The writer pads the end with zero blocks. Anything else after the marker is content no reader
+    // would extract.
     if (tar.subarray(offset).some((byte) => byte !== 0)) {
         throw new CorpusArchiveError('the archive holds data after its end marker');
     }

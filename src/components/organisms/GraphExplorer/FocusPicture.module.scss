@@ -1,20 +1,16 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// Below this width the side columns would squeeze their boxes under about
-// 160 px, so the picture stacks into one column.
+// Below this width the side columns would squeeze their boxes under about 160 px.
 $stack-below: 720px;
 
-// The frame is the container the picture's layout reads, so the picture
-// stacks by its own width, whatever sits beside it.
+// The frame is the container, so the picture stacks by its width, whatever sits beside it.
 .frame {
     min-width: 0;
     container: picture / inline-size;
 }
 
-// Three columns: the left boxes, the centre, the right boxes. The boxes above
-// and below span all three and sit centred over and under the centre. The
-// side columns keep at least 240 px and the centre gives up width first.
+// The side columns keep at least 240 px, and the centre gives up width first.
 .picture {
     display: grid;
     grid-template-columns: minmax(rem(240), 1fr) minmax(rem(180), rem(300)) minmax(rem(240), 1fr);
@@ -30,9 +26,6 @@ $stack-below: 720px;
     background-size: rem(20) rem(20);
     border-radius: rem(6);
 }
-
-// With no left box the left column folds away and the right one takes its
-// width. The boxes above and below then line up with the centre's left edge.
 
 @container picture (width >= #{$stack-below}) {
     .noLeft {
@@ -102,8 +95,6 @@ $stack-below: 720px;
     }
 }
 
-// The centre's cell spans the row, and a hairline above or below the card
-// carries the join of a lone box over or under it to the card's edge.
 .centre {
     @include flex(column, center, stretch);
 
@@ -135,7 +126,6 @@ $stack-below: 720px;
     background-color: var(--color-charcoal);
     border-radius: rem(6);
 
-    // Lines narrower than the card wrap inside it; a dcid wider than it breaks at the edge.
     > * {
         max-width: 100%;
     }
@@ -214,7 +204,6 @@ $stack-below: 720px;
     }
 }
 
-// The count of a class's properties no dataset uses yet, under its right-hand boxes.
 .unused {
     @include font-size(12px, 1.3);
 
@@ -235,16 +224,11 @@ $stack-below: 720px;
     border-radius: rem(4);
 }
 
-// A join is a line in two halves with its words. Across, the words sit over
-// the line. Down, they sit between the halves, or beside a chain's dot. A
-// chain's dashed line has a dot between the halves. Each half may end in an
-// arrowhead, placed per layout: `headStart` and `headEnd` in the wide layout,
-// `stackStart` and `stackEnd` in the stacked one.
+// A join is a line in two halves with its words. An arrowhead is placed per layout: `headStart` and
+// `headEnd` in the wide one, `stackStart` and `stackEnd` in the stacked one.
 $head: rem(7);
 
 @mixin join-across {
-    // The empty third row matches the words' row, so the line sits at the
-    // join's middle, level with the middle of its box and the spine's branch.
     display: grid;
     grid-template:
         "phrase phrase phrase" 1fr
@@ -270,9 +254,6 @@ $head: rem(7);
     padding: 0;
 }
 
-// A chain drawn down keeps its dot between the halves, so an inward head
-// points at the dot, and its words sit beside the dot.
-
 @mixin chain-down {
     grid-template:
         ". start phrase"
@@ -294,7 +275,6 @@ $head: rem(7);
 }
 
 @mixin segment-across($start, $end) {
-    // Half a join drawn across, with its head at the start (left) or end (right).
     width: auto;
     height: $head;
 
@@ -328,7 +308,6 @@ $head: rem(7);
 }
 
 @mixin segment-down($start, $end) {
-    // Half a join drawn down, with its head at the start (top) or end (bottom).
     width: $head;
     height: rem(16);
 
@@ -385,9 +364,8 @@ $head: rem(7);
         @include join-across;
     }
 
-    // Each join comes before its box in the document, so focus reaches the
-    // join first as the stacked layout draws it. Above and left of the centre
-    // the box is drawn first.
+    // Each join comes before its box in the document, so that focus follows the stacked layout's
+    // order. Above and left of the centre the box is drawn first.
     .up > .column > .box,
     .left > .row > .box {
         order: -1;
@@ -409,9 +387,6 @@ $head: rem(7);
         @include segment-down(headStart, headEnd);
     }
 
-    // A join above or below the centre that points at it leaves its head to
-    // the line the centre draws, so the head meets the card. The line keeps
-    // the head's height when no side box is taller than the card.
     .headAbove::before,
     .headBelow::after {
         width: $head;
@@ -457,7 +432,6 @@ $head: rem(7);
     max-width: 100%;
 }
 
-// What a solid and a dashed line mean, under the picture.
 .legend {
     @include flex(row, flex-start, center);
     @include font-size(12px, 1.3);
@@ -515,7 +489,6 @@ $head: rem(7);
     }
 }
 
-// The box's link as a sentence for a screen reader. The drawn line is hidden from it.
 .hidden {
     position: absolute;
     width: 1px;
@@ -525,17 +498,15 @@ $head: rem(7);
     white-space: nowrap;
 }
 
-// In a narrow frame it is one column in reading order. A spine runs down the
-// left edge to the centre's card, and each box's join branches from it, so
-// every join meets the centre whatever box sits next to it.
+// In a narrow frame it is one column in reading order. Each box's join branches from a spine down
+// the left edge, so every join meets the centre whatever box sits next to it.
 $stack-gap: rem(12);
 $spine: rem(16);
 $spine-half: rem(8);
 
-// The width a join's bubble leaves free: the farthest its words start from the
-// frame's left edge (the picture's padding, the spine less the join's overlap,
-// and the join's width less the narrowest words, halved: 48 px), and a 12 px
-// margin on the right.
+// The width a join's bubble leaves free: the farthest its words start from the frame's left edge
+// (the picture's padding, the spine less the join's overlap, and the join's width less the
+// narrowest words, halved: 48 px), and a 12 px margin on the right.
 $bubble-inset: rem(60);
 
 @container picture (width < #{$stack-below}) {
@@ -585,8 +556,6 @@ $bubble-inset: rem(60);
         }
     }
 
-    // Above the centre the spine runs down from each branch to the card.
-    // Below it, the spine runs up from each branch to the card.
     .up > .column::before,
     .left > .row::before {
         top: 0;
@@ -609,8 +578,6 @@ $bubble-inset: rem(60);
         bottom: 50%;
     }
 
-    // Every join reads from the spine to its box, so it comes first in the row.
-    // Its bubble opens rightwards from the words and stays inside the frame.
     .hjoin,
     .vjoin {
         @include join-across;
@@ -634,7 +601,6 @@ $bubble-inset: rem(60);
         margin-inline-start: $spine;
     }
 
-    // The spine passes the count on its way to the boxes below.
     .right:not(:last-child) > .unused::before {
         content: "";
         position: absolute;

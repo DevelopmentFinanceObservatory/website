@@ -16,8 +16,9 @@ import {
     type ShareRecord,
     type SharesBackend,
 } from './apisShares';
+import type { ShareMode } from './shareMode';
 import type { ShareKind } from './sharePrune';
-import { ownsShare, shareTokensFenced } from './shareTokens';
+import { heldShares, ownsShare, shareTokensFenced } from './shareTokens';
 
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { deleteAccountComponents } from '@/lib/auth/componentAccounts';
@@ -26,6 +27,7 @@ import {
     ComponentError,
     isCodeOfPage,
     mutatePage,
+    ownPages,
     resolveComponentAlias,
 } from '@/lib/components/client';
 import { COMPONENT_ID, shareCodeOf, shareUnder } from '@/lib/components/paths';
@@ -36,7 +38,7 @@ import {
     type MadeShare,
     nativeCards,
 } from '@/lib/components/sharePages';
-import { setApisCaller } from '@/lib/proxy/caller';
+import { countedBucket, setApisCaller } from '@/lib/proxy/caller';
 import { failedOperation } from '@/lib/proxy/failedOperation';
 import { problem } from '@/lib/proxy/problem';
 import { shareCacheTag } from '@/lib/share/cardLoad';
@@ -45,33 +47,21 @@ import type { SlotDeps } from '@/lib/studio/slotCards';
 import { visitorToken } from '@/lib/tokens/visitor';
 
 /**
- * Public shares, held in dfo-apis (src/lib/chat/apisShares.ts) and bound
- * here to the server's pool, its dfo-apis origin, and the caller of the
- * request at hand. A share is a pruned copy of what its maker was looking
- * at under a short id that dfo-apis mints:
- *   conversation → chat + canvas, as saved
- *   canvas       → the canvas only (transcript and activity dropped, since
- *                  the link must not leak the chat the sharer didn't share)
- *   card         → one card, with just its layout/title/note/view
- *   search       → a search result's dataset references (lib/search/searchShare.ts)
- * The data cards of a canvas or card share are its slots, and the rest of
- * the copy is the website's payload (src/lib/chat/sharePayload.ts). A
- * signed-in maker's write token is kept in `share_token`.
+ * A canvas share drops the transcript and activity, since the link must not leak the chat the
+ * sharer didn't share.
  */
 
 export type { ShareKind, ShareRecord };
 
-/** dfo-apis' share routes, naming the caller of `incoming`. Every call is
- *  the site's own, made for a page or route it serves, so its surface is
- *  `website`. */
+/** Every call is made for a page or route of the site, so its surface is `website`. */
 export const sharesBackendFor = (incoming: Headers): SharesBackend => ({
     base: searchApiBase(),
     fetch: apisFetch,
     firstPartyFetch: apisFirstPartyFetch,
-    nameCaller: (outgoing) => setApisCaller(outgoing, incoming, 'website'),
+    nameCaller: (outgoing) =>
+        setApisCaller(outgoing, incoming, 'website', undefined, countedBucket),
 });
 
-/** A share by id, or null. One read per request, however many readers. */
 export const getShare = cache(async (id: string): Promise<ShareRecord | null> =>
     readShare(sharesBackendFor(await headers()), id),
 );
@@ -91,15 +81,14 @@ const readShared = async (id: string, deadlineMs?: number) => {
     return readSharedComponent(backend, { ...backend, fetch: apisFirstPartyFetch }, id);
 };
 
-/** A published v2 component page or card, deduplicated within the request. */
 export const getComponentShare = cache(async (id: string) => {
     const shared = await readShared(id);
 
     return shared === 'withdrawn' ? null : shared;
 });
 
-/** The id of the component page that has `code`, or null. A page's code is as long as a v1 share's id,
- *  so a reader asks this for an id that no share has. A failed read throws. */
+/** A page's code is as long as a v1 share's id, so a reader asks this for an id that no share
+ *  has. A failed read throws. */
 export const pageIdOfCode = async (incoming: Headers, code: string): Promise<string | null> => {
     const backend = sharesBackendFor(incoming);
 
@@ -113,9 +102,8 @@ export const pageIdOfCode = async (incoming: Headers, code: string): Promise<str
     }
 };
 
-/** `answer`, or where it refuses share `id` and the id is a component page's code, a redirect to the
- *  file of that page. The proxy serves a code's files, and leaves the request to the file's route when
- *  its check fails. A code that cannot be checked here either answers a 503 that a retry can outlive. */
+/** `answer`, or a redirect to the page's file where `answer` refuses an id that is a component
+ *  page's code. A code that cannot be checked answers a retryable 503. */
 export const orFileOfCode = async (
     request: NextRequest,
     id: string,
@@ -158,9 +146,7 @@ export const orFileOfCode = async (
     }
 };
 
-/** The component a Library artifact shows: `withdrawn` when dfo-apis says so of it or of
- *  every data card it shows, and null when it cannot be read for any other reason, a failed read
- *  included, so the artifact's page stays. With `deadlineMs`, a longer read is such a failure. */
+/** Null when it cannot be read for any reason but a withdrawal, so the artifact's page stays. */
 export const getLibraryComponent = async (id: string, deadlineMs?: number) => {
     try {
         const shared = await readShared(id, deadlineMs);
@@ -178,19 +164,14 @@ export const getLibraryComponent = async (id: string, deadlineMs?: number) => {
     }
 };
 
-/** Whether `userId` made the share, for the `viewer` prop of its view
- *  events. Null for a component, whose owner only dfo-apis knows. A failed
- *  read rejects, so shareViewEvent records `unknown` for both. */
+/** Null for a component, whose owner only dfo-apis knows. A failed read rejects, and the event
+ *  records `unknown` for both. */
 export const viewerOwnsShare = async (
     shareId: string,
     userId: string | null | undefined,
 ): Promise<boolean | null> =>
     COMPONENT_ID.test(shareId) ? null : ownsShare(db, { shareId, userId });
 
-/** Make a share for `userId` (null for a guest), keeping a signed-in
- *  maker's write token. The request's `Idempotency-Key` names the submit a
- *  component page is made for. Without one, the request is its own submit.
- *  Every other share is one create on the shares door. */
 export const makeShare = async (
     incoming: Headers,
     userId: string | null,
@@ -215,8 +196,6 @@ export const makeShare = async (
     });
 };
 
-/** Keep a share no take-down removed in `share_cleanup`, for an operator,
- *  with the alerted `share_cleanup_recorded` line. */
 export const keepShareForCleanup = (row: {
     shareId: string;
     userId: string;
@@ -224,9 +203,7 @@ export const keepShareForCleanup = (row: {
     reason: string;
 }): Promise<void> => keepForCleanup(db, row);
 
-/** Switch the caller's live share to snapshot, or take it down. A write
- *  that is done, or that finds the share already gone, expires the share's
- *  cached entries (`shareCacheTag`) on this instance. */
+/** Expires the share's cached entries on this instance only. */
 export const writeOwnShare = async (
     incoming: Headers,
     write: { shareId: string; userId: string; action: 'snapshot' | 'delete' },
@@ -250,8 +227,6 @@ export const writeOwnShare = async (
                 return 'unsupported_kind';
             }
 
-            // Each write reads the page's version first, so a second try can
-            // outlive a change made during this one.
             if (error instanceof ComponentError && error.code === 'edit_conflict') {
                 throw new SharesError(error.code, { status: error.status, retryable: true });
             }
@@ -263,8 +238,31 @@ export const writeOwnShare = async (
     return ownerShareWrite({ db, backend, expire }, write);
 };
 
-/** Withdraw `userId`'s components, then take down every share they keep a
- *  token for, before their account is deleted. Throws when either fails. */
+export type OwnLink = { id: string; shareCode?: string; mode?: ShareMode };
+
+export const ownLinks = async (
+    incoming: Headers,
+    { ids, userId }: { ids: string[]; userId: string },
+): Promise<OwnLink[]> => {
+    const { pages = [], shares = [] } = Object.groupBy(ids, (id) =>
+        COMPONENT_ID.test(id) ? 'pages' : 'shares',
+    );
+    const token = visitorToken(incoming, userId);
+    const [held, own] = await Promise.all([
+        shares.length ? heldShares(db, { userId, shareIds: shares }) : [],
+        token ? ownPages(sharesBackendFor(incoming), pages, token).catch(asSharesError) : [],
+    ]);
+
+    return [
+        ...held.map((id) => ({ id })),
+        ...own.map(({ id, shareCode, live }): OwnLink => ({
+            id,
+            ...(shareCode && { shareCode }),
+            mode: live ? 'live' : 'snapshot',
+        })),
+    ];
+};
+
 export const takeDownSharesOf = (incoming: Headers, userId: string): Promise<void> =>
     takeDownUserShares(
         {
@@ -275,8 +273,6 @@ export const takeDownSharesOf = (incoming: Headers, userId: string): Promise<voi
         userId,
     );
 
-/** What the share pages, the live card routes, and a live share's check
- *  draw with: dfo-apis' share routes and public component reads. */
 export const slotDepsFor = (incoming: Headers): SlotDeps => ({
     shares: sharesBackendFor(incoming),
 });

@@ -1,22 +1,17 @@
-/**
- * What the share box says when a link cannot be made. Kept apart from the
- * component so `node --test` imports it directly.
- */
+/** Apart from the share box component so that `node --test` imports it directly. */
 
 import { asRecord } from '../asRecord.ts';
 import type { SearchShareMode } from './searchClient';
 import { THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from './withdrawn.ts';
 
-// The sentences for a code: `retry` where asking again can succeed, which says
-// so, and `final` where it cannot, which offers another way. A code without one
-// of the two takes shareFailure's own sentence there.
+// `retry` is for a refusal where asking again can succeed, and `final` for one where it cannot.
+// Without the one it needs, a code takes the general sentence of `shareFailure`.
 type Sentences = { retry?: string; final?: string };
 
-/** A snapshot's refusals. A snapshot captures the data first, and the live
- *  link each sentence offers materialises nothing. */
+/** A live link materialises nothing, so each sentence can offer one in place of the snapshot. */
 export const SNAPSHOT_REFUSALS: Record<string, Sentences> = {
-    // The version's keep, which dfo-apis' shares door makes, refused for
-    // now: the pin budget is spent or the keep did not finish.
+    // dfo-apis could not keep the version for now: the pin budget is spent or the keep did not
+    // finish.
     service_unavailable: {
         retry: "The data platform isn't keeping new permanent copies right now, so a snapshot link can't be made. Share it as live data instead, or try a snapshot later.",
     },
@@ -25,11 +20,8 @@ export const SNAPSHOT_REFUSALS: Record<string, Sentences> = {
     },
 };
 
-/** A version the share names that dfo-apis cannot serve, in either mode, by
- *  the `frame_unavailable` cause (`code:cause`): an expired version is drawn
- *  again on route 8, and an unknown or quarantined one is unavailable. The
- *  site reads the cause `revoked` as VERSION_WITHDRAWN, which without that
- *  cause refuses the capture itself. */
+/** Keyed by `code:cause`. An expired version is drawn again on route 8. The site reads the cause
+ *  `revoked` as `VERSION_WITHDRAWN`, which without that cause refuses the capture itself. */
 export const VERSION_REFUSALS: Record<string, Sentences> = {
     'frame_unavailable:expired': {
         final: 'The version of the data this result was drawn from has expired. Ask the question again to draw it on the latest version, then share.',
@@ -39,20 +31,13 @@ export const VERSION_REFUSALS: Record<string, Sentences> = {
     [VERSION_WITHDRAWN]: { final: WITHDRAWN_TEXT },
 };
 
-/** A share `POST /api/share` did not make. */
 export type ShareRefused = {
-    /** The platform's refusal code, as `code:cause` when it names a cause, or
-     *  null when the answer names none. */
+    /** The platform's refusal code, as `code:cause` when it names a cause. */
     refused: string | null;
-    /** Whether asking again can succeed: false only where the answer says so. */
     retryable: boolean;
-    /** The route's own sentence for the reader. */
     detail: string | null;
 };
 
-/** What `answer`, the body of a refusal of `POST /api/share`, says, with the
- *  platform `code` the caller read from it. Null reads as no answer, which is
- *  worth a retry. */
 export const shareRefused = (answer: unknown, code: string | null): ShareRefused => {
     const body = asRecord(answer);
     const detail = body?.['detail'];
@@ -64,10 +49,8 @@ export const shareRefused = (answer: unknown, code: string | null): ShareRefused
     };
 };
 
-/** The share box's sentence for a refusal, whether it asks for a retry
- *  (exactly where one can succeed, whatever the code), and whether the box
- *  offers a live link in a snapshot's place. Withdrawn data has neither: a
- *  live link would open on no data. */
+/** The sentence asks for a retry exactly where one can succeed, whatever the code. Withdrawn data
+ *  gets no live link, which would open on no data. */
 export const shareFailure = (
     mode: SearchShareMode,
     { refused, retryable, detail }: ShareRefused,

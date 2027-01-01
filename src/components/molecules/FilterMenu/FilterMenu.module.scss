@@ -2,8 +2,7 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// The chip: FilterChips' face (mono label on the light ground), with a
-// chevron, and the count of picks as the tiny dark square on its corner.
+// Repeats FilterChips' face.
 .trigger {
     @include flex(row, center, center);
     @include font-size(14px, 1);
@@ -27,8 +26,7 @@
         background-color: var(--color-bg);
     }
 
-    // The global `*:focus { outline: none }` (styles/main.scss) hides the
-    // ring. A page on a dark ground sets --filter-ring to a light colour.
+    // The global `*:focus { outline: none }` hides the ring. A dark page sets --filter-ring.
     &:focus-visible {
         outline: 2px solid var(--filter-ring, var(--color-stone));
         outline-offset: 2px;
@@ -40,13 +38,11 @@
     }
 }
 
-// A chip with picks takes the lighter fill the hover gives.
 .triggerOn {
     background-color: var(--color-bg);
 }
 
-// Hover fills only where hover exists, as the Button atom does, so a tapped
-// chip does not stay lit.
+// Hover fills only where hover exists, so a tapped chip does not stay lit.
 
 @media (hover: hover) {
     .trigger:hover:not(:disabled) {
@@ -81,7 +77,6 @@
     border-radius: rem(4);
 }
 
-// The values, in the dark list the Sources search uses.
 .menu {
     z-index: $z-header;
     min-width: max(var(--radix-dropdown-menu-trigger-width), #{rem(240)});
@@ -117,8 +112,7 @@
         background-color: var(--color-gray-2700);
     }
 
-    // Radix highlights an option on pointer hover too; only keyboard focus
-    // gets the outline.
+    // Radix highlights an option on pointer hover too. Only keyboard focus gets the outline.
     &[data-highlighted]:focus-visible {
         outline: 1px solid var(--color-stone-light);
         outline-offset: -1px;

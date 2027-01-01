@@ -18,19 +18,13 @@ import type { Widget } from '@/lib/chat/widgets';
 import { estimatedRows } from '@/lib/studio/chartFit';
 
 /**
- * Corner-grip resizing, snapped to cells. The width follows the pointer
- * within the card's readable widths in its view, up to the view's width
- * (layout's snapWidth, which also reaches a sparkline's width. A one-series
- * line holds at its readable minimum until the pointer is SNAP_HYSTERESIS
- * past it, then snaps). The height, once the pointer has moved a whole cell
- * vertically, is asked of the card within the heights it reported (`flex`).
- * A shape card turns it into its ratio or pitch, and a stat card holds it as
- * a pad. A table of more than three rows turns it into the rows it shows.
- * A shorter table, a note and a sparkline resize in width alone. Like a drag,
- * holding the grip near the top or bottom edge auto-scrolls the sheet, and
- * the scrolled distance counts toward the resize (its own rAF loop). A key
- * number, a note or a short table that fills a phone's one column has no grip.
- * A chart or longer table there resizes from the column's width.
+ * Corner-grip resizing, snapped to cells. The width goes through `snapWidth`. The height, once the
+ * pointer has moved a whole cell vertically, is asked of the card within the heights it reported
+ * (`flex`). A table of three rows or fewer, a note and a sparkline resize in width alone. Near the
+ * top or bottom edge the sheet auto-scrolls, and the scrolled distance counts toward the resize.
+ *
+ * A key number, a note or a short table that fills a phone's one column has no grip. A chart or
+ * longer table there resizes from the column's width.
  */
 type UseCardResizeArgs = {
     boardRef: RefObject<HTMLDivElement | null>;
@@ -39,16 +33,11 @@ type UseCardResizeArgs = {
     rows: RowsState;
     cols: number;
     update: (change: (rows: RowsState) => RowsState) => void;
-    // Packs the cards the resize pushed off their line, once it has ended.
     settle: () => void;
-    // The sheet's height in cells, frozen as its floor while a grip is held.
     height: number;
-    // The column as drawn (Column), which names the cards that fill it.
     column?: Column;
 };
 
-// `noted` marks a card that holds a saved note, whose grip stops at the
-// readable width.
 export type ResizeCard = {
     widget: Widget;
     view: CardView | null;
@@ -58,14 +47,10 @@ export type ResizeCard = {
 
 type Form = 'spark' | 'readable';
 
-// A sparkline's padding, one-line head and three-cell plot come to about
-// this many cells, and the card's own report corrects it.
 const SPARK_ROWS_GUESS = 7;
 
-// The height a card takes in the commit that switches its form, so its
-// width, height and form change together. It is the height the card last
-// showed in that form during this gesture, else an estimate. Its next report
-// replaces it.
+// The height a card takes in the commit that switches its form, so its width, height and form
+// change together: the one it last showed in that form during this gesture, else an estimate.
 const formHeight = (
     card: ResizeCard,
     form: Form,
@@ -104,10 +89,7 @@ export const useCardResize = ({
     const startRef = useRef<{
         id: string;
         card: ResizeCard;
-        // Whether the pointer has moved a whole cell in the vertical. Until
-        // it has, the height is the card's own.
         moved: boolean;
-        // The height the card showed in each form during this gesture.
         seen: Partial<Record<Form, number>>;
         w: number;
         h: number;
@@ -118,9 +100,8 @@ export const useCardResize = ({
     const rafRef = useRef(0);
     const pointRef = useRef({ x: 0, y: 0 });
     const speedRef = useRef(0);
-    // While a grip is held the sheet must not shrink under it. Its height at
-    // grab is the floor until release, since shrinking a card at the bottom
-    // yanks the scroll and the grip escapes.
+    // The sheet's height at grab is its floor until release, since shrinking a card at the bottom
+    // pulls the scroll and the grip escapes.
     const [floor, setFloor] = useState<number | null>(null);
 
     useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
@@ -148,10 +129,9 @@ export const useCardResize = ({
             }
 
             const { widget, view, noted } = card;
-            // On a view narrower than the card's minimum width the card is
-            // drawn at the view's width, which the press adopted, and keeps
-            // it. A wider width would be drawn clamped, and a card answers a
-            // height ask only at the width it is drawn at.
+            // On a view narrower than the card's minimum the card keeps the view's width, because a
+            // wider one would be drawn clamped, and a card answers a height ask only at the width
+            // it is drawn at.
             const w =
                 cols < widthRange(widget, view).min
                     ? start.w
@@ -170,12 +150,11 @@ export const useCardResize = ({
             }
 
             const sized = next.size[id];
-            // A spark-capable card whose last report is a sparkline's has not
-            // measured its readable form yet, and its band is the sparkline's.
+            // A spark-capable card whose last report is a sparkline's has not measured its readable
+            // form yet, and its band is the sparkline's.
             const measured = !isSparkline(widget, view, SPARK_W, noted) || sized.shaped === true;
 
-            // The same height is not asked again, since the card answers a
-            // changed ask only.
+            // The same height is not asked again, since the card answers a changed ask only.
             if (!card.widthOnly && form === 'readable' && measured && start.moved && sized.flex) {
                 const h = clamp(start.h + steps, sized.flex.min, sized.flex.max);
 
@@ -188,8 +167,6 @@ export const useCardResize = ({
         });
     };
 
-    // The resize frame loop: scroll by the edge speed and re-apply the size
-    // from the last pointer position (the sheet moved under it).
     const frame = () => {
         if (!startRef.current) {
             rafRef.current = 0;
@@ -219,8 +196,6 @@ export const useCardResize = ({
                 return;
             }
 
-            // A card drawn at another width than its own resizes from the width
-            // and height it is drawn at.
             const w = fills(id) ? cols : Math.min(size.w, cols);
 
             if (w !== size.w) {
@@ -262,13 +237,12 @@ export const useCardResize = ({
         speedRef.current = 0;
         cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
-        // The sheet may shrink to fit now — after the release, not mid-drag.
         setFloor(null);
         settle();
     };
 
-    // A grip that leaves the page under the pointer, as its card does or as a
-    // turned phone draws its card across the column, sends no release.
+    // A grip that leaves the page under the pointer, as its card does or as a turned phone draws
+    // its card across the column, sends no release.
     useEffect(() => {
         const id = startRef.current?.id;
 

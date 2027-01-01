@@ -1,7 +1,3 @@
-/**
- * The docs area tabs (layout/tabs.ts): which tab a page belongs to, and the
- * page tree each tab shows, over the fixture corpus's root meta.json.
- */
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
@@ -16,7 +12,6 @@ const { docsPathOf, tabbedTree, tabIndexOf, tabListOf } = await import('@/lib/do
 const corpus = await openDocsCorpus(path.join(import.meta.dirname, 'fixtures/corpus'));
 const tree = corpus.source.getPageTree();
 
-/** Every page URL under `nodes`, folder index pages included. */
 const urlsOf = (nodes: PageTree.Node[]): string[] =>
     nodes.flatMap((node) => {
         if (node.type === 'page') {
@@ -49,7 +44,6 @@ test('a page belongs to the tab whose entry is its longest prefix, the home to t
     }
 
     assert.equal(tabIndexOf('', []), -1);
-    // A first tab with no paths is hidden, so the home belongs to no tab.
     assert.equal(tabIndexOf('', [{ paths: [] }, { paths: ['data'] }]), -1);
 });
 
@@ -70,7 +64,6 @@ test('a page path is its URL under /docs', () => {
 test('each tab with pages is a root folder of the tree, and every page sits in one', () => {
     const { tree: tabbed, tabs } = tabbedTree(tree, corpus.tabs, corpus.version);
 
-    // The first tab holds the home and links to it.
     assert.deepEqual(
         tabs.map((tab) => [tab.title, tab.url]),
         [
@@ -93,7 +86,6 @@ test('each tab with pages is a root folder of the tree, and every page sits in o
     const inTabs = tabbed.children.flatMap((root) =>
         root.type === 'folder' ? urlsOf(root.children) : [],
     );
-    // The external link to pydeflate's own docs sits in Build with its folder.
     const docsPages = urlsOf(tree.children);
 
     assert.deepEqual([...inTabs].sort(), [...docsPages].sort());
@@ -106,9 +98,6 @@ test("a page of one tab inside another tab's folder moves up to that folder's pl
     const label = (node: PageTree.Node) =>
         node.type === 'folder' ? `${String(node.name)}/` : String(node.name);
 
-    // build/share sits where the Build folder sits in the corpus order.
-    // The folder of the tab's first path holds the tab's pages, opens on the
-    // home, and stays open.
     assert.deepEqual(start!.children.map(label), ['Get started/', 'Share live data or a snapshot']);
     const landing = start!.children[0] as PageTree.Folder;
     assert.equal(landing.index?.url, '/docs');
@@ -167,9 +156,6 @@ test("a tab-index page lists its tab's groups and pages from the sidebar tree, w
             group.pages.map((page) => `${String(page.name)} ${page.url}`),
         ]);
 
-    // Pages in no named group, the one after the API folder included, form one
-    // group with no heading at the top. A folder further down with no index
-    // reads as one link under its name, to its first page.
     assert.deepEqual(links('/docs/build'), [
         [
             null,
@@ -227,7 +213,6 @@ test("a tab-index page's twin lists its tab's pages as links to their twins", ()
             '',
         ].join('\n'),
     );
-    // Without the tree, the twin is the body alone.
     assert.ok(!docsTwin(data).includes('## '));
 });
 
@@ -265,8 +250,7 @@ const folder = (
     index?: PageTree.Item,
 ): PageTree.Folder => ({ type: 'folder', $id, name: $id, index, children });
 
-/** A tree as one string per top-level node: `---Label`, a URL, or `id[…]`
- *  with the folder's index first. */
+/** One string per top-level node: `---Label`, a URL, or `id[…]` with the folder's index first. */
 const shape = (nodes: PageTree.Node[]): string[] =>
     nodes.map((node) => {
         if (node.type === 'separator') {

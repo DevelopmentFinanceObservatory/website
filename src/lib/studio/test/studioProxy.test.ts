@@ -1,8 +1,6 @@
 /**
- * The Studio proxy answers a request whose body fails to read with a problem
- * document, not a bare 500: 400 when the client dropped the connection, a
- * retryable 503 for any other failure. It counts a call per visitor when the
- * call carries a valid visitor token, and per address otherwise.
+ * A request whose body fails to read gets 400 when the client dropped the connection and a
+ * retryable 503 for any other failure.
  */
 import '../../test/serverModules.ts';
 
@@ -95,8 +93,6 @@ test('studioProxy: counts per visitor with a valid visitor token, else on the co
 
         return verdict(limit);
     };
-    // Logs the counts of each plan, the call's own then the address's
-    // backstop, and refuses on the call's own count when `allowed` is false.
     accessDeps.admit = async (plan) => {
         const [surface, kind] = plan.minute.key.split(':');
 
@@ -150,7 +146,6 @@ test('studioProxy: counts per visitor with a valid visitor token, else on the co
         `backstop:api:${BACKSTOP_LIMIT}`,
     ]);
 
-    // A refusal is the rate_limited document, with no API key hint: the Studio ignores keys.
     allowed = false;
 
     const refused = await options();
@@ -222,9 +217,8 @@ test('studioProxy refuses an unverified guest before forwarding', async (t) => {
     assert.equal(upstream.mock.callCount(), 0);
 });
 
-// A turn body holds the seeds of a hand-off. A full spec seed (`handoffSeeds`:
-// `{ spec, operations }`) runs to 420 KB, so one is read and forwarded; a body
-// past the turn cap is refused with a 413 before it reaches the harness.
+// A full spec seed of a hand-off (`{ spec, operations }`) runs to 420 KB, so one is read and
+// forwarded. A body past the turn cap is refused with a 413 before it reaches the harness.
 test('studioProxy: forwards a turn body holding a full spec seed and refuses one past the cap', async (t) => {
     const { MAX_TURN_BODY_BYTES } = await import('../studioAccess.ts');
     const original = { ...accessDeps };
@@ -235,7 +229,6 @@ test('studioProxy: forwards a turn body holding a full spec seed and refuses one
         verdicts: { minute: { allowed: true, limit: plan.minute.limit, remaining: 1, reset: 30 } },
     });
 
-    // The turn spends one prompt of the guest allowance; the counter admits it.
     const { counterDb } = await import('@/lib/db');
 
     t.mock.method(counterDb, 'execute', async () => ({

@@ -13,7 +13,6 @@
     overflow: hidden;
 }
 
-// The charcoal ground: light type, stone map lines.
 .dark {
     color: var(--color-bg);
     background-color: var(--color-gray-2700);
@@ -27,7 +26,6 @@
     }
 }
 
-// The page ground: dark type, faint map lines, a hairline under.
 .light {
     color: var(--color-charcoal);
     border-bottom: 1px solid var(--color-sage-light);
@@ -70,12 +68,10 @@
     z-index: 1;
 }
 
-// Tablet and phone: the hero is the first screen — the box sits at the
-// bottom of the viewport with the map filling everything above it.
+// Below desktop the box sits at the bottom of the first screen, the map above it.
 @include breakpoint(not-desktop) {
-    // svh, not dvh: the dynamic unit grows as the browser bar collapses on
-    // scroll, which moved the body mid-flight and left a tab-switch scroll
-    // short of it. The small unit holds still.
+    // svh, not dvh, which grows as the browser bar collapses on scroll and moved the body
+    // mid-flight.
     .hero {
         min-height: 100svh;
         padding-top: rem(120);
@@ -85,8 +81,7 @@
         display: none;
     }
 
-    // The aside can't share the row with the box below desktop — it goes
-    // ABOVE the box, in the flow.
+    // Below desktop the aside goes above the box.
     .aside {
         position: static;
         order: -1;

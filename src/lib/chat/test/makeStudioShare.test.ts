@@ -36,8 +36,7 @@ const saved = {
     textCards: [],
 } as unknown as SavedConversation;
 
-/** A dfo-apis that refuses a create holding cards with `refusal` and makes
- *  one holding none. */
+/** Answers a create that has cards with `refusal`, and accepts one that has none. */
 const backendOf = (refusal: Response) => {
     const bodies: { cards: unknown[]; payload: { widgets: unknown[] } }[] = [];
     const fetcher: typeof fetch = async (_input, init) => {
@@ -56,7 +55,6 @@ const backendOf = (refusal: Response) => {
     };
 };
 
-/** A `frame_unavailable` problem body as dfo-apis answers it for `cause`. */
 const frameUnavailable = (cause: string, retryable: boolean) =>
     Response.json(
         { code: 'frame_unavailable', retryable, cause: { code: cause } },

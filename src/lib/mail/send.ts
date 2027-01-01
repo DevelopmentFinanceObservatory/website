@@ -9,11 +9,7 @@ type Env = Record<string, string | undefined>;
 const wordOf = (value: unknown): string | undefined =>
     typeof value === 'string' && /^\w{1,64}$/.test(value) ? value : undefined;
 
-/**
- * A send that failed, by the class and code of the transport's error and the
- * SMTP response code and command. The transport's own message and response are
- * left out, since a mail server's refusal quotes the recipient's address.
- */
+/** Leaves out the transport's message, since a mail server's refusal quotes the recipient. */
 class MailError extends Error {
     readonly code: string | undefined;
     readonly responseCode: number | undefined;
@@ -22,7 +18,6 @@ class MailError extends Error {
     constructor(error: unknown) {
         const { name, code, responseCode, command } = Object(error) as Record<string, unknown>;
         const reply = typeof responseCode === 'number' ? responseCode : undefined;
-        // A command nodemailer names, such as `RCPT TO`, and no argument of one.
         const verb =
             typeof command === 'string' ? /^[A-Z]+(?: [A-Z]+)?$/.exec(command)?.[0] : undefined;
 
@@ -53,12 +48,7 @@ const buildTransport = (env: Env, deps: SesDeps): Transporter => {
         : nodemailer.createTransport(transportOptions(env));
 };
 
-/**
- * A sender over the transport `env` selects (see ./settings), built on the
- * first send and kept, so the SES transport's AWS credentials outlive one
- * message. A send that fails rejects with an error that quotes nothing the
- * mail server answered. `deps` exist for tests.
- */
+/** Built once and kept, so the SES transport's AWS credentials outlive one message. */
 export const createSendMail = (
     env: Env,
     deps: SesDeps = {},
@@ -76,5 +66,4 @@ export const createSendMail = (
     };
 };
 
-/** Sends one message over the site's transport, read from process.env on the first send. */
 export const sendMail = createSendMail(process.env);

@@ -1,8 +1,4 @@
-/**
- * `caller.ts`: which X-Forwarded-For entry names the client, the digest it
- * becomes, the settings it reads, what dfo-apis is sent, and that a
- * client-sent x-dfo-caller never survives.
- */
+/** A client-sent x-dfo-caller must never survive. */
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import test from 'node:test';
@@ -61,9 +57,8 @@ test('resolveCaller: the digest is 32 hex characters and keyed', () => {
     assert.notEqual(caller, resolveCaller('2001:db8::1', { key: 'other', hops: 0 }));
 });
 
-// The digest's input is the cross-service contract: dfo-apis hashes the same
-// string for a caller that reaches it directly: by /64 on v1 routes and by
-// /56 on v2 routes (dfo-apis's `fold_address`).
+// The digest's input is the cross-service contract: dfo-apis hashes the same string for a caller
+// that reaches it directly, by /64 on v1 routes and by /56 on v2 routes.
 for (const [address, prefix, preimage] of [
     ['2001:db8:1:2:aaaa::1', 64, '2001:db8:1:2::/64'],
     ['2001:db8::1', 64, '2001:db8:0:0::/64'],
@@ -298,7 +293,6 @@ test('requestSurface: without Sec-Fetch-Site, the Referer host, then the Origin 
     const surface = (headers: Record<string, string>) =>
         requestSurface(new Headers({ host: 'developmentfinance.org', ...headers }));
 
-    // Own host, with ports and case ignored.
     assert.equal(surface({ referer: 'https://developmentfinance.org/data?q=x' }), 'website');
     assert.equal(surface({ referer: 'https://DevelopmentFinance.org:443/data' }), 'website');
     assert.equal(
@@ -307,7 +301,6 @@ test('requestSurface: without Sec-Fetch-Site, the Referer host, then the Origin 
         ),
         'website',
     );
-    // A foreign Referer is api, whatever the Origin says.
     assert.equal(surface({ referer: 'https://blog.example.org/post' }), 'api');
     assert.equal(
         surface({
@@ -317,7 +310,6 @@ test('requestSurface: without Sec-Fetch-Site, the Referer host, then the Origin 
         'api',
     );
     assert.equal(surface({ referer: 'https://www.developmentfinance.org/' }), 'api');
-    // No usable Referer: the Origin decides.
     assert.equal(surface({ origin: 'https://developmentfinance.org' }), 'website');
     assert.equal(
         surface({ referer: 'not a url', origin: 'https://developmentfinance.org' }),
@@ -325,7 +317,6 @@ test('requestSurface: without Sec-Fetch-Site, the Referer host, then the Origin 
     );
     assert.equal(surface({ origin: 'null' }), 'api');
     assert.equal(surface({ origin: 'https://blog.example.org' }), 'api');
-    // Neither, or no Host to compare with.
     assert.equal(surface({}), 'api');
     assert.equal(
         requestSurface(new Headers({ referer: 'https://developmentfinance.org/data' })),
@@ -351,7 +342,6 @@ test('requestSurface: a present Sec-Fetch-Site decides over an own-host Referer'
 
 test('applyApisCaller: the surface goes beside the principal and nowhere else', () => {
     const sent = (caller: Parameters<typeof applyApisCaller>[1]) => {
-        // A client's own identity headers never survive.
         const headers = new Headers({
             'x-dfo-caller': 'ip:forged',
             'x-dfo-caller-principal': 'forged',

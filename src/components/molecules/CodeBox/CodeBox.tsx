@@ -9,19 +9,14 @@ import Icon from '@/components/atoms/Icon/Icon';
 
 export type CodeBoxProps = {
     value: string;
-    // A quiet trailing link ("View Docs") left of the Copy square.
     link?: { label: string; href: string };
-    // Mono by default; `mono={false}` for prose-like values (citations).
+    // `mono={false}` is for prose-like values (citations).
     mono?: boolean;
-    // The Copy square's accessible name, "Copy" by default.
+    // The Copy square's accessible name.
     copyLabel?: string;
     className?: string;
 };
 
-/**
- * A code / URL box: mono text on white with a hairline, a Copy square (and
- * an optional trailing link) at right. Used by the source pages.
- */
 const CodeBox = ({ value, link, mono = true, copyLabel = 'Copy', className }: CodeBoxProps) => {
     const [copied, setCopied] = useState(false);
 
@@ -40,7 +35,7 @@ const CodeBox = ({ value, link, mono = true, copyLabel = 'Copy', className }: Co
             await navigator.clipboard.writeText(value);
             setCopied(true);
         } catch {
-            // Clipboard blocked — the text is selectable.
+            // Clipboard blocked: the text is selectable.
         }
     };
 

@@ -15,29 +15,17 @@ type PromptFormProps = {
     onChange: (value: string) => void;
     onSubmit: () => void;
     placeholder: string;
-    // The input's accessible name and the submit button's.
     label: string;
     submitLabel: string;
-    // 'chat': the follow-up field inside the chat panel (quiet placeholder,
-    // no bottom margin).
     variant?: 'landing' | 'chat';
-    // Wrap and grow with the text instead of scrolling it sideways. Off by
-    // default: the History page's search is a one-line field by nature, and
-    // a growing one would push its results around as you type.
+    // Wraps and grows with the text. Off by default: the History page's search is a one-line field,
+    // and a growing one would push its results around as you type.
     grow?: boolean;
     inputRef?: RefObject<PromptField | null>;
-    // The text is past what can be sent: the field is marked invalid and
-    // Send is off.
     invalid?: boolean;
-    // The id of the element that describes the field (its character count).
     describedBy?: string;
 } & Omit<FormHTMLAttributes<HTMLFormElement>, 'onSubmit' | 'onChange'>;
 
-/**
- * The prompt shell: a white bar with the text field and the arrow submit —
- * the landing's opener and the chat's follow-up field alike (the History
- * page's search wears the same styles).
- */
 const PromptForm = ({
     value,
     onChange,
@@ -86,8 +74,7 @@ const PromptForm = ({
                     {...shared}
                     ref={field as RefObject<HTMLTextAreaElement | null>}
                     rows={1}
-                    // A question is one sentence: a pasted newline becomes a
-                    // space rather than a line the field has to carry.
+                    // A question is one sentence, so a pasted newline becomes a space.
                     onChange={(event) => onChange(event.target.value.replace(/\s*\n\s*/g, ' '))}
                     onKeyDown={(event) => {
                         if (event.key === 'Enter' && !event.shiftKey) {

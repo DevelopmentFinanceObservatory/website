@@ -9,17 +9,11 @@ import { DOCS_HOME_URL, docsPathOf, tabIndexOf, type DocsTabLink } from '@/lib/d
 const isIconName = (name: string | undefined): name is keyof typeof icons =>
     name !== undefined && Object.hasOwn(icons, name);
 
-/**
- * The docs area tabs from the corpus (tabbedTree): a row under the site
- * header from 768 px, and a list heading the contents drawer below it. The
- * tab the current page belongs to is marked; the docs home belongs to the
- * first tab, which links to it, unless that tab is hidden.
- */
 const DocsAreaTabs = ({ tabs, variant }: { tabs: DocsTabLink[]; variant: 'row' | 'drawer' }) => {
     const pathname = usePathname();
     const pagePath = docsPathOf(pathname);
-    // The home marks the tab that links to it, which is hidden when the
-    // corpus's first tab names no paths.
+    // The home marks the tab that links to it, which is hidden when the corpus's first tab names no
+    // paths.
     const active =
         pagePath === null
             ? -1

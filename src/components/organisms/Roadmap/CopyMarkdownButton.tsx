@@ -12,11 +12,8 @@ const LABEL: Record<CopyState, string> = {
     failed: 'Could not copy',
 };
 
-// How long "Copied" or "Could not copy" shows before the label returns.
 const SHOWN_MS = 2000;
 
-/** Copies `markdown()`, the Released view as the reader has it filtered,
- *  built from the roadmap on screen. */
 const CopyMarkdownButton = ({
     markdown,
     className,

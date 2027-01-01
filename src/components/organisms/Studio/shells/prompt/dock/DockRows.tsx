@@ -7,11 +7,8 @@ import type { QueuedMessage } from '../../../hooks/useChat';
 import Icon from '@/components/atoms/Icon/Icon';
 import { type DockRow, runningLabel } from '@/lib/studio/dockView';
 
-/** The 14 px spinner; it stands still under reduced motion. */
 export const Spinner = () => <span className={styles.spin} aria-hidden />;
 
-/** The question in one line, under an `About <title>` line when it was
- *  asked about a card. */
 export const QuestionHead = ({ text, about }: { text: string; about: string | null }) => (
     <div className={styles.headPlain}>
         {about && (
@@ -19,15 +16,12 @@ export const QuestionHead = ({ text, about }: { text: string; about: string | nu
                 About <span className={styles.aboutTitle}>{about}</span>
             </p>
         )}
-        {/* The landing's travelling prompt draws this line itself (PromptShell.tsx). */}
         <p className={styles.questionText} title={text} data-dock-question="">
             {text}
         </p>
     </div>
 );
 
-/** The running question's row: spinner, label, the plan step, the stall
- *  note, and Stop. */
 export const StatusRow = ({
     status,
     stalled,
@@ -56,11 +50,10 @@ export const StatusRow = ({
     </div>
 );
 
-/** The folded reply: its opening, and the control that opens it. The whole
- *  row is a press target; only the control takes focus. The control reads
- *  `Read answer` when the reply holds more than the row shows, and the end
- *  of the row's second line fades when its text overflows. A refused card
- *  change has no reply to open, and shows its first sentence alone. */
+/**
+ * The folded reply. The whole row is a press target, but only the control takes focus. A refused
+ * card change has no reply to open, and shows its first sentence alone.
+ */
 export const FoldedRow = ({
     row,
     onOpen,
@@ -72,8 +65,8 @@ export const FoldedRow = ({
     const [overflow, setOverflow] = useState(false);
     const excerpt = row.openable ? row.parts.map((part) => part.text).join('') : null;
 
-    // The observer reports once on observe, before paint, and again as the
-    // dock's width changes the text's wrapping.
+    // The observer reports once on observe, before paint, and again as the dock's width changes the
+    // text's wrapping.
     useLayoutEffect(() => {
         const el = textRef.current;
 
@@ -148,9 +141,6 @@ export const FoldedRow = ({
     );
 };
 
-/** The card the next question is about, in the input row: the word
- *  `About`, then a chip with its kind icon, its title (which flies the
- *  canvas to it) and the clear button. The group's name carries the word. */
 export const AboutChip = ({
     title,
     icon,
@@ -183,8 +173,6 @@ export const AboutChip = ({
     </span>
 );
 
-/** The waiting plan's approval row. While a switch is in flight both
- *  buttons wait. */
 export const ApprovalRow = ({
     busy,
     onCancel,
@@ -217,7 +205,6 @@ export const ApprovalRow = ({
     </div>
 );
 
-/** A cancelled plan, with `View plan` when the page still holds it. */
 export const SetAsideRow = ({ onView }: { onView: (() => void) | null }) => (
     <div className={styles.row}>
         <span className={styles.rowText}>Plan set aside</span>
@@ -234,8 +221,6 @@ export const SetAsideRow = ({ onView }: { onView: (() => void) | null }) => (
     </div>
 );
 
-/** Messages waiting behind the running question, each with its remove
- *  control. */
 export const QueuedRows = ({
     queued,
     onRemove,

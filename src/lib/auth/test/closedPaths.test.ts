@@ -1,8 +1,3 @@
-/**
- * `closedPaths.ts` on a real Better Auth with an in-memory database: the
- * token endpoints answer 404 over HTTP, and the server's own
- * `auth.api.getAccessToken` still reads the stored token.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

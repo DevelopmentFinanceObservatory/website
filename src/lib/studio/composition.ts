@@ -5,13 +5,9 @@ import type { CompositionManifest, MutationOperation } from './wire';
 
 import { isHarnessCard, legacyCanvasWidgetsOf, type CanvasState } from '../chat/canvas.ts';
 
-/** The harness canvas this page last saw: which composition, at which
- *  revision, holding which cards, which of them the manifest pins
- *  (`pinned`, absent on a legacy canvas and on a baseline saved before the
- *  page kept it), and the revision of each card's block (`revisions`, absent
- *  on a baseline saved before the page kept them). A null `compositionId` marks a legacy canvas, the cards a
- *  save from before the page kept the manifest showed, which createLegacyCanvas
- *  brings to the harness's manifest. */
+/** The harness canvas this page last saw. A null `compositionId` marks a legacy canvas: the cards
+ *  of a save from before the page kept the manifest. `pinned` is absent there and on older
+ *  baselines, and `revisions` (each card's block) on older baselines. */
 export type CanvasBaseline = {
     compositionId: string | null;
     revision: number;
@@ -20,13 +16,10 @@ export type CanvasBaseline = {
     revisions?: Record<string, number>;
 };
 
-/** The canvas a save reopens with: its saved baseline, else, for a save
- *  from before the page kept the manifest, a legacy canvas of the harness
- *  cards it showed. Such a save is one whose prompts carry no turn, page or
- *  harness, since the page that kept the manifest stamps both; a later save
- *  with no baseline saw no manifest and starts with none. A fork's inherited
- *  cards (`localIds`) are no harness cards, so the baseline leaves them
- *  out. */
+/** The save's baseline, or a legacy canvas for a save from before the page kept the manifest, which
+ *  is one whose prompts have no turn, page or harness. A later save with no baseline saw no
+ *  manifest and starts with none. A fork's inherited cards (`localIds`) are no harness cards, so
+ *  the baseline leaves them out. */
 export const restoreCanvas = (
     saved:
         | ({
@@ -71,20 +64,15 @@ export const restoreCanvas = (
     };
 };
 
-/** A manifest taken as the new baseline (takeManifest), with the cards the
- *  page should keep as local cards (`local`). */
 export type TakenManifest = { baseline: CanvasBaseline; local: string[] };
 
 /**
- * Take a canvas manifest as the new baseline, or null for a manifest of the
- * same composition no newer than the baseline (a frame or response arriving
- * late), which changes nothing. Within one composition a card the manifest
- * lacks is one the harness removed. A manifest of another composition (a
- * forked conversation's new session, or a session the harness started
- * afresh under the same id) holds none of the old baseline's cards, so the
- * ones it lacks come back as `local`. The page keeps them, and the new
- * session's manifests cannot take them off. The first manifest after a
- * legacy canvas returns no `local`, since createLegacyCanvas decides those.
+ * Null for a manifest of the same composition no newer than the baseline, which arrived late.
+ * Within one composition a card the manifest lacks is one the harness removed.
+ * Another composition (a forked conversation's new session, or one the harness started afresh under
+ * the same id) has none of the old cards, so those it lacks come back as `local`, and its manifests
+ * cannot take them off. After a legacy canvas `local` is empty, since `createLegacyCanvas` decides
+ * those.
  */
 export const takeManifest = (
     previous: CanvasBaseline | null,
@@ -118,14 +106,10 @@ export const takeManifest = (
     };
 };
 
-/**
- * The baseline less the cards among `ids` it holds, for `remove` edits the
- * harness refused with "no block". The baseline's cards came from a manifest
- * of this composition, so the harness held each once and has since removed
- * it. The revision stays, so the next manifest is taken. Null when the
- * baseline is legacy or holds none of `ids`, since the harness never held
- * those cards (createLegacyCanvas's `unheld`).
- */
+/** For `remove` edits the harness refused with "no block": the baseline's cards came from a
+ *  manifest of this composition, so the harness had each once and has since removed it. The
+ *  revision stays, so the next manifest is taken. Null when the baseline is legacy or has none of
+ *  `ids`. */
 export const withoutRemovedCards = (
     baseline: CanvasBaseline | null,
     ids: readonly string[],
@@ -143,12 +127,8 @@ export const withoutRemovedCards = (
     };
 };
 
-/**
- * The cards a legacy save (see restoreCanvas) holds that its canvas hid, with
- * the revision the save held each at (`revisions`, restoreCardRevisions), or
- * null where the save does not know it. These are its widgets less the ones
- * it showed and less a fork's named inherited cards.
- */
+/** The cards a legacy save's canvas hid, with the revision the save had each at, or null where the
+ *  save does not know it. A fork's named inherited cards are left out. */
 export const legacyHiddenCards = (
     saved: { widgets: readonly { id: string }[]; localIds?: readonly string[] },
     baseline: CanvasBaseline,
@@ -163,18 +143,13 @@ export const legacyHiddenCards = (
     );
 };
 
-/** The cards a legacy canvas's save holds that no harness turn produced,
- *  so the harness never held them (a fork's inherited cards): the ones the
- *  page showed, and the ones it hid, which stay off the canvas. */
+/** The cards of a legacy save that no harness turn produced, such as a fork's inherited cards. The
+ *  `hidden` ones stay off the canvas. */
 export type LegacyLocal = { shown: string[]; hidden: string[] };
 
-/** The cards that turn local when the page leaves its harness session, as a
- *  fork's do (forkedCanvas). Every card of the conversation turns local, the
- *  ones the harness's canvas showed (`canvasIds`) shown and the rest hidden,
- *  so Add brings a hidden one back on the page alone. A page with no
- *  manifest baseline (`canvasIds` null) keeps the cards its canvas shows
- *  (`shownIds`, canvasWidgetsOf). withLocalCards leaves a card that is local
- *  already as it is. */
+/** When the page leaves its harness session every card turns local. The ones its canvas showed stay
+ *  shown and the rest are hidden, so Add brings a hidden one back on the page alone. `canvasIds` is
+ *  null for a page with no manifest baseline, which keeps the cards it shows (`shownIds`). */
 export const sessionLeftCards = (
     canvasIds: readonly string[] | null,
     widgets: readonly { id: string }[],
@@ -187,35 +162,18 @@ export const sessionLeftCards = (
 };
 
 /**
- * A legacy canvas (see CanvasBaseline) while the harness's manifest is
- * brought to it. The harness holds every card such a conversation drew,
- * because the page that saved it never reported the cards its turn rule hid.
- * The first manifest `offer`ed waits for `produced`: the ids of every card a
- * turn of the harness session drew, from all its closed turns since turn 0
- * plus the cards of a turn left paused or running, or null when they could
- * not be read, which leaves the canvas legacy. A manifest offered meanwhile
- * replaces an older one. The manifest then taken gets one `remove` for each
- * card the save hid (`hidden`, legacyHiddenCards) that the manifest holds at
- * no newer revision than the save did, against the manifest's revision
- * (`expected_revision`). A card the save never held, such as one another
- * tab's turn drew since, one revised since the save, and one whose saved
- * revision is unknown, stays.
- * The same request sends a `pin` for each card the page shows pinned that
- * the manifest holds unpinned, since the page that saved it kept its pins to
- * itself: the save's pins (`pinned`), changed by each `pin` and `unpin` the
- * page has sent since, so the take undoes no unpin the user made meanwhile. `onTake` hears the manifest that
- * answers, then any later one offered meanwhile, as the canvas to take from
- * then on. Before it, `onLocal` hears the cards the save held that no
- * harness turn produced, such as a fork's inherited ones, which stay on the
- * page as local cards, those the page hid or the user took off and the
- * harness refused to remove (`unheld`) staying off the canvas. A card a turn
- * produced that the manifest lacks is one the harness removed, so it leaves
- * the canvas.
- * Until then the canvas shows `ids()`: the legacy cards plus the cards drawn
- * since (`keep`), less the ones the user took off (`drop`), and `onChange`
- * hears each change. A failed `remove`, a stale revision included, leaves
- * the canvas legacy, so the save stays legacy and the next open tries again
- * against the manifest it then reads.
+ * A legacy canvas while the harness's manifest is brought to it. The harness has every card such a
+ * conversation drew, because the page that saved it never reported the cards its turn rule hid.
+ * The first manifest offered waits for `produced`, the ids of every card the session's turns drew,
+ * and a null there leaves the canvas legacy. Then one request, against the manifest's revision,
+ * removes each card the save hid and pins each card the page shows pinned. A card the save never
+ * had, one revised since, and one whose saved revision is unknown all stay. `pinned` takes each
+ * `pin` and `unpin` the page has sent since, so the take undoes no unpin made meanwhile.
+ * `onLocal` hears the saved cards no harness turn produced, then `onTake` the manifest that answers
+ * and any later one offered meanwhile. A card a turn produced that the manifest lacks is one the
+ * harness removed, so it leaves the canvas.
+ * Until the take the canvas shows `ids()`. A failed request, a stale revision included, leaves the
+ * canvas legacy, so the next open tries again.
  */
 export const createLegacyCanvas = ({
     ids,
@@ -240,19 +198,13 @@ export const createLegacyCanvas = ({
     onChange: (ids: string[]) => void;
 }) => {
     const shown = new Set(ids);
-    // The cards the page shows pinned.
     const pins = new Set(pinned);
-    // The cards the user took off whose `remove` the harness refused, since
-    // it never held them (a fork's inherited card). Each stays local and off
-    // the canvas.
+    // The cards the user took off whose `remove` the harness refused, since it never had them. Each
+    // stays local and off the canvas.
     const unheld = new Set<string>();
     let state: 'waiting' | 'reading' | 'sent' | 'failed' | 'taken' = 'waiting';
-    // The newest manifest offered while `produced` was read or the `remove`
-    // was in flight.
     let later: CompositionManifest | null = null;
-    // The cards of the manifest taken.
     let taken: ReadonlySet<string> = new Set();
-    // The cards the harness session's turns drew, once read.
     let drawn: ReadonlySet<string> = new Set();
 
     const newest = (manifest: CompositionManifest) =>
@@ -343,16 +295,15 @@ export const createLegacyCanvas = ({
                 onChange([...shown]);
             }
         },
-        // The page sent a `pin` or an `unpin` of card `id`.
         pin: (id: string) => {
             pins.add(id);
         },
         unpin: (id: string) => {
             pins.delete(id);
         },
-        // The harness refused the `remove` of card `id`, which it never held.
-        // Before the take, the take makes it local; after it, a card the
-        // taken manifest lacks and no turn drew is made local at once.
+        // The harness refused the `remove` of a card it never had. Before the take, the take makes
+        // the card local. After it, a card the taken manifest lacks and no turn drew is made local
+        // at once.
         unheld: (id: string) => {
             if (shown.has(id)) {
                 return;
@@ -401,16 +352,13 @@ export const createLegacyCanvas = ({
 
 export type LegacyCanvas = ReturnType<typeof createLegacyCanvas>;
 
-/** A canvas document's say over its cards: which are pinned, which the
- *  harness never held (`localIds`), and which of those the user took off
- *  (`removedIds`). One state, so a pin taken from a manifest reads the local
- *  cards a change in the same render made. */
+/** `localIds` are cards the harness never had, and `removedIds` those of them the user took off.
+ *  One state, so a pin taken from a manifest reads the local cards a change in the same render
+ *  made. */
 export type CardMarks = { pinnedIds: string[]; removedIds: string[]; localIds: string[] };
 
-/** `marks` with the cards the harness turned out never to hold (useChat's
- *  localCards). `shown` ones stay on the canvas and `hidden` ones go off it.
- *  A card `marks` holds local already keeps whether it shows. Unchanged when
- *  it holds them all already. */
+/** For cards the harness turned out never to have. A card already local keeps whether it shows. The
+ *  same object when nothing changes. */
 export const withLocalCards = (
     marks: CardMarks,
     shown: readonly string[],
@@ -430,9 +378,8 @@ export const withLocalCards = (
           };
 };
 
-/** `marks` with the harness cards' pins taken from the manifest's (`pins`),
- *  the pins of the cards `marks` holds local kept (withHarnessPins).
- *  Unchanged when they already agree. */
+/** The harness cards' pins come from the manifest (`pins`), and local cards keep theirs. The same
+ *  object when they already agree. */
 export const withManifestPins = (
     marks: CardMarks,
     pins: readonly string[],

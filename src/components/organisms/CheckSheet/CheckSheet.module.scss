@@ -28,7 +28,6 @@
     border-radius: rem(6);
     resize: vertical;
 
-    // Lines do not wrap, so the box scrolls both ways and shows its scrollbars.
     @include scrollbar-visible($axis: both);
 }
 
@@ -108,7 +107,6 @@
     border-radius: rem(4);
 }
 
-// What the check would refuse, shown before any request.
 .problems {
     @include font-size(14px, 1.45);
 
@@ -120,8 +118,8 @@
     list-style: disc;
 }
 
-// The table scrolls inside its own box so the page does not scroll sideways,
-// with its scrollbar in view as the cue that more lies past the edge.
+// The table scrolls inside its box so that the page does not scroll sideways, with its scrollbar in
+// view as the cue that more lies past the edge.
 .scroll {
     @include scrollbar-visible($axis: both);
 
@@ -156,7 +154,6 @@
     color: var(--color-stone);
 }
 
-// The note on a row the check was not sent.
 .skipTag {
     font-weight: 400;
     color: var(--color-stone);
@@ -255,14 +252,12 @@
 }
 
 @include breakpoint(phone) {
-    // Every column row stacks alike: its name, its select, then its note.
     .column {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
         justify-items: start;
     }
 
-    // The tag sits over the finding, so a long id has the full width.
     .finding {
         flex-direction: column;
         align-items: flex-start;
@@ -274,7 +269,6 @@
     }
 }
 
-// The line that says how the paste was read, set apart from the notes around it.
 .summary {
     @include font-size(14px, 1.45);
 

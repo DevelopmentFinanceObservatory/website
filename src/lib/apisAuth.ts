@@ -1,58 +1,23 @@
 /**
- * `fetch` that proves the site's identity to dfo-apis with a Google ID token of
- * the site's service account.
+ * `fetch` that proves the site's identity to dfo-apis with a Google ID token of the site's service
+ * account.
  *
- * On Cloud Run (where `K_SERVICE` is set for a service and `CLOUD_RUN_JOB` for
- * a Job) the metadata server mints the token, and every request whose origin is
- * the apis origin (`searchApiBase()`) carries it in `X-Serverless-Authorization`
- * for the platform, which admits an identity granted `roles/run.invoker`. Cloud
- * Run checks that header ahead of `Authorization` and strips its signature
- * before the container sees it, so a caller's own `Authorization` goes through
- * untouched. Elsewhere, `APIS_IMPERSONATE_SERVICE_ACCOUNT` names an account to
- * mint as (googleImpersonation.ts), and the platform's header is left to
- * `gcloud run services proxy`. Without it a request goes out with no token, and
- * dfo-apis answers 401 where it needs one.
+ * On Cloud Run the token goes in `X-Serverless-Authorization`, so a caller's `Authorization` goes
+ * through untouched. Elsewhere, `APIS_IMPERSONATE_SERVICE_ACCOUNT` names an account to mint as.
+ * dfo-apis takes a token minted for its Cloud Run origin only, which `APIS_ID_TOKEN_AUDIENCE` names
+ * where SEARCH_API_BASE is another origin. An address behind Cloudflare Access also needs
+ * `APIS_ACCESS_CLIENT_ID` and `APIS_ACCESS_CLIENT_SECRET`.
  *
- * dfo-apis reads the site's proof from the raw token in X-DFO-Service-Token, and
- * a request carries it only where `provesService` or the call's `Proof` says:
+ * dfo-apis reads the site's proof from the raw token in X-DFO-Service-Token. It goes on
+ * `/internal/*` and `/codes/*` calls, on calls declared the site's work (`apisSiteFetch`), and, at
+ * the public address (`APIS_PUBLIC_ADDRESS`), where nothing else checks an ID token, on a `/v2` or
+ * `/v` call that names its caller or has an `Authorization`. No other `/v2` call may have it, since
+ * dfo-apis could take a visitor's call for the site's, and the visitor would gain the site's
+ * grants.
  *
- *   - `apisFirstPartyFetch` and `apisServiceFetch`, for the `/internal/*` routes.
- *     Each goes only to the apis origin and follows no redirect.
- *   - `/codes/*`, which answers no visitor's data.
- *   - A `/v2` or `/v` call declared the site's own work (`apisSiteFetch`), which
- *     names nobody.
- *   - At the public address (`APIS_PUBLIC_ADDRESS`), a `/v2` or `/v` call that
- *     names its caller with `x-dfo-caller-principal` or has an `Authorization`.
- *     Nothing in front of that address checks an ID token, and dfo-apis counts
- *     the call as that caller's.
- *
- * Any other `/v2` call goes without it: dfo-apis can take a token on a visitor's
- * call for the site's own first-party call, and the visitor would gain the
- * site's grants.
- *
- * dfo-apis takes a token minted for its Cloud Run origin only, which
- * `APIS_ID_TOKEN_AUDIENCE` names where SEARCH_API_BASE is another origin. An
- * address behind Cloudflare Access also needs the service token's two headers
- * (`APIS_ACCESS_CLIENT_ID`, `APIS_ACCESS_CLIENT_SECRET`).
- *
- * The token never leaves the apis origin. A tokened request that follows
- * redirects (the default) is sent with `redirect: 'manual'` and followed here,
- * because undici drops `Authorization` on a cross-origin hop but keeps custom
- * headers. A hop to another origin goes without the token and without the
- * caller's `Authorization` and `x-dfo-caller` headers, and so does every hop
- * after it. A hop inside the origin to a path that takes no service token goes
- * without X-DFO-Service-Token. A caller that sets
- * `redirect: 'manual'` or `'error'` keeps that mode.
- *
- * A token is held until REFRESH_EARLY_MS before it expires, and callers that
- * find it stale share one mint. A failed mint is logged. While the held token
- * has not yet expired the request goes out with it, and the next request asks
- * again. With no unexpired token the failure is thrown as `retryable` and the
- * request is not sent.
- *
- * No `server-only`, DOM or Node import, so `node --test` imports it and
- * the browser bundle that shares `datasetsFetch` can carry it (a browser has
- * none of these variables, so it sends every request as given).
+ * The token never leaves the apis origin: redirects are followed here, because undici drops
+ * `Authorization` on a cross-origin hop but keeps custom headers. No `server-only`, DOM or Node
+ * import, because the browser bundle that shares `datasetsFetch` imports it.
  */
 
 import { apisCall, globalFetch } from './apis/call.ts';
@@ -67,16 +32,14 @@ export type { Fetch };
 export const APIS_AUTH_HEADER = 'x-serverless-authorization';
 export const SERVICE_TOKEN_HEADER = 'x-dfo-service-token';
 
-// A refresh this long before expiry leaves a token minted for an hour 55
-// minutes of use and covers clock skew and a slow request.
+// Covers clock skew and a slow request.
 export const REFRESH_EARLY_MS = 5 * 60_000;
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 5;
 
-// What a request names its caller with. src/lib/proxy/caller.ts sets them, and
-// needs Node's crypto, so the browser bundle that carries this module cannot
-// import the names from it.
+// src/lib/proxy/caller.ts sets these but needs Node's crypto, so the browser bundle cannot import
+// the names from it.
 const CALLER_PRINCIPAL_HEADER = 'x-dfo-caller-principal';
 const CALLER_HEADERS = ['x-dfo-caller', CALLER_PRINCIPAL_HEADER];
 
@@ -99,13 +62,10 @@ const SERVICE_READ_PATH = /^\/codes\//;
 
 type Minted = { token: string; refreshAt: number; expiresAt: number };
 
-// What a call proves to dfo-apis itself. `service` and `firstParty` carry the
-// token wherever they go on the apis origin, the first refusing a redirect as
-// fetch does and the second with an ApisRedirectError. `siteWork` carries it
-// where `provesService` says, for a call no visitor started.
+// `service` refuses a redirect as fetch does, and `firstParty` with an ApisRedirectError.
+// `siteWork` is a call no visitor started.
 type Proof = 'service' | 'firstParty' | 'siteWork';
 
-/** A redirect that answered a first-party read, which `apisFirstPartyFetch` refuses. */
 export class ApisRedirectError extends Error {
     override name = 'ApisRedirectError';
     readonly code = 'redirect_refused';
@@ -114,14 +74,10 @@ export class ApisRedirectError extends Error {
 const urlOf = (input: string | URL | Request): string =>
     input instanceof Request ? input.url : String(input);
 
-// The origin of an absolute URL, or null for a relative path, which only the
-// browser sends (to the site's own proxy).
 const originOf = (url: string): string | null => (URL.canParse(url) ? new URL(url).origin : null);
 
-// Whether a request to `url` on the apis origin proves the site's service
-// account. A visitor's call does at the public address alone. The principal
-// decides that it names one, and not `x-dfo-caller`, since dfo-apis ignores a
-// caller that comes without it. `siteWork` needs no caller.
+// The principal decides that a call names a caller, since dfo-apis ignores an `x-dfo-caller` that
+// comes without it.
 const provesService = (
     url: string,
     headers: Headers,
@@ -138,10 +94,6 @@ const provesService = (
     );
 };
 
-/**
- * Builds the wrapper over `fetchImpl`, which also carries the calls that mint a token.
- * `env` is read on every request; `now` and `log` exist for tests.
- */
 export const createApisFetch = ({
     fetchImpl = globalFetch,
     env = globalThis.process?.env ?? {},
@@ -211,9 +163,6 @@ export const createApisFetch = ({
         return (await pending).token;
     };
 
-    // Sends the request and follows its redirects as fetch would, minus the
-    // credentials on a hop that leaves the apis origin, and minus the service
-    // token on one `keepsProof` refuses. `headers` is ours to edit.
     const sendFollowing = async (
         input: string | URL | Request,
         init: RequestInit | undefined,
@@ -261,7 +210,6 @@ export const createApisFetch = ({
         }
     };
 
-    // A first-party read's reply, a redirect refused.
     const sendFirstParty = async (...args: Parameters<Fetch>): Promise<Response> => {
         const res = await apisCall(fetchImpl, ...args);
 
@@ -338,27 +286,21 @@ export const createApisFetch = ({
     };
 };
 
-/** The global `fetch`, read at call time, with the site's token for apis. */
 const fetchWithIdentity = createApisFetch();
 
 export const apisFetch: Fetch = fetchWithIdentity;
 
-/** `apisFetch` for the site's own work: a Job's reads, and a read whose answer
- *  the server keeps for every visitor. Never for a call made in a visitor's
- *  name: dfo-apis takes a `/v2` call that names nobody and carries the token for
- *  the site's own, outside any visitor's allowance. */
+/** For a Job's reads, and a read whose answer the server keeps for every visitor. Never for a
+ *  call made in a visitor's name, since dfo-apis would count it outside any visitor's allowance. */
 export const apisSiteFetch: Fetch = (input, init) =>
     // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
     fetchWithIdentity(input, init, 'siteWork');
 
-/** A workload-authenticated server call to apis, with redirects refused. */
 export const apisServiceFetch: Fetch = (input, init) =>
     // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
     fetchWithIdentity(input, init, 'service');
 
-/** A server call to the apis origin with the service token its `/internal/*`
- *  routes take. The origin is checked and the path is the caller's to choose. A
- *  redirect is refused with an ApisRedirectError. */
+/** Only the origin is checked, and the path is the caller's to choose. */
 export const apisFirstPartyFetch: Fetch = (input, init) =>
     // eslint-disable-next-line dfo/apis-call -- built above, and sends through apisCall itself
     fetchWithIdentity(input, init, 'firstParty');

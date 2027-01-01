@@ -11,7 +11,6 @@ test('a list of assumptions reads within its bounds, and a malformed one is refu
         text: 'official development assistance',
     };
     const scope = { kind: 'place_scope', binding_ref: 'where:', refs: [], text: 'every country' };
-    // The wire's `refs` is optional, so an item without it reads.
     const donors = { kind: 'open_role', binding_ref: 'origin:', text: 'every donor' };
     const germany = {
         kind: 'name_corrected',

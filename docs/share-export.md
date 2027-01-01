@@ -1,93 +1,31 @@
-# Share export
+# Old shares
 
-The share migration Job copies the website's shares into dfo-apis, once per environment. It reads every row of `share`, places each as one export line (below), and sends it to dfo-apis' share import route. The import keeps each 8-character id, so every `/s/<id>` and `/embed/<id>` link keeps working. The queries and the rule that places each share are in `db/share-export.ts`, and the run is in `db/share-migrate.ts`.
+dfo-apis has every share. It imported those of the website's old `share` table once, each under its 8-character id, so every `/s/<id>` and `/embed/<id>` link keeps working. This page says what a share's payload contains, how the owners of shares reach dfo-apis, and how the old table is erased.
 
-```
-gcloud run jobs execute dfo-dev-website-staging-share-migrate --region northamerica-northeast1 --wait
-```
+## What a share contains
 
-That is the Job on dev; deploy/README.md says how it is deployed. The Job runs `node dist/migrate-shares.cjs` (`db/migrate-shares.ts`, bundled by `pnpm build:migrate-shares`). It reads the database from the `WEBSITE_DB_*` Cloud SQL variables the runtime uses, or from `DATABASE_URL` locally, and calls dfo-apis at `SEARCH_API_BASE` through `apisFetch` (`src/lib/apisAuth.ts`), which adds the runtime service account's ID token as the service's calls do, with the secret `PRESENTATION_SHARE_IMPORT_PRINCIPAL` in `x-dfo-principal`, which must equal dfo-apis' own `PRESENTATION_SHARE_IMPORT_PRINCIPAL`.
+- **A search share** has `query` and `parts`, one for each `share_ref` row, and no slots. A live one has no versions and replays its definitions. A snapshot has each part's `content_version`, and `artifact_digest` unless it was made before the website stored one.
+- **A canvas or card share** has the stored canvas as its payload. Each data card with a component reference gets a slot, in the order the canvas shows them (`slotCanvas` in `src/lib/chat/sharePayload.ts`). The card then keeps only its place and shape, and its numbers, title, and source come from the slot's component revision.
+- **A conversation share** is a snapshot. An imported one keeps its cards as stored, with no slots. One that the website makes has slots as a snapshot canvas does.
 
-Each share is one `PUT /api/presentation/shares/<id>/import`, whose body is the share's line without `id`, plus `write_token_sha256`. dfo-apis answers 201 when it imports the share and 200 when it already holds it with the same kind, `created_at` and digest. `SHARE_IMPORT` in `db/share-migrate.ts` holds the path, the header and these statuses.
-
-## Write tokens
-
-A guest's share goes with a null `write_token_sha256`, and nobody can change or delete it. A signed-in owner's share keeps its write token in `share_token`, and only the token's hex SHA-256 goes to dfo-apis. The Job takes two transactions per owned share:
-
-1. It reads the owner's token for the share, or mints one (`shw_` and 22 base64url characters) and stores it with `putShareToken`, and commits. A token stored once is reused by every later run.
-2. It reads the token again with the owner's `user` row locked `FOR SHARE`, sends the import, and then ends the transaction. An account deletion that fences the owner meanwhile waits for the lock and then finds the token, so it takes the imported share down. A deletion that fenced the account first leaves no row to read, and the share is skipped.
-
-## Outcomes
-
-A share that is neither imported nor unchanged prints `share <id>: <code> <detail>`, and the run carries on with the next share. The detail is the Job's own text. A refusal by dfo-apis prints its code alone, since its words can quote the share. The last line counts each code, as `7 shares: imported 6, share_id_taken 1`. The Job exits 0 when every share is imported or unchanged, and 1 otherwise. A run again is safe, so fix what the lines name and run it again.
-
-| Code                             | Meaning                                                                               |
-| -------------------------------- | ------------------------------------------------------------------------------------- |
-| `imported`                       | dfo-apis imported the share                                                           |
-| `unchanged`                      | dfo-apis already held the share as sent                                               |
-| `placement_refused`              | the share cannot be placed as a line (see "Refused shares")                           |
-| `token_not_stored`               | the owner's account is gone or being deleted, or another user holds the share's token |
-| `owner_deleted`                  | the owner's account was fenced for deletion after the token was stored                |
-| `unreachable`                    | the call got no answer within 30 seconds                                              |
-| `share_id_taken`                 | dfo-apis holds another share under the id, or the same share with another digest      |
-| `request_invalid`                | dfo-apis refused the line                                                             |
-| `not_found`, `frame_unavailable` | dfo-apis cannot find a slot's component revision or frame                             |
-| `http_<status>`                  | an answer with no problem code                                                        |
-
-## Lines
-
-Each line is one JSON object with these members, and lines are ordered by `created_at`, then by `id`.
-
-- `id`: the share id, 8 characters from `[A-Za-z0-9]`, case-sensitive.
-- `kind`: `search`, `conversation`, `canvas`, or `card`.
-- `mode`: `live` or `snapshot`. A share stored with no mode gets the default the website applies: `live` for a search share (`searchShareMode` in `src/lib/chat/shareMode.ts`) and `snapshot` for the other kinds (`isLiveStudioShare`).
-- `owner`: the website user id of the share's maker, or null for a guest's share. A guest's share imports with no write token, and nobody can change or delete it.
-- `created_at`: the stored moment in UTC to the microsecond, as `2026-09-01T10:00:00.000001Z`.
-- `title`: the stored title.
-- `slots`: the data cards dfo-apis holds, in display order, each `{"component_id": "cmp_…", "revision": 3, "frame": {"spec_id": "spec_…" or "ops_…", "content_version": "…"}}`. `frame` is `null` when the stored card names no frame in that form, and the import reads the frame from the component revision. Only canvas and card shares have slots. Search and conversation shares have `[]`.
-- `payload`: website-owned JSON that dfo-apis stores as given and does not read. It holds what the website needs to render the share beyond its slots.
-
-## Where each stored share lands
-
-| Stored share                            | `mode`     | `slots`                                                  | `payload`                                                           |
-| --------------------------------------- | ---------- | -------------------------------------------------------- | ------------------------------------------------------------------- |
-| Search, mode `live` or null             | `live`     | `[]`                                                     | `query` and `parts`                                                 |
-| Search, mode `snapshot`                 | `snapshot` | `[]`                                                     | `query` and `parts`, each part with its `content_version`           |
-| Canvas or card, mode `live`             | `live`     | every data card on the canvas                            | the stored copy, slotted cards held                                 |
-| Canvas or card, mode `snapshot` or null | `snapshot` | every data card on the canvas with a component reference | the stored copy, slotted cards held, the other data cards as stored |
-| Conversation, mode `snapshot` or null   | `snapshot` | `[]`                                                     | the stored copy                                                     |
-
-A search share's `query` is `share.data.query`, or the title when the row has none, as `getSearchShare` reads it. Its `parts` are the share's `share_ref` rows in `part_index` order, each with the members `part_index`, `spec_id`, `identity`, `entity_groups`, `variable_text`, `content_version`, `artifact_digest`, `operations`, and `assumptions`. A share made on the website also stores `entry`, the part's own dataset_resubmit identity entry as Search gave it, which the replay posts in place of one built from `identity`; a part imported from the old table, or stored before shares kept it, has none. A live search share's parts have null `content_version` and `artifact_digest` and replay their definitions. A snapshot made before the website stored `artifact_digest` has a null digest and keeps its `content_version`.
-
-The stored copy of a canvas, card, or conversation share is its `share.data`, a pruned saved conversation (`pruneForShare` in `src/lib/chat/sharePrune.ts`), with `sessionId` set to null and `componentRefs` to `[]`, as every share read does. It keeps the layout, the user's text cards, the titles, notes and views by card id, the theme, pins and removals, and, for a conversation share, the messages.
-
-## Slots
-
-The data cards on a canvas are the cards `canvasWidgetsOf` (`src/lib/chat/canvas.ts`) shows, other than text cards, in that order: the stored `widgets` the canvas displays, in stored order. A card share holds one. A data card has a component reference when its `ref` names a component revision as `cmp_` plus up to 64 letters, digits, `_` or `-`, with a whole revision of 1 or more. Its slot's `frame` is the card's `frame` when that names a `spec_` or `ops_` frame with a non-empty content version, and `null` otherwise. `slotCanvas` in `src/lib/chat/sharePayload.ts` places the cards, for this export and for every canvas, card, and conversation share the website makes in dfo-apis. The export keeps a stored conversation share's cards as stored, with no slots, while a conversation share the website makes is slotted as a snapshot canvas is, its messages and activity kept in the payload.
-
-Each such card becomes one slot. In the payload's `widgets` the card is held: it keeps `kind`, `id`, `turn`, and for a chart `chartType` and `horizontal`, and gains `slot`, the index of its slot in `slots`. Its numbers, title, source and description come from the slot's component revision. Two cards drawing the same revision get a slot each.
-
-The export slots every such card. A new snapshot the website makes slots its first 24, the most a dfo-apis create takes, and keeps the rest as stored. A snapshot's data card without a component reference, which includes every card stored before cards carried a `ref`, stays in `widgets` as stored, with the numbers it showed inline, and has no slot. Widgets the canvas does not show, such as removed cards and older turns' unpinned cards, stay in `widgets` with no slot, so the payload shows the same cards as the stored copy. In a snapshot they stay as stored. In a live share every data card is held, shown or not, because live share pages show none of the numbers stored with the share.
-
-## Refused shares
-
-The migration refuses a share, with `placement_refused`, whose:
-
-- id is not 8 letters and digits;
-- kind is not one of the four;
-- mode is set to a value other than `live` or `snapshot`;
-- kind is `conversation` and mode is `live`;
-- kind is `conversation`, `canvas`, or `card` and it has `share_ref` rows;
-- data, for a canvas or card, lacks `widgets`, `pinnedIds`, or `removedIds` arrays;
-- canvas or card is live and a data card on it has no component reference;
-- search snapshot has a part with no `content_version`.
-
-## Left out
-
-The migration leaves out the `conversation_id` and `card_id` columns, because no share page reads them.
+A snapshot keeps its other cards as stored, with their numbers. That covers cards without a component reference, and those after the first 24, the most that dfo-apis takes for a new share. In a live share every data card is emptied, shown or not, because a live page shows none of the numbers stored with the share.
 
 ## Reconcile owners during the v2 transition
 
-The original export covers the old `share` table. For shares created after the switch to API storage, the website keeps the current owner in `share_token`. Before enabling edits of mapped pages, run `node scripts/export-component-owners.ts OUTPUT.json` in the matching website environment. Choose a new file in a private directory. The script writes share ids and owner subjects with owner-only permissions. It never selects write tokens.
+For shares made since shares moved to dfo-apis, only the website knows the owner, in `share_token`. Until the API has the owner, nobody can edit the share's page.
 
-Transfer the file privately to the matching API maintenance environment. Run `datasets-maintenance admin map-components --owner-export OUTPUT.json --drain`. Check a signed-in test owner's page and confirm a second account cannot edit it. Repeat for new shares during coexistence and once more after stopping legacy writes. The mapper leaves pages already managed by v2 alone. Keep the export out of logs and source control and dispose of it after reconciliation.
+1. Write the owners to a new object, as an execution of the Library share check Job: `--args=dist/collect-identity-references.cjs,--share-owners,--out,gs://<bucket>/website-identity-references/<name>.json`. The Job's account may create objects under that prefix of the Datasets working bucket. Locally, run `node db/collect-identity-references.ts --share-owners --out OUTPUT.json`. The file has share ids and owners, and no write token.
+1. Give the address to the API's maintenance Job: `--args=admin,map-components,--drain,--owner-export,gs://<bucket>/website-identity-references/<name>.json`. It leaves pages already managed by v2 alone.
+1. Check that a signed-in test owner can edit their page, and that a second account cannot.
+
+Do this before people can edit mapped pages, again for new shares while both versions serve, and once more after legacy writes stop. Keep the file out of logs and source control, and delete it afterwards.
+
+## Erase the old table
+
+The old `share` and `share_ref` rows keep the title and content of a share after it is taken down in dfo-apis. No page reads them. Erasing them cannot be undone, and no deployment does it.
+
+1. List them, as an execution of the Library share check Job: `--args=dist/erase-old-shares.cjs,--out,gs://<bucket>/website-identity-references/<name>.json`. The object has each share's id and creation date, and an id opens its share, so delete the object at the end.
+1. Check that dfo-apis has each one: its maintenance Job with `--args=admin,check-old-shares,gs://<bucket>/website-identity-references/<name>.json`. It passes when it exits 0, with `missing` 0 and `different` 0. A share taken down there counts as copied.
+1. Erase them: `--args=dist/erase-old-shares.cjs,--erase,<checked>`, with the `checked` value of the `old_shares_checked` line. The run keeps every row unless the table has exactly the shares that were checked. When an account was deleted in between, start again at step 1.
+
+`shares` on the `old_shares_erased` line equals `shares` on the other two lines. Backups of the database keep the rows until they expire.

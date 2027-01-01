@@ -1,11 +1,6 @@
-/**
- * What a Studio action on the search page hands to Studio: a question, and
- * a seed for each definite part, its dataset and steps (handoffSeedsV2). The
- * question is the user's query until
- * they edit a part (a year, a place, a pick or a slot); from then on it is
- * the sentence on screen, so the question, the seeds and their operations
- * all describe the data the user sees.
- */
+/** What a Studio action on the search page hands to Studio. Once the user edits a part, the
+ *  question is the sentence on screen instead of their query, so the question and the seeds
+ *  describe the same data. */
 
 import {
     HANDOFF_EXAMPLE_PARAM,
@@ -18,8 +13,6 @@ import type { SearchSource } from './searchEvents.ts';
 import type { Part } from './v2/types.ts';
 import { isWithdrawn } from './withdrawn.ts';
 
-/** The question Studio opens on: `sentence`, the sentence on screen without
- *  its notes, once any part was edited, and the query otherwise. */
 export function handoffQuestion({
     query,
     edited,
@@ -50,22 +43,15 @@ const SEED_AXES: Record<NonNullable<SeedStep['over']>, true> = {
     year: true,
 };
 
-/** The most steps one seed carries: the Search API's own cap on a part's
- *  operations, which the harness holds a seed to. */
+/** The Search API's cap on a part's operations, which the harness applies to a seed. */
 const MAX_SEED_STEPS = 8;
 const MAX_STEP_PHRASE_CHARS = 200;
 const MIN_PERIOD = 1000;
 const MAX_PERIOD = 2200;
 
-/**
- * One seed per definite part of a v2 answer, in part order: the part's
- * `dataset` and the steps Studio reads, each copied member for member from
- * the part (`verb`, `phrase`, `over` and a forecast's `period`), the form
- * the harness's `Seed` takes. Two parts reading one dataset make one seed
- * with no step twice. A step whose verb, phrase, axis or period Studio's
- * wire does not take is left out, since the harness refuses the whole turn
- * over one. A part whose data was withdrawn makes no seed.
- */
+/** One seed per dataset of the definite parts, with no step twice. A step Studio's wire does not
+ *  take is left out, since the harness refuses the whole turn over one. Withdrawn data makes no
+ *  seed. */
 export function handoffSeedsV2(parts: Part[]): Seed[] {
     const seeds = new Map<string, Seed>();
 
@@ -96,8 +82,6 @@ export function handoffSeedsV2(parts: Part[]): Seed[] {
     return [...seeds.values()];
 }
 
-/** A v2 step as the harness's `SeedStep` reads it, its members as the part
- *  states them, or none when one of them is outside Studio's wire. */
 const seedStep = (step: {
     verb?: unknown;
     phrase?: unknown;
@@ -140,17 +124,12 @@ const seedStep = (step: {
 const stepKey = ({ verb, phrase, over, period }: SeedStep): string =>
     JSON.stringify([verb, phrase, over ?? null, period ?? null]);
 
-/** Whether a search asks a Data search example's text: it was picked as
- *  an example, or it reruns the same question of a search that was, as a
- *  Retry or as the data search a reader stays on instead of the router's
- *  move to Studio (`route_stay`). `previous` is the search it replaces. */
+/** Whether a search asks an example's text. A retry, or the data search a reader stays on instead
+ *  of moving to Studio (`route_stay`), counts when the search it replaces did. */
 export function searchFromExample(source: SearchSource, previous: boolean): boolean {
     return source === 'example' || ((source === 'retry' || source === 'route_stay') && previous);
 }
 
-/** Whether the question handed to Studio is a Data search example's text:
- *  the search on screen asks an example (searchFromExample) and no part was
- *  edited, so the question is the example as offered. */
 export function handoffFromExample({
     fromExample,
     edited,
@@ -161,17 +140,13 @@ export function handoffFromExample({
     return fromExample && !edited;
 }
 
-/** What started a Studio handoff: the search API's automatic move (`auto`),
- *  a click on its Studio offer (`offer`), a click on the Studio card a
- *  guest with no free prompt left gets in place of the move
- *  (`out_of_prompts`), or a click on any other Studio action (`button`). */
+/** `auto` is the search API's automatic move, and `out_of_prompts` the Studio card that a guest
+ *  with no free prompt left gets in its place. `button` is any Studio action but the router's
+ *  `offer`. */
 export type HandoffTrigger = 'auto' | 'offer' | 'out_of_prompts' | 'button';
 
-/** How a handed-over question came from search, as Studio's `via` param. */
 export type HandoffVia = 'example' | 'route_auto' | 'route_offer';
 
-/** The `via` a handoff carries: the route's own value for a routed one, and
- *  `example` for a button click on a search example's question. */
 export function handoffVia({
     trigger,
     fromExample,
@@ -184,18 +159,11 @@ export function handoffVia({
     return fromExample ? 'example' : null;
 }
 
-/** The navigation transition types of every Get Data handoff to Studio
- *  (the router's automatic move, its offer, and the other Studio actions)
- *  and of Studio's way back to the data search. RouteMove, around the site
- *  layout and the /studio page, animates only these
+/** Transition types of the moves between Get Data and Studio. `RouteMove` animates only these
  *  (src/styles/_route-move.scss). */
 export const ROUTE_TO_STUDIO = 'route-to-studio';
 export const ROUTE_TO_DATA = 'route-to-data';
 
-/** Studio's URL for a handoff: the question, the token the seeds are
- *  stored under when there are any, how the question came (`via`), the
- *  search's trace id for a routed one, and `example=1` for a routed question
- *  that is a Data search example's text (handoffFromExample). */
 export function studioHref(
     question: string,
     token: string | null,
@@ -232,14 +200,6 @@ export function studioHref(
     return `/studio?${params}`;
 }
 
-/**
- * A v2 search's handoff to Studio: Studio's URL and the message its arrival
- * sends. `seedToken` is the token the parts' seeds (handoffSeedsV2) are
- * stored under, or null when there are none. The question is the query
- * until an action changed a part, then the sentence on screen
- * (handoffQuestion). A routed handoff carries the trace id route 4's
- * `accepted` event gave.
- */
 export function handoffTargetV2({
     query,
     edited,

@@ -1,17 +1,19 @@
 'use client';
 
-import { useEffect, useEffectEvent, useState } from 'react';
+import { use, useEffect, useEffectEvent, useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 
-import { PreviewGrid } from './PartView';
+import { FileActions } from './FileActions';
+import { PreviewGrid, SearchGuestContext } from './PartView';
 
 import Button from '@/components/atoms/Button/Button';
+import { useLeaveSignal } from '@/hooks/useLeaveSignal';
 import { downloadFile } from '@/lib/download';
 import {
     datasetLinkHref,
     DOWNLOAD_FORMATS,
-    latestFileHref,
+    latestFile,
     openVersions,
     openedShareOf,
     seriesRows,
@@ -19,6 +21,7 @@ import {
     versionCautions,
     versionDownloads,
     versionFailureText,
+    versionHeading,
     type OpenedShare,
     type OpenedVersion,
     type UnopenedVersion,
@@ -27,26 +30,26 @@ import {
 } from '@/lib/search/v2/versionOpen';
 import { withdrawnLinkText } from '@/lib/search/withdrawn';
 
-/**
- * A definite part's version actions on the v2 answer: a download of each
- * file of its dataset's latest version (route 8, then route 11's 302 to
- * storage), and a copy of its permalink (`/data?spec=`), which opens the
- * dataset, edited or not, at its latest version.
- */
 export const PartVersionActions = ({ dataset }: { dataset: string }) => {
     const [state, setState] = useState<
         { phase: 'idle' } | { phase: 'loading' } | { phase: 'failed'; text: string }
     >({ phase: 'idle' });
+    const guest = use(SearchGuestContext);
     const [copied, setCopied] = useState(false);
+    const leaveSignal = useLeaveSignal();
 
     const download = async (format: VersionDownloadLink['format']) => {
+        const signal = leaveSignal();
+
         setState({ phase: 'loading' });
 
         try {
-            downloadFile(await latestFileHref(dataset, format));
+            downloadFile((await latestFile(dataset, format, { signal })).open);
             setState({ phase: 'idle' });
         } catch (error) {
-            setState({ phase: 'failed', text: versionFailureText(error) });
+            if (signal.aborted) return;
+
+            setState({ phase: 'failed', text: versionFailureText(error, guest) });
         }
     };
 
@@ -58,8 +61,9 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
     };
 
     return (
-        <div className={styles.actions}>
-            {DOWNLOAD_FORMATS.map(({ format, label }) => (
+        <FileActions
+            csv={(signal) => latestFile(dataset, 'csv', { signal })}
+            downloads={DOWNLOAD_FORMATS.map(({ format, label }) => (
                 <Button
                     key={format}
                     variant="outline"
@@ -70,6 +74,7 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
                     {`Download ${label}`}
                 </Button>
             ))}
+        >
             <Button variant="outline" small onClick={() => void copyLink()}>
                 {copied ? 'Link Copied' : 'Copy Link'}
             </Button>
@@ -79,7 +84,7 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
                 </p>
             )}
             {state.phase === 'failed' && <p className={styles.errorLine}>{state.text}</p>}
-        </div>
+        </FileActions>
     );
 };
 
@@ -91,15 +96,18 @@ const SavedFile = ({ href }: { href: string }) => (
 
 const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
     const { facts } = opened;
+    const { title, description } = versionHeading(facts);
     const series = seriesRows(facts);
     const cautions = versionCautions(facts);
     const savedFile = opened.target.savedFileHref;
     const downloads = savedFile ? [] : versionDownloads(facts);
+    const csv = downloads.find(({ format, pending }) => format === 'csv' && !pending);
 
     return (
         <div className={styles.results}>
             {opened.target.question && <p className={styles.eyebrow}>{opened.target.question}</p>}
-            {facts.sentence && <p className={styles.resultsTitle}>{facts.sentence}</p>}
+            {title && <p className={styles.resultsTitle}>{title}</p>}
+            {description && <p className={styles.stepsLine}>{description}</p>}
             {opened.target.liveFallback && (
                 <p className={styles.stepsLine}>
                     This older snapshot did not store a version. These figures are live data.
@@ -152,9 +160,12 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                     total: { ...facts.coverage, dimensions: facts.dimensions },
                 }}
             />
-            <div className={styles.actions}>
-                {savedFile && <SavedFile href={savedFile} />}
-                {downloads.map((link) => (
+            <FileActions
+                csv={
+                    csv &&
+                    (async () => ({ dataset: opened.dataset, version: facts.id, open: csv.href }))
+                }
+                downloads={downloads.map((link) => (
                     <Button
                         key={link.format}
                         variant="outline"
@@ -167,7 +178,9 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                         {`Download ${link.label}`}
                     </Button>
                 ))}
-            </div>
+            >
+                {savedFile && <SavedFile href={savedFile} />}
+            </FileActions>
         </div>
     );
 };
@@ -188,22 +201,17 @@ const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare |
     return res.ok ? openedShareOf(await res.json(), id) : null;
 };
 
-/**
- * A share or dataset link opened on the `/v2` version path
- * (src/lib/search/v2/versionOpen): each part's version facts, its series,
- * its first rows and its files, or a line for one that did not open. The
- * parent keys it by the link, so another link mounts a fresh view.
- */
+/** A share or dataset link opened on the `/v2` version path. The parent keys it by the link, so
+ *  another link mounts a fresh view. */
 export const OpenedLinkView = ({
     link,
 }: {
     link: { kind: 'share'; id: string } | { kind: 'datasets'; targets: VersionTarget[] };
 }) => {
+    const guest = use(SearchGuestContext);
     const [opened, setOpened] = useState<Opened>({ phase: 'loading' });
     const key = link.kind === 'share' ? `share:${link.id}` : JSON.stringify(link.targets);
 
-    // Reads the link's parts; the effect sets `opened` once the read ends,
-    // unless its signal aborted first.
     const open = useEffectEvent(async (signal: AbortSignal): Promise<Opened> => {
         try {
             const share = link.kind === 'share' ? await readShare(link.id, signal) : null;
@@ -217,7 +225,7 @@ export const OpenedLinkView = ({
                 : link.kind === 'datasets'
                   ? link.targets
                   : [];
-            const versions = await openVersions(targets, { signal });
+            const versions = await openVersions(targets, { signal, guest });
 
             return {
                 phase: 'ready',
@@ -226,7 +234,7 @@ export const OpenedLinkView = ({
                 withdrawnParts: share?.withdrawnParts ?? [],
             };
         } catch (error) {
-            return { phase: 'failed', text: versionFailureText(error) };
+            return { phase: 'failed', text: versionFailureText(error, guest) };
         }
     });
 

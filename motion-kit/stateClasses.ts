@@ -3,21 +3,16 @@ import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 
 /**
- * The state classes of the app's components: for each class a component
- * always applies, the classes it adds to the same element on a condition,
- * read from the `classNames(…)` calls in the component's source. A
- * condition reads `cond && styles.x`, `cond ? styles.x : styles.y` or
- * `{ [styles.x]: cond }`; the rest of the call's `styles.*` arguments are
- * the element's own classes. Class names come out as the bundle hashed
- * them, from the class map of each SCSS module (`styles`, by repo path).
+ * For each class a component always applies, the classes it adds to the same element on a
+ * condition: `cond && styles.x`, `cond ? styles.x : styles.y` or `{ [styles.x]: cond }` in a
+ * `classNames(…)` call. Class names come out as the bundle hashed them.
  */
 
 export type Source = { path: string; text: string };
 
-/** Class maps of the bundle's SCSS modules, by path from the repo root. */
 export type StyleModules = Record<string, Record<string, string>>;
 
-/** Each own class mapped to the state classes that toggle beside it. */
+/** Each class an element always has, mapped to the state classes that toggle beside it. */
 export type StateClasses = Record<string, string[]>;
 
 const modulePath = (specifier: string, from: string, repo: string): string =>
@@ -31,8 +26,7 @@ const modulePath = (specifier: string, from: string, repo: string): string =>
 const parse = ({ path, text }: Source): ts.SourceFile =>
     ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 
-// The local names of a source's `classnames` import and of each SCSS module
-// it imports, with the module's class map, and the modules without a map.
+// With each module's class map, and the modules without one.
 const readImports = (
     source: Source,
     styles: StyleModules,
@@ -174,11 +168,9 @@ export const stateClasses = (
 };
 
 /**
- * Every class a source reads from an SCSS module it imports, as
- * `styles.name` or `styles['name']`, that the module's class map lacks, listed
- * as `path: styles.name` and sorted. Such a read is `undefined` at run time,
- * so the element it names carries no class. An imported module without a
- * class map is listed as `path: specifier`, since its reads go unchecked.
+ * Lists `path: styles.name` for each class read that the module's class map lacks, since such a
+ * read is `undefined` at run time. A module without a class map is listed as `path: specifier`,
+ * since its reads go unchecked.
  */
 export const missingClasses = (sources: Source[], styles: StyleModules, repo: string): string[] => {
     const missing = new Set<string>();

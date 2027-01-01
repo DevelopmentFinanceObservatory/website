@@ -5,6 +5,7 @@ import { SPAN_DEFAULT } from '@/components/organisms/Studio/canvas/layout';
 import type { Widget } from '@/lib/chat/widgets';
 import { type Component, componentRecordOf } from '@/lib/components/client';
 import { boardOf } from '@/lib/components/pageBoard';
+import { drawnTitle } from '@/lib/components/shareChart';
 import { servedCardOf } from '@/lib/share/servedCard';
 import type { SharedView } from '@/lib/studio/liveCards';
 
@@ -12,15 +13,14 @@ import {
     boardCardsOf,
     CardFiles,
     cardId,
+    liveLineOf,
     refusedLineOf,
     rowTable,
-    titleOf,
     withWidgets,
 } from './ComponentShare';
 
-// An item the board has no form for, as its rows in a table or as its words.
 const plainWidget = (item: Component, id: string): Widget | null => {
-    const title = titleOf(item);
+    const title = drawnTitle(item);
 
     if (item.rows.length > 0 && item.droppedRows === 0) {
         const { columns, cells } = rowTable(item.rows);
@@ -33,19 +33,15 @@ const plainWidget = (item: Component, id: string): Widget | null => {
     return title || body ? { kind: 'text', id, title, body } : null;
 };
 
-/**
- * What the embed of `component`, cited by `citeAs`, draws, as a share's view and the parts a share
- * has none of. A component that is no page is one card, and so is a page of one card with no
- * layout, as an old one-card share is. Any other page is its board as laid out, or its cards one
- * under another where it states no layout.
- */
+/** What the embed of `component` draws. A component that is no page, or a page of one card, is one
+ *  card that fills the frame, whatever place it states. Any other page is its board as laid out, or
+ *  its cards one under another where it states no layout. */
 export const componentEmbedOf = (
     component: Component,
     citeAs: string,
 ): { shared: SharedView; component: EmbedParts } => {
     const shown = withWidgets(component);
     const page = shown.kind === 'page';
-    // A card that is no page is drawn under the id its place gives it, as a page's card is.
     const items = page
         ? shown.items
         : [{ ...shown, chart: shown.chart && { ...shown.chart, id: cardId(0) } }];
@@ -90,17 +86,18 @@ export const componentEmbedOf = (
                 component={item}
                 share={component}
                 slot={page ? slot : undefined}
-                of={titleOf(item)}
+                of={drawnTitle(item)}
             />
         );
     }
 
     const ids = cards.widgets.map(({ id }) => id);
+    const single = ids.length === 1;
 
     return {
         shared: {
             id: component.id,
-            kind: ids.length === 1 && !shown.layout ? 'card' : 'canvas',
+            kind: single ? 'card' : 'canvas',
             saved: {
                 id: component.id,
                 sessionId: null,
@@ -112,17 +109,17 @@ export const componentEmbedOf = (
                 pinnedIds: [],
                 removedIds: [],
                 // One card alone has no place, and no width that would make it a sparkline.
-                ...(shown.layout || ids.length > 1
-                    ? {
+                shownRows: board.shownRows,
+                ...(single
+                    ? { layout: {} }
+                    : {
                           layout: board.initialLayout,
                           order: board.initialOrder,
                           pads: board.initialPads,
                           mine: board.initialMine,
                           ratios: board.ratios,
                           pitches: board.pitches,
-                          shownRows: board.shownRows,
-                      }
-                    : { layout: {} }),
+                      }),
                 titles: cards.titles,
                 notes: cards.notes,
                 views: cards.views,
@@ -140,6 +137,7 @@ export const componentEmbedOf = (
             citeAs,
         },
         component: {
+            line: liveLineOf(shown),
             reasons,
             unavailable: cards.unavailable,
             files,
@@ -148,7 +146,6 @@ export const componentEmbedOf = (
     };
 };
 
-/** The embed of a component (`/embed/<id>`), the view an old share's embed is drawn with. */
 export const ComponentEmbed = ({
     component,
     citeAs,

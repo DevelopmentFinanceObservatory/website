@@ -8,28 +8,20 @@ export type FilterChipGroup<Id extends string> = { id: Id; label: string; color:
 
 type FilterChipsProps<Id extends string> = {
     groups: readonly FilterChipGroup<Id>[];
-    // Per-group counts for the corner square.
     counts: Partial<Record<Id, number>>;
-    // The selection; empty = All.
+    // Empty is All.
     selected: readonly Id[];
     onChange: (next: Id[]) => void;
-    // 'single': a pick replaces the selection rather than adding to it, and
-    // picking the active chip again goes back to All. For a set of groups a
-    // card can only belong to one of, where stacking chips widens the list
-    // instead of narrowing it and reads as broken (QA-15).
+    // 'single' is for groups a card can belong to only one of, where stacking chips would widen the
+    // list instead of narrowing it.
     mode?: 'multi' | 'single';
-    // How "All" reads: the light chip (Sources) or the dark one (Roadmap).
+    // The light chip (Sources) or the dark one (Roadmap).
     allTone?: 'light' | 'dark';
-    // Between chips: rem(6) (Sources) or 2px (Roadmap).
+    // rem(6) (Sources) or 2px (Roadmap).
     gap?: 'normal' | 'tight';
     className?: string;
 };
 
-/**
- * The group filter chips: mono label on the group's colour, the count as a
- * tiny dark square riding the top-right corner, "All" first. Multi-select by
- * default, see `mode` — unselected chips sit back at 60%.
- */
 const FilterChips = <Id extends string>({
     groups,
     counts,

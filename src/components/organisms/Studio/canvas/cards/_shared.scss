@@ -1,8 +1,7 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The series swatch and the bars share one checkered weave: alternating
-// squares of the pair carried in --series-dark / --series-light.
+// Alternating squares of the pair in `--series-dark` and `--series-light`.
 
 @mixin series-checker {
     background-image: repeating-conic-gradient(
@@ -12,8 +11,7 @@
     background-size: rem(6) rem(6);
 }
 
-// The house popup motion (Radix data-state): a short rise in, a drop out.
-// Included per module (CSS-module keyframes are local).
+// Included per module, since CSS-module keyframes are local.
 
 @mixin popup-motion {
     &[data-state="open"] {

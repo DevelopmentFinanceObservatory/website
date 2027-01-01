@@ -1,29 +1,8 @@
 /**
- * Share download links: `/s/<id>/download` sends the browser to the file of
- * one dataset behind a search share. This module picks the share's part and
- * the `/v2` read that serves its file, and makes that read. The route
- * (src/app/s/[id]/download/route.ts) answers with what it decides.
- *
- *   live     = the dataset's latest version (serveLatestVersionDownload).
- *              `format` is one of DATASET_FORMATS and `bundle` is `true` or
- *              `false`. Either left out takes DEFAULT_DOWNLOAD_CHOICES (a CSV
- *              bundle).
- *   snapshot = the version its capture kept (serveVersionDownload): the CSV
- *              bundle, or the file stored under the part's digest. It takes
- *              neither `format` nor `bundle`.
- *
- * `part` is a stored `partIndex`. It may be left out when every part of the
- * share resolves to one dataset, and the link then serves the first part.
- * Otherwise its absence is refused with the links that name each part. The
- * share panel prints one link per part as well when a snapshot's parts hold
- * different files of one dataset (shareDownloadLinks).
- *
- * Every link here is a path on the site. A Cloud Run request carries the
- * container's bind address as its origin, so a host read from the request
- * would send the reader nowhere.
- *
- * This module has no DOM, database, or path-alias dependency, so
- * `node --test` imports it directly.
+ * Picks the part and file that `/s/<id>/download` serves, and reads the file through `/v2`.
+ * Every link is a path on the site: a Cloud Run request has the container's bind address as its
+ * origin, so a host read from the request would send the reader nowhere.
+ * No DOM, database or path-alias dependency, so `node --test` imports this module directly.
  */
 
 import { apisCall, namingCaller } from '../apis/call.ts';
@@ -43,6 +22,7 @@ import {
     type VersionFacts,
     type VersionFile,
     type VersionPathError,
+    OVER_ANONYMOUS_CAP,
 } from './versionRequest.ts';
 import {
     isWithdrawal,
@@ -54,7 +34,6 @@ import {
     type VersionReplacement,
 } from './withdrawn.ts';
 
-/** A download's format, and whether the file comes with its README and citation. */
 export type FileRendering = { format: DatasetFormat; bundle: boolean };
 
 export type ShareDownload =
@@ -64,7 +43,6 @@ export type ShareDownload =
           specId: string;
           contentVersion: string;
           artifactDigest: string | null;
-          /** The `/v2` version the part captured, equal to contentVersion. */
           version?: string;
       }
     | { kind: 'refused'; status: 400 | 404 | 410; message: string };
@@ -72,6 +50,7 @@ export type ShareDownload =
 type Query = { get(name: string): string | null; has(name: string): boolean };
 
 const PLAIN_CSV: FileRendering = { format: 'csv', bundle: false };
+const BUNDLED_CSV: FileRendering = { format: 'csv', bundle: true };
 const PART_SHAPE = /^\d+$/;
 
 const refused = (status: 400 | 404 | 410, message: string): ShareDownload => ({
@@ -85,7 +64,6 @@ const sharePath = (id: string): string => `/s/${encodeURIComponent(id)}`;
 type DownloadPart = Pick<SearchShareRef, 'partIndex' | 'specId'> &
     Partial<Pick<SearchShareRef, 'contentVersion' | 'artifactDigest'>>;
 
-/** One link for a shared file, or explicit links to each part when files differ. */
 export const shareDownloadLinks = <TRef extends DownloadPart>(
     id: string,
     refs: readonly TRef[],
@@ -110,15 +88,9 @@ export const shareDownloadLinks = <TRef extends DownloadPart>(
     return refs.map((ref) => ({ path: `${path}?part=${ref.partIndex}`, ref }));
 };
 
-/** A plain-text answer of the download route, ending with the share's link. */
 export const shareDownloadText = (id: string, text: string, successor?: string): string =>
     `${text}${successor ? `\n\nThe replacement version: ${successor}` : ''}\n\nThe share: ${sharePath(id)}\n`;
 
-/**
- * A live link's `format` and `bundle`, each defaulting to
- * DEFAULT_DOWNLOAD_CHOICES, or the message refusing a value the API does
- * not take.
- */
 const parseRendering = (query: Query): FileRendering | string => {
     const asked = query.get('format') ?? DEFAULT_DOWNLOAD_CHOICES.format;
     const format = DATASET_FORMATS.find(({ id }) => id === asked)?.id;
@@ -135,7 +107,6 @@ const parseRendering = (query: Query): FileRendering | string => {
     return { format, bundle: bundle === 'true' };
 };
 
-/** The file that serves the requested part of `share`, or the refusal to answer. */
 export const selectShareDownload = ({
     share,
     query,
@@ -208,21 +179,14 @@ export const selectShareDownload = ({
     return { kind: 'live', specId: ref.specId, rendering };
 };
 
-/** The reader a share download takes (shareDownloadReader). */
 export type ShareDownloadReader =
     | { kind: 'version'; specId: string; version: string; artifactDigest: string }
     | { kind: 'legacy-version'; specId: string; version: string }
     | { kind: 'latest'; specId: string; rendering: FileRendering }
     | { kind: 'refused'; status: number; message: string };
 
-/**
- * The reader a share download takes, on the `/v2` version path: a live part
- * its dataset's latest version (serveLatestVersionDownload), and a snapshot
- * part the version its capture kept, by the digest of its file
- * (serveVersionDownload). A v1 share (`identityVersion` absent) may hold a
- * version with no digest, whose own file is served. A v2 answer's share
- * (`identityVersion: 2`, versionShare.ts) always holds both.
- */
+/** A live part reads its dataset's latest version, and a snapshot part the version its capture
+ *  kept. Only a v1 share (`identityVersion` absent) may have a version with no digest. */
 export const shareDownloadReader = ({
     share,
     target,
@@ -248,13 +212,8 @@ export const shareDownloadReader = ({
         : { kind: 'refused', status: 404, message: 'This share stored no file of the dataset.' };
 };
 
-/**
- * A per-instance cap on requests held open on the API while it builds a latest
- * version (up to LATEST_VERSION_DEADLINE_MS). Cloud Run serves 80 requests per
- * instance, so a full cap leaves the rest free for other visitors.
- * `tryEnter` takes a slot and returns its release, or null when the cap is
- * reached.
- */
+/** Caps the requests one instance leaves open while the API builds a latest version. Cloud Run
+ *  serves 80 requests per instance, so a full cap leaves the rest for other visitors. */
 export const MAX_UPSTREAM_WAITS = 8;
 
 type WaitGate = { tryEnter(): (() => void) | null };
@@ -281,12 +240,10 @@ export const createWaitGate = (limit: number): WaitGate => {
     };
 };
 
-// When the API is busy and names no wait of its own, or the cap is full.
 const BUSY_RETRY_AFTER_S = '30';
 
 const NOT_PREPARED = 'The dataset could not be prepared. Open the share to download it.';
 
-/** What the route answers: a redirect, or a plain-text reply. */
 export type DownloadAnswer =
     | { kind: 'redirect'; status: 302 | 303; location: string }
     | {
@@ -295,12 +252,10 @@ export type DownloadAnswer =
           text: string;
           retryAfter?: string;
           code?: VersionReplacement['code'] | CallerRefusalCode;
-          /** dfo-apis' own narrower reason for `code`. */
           cause?: string;
           next?: VersionReplacement['next'];
       };
 
-/** A refusal of who asks rather than of what they ask for (callerRefusal). */
 type CallerRefusalCode = 'rate_limited' | 'allowance_exhausted' | 'unauthenticated';
 
 const reply = (status: number, text: string, retryAfter?: string): DownloadAnswer => ({
@@ -312,27 +267,21 @@ const reply = (status: number, text: string, retryAfter?: string): DownloadAnswe
 
 const OPEN_SHARE = 'Open the share to see its data and the files it offers.';
 
-/** The API refuses to build the dataset, in any format. `reason` is the
- *  refusal's code, else its status. */
 const refusedDataset = (status: number, reason: string | number, detail?: string): DownloadAnswer =>
     reply(status, `This data cannot be downloaded (${reason}).${detail ? ` ${detail}` : ''}`);
 
-/** The answer when the data was withdrawn. The share's page shows none of it
- *  either, so it names no other way. */
+/** The share's page shows none of the withdrawn data either, so the answer names no other way. */
 const WITHDRAWN: DownloadAnswer = reply(410, WITHDRAWN_TEXT);
 
-/** WITHDRAWN for a link to one stored version. */
 const STORED_WITHDRAWN: DownloadAnswer = reply(410, THIS_VERSION_WITHDRAWN);
 
 type Log = (message: string, fields: Record<string, unknown>) => void;
 
 const notCited = (log: Log, code: string): void => log('the version was not cited', { code });
 
-/** `answer` once `kept`, the citation of the version it serves, has settled, or
- *  `withdrawn` when that is refused because the data was withdrawn: storage
- *  refuses the file then too. Any other failure is logged and the file is still
- *  served. The version link in it may then expire, unless a later download
- *  cites the version. */
+/** `answer` once the version it serves is cited, or `withdrawn` when the citation is refused
+ *  because the data was withdrawn, since storage then refuses the file too. Any other failure is
+ *  logged and the file is served, though its version link may expire. */
 const onceKept = async (
     kept: Promise<void>,
     answer: DownloadAnswer,
@@ -346,8 +295,7 @@ const onceKept = async (
             return error.message === THIS_VERSION_WITHDRAWN ? STORED_WITHDRAWN : withdrawn;
         }
 
-        // A code of snapshot.ts, else the error's name: another error's
-        // message can quote a credential.
+        // Another error's message can quote a credential, so only its name is logged.
         const { message, name } = error instanceof Error ? error : new Error();
 
         notCited(log, /^[a-z]+(?:_[a-z]+)+$/.test(message) ? message : name);
@@ -356,19 +304,14 @@ const onceKept = async (
     return answer;
 };
 
-/** `signal`, if any, combined with a timeout of `ms`. */
 const withTimeout = (signal: AbortSignal | undefined, ms: number): AbortSignal =>
     signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
 
 const busy = (): DownloadAnswer =>
     reply(503, 'The Datasets API is busy. Try again shortly.', BUSY_RETRY_AFTER_S);
 
-const OVER_ANONYMOUS_CAP = 'build_over_anonymous_cap';
-
-/** The answer to a `/v2` refusal of the visitor the read names: a 429 of their
- *  minute or daily allowance, with its `Retry-After`, or the 401 of a build too
- *  large for a visitor who is not signed in. Null for any other, a 401 of the
- *  site's own credentials included. */
+/** A 429 of the visitor's allowance, or the 401 of a build too large for a visitor who is not
+ *  signed in. Null for any other refusal, including a 401 of the site's credentials. */
 const callerRefusal = (
     status: number,
     body: unknown,
@@ -402,18 +345,14 @@ const callerRefusal = (
     };
 };
 
-// A version's facts (route 10) answer in seconds, and a file link (route
-// 11) answers its 302 at once.
 const VERSION_READ_TIMEOUT_MS = 20_000;
 const FILE_PENDING = 'The file is still being written. Try again in a minute.';
 const NO_VERSION = 'No such version.';
-// How long a live link waits on a build of the latest version, inside one
-// request, as a share's capture does.
+const NO_FORMAT = 'This version has no file in this format. Choose another format.';
 const LATEST_VERSION_DEADLINE_MS = 50_000;
 
 type CallerFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-// `fetchImpl` with every call named by `nameCaller`, or as it is without one.
 const callerFetch = (
     fetchImpl: typeof fetch,
     nameCaller: ((headers: Headers) => void) | undefined,
@@ -439,8 +378,7 @@ const versionReader =
             return null;
         });
 
-/** The 302 to storage of a ready `file`, read from its data link (route 11)
- *  without following it, or `withdrawn` when the link says the data was. */
+/** Reads the data link without following it, and answers its 302 to storage. */
 const serveFileLink = async ({
     file,
     read,
@@ -462,6 +400,8 @@ const serveFileLink = async ({
     if (dataRes?.status === 503) {
         return reply(503, FILE_PENDING, dataRes.headers.get('Retry-After') ?? BUSY_RETRY_AFTER_S);
     }
+
+    if (dataRes?.status === 422) return reply(422, NO_FORMAT);
 
     if (dataRes?.status === 404 || dataRes?.status === 410) {
         const body: unknown = await dataRes.json().catch(() => null);
@@ -487,7 +427,6 @@ const serveFileLink = async ({
     return reply(502, NOT_PREPARED);
 };
 
-/** Cites a bundle's version, so the version link printed in it keeps opening. */
 type CiteBundle = (specId: string, version: string, csvDigest: string) => Promise<void>;
 
 const citeBundleBeforeRedirect = async (
@@ -515,18 +454,13 @@ const citeBundleBeforeRedirect = async (
     return answer;
 };
 
-/**
- * Reads a stored version's facts and the chosen file's download link. The bundle
- * contains that version's CSV, README, sources, and citation. A snapshot with a
- * captured digest takes the bundle when its CSV matches, or the exact artifact
- * from the facts or archive. A fixed version without a digest uses its own CSV
- * when there is no bundle. A pending bundle keeps its wait, a refused download
- * keeps its failure, and a refusal of the visitor passes on (callerRefusal).
- */
+/** Serves a stored version's file. A snapshot with a captured digest takes the bundle only when its
+ *  CSV matches, or else the exact artifact. Nothing stands in for a file named by `rendering`. */
 export const serveVersionDownload = async ({
     base,
     specId,
     version,
+    rendering = BUNDLED_CSV,
     artifactDigest,
     exactFile,
     archivedVersionFile,
@@ -538,6 +472,7 @@ export const serveVersionDownload = async ({
     base: string;
     specId: string;
     version: string;
+    rendering?: FileRendering;
     artifactDigest?: string;
     exactFile?: (
         target: HistoricalVersion & { digest: string },
@@ -546,7 +481,7 @@ export const serveVersionDownload = async ({
     archivedVersionFile?: (target: HistoricalVersion, signal?: AbortSignal) => Promise<FileResult>;
     signal?: AbortSignal;
     cite?: CiteBundle;
-    /** Names the end caller on every read (endCallerOf in versionShare.ts). */
+    /** Names the end caller on every read (`endCallerOf` in versionShare.ts). */
     nameCaller?: (headers: Headers) => void;
     fetchImpl?: typeof fetch;
 }): Promise<DownloadAnswer> => {
@@ -580,11 +515,11 @@ export const serveVersionDownload = async ({
             return { kind: 'reply', status: 410, text: THIS_VERSION_REPLACED, ...replacement };
         if (isWithdrawnVersion(problem)) return STORED_WITHDRAWN;
 
-        // A historical version can still own the exact bytes without a v2 mapping.
+        // The archive can have the exact bytes of an old version that `/v2` does not map.
         if (factsRes.status === 404 && problem?.code === 'version_unknown') {
             if (artifactDigest) return archivedFile(artifactDigest);
-            // The authenticated fetch can follow a mapped version manually, where
-            // Response.redirected stays false but the final URL is different.
+            // A fetch that follows a mapped version manually leaves `Response.redirected` false, so
+            // the final URL is compared too.
             if (
                 archivedVersionFile &&
                 isProblem(problem) &&
@@ -621,7 +556,7 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    const bundle = fileFor({ format: 'csv', bundle: true }, facts);
+    const chosen = fileFor(rendering, facts);
     const serve = async (file: VersionFile, name: string) =>
         citeBundleBeforeRedirect(
             await serveFileLink({ file, read, withdrawn: STORED_WITHDRAWN, log }),
@@ -641,20 +576,21 @@ export const serveVersionDownload = async ({
         const captured = fileFor({ digest }, facts);
         if (captured.kind === 'absent') return archivedFile(artifactDigest);
         if (captured.kind === 'pending') return reply(503, FILE_PENDING, captured.retryAfter);
-        if (digest !== keepDigest(facts) || bundle.kind === 'absent') {
+        if (digest !== keepDigest(facts) || chosen.kind === 'absent') {
             return serve(captured.file, captured.name);
         }
     }
 
-    // The link knows whether a pending bundle with no estimated wait can be served.
-    const listed = facts.files?.bundle;
-    if (bundle.kind === 'pending' && listed?.href && listed.ready_in === undefined) {
-        return serve(listed, bundle.name);
+    // Only the link can say whether a pending file with no estimated wait can be served.
+    if (chosen.kind === 'pending' && chosen.file.href && chosen.file.ready_in === undefined) {
+        return serve(chosen.file, chosen.name);
     }
-    if (bundle.kind === 'pending') return reply(503, FILE_PENDING, bundle.retryAfter);
-    if (bundle.kind === 'absent') {
-        // Without a capture digest, the exact version read binds the CSV, including
-        // a legacy pair the API redirects to an exact kept version.
+    if (chosen.kind === 'pending') return reply(503, FILE_PENDING, chosen.retryAfter);
+    if (chosen.kind === 'absent') {
+        if (chosen.name !== 'bundle') return reply(422, NO_FORMAT);
+
+        // Without a capture digest, the exact version read fixes the CSV, including for a legacy
+        // pair the API redirects to an exact kept version.
         const dataset = facts.dataset?.id;
         if (
             typeof dataset === 'string' &&
@@ -676,20 +612,12 @@ export const serveVersionDownload = async ({
         return reply(502, NOT_PREPARED);
     }
 
-    return serve(bundle.file, bundle.name);
+    return serve(chosen.file, chosen.name);
 };
 
-/**
- * Serves a live part: requests the dataset's latest version (route 8,
- * following a build's job; a v1 id answers 308 to its identity version 2
- * dataset), takes the file the link's `format` and `bundle` name through
- * fileFor, and answers its route 11 302 as a 302. A file not written yet
- * answers 503 with its wait, and one the version cannot make 422 with the
- * share's link. A 400 or 422 of route 8 refuses the dataset itself, a refusal
- * of the visitor passes on (callerRefusal), 404 or 410 is not found, 503 is
- * busy, and a request that got no answer or failed in any other way is 502.
- * The read holds a slot of `gate`, and a full gate answers 503 at once.
- */
+/** Serves a live part's latest version. A file not written yet answers 503 with its wait, and one
+ *  the version cannot make answers 422. The read takes a slot of `gate`, and a full gate answers
+ *  503 at once. */
 export const serveLatestVersionDownload = async ({
     base,
     specId,
@@ -707,7 +635,6 @@ export const serveLatestVersionDownload = async ({
     signal?: AbortSignal;
     gate: WaitGate;
     cite?: CiteBundle;
-    /** Names the end caller on every read (endCallerOf in versionShare.ts). */
     nameCaller?: (headers: Headers) => void;
     fetchImpl?: typeof fetch;
     deadlineMs?: number;
@@ -786,8 +713,8 @@ const serveLatestVersion = async ({
         }
 
         if (refused.status === 400 || refused.status === 422) {
-            // A live share's page makes this same request, so every refusal of
-            // it, one for size included, meets the reader there too.
+            // A live share's page makes this same request, so the reader meets every refusal there
+            // too.
             return refusedDataset(
                 refused.status,
                 refused.code ?? refused.status,

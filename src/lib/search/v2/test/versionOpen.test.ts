@@ -1,15 +1,11 @@
-/**
- * The search page's links on the `/v2` version path (versionOpen.ts): which
- * link a URL names, the versions a share opens, the id map's answers to old
- * ids, the download links a version offers, and a v2 answer's share body.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { readVersionShareRequest } from '../../versionShare.ts';
 import {
+    csvColumnsHref,
     datasetLinkHref,
-    latestFileHref,
+    latestFile,
     openLinkOf,
     openVersion,
     openVersions,
@@ -21,6 +17,7 @@ import {
     versionCautions,
     versionDownloads,
     versionFailureText,
+    versionHeading,
     versionShareBody,
     type OpenedFacts,
     type OpenedShare,
@@ -70,7 +67,6 @@ const files = (dataset: string, version: string) => ({
     },
 });
 
-/** A scripted API: each request's method and URL, answered by `answer`. */
 const api = (answer: (method: string, url: string) => Response) => {
     const calls: string[] = [];
     const fetchImpl = apisReplies(async (url: string, init: RequestInit = {}) => {
@@ -122,7 +118,6 @@ test('a snapshot share opens the version each part stored, a live share the late
         mode,
         query: 'aid to Chad',
         refs: [
-            // A v2 capture names `version`; a v1 capture only `contentVersion`.
             { partIndex: 0, variableText: 'aid', specId: SPEC, contentVersion: CV, version: CV },
             { partIndex: 1, variableText: 'debt', specId: NEW_SPEC, contentVersion: NEW_CV },
         ],
@@ -285,7 +280,6 @@ test('a replaced version of a link that names no successor reads as withdrawn', 
         { target, facts: null, failure: null },
     ]);
 
-    // Nothing was withdrawn when the link names no version.
     const latest = { ...target, version: null };
 
     assert.deepEqual(await openVersions([latest], { base: '', fetchImpl }), [
@@ -393,19 +387,52 @@ test('a version offers no file whose link is no path or http address', () => {
     );
 });
 
+test('a CSV link names the optional columns kept, and the whole file where all are', () => {
+    const csv = files(SPEC, CV).csv.href;
+    const optional = ['unit_label', 'financingRecipient_code'];
+    const columns = (...kept: string[]) =>
+        new URL(csvColumnsHref(csv, optional, kept), 'https://x').searchParams;
+
+    assert.equal(csvColumnsHref(csv, optional, optional), csv);
+    assert.deepEqual(Object.fromEntries(columns('unit_label')), {
+        format: 'csv',
+        columns: 'unit_label',
+    });
+    assert.equal(columns().get('columns'), 'value');
+});
+
 test("a part's download requests the latest version and opens the file the facts list", async () => {
     const { calls, fetchImpl } = api(() =>
         storedVersionReply({ id: CV, dataset: SPEC, files: files(SPEC, CV) }),
     );
 
     assert.equal(
-        await latestFileHref(SPEC, 'xlsx', { base: '', fetchImpl }),
+        (await latestFile(SPEC, 'xlsx', { base: '', fetchImpl })).open,
         `/v2/datasets/${SPEC}/versions/${CV}/data?format=xlsx`,
     );
     assert.deepEqual(calls, [`POST /v2/datasets/${SPEC}/versions`]);
-    await assert.rejects(latestFileHref(SPEC, 'bundle', { base: '', fetchImpl }), {
+    await assert.rejects(latestFile(SPEC, 'bundle', { base: '', fetchImpl }), {
         code: 'file_pending',
     });
+});
+
+test('a spent allowance is said in the words of the site, with what an account changes', () => {
+    const said = (guest: boolean, allowance?: string, retry_after?: number) =>
+        versionFailureText(
+            Object.assign(new Error('the API says'), {
+                code: 'allowance_exhausted',
+                retryable: true,
+                problem: { retry_after, params: { allowance } },
+            }),
+            guest,
+        );
+    const build = said(false, 'build', 40_000);
+
+    assert.match(build, /datasets.*00:00 UTC/);
+    assert.match(said(false, 'model_spend', 90), /searches.*2 minutes/);
+    assert.match(said(false), /00:00 UTC/);
+    assert.equal(said(true, 'build', 40_000).startsWith(`${build} Sign in`), true);
+    assert.equal(said(true, 'component_writes'), said(false, 'component_writes'));
 });
 
 test('a failed download says when to try again, once, and only where that can help', () => {
@@ -420,12 +447,6 @@ test('a failed download says when to try again, once, and only where that can he
         ['The store failed.', retry, 'The store failed. Try again in a minute.'],
         ['the limit is used', after(60), 'the limit is used. Try again in a minute.'],
         ['the limit is used', after(61), 'the limit is used.'],
-        [
-            "today's builds are used",
-            after(40_000, 'allowance_exhausted'),
-            "today's builds are used. Try again tomorrow.",
-        ],
-        ['All used.', { ...retry, code: 'allowance_exhausted' }, 'All used. Try again tomorrow.'],
         ['The store failed.', { retryable: false }, 'The store failed.'],
         ['writing failed; retry', retry, 'writing failed; retry.'],
         ['Not ready. Try again in 30 seconds.', retry, 'Not ready. Try again in 30 seconds.'],
@@ -433,11 +454,11 @@ test('a failed download says when to try again, once, and only where that can he
     ] as const) {
         const error = Object.assign(new Error(message), fields);
 
-        assert.equal(versionFailureText(error), said);
+        assert.equal(versionFailureText(error, false), said);
     }
 });
 
-test('the facts give the series rows', () => {
+test('the facts give the series rows, each latest value in its unit', () => {
     assert.deepEqual(
         seriesRows({
             series: [
@@ -447,9 +468,23 @@ test('the facts give the series rows', () => {
                     first: { period: '1990', value: 214.8 },
                     latest: { period: '2023', value: 103.3 },
                 },
+                {
+                    label: 'Growth',
+                    unit: 'RelativeChange',
+                    first: { period: '1990', value: 0.1 },
+                    latest: { period: '2023', value: 11.84 },
+                },
             ],
         }),
-        [{ label: 'Chad', unit: 'Years', points: '1990–2023', latest: '103.3 (2023)' }],
+        [
+            { label: 'Chad', unit: 'Years', points: '1990–2023', latest: '103.3 (2023)' },
+            {
+                label: 'Growth',
+                unit: 'Relative change',
+                points: '1990–2023',
+                latest: '1,184% (2023)',
+            },
+        ],
     );
 });
 
@@ -468,9 +503,18 @@ test("an opened version's warnings read once each, amounts counted twice first",
     assert.deepEqual(versionCautions({}), []);
 });
 
+test('an opened version is headed by its title, with the sentence under it where that says more', () => {
+    const title = 'Gross ODA per person to Kenya';
+    const sentence = `${title}, 2015 to 2023. Current US dollars per person.`;
+
+    assert.deepEqual(versionHeading({ title, sentence }), { title, description: sentence });
+    assert.deepEqual(versionHeading({ title, sentence: `${title}.` }), { title });
+    assert.deepEqual(versionHeading({ sentence }), { title: sentence });
+    assert.deepEqual(versionHeading({}), { title: undefined });
+});
+
 test("a v2 answer's share body names each part's drawn version under the dataset that version belongs to, and is the request the share route reads", () => {
     const OTHER = 'spec_00000000000000000000000000000001';
-    // Route 8 mapped SPEC: the drawn version's facts name this dataset.
     const MAPPED = 'spec_00000000000000000000000000000002';
     const parts = sharedVersionParts(
         [
@@ -484,7 +528,6 @@ test("a v2 answer's share body names each part's drawn version under the dataset
                     question: 'aid',
                 },
             },
-            // A chart that never loaded: no version drawn.
             {
                 index: 1,
                 part: { index: 1, status: 'definite', dataset: datasetRef(OTHER), sentence: 's' },

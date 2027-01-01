@@ -9,17 +9,11 @@ import Icon, { type IconProps } from '@/components/atoms/Icon/Icon';
 
 export type MoreMenuItem = { label: string; icon: IconProps['name']; onSelect: () => void };
 
-/**
- * The phone's overflow menu: the bar actions the small header can't hold
- * (New Chat, Customize, Share) plus Add Text Card, behind one ⋮ button —
- * the house popup, like the card menu.
- */
 const MoreMenu = ({
     items,
     triggerClassName,
 }: {
     items: MoreMenuItem[];
-    /** Added to the trigger's own class, for a bar that styles it to match its controls. */
     triggerClassName?: string;
 }) => (
     <DropdownMenu.Root modal={false}>

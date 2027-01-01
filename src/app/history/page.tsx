@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     robots: { index: false, follow: false },
 };
 
-// Account-only, like the Studio.
+// Account-only.
 const HistoryPage = async () => {
     if (!(await getSession())) {
         redirect('/login?next=/history');

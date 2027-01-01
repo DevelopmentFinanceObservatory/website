@@ -6,7 +6,7 @@ import styles from './AdminApiKeys.module.scss';
 import type { AdminDoneResult } from './AdminState';
 
 type AdminLimitInputProps = {
-    // The limit set now, or null when the default applies.
+    // Null when the default applies.
     value: number | null;
     // Shown while the field is empty: the default that applies.
     placeholder: string;
@@ -17,10 +17,7 @@ type AdminLimitInputProps = {
     onSaved?: () => void;
 };
 
-/**
- * A small whole-number field that saves when it loses focus or on Enter.
- * Empty clears the limit. A refusal puts the old value back and says why.
- */
+/** Saves on blur or Enter. Empty clears the limit. A refusal puts the old value back. */
 const AdminLimitInput = ({ value, placeholder, label, save, onSaved }: AdminLimitInputProps) => {
     const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
     const [pending, startTransition] = useTransition();

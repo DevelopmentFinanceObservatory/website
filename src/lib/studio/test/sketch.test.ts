@@ -16,7 +16,6 @@ const boxed = ({ left, top, width, height }: Box) => ({
     }),
 });
 
-// The page, holding one outline whose shown sketch has `parts` by selector.
 const page = (
     t: TestContext,
     outline: Box,
@@ -88,7 +87,6 @@ test('a ranking’s bars start at the ends of the sketched bars, and between two
     assert.ok(edge);
     BARS.forEach((length, index) => assert.equal(edge(105 + index * 40), 200 + length));
     assert.equal(edge(125), 200 + (BARS[0] + BARS[1]) / 2);
-    // Above the first and below the last, the nearest one.
     assert.deepEqual([edge(0), edge(900)], [200 + BARS[0], 200 + BARS.at(-1)!]);
 });
 

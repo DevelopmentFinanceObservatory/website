@@ -7,11 +7,8 @@ import { createTestDatabase } from './harness.ts';
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
 /**
- * Proves migration 0005 creates the feedback table with the shape
- * `src/app/api/feedback/route.ts` depends on, and that migration 0000's
- * default privileges reach it: the table is created by the migrator, so
- * the runtime role must get its INSERT/SELECT without any grant of its
- * own inside 0005.
+ * The migrator creates the table, so the runtime role gets INSERT and SELECT from migration 0000's
+ * default privileges, with no grant in 0005.
  */
 test('migration 0005 creates a feedback table the runtime role can write', async (t) => {
     const database = await createTestDatabase();
@@ -62,7 +59,8 @@ test('migration 0005 creates a feedback table the runtime role can write', async
 
     await t.test('the length check rejects a message over 5000 characters', async () => {
         await assert.rejects(
-            () => runtimePool.query('insert into feedback (message) values ($1)', ['x'.repeat(5001)]),
+            () =>
+                runtimePool.query('insert into feedback (message) values ($1)', ['x'.repeat(5001)]),
             (error: unknown) => {
                 assert.match(String(error), /feedback_message_length/);
                 return true;

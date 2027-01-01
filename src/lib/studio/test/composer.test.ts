@@ -1,7 +1,3 @@
-/**
- * `composer.ts`: the composer's foot branch, what a sent draft does, the
- * amendment cap while a plan is live, and which field copy shows.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

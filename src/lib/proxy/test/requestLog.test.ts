@@ -18,6 +18,7 @@ process.env.TRUSTED_PROXY_HOPS = '2';
 const { isStaticAsset, logAccount, logRequest, registerRequestLogging, requestLogEntry } =
     await import('../requestLog.ts');
 const { accountFor, exportDigest } = await import('../account.ts');
+const { countedCaller, requestCaller } = await import('../caller.ts');
 
 const VISITOR = '203.0.113.7';
 const CHROME =
@@ -30,6 +31,11 @@ test('requestLogEntry: kind and prerender for pages, API calls, RSC, prefetch an
         ['/docs/guide.md', {}, 'page', false],
         ['/api/v1/search', {}, 'api', false],
         ['/api', {}, 'api', false],
+        ['/v2', {}, 'api', false],
+        ['/v2/search/resolve', { rsc: '1' }, 'api', false],
+        ['/v/cv_a/data', {}, 'api', false],
+        ['/v2ray', {}, 'page', false],
+        ['/visualise', {}, 'page', false],
         ['/mcp', {}, 'api', false],
         ['/v2', {}, 'api', false],
         ['/v2/datasets/spec_a/versions', {}, 'api', false],
@@ -326,6 +332,23 @@ test('logRequest: a playground line holds the target pathname, without host or q
         { path: '/api/docs/playground', target: '/api/v1/search/catalogue' },
     );
     assert.ok(!JSON.stringify(line).includes('secret'));
+});
+
+test('logRequest: an /mcp line names the caller the route sends, any other line the limiter block', () => {
+    const callerOn = (path: string, address: string) =>
+        (captureLog(serverRequest(path, { 'x-forwarded-for': address }))[0] as { caller: string })
+            .caller;
+    const [first, second] = ['2001:db8:1:201::1', '2001:db8:1:2ff::1'];
+    const forwarded = { 'x-forwarded-for': `${second}, 198.51.100.1, 192.0.2.1` };
+
+    assert.equal(
+        callerOn('/mcp', `${first}, 198.51.100.1, 192.0.2.1`),
+        countedCaller(new Headers(forwarded)),
+    );
+    assert.equal(
+        callerOn('/data', `${second}, 198.51.100.1, 192.0.2.1`),
+        requestCaller(new Headers(forwarded)),
+    );
 });
 
 test('logRequest: no client address logs a null caller', () => {

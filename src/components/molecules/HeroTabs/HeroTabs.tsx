@@ -10,19 +10,13 @@ type HeroTabsProps<Id extends string> = {
     tabs: readonly HeroTab<Id>[];
     value: Id;
     onChange: (id: Id) => void;
-    // The geometry the design gives each page: the air after a label (the
-    // next tab starts there), the active tab's tongue (width × height) and
-    // the gap between the label and the tongue. rem-less numbers (px @16).
     air: number;
     tongue: { width: number; height: number };
     gap: number;
     className?: string;
 };
 
-/**
- * The hero box's tabs: a text row along the box's bottom edge; the active
- * one carries a light "tongue" that continues into the page ground below.
- */
+/** The active tab has a light "tongue" that continues into the page ground below the box. */
 const HeroTabs = <Id extends string>({
     tabs,
     value,

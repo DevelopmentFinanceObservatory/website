@@ -1,7 +1,4 @@
-/**
- * `next/navigation` for a render outside Next: the Studio's own path, a
- * router that goes nowhere and no query.
- */
+/** `next/navigation` outside Next: a router that goes nowhere and no query. */
 
 const noop = () => {};
 

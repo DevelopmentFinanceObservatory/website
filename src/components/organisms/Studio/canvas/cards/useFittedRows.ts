@@ -6,12 +6,10 @@ import type { FitReport } from './types';
 
 import { gridCell } from '@/hooks/useGridCell';
 
-// What a card's measurement came to: its report less the width, which the
-// hook adds.
 export type Fit = Omit<FitReport, 'width'>;
 
-// The fit of a card whose height is its content's (a table, key number or
-// note): it takes `rows`, and may be held up to `max` rows by a pad.
+// The fit of a card whose height is its content's: it takes `rows`, and a pad may keep it up to
+// `max` rows.
 export const contentFit = (rows: number, max: number): Fit => ({
     rows,
     settled: true,
@@ -22,17 +20,13 @@ export const contentFit = (rows: number, max: number): Fit => ({
 type FittedRows<TReading> = {
     cardRef: RefObject<HTMLElement | null>;
     widthCells: number;
-    // Everything the measurement depends on, as one value that changes when
-    // any of it does.
     token: unknown;
-    // The rows the card needs at this cell, or null while it cannot tell.
-    // `reading` is the last one the card handed in (see below).
+    // The rows the card needs at this cell, or null while it cannot tell. `reading` is the last one
+    // the card handed in (see below).
     measure: (card: HTMLElement, cell: number, reading: TReading | null) => Fit | null;
     onFit: (report: FitReport) => void;
 };
 
-/** A card's padding and borders along one axis in px, from its computed
- *  style. */
 export const cardEdges = (
     cs: CSSStyleDeclaration,
     axis: 'vertical' | 'horizontal',
@@ -51,15 +45,12 @@ export const cardEdges = (
 };
 
 /**
- * A card whose height follows its content: measures it and reports the rows
- * through `onFit`, with the width they were measured at, once per `token`.
- * Rows are an invariant of the content. Type and cell scale by the same factor, so a viewport change never changes
- * how many cells a card needs. Measuring again there only re-rounds (±1 row),
- * and a row is permanent for the neighbours it moves.
- *
- * Returns a function for a card whose content settles outside the DOM (a
- * chart's own layout): it takes a reading of that content, keeps it for
- * `measure`, and asks for a measurement on the next frame.
+ * Measures a card and reports the rows its content needs through `onFit`, once per `token`. Type
+ * and cell scale by the same factor, so a viewport change never changes how many cells a card
+ * needs: measuring again there only re-rounds (±1 row), and a row is permanent for the neighbours
+ * it moves.
+ * Returns a function for a card whose content settles outside the DOM (a chart's layout): it takes
+ * a reading of that content, keeps it for `measure`, and asks for a measurement on the next frame.
  */
 export const useFittedRows = <TReading = never>({
     cardRef,
@@ -68,8 +59,8 @@ export const useFittedRows = <TReading = never>({
     measure,
     onFit,
 }: FittedRows<TReading>): ((reading: TReading) => void) => {
-    // The latest callbacks, so the measuring effect doesn't re-subscribe on
-    // every parent render (`onFit` is an inline arrow up there).
+    // The latest callbacks, so that the measuring effect does not re-subscribe on every parent
+    // render.
     const latest = useRef({ measure, onFit });
 
     useEffect(() => {
@@ -90,10 +81,8 @@ export const useFittedRows = <TReading = never>({
         const run = () => {
             const cell = gridCell();
 
-            // Geometry must be consistent, so skip the transient frames where
-            // rem type has re-wrapped while the slot still has the previous
-            // cell's px width, and the slot's own width transition. The
-            // observer calls again.
+            // Skips the transient frames where rem type has re-wrapped while the slot still has the
+            // previous cell's px width, and the slot's width transition. The observer calls again.
             if (Math.abs(card.offsetWidth - widthCells * cell) > 1.5) {
                 return;
             }
@@ -143,11 +132,8 @@ export const useFittedRows = <TReading = never>({
     }, []);
 };
 
-/**
- * Whether the page's font faces have loaded. Text measured on a canvas
- * before then is measured in the fallback face, and nothing measures it
- * again unless asked.
- */
+/** Whether the page's font faces have loaded. Text measured on a canvas before then is measured in
+ *  the fallback face, and nothing measures it again unless asked. */
 export const useFontsReady = (): boolean => {
     const [ready, setReady] = useState(false);
 

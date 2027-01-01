@@ -19,175 +19,73 @@ import { admitInMemory, createFallbackCounter, type FallbackCounter } from './li
 import type { RateVerdict } from './rateHeaders';
 
 /**
- * Rate limit for the platform proxy's /api/*, /openapi.json, /codes and /mcp
- * calls (src/lib/proxy/forward): a fixed window counted in Postgres
- * (./limitCounter), shared by every instance. A caller is an address or an
- * account (a key's owner). An IPv6 address is counted by its /64 (see
- * limiterBucket). A count runs on its own small pool (src/lib/db's
- * counterDb), which gives up after 400 ms in Postgres, 500 ms in the client,
- * or 2 s waiting for a connection. A database error or a timed-out count does
- * not let the call through uncounted: this instance counts it in memory
- * instead (./limitFallback), going on from the last shared count it saw for
- * that caller, so a burst is held near its limit on each instance while the
- * database is slow, and the proxy stays available. The warning it logs names
- * the error's code or class (errorCode).
+ * Rate limits for the platform proxy: fixed windows counted in Postgres (./limitCounter), shared by
+ * every instance. An IPv6 address is counted by its /64 (see limiterBucket). src/lib/proxy/access
+ * says which counts a call spends.
  *
- * The window and the allowance per surface are env-tunable:
- *   RATE_LIMIT_WINDOW_S   (default 60)
- *   RATE_LIMIT_API        calls per window per IP on /openapi.json, /codes,
- *                         Studio card files and graph explorer reads
- *                         (default 120)
- *   RATE_LIMIT_PIN        calls per window per IP on /api/download-pin
- *                         (default 10)
- *   RATE_LIMIT_MCP        requests per window per IP on /mcp (default 300)
- *   RATE_LIMIT_PREFLIGHT  CORS preflights (an OPTIONS with Origin and
- *                         Access-Control-Request-Method) per window per IP on
- *                         every counted surface together (default 600). Any
- *                         other OPTIONS counts on its own surface.
+ * A count runs on a small separate pool (`counterDb`), which gives up after 400 ms in Postgres, 500
+ * ms in the client, or 2 s waiting for a connection. A count that fails is made in memory instead
+ * (./limitFallback), so a burst is held near its limit on each instance while the database is slow,
+ * and the proxy stays available.
  *
- * While visitor limits are on (src/lib/proxy/visitor), an anonymous call on
- * the 'api' surface is counted against the visitor at the allowance above
- * when it carries a valid visitor token, and otherwise against its address at
- * a cookieless allowance. Either way it is also counted on its address's
- * backstop (src/lib/proxy/access):
- *   RATE_LIMIT_API_ANON   calls per window per IP on 'api' with no valid
- *                         visitor token (default 20)
- *   RATE_LIMIT_API_BACKSTOP
- *                         anonymous calls per window per IP, with a visitor
- *                         token or without, whichever visitors they name
- *                         (default 240): the most an address gets
- *
- * Every anonymous call forward() counts on 'api' is also counted in a one-day
- * window: against the visitor with a valid visitor token, else against its
- * address's cookieless count, and on its address's daily ceiling either way
- * (src/lib/proxy/access). With visitor limits off, every call is counted as
- * cookieless. One statement takes all of a call's anonymous counts (admit),
- * and an address over its backstop or ceiling refuses the call before any
- * count of its own is written. Studio calls and stored-file downloads skip
- * the daily counts (countAnonymous's `daily` option). For each daily figure,
- * 0 turns that count off:
- *   RATE_LIMIT_ANON_DAILY_API
- *                         anonymous calls per UTC day per visitor, or per IP
- *                         with no valid visitor token (default 1000)
- *   RATE_LIMIT_ANON_DAILY_ADDRESS_API
- *                         anonymous calls per UTC day per IP, every visitor's
- *                         and the cookieless ones together (default 5000)
- *
- *   RATE_LIMIT_KEYED      calls per window per account on 'api', for an
- *                         account with no limit of its own (default 600)
- *   API_KEY_DAILY_LIMIT   API calls per UTC day per account, every key's
- *                         calls together, for an account with no quota of
- *                         its own (`user.api_daily_limit`; default 10000).
- *                         Counted apart from the window above, in a one-day
- *                         window (hitDaily). A key may also carry a lower
- *                         cap of its own (`apikey.daily_limit`).
- *
- * The daily quota is the account's, so deleting a key and making another
- * does not start the count again.
+ * The daily quota is the account's, so deleting a key and making another does not start the count
+ * again.
  */
-/** The rate-limit window in seconds, which the key pages show too. */
+/** In seconds. The key pages show it too. */
 export const WINDOW_S = Number(process.env.RATE_LIMIT_WINDOW_S) || 60;
 
-// How often each instance deletes counters whose window has ended. A
-// per-minute counter lives at most this long past its window.
+// A per-minute counter lives at most this long past its window.
 const PRUNE_EVERY_MS = 5 * 60 * 1000;
 
 export const LIMITS = {
     api: Number(process.env.RATE_LIMIT_API) || 120,
     pin: Number(process.env.RATE_LIMIT_PIN) || 10,
-    // Above the /api default on purpose. Claude, ChatGPT and Gemini call from
-    // the vendor's own addresses, so one address can carry many users, and a
-    // 429 reaches such a user as a failed connection. 300 a minute is the
-    // refill of one harness instance's tool-call bucket (5 a second), which
-    // stays the ceiling on total spend.
+    // Above the 'api' default on purpose. Claude, ChatGPT and Gemini call from the vendor's
+    // addresses, so one address can have many users, and a 429 reaches such a user as a failed
+    // connection. The harness's tool-call bucket stays the ceiling on total spend, and one caller
+    // draws at most half of it.
     mcp: Number(process.env.RATE_LIMIT_MCP) || 300,
-    // A CORS preflight (an OPTIONS with Origin and Access-Control-Request-Method)
-    // on any counted surface, counted apart from the call it clears, so a preflight
-    // never spends that call's allowance. A browser sends one before each
-    // cross-origin read that carries X-DFO-Client, as the SDK's do, until it
-    // caches dfo-apis's answer for its max-age. The limit is generous because
-    // a preflight goes upstream with no body and carries no credentials, and finite so that
-    // preflights cannot flood dfo-apis.
+    // Counted apart from the call a preflight clears, so it never spends that call's allowance.
+    // Generous because a preflight goes upstream with no body and no credentials, and finite so
+    // that preflights cannot flood dfo-apis.
     preflight: Number(process.env.RATE_LIMIT_PREFLIGHT) || 600,
 } as const;
 
-/** An address's 'api' calls per window with no valid visitor token, while visitor limits are on. */
+/** Per window, for an address's calls with no valid visitor token, while visitor limits are on. */
 export const COOKIELESS_LIMIT = Number(process.env.RATE_LIMIT_API_ANON) || 20;
 
-/**
- * An address's anonymous 'api' calls per window, every visitor's and the
- * cookieless ones together.
- */
 export const BACKSTOP_LIMIT = Number(process.env.RATE_LIMIT_API_BACKSTOP) || 240;
 
-/**
- * A daily allowance read from the env value `raw`: a whole number of 0 or
- * more, where 0 turns the cap off, else `fallback` when unset or not such a
- * number.
- */
+/** A whole number of 0 or more, where 0 turns the cap off. Anything else is `fallback`. */
 export const dailyAllowance = (raw: string | undefined, fallback: number): number => {
     const value = raw?.trim() ? Number(raw) : Number.NaN;
 
     return Number.isInteger(value) && value >= 0 ? value : fallback;
 };
 
-/**
- * A visitor's anonymous 'api' calls per UTC day, or an address's with no valid
- * visitor token; 0 is no cap.
- */
 export const ANONYMOUS_DAILY_LIMIT = dailyAllowance(process.env.RATE_LIMIT_ANON_DAILY_API, 1_000);
 
-/**
- * An address's anonymous 'api' calls per UTC day, every visitor's and the
- * cookieless ones together; 0 is no cap.
- */
 export const ADDRESS_DAILY_LIMIT = dailyAllowance(
     process.env.RATE_LIMIT_ANON_DAILY_ADDRESS_API,
     5_000,
 );
 
-/**
- * An account's calls per window when it sets none of its own
- * (`user.api_rate_limit`). An account is one caller, not a vendor's address
- * with many users behind it.
- */
 export const KEYED_LIMIT = Number(process.env.RATE_LIMIT_KEYED) || 600;
 
-/** An account's API calls per UTC day when it sets none of its own (`user.api_daily_limit`). */
 export const ACCOUNT_DAILY_LIMIT = Number(process.env.API_KEY_DAILY_LIMIT) || 10_000;
 
 export type Surface = keyof typeof LIMITS;
 
 export type Limiter = {
-    /**
-     * Count one call by `callerKey` on `surface` against `limit` and say
-     * whether it is within it. `callerKey` is the limiter bucket of an
-     * address (limiterBucket) or `acct:<account id>`.
-     */
+    /** `callerKey` is the limiter bucket of an address (limiterBucket) or `acct:<account id>`. */
     hitKey(surface: Surface, callerKey: string, limit: number): Promise<RateVerdict>;
-    /**
-     * Count one anonymous call on the counters of `plan` (admitHit in
-     * ./limitCounter), per-minute stages in this limiter's window.
-     */
     admit(plan: AdmissionPlan): Promise<Admission>;
-    /**
-     * Count one API call on the daily counter `counterKey`
-     * (accountDailyCounterKey, keyDailyCounterKey, or the anonymous ones in
-     * ./limitCounter) against `limit` calls in the current UTC day.
-     */
     hitDaily(counterKey: string, limit: number): Promise<RateVerdict>;
-    /**
-     * Give back one hit on the daily counter `counterKey` in the current UTC
-     * day, for a call a later check refused. The in-memory count gives it back
-     * too, so a fallback goes on from the refunded count.
-     */
+    /** The in-memory count gives it back too, so a fallback goes on from the refunded count. */
     refundDaily(counterKey: string): Promise<void>;
 };
 
-/**
- * What a failed count's warning says of `error`: the Postgres or Node error
- * code on it or on a cause (`57014`, `ECONNREFUSED`), else its class.
- */
+/** The Postgres or Node code on the error or on a cause (`57014`), else its class. */
 export const errorCode = (error: unknown): string => {
     for (let at: unknown = error; at instanceof Error; at = at.cause) {
         const { code } = at as { code?: unknown };
@@ -218,9 +116,7 @@ export const createLimiter = (
 ): Limiter => {
     let lastPrune = 0;
 
-    // Each instance deletes dead counters, at most every PRUNE_EVERY_MS, the
-    // Studio's included (every Studio call passes here too). The delete uses
-    // the same bounded counter pool as the counts.
+    // The Studio's counters included, since every Studio call passes here too.
     const pruneOften = (): void => {
         if (prune && Date.now() - lastPrune > PRUNE_EVERY_MS) {
             lastPrune = Date.now();
@@ -294,23 +190,18 @@ export const createLimiter = (
 
 const limiter = createLimiter(counterDb);
 
-/** Count one call by `callerKey` on `surface` against `limit` (see Limiter). */
 export const hitKey = (surface: Surface, callerKey: string, limit: number): Promise<RateVerdict> =>
     limiter.hitKey(surface, callerKey, limit);
 
-/** Count one call from the address `ip` against `limit`, `surface`'s anonymous allowance unless given. */
 export const hit = (
     surface: Surface,
     ip: string,
     limit: number = LIMITS[surface],
 ): Promise<RateVerdict> => hitKey(surface, limiterBucket(ip), limit);
 
-/** Count one anonymous call on the counters of `plan` (see Limiter). */
 export const admit = (plan: AdmissionPlan): Promise<Admission> => limiter.admit(plan);
 
-/** Count one API call on a daily counter (see Limiter). */
 export const hitDaily = (counterKey: string, limit: number): Promise<RateVerdict> =>
     limiter.hitDaily(counterKey, limit);
 
-/** Give back one hit on a daily counter (see Limiter). */
 export const refundDaily = (counterKey: string): Promise<void> => limiter.refundDaily(counterKey);

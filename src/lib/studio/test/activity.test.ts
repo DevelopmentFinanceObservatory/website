@@ -172,7 +172,6 @@ test('record: steps and the approval are numbered in arrival order', () => {
     entry = recordStep(entry, frame('a', 'failed'), 5);
     entry = recordApproval(entry, 5);
     entry = recordStep(entry, frame('c', 'complete'), 5);
-    // A later frame for a settled step keeps its first settle.
     entry = recordStep(entry, frame('a', 'failed'), 5);
 
     assert.deepEqual(
@@ -207,7 +206,6 @@ test('restore: the arrival order and a failed turn are kept', () => {
 });
 
 test('a line keeps the plan step its frame names, through a save', () => {
-    // The harness's running-step frame (`event-05`), on plan step s2.
     const frame = JSON.parse(
         readFileSync(
             new URL('./fixtures/event-05-activity-step-running.json', import.meta.url),

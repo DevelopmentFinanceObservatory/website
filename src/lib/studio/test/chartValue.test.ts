@@ -1,8 +1,4 @@
-/**
- * `chartValue.ts` through a real Chart.js chart: the unit survives Chart.js's
- * option resolver, the tooltip writes the hovered point in it, off the value
- * axis of an upright or a transposed chart, and the value axis titles it.
- */
+/** The chart is a real Chart.js one, since the unit must survive Chart.js's option resolver. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -37,7 +33,6 @@ const canvas = (): HTMLCanvasElement =>
         getAttribute: () => null,
     }) as unknown as HTMLCanvasElement;
 
-// The hovered point's tooltip value on a one-bar chart of 5.333.
 const hovered = (unit: string | undefined, horizontal: boolean) => {
     const chart = new Chart(canvas(), {
         platform: StubPlatform,

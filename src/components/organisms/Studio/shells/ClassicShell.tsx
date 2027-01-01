@@ -15,6 +15,7 @@ import CardInfoPanel from '../modals/CardInfoPanel';
 import StudioModals from '../modals/StudioModals';
 import styles from '../Studio.module.scss';
 import ChatPanel from '../workspace/ChatPanel';
+import SaveNotice from '../workspace/SaveNotice';
 import RouteArrival from '../workspace/RouteArrival';
 import WorkspaceToolbar from '../workspace/WorkspaceToolbar';
 
@@ -25,11 +26,6 @@ import { sharedCardAddress } from '@/lib/studio/cardDownload';
 import { isLiveCanvas } from '@/lib/studio/liveCards';
 import { themeVars } from '@/lib/studio/theme';
 
-/**
- * The classic layout: the landing that morphs into the workspace, with the
- * chat column on the left, the whiteboard on the right and the tools row
- * above, drawn from the Studio's model (useStudioModel).
- */
 const ClassicShell = () => {
     const model = useStudioModel();
     const {
@@ -85,7 +81,6 @@ const ClassicShell = () => {
         title,
         firstPrompt,
     } = model;
-    // The toolbar's polite live region reads each Tidy, Gather and Undo.
     const [tidyMessage, setTidyMessage] = useState('');
 
     useLayoutEffect(() => {
@@ -102,13 +97,11 @@ const ClassicShell = () => {
             className={classNames(
                 styles.section,
                 filtersRow && styles.filtersRow,
-                !solo && isLiveCanvas(liveCanvas) && styles.noteRow,
+                !solo && (save.notice || isLiveCanvas(liveCanvas)) && styles.noteRow,
                 chatShown && styles.chatShown,
             )}
             data-arrival={arrival ? 'route' : undefined}
         >
-            {/* Docking starts with the stage-out, so the landing leaves in one
-                continuous move. */}
             <CanvasBackdrop
                 className={classNames(
                     mode !== 'start' && styles.canvasDocked,
@@ -117,8 +110,8 @@ const ClassicShell = () => {
                 )}
             />
 
-            {/* Widgets ride ABOVE the clipped pattern, in the same docked
-                region (a separate scroll layer so the grid stays a backdrop). */}
+            {/* Widgets sit above the clipped pattern in a separate scroll layer, so the grid stays
+                a backdrop. */}
             {inWorkspace && (
                 <div
                     className={classNames(
@@ -143,7 +136,6 @@ const ClassicShell = () => {
                 onOpenChange={(next) => !next && setInfoCardId(null)}
                 shared={infoWidget && sharedCardAddress(shared, infoWidget.id, model.canvas.live)}
                 live={model.canvas.live}
-                // A share row's `live` is set either way (readRecordView).
                 snapshot={
                     shared?.live === false
                         ? {
@@ -169,24 +161,22 @@ const ClassicShell = () => {
                     shareData={shareData}
                     cardTitleOf={cardTitleOf}
                     createShare={save.createShare}
-                    buildSnapshot={save.buildSnapshot}
+                    shareSnapshot={save.shareSnapshot}
+                    publicSnapshot={save.publicSnapshot}
                     guest={guest}
                     onClear={clear}
                     onSignIn={putAside}
                 />
             )}
 
-            {/* The bar reads "Studio"; the conversation's title lives in the
-                tools row over the canvas — except on a phone, where that row
-                has no room for it and the bar keeps it. */}
+            {/* The conversation's title is in the tools row over the canvas, except on a phone,
+                where that row has no room for it and the bar keeps it. */}
             <Header
                 variant="studio"
                 title={inWorkspace && phone ? title : undefined}
                 titleEditable={inWorkspace && phone && !readOnly}
                 onEditTitle={modals.title.show}
                 onBack={mode === 'start' || readOnly ? undefined : () => startNew()}
-                // A share is a plain read-only view with the logo and title
-                // only, and no way back or account.
                 back={!readOnly}
                 account={!readOnly}
             >
@@ -232,8 +222,8 @@ const ClassicShell = () => {
                     examples={examples}
                     inputRef={inputRef}
                     history={account ? landingHistory.history : null}
-                    openingId={landingHistory.openingId}
-                    onOpenHistory={landingHistory.openHistory}
+                    reading={landingHistory.reading}
+                    onOpenSaved={landingHistory.open}
                     leaving={leaving}
                     wall={walled ? <GuestWall prompts={guestPrompts} /> : null}
                 />
@@ -263,7 +253,9 @@ const ClassicShell = () => {
                         canUndo={canUndo}
                         tidyMessage={tidyMessage}
                         note={
-                            isLiveCanvas(liveCanvas) ? (
+                            save.notice ? (
+                                <SaveNotice kind={save.notice} />
+                            ) : isLiveCanvas(liveCanvas) ? (
                                 <LiveNote live={liveCanvas} dataThrough={liveDataThrough} />
                             ) : undefined
                         }
@@ -278,11 +270,10 @@ const ClassicShell = () => {
                         collapsed={chatCollapsed}
                         gone={solo}
                         readOnly={readOnly}
-                        // The workspace follows the landing, whose prompt or drawer
-                        // button has just unmounted. Focus moves to the follow-up
-                        // field so a keyboard user does not land on the page body.
-                        // Skipped on a phone, where focus opens the keyboard, and on
-                        // a share, which opens straight on the workspace.
+                        // The landing's prompt or drawer button has just unmounted, so focus moves
+                        // to the follow-up field and a keyboard user does not land on the page
+                        // body. Skipped on a phone, where focus opens the keyboard, and on a share,
+                        // which opens straight on the workspace.
                         autoFocus={!shared && !phone}
                         wall={walled ? <GuestWall prompts={guestPrompts} /> : null}
                         arrival={routed && <RouteArrival {...routed} />}

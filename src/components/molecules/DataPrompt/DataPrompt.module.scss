@@ -9,8 +9,7 @@
     padding-left: calc(1px + #{rem(7)});
     transition: padding-left 0.25s $ease-out;
 
-    // The caret bar doubles as the blinking "waiting for input" cursor —
-    // size/offset ride on tokens so pages can tune it.
+    // The caret bar doubles as the cursor. Its size and offset are tokens.
     &::before {
         content: "";
         position: absolute;
@@ -23,8 +22,7 @@
         transition: opacity 0.25s $ease-out;
     }
 
-    // Blinks like a cursor only while the input actually has focus;
-    // unfocused it sits static.
+    // Blinks only while the input has focus.
     &:focus-within::before {
         animation: caret-blink 1.1s step-end infinite;
     }
@@ -35,8 +33,7 @@
     outline: none;
 }
 
-// The custom bar plays the cursor, so the native caret stays hidden until text
-// exists (then the bar is gone and the real caret takes over).
+// The custom bar plays the cursor, so the native caret stays hidden until text exists.
 .search:not(.searchFilled) .input {
     caret-color: transparent;
 }
@@ -53,15 +50,13 @@
     }
 }
 
-// The caret bar accompanies the empty prompt only — its reserved space
-// collapses too, so typed text starts flush left.
+// The caret bar's reserved space collapses too, so typed text starts flush left.
 .searchFilled {
     padding-left: 0;
 }
 
-// animation: none matters — a running blink animation holds a stale snapshot
-// of the pre-typing opacity and would keep flashing the bar. The doubled
-// selector outguns the :focus-within blink rule in specificity.
+// A running blink keeps a stale opacity and would keep flashing the bar. The doubled selector beats
+// the :focus-within blink rule.
 .search.searchFilled::before {
     opacity: 0;
     animation: none;
@@ -84,19 +79,13 @@
     resize: none;
     overflow: hidden auto;
 
-    // Breathing room inside the scroll container so cap-height glyphs aren't
-    // clipped by the tight 0.95 line-height; margins cancel it out visually.
-    // The end padding grows to hold the font's overhang (outfit-overhang)
-    // where that is more than 0.1em, or a one-line field would draw a
-    // scrollbar.
+    // Keeps glyphs from being clipped by the 0.95 line-height. The end padding also fits the font's
+    // overhang (outfit-overhang), or a one-line field would draw a scrollbar.
     padding-block: 0.1em var(--data-prompt-pad-end);
     margin-block: -0.1em;
 
-    // One line at rest. field-sizing sizes the box to its text in CSS, so the
-    // height follows late web fonts and width changes. The cap is two lines
-    // (the design's limit) plus the padding, since the box is border-box. A
-    // browser without field-sizing grows the field through useGrowFallback,
-    // under the same cap.
+    // The height follows late web fonts and width changes. The cap is two lines plus the padding. A
+    // browser without field-sizing grows the field through useGrowFallback.
     field-sizing: content;
     max-height: calc(2lh + 0.1em + var(--data-prompt-pad-end));
 
@@ -105,7 +94,7 @@
     }
 }
 
-// The separator stays with the input (it survives the Try row disappearing).
+// The separator stays with the input when the Try row disappears.
 .rule {
     position: relative;
     z-index: 1;
@@ -115,7 +104,6 @@
     background-color: var(--prompt-line, var(--color-stone));
 }
 
-// Space between the rule and the Try row.
 .try {
     margin-top: rem(21);
 }

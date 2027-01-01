@@ -7,7 +7,7 @@ import styles from './SegmentedTabs.module.scss';
 export type SegmentedTab = {
     id: string;
     label: string;
-    // Optional trailing count ("All 7") — rendered quieter than the label.
+    // Trailing count ("All 7"), quieter than the label.
     count?: number;
 };
 
@@ -18,10 +18,8 @@ type SegmentedTabsProps = {
 };
 
 /**
- * Segmented pill with ONE measured indicator gliding from tab to tab (the
- * download menu's format picker, extracted). A ResizeObserver re-measures on
- * late mounts and size changes — popover content mounts on open, where a
- * value-effect alone would fire before layout and leave the indicator hidden.
+ * A ResizeObserver re-measures, because popover content mounts on open, where an effect on the
+ * value alone would fire before layout and leave the indicator hidden.
  */
 const SegmentedTabs = ({ tabs, value, onChange }: SegmentedTabsProps) => {
     const trackRef = useRef<HTMLDivElement>(null);
@@ -63,8 +61,7 @@ const SegmentedTabs = ({ tabs, value, onChange }: SegmentedTabsProps) => {
 
                 return (
                     <span key={tab.id} className={styles.cell}>
-                        {/* Always in the layout — separators next to the active
-                            tab only FADE, so nothing reflows on switch. */}
+                        {/* Always in the layout and only faded, so nothing reflows on switch. */}
                         {index > 0 && (
                             <span
                                 className={styles.sep}

@@ -15,11 +15,8 @@ import { CARD_BORDERS } from '@/lib/studio/chartFit';
 import { keyNumberFace } from '@/lib/studio/statFace';
 import { contentRows } from '@/lib/studio/statFit';
 
-// The stat card: one big number (a per cent sign lighter after it), one
-// muted caption close under it (unit, price basis, period, change), then
-// the source and the user's note. The card reports the rows its content
-// needs and its slot grows to them (rows.ts's fit). A pad may hold it up to
-// the stat span, or at its need when that is taller.
+// The stat card. It reports the rows its content needs and its slot grows to them (`rows.ts`). A
+// pad may keep it up to the stat span, or at its need when that is taller.
 const KeyNumberCard = ({
     widget,
     widthCells,
@@ -36,15 +33,14 @@ const KeyNumberCard = ({
 
     const measure = useCallback(
         (card: HTMLElement, cell: number): Fit | null => {
-            // Text measured in the fallback face runs high, and the slot keeps
-            // any row it grows by.
+            // Text measured in the fallback face runs high, and the slot keeps any row it grows by.
             if (!fontsReady) {
                 return null;
             }
 
             const cs = getComputedStyle(card);
-            // The borders count as a share of the cell (CARD_BORDERS), so the
-            // rows come out the same at every cell size.
+            // The borders count as a share of the cell (`CARD_BORDERS`), so that the rows come out
+            // the same at every cell size.
             let px =
                 cardEdges(cs, 'vertical').padding +
                 CARD_BORDERS * cell +

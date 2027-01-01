@@ -12,13 +12,8 @@ export const metadata: Metadata = {
 };
 
 /**
- * The Graph Explorer's gate (lib/auth/reader.ts). A signed-out visitor goes
- * to sign in and comes back to the requested path, which src/proxy.ts
- * passes in REQUEST_PATH_HEADER; a value that is not a Graph Explorer path
- * sends them back to /graph-explorer. A refused account sees who it is and
- * a sign-out control in place of the page. An admitted reader's screens
- * share the loaded documents, which stay loaded while the reader moves
- * between them.
+ * src/proxy.ts passes the requested path in REQUEST_PATH_HEADER. A value that is not a Graph
+ * Explorer path sends the visitor to /graph-explorer after sign-in.
  */
 const GraphExplorerLayout = async ({ children }: Readonly<{ children: React.ReactNode }>) => {
     const requested = (await headers()).get(REQUEST_PATH_HEADER);

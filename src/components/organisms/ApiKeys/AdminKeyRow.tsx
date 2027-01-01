@@ -14,7 +14,6 @@ import type { AdminKey } from '@/lib/apiKeys/service';
 type AdminKeyRowProps = {
     keyData: AdminKey;
     actions: AdminActions;
-    // Reloads the account's keys after a change.
     onChanged: () => void;
 };
 
@@ -29,7 +28,6 @@ const TrashIcon = () => (
     </svg>
 );
 
-/** One key of an account: its name, its own daily cap and today's use of it, with delete. */
 const AdminKeyRow = ({ keyData, actions, onChanged }: AdminKeyRowProps) => {
     const name = keyData.name || 'Unnamed';
     const [asking, setAsking] = useState(false);
@@ -119,8 +117,7 @@ const AdminKeyRow = ({ keyData, actions, onChanged }: AdminKeyRowProps) => {
                     </button>
                 </td>
             </tr>
-            {/* The question and any refusal sit in a row of their own, so the
-                columns above keep their widths while it is open. */}
+            {/* In a row of their own, so the columns above keep their widths. */}
             {open && (
                 <tr className={styles.confirmRow}>
                     <td colSpan={3}>

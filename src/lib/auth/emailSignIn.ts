@@ -2,18 +2,10 @@ import { disposableEmailBlocklistSet } from 'disposable-email-domains-js';
 
 import { mailTransport } from '../mail/settings.ts';
 
-/**
- * Email-code sign-in. /login sends a six-digit code to the address and the
- * visitor types it back (Better Auth's emailOTP plugin, wired in ./auth).
- * This module holds the parts that need no server: the settings it runs
- * on, the throwaway-address check and the email itself.
- */
-
-/** Minutes a code stays valid. Some corporate mail gateways hold a message for a few minutes before delivering it. */
+/** Minutes a code stays valid. Some corporate mail gateways delay a message for a few minutes. */
 export const CODE_MINUTES = 10;
 
 export type EmailSignInConfig = {
-    /** The From header, e.g. `DFO Studio <studio@developmentfinance.org>`. */
     from: string;
     turnstileSiteKey: string;
     turnstileSecretKey: string;
@@ -21,12 +13,7 @@ export type EmailSignInConfig = {
 
 const REQUIRED = ['AUTH_EMAIL_FROM', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'];
 
-/**
- * The settings email sign-in runs on, or the names of the ones missing.
- * It needs a mail transport (lib/mail/settings), a From address and a
- * Turnstile check in front of every send, so with any of them unset it
- * stays off and no code is sent without the bot check.
- */
+/** With any setting missing email sign-in stays off, so no code is sent without the bot check. */
 export const emailSignInConfig = (
     env: Record<string, string | undefined>,
 ): EmailSignInConfig | { missing: string[] } => {
@@ -47,13 +34,8 @@ export const emailSignInConfig = (
     };
 };
 
-// The community list PyPI uses (disposable-email-domains/disposable-email-domains), built once.
 const THROWAWAY_DOMAINS = disposableEmailBlocklistSet();
 
-/**
- * Whether `email` is at a throwaway-mail domain, or at a subdomain of one
- * (`x.mailinator.com` counts as `mailinator.com`).
- */
 export const isThrowawayAddress = (email: string): boolean => {
     const labels = email
         .slice(email.lastIndexOf('@') + 1)
@@ -70,10 +52,7 @@ export const isThrowawayAddress = (email: string): boolean => {
     return false;
 };
 
-/**
- * The sign-in email. It carries the code and nothing to click, so a
- * look-alike with a link stands out, and the From address takes no replies.
- */
+/** The email has nothing to click, so a look-alike with a link stands out. */
 export const signInCodeMessage = (
     code: string,
 ): { subject: string; text: string; html: string } => ({

@@ -1,11 +1,8 @@
 /**
- * The description a v2 component's body states beside its payload, from each
- * place the site reads it to the More Info panel. `fixtures/descriptions-v2/`
- * holds descriptions dfo-apis composed for cards on real data. A name with
- * `plain` is of a card that draws a dataset, and any other of one that draws a
- * calculation. The `older-*` ones are of versions built before descriptions
- * were stored, `component-plain.json` is a whole component, and
- * `component-drawing.json` is the drawing of a saved line card.
+ * `fixtures/descriptions-v2/` has descriptions dfo-apis composed for cards on real data. A name
+ * with `plain` is of a card that draws a dataset, and any other of one that draws a calculation.
+ * The `older-*` ones are of versions built before descriptions were stored, `component-plain.json`
+ * is a whole component, and `component-drawing.json` is the drawing of a saved line card.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -47,7 +44,6 @@ const panelOf = (description: Json): DescribedView => {
     return describedPanel(read.description, { retrievedOn: DAY });
 };
 
-// Every sentence and label of a panel, without its keys and page addresses.
 const wordsOf = (view: DescribedView): string =>
     JSON.stringify(view, (key, value) => (key === 'key' || key === 'page' ? undefined : value));
 

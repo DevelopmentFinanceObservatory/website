@@ -1,27 +1,11 @@
-// Fits the Library's evergreen thresholds (src/lib/library/evergreenRule.ts,
-// T_HIGH for the refresh Noul and T_KIND for the highest kind Noul) on the
-// labelled dev set, which is the scored sentences of
-// src/lib/library/test/evergreen/labelled.json and the artifacts of
-// eval-candidates.json and eval-additions.json, labelled in
-// eval-labelled.json and eval-additions-labelled.json. It sends every
-// sentence exactly as the publish route does, one request each, writes the
-// answers to recorded.json and eval-recorded.json beside them, and prints how
-// many evergreen sentences each pair of thresholds would refuse and how many
-// others it would let through. With --sweep it reads the recordings and
-// makes no call. src/lib/library/test/evergreenReplay.test.ts and
-// evergreenEvalReplay.test.ts replay them in CI.
+// Fits the Library's evergreen thresholds (T_HIGH and T_KIND in src/lib/library/evergreenRule.ts)
+// on the labelled dev set in src/lib/library/test/evergreen/. It records the answers beside the
+// labels, and prints how many evergreen sentences each pair would refuse and how many others it
+// would let through. --holdout and --holdout2 send a held-out set against the thresholds in use.
+// --sweep reads the recording and makes no call.
 //
-// With --holdout it sends each artifact of holdout-candidates.json, writes
-// holdout-recorded.json, and prints what the route decides at T_HIGH and
-// T_KIND against holdout-labelled.json. --holdout2 does the same with the
-// holdout2- files. With --sweep either reads its recording and makes no
-// call.
-//
-//   TYPESAFE_API_KEY=<dev key> node scripts/fit-evergreen.mjs
-//   node scripts/fit-evergreen.mjs --sweep
-//   TYPESAFE_API_KEY=<dev key> node scripts/fit-evergreen.mjs --holdout
-//   node scripts/fit-evergreen.mjs --holdout --sweep
-//   TYPESAFE_API_KEY=<dev key> node scripts/fit-evergreen.mjs --holdout2
+// TYPESAFE_API_KEY=<dev key> node scripts/fit-evergreen.mjs [--holdout | --holdout2]
+// node scripts/fit-evergreen.mjs [--holdout | --holdout2] --sweep
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 import { TypeSafeClient } from '@typesafe-ai/sdk';
@@ -61,8 +45,6 @@ const AT = { stale: T_HIGH, kind: T_KIND };
 
 const client = () => new TypeSafeClient({ defaultModel: MODEL, timeout: 30_000, logLevel: 'off' });
 
-// Sends every request, REQUEST_CONCURRENCY at a time, and keeps each one's
-// digest and answers in order.
 const send = async (typesafe, requests) => {
     const results = new Array(requests.length);
     let next = 0;
@@ -86,8 +68,6 @@ const send = async (typesafe, requests) => {
     return results;
 };
 
-// The artifacts of `names`, sent and written to `out`, or read from it with
-// --sweep.
 const artifactSet = async (names, out) => {
     const artifacts = names.flatMap((name) => readEvalArtifacts(read(name)));
 
@@ -110,7 +90,6 @@ const artifactSet = async (names, out) => {
     return { artifacts, recorded };
 };
 
-// Every labelled sentence of a set of artifacts with its scores.
 const artifactSentences = (artifacts, labelled, recorded) =>
     artifacts.flatMap((artifact) => {
         const sentences = labelled.find((each) => each.id === artifact.id)?.sentences ?? [];
@@ -214,7 +193,7 @@ const evalLabelled = ['eval-labelled.json', 'eval-additions-labelled.json'].flat
     readEvalLabelled(read(name)),
 );
 
-// Every dev sentence with its scores, by the key a replay reports.
+// By the key a replay reports.
 const groupSentences = groups.flatMap((group, index) =>
     groupRequests(group.content).flatMap(({ candidate }, at) => {
         const span = group.spans.find(
@@ -252,8 +231,8 @@ console.log(
     `\n${all.length} dev sentences (${groupSentences.length} from labelled.json, ${all.length - groupSentences.length} from ${evalSet.artifacts.length} artifacts): ${evergreen} evergreen, ${all.length - evergreen} not`,
 );
 
-// Errors as false blocks/misses, the refresh threshold down the side and the
-// kind threshold across. A star marks T_HIGH and T_KIND.
+// False blocks/misses, the refresh threshold down and the kind threshold across. A star marks the
+// ones in use.
 const kinds = steps(0, 0.9);
 
 console.log(`\nstale\\kind ${kinds.map((kind) => kind.toFixed(2).padStart(6)).join('')}`);
@@ -283,7 +262,6 @@ const near = all.filter(
 
 console.log(`\n${near.length} sentences within 0.1 of either threshold.`);
 
-// How often the kind a refusal would name matches the label's.
 const named = groupSentences.filter(
     (each) => each.label === 'not_evergreen' && each.kind && each.kind !== 'other' && each.score,
 );

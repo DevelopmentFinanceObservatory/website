@@ -13,41 +13,27 @@ import {
 
 import { PopupContainer } from './popupContainer';
 
-// How long a hover-opened popup waits, once the mouse leaves both the
-// trigger and the popup, before it closes, long enough to cross the gap
-// between them.
+// Long enough for the mouse to cross the gap between the trigger and the popup.
 const CLOSE_DELAY_MS = 200;
 
 type HoverPopupProps = {
-    // What the trigger button shows.
     trigger: ReactNode;
     // The popup's accessible name, such as the term it defines.
     label: string;
     triggerClassName?: string;
     contentClassName?: string;
-    // What the popup shows.
     children: ReactNode;
 };
 
 /**
- * The house popup, a non-modal Radix popover with no shadow, opening beneath
- * its trigger. A mouse opens it on hover, and it stays open while the mouse
- * is over the trigger or the popup, so its text can be selected. It closes
- * a moment after the mouse leaves both. A click or tap, or Enter or Space
- * on the focused trigger, pins it open until the next one, Escape or a
- * press outside. A click on a hover-opened popup's trigger pins it.
+ * A mouse opens it on hover, and it stays open over the trigger or the popup, so its text can be
+ * selected. A click, tap or key on the trigger pins it until the next one, Escape or a press
+ * outside.
  *
- * Pinning moves focus into the popup, which takes focus but sits outside
- * the tab order, so arrow and Page keys scroll a long popup. Tab or
- * Shift+Tab there closes it and moves on from the trigger, to the control
- * after it or before it. Hover leaves focus where it is. Closing returns
- * focus to the trigger only when focus was inside the popup, as after
- * Escape. The trigger's styling and the popup's are the caller's, including
- * a :focus-visible style for the popup.
- *
- * Inside the house Modal the popup renders into the dialog's content
- * (`PopupContainer`), where the dialog's scroll lock lets the wheel and
- * touch scroll it. Elsewhere it renders into the body.
+ * Pinning moves focus into the popup, which sits outside the tab order, so arrow and Page keys
+ * scroll it and Tab moves on from the trigger. Closing returns focus to the trigger only when focus
+ * was inside. The caller styles both, including a :focus-visible style for the popup. Inside the
+ * house Modal it renders into the dialog's content, where the scroll lock lets it scroll.
  */
 const HoverPopup = ({
     trigger,
@@ -57,15 +43,13 @@ const HoverPopup = ({
     children,
 }: HoverPopupProps) => {
     const [open, setOpen] = useState(false);
-    // Whether a click, tap or key opened it, so the mouse leaving does not
-    // close it.
+    // Whether a click, tap or key opened it, so the mouse leaving does not close it.
     const pinned = useRef(false);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const content = useRef<HTMLDivElement>(null);
     const container = useContext(PopupContainer);
-    // Whether focus was inside the popup when it closed, so closing hands
-    // it back to the trigger.
+    // Whether focus was inside the popup when it closed, so closing gives it back to the trigger.
     const returnFocus = useRef(false);
 
     const cancelClose = () => {
@@ -88,11 +72,8 @@ const HoverPopup = ({
 
     useEffect(() => cancelClose, []);
 
-    // Tab from the popup moves on from the trigger. Focus goes back to the
-    // trigger before the browser acts on the key, so its own Tab order takes
-    // over, and Radix's focus scope, which would hold focus on a popup with
-    // nothing to tab to, finds focus already outside it. The capture phase
-    // runs this before that scope's handler.
+    // Focus goes back to the trigger before the browser acts on Tab, so the page's tab order takes
+    // over. Capture runs this before Radix's focus scope, which would keep focus in the popup.
     const onTab = (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) {
             return;
@@ -122,8 +103,7 @@ const HoverPopup = ({
                 }}
                 onPointerLeave={onMouseLeave}
                 onClick={(event) => {
-                    // A click on a hover-opened popup pins it.
-                    // Radix skips its toggle for a prevented click.
+                    // Pins a hover-opened popup. Radix skips its toggle for a prevented click.
                     if (open && !pinned.current) {
                         event.preventDefault();
                         show({ pin: true });

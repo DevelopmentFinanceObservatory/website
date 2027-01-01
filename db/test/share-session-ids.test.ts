@@ -8,10 +8,8 @@ import { createTestDatabase } from './harness.ts';
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
 /**
- * Proves migration 0008 clears `sessionId` from stored conversation shares
- * and leaves every other share, and every other field, as it was. The
- * migration has already run on the empty table by the time the rows go in,
- * so the test runs its SQL again over them.
+ * The migration has already run on the empty table by the time the rows go in, so the test runs its
+ * SQL again over them.
  */
 test('migration 0008 clears sessionId from conversation shares only', async (t) => {
     const database = await createTestDatabase();

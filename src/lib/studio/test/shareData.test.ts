@@ -39,8 +39,6 @@ const LEAD = 'Health expenditure per capita was highest for Niger in 2023.';
 
 beforeEach(nextCache.clear);
 
-// dfo-apis' read of a slot whose bar chart plots Kenya at `value` in 2023,
-// drawn on `frame`: card `card`'s, and `component` in place of the chart.
 const slotBody = (
     value: number,
     frame: Frame,
@@ -91,7 +89,6 @@ const slotBody = (
 
 const rowAt = (value: number) => [{ series: 'Kenya', period: '2023', value, unit: 'USD' }];
 
-// A payload card of `kind` that slot `slot` (from 1) draws.
 const slotted = (id: string, slot: number, kind = 'chart') => ({
     kind,
     id,
@@ -141,10 +138,10 @@ const recordOf = ({
     createdAt: '2026-11-28T00:00:00Z',
 });
 
-/** A dfo-apis holding `state.record`, whose slots answer `state.reply`, which
- *  receives the read's signal, and every slot card URL it was asked, counted
- *  at the fetch. A slot reply carries an ETag, and a read naming it is
- *  answered 304 and listed in `confirmed`, not in `asked`. */
+/**
+ * A slot reply has an ETag, and a read naming it is answered 304 and listed in `confirmed`, not in
+ * `asked`.
+ */
 const apisOf = (state: {
     record: ShareRecord;
     reply: (slot: number, signal: AbortSignal | undefined) => Response | Promise<Response>;
@@ -194,8 +191,6 @@ const apisOf = (state: {
     return { deps: { shares }, asked, confirmed };
 };
 
-// The /s page's view and data section for `record`, as the page builds
-// them.
 const pageOf = async (
     deps: { shares: SharesBackend },
     record: ShareRecord,
@@ -213,9 +208,6 @@ const pageOf = async (
 const pageSection = async (deps: { shares: SharesBackend }, record: ShareRecord) =>
     (await pageOf(deps, record)).section;
 
-// The cards the page's Studio asks the refresh route for in the browser
-// (`useLiveCards`, over the canvas Studio builds from the view), counted at
-// the browser's fetch.
 const browserReads = async (view: Awaited<ReturnType<typeof pageOf>>['view']) => {
     const asked: string[] = [];
     const fill = cardsToFill(view, savedCanvasWidgetsOf(view.saved));
@@ -258,7 +250,6 @@ test("a share switched to a snapshot discloses its pinned frame's values, never 
     };
     const { deps } = apisOf(state);
 
-    // Control: the live section shows F1's value 1, its link pinned to F1.
     const live = await pageSection(deps, state.record);
 
     assert.deepEqual(
@@ -266,7 +257,6 @@ test("a share switched to a snapshot discloses its pinned frame's values, never 
         [[rowAt(1), pinnedCsv(1, DATASET_FRAME)]],
     );
 
-    // The share becomes a snapshot pinning F2, which its slot serves.
     state.record = recordOf({ frame: MOVED_FRAME });
     state.reply = () => Response.json(slotBody(2, MOVED_FRAME));
 
@@ -275,16 +265,12 @@ test("a share switched to a snapshot discloses its pinned frame's values, never 
         [[rowAt(2), pinnedCsv(1, MOVED_FRAME)]],
     );
 
-    // A slot still answering F1 under the snapshot record draws nothing,
-    // read past the F2 entry the view above stored.
     nextCache.clear();
     state.reply = () => Response.json(slotBody(1, DATASET_FRAME));
 
     assert.deepEqual(await pageSection(deps, state.record), []);
 });
 
-// A page reads its slots through the cache, so a second view within the
-// cache's period only confirms each card, live or snapshot.
 for (const mode of ['snapshot', 'live'] as const) {
     test(`a cold 20-card ${mode} page reads each slot once on the server and none in the browser`, async () => {
         const ids = Array.from({ length: 20 }, (_, n) => n + 1);
@@ -315,7 +301,6 @@ for (const mode of ['snapshot', 'live'] as const) {
     });
 }
 
-// A saved conversation of two charts with their values and a note.
 const conversation = (): SavedConversation =>
     ({
         id: 'conv-1',
@@ -338,7 +323,6 @@ test('a stored conversation share discloses each data card from its payload, wit
         saved: conversation(),
         kind: 'conversation',
         mode: 'snapshot',
-        // Every card stored, as a conversation share made before they held slots.
         maxSlots: 0,
     });
 
@@ -367,7 +351,6 @@ const storedConversationRecord = () => {
         saved: conversation(),
         kind: 'conversation',
         mode: 'snapshot',
-        // Every card stored, as a conversation share made before they held slots.
         maxSlots: 0,
     });
 
@@ -376,7 +359,6 @@ const storedConversationRecord = () => {
     return recordOf({ kind: 'conversation', slots: [], payload: body.payload });
 };
 
-// Each share's section discloses exactly the data cards its Studio draws.
 for (const [label, record, ids] of [
     ['a stored conversation share', storedConversationRecord(), ['first', 'second']],
     [
@@ -392,7 +374,6 @@ for (const [label, record, ids] of [
         ['c1', 'c2'],
     ],
     ['a card share', recordOf({ kind: 'card' }), ['c1']],
-    // A card share shows its first card alone.
     [
         'a two-slot SDK card share',
         recordOf({ kind: 'card', slots: [1, 2], payload: null }),
@@ -444,7 +425,6 @@ test('a stored card discloses its table with no CSV link or download beside a sl
             ['kept', rowAt(3), null],
         ],
     );
-    // The slotted card's download reads the card and frame its link pins.
     assert.deepEqual(
         section.map(({ address, download }) => [
             download?.kind,
@@ -458,9 +438,8 @@ test('a stored card discloses its table with no CSV link or download beside a sl
     );
 });
 
-// A live share of a quick card and a slow one, whose slot answers after
-// `slow`, and the page as it renders with a 20 ms deadline, its late reads
-// handed to `waitUntil` collected in `pending`.
+// The quick card's slot answers at once and the slow one's after `slow`. The page renders with a 20
+// ms deadline, and `pending` has the late reads handed to `waitUntil`.
 const lateLive = (slow: (signal: AbortSignal | undefined) => Promise<Response>) => {
     const record = recordOf({
         mode: 'live',
@@ -496,9 +475,6 @@ test('a live card read that misses the page fills the cache, so the next view dr
         ['quick'],
     );
     assert.deepEqual(first.view.drawn, ['quick']);
-    // The drawn card names the card and frame it was drawn from, so its
-    // download serves that frame; the late card reads the slot's current
-    // card, with no pin.
     assert.equal(first.view.pins, undefined);
     assert.deepEqual(sharedCardAddress(first.view, 'quick')?.pin, {
         card: CARD,
@@ -525,7 +501,6 @@ test('a live card read that misses the page fills the cache, so the next view dr
     );
     assert.deepEqual(second.view.drawn, ['quick', 'slow']);
     assert.deepEqual(await browserReads(second.view), []);
-    // Each slot was read in full once.
     assert.equal(asked.length, 2);
 });
 
@@ -549,7 +524,6 @@ test('a late live card read stops at the fill deadline and fills nothing', async
 
     await Promise.all(pending);
 
-    // Stopped by the 60 ms fill deadline, well before any call's own.
     assert.equal(aborted, 1);
     assert.ok(performance.now() - started < 1_000);
     assert.deepEqual(
@@ -563,7 +537,6 @@ test('a late live card read stops at the fill deadline and fills nothing', async
         ],
     );
 
-    // Nothing was stored for the slow slot, so the next view reads it again.
     await render(60);
     await Promise.all(pending);
 
@@ -571,7 +544,6 @@ test('a late live card read stops at the fill deadline and fills nothing', async
 });
 
 test("a live card's CSV link names the card and frame its slot served", async () => {
-    // The live slot moved to revision 3 on a newer frame than the record names.
     const served = { component_id: CARD.component_id, revision: 3 };
     const record = recordOf({ mode: 'live' });
     const { deps } = apisOf({
@@ -612,7 +584,6 @@ test('a live card whose slot draws nothing is settled on the page and read by no
     assert.deepEqual(await browserReads(view), []);
 });
 
-// A key number as dfo-apis serves a stat card, with `change` when given.
 const statCard = (change?: Record<string, unknown>) => ({
     type: 'stat_card',
     title: describedChart.component.title,
@@ -689,8 +660,6 @@ test('a refused live card is logged with its code and status', async (t) => {
 
 const ORIGIN = 'https://dev.example';
 
-// The card a named slot read pins, as dfo-apis draws it on the pinned frame
-// with value 1.
 const pinnedCard = (query: URLSearchParams) =>
     Response.json(
         slotBody(
@@ -708,8 +677,6 @@ const pinnedCard = (query: URLSearchParams) =>
         ),
     );
 
-// A dfo-apis holding `record` (none for null), whose slot card route answers
-// `card` and slot data route `file`, and the slot reads it was sent.
 const csvApis = (
     record: ShareRecord | null,
     {
@@ -779,14 +746,12 @@ for (const [label, mode, query, reads] of [
         'slot=1',
         ['/slots/1/data?format=csv&bundle=false'],
     ],
-    // A pinned request loads the card on its pin before it reads the file.
     [
         'the pin a snapshot link names',
         'snapshot',
         `slot=1&${pinQuery()}`,
         [`/slots/1?${pinQuery()}`, `/slots/1/data?format=csv&bundle=false&${pinQuery()}`],
     ],
-    // A live slot can move to a newer card, so dfo-apis judges the pin.
     [
         "a live link's pin of another card",
         'live',
@@ -823,10 +788,8 @@ for (const [label, mode, query, reads] of [
 
 const LIBRARY = { slug: 'health-spending', shareId: SHARE };
 
-// Each CSV route's `Link: rel="cite-as"` header, for a share a published
-// artifact holds (`slug`) or none holds (null), as the route handlers pass
-// `citableAddress`. The share route's request arrives on a forwarded
-// development host, which the address leaves out.
+// `slug` is a published artifact that has the share, null for none. The share route's request
+// arrives on a forwarded development host, which the address leaves out.
 for (const { route, slug, link } of [
     {
         route: 'share',
@@ -843,7 +806,6 @@ for (const { route, slug, link } of [
         slug: 'health-spending',
         link: `<${new URL('/library/health-spending', SITE_ORIGIN).href}>; rel="cite-as"`,
     },
-    // An admin's preview of a closed Library cites the share's page.
     {
         route: 'library',
         slug: null,
@@ -886,7 +848,6 @@ const refusal =
     () =>
         Response.json({ code, retryable: status === 429 }, { status, headers });
 
-// A slot card whose values make no rows.
 const rowless = () =>
     Response.json(
         slotBody(1, DATASET_FRAME, {
@@ -899,11 +860,9 @@ const rowless = () =>
         }),
     );
 
-// Slot 1's card, and slot 2's, which a card share does not show.
 const twoSlotCard = () =>
     recordOf({ kind: 'card', slots: [1, 2], widgets: [slotted('c1', 1), slotted('c2', 2)] });
 
-// The share route's answer when dfo-apis refuses an unpinned slot's file.
 for (const [label, file, status, code] of [
     ["dfo-apis' 410 for a dropped frame", refusal(410, 'frame_expired'), 410, 'frame_expired'],
     ["dfo-apis' 404 for an empty slot", refusal(404, 'not_found'), 404, 'not_found'],
@@ -995,11 +954,9 @@ type Case = {
     byRoute?: { share: [number, string | null]; library: [number, string | null] };
 };
 
-// Both CSV routes over the same requests, each a request to the share's
-// route (`share`, its query) and the Library's (`library`), on a dfo-apis
-// holding `record`. A case answers the same status, code and Retry-After on
-// both, or `byRoute` names each route's status and code where they differ.
-// No case reads a file unless it gives one.
+// Each case is a request to the share's route (`share`, its query) and the Library's (`library`).
+// It answers the same status, code and Retry-After on both, or `byRoute` names each route's where
+// they differ. No case reads a file unless it gives one.
 const cases: Case[] = [
     {
         label: 'a request naming no slotted card',
@@ -1008,8 +965,6 @@ const cases: Case[] = [
         library: 'card=s1',
         answer: [404, 'not_found', null],
     },
-    // A card share shows its first card alone, so neither route serves a
-    // later slot, and neither reads its card.
     {
         label: "a card share's second slot",
         record: twoSlotCard(),
@@ -1026,8 +981,6 @@ const cases: Case[] = [
         replies: { card: () => assert.fail('no card is read') },
         answer: [404, 'not_found', null],
     },
-    // The Library serves the cards it can draw, and the share routes check
-    // every card the share shows from a slot.
     {
         label: 'a pin on a snapshot card share whose slot recorded no frame',
         record: recordOf({ kind: 'card', frame: null as unknown as Frame }),
@@ -1044,7 +997,6 @@ const cases: Case[] = [
         replies: { card: refusal(404, 'not_found') },
         answer: [404, 'not_found', null],
     },
-    // A canvas slotted under an older rule serves no card it does not show.
     {
         label: 'a slotted card a canvas no longer shows',
         record: recordOf({
@@ -1252,9 +1204,8 @@ test('no read of a stored canvas gives a card its owner took off', async () => {
     assert.deepEqual([...new Set(asked)], [`${SHARE_PATH}/slots/1`]);
 });
 
-// How share `SHARE` is cited (`citedShareOf`): by its own page with no
-// stored citations, or, when a published artifact at `slug` holds it, by
-// that Library page with the artifact's `cardCites`.
+// The share is cited by its page with no stored citations or, when a published artifact at `slug`
+// has it, by that Library page with the artifact's `cardCites`.
 const citedBy =
     (slug: string | null, cardCites: LibraryCardCite[] = []) =>
     async () => ({
@@ -1262,9 +1213,6 @@ const citedBy =
         cardCites: slug === null ? null : cardCites,
     });
 
-// The embed fallback route's answer for `record` on a dfo-apis whose slots
-// answer `reply`, cited as `cited` says, with the card reads cut off at
-// `deadlineMs`. `headers` are its Cache-Control and X-Robots-Tag.
 const fallbackOf = async (
     record: ShareRecord,
     reply: (slot: number) => Response | Promise<Response>,
@@ -1293,7 +1241,6 @@ const PAGE_LINK = { label: 'Data and sources', href: `/s/${SHARE}` };
 const LATEST_LINK = { label: 'Latest data', href: `/s/${SHARE}` };
 const LIBRARY_PAGE = '/library/library-page';
 
-// `body`, a slot read, crediting `label` alone.
 const creditedTo = (body: ReturnType<typeof slotBody>, label: string) => ({
     ...body,
     resolved_payload: {
@@ -1306,6 +1253,11 @@ const creditedTo = (body: ReturnType<typeof slotBody>, label: string) => ({
 });
 
 const drawn = () => Response.json(slotBody(1, DATASET_FRAME));
+const endedSlot = () =>
+    Response.json(
+        { ...slotBody(1, DATASET_FRAME), freshness: 'ended' },
+        { headers: { 'x-dfo-checked-at': '2027-03-03T09:00:00+00:00' } },
+    );
 
 for (const [label, mode, slug, reply, body] of [
     [
@@ -1499,7 +1451,6 @@ test('a snapshot two-slot card share reads the one slot its embed draws, and no 
         [],
     );
 
-    // Its CSV link, on the Library page, serves the file of that same slot.
     const csv = body.links.find(({ label }: { label: string }) => label === 'CSV');
     const { citeAs } = await library();
 
@@ -1549,7 +1500,6 @@ test("the embed text of a card at the size cap makes no values table, from a rea
     assert.equal(asked.length, 1);
     assert.equal(tables.mock.callCount(), 0);
 
-    // The page draws the card from the same entry, with its table.
     const view = await readRecordView(deps, record, { readLive: true });
 
     assert.deepEqual(view.drawn, ['c1']);
@@ -1561,7 +1511,6 @@ test('a live card whose read throws a fault of its own is logged and gives the l
     const error = t.mock.method(console, 'error', () => {});
     t.mock.method(console, 'warn', () => {});
 
-    // An answer whose reading throws a TypeError, a fault no failed read names.
     const broken = contractExempt(new Response('{}'), 'an answer with an unreadable header');
 
     broken.headers.get = (name) => {
@@ -1630,13 +1579,11 @@ test("the embed fallback of a component page credits its charts' sources, and cl
         status: 200,
         body: { lines: ['Source: World Development Indicators.'], links, complete: true },
     });
-    // A page with a code is cited by it.
     assert.deepEqual(
         (await answerOf({ ...reply, shareCode: 'Code1234', items: [{ ...line!, chart }] })).body
             .links,
         [{ label: 'Latest data', href: '/s/Code1234' }],
     );
-    // A table of rows alone has no drawing to name its source.
     assert.deepEqual(
         (
             await pageOf([
@@ -1681,8 +1628,6 @@ test('the embed fallback of an unknown share or a search share is 404', async ()
     );
 });
 
-// The two ways a canvas card can credit nothing of its own: a slot read
-// refused for good, and one whose card draws nothing (`absent`).
 const undrawn = [
     refusal(410, 'frame_expired'),
     () =>
@@ -1713,8 +1658,6 @@ test("a canvas's embed text credits a card it cannot draw by its stored credits,
     // `credited` says whether the first card's citation credits a source,
     // without which a refused first card leaves the answer incomplete.
     for (const [cardCites, line, credited] of [
-        // The refused card comes first, and the source both cards credit
-        // keeps the first name and the drawn card's licence.
         [
             [
                 {
@@ -1730,7 +1673,6 @@ test("a canvas's embed text credits a card it cannot draw by its stored credits,
             'Sources: OECD CRS and World Development Indicators (CC BY 4.0).',
             true,
         ],
-        // A citation in the source's words credits its stored credits.
         [
             [
                 {
@@ -1744,7 +1686,6 @@ test("a canvas's embed text credits a card it cannot draw by its stored credits,
             'Sources: OECD CRS (CC BY 4.0) and World Development Indicators (CC BY 4.0).',
             true,
         ],
-        // One name under two keys is printed once.
         [
             [
                 {
@@ -1757,15 +1698,11 @@ test("a canvas's embed text credits a card it cannot draw by its stored credits,
             SOURCE_LINE,
             true,
         ],
-        // A computed card that credits no source credits DFO's calculation,
-        // as its drawn copy does, and its inputs nowhere.
         [
             [{ sources: ['Gross ODA', 'GNI'], title, credits: [], computed: true }, rows],
             'Sources: DFO calculation and World Development Indicators (CC BY 4.0).',
             true,
         ],
-        // A citation that credits no source, and an artifact that holds none,
-        // leave the line to the drawn card.
         [[{ sources: [], title, credits: [] }, rows], SOURCE_LINE, false],
         [[], SOURCE_LINE, false],
         // A citation stored before its credits were credits none, as a
@@ -1815,9 +1752,7 @@ test("a canvas's embed text credits a stored card by its stored credits, by card
     const both = 'Sources: World Bank IDS and World Development Indicators (CC BY 4.0).';
 
     for (const [cardCites, line] of [
-        // Citations stored in page order, naming no card.
         [[debt, spend], both],
-        // Citations naming their cards are read by id, whatever their order.
         [
             [
                 { ...spend, card: 'c1' },
@@ -1825,9 +1760,7 @@ test("a canvas's embed text credits a stored card by its stored credits, by card
             ],
             both,
         ],
-        // A row where only some citations name a card is read by position.
         [[{ ...debt, card: 'c1' }, spend], both],
-        // A row naming every card credits none for a card it does not name.
         [
             [
                 { ...debt, card: 'c1' },
@@ -1911,10 +1844,9 @@ test("a card share's embed text credits a refused card by its stored citation, a
     }
 });
 
-// The Library page reads the text after the embed frame from its own card
-// loads (`libraryPageData`), so its Embed panel's first code carries the
-// route's text (`embedTextFor`). A card whose read fails leaves both short
-// and not complete, and the panel asks the route for the rest.
+// The Library page reads the text after the embed frame from its own card loads, so its Embed
+// panel's first code has the route's text. A card whose read fails leaves both short and not
+// complete, and the panel asks the route for the rest.
 test('the Library page builds the embed text the route answers, from its own card loads', async (t) => {
     t.mock.method(console, 'warn', () => {});
 
@@ -1924,7 +1856,7 @@ test('the Library page builds the embed text the route answers, from its own car
         credits: [{ key: 'OECD CRS', name: 'OECD CRS' }],
     };
     const libraryCsv = `${LIBRARY_PAGE}/data.csv`;
-    const [refused] = undrawn;
+    const [refused, empty] = undrawn;
     const failed = () =>
         Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 });
     const withStored = recordOf({
@@ -1964,6 +1896,76 @@ test('the Library page builds the embed text the route answers, from its own car
                 links: [LATEST_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
                 complete: true,
             },
+        ],
+        [
+            'a live card share nothing updates any more',
+            recordOf({ kind: 'card', mode: 'live' }),
+            endedSlot,
+            citedBy(null),
+            {
+                lines: [SOURCE_LINE],
+                links: [PAGE_LINK, { label: 'CSV', href: `/s/${SHARE}/data.csv?slot=1` }],
+                complete: true,
+            },
+        ],
+        [
+            'a live canvas with one card nothing updates any more',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : drawn()),
+            citedBy('library-page'),
+            { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a live canvas with one card nothing updates any more and one with nothing to draw yet',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : empty()),
+            citedBy('library-page'),
+            { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a live canvas with one card nothing updates any more and one refused',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : refused()),
+            citedBy('library-page', [oecd, oecd]),
+            {
+                lines: ['Sources: World Development Indicators (CC BY 4.0) and OECD CRS.'],
+                links: [LIBRARY_LATEST],
+                complete: true,
+            },
+        ],
+        [
+            'a live canvas with one card nothing updates any more and one with no slot',
+            recordOf({
+                mode: 'live',
+                slots: [1],
+                widgets: [slotted('c1', 1), { kind: 'chart', id: 'c2', turn: 1, chartType: 'bar' }],
+            }),
+            endedSlot,
+            citedBy('library-page'),
+            { lines: [SOURCE_LINE], links: [LIBRARY_LATEST], complete: true },
+        ],
+        [
+            'a live canvas with one card nothing updates any more and one unread',
+            recordOf({
+                mode: 'live',
+                slots: [1, 2],
+                widgets: [slotted('c1', 1), slotted('c2', 2)],
+            }),
+            (slot: number) => (slot === 1 ? endedSlot() : failed()),
+            citedBy('library-page'),
+            { lines: [], links: [LIBRARY_LATEST], complete: false },
         ],
         [
             'a live canvas whose refused card a stored citation credits',

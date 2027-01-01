@@ -1,7 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The fence's source, shown until the diagram draws.
 .code {
     pre {
         font-size: calc(0.8125 * var(--docs-rem));
@@ -15,8 +14,6 @@
     }
 }
 
-// The drawn diagram. The SVG carries its own colours from the house palette;
-// this gives it the page's margins and lets a wide diagram scroll.
 .diagram {
     margin: calc(1.25 * var(--docs-rem)) 0;
     overflow-x: auto;

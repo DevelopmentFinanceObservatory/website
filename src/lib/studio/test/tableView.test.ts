@@ -1,12 +1,7 @@
-/**
- * `tableView.ts`: shared text moves to the caption, the unit heads the value
- * column or leads the caption, decimals line up, repeated names show once,
- * and columns sort by the numbers their cells were formatted from.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { cellNumber } from '../statFace.ts';
+import { figureCell } from '../statFace.ts';
 import {
     cellValue,
     repeatedNames,
@@ -188,7 +183,6 @@ test('a numeric column pads its plain numbers to its most decimals, two at most'
 
     assert.deepEqual(column(0), ['2020', '2021', '2022', '2023']);
     assert.deepEqual(column(1), ['5.00', '4.25', '1.50', '—']);
-    // A lettered number keeps its one decimal and sets no width for the rest.
     assert.deepEqual(column(2), ['1', '37.0 K', '—', 'Missing']);
     assert.deepEqual(column(1).map(cellValue), [5, 4.25, 1.5, null]);
 });
@@ -206,7 +200,6 @@ test('a name repeated down the shown rows shows once a run', () => {
     );
 
     assert.deepEqual(repeatedNames(view, [0, 1, 2, 3, 4]), [false, true, false, false, false]);
-    // Sorting by value breaks the run, so the name shows again.
     assert.deepEqual(
         repeatedNames(
             view,
@@ -220,22 +213,43 @@ test('a name repeated down the shown rows shows once a run', () => {
     assert.deepEqual(repeatedNames(values, [0, 1]), [false, false]);
 });
 
-test('cellValue reads back what cellNumber wrote, in the same order', () => {
-    const raw = [
-        -2.5e9, -37_000, -0.25, 0, 0.5, 12.34, 441.9, 999.99, 37_000, 999_950, 23.4e6, 1.2e9, 3e12,
-    ];
-    const read = raw.map((value) => cellValue(cellNumber(value)));
-
-    assert.ok(read.every((value) => value !== null));
-    assert.deepEqual(
-        read.map((_, index) => index).toSorted((a, b) => read[a]! - read[b]!),
-        raw.map((_, index) => index),
+test('a column of figures aligns its decimals and sorts by the stored values', () => {
+    const raw = [0.12, 11.84, -0.055, 11.8401];
+    const view = tableView(
+        ['Period', 'Growth'],
+        raw.map((value, at) => [`${2020 + at}`, figureCell(value, 'RelativeChange')]),
     );
-    assert.equal(cellValue('—'), null);
-    assert.equal(cellValue('Missing'), null);
+
+    assert.deepEqual(view.numeric, [true, true]);
+    assert.deepEqual(
+        view.rows.map((row) => row[1]!.text),
+        ['12.00%', '1,184.00%', '-5.50%', '1,184.01%'],
+    );
+    assert.deepEqual(
+        sortOrder(view.rows, view.numeric, { column: 1, direction: 'ascending' }),
+        [2, 0, 1, 3],
+    );
 });
 
-// The column's shown text, rows in sorted order.
+test('growth and percentages in one column sort by what they show', () => {
+    const cells = [figureCell(11.84, 'RelativeChange'), figureCell(50, 'Percent')];
+    const { rows, numeric } = tableView(
+        ['Value'],
+        cells.map((cell) => [cell]),
+    );
+
+    assert.deepEqual(texts(rows, numeric, { column: 0, direction: 'ascending' }), [
+        '50%',
+        '1,184%',
+    ]);
+});
+
+test('cellValue reads the numbers of a table saved with text cells', () => {
+    const saved = ['-2.5 B', '-37.0 K', '-0.25', '0', '441.9', '1.0 M', '3.0 T', '—', 'Missing'];
+
+    assert.deepEqual(saved.map(cellValue), [-2.5e9, -37e3, -0.25, 0, 441.9, 1e6, 3e12, null, null]);
+});
+
 const texts = (rows: TableCell[][], numeric: boolean[], sort: TableSort, column = sort.column) =>
     sortOrder(rows, numeric, sort).map((index) => rows[index]![column]!.text);
 
@@ -270,7 +284,6 @@ test('a text column sorts by its shown text, blanks last', () => {
         debt('Swiss Franc'),
         debt('Euro'),
     ]);
-    // Ties keep their order.
     assert.deepEqual(texts(zimbabwe.rows, zimbabwe.numeric, down, 1), ['2000', '2001', '2000']);
 
     const blanks = [['—'], ['b'], ['a']].map((row) => row.map((text) => ({ text })));

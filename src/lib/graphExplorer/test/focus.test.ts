@@ -1,7 +1,3 @@
-/**
- * `focus.ts` over the test documents: the boxes around each kind of term and
- * around a dataset, and a property's declared domain against its use.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -36,7 +32,6 @@ import { withListedParties } from './sheetFixtures.ts';
 
 const model = buildModel(readSchema(schemaBody()), readUsage(usageBody()));
 
-/** Each box as `key side: ids`, in picture order. */
 const layout = (boxes: readonly FocusBox[]): string[] =>
     boxes.map((entry) => `${entry.key} ${entry.side}: ${entry.ids.join(' ')}`);
 
@@ -137,7 +132,6 @@ test('a dataset: what it is about on the left; measured, between and splits on t
     assert.equal(boxes[0]?.values, null);
 });
 
-/** A StatVar chain from the centre (none for a dataset) to each entry's measured property. */
 const statVars = (centre: ['populationType'] | null): Parameters<typeof linkShape>[0] => ({
     kind: 'statVars',
     centre,
@@ -147,7 +141,6 @@ const statVars = (centre: ['populationType'] | null): Parameters<typeof linkShap
     kindsOnly: 0,
 });
 
-/** The schema field holding each arc's objects on its subject's node. */
 const ARC_FIELD: Record<ArcProperty, keyof SchemaNode> = {
     subClassOf: 'sub_class_of',
     subPropertyOf: 'sub_property_of',
@@ -156,7 +149,6 @@ const ARC_FIELD: Record<ArcProperty, keyof SchemaNode> = {
     rangeIncludes: 'range_includes',
 };
 
-/** Whether the schema document states `subject arc object`. */
 const states = (model: Model, subject: string, arc: ArcProperty, object: string): boolean => {
     const objects = model.node(subject)?.[ARC_FIELD[arc]];
     return Array.isArray(objects) && objects.includes(object);
@@ -274,7 +266,6 @@ test('each half of a join carries the head its link points to, in reading order'
     }
 });
 
-/** Whether a pattern's StatVars name `id` by the StatVar arc. */
 const patternNames = (pattern: SchemaPattern, arc: string, id: string): boolean =>
     ({
         populationType: pattern.population_type === id,
@@ -398,7 +389,6 @@ const baseUsage = readUsage(baseUsageBody());
 const unUsage = readUsage(unUsageBody());
 const full = buildModel(readSchema(schemaBody()), readUsage(usageBody()), baseUsage, unUsage);
 
-/** A schema node with every list empty and `fields` set. */
 const viewNode = (ref: string, fields: Partial<SchemaNode>): SchemaNode => ({
     ref,
     label: null,
@@ -464,7 +454,6 @@ test('the centre heading reads a dataset, a model term, a usage term and an unkn
     const term = centreHeading(model, { kind: 'node', id: 'FinancialFlow' });
     assert.deepEqual([term?.name, term?.declaredBy], [model.label('FinancialFlow'), 'dfo']);
 
-    // A term only the usage documents name takes its kind from its types, and its name else its dcid.
     const age = centreHeading(full, { kind: 'node', id: 'age' });
     const person = centreHeading(full, { kind: 'node', id: 'Person' });
     const series = centreHeading(full, { kind: 'node', id: SERIES });
@@ -482,13 +471,10 @@ test('the centre heading reads a dataset, a model term, a usage term and an unkn
     assert.notEqual(series?.kind, age?.kind);
     assert.notEqual(series?.kind, person?.kind);
 
-    // No usage document names it.
     const unknown = centreHeading(full, { kind: 'node', id: 'ABSState' });
     assert.deepEqual([unknown?.declaredBy, unknown?.name], [null, 'ABSState']);
     assert.notEqual(unknown?.kind, age?.kind);
 
-    // With the loaded documents, a usage term takes its document's origin, and a
-    // term only a terms list holds takes its row's kind, label and origin.
     const row = {
         ref: 'ABSState',
         label: 'Australian state',
@@ -537,7 +523,6 @@ test('a term the model holds no node for is headed by its kind and where its ori
             'Kind of thing',
         ],
     );
-    // A usage term takes the place of the document naming it; a model node keeps its kind alone.
     const sources = { usage: { base: baseUsage, un: unUsage }, terms: [] };
     assert.equal(
         centreHeading(full, { kind: 'node', id: 'age' }, sources)?.kind,
@@ -558,7 +543,6 @@ test('a value no value list holds is headed by its types, a list member by its k
     const country = body.nodes.find((node) => node.ref === 'Country');
     assert.ok(country);
     country.label = 'Country';
-    // The fixture's Place has no label, so it reads as its dcid, as Number's DataType does.
     add('country/USA', 'United States', ['Country', 'Place']);
     add('flow/1', null, ['FinancialFlow']);
     const edited = buildModel(readSchema(body), readUsage(usageBody()));
@@ -568,7 +552,6 @@ test('a value no value list holds is headed by its types, a list member by its k
         ['Country, Place', edited.label('FinancialFlow'), 'Value', 'DataType'],
     );
     assert.notEqual(edited.label('FinancialFlow'), 'FinancialFlow');
-    // A UN series the model knows only from its usage document reads as its series class.
     assert.equal(centreHeading(full, { kind: 'node', id: SERIES })?.kind, 'undata/eclac/SERIES');
 });
 
@@ -581,7 +564,6 @@ test('a dataset’s own view under its own filter carries no marks', () => {
 });
 
 test('open properties read with their labels, held nodes as links and the rest as text', () => {
-    // isProvisional and True are not nodes of the fixture, so both read as their dcids.
     assert.deepEqual(openEntries(model, 'CurrencyCHF'), [
         {
             property: 'currencyStatus',
@@ -632,7 +614,6 @@ test('a share is a whole percentage, at least 1 when anything is used, and "unde
     assert.equal(sharePercent(5, 0), 0);
     assert.equal(sharePercent(14, 25), 56);
 
-    // In words, a share below half a percent reads "under 1%" so a long tail does not read "1%".
     assert.equal(shareWords(1, 653), 'under 1%');
     assert.equal(shareWords(4, 653), '1%');
     assert.equal(shareWords(16_755, 28_037), '60%');

@@ -1,6 +1,5 @@
 /**
- * A refusal for withdrawn data, at each place that reads one: it carries one
- * code and one sentence and offers no retry, whichever form the API sent.
+ * Withdrawn data gives one code and one sentence and offers no retry, whichever form the API sent.
  */
 
 import assert from 'node:assert/strict';
@@ -105,7 +104,6 @@ test('a share of withdrawn data says so, and offers neither a retry nor live dat
         );
     }
 
-    // The share names a stored version that was withdrawn.
     assert.deepEqual(
         shareFailure('snapshot', shareRefused({ retryable: false }, 'version_withdrawn:revoked')),
         { text: THIS_VERSION_WITHDRAWN, asksRetry: false, offersLive: false },

@@ -31,7 +31,6 @@ const SHEET_LINKS: { screen: GraphExplorerScreen; path: string; label: string }[
     { screen: 'check-sheet', path: CHECK_SHEET_PATH, label: 'Check a sheet' },
 ];
 
-/** What each origin switch adds to search, as its checkbox and its terms line name it. */
 const ORIGIN_NAMES: Readonly<Record<OriginSwitch, string>> = {
     base: 'base Data Commons',
     un: 'UN System Data Commons',
@@ -47,11 +46,8 @@ const writeOrigin = (name: OriginSwitch, on: boolean) =>
 
 const capitalise = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-/**
- * One terms list's progress, failure, or absence, on a line of its own under
- * the bar. A list this Graph API does not serve says so, with no retry,
- * since asking again gets the same answer.
- */
+/** One terms list's progress, failure or absence. A list this Graph API does not serve says so,
+ *  with no retry, since asking again gets the same answer. */
 const TermsLine = ({
     origin,
     terms,
@@ -90,11 +86,6 @@ const TermsLine = ({
     );
 };
 
-/**
- * One line for the outside usage documents that failed, however many. The
- * DFO views, and those over any other document that loaded, stand without
- * them.
- */
 const UsageLine = ({
     failed,
     onRetry,
@@ -115,14 +106,6 @@ const UsageLine = ({
     );
 };
 
-/**
- * The wordmark, the search box, the origin switches under "Also search",
- * and the three screens, over the section's loaded documents. Every link
- * keeps the carried parameters, and each switch writes its carried
- * parameter. Each switched-on terms list's progress, failure, or absence
- * shows under the bar, and so does one line for any outside usage document
- * that failed.
- */
 const TopBar = () => {
     const screen = screenOf(usePathname());
     const carried = useCarried();

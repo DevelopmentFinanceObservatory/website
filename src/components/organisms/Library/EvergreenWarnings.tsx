@@ -9,10 +9,7 @@ const FIELD_LABEL: Record<EvergreenField, string> = {
     content: 'Content',
 };
 
-/**
- * The sentences a saved publish or edit flagged. The text is stored as
- * written; the list asks the publisher to look at each sentence again.
- */
+/** The sentences a saved publish or edit flagged. The text is stored as written. */
 const EvergreenWarnings = ({ warnings }: { warnings: readonly EvergreenWarning[] }) => (
     <div className={styles.warnings} role="status">
         <p className={styles.heading}>

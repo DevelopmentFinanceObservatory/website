@@ -5,44 +5,31 @@ import type { NextConfig } from 'next';
 import { noindexHeaders } from './src/lib/crawl.ts';
 
 const nextConfig: NextConfig = {
-    // Self-contained server bundle for the Cloud Run image (deploy/Dockerfile).
     output: 'standalone',
     devIndicators: false,
     // AGENTS.md is committed and written by hand, so `next dev` leaves it alone.
     agentRules: false,
-    // The Cloud SQL connector (db/connection.ts, instrumentation.ts) is
-    // Node-only, so this opts it out of Server Components bundling to a
-    // native `require`, which as a side effect makes the standalone
-    // output's dependency trace (deploy/Dockerfile's image) copy it into
-    // .next/standalone/node_modules.
+    // The Cloud SQL connector is Node-only. This also copies it into the standalone output.
     serverExternalPackages: ['@google-cloud/cloud-sql-connector'],
-    // Phones/tablets on the LAN may open the dev server by the machine's IP
-    // (DEV_ORIGINS, comma-separated, e.g. 192.168.1.20) — dev-only.
+    // Devices on the LAN that may open the dev server by IP (DEV_ORIGINS, comma-separated).
     allowedDevOrigins: (process.env.DEV_ORIGINS ?? '')
         .split(',')
         .map((origin) => origin.trim())
         .filter(Boolean),
-    // Share and embed links, the Studio, history and sign-in say noindex on
-    // every response, redirects and errors included (src/lib/crawl.ts).
-    // src/proxy.ts sends /data's.
+    // These say noindex on every response, redirects and errors included. src/proxy.ts sends
+    // /data's.
     async headers() {
         return [
             ...noindexHeaders(),
-            // src/proxy.ts answers an `Accept: text/markdown` request for a docs
-            // page with its twin, and that answer carries the proxy's
-            // `Vary: Accept`. The proxy matcher skips paths with an extension,
-            // so the twins at <page>.md get it here. A page's HTML answer
-            // carries Next's own Vary list instead (its app-page runtime sets
-            // the header whole) and `Cache-Control: no-store`, so no shared
-            // cache keeps it.
+            // src/proxy.ts answers a docs page with its Markdown twin by `Accept`, but its matcher
+            // skips paths with an extension, so the twins get `Vary` here. HTML answers are
+            // `no-store`.
             { source: '/docs.md', headers: [{ key: 'Vary', value: 'Accept' }] },
             { source: '/docs/:path*', headers: [{ key: 'Vary', value: 'Accept' }] },
         ];
     },
-    // ONE's privacy policy covers this site, and its Terms and Conditions
-    // section sets the terms of use; /privacy and /terms are the addresses
-    // the MCP directory listings give for them. Temporary, so a later page of
-    // our own can take either path without browsers holding the old target.
+    // ONE's policies cover this site, and the MCP directory listings give these addresses.
+    // Temporary, so a later page can take either path without browsers keeping the old target.
     async redirects() {
         return [
             {
@@ -55,16 +42,13 @@ const nextConfig: NextConfig = {
                 destination: 'https://www.one.org/info/privacy-policy/#h-terms-and-conditions-nbsp',
                 permanent: false,
             },
-            // Links to the Start a sheet address reach Seed a dataset. The query
-            // passes through, so `dataset` preselects the dataset. The page
-            // ignores `class`, `measured`, `split` and `pattern`.
+            // The query passes through, so `dataset` preselects the dataset.
             {
                 source: '/graph-explorer/new-sheet',
                 destination: '/graph-explorer/seed',
                 permanent: false,
             },
-            // Publications sits under About. Every other /insights path, the
-            // section's own and its gallery's, goes to the home page.
+            // Publications sits under About. Every other /insights path goes to the home page.
             {
                 source: '/insights/publications',
                 destination: '/about/publications',
@@ -73,11 +57,7 @@ const nextConfig: NextConfig = {
             { source: '/insights/:path*', destination: '/', permanent: false },
         ];
     },
-    // A docs page's raw markdown sits beside it: /docs/<path>.md serves the
-    // same file the docs corpus was built from (src/app/docs-md). A section's
-    // /docs/<section>/llms-full.txt joins its twins (src/app/docs-llms-full).
-    // A docs file such as a skill's zip is served by src/app/docs-files from
-    // the live corpus version.
+    // A docs page's raw Markdown sits beside it, at /docs/<path>.md.
     async rewrites() {
         return {
             beforeFiles: [{ source: '/docs/:path*.zip', destination: '/docs-files/:path*.zip' }],
@@ -85,12 +65,9 @@ const nextConfig: NextConfig = {
                 { source: '/docs.md', destination: '/docs-md' },
                 { source: '/docs/:section/llms-full.txt', destination: '/docs-llms-full/:section' },
                 { source: '/docs/:path*.md', destination: '/docs-md/:path*' },
-                // The platform doors live under a version prefix: /api/v1/* is the
-                // address to publish and the one Cloudflare's rules match, and the
-                // unversioned path stays as an alias so nothing already written
-                // against it breaks. Only these four families move — the site's own
-                // endpoints (auth, events, share, …) are not a public API and keep
-                // sitting directly under /api.
+                // /api/v1/* is the address to publish and the one Cloudflare's rules match. The
+                // unversioned path stays as an alias. The site's other endpoints are not a public
+                // API.
                 { source: '/api/search/:path*', destination: '/api/v1/search/:path*' },
                 { source: '/api/datasets', destination: '/api/v1/datasets' },
                 { source: '/api/datasets/:path*', destination: '/api/v1/datasets/:path*' },
@@ -108,8 +85,7 @@ const nextConfig: NextConfig = {
     turbopack: {
         root: __dirname,
         rules: {
-            // src/assets/masks/ is left out so a stylesheet url() there stays a
-            // hashed, immutable asset. Every other .svg imports as a component.
+            // src/assets/masks/ is left out so a stylesheet url() there stays a hashed asset.
             '*.svg': {
                 condition: { not: { path: /^src\/assets\/masks\// } },
                 loaders: ['@svgr/webpack'],
@@ -119,10 +95,8 @@ const nextConfig: NextConfig = {
     },
 };
 
-// Sentry's build step: source maps go up when SENTRY_AUTH_TOKEN (+ org and
-// project) is set at build time, otherwise the build just runs without them.
-// Browser reports ride our own same-origin tunnel (src/app/api/monitoring),
-// not the plugin's rewrite — see the route for why.
+// Source maps upload only with SENTRY_AUTH_TOKEN (+ org and project) at build time. Browser reports
+// use src/app/api/monitoring, not the plugin's rewrite.
 export default withSentryConfig(nextConfig, {
     org: process.env.SENTRY_ORG,
     project: process.env.SENTRY_PROJECT,

@@ -2,7 +2,6 @@
 @use "textFloor" as *;
 @use "touchTarget" as *;
 
-// The session title takes what the bar has left and shrinks first.
 .session {
     @include flex(row, flex-start, center);
 
@@ -13,7 +12,6 @@
     margin-left: rem(10);
 }
 
-// A phone: the title alone, up to two whole lines.
 .compact {
     margin-left: 0;
 
@@ -46,15 +44,14 @@
     text-overflow: ellipsis;
 }
 
-// A copy of the title that TitleSwap animates, out of the bar's layout.
 .copy {
     position: absolute;
     pointer-events: none;
     user-select: none;
 }
 
-// A copy whose words move on their own, past its edges if need be. Nested to
-// outweigh `.compact .title`, which cuts at two lines.
+// The words may move past the copy's edges. Nested to outweigh `.compact .title`, which cuts at two
+// lines.
 .session .words {
     display: block;
     overflow: visible;
@@ -64,12 +61,10 @@
     display: inline-block;
 }
 
-// A copy uncovered from the left, behind an edge a fifth of the mask wide.
 .sweep {
     mask: linear-gradient(90deg, #000 40%, transparent 60%) 0 0 / 250% 100% no-repeat;
 }
 
-// A 24 px hit area around the 20 px glyph.
 .rename {
     @include flex(row, center, center);
 
@@ -163,8 +158,7 @@
         background-color: var(--color-sage-light);
     }
 
-    // Forced colours drop the fill, so the pressed state takes the system's
-    // highlight pair.
+    // Forced colours drop the fill, so the pressed state takes the system's highlight pair.
 
     @media (forced-colors: active) {
         &[aria-pressed="true"] {
@@ -175,12 +169,8 @@
     }
 }
 
-// The `More actions` trigger takes `.icon` for its size, hover and touch
-// target. `MoreMenu`'s own `.trigger` sits in another module with the same
-// specificity as `.icon`, so these compound selectors outrank it by
-// specificity, whatever the stylesheet order: `.icon.more` (two classes)
-// over `.trigger`, and the three-part open selector over
-// `.trigger[data-state="open"]`.
+// `MoreMenu`'s `.trigger` is in another module with the same specificity as `.icon`, so these
+// compound selectors outrank it whatever the stylesheet order.
 .icon.more {
     width: rem(32);
     height: rem(32);

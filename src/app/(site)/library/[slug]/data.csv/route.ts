@@ -12,18 +12,8 @@ type Context = { params: Promise<{ slug: string }> };
 export const dynamic = 'force-dynamic';
 
 // GET /library/<slug>/data.csv?card=&component_id=&revision=&spec_id=&content_version=
-// (text/csv) The data file of chart `card` of a published Library artifact,
-// or of its first chart without `card`, served through the share's data
-// route as `libraryCsvResponse` describes. With `component_id`, `revision`,
-// `spec_id` and `content_version`, which the page's link names, the file is
-// that card's on that frame. Without them it is on the frame the slot
-// serves. The page's link and its Dataset blocks name the address with all
-// four, and robots.txt leaves the route open while it closes /api/. The
-// route answers when the page does (`libraryView`) and is 404 for any other
-// artifact. Its `Link: rel="cite-as"` header names the share's one citable
-// address (`citableAddress`): the artifact's page while the Library is open,
-// and the share's page in an admin's preview, as `citableAddressOf` answers
-// for the share.
+// The first chart's file without `card`. The last four values name a card and frame, and without
+// them the file is on the frame the slot serves. robots.txt leaves the route open while it closes /api/.
 export const GET = async (request: NextRequest, { params }: Context) => {
     const view = await libraryView();
     const found = view === null ? null : await artifactBySlug((await params).slug);

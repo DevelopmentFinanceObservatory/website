@@ -9,14 +9,6 @@ import type { DocsSourcePage } from '@/lib/docs/source/source';
 import { twinHref } from '@/lib/docs/source/twin';
 import { SITE_ORIGIN } from '@/lib/site';
 
-/**
- * The Technical blog's index, the corpus page that sets
- * `template: essay-index`: the page actions with a button for the RSS feed,
- * its title and description, then one row per essay, newest first, with the
- * date, title, description, author, reading time and tags, in one column.
- * Each title is a heading that holds the essay's link, whose hit area
- * covers the row.
- */
 const DocsEssayIndex = ({ page, essays }: { page: DocsSourcePage; essays: Essay[] }) => {
     const markdownUrl = twinHref(page.slugs.join('/'));
 

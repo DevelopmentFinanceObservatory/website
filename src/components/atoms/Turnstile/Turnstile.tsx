@@ -20,16 +20,11 @@ type TurnstileProps = {
     siteKey: string;
     /** A fresh token, or null once it expires or the check fails. */
     onToken: (token: string | null) => void;
-    /** The script did not load (offline, blocked) or the check failed, so no token will come until it recovers. */
+    /** The script did not load or the check failed, so no token will come until it recovers. */
     onUnavailable: () => void;
 };
 
-/**
- * Cloudflare Turnstile, the bot check in front of every email sign-in
- * code. It stays invisible unless Cloudflare wants an interaction. A token
- * is good for one request, so remount the widget (change its `key`) to get
- * the next one.
- */
+/** A token is good for one request: remount (change the `key`) to get the next one. */
 const Turnstile = ({ siteKey, onToken, onUnavailable }: TurnstileProps) => {
     const container = useRef<HTMLDivElement>(null);
     const widget = useRef<string | null>(null);
@@ -56,8 +51,7 @@ const Turnstile = ({ siteKey, onToken, onUnavailable }: TurnstileProps) => {
         });
     }, [siteKey]);
 
-    // A remount after the script has loaded renders here. The first mount
-    // renders from the script's onReady.
+    // For a remount after the script has loaded. The first mount renders from onReady.
     useEffect(() => {
         render();
 

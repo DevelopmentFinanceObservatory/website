@@ -11,7 +11,6 @@ const fixture = JSON.parse(
     readFileSync(new URL('./fixtures/event-06-component-created.json', import.meta.url), 'utf8'),
 ) as ComponentCreated;
 
-// Card `id` drawn on page turn `turn`, over `start` to `end`, showing `place`.
 const drawn = (id: string, turn: number, start: number, end: number, place = 'Kenya') => {
     const widget = widgetFromComponent({
         ...fixture,
@@ -108,8 +107,6 @@ test('the note stands on the rows the change recorded, once the card’s offers 
 
     assert.ok(b && b.kind !== 'text');
 
-    // A reload without a session, a left session or a stale refusal drops
-    // the offers. The card still shows the change.
     const bare = { ...b, cardChanges: undefined };
 
     assert.equal(changeNote([bare], titleOf), 'This card now shows Uganda, 2010 to 2020.');

@@ -1,10 +1,6 @@
 /**
- * The docs playground route (src/lib/proxy/playground) over a route table
- * that forwards as the site's routes do: a call to this site's /v2
- * reaches dfo-apis with `x-dfo-source: docs-playground`, counted on the
- * caller's own allowance; every other target is refused before anything is
- * counted or sent; and a direct call, whatever X-DFO-Source it sends, reaches
- * dfo-apis without one.
+ * Every target but this site's /v2 is refused before anything is counted or sent, and a direct call
+ * reaches dfo-apis without the X-DFO-Source it sends.
  */
 import '../../test/serverModules.ts';
 
@@ -20,7 +16,6 @@ import type { AdmissionPlan } from '../limitCounter.ts';
 
 type Seen = { method?: string; url?: string; headers: Record<string, unknown>; body: string };
 
-// dfo-apis: records each call it receives and answers 200.
 const seen: Seen[] = [];
 const upstream = createServer((req, res) => {
     let body = '';
@@ -54,7 +49,6 @@ const { playgroundCall } = await import('../playground.ts');
 
 type Route = import('../playground.ts').PlaygroundRoute;
 
-// A counted route below /v2/search.
 const search = (req: NextRequest, segments: string[]) =>
     forward(req, {
         surface: 'api',
@@ -62,7 +56,6 @@ const search = (req: NextRequest, segments: string[]) =>
         unreachable: 'unreachable',
     });
 
-// GET /v/{cv} as src/app/v/[cv] does it.
 const citation = (req: NextRequest, segments: string[]) =>
     forward(req, {
         surface: 'api',
@@ -78,7 +71,6 @@ const ROUTES: Route[] = [
 const SITE = 'https://site.test';
 const CALLER = '203.0.113.7';
 
-// The playground's POST for `target` sent with `method`.
 const playground = (
     target: string,
     {
@@ -101,7 +93,6 @@ const playground = (
         (url, init) => new Request(url, init) as NextRequest,
     );
 
-// Counts every anonymous call it is asked to admit, and admits it unless `refuse`.
 const counting = (refuse = false) => {
     const plans: AdmissionPlan[] = [];
 

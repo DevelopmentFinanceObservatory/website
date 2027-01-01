@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { DEFAULT_THEME } from '../studio/theme.ts';
 import { asRecord } from '../asRecord.ts';
 import { SharesError, type CreateShareBody } from '../chat/apisShares.ts';
+import { LIVE_CARD_TITLE } from '../chat/sharePayload.ts';
 import type { CardRef, Widget } from '../chat/widgets.ts';
 import {
     ComponentError,
@@ -57,15 +58,13 @@ const CONTROLS = /[\p{Cc}\p{Cs}]/gu;
 
 const fits = (value: string, limit: number): boolean => Array.from(value).length <= limit;
 
-/** A title as a component takes it: one line, with no control character. */
 const oneLine = (value: string): string =>
     value.replace(/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]+/gu, ' ').trim();
 
-/** A text as a component takes it: tabs and line breaks are its only control characters. */
+/** Tabs and line breaks are the only control characters a component's text takes. */
 const plainText = (value: string): string =>
     value.replace(CONTROLS, (char) => ('\t\r\n'.includes(char) ? char : ' '));
 
-/** `value` cut at a word to `limit` characters, the last of them an ellipsis. */
 const shortened = (value: string, limit: number): string => {
     if (fits(value, limit)) return value;
 
@@ -76,13 +75,13 @@ const shortened = (value: string, limit: number): string => {
     return `${head.replace(/\s+\S*$/u, '')}…`;
 };
 
-/** A page's own title and text. A create takes a title of 1 character or more, so an untitled page
- *  names none. A title too long for a component, as one taken from a long question is, heads the
- *  page shortened and stands in full in its text. */
+/** An untitled page names no title, since a create takes one of 1 character or more, and neither
+ *  does a live share of one card, which its card heads. A title too long for a component is
+ *  shortened and stands in full in the text. */
 const pageHead = (title: string): { title?: string; text?: string } => {
     const line = oneLine(title);
 
-    if (!line) return {};
+    if (!line || line === LIVE_CARD_TITLE) return {};
     if (fits(line, TITLE_MAX_CHARS)) return { title: line };
 
     return {
@@ -91,12 +90,8 @@ const pageHead = (title: string): { title?: string; text?: string } => {
     };
 };
 
-/** A text card of a page. `on` is its id on the canvas. */
 type Note = { kind: 'note'; on: string; text: string; title?: string };
 
-/** A data card of a page: component `from` at the `revision` the canvas shows, with the title and
- *  note its owner gave it, and the view its owner sees of a chart. `on` is its id on the canvas,
- *  which a share of bare components has none of. */
 type Placed = {
     from: string;
     revision: number;
@@ -106,7 +101,6 @@ type Placed = {
     view?: ComponentView;
 };
 
-/** `layout` has an entry for each of `items`, in their order. */
 export type PageDraft = {
     title?: string;
     text?: string;
@@ -114,7 +108,6 @@ export type PageDraft = {
     layout?: LayoutCard[];
 };
 
-/** A share whose notes are over a page's limits beside the text of their cards. */
 export class PageLimitsError extends SharesError {
     readonly limits: PageLimit[];
 
@@ -124,27 +117,22 @@ export class PageLimitsError extends SharesError {
     }
 }
 
-/** A share dfo-apis refuses for the `cards` it names. */
 export class CardsRefusedError extends SharesError {
     readonly cards: RefusedCard[];
 
     constructor(cards: RefusedCard[]) {
         super(CARDS_REFUSED_CODE, { status: 422, retryable: false });
-        // One card can have several faults of one cause.
         this.cards = [...new Map(cards.map((card) => [`${card.cause} ${card.id}`, card])).values()];
     }
 }
 
-// The component view each canvas view of a chart is.
 const CHART_VIEWS = new Map<unknown, ComponentView>([
     ['chart-line', 'line'],
     ['chart-bar', 'bar'],
     ['chart-table', 'table'],
 ]);
 
-/** The view of the data card `widget` its owner sees when `picked` is the canvas's choice for it.
- *  Undefined for a card with one view, and null for one a component cannot hold: a component made
- *  as a table shows as no chart. */
+/** Undefined for a card with one view, and null for one a component cannot hold. */
 const viewOf = (
     widget: Record<string, unknown>,
     picked: unknown,
@@ -160,7 +148,6 @@ const viewOf = (
     );
 };
 
-/** What a page holds of the text card `widget`, or the causes it cannot. */
 const noteOf = (on: string, body: string, title: string): Note | CardCause[] => {
     const text = plainText(body);
     const heading = oneLine(title);
@@ -174,8 +161,6 @@ const noteOf = (on: string, body: string, title: string): Note | CardCause[] => 
         : { kind: 'note', on, text, ...(heading ? { title: heading } : {}) };
 };
 
-/** What a page holds of the data card `id`, `widget` drawing the component `ref` names, or the
- *  causes it cannot. `own` reads the card's entry in one of the canvas's override maps. */
 const placedOf = (
     { component_id: from, revision }: CardRef,
     id: string,
@@ -203,12 +188,7 @@ const placedOf = (
           };
 };
 
-/**
- * The page a canvas or card share makes, its shown widgets resolved to page items in canvas order.
- * A payload that holds the canvas's `layout` gives the page one (`pageLayoutOf`).
- * `limits` lists what the author sees that a page cannot hold. Null is a share a page cannot be
- * made of: another kind, or a payload whose cards and slots do not match.
- */
+/** `limits` lists what a page cannot hold. Null is a share no page can be made of. */
 export const componentPageDraft = ({
     title,
     kind,
@@ -316,7 +296,6 @@ export const componentPageDraft = ({
     return { ...pageHead(title), items: ordered };
 };
 
-/** Why a card is refused, by the cause or the code of its problem. */
 const REFUSED_CAUSES: Readonly<Record<string, RefusedCause>> = {
     item_changed: 'changed',
     item_unpublished: 'unpublished',
@@ -332,24 +311,19 @@ const REFUSED_CAUSES: Readonly<Record<string, RefusedCause>> = {
     request_invalid: 'refused',
 };
 
-/** `error`, or for a reply the site cannot read, such as one cut off by the deadline, an error a
- *  retry can outlive. */
+/** A reply cut off by the deadline becomes an error a retry can outlive. */
 const resumable = (error: unknown): unknown =>
     error instanceof ComponentError && error.code === 'backend_invalid'
         ? new ComponentError(error.code, error.status, true)
         : error;
 
-/** Why the card of `fault` is refused. A note is refused for its length beside its card's own text,
- *  which the canvas does not hold. */
 const causeOf = ({ code, cause, member }: ItemFault): RefusedCause =>
     code === 'request_invalid' && member === 'note'
         ? 'note_and_text'
         : (REFUSED_CAUSES[cause ?? code] ?? REFUSED_CAUSES[code] ?? 'refused');
 
-/** `error`, or when dfo-apis refuses the create of a page for some of `items`, the refusal of their
- *  cards, each by its own problem. Notes too long alone are a limit of the page, which a stored
- *  snapshot does not have. An item whose own fault may pass is left out, since nothing about its card
- *  needs a change. */
+/** Notes too long alone are a limit of the page, which a stored snapshot does not have. An item
+ *  whose own fault may pass is left out. */
 const itemRefusal = (error: unknown, items: PageDraft['items']): unknown => {
     if (!(error instanceof ComponentError) || error.retryable) return error;
 
@@ -374,24 +348,23 @@ const itemRefusal = (error: unknown, items: PageDraft['items']): unknown => {
         : new CardsRefusedError(cards);
 };
 
-/** A share as made: its id, and what its address shows in place of the id when that is another. */
 export type MadeShare = { id: string; shareCode?: string };
 
-/** The item a page is created with for `entry`, saved as it is unless the share follows the `latest`
- *  data. */
+/** Studio makes each chart on one version of its dataset, so a data card follows the data only
+ *  as a `live` item. */
 const pageItemOf = (entry: Placed | Note, latest: boolean): PageItem => {
-    const item: PageItem & { on?: string } = { ...entry, ...(latest ? {} : { saved: true }) };
+    const item: PageItem & { on?: string } = {
+        ...entry,
+        ...(!latest && { saved: true as const }),
+        ...(latest && 'from' in entry && { live: true as const }),
+    };
 
     delete item.on;
 
     return item;
 };
 
-/**
- * Makes the component page a share shows, in one create that stores all of it or nothing.
- * `action` names the submit that asked for it: a retry that repeats it gets the same page, and a share
- * submitted anew, which has another, gets a page of its own.
- */
+/** A retry that repeats `action` gets the same page, and a new submit gets a page of its own. */
 export const createComponentShare = async (
     backend: ComponentBackend,
     body: CreateShareBody,
@@ -418,7 +391,8 @@ export const createComponentShare = async (
             items: draft.items.map((item) => pageItemOf(item, body.latest)),
             ...(listed && { listed }),
         };
-        // The API binds a key to one body, so a card's text changed between tries gives another key.
+        // The API binds a key to one body, so a card's text changed between tries needs another
+        // key.
         const key = createHash('sha256')
             .update(JSON.stringify([action, page]))
             .digest('base64url');

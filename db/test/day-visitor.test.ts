@@ -22,11 +22,6 @@ const request = (forwardedFor: string | null, userAgent = UA): Headers => {
     return headers;
 };
 
-/**
- * The daily visitor key (src/lib/events/dayVisitor) on a migrated database,
- * run as the runtime role, so migration 0031's `day_salt` table and the
- * default grants are exercised too.
- */
 test('daily visitor keys', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());

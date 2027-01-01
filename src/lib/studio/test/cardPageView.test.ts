@@ -1,8 +1,3 @@
-/**
- * `cardPageView.ts`: the card page's sections for a described card, a
- * computed card, a card with no description and a plan card, and how the page
- * finds the card standing in a replaced card's place.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -81,9 +76,7 @@ test('a described card keys its rows years, unit, shows, counts, within, then ho
         'last_refreshed',
     ]);
     assert.equal(view?.measures[1]?.value, 'US dollars, current prices');
-    // The recipient the card is fixed to, which carries no definition.
     assert.equal(view?.measures[4]?.value, 'recipient: Nigeria');
-    // A measure without a definition still names the measure.
     assert.deepEqual(view?.measure, { label: 'Gross disbursements', definition: null });
     assert.equal(view?.measures[2]?.terms?.length, 3);
     assert.deepEqual(view?.origin, { kind: 'turn', turn: 1, question: 'How much health aid?' });
@@ -134,14 +127,10 @@ test('each source row opens the source page the session lists it under', () => {
         described?.sources.map((entry) => entry.page ?? entry.name),
     );
     assert.deepEqual(keysOf(info(undefined, { sources: [source] })), ['dcid:OECD_CRS']);
-    // A card whose one source is its own `sourceId` opens under that id.
     assert.deepEqual(
         keysOf(info(undefined, { sourceId: 'dcid:OECD_CRS', sourceName: 'OECD CRS' })),
         ['dcid:OECD_CRS'],
     );
-    // `data_through` is the last year served: a card drawn to end before its
-    // data does reads the last year its data holds, and a changed card with
-    // no window to read shows none.
     const sourced = info(undefined, { sources: [source], dataThrough: '2015' });
     const keyNumber = (extra: Partial<KeyNumberWidget> & CardHistory = {}) => ({
         kind: 'key_number' as const,
@@ -324,14 +313,9 @@ test('Set by the plan lists the choices of the card’s step, less those a card 
         ['step s3', approvedFixture, 's3', [], ['Basis', 'Prices']],
         ['no step on the card', approvedFixture, null, [], ['Basis', 'Prices']],
         ['no steps on the choices', unnamed, 's1', [], ['Basis', 'Prices']],
-        // The card's Unit row shows the unit choice already.
         ['unit kind', withKinds, 's3', [], ['Basis']],
-        // The card's Years row shows the window choice already, and a plan
-        // with nothing left to list has no section.
         ['window kind', window, 's1', [], null],
-        // How the flows are counted is the measure line the page shows.
         ['count kind', counted, 's1', [], null],
-        // A places choice drops beside a places row, and only beside one.
         ['places kind with a places row', places, 's1', [shows], null],
         ['places kind without one', places, 's1', [], ['Recipients']],
     ] as const) {
@@ -358,8 +342,6 @@ test('an offer rides on the row it changes, or on a row of its own', () => {
     };
     const view = page({ widget: card(info(DESCRIBED)), offers: [years, shows] });
     const changed = view?.measures.filter((row) => row.offer);
-    // A card offering neither years nor places keeps its own rows, with no
-    // row of an offer and no Change.
     const none = page({ widget: card(info(DESCRIBED)), offers: [] });
 
     assert.ok(none?.measures.length);
@@ -373,7 +355,6 @@ test('an offer rides on the row it changes, or on a row of its own', () => {
         ],
     );
 
-    // A `Shows` places row beside the card's own `Shows` list is `Place`.
     const place = { ...shows, id: 'shows:observationAbout', label: 'Shows' };
     const beside = page({ widget: card(info(DESCRIBED)), offers: [place] });
 
@@ -413,8 +394,6 @@ test('a property the service leaves as its key shows its value alone, and a sing
 });
 
 test('Within leaves out the places a places row shows, and keeps the rest', () => {
-    // The live debt card's description and places offer: fixed to Kenya as
-    // its debtor, which its places row names.
     const debtor = {
         property: { ref: 'financingRecipient', label: 'debtor' },
         value: { ref: 'country/KEN', label: 'Kenya' },
@@ -448,10 +427,8 @@ test('Within leaves out the places a places row shows, and keeps the rest', () =
     for (const [fixed, offers, within] of [
         [[debtor], [kenya], null],
         [[debtor, sector], [kenya], 'sector: basic health care'],
-        // Another place, or another role, than the row shows.
         [[debtor], [uganda], 'debtor: Kenya'],
         [[debtor], [origin], 'debtor: Kenya'],
-        // With no places row, Within stands as it is.
         [[debtor], [], 'debtor: Kenya'],
     ] as const) {
         const view = page({ widget: card(info(described([...fixed]))), offers: [...offers] });

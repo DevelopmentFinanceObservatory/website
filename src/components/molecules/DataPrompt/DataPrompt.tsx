@@ -12,23 +12,18 @@ import { revealIndex } from '@/hooks/useReveal';
 export type DataPromptProps = {
     suggestions?: string[];
     suggestionsHidden?: boolean;
-    // `via` says whether the text was typed or a suggestion chip was picked.
+    // Whether the text was typed or a suggestion chip was picked.
     onSubmit?: (query: string, via: 'typed' | 'example') => void;
     onChange?: (query: string) => void;
-    // Take the caret on mount. Applied from an effect rather than the DOM
-    // attribute, so the decision can depend on the device without the server
-    // and the browser rendering different markup.
+    // From an effect, so the decision can depend on the device without a hydration mismatch.
     autoFocus?: boolean;
     // Focus the input whenever it scrolls into view (homepage section).
     focusOnView?: boolean;
-    // Pre-filled text (a picked suggestion) — read once on mount; remount
-    // with a fresh key to inject a new value.
+    // Read once on mount. Remount with a fresh key to inject a new value.
     initial?: string;
 };
 
-// The "Describe your data..." ghost input with the caret bar and the optional
-// "Try" suggestion chips (TryChips). Colors ride on tokens, so it works on light and dark
-// sections alike (override --prompt-* on an ancestor to re-theme).
+// Override --prompt-* on an ancestor to re-theme.
 const DataPrompt = ({
     suggestions,
     suggestionsHidden,
@@ -100,11 +95,8 @@ const DataPrompt = ({
                     aria-label="Describe your data"
                     value={value}
                     onChange={(event) => {
-                        // One-line queries in plain spaces only: pasted line
-                        // breaks (and Shift+Enter) become spaces — a newline
-                        // wraps the sentence with half the width still free —
-                        // and NBSPs (riding in with pasted/prefilled copy)
-                        // glue words into fake long tokens that wrap early.
+                        // A pasted line break wraps the sentence early, and a pasted NBSP glues
+                        // words into long tokens, so both become plain spaces.
                         const next = event.target.value
                             .replace(/\s*\n\s*/g, ' ')
                             .replace(/\u00a0/g, ' ');

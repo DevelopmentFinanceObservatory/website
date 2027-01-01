@@ -1,9 +1,3 @@
-/**
- * `cardReplace.ts`: a card whose `component.created` frame names the card it
- * `replaces` takes that card's place and settings (and on a Change unit turn
- * its turn), so the answer's other cards stay on the canvas and none is
- * reported hidden; the agent's removals wait for the turn's end.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -77,8 +71,6 @@ test('placeCard: the answer sibling stays on the canvas and nothing is hidden', 
 });
 
 test('placeCard: an edit turn replacement joins the new turn beside its other card', () => {
-    // Turn 2 edits `old`: the harness redraws it under a new id and also
-    // draws `cmp_new`. Both are turn 2's answer, so both stay shown.
     const redrawn = placeCard(answer, { ...replacement, turn: 2 }, { replaces: replaced });
     const withNew = placeCard(redrawn, { ...drawn('cmp_new'), turn: 2 }, {});
     const shown = canvasWidgetsOf({ widgets: withNew, pinnedIds: [], removedIds: [] }).map(
@@ -184,7 +176,6 @@ test('withReplacedCard: before the next manifest, the canvas shows the replaceme
     assert.deepEqual(shown, [created.component_id, 'cmp_sibling']);
     assert.deepEqual(canvas?.pinned, [created.component_id]);
     assert.deepEqual(canvas?.revisions, { cmp_sibling: 1 });
-    // The next manifest is still taken: the revision is the held one.
     assert.equal(canvas?.revision, 3);
     assert.equal(withReplacedCard(held, 'cmp_elsewhere', 'cmp_new'), held);
 });
@@ -201,12 +192,9 @@ test('a replaced card is followed forward to the card standing in its place, and
 });
 
 test('placeCard records the question that made a chain’s first card, its ids and the card changes that drew it, through every replacement', () => {
-    // b is a question's redraw of a; c and d are card changes (turns 5 and 7).
     const first = placeCard([{ id: 'a', turn: 1 }], { id: 'b', turn: 3 }, { replaces: 'a' });
     const second = placeCard(first, { id: 'c', turn: 5 }, { replaces: 'b', keepTurn: true });
     const third = placeCard(second, { id: 'd', turn: 7 }, { replaces: 'c', keepTurn: true });
-    // A card a later question redraws under its own id keeps its chain. Its
-    // changes belong to the reply it left.
     const updated = placeCard(third, { id: 'd', turn: 8 }, {});
 
     assert.deepEqual(first, [{ id: 'b', turn: 3, madeIn: 1, replaced: ['a'] }]);

@@ -1,10 +1,6 @@
 /**
- * The sources a published card credits by the citation its Library artifact
- * stored for it at publish (`cardCites`, written by `keyedCites` in
- * src/lib/library/publish.ts), for the embed text's source line when the
- * card itself credits nothing: a card dfo-apis refuses for good, or one
- * that draws no credits.
- *
+ * The sources a published card credits by the citation its Library artifact stored at publish, for
+ * a card that credits nothing itself: one dfo-apis refuses for good, or one that draws no credits.
  * Pure, so `node --test` can load it.
  */
 
@@ -12,16 +8,11 @@ import type { LibraryCardCite } from '../library/artifact.ts';
 import { licenceOf } from '../structuredData.ts';
 import type { CardCredit } from './cardDisclosure.ts';
 
-/** A source a card credits, as `CardCredit`. `stored` marks a credit read
- *  from a stored citation (`storedCreditsOf`), whose name the Library cut
- *  (`sourceName`). */
+/** `stored` marks a credit whose name the Library cut (`sourceName`). */
 export type EmbedCredit = CardCredit & { stored?: true };
 
-// The citation stored for the data card `id`, at place `place` among the
-// data cards the share's page shows (`shownDataCardIds`): the one naming
-// `id` when every stored citation names its card (`keyedCites`), else the
-// one at `place`, as a row published before citations named their cards
-// holds them in page order.
+// `place` is the card's place among the data cards the page shows. It is used when a row's
+// citations do not all name their cards, since such a row has them in page order.
 const storedCiteOf = (
     cardCites: readonly LibraryCardCite[],
     id: string,
@@ -31,15 +22,7 @@ const storedCiteOf = (
         ? cardCites.find(({ card }) => card === id)
         : cardCites[place];
 
-/**
- * The sources the data card `id`, at place `place` among those the share's
- * page shows, credits by its stored citation (`storedCiteOf`): those its
- * drawn copy credited at publish, with "DFO calculation" for a computed card
- * that credited none, as `cardDisclosureOf` gives it. A card with no
- * citation, in an artifact published before `cardCites`, and a citation
- * stored before `credits` credit none, so the line names the other cards'
- * sources.
- */
+/** Empty for a card with no citation, and for a citation stored without `credits`. */
 export const storedCreditsOf = (
     cardCites: readonly LibraryCardCite[],
     id: string,

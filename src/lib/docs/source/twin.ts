@@ -8,7 +8,6 @@ import { CLOSE, lineOf, OPEN, TAB } from './remark.ts';
 
 const parser = remark().use(remarkGfm);
 
-/** The twin URL of a page path (`""` is the home page). */
 export const twinHref = (pagePath: string): string =>
     pagePath ? `/docs/${pagePath}.md` : '/docs.md';
 
@@ -24,12 +23,6 @@ const applyEdits = (markdown: string, edits: Edit[]): string =>
             markdown,
         );
 
-/**
- * The link destination as written from `at` in `text`, after the `(` of an
- * inline link or the `:` of a definition, following CommonMark: optional
- * whitespace, then `<…>` or a run of non-space characters whose unescaped
- * parentheses balance.
- */
 const destinationAt = (text: string, at: number): Span | undefined => {
     let i = at;
 
@@ -76,7 +69,6 @@ const destinationAt = (text: string, at: number): Span | undefined => {
     return i > start ? { start, end: i, angle: false } : undefined;
 };
 
-/** The URL a destination written as `raw` decodes to, by parsing it. */
 const decodedUrl = (raw: string): string | undefined => {
     const [paragraph] = parser.parse(`[x](${raw})`).children;
     const [link] = paragraph?.type === 'paragraph' ? paragraph.children : [];
@@ -84,13 +76,7 @@ const decodedUrl = (raw: string): string | undefined => {
     return link?.type === 'link' ? link.url : undefined;
 };
 
-/**
- * Where the destination of a link, image or definition sits in its source
- * `text`, which starts at the node. The candidates are each `](` (or `]:` for
- * a definition) from `from` on; the first whose destination decodes to `url`
- * wins. A link title, which follows the destination, is never a candidate
- * before it. Undefined when none matches.
- */
+/** A link title follows the destination, so it is never a candidate before it. */
 const locateDestination = (
     text: string,
     from: number,
@@ -109,10 +95,8 @@ const locateDestination = (
 };
 
 /**
- * A page's Markdown as written, with every relative link and image rewritten
- * to its absolute `/docs` URL in place: the rest of the text keeps its bytes.
- * A destination this cannot find in the source stays as written. `file` is
- * the page's path in the corpus.
+ * Rewrites relative links in place, so the rest of the text keeps its bytes. A destination this
+ * cannot find in the source stays as written.
  */
 export const rewriteTwinLinks = (file: string, markdown: string): string => {
     const tree = parser.parse(markdown);
@@ -127,8 +111,6 @@ export const rewriteTwinLinks = (file: string, markdown: string): string => {
             const href = corpusHref(file, node.url);
             const start = node.position.start.offset;
             const source = markdown.slice(start, node.position.end.offset);
-            // A link's text can hold an image with its own `](`, so the search
-            // starts after the last child.
             const last = node.type === 'link' ? node.children.at(-1) : undefined;
             const from = (last?.position?.end.offset ?? start) - start;
             const span =
@@ -161,11 +143,8 @@ export const rewriteTwinLinks = (file: string, markdown: string): string => {
 };
 
 /**
- * A page's Markdown with each block the page draws (blocks.ts) in its plain
- * Markdown form, edited in place so the rest keeps its bytes: a tab set's
- * `:::tabs` and `:::` lines go, each `::tab{label="…"}` line becomes its label
- * in bold, and an address fence becomes its labelled line. Tab lines that
- * form no complete set stay as written, as the page shows them.
+ * Edits each block in place, so the rest keeps its bytes. Tab lines that form no complete set stay
+ * as written, as the page shows them.
  */
 export const blocksAsMarkdown = (markdown: string): string => {
     const tree = parser.parse(markdown);
@@ -177,7 +156,6 @@ export const blocksAsMarkdown = (markdown: string): string => {
         return newline === -1 ? markdown.length : newline + 1;
     };
 
-    // The node's whole line, and the blank line after it.
     const dropLine = (node: RootContent) => {
         const start = markdown.lastIndexOf('\n', node.position!.start.offset! - 1) + 1;
         let end = lineEnd(node.position!.end.offset!);

@@ -12,7 +12,6 @@ import {
 import type { Slot, Slots } from '../../../components/organisms/Studio/canvas/layout.ts';
 import type { KeyNumberWidget } from '../../chat/widgets.ts';
 
-// A stat card of `turn` at `row`, as the rows engine derives it.
 const stat = (id: string, turn: number, row: number, col = 1): Slot => ({
     col,
     row,

@@ -48,7 +48,6 @@ type Call = { method: string; path: string; headers: Headers; signal?: AbortSign
 
 beforeEach(nextCache.clear);
 
-// The data route's pin check, as the share's card-data route gives it.
 const checkSlot = cachedSlotCheck('Ab3dEf7h');
 
 const NOTE = { kind: 'text', id: 'n1', turn: 1, title: 'Mine', body: 'Words' };
@@ -76,7 +75,6 @@ const recordOf = (
         layout: {},
         widgets: [
             { kind: 'chart', id: 'c1', turn: 1, chartType: 'line', slot: 0 },
-            // A data card a live share holds with no slot.
             { kind: 'table', id: 'c2', turn: 1 },
             NOTE,
         ],
@@ -116,8 +114,6 @@ const sdkRecordOf = (mode: 'live' | 'snapshot'): ShareRecord => ({
 
 const ETAG = '"slot-card-1"';
 
-// dfo-apis' slot card: revision `revision`'s component read, drawn on
-// `served`, which the top-level `frame` names as the share's history lists it.
 const slotCard = (served: typeof DATASET_FRAME, revision = 2) => {
     const body = componentRead('cmp_a0000000', revision, DATASET_FRAME);
 
@@ -126,8 +122,6 @@ const slotCard = (served: typeof DATASET_FRAME, revision = 2) => {
     return { ...body, frame: served, freshness: 'current', retention: null };
 };
 
-// `record` with slot 1 pinned to `frame`, as a snapshot's record names the
-// frame its slot recorded.
 const pinnedTo = (record: ShareRecord, frame: typeof DATASET_FRAME): ShareRecord => ({
     ...record,
     slots: record.slots.map((entry) =>
@@ -135,9 +129,10 @@ const pinnedTo = (record: ShareRecord, frame: typeof DATASET_FRAME): ShareRecord
     ),
 });
 
-/** A dfo-apis holding `record`, whose slot 1 serves `served`. `slotReply`
- *  replaces its slot card answer, and `historyReply` its history page for
- *  the request's URL, which otherwise lists nothing. */
+/**
+ * `slotReply` replaces the slot card answer, and `historyReply` the history page, which otherwise
+ * lists nothing.
+ */
 const depsOf = (
     record: ShareRecord,
     served = DATASET_FRAME,
@@ -189,12 +184,9 @@ const depsOf = (
     return { deps: { shares }, calls };
 };
 
-// The slot card reads among `calls`.
 const slotReads = (calls: Call[]) => calls.filter(({ path }) => path.includes('/slots/'));
 
 test("a snapshot's slotted cards are drawn on the server on the frame each slot recorded", async () => {
-    // A conversation share draws its cards as a canvas does, and its prose
-    // comes from the payload.
     const rows = [
         { kind: 'canvas', messages: [] },
         { kind: 'conversation', messages: [{ role: 'user', text: 'aid' }] },
@@ -202,8 +194,6 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
 
     for (const { kind, messages } of rows) {
         nextCache.clear();
-        // A live share made a snapshot after a data release: its slot
-        // recorded a newer frame than the card's revision stands on.
         const record = pinnedTo(
             recordOf('snapshot', { kind, messages: [...messages] }),
             MOVED_FRAME,
@@ -214,24 +204,19 @@ test("a snapshot's slotted cards are drawn on the server on the frame each slot 
 
         assert.equal(view.live, false, kind);
         assert.deepEqual(view.undrawn, [], kind);
-        // Only the slotted card names a slot; its URLs carry it.
         assert.deepEqual(view.slots, { c1: 1 }, kind);
         assert.ok(chart?.kind === 'chart', kind);
         assert.ok(chart.series.length > 0 && chart.title, kind);
         assert.deepEqual(chart.frame, MOVED_FRAME, kind);
         assert.deepEqual(chart.ref, { component_id: 'cmp_a0000000', revision: 2 }, kind);
-        // A snapshot's card with no slot stays as stored, and so does a note.
         assert.deepEqual(table, { kind: 'table', id: 'c2', turn: 1 }, kind);
         assert.deepEqual(note, NOTE, kind);
         assert.deepEqual(view.saved.messages, messages, kind);
-        // The slot card read, never the revision's own read, with no credential,
-        // and one read of the share's history.
         assert.deepEqual(calls.map(({ path }) => path).toSorted(), [
             '/internal/presentation/shares/Ab3dEf7h/history?limit=100',
             '/internal/presentation/shares/Ab3dEf7h/slots/1',
         ]);
         assert.ok(calls.every(({ headers }) => headers.get('x-dfo-principal') === null));
-        // The card the read drew from, which its download and data link name.
         assert.deepEqual(
             view.served,
             {
@@ -264,7 +249,6 @@ const servedEntry = (slot: number, frame: typeof DATASET_FRAME, at: string) => (
 
 test("a snapshot card's citation date is when its slot began to show the frame it serves", async () => {
     const record = recordOf('snapshot');
-    // Newest first: the live share moved on and back, and slot 2 changed last.
     const history = [
         servedEntry(2, MOVED_FRAME, '2026-10-29T09:00:00Z'),
         servedEntry(1, DATASET_FRAME, '2026-10-28T15:00:00Z'),
@@ -279,8 +263,6 @@ test("a snapshot card's citation date is when its slot began to show the frame i
         c1: '2026-10-28T15:00:00Z',
     });
 
-    // A slot that changes slowly has its entry on a later page: the cursor
-    // is followed until it turns up.
     const paged = depsOf(record, DATASET_FRAME, undefined, (url) =>
         url.searchParams.get('before') === 'p2'
             ? Response.json({ id: record.id, served: history.slice(1), next: 'p3' })
@@ -298,7 +280,6 @@ test("a snapshot card's citation date is when its slot began to show the frame i
         ],
     );
 
-    // Cursors that come round again end the read at the first repeat.
     const cycling = depsOf(record, DATASET_FRAME, undefined, (url) =>
         Response.json({
             id: record.id,
@@ -317,9 +298,6 @@ test("a snapshot card's citation date is when its slot began to show the frame i
         ],
     );
 
-    // No entry for the slot's frame by the end of the history, a later page
-    // that fails, a cursor that names the page just read, or no history: no
-    // date, and the cards are drawn all the same.
     for (const reply of [
         (url: URL) =>
             url.searchParams.has('before')
@@ -351,7 +329,6 @@ test("a snapshot card's citation date is when its slot began to show the frame i
         assert.deepEqual(view.undrawn, []);
     }
 
-    // A live share's page reads no history.
     const live = depsOf(recordOf('live'));
 
     assert.deepEqual((await readRecordView(live.deps, recordOf('live'))).servedAt, {});
@@ -393,7 +370,6 @@ for (const [label, served, revision] of [
 
             return Response.json({ ...body, revision });
         });
-        // Control: the reply its record names is drawn.
         const control = await readRecordView(depsOf(record).deps, record);
 
         assert.deepEqual(control.undrawn, []);
@@ -403,7 +379,6 @@ for (const [label, served, revision] of [
         const [chart] = view.saved.widgets;
 
         assert.deepEqual(view.undrawn, ['c1']);
-        // Its refresh names the card and frame the record pins.
         assert.deepEqual(view.pins, {
             c1: { card: { component_id: 'cmp_a0000000', revision: 2 }, frame: DATASET_FRAME },
         });
@@ -467,7 +442,6 @@ const twentyCards = (reply: (signal: AbortSignal | null | undefined) => Promise<
 test("a snapshot page reads each card's slot once, four at a time, and starts none after its deadline", async (t) => {
     t.mock.method(console, 'error', () => {});
 
-    // Control: every slot answers, so each is read once.
     const prompt = twentyCards(async () => Response.json(slotCard(DATASET_FRAME)));
     const view = await readRecordView(prompt.deps, prompt.record);
     const { asked, most } = prompt.reads();
@@ -478,7 +452,6 @@ test("a snapshot page reads each card's slot once, four at a time, and starts no
     assert.ok(most <= 4, `${most} in flight`);
     nextCache.clear();
 
-    // Every slot holds its answer until its request is given up.
     const held = twentyCards(
         (signal) =>
             new Promise((_resolve, reject) => {
@@ -493,7 +466,6 @@ test("a snapshot page reads each card's slot once, four at a time, and starts no
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(late.undrawn.length, 20);
-    // The first four reads started; the queued ones never did.
     assert.equal(held.reads().asked.length, 4);
 });
 
@@ -509,14 +481,12 @@ test('a snapshot card the server cannot read stays held and is named for the bro
     assert.deepEqual(chart.series, []);
     assert.deepEqual(chart.ref, { component_id: 'cmp_a0000000', revision: 2 });
 
-    // The failed read fills no cache entry, so the next view reads the slot.
     await readRecordView(deps, recordOf('snapshot'));
 
     assert.equal(slotReads(calls).length, 2);
 });
 
 test('a snapshot page waits a few seconds at most, and leaves an unread card for the browser', async () => {
-    // A slot card read that answers only when its request is given up.
     const { deps } = depsOf(
         recordOf('snapshot'),
         DATASET_FRAME,
@@ -537,7 +507,6 @@ test('a snapshot page waits a few seconds at most, and leaves an unread card for
 test("an SDK share's page draws one card per filled slot, titled by the slot's card", async () => {
     const snapshot = sdkRecordOf('snapshot');
     const { deps, calls } = depsOf(snapshot);
-    // The record as readShare parses dfo-apis' answer.
     const record = await readShare(deps.shares, snapshot.id);
 
     assert.ok(record);
@@ -547,7 +516,6 @@ test("an SDK share's page draws one card per filled slot, titled by the slot's c
 
     assert.equal(view.kind, 'card');
     assert.deepEqual(rest, []);
-    // Held as a table, drawn as the chart its slot serves.
     assert.ok(card?.kind === 'chart');
     assert.equal(card.id, 'slot-1');
     assert.ok(card.title && card.series.length > 0);
@@ -558,7 +526,6 @@ test("an SDK share's page draws one card per filled slot, titled by the slot's c
     assert.deepEqual(view.saved.layout, {});
     assert.equal(calls.at(-1)?.path, '/internal/presentation/shares/Sd9kSh4r/slots/1');
 
-    // A live one leaves the card held for the browser, with its slot.
     const live = await readRecordView(depsOf(sdkRecordOf('live')).deps, sdkRecordOf('live'));
 
     assert.deepEqual(live.saved.widgets, [
@@ -591,11 +558,8 @@ test("a share's page draws the cards the share shows: a card share's first alone
         ...(recordOf('snapshot').payload as object),
         widgets: [chart('c1', 0), chart('c2', 1), NOTE],
     };
-    // Slotted under an older rule: a card the canvas no longer shows holds a
-    // slot.
     const hidden = { ...saved, removedIds: ['c2'] };
     const rows = [
-        // What the SDK makes: one card per filled slot, and no payload.
         ['card SDK', 'card', null, { 'slot-1': 1 }, ['slot-1']],
         ['canvas SDK', 'canvas', null, { 'slot-1': 1, 'slot-2': 2 }, ['slot-1', 'slot-2']],
         ['canvas', 'canvas', saved, { c1: 1, c2: 2 }, ['c1', 'c2', 'n1']],
@@ -655,17 +619,13 @@ test("a live share's data cards leave the server held, with their slot's ref", a
 // The pin the Library's artifact page names for card c1: the frame it
 // served before the slot moved on to MOVED_FRAME.
 const C1_PIN = { card: { component_id: 'cmp_a0000000', revision: 2 }, frame: DATASET_FRAME };
-// Card c1 drawn on the frame its slot serves after it moved on.
 const C1_MOVED = { ...C1_PIN, frame: MOVED_FRAME };
 
-// A live slot that serves MOVED_FRAME, whose read on a pin answers `named`.
 const movedSlot =
     (named: (call: Call) => Response) =>
     (call: Call): Response =>
         call.path.includes('spec_id=') ? named(call) : Response.json(slotCard(MOVED_FRAME));
 
-// `record` after a replace put revision `revision` of slot 1's component in
-// the slot, as dfo-apis' fresh share record names it.
 const replacedWith = (record: ShareRecord, revision: number): ShareRecord => ({
     ...record,
     revision: (record.revision ?? 1) + 1,
@@ -674,7 +634,6 @@ const replacedWith = (record: ShareRecord, revision: number): ShareRecord => ({
     ),
 });
 
-// The card and frame the reference of card c1 names, if any.
 const servedPinOf = (view: { served: Record<string, ServedCard> }) =>
     view.served['c1'] && servedPin(view.served['c1']);
 
@@ -686,9 +645,6 @@ test('an embed draws its cards on the server, a pinned live card on its pin afte
     for (const [label, record, pins, frame, served, named] of [
         ['an unpinned live card', recordOf('live'), {}, MOVED_FRAME, C1_MOVED, false],
         ['a pinned live card', recordOf('live'), { c1: C1_PIN }, DATASET_FRAME, C1_PIN, true],
-        // A pin of another card than the record holds in the slot, another
-        // component or another revision, is lost, so a standalone embed
-        // reads the card live with no named read.
         [
             'a pin of another component',
             recordOf('live'),
@@ -719,7 +675,6 @@ test('an embed draws its cards on the server, a pinned live card on its pin afte
         const { deps, calls } = depsOf(
             record,
             MOVED_FRAME,
-            // The pinned read answers the card at the revision it names.
             movedSlot(({ path }) =>
                 Response.json(
                     slotCard(
@@ -732,14 +687,10 @@ test('an embed draws its cards on the server, a pinned live card on its pin afte
         const view = await readEmbedView(deps, record, { pins, pinPolicy: 'follow' });
         const [chart] = view.saved.widgets;
 
-        // `drawn` names the live cards the server drew; a snapshot's are all
-        // drawn unless `undrawn` names them.
         assert.deepEqual(view.drawn, record.mode === 'live' ? ['c1'] : [], label);
         assert.deepEqual(view.undrawn, [], label);
         assert.ok(chart?.kind === 'chart' && chart.series.length > 0, label);
         assert.deepEqual(chart.frame, frame, label);
-        // A drawn card asks the refresh route for nothing, and names the
-        // card and frame it was drawn from, with the record's revision.
         assert.equal(view.pins, undefined, label);
         assert.deepEqual(servedPinOf(view), served, label);
         assert.deepEqual(
@@ -753,7 +704,6 @@ test('an embed draws its cards on the server, a pinned live card on its pin afte
             label,
         );
 
-        // A second view draws the same card, asked about by the same read.
         const again = await readEmbedView(deps, record, { pins, pinPolicy: 'follow' });
 
         assert.deepEqual(again.saved.widgets, view.saved.widgets, label);
@@ -774,7 +724,6 @@ test('an embed pinned to a revision the fresh share record no longer holds draws
         Response.json(slotCard(DATASET_FRAME, revision)),
     );
 
-    // The Library page's pin, revision 2 on DATASET_FRAME, drawn and cached.
     const warm = await readEmbedView(deps, record, {
         pins: { c1: C1_PIN },
         pinPolicy: 'follow',
@@ -783,11 +732,9 @@ test('an embed pinned to a revision the fresh share record no longer holds draws
     assert.deepEqual(servedPinOf(warm), C1_PIN);
     assert.equal(slotReads(calls).length, 1);
 
-    // A replace puts revision 3 in the slot, and the fresh record names it.
     revision = 3;
 
     const replaced = replacedWith(record, 3);
-    // A standalone embed reads the slot's live card: one read, revision 3.
     const standalone = await readEmbedView(deps, replaced, {
         pins: { c1: C1_PIN },
         pinPolicy: 'follow',
@@ -806,7 +753,6 @@ test('an embed pinned to a revision the fresh share record no longer holds draws
     assert.equal(standalone.served['c1']?.shareRevision, 2);
     assert.deepEqual(sharedCardAddress(standalone, 'c1')?.pin, current);
 
-    // A Library artifact's embed shows the card as moved on, with no read.
     const library = await readEmbedView(deps, replaced, {
         pins: { c1: C1_PIN },
         pinPolicy: 'hold',
@@ -817,7 +763,6 @@ test('an embed pinned to a revision the fresh share record no longer holds draws
     assert.deepEqual([library.drawn, library.served, library.pins], [[], {}, undefined]);
     assert.deepEqual(cardsToFill(library, library.saved.widgets)?.cardIds, ['c2']);
 
-    // Each view logs its lost pin once, under its policy.
     assert.deepEqual(
         warn.mock.calls.map(({ arguments: [, fields] }) => fields),
         ['follow', 'hold'].map((policy) => ({
@@ -881,8 +826,6 @@ test("an embed's pinned card whose read fails for now stays held with its pin, a
         const view = await readEmbedView(deps, record, { pins: { c1: C1_PIN }, pinPolicy });
         const [chart] = view.saved.widgets;
 
-        // Neither drawn nor settled, so the browser asks for it on its pin,
-        // under the same policy.
         assert.deepEqual(view.drawn, [], pinPolicy);
         assert.deepEqual(view.unreadable, [], pinPolicy);
         assert.deepEqual(view.lost, [], pinPolicy);
@@ -928,9 +871,6 @@ for (const [label, named] of [
             [true, false],
         );
 
-        // Neither a refusal nor a reply of another frame is stored, so a
-        // second view with the same pin reads the pin again, and confirms the
-        // cached live card.
         const again = await readEmbedView(deps, record, {
             pins: { c1: C1_PIN },
             pinPolicy: 'follow',
@@ -942,8 +882,6 @@ for (const [label, named] of [
             [true, false, true, false],
         );
 
-        // A Library artifact's embed reads the pin alone and shows the card
-        // as moved on.
         const library = await readEmbedView(deps, record, {
             pins: { c1: C1_PIN },
             pinPolicy: 'hold',
@@ -958,7 +896,6 @@ for (const [label, named] of [
     });
 }
 
-// The slot's card on MOVED_FRAME with no series, so it draws nothing.
 const seriesless = () => {
     const body = slotCard(MOVED_FRAME) as ReturnType<typeof slotCard> & {
         resolved_payload: { component: { series: unknown[] } };
@@ -1012,7 +949,6 @@ test("a live card is its slot's card from dfo-apis, under the slot's ETag and ca
         assert.deepEqual(answer.card.payload.provenance.inputs, [served]);
         assert.equal(response.headers.get('etag'), ETAG);
         assert.equal(response.headers.get('cache-control'), 'no-cache');
-        // The one slot card read, with no credential.
         assert.deepEqual(
             slotReads(calls).map(({ path }) => path),
             ['/internal/presentation/shares/Ab3dEf7h/slots/1'],
@@ -1037,8 +973,6 @@ test("a live card's refresh joins the page's read of its slot that ran past the 
         waitUntil: (late) => pending.push(late),
     });
 
-    // The page left the card to the browser, whose refresh lands while the
-    // page's read runs on.
     assert.deepEqual(view.drawn, []);
 
     const answer = await (await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot)).json();
@@ -1052,7 +986,6 @@ test("a live card's refresh joins the page's read of its slot that ran past the 
     );
     assert.deepEqual(answer.card.payload.provenance.inputs, [MOVED_FRAME]);
 
-    // Once the read has settled, a refresh reads the slot itself.
     await slotRefreshResponse(deps, 'Ab3dEf7h', 1, checkSlot);
 
     assert.equal(slotReads(calls).length, 2);
@@ -1117,7 +1050,6 @@ test('a card route with no slot, or a slot dfo-apis does not have, is 404', asyn
             'slot 0',
             await slotDataResponse(deps, 'Ab3dEf7h', new URLSearchParams({ slot: '0' }), checkSlot),
         ],
-        // The share shows no card from slot 2.
         ['slot 2', await slotRefreshResponse(deps, 'Ab3dEf7h', 2, checkSlot)],
         [
             'no such share',
@@ -1134,8 +1066,6 @@ test('a card route with no slot, or a slot dfo-apis does not have, is 404', asyn
         assert.equal((await response.json()).code, 'not_found', name);
     }
 
-    // The share shows no card from slot 2, and the other shares hold none,
-    // so no slot is read.
     assert.deepEqual(slotReads(calls), []);
 });
 
@@ -1148,7 +1078,6 @@ test("a card share's later slot is served by neither card route, pinned or not",
         })),
     };
     const { deps, calls } = depsOf(record);
-    // dfo-apis serves slot 2's card and rows as it serves slot 1's.
     const shares: SharesBackend = {
         ...deps.shares,
         ...storeFetches(async (input, init) => {
@@ -1188,7 +1117,6 @@ test("a card share's later slot is served by neither card route, pinned or not",
     );
     assert.deepEqual(slotReads(calls), []);
 
-    // Control: slot 1, which the share shows, is served.
     const shown = await slotRefreshResponse(twoSlots, record.id, 1, check);
 
     assert.equal(shown.status, 200);
@@ -1224,10 +1152,8 @@ test('a slot the cached share lacks is checked against a fresh read of the share
         nextCache.revalidateTag(shareCacheTag(id));
     });
 
-    // The cache holds the share with slots 1 and 2.
     assert.equal(await check(shares, 1, null), null);
     await new Promise((resolve) => setTimeout(resolve, 5));
-    // dfo-apis' share gains slot 3 after the cache read it.
     record.slots.push({
         slot: 3,
         card: { component_id: 'cmp_a0000000', revision: 2, frame: DATASET_FRAME },
@@ -1240,7 +1166,6 @@ test('a slot the cached share lacks is checked against a fresh read of the share
         slotReads(calls).map(({ path }) => path),
         [`/internal/presentation/shares/${record.id}/slots/3`],
     );
-    // The fresh read found the slot, so the share's entries expire once.
     assert.deepEqual(expired, [record.id]);
 });
 
@@ -1255,11 +1180,9 @@ test("a card share's other slots, and a slot past the most a share holds, make n
     const { deps, calls } = depsOf(record);
     const check = cachedSlotCheck(record.id, () => assert.fail('nothing expires'));
 
-    // A slot past 24 reads nothing, cached or not.
     assert.deepEqual(await check(deps.shares, 999, null), { code: 'not_found', status: 404 });
     assert.deepEqual(calls, []);
 
-    // The cache holds the card share; its slot 2 answers from the cache.
     assert.equal(await check(deps.shares, 1, null), null);
     await new Promise((resolve) => setTimeout(resolve, 5));
     calls.length = 0;
@@ -1267,9 +1190,6 @@ test("a card share's other slots, and a slot past the most a share holds, make n
     assert.deepEqual(await check(deps.shares, 2, null), { code: 'not_found', status: 404 });
     assert.deepEqual(calls, []);
 
-    // A card share whose slot 1 is empty draws its first filled slot, slot 2,
-    // on its page and embed. The check passes slot 2 and answers slots 1 and
-    // 3 from the cache.
     nextCache.clear();
 
     const emptyFirst: ShareRecord = {
@@ -1348,7 +1268,6 @@ test("a pinned card's refresh reads a snapshot pin's slot once without naming it
     })}`;
     const refusal = (status: number, code: string) => () =>
         Response.json({ code, retryable: false }, { status });
-    // A slot that serves MOVED_FRAME, whose pinned read answers `named`.
     const movedOn =
         (named: () => Response) =>
         ({ path }: Call): Response =>
@@ -1358,7 +1277,6 @@ test("a pinned card's refresh reads a snapshot pin's slot once without naming it
     // Each row: the slot's replies, the pin policy the URL names, the reads
     // made, and the answer's status, with its code for an error.
     for (const [label, reply, pinPolicy, reads, expected] of [
-        // A snapshot's record pin, read once and never named to dfo-apis.
         [
             'a snapshot slot that serves the pin',
             () => Response.json(slotCard(DATASET_FRAME)),
@@ -1380,7 +1298,6 @@ test("a pinned card's refresh reads a snapshot pin's slot once without naming it
             [unpinned],
             'backend_invalid',
         ],
-        // A standalone embed's live pin, read on the pin.
         [
             'a live pin the slot serves',
             movedOn(() => Response.json(slotCard(DATASET_FRAME))),
@@ -1417,8 +1334,6 @@ test("a pinned card's refresh reads a snapshot pin's slot once without naming it
             [pinned, unpinned],
             'service_unavailable',
         ],
-        // A Library artifact's live pin: read on the pin alone, a refusal
-        // the card's error.
         [
             'a held live pin the slot serves',
             movedOn(() => Response.json(slotCard(DATASET_FRAME))),
@@ -1465,8 +1380,6 @@ test("a pinned card's refresh reads a snapshot pin's slot once without naming it
 
             assert.equal(answer.status, expected, label);
             assert.deepEqual(answer.card.payload.provenance.inputs, [frame], label);
-            // The frame the slot drew the card on, which the browser's
-            // reference of the card names.
             assert.deepEqual([answer.frame, answer.freshness], [frame, 'current'], label);
         } else {
             assert.deepEqual([answer.status, answer.code], ['error', expected], label);
@@ -1474,8 +1387,6 @@ test("a pinned card's refresh reads a snapshot pin's slot once without naming it
         }
     }
 
-    // A fault of the site's own in the pinned read is thrown, with no
-    // fallback read.
     const { deps, calls } = depsOf(recordOf('live'));
 
     // The share's cards are cached, so the pinned read is the first to name
@@ -1551,7 +1462,6 @@ test("a live card's rows come from the slot data route in the format and bundle 
         [{ format: 'csv', bundle: 'true' }, 'format=csv&bundle=true'],
         [{ format: 'xlsx', bundle: 'false' }, 'format=xlsx&bundle=false'],
         [{ format: 'xlsx', bundle: 'true' }, 'format=xlsx&bundle=true'],
-        // The components route's default, a CSV bundle, is sent explicitly.
         [{}, 'format=csv&bundle=true'],
         [{ format: 'parquet' }, 'format=parquet&bundle=true'],
     ];
@@ -1574,7 +1484,6 @@ test("a live card's rows come from the slot data route in the format and bundle 
                 `/internal/presentation/shares/Ab3dEf7h/slots/1/data?${expected}`,
                 name,
             );
-            // Never the stored revision's export, and no credential.
             assert.ok(
                 calls.every(
                     ({ path, headers }) =>
@@ -1612,7 +1521,6 @@ test("dfo-apis' refusal of a live card's format or bundle comes back as a proble
     assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 
-// A share whose slot data route answers `file`.
 const fileDeps = (file: () => Response): SlotDeps => {
     const { deps } = depsOf(recordOf('live'));
 
@@ -1852,7 +1760,6 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
         },
     };
 
-    // A body that sends a chunk every 30 seconds for 9.5 minutes completes.
     const steady = await slotDataResponse(streaming, 'Ab3dEf7h', query, shown);
     const steadyText = steady.text();
 
@@ -1866,8 +1773,6 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
     assert.equal(await steadyText, 'P'.repeat(19));
     assert.equal(signals[0]!.aborted, false);
 
-    // A body that stalls after its headers errors once the wait runs out,
-    // and its read upstream is aborted.
     const stalled = await slotDataResponse(streaming, 'Ab3dEf7h', query, shown);
     let failed: unknown;
 
@@ -1884,8 +1789,6 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
     assert.equal((failed as DOMException | undefined)?.name, 'TimeoutError');
     assert.equal(signals[1]!.aborted, true);
 
-    // A body that keeps coming errors at ten minutes, and its read upstream
-    // is aborted.
     const endless = await slotDataResponse(streaming, 'Ab3dEf7h', query, shown);
     let cut: unknown;
 
@@ -1907,7 +1810,6 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
     assert.equal((cut as DOMException | undefined)?.name, 'TimeoutError');
     assert.equal(signals[2]!.aborted, true);
 
-    // Headers that do not come by the deadline time out.
     const late = slotDataResponse(
         {
             shares: {
@@ -1928,7 +1830,6 @@ test("a streamed data file's deadline covers dfo-apis' headers, and then each wa
         shown,
     );
 
-    // The check runs before the file's read starts.
     await settle();
     t.mock.timers.tick(36_000);
 
@@ -1957,14 +1858,11 @@ test('a data file read whole answers 502 for a body cut off before its end', asy
 test("a live pin's check uses a cached frame only of the card the share's entry holds", async () => {
     const pin = { card: { component_id: 'cmp_a0000000', revision: 2 }, frame: DATASET_FRAME };
     const record = recordOf('live');
-    // The check reads the card on the pin, and the cache keeps it.
     const before = depsOf(record);
 
     assert.equal(await checkSlot(before.deps.shares, 1, pin), null);
     assert.equal(slotReads(before.calls).length, 1);
 
-    // A replace puts revision 3 in the slot. Once the share's entry is read
-    // again, it names revision 3, and dfo-apis no longer serves the pin.
     for (const key of nextCache.stored.keys()) {
         if (key.includes('library-share-cards')) {
             nextCache.stored.delete(key);
@@ -1977,7 +1875,6 @@ test("a live pin's check uses a cached frame only of the card the share's entry 
             : Response.json(slotCard(DATASET_FRAME, 3)),
     );
 
-    // The cached frame of revision 2 serves nothing: dfo-apis answers.
     assert.deepEqual(await checkSlot(after.deps.shares, 1, pin), {
         code: 'frame_not_served',
         status: 404,
@@ -2013,7 +1910,6 @@ test("a card's data file names a pin of all four values to dfo-apis, reads the c
         ['/internal/presentation/shares/Ab3dEf7h', cardRead, fileRead],
     );
 
-    // A second download confirms the cached card, then reads the file.
     calls.length = 0;
     assert.equal((await download()).status, 200);
     assert.deepEqual(
@@ -2047,8 +1943,6 @@ test("a card's data file names a pin of all four values to dfo-apis, reads the c
     assert.equal(calls.length, 0);
 });
 
-// The slot's card on DATASET_FRAME with every value missing, so it draws no
-// rows.
 const rowless = () => {
     const body = slotCard(DATASET_FRAME) as ReturnType<typeof slotCard> & {
         resolved_payload: { component: { series: { points: { value: number | null }[] }[] } };
@@ -2086,7 +1980,6 @@ for (const [label, mode, served, revision, expected, slotReply] of [
         'live',
         DATASET_FRAME,
         '2',
-        // A load that draws no rows is a lasting answer, kept like a drawn one.
         { status: 404, code: 'not_found', retryable: false, cardReads: 1, stored: true },
         rowless,
     ],
@@ -2149,13 +2042,11 @@ test('a failed data file read answers under the status it calls for, and says wh
         [429, '30', true],
         [502, null, false],
         [502, null, true],
-        // An unreadable reply that states nothing is worth another call.
         [502, null, true],
         [502, null, false],
     ]);
 });
 
-// A live share's create body: chart c1 in slot 0 and table c2 in slot 1.
 const liveBody = (cards: CreateShareBody['cards']): Pick<CreateShareBody, 'cards' | 'payload'> => ({
     cards,
     payload: {
@@ -2163,8 +2054,6 @@ const liveBody = (cards: CreateShareBody['cards']): Pick<CreateShareBody, 'cards
     },
 });
 
-/** A dfo-apis whose component reads answer by component id; a component
- *  left out answers 404. */
 const readsOf = (answers: Record<string, () => Response>): { deps: SlotDeps; paths: string[] } => {
     const paths: string[] = [];
     const fetcher: typeof fetch = async (input) => {
@@ -2343,7 +2232,6 @@ test("a published share's page reads its data cards back in the order publish ci
 
         assert.ok(!('unslotted' in body));
 
-        // The share as dfo-apis stores and serves it.
         const stored: SharesBackend = {
             base: APIS,
             nameCaller: () => {},

@@ -17,10 +17,7 @@ type Context = { params: Promise<{ id: string }> };
 
 const noSuchShare = (): Response => missingProblem('There is no such share.');
 
-// GET /api/share/<id> → a search share's references ({ mode, query, refs }).
-// Public, like the link itself; Studio shares render server-side on
-// /s/<id> and never come through here.
-// A failed read of dfo-apis answers a problem document with its code.
+// For search shares, public like the link itself. /s/<id> renders Studio shares.
 export const GET = async (_request: Request, { params }: Context) => {
     const { id } = await params;
     let found: Awaited<ReturnType<typeof getSearchShare>> = null;
@@ -42,10 +39,8 @@ export const GET = async (_request: Request, { params }: Context) => {
     return NextResponse.json(found, { headers: { 'Cache-Control': 'no-store' } });
 };
 
-// An owner's write to their own share in dfo-apis, with the write token the
-// site kept when they made it. A share that does not exist, one the caller
-// holds no token for, and a guest's share all answer 404, so the answer does
-// not reveal which ids are taken.
+// A missing share, another owner's and a guest's all answer 404, so the answer does not reveal
+// which ids are taken.
 const ownerWrite = async (
     request: Request,
     { params }: Context,
@@ -115,11 +110,8 @@ const ownerWrite = async (
     }
 };
 
-// PATCH /api/share/<id> { mode: 'snapshot' } → { id, mode }
-// Switches the caller's live canvas or card share to snapshot under the same
-// URLs: each slot keeps the data it serves now. A snapshot answers as it is.
-// A snapshot cannot be switched to live. A search or conversation share
-// answers 400 `unsupported_kind`.
+// Switches a live share to snapshot: each slot keeps the data it serves at the switch. A snapshot
+// cannot be switched back. Other kinds answer 400 `unsupported_kind`.
 export const PATCH = async (request: Request, context: Context) => {
     const body = (await request.json().catch(() => null)) as { mode?: unknown } | null;
 
@@ -132,7 +124,5 @@ export const PATCH = async (request: Request, context: Context) => {
     );
 };
 
-// DELETE /api/share/<id> → 204
-// Takes down the caller's share, of any kind.
 export const DELETE = async (request: Request, context: Context) =>
     ownerWrite(request, context, 'delete', () => new NextResponse(null, { status: 204 }));

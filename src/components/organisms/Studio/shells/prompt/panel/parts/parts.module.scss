@@ -1,11 +1,8 @@
 @use "mixins" as *;
 @use "../../textFloor" as *;
 
-// The session panel's shared parts. The panel sits on the page colour with
-// no surface of its own; rows take the wash on hover, on keyboard focus and
-// while what they open is open. Type roles: section labels DM Mono 11/16 500
-// stone; counts DM Mono 11 gray-2600 (5.7:1 on the page colour); text Outfit
-// 13/18 charcoal; small values and tags DM Mono 11 stone.
+// The session panel's shared parts. Rows take the wash on hover, on keyboard focus and while what
+// they open is open. Counts are gray-2600, which has a contrast of 5.7:1 on the page colour.
 
 .root {
     --sp-wash: var(--color-media-bg);
@@ -71,8 +68,6 @@
     white-space: nowrap;
 }
 
-// ---- sections
-
 .section {
     display: flex;
     flex-direction: column;
@@ -120,8 +115,6 @@
     padding-inline: rem(8);
 }
 
-// ---- text buttons
-
 .textButton {
     flex-shrink: 0;
     align-self: flex-start;
@@ -162,8 +155,6 @@
     cursor: default;
 }
 
-// ---- chevrons
-
 .chev {
     display: inline-flex;
     flex-shrink: 0;
@@ -191,8 +182,6 @@
     rotate: 0deg;
 }
 
-// ---- folds
-
 .fold {
     display: inline-flex;
     align-self: flex-start;
@@ -216,7 +205,7 @@
     }
 }
 
-// ---- status marks: status never rests on colour alone
+// Status never rests on colour alone.
 
 .mark {
     position: relative;
@@ -295,8 +284,6 @@
     }
 }
 
-// ---- chips
-
 .chips {
     display: flex;
     flex-wrap: wrap;
@@ -344,10 +331,6 @@
     color: var(--color-stone);
 }
 
-// ---- label and value pairs
-
-// One label column as wide as the longest label, at most 96 px, shared by
-// every row, so the values take the rest of the width.
 .pairs {
     display: grid;
     grid-template-columns: fit-content(rem(96)) minmax(0, 1fr);
@@ -362,7 +345,6 @@
     gap: rem(6) rem(8);
 }
 
-// A long label takes the row's width, with its value under it.
 .pair[data-stacked] {
     display: flex;
     flex-direction: column;
@@ -377,8 +359,6 @@
     color: var(--color-stone);
 }
 
-// A row's action floats at the right of the value's first line; the value's
-// later lines run under it at the full width.
 .pairValue {
     display: flow-root;
 }
@@ -391,8 +371,6 @@
 .pairBelow {
     grid-column: 1 / -1;
 }
-
-// ---- icon actions
 
 .act {
     display: inline-flex;
@@ -461,8 +439,6 @@
     border: 1px solid var(--color-sage);
 }
 
-// ---- pages
-
 .page {
     display: flex;
     flex-direction: column;
@@ -475,12 +451,10 @@
     }
 }
 
-// The back row sticks to the top of the scroller on the panel's own ground,
-// with a hairline under it at rest and while scrolled. Its negative margins
-// cover the scroller's 14 px padding, so rows scrolling under it stay
-// hidden; sticky offsets count from the scroller's content edge, so `top`
-// takes back that padding. A short fade under the hairline keeps a row that
-// slides beneath it from touching the line.
+// The negative margins cover the scroller's 14 px padding, so rows scrolling under the back row
+// stay hidden. Sticky offsets count from the scroller's content edge, so `top` takes back that
+// padding. A short fade under the hairline keeps a row that slides beneath it from touching the
+// line.
 .backRow {
     position: sticky;
     top: rem(-14);
@@ -501,8 +475,6 @@
     }
 }
 
-// Outfit, as the design draws it. A parent title longer than the row ends in
-// an ellipsis after its last whole word, and a source's name wraps in full.
 .back {
     display: flex;
     align-items: center;

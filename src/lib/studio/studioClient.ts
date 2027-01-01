@@ -1,12 +1,9 @@
 /**
- * Studio v1 transport: POST + SSE against the harness's `/api/studio/*`
- * routes, through our own Next proxy (same-origin, and the proxy adds the
- * bearer). Each `data:` line is one frame. Each `:`-prefixed keep-alive
- * comment goes to `onKeepAlive`, the page's sign that a quiet stream is still
- * open. A stream ends on `done`, on a pausing frame (`plan.proposed` or
- * `elicitation.request`, answered via `runInterrupt`) or on an `error` frame.
- * Transport failures surface as a synthetic `error` frame, so the UI has one
- * failure path.
+ * Studio v1 transport: POST + SSE against the harness's `/api/studio/*` routes, through the site's
+ * proxy, which adds the bearer. A stream ends on `done`, on a pausing frame (`plan.proposed` or
+ * `elicitation.request`, answered via `runInterrupt`) or on an `error` frame. Transport failures
+ * surface as a synthetic `error` frame, so the UI has one failure path. A `:` comment is a
+ * keep-alive, the page's sign that a quiet stream is still open.
  */
 
 import { COMPONENT_ID } from '../components/paths.ts';
@@ -44,18 +41,13 @@ import { isTextTooLong, TEXT_TOO_LONG_MESSAGE } from './interruptText.ts';
 import { type LiveCard, periodFieldsOf } from './liveBackend.ts';
 import { describedPayload } from './payload.ts';
 
-/**
- * How long the page waits on a stop: a cancelled stream may run on this long
- * before the client closes it, and the cancel request is dropped after the
- * same time. The harness ends a cancelled stream within about 5 s.
- */
+/** The harness ends a cancelled stream within about 5 s. */
 export const STOP_GRACE_MS = 10_000;
 
 /**
- * How long the page waits on a stop of a plan-card switch. The harness reads
- * a stopped switch's stream on for up to its `SWITCH_REOFFER_SECONDS` (10 s)
- * to re-offer the plan, so this grace is that window plus 5 s for the
- * re-offer to arrive. A shorter one would close the stream on a live pause.
+ * How long the page waits on a stop of a plan-card switch. The harness can take 5 s to read the
+ * Stop on another instance, then re-offers the plan on the same stream. A shorter grace would close
+ * the stream on a live pause.
  */
 export const SWITCH_STOP_GRACE_MS = 15_000;
 
@@ -69,20 +61,14 @@ const transportError = (detail: string): StudioFrame => ({
     } as ToolError,
 });
 
-/** A problem document the site proxy answered with itself
- *  (src/lib/proxy/problem). It carries the `code`, the status of a harness
- *  that answered before the relay failed (`upstream_status`, null when the
- *  harness was not reached), and the Retry-After seconds. */
+/** A problem document the site proxy answered with itself. `upstreamStatus` is the status of a
+ *  harness that answered before the relay failed, null when it was not reached. */
 export type ProxyProblem = {
     code: string;
     upstreamStatus: number | null;
     retryAfterSeconds: number | null;
 };
 
-/** An HTTP refusal of a stream request: its status, the body's `detail`
- *  when it has one, the harness's ToolError when the body is one (with
- *  `current_plan` on a stale plan answer), and `proxy` when the site proxy
- *  refused the request itself. */
 export type StreamRefusal = {
     status: number;
     detail: string | null;
@@ -90,12 +76,8 @@ export type StreamRefusal = {
     proxy?: ProxyProblem;
 };
 
-/** The response header every Studio stream names its turn's index in, from
- *  1. A refused request carries none. */
 export const TURN_INDEX_HEADER = 'x-dfo-turn-index';
 
-/** The turn index a stream's response names in TURN_INDEX_HEADER, or null
- *  when it names none or no positive integer. */
 export const turnIndexOf = (headers: Headers): number | null => {
     const value = headers.get(TURN_INDEX_HEADER);
     const index = value !== null && /^\d+$/.test(value) ? Number(value) : 0;
@@ -103,24 +85,16 @@ export const turnIndexOf = (headers: Headers): number | null => {
     return index > 0 ? index : null;
 };
 
-/** What a stream reports to its caller. `onTurnIndex` hears the index of the
- *  turn an accepted stream carries, before its first frame. `onRefusal` sees
- *  an HTTP refusal, and `onUnreachable` a request that got no response at
- *  all (the fetch rejected), before the stream would report either as an
- *  `error` frame. Each returns true when it has dealt with it. `onBusyWait`
- *  hears the seconds a request waits because another stream holds the
- *  conversation (whileBusy), and null when the wait is over and the request
- *  goes again. Between the two the page holds no stream. */
+/** `onRefusal` and `onUnreachable` return true when they have dealt with it, and no `error` frame
+ *  follows. `onBusyWait` hears the seconds a request waits because another stream has the
+ *  conversation, and null when it goes again. */
 export type StreamHandlers = {
     onFrame: (frame: StudioFrame) => void;
     onTurnIndex?: (index: number) => void;
     onKeepAlive?: () => void;
     onBusyWait?: (seconds: number | null) => void;
     onRefusal?: (refusal: StreamRefusal) => boolean;
-    // `detail` is the failed fetch's message.
     onUnreachable?: (detail: string) => boolean;
-    // A state read found the conversation begun afresh under its id, so the
-    // stream's turn belongs to a session the harness dropped (carryOnTurn).
     onSessionGone?: () => void;
 };
 
@@ -132,7 +106,6 @@ const asToolError = (body: unknown): PlanRevisionStaleError | null =>
         ? (body as ToolError)
         : null;
 
-// The proxy's problem documents carry a `code` and no harness `error`.
 const asProxyProblem = (body: unknown, headers: Headers): ProxyProblem | null => {
     if (body === null || typeof body !== 'object' || 'error' in body) {
         return null;
@@ -194,9 +167,7 @@ const streamStudio = async (
             if (typeof parsed.detail === 'string') {
                 detail = parsed.detail;
             }
-        } catch {
-            // Non-JSON body — the status line stands.
-        }
+        } catch {}
 
         if (
             !res.ok &&
@@ -239,9 +210,7 @@ const streamStudio = async (
 
             try {
                 onFrame(JSON.parse(payload) as StudioFrame);
-            } catch {
-                // A garbled line — skip it rather than kill the stream.
-            }
+            } catch {}
         }
     };
 
@@ -267,19 +236,14 @@ const streamStudio = async (
     }
 };
 
-/** The question forms and frames the Studio renders, sent on every turn and
- *  answer. */
 export const CLIENT_FEATURES: ClientFeature[] = ['unit_question', 'multi_select', 'session_title'];
 
-/** What a page asks of every stream it starts. `holdRemovals` asks the
- *  harness to hold a removal's `composition.updated` until after the turn's
- *  next drawing line. A page that leaves it out sends the body without the
- *  member. */
+/** `holdRemovals` asks the harness to hold a removal's `composition.updated` until after the turn's
+ *  next drawing line. */
 export type StreamAsk = { holdRemovals?: boolean };
 
 const askOf = ({ holdRemovals }: StreamAsk = {}) => (holdRemovals ? { hold_removals: true } : {});
 
-/** The members a message turn may carry beside its message. */
 export type TurnExtras = Partial<
     Pick<
         TurnRequest,
@@ -293,9 +257,6 @@ export type TurnExtras = Partial<
     >
 >;
 
-/** The members a question handed over from Get Data carries: the seeds
- *  of the datasets the reader saw there, and the example its text came
- *  from (handoffPromptSource). */
 export const handoffExtras = (
     seeds: Seed[] | null | undefined,
     source: PromptSource | undefined,
@@ -304,7 +265,6 @@ export const handoffExtras = (
     ...(source && { prompt_source: source }),
 });
 
-/** Start (or continue) a turn. */
 export const runTurn = (
     conversationId: string,
     message: string,
@@ -328,8 +288,6 @@ export const runTurn = (
         signal,
     );
 
-/** Run a turn from a clicked `apply_choice` chip: the chip's choice, option,
- *  turn and reading, copied as offered, and no message. */
 export const runApplyChoice = (
     conversationId: string,
     { choice_id, option_id, turn, spec_id }: ApplyChoice,
@@ -351,8 +309,6 @@ export const runApplyChoice = (
         signal,
     );
 
-/** Run a turn that moves a card to another unit: the card, the reading it
- *  shows, the turn that drew it and the unit, and no message. */
 export const runApplyUnit = (
     conversationId: string,
     { component_id, spec_id, turn, unit }: ApplyUnit,
@@ -374,8 +330,6 @@ export const runApplyUnit = (
         signal,
     );
 
-/** Run a turn that changes a card's years or places: the card, the reading
- *  its offer names and the change, and no message. */
 export const runApplyChange = (
     conversationId: string,
     { component_id, spec_id, change }: ApplyChange,
@@ -397,7 +351,6 @@ export const runApplyChange = (
         signal,
     );
 
-/** Answer a pause; the response is a NEW stream continuing the same turn. */
 export const runInterrupt = (
     conversationId: string,
     interruptId: string,
@@ -424,8 +377,7 @@ export const runInterrupt = (
         signal,
     );
 
-/** Carry on the conversation's open turn `turnIndex`, which is running with
- *  no stream holding it; the response is a new stream continuing the turn. */
+/** Carries on the open turn `turnIndex`, which is running with no stream reading it. */
 export const runResume = (
     conversationId: string,
     turnIndex: number,
@@ -446,27 +398,15 @@ export const runResume = (
         signal,
     );
 
-/**
- * The seconds to wait before asking again when `refusal` says another stream
- * holds the conversation (409 `transient_unavailable`), or null for any other
- * refusal. The wait is at least a second, so a lease about to lapse is not
- * asked about in a tight loop.
- */
+/** At least a second, so a lease about to lapse is not asked about in a tight loop. */
 export const busyRetryAfter = (refusal: StreamRefusal): number | null =>
     refusal.status === 409 && refusal.error?.error === 'transient_unavailable'
         ? Math.max(1, refusal.error.retry_after_seconds ?? 1)
         : null;
 
-/** The longest wait a converting conversation's retry takes, in seconds. */
 export const CONVERTING_WAIT_CAP_SECONDS = 30;
 
-/**
- * The seconds to wait before asking again when `refusal` says the
- * conversation is being converted (503 `transient_unavailable`,
- * `constraint_id: "conversation_converting"`), or null for any other
- * refusal. The wait is at least a second and at most
- * CONVERTING_WAIT_CAP_SECONDS. Callers retry once.
- */
+/** For a conversation that is being converted. Callers retry once. */
 export const convertingRetryAfter = (refusal: StreamRefusal): number | null =>
     refusal.status === 503 &&
     refusal.error?.error === 'transient_unavailable' &&
@@ -474,31 +414,20 @@ export const convertingRetryAfter = (refusal: StreamRefusal): number | null =>
         ? Math.min(CONVERTING_WAIT_CAP_SECONDS, Math.max(1, refusal.error.retry_after_seconds ?? 1))
         : null;
 
-/** Whether `refusal` says the conversation cannot be converted and so cannot
- *  be opened (503 `capability_unavailable`, `constraint_id:
- *  "conversation_unconvertible"`). Asking again changes nothing. */
 export const isConversationUnconvertible = (refusal: StreamRefusal): boolean =>
     refusal.status === 503 &&
     refusal.error?.error === 'capability_unavailable' &&
     refusal.error.constraint_id === 'conversation_unconvertible';
 
 /**
- * Where a stream's request stands, which decides what Stop does
- * (stopAction). `unsent`: the request has not started, or it sleeps in
- * whileBusy because another stream holds the conversation. `sent`: a send is
- * on its way and the harness has not answered it. `admitted`: the harness
- * named the stream's turn (`onTurnIndex`) or sent a frame.
+ * `unsent` includes a request that sleeps in `whileBusy`. `admitted`: the harness named the turn or
+ * sent a frame.
  */
 export type RequestPhase = 'unsent' | 'sent' | 'admitted';
 
 /**
- * What Stop does to a stream. `cancel` says when the harness is asked to
- * cancel the turn: `now`, `on-admit` (once the response names the turn), or
- * `none`. `abort` says when the request is closed: `now`, or `after-grace`,
- * reading the stream until the harness ends it (STOP_GRACE_MS). `refunded`
- * marks the prompt of a `metered` request (a POST turn) the site's meter
- * gives back, since a turn the harness never admitted was refused or never
- * sent.
+ * `on-admit` cancels once the response names the turn. `after-grace` reads the stream until the
+ * harness ends it. `refunded` marks a prompt the site's meter gives back.
  */
 export type StopAction = {
     cancel: 'now' | 'on-admit' | 'none';
@@ -507,14 +436,10 @@ export type StopAction = {
 };
 
 /**
- * What Stop does in `phase` (see RequestPhase). An admitted turn is
- * cancelled at once. A sent request is left open: a harness that admits it
- * after the client has gone holds the turn open with no stream, so the
- * cancel goes out once the response names the turn, and a refusal gives the
- * prompt back then. An unsent request ends at once with no cancel, since the
- * turn running may be another stream's. Stop is for the turn the page shows,
- * so on a page that watches another tab's turn it cancels that turn. The
- * cancel names the turn where the harness named it (cancelTurn).
+ * A sent request is left open: a harness that admits it after the client has gone keeps the turn
+ * open with no stream, so the cancel goes out once the response names the turn. An unsent request
+ * ends with no cancel, since the turn running may be another stream's. On a page that watches
+ * another tab's turn, Stop cancels that turn.
  */
 export const stopAction = ({
     phase,
@@ -534,18 +459,11 @@ export const stopAction = ({
 };
 
 /**
- * `handlers` with a record of where the request stands (`phase`), the turn
- * the harness named for it (`turnIndex`, null until named), and what a Stop
- * does to it. The caller calls `start` as the request starts, and `stop` on
- * Stop, which returns the StopAction to carry out. A Stop while the request
- * was `sent` is decided again when the harness answers: `onStopChange`
- * hears the action for `admitted` once the response names the turn, by
- * which time `turnIndex` names it, and the one for `unsent` when the answer
- * is to wait while another stream holds the conversation (whileBusy). A
- * stream that carries on turn `admittedTurn`, which the harness admitted
- * already (a reopened page's), starts `admitted` with that turn. Its Stop
- * then cancels at once. A later frame may come after another turn has
- * begun, so a cancel deferred to it could name the wrong turn.
+ * `handlers` with a record of where the request stands and what a Stop does to it. A Stop while the
+ * request was `sent` is decided again when the harness answers, and `onStopChange` hears the new
+ * action. A stream that carries on `admittedTurn` starts `admitted`, so its Stop cancels at once: a
+ * later frame may come after another turn has begun, and a cancel deferred to it could name the
+ * wrong turn.
  */
 export const watchAdmission = (
     handlers: StreamHandlers,
@@ -562,7 +480,6 @@ export const watchAdmission = (
 } => {
     let phase: RequestPhase = 'unsent';
     let turnIndex = admittedTurn;
-    // Set by a Stop that waits on the harness's answer to decide again.
     let waiting: { metered: boolean } | null = null;
 
     const enter = (next: RequestPhase) => {
@@ -610,12 +527,9 @@ export const watchAdmission = (
     };
 };
 
-/** Whether a turn request naming `after_turn` was refused because a later
- *  turn began first (409 `edit_conflict`, `constraint_id: "turn_moved"`). */
 export const isTurnMoved = (refusal: StreamRefusal): boolean =>
     refusal.status === 409 && refusal.error?.constraint_id === 'turn_moved';
 
-/** Resolves after `ms`, or rejects with an AbortError when `signal` aborts. */
 export const abortableSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
     new Promise((resolve, reject) => {
         const aborted = () => {
@@ -635,12 +549,8 @@ export const abortableSleep = (ms: number, signal?: AbortSignal): Promise<void> 
     });
 
 /**
- * Run the stream request `run` and, while the harness answers that another
- * stream holds the conversation (busyRetryAfter), wait the seconds it names
- * and send it again. `handlers.onBusyWait` hears each wait start and end. A
- * `signal` aborted during a wait rejects with an AbortError and sends
- * nothing more. Any other refusal goes to `handlers.onRefusal` as usual,
- * and the busy answer ends in the wait.
+ * Waits and asks again while another stream has the conversation. A `signal` aborted during a wait
+ * rejects with an AbortError and sends nothing more.
  */
 export const whileBusy = async (
     run: (handlers: StreamHandlers) => Promise<void>,
@@ -650,11 +560,9 @@ export const whileBusy = async (
         sleep = abortableSleep,
     }: { sleep?: (ms: number, signal?: AbortSignal) => Promise<void> } = {},
 ): Promise<void> => {
-    // A converting conversation is asked about once more, not until it is done.
     let converted = false;
 
     for (;;) {
-        // Set by the refusal handler during `run`.
         let wait: number | null = null;
 
         await run({
@@ -681,8 +589,6 @@ export const whileBusy = async (
     }
 };
 
-/** A refusal's body: the harness's ToolError when it is one, and the proxy's
- *  problem document when the site proxy refused the request itself. */
 const readRefusal = async (
     res: Response,
 ): Promise<{ error: PlanRevisionStaleError | null; proxy: ProxyProblem | null }> => {
@@ -695,9 +601,6 @@ const readRefusal = async (
     }
 };
 
-/** Whether a refusal says the harness holds no conversation under the id it
- *  names (404 `not_found` at `/conversation_id`): the harness session behind
- *  the page is gone. The proxy's own 404 carries no pointer. */
 export const isSessionGone = ({
     status,
     error,
@@ -707,8 +610,6 @@ export const isSessionGone = ({
 }): boolean =>
     status === 404 && error?.error === 'not_found' && error.pointer === '/conversation_id';
 
-/** Whether the proxy refused a guest's call about a conversation an account
- *  owns (401 SIGN_IN_REQUIRED). */
 export const isSignInRequired = ({
     status,
     proxy,
@@ -717,12 +618,8 @@ export const isSignInRequired = ({
     proxy?: ProxyProblem | null;
 }): boolean => status === 401 && proxy?.code === SIGN_IN_REQUIRED;
 
-/** A state read the harness or the proxy refused for a reason the page acts
- *  on: the harness holds no such conversation (`session_gone`), or the
- *  conversation is an account's and the caller is a guest
- *  (`sign_in_required`), or the conversation cannot be converted
- *  (`unconvertible`). `http` is the refusal as a stream request would
- *  have heard it, for a stream that reads the state (carryOnTurn). */
+/** A state read refused for a reason the page acts on. `http` is the refusal as a stream request
+ *  would have heard it, for a stream that reads the state. */
 export type StateRefusal = {
     refusal: 'session_gone' | 'sign_in_required' | 'unconvertible';
     http: StreamRefusal;
@@ -731,17 +628,8 @@ export type StateRefusal = {
 export const isStateRefusal = (answer: ConversationRead | StateRefusal): answer is StateRefusal =>
     'refusal' in answer;
 
-/** How many times readState asks while the answer is 503
- *  `transient_unavailable`. */
 export const STATE_READ_ATTEMPTS = 3;
 
-/**
- * The conversation as the harness holds it, with the closed turns after
- * `since`. A 503 `transient_unavailable`, from the harness or the proxy, is
- * asked again after the seconds it names, up to STATE_READ_ATTEMPTS times in
- * all. A refusal the page acts on is a StateRefusal. Null on any other
- * failure, the proxy's 404 for a conversation another account owns included.
- */
 export const readState = async (
     conversationId: string,
     since: number,
@@ -801,10 +689,7 @@ export const readState = async (
     }
 };
 
-/** The places a card's role can change to (`options`), or why they could not
- *  be read: `retry` says a later read may succeed (the harness or the proxy
- *  was unavailable, or no answer came), and `detail` is the harness's words
- *  for a refusal it gave. */
+/** `retry` says a later read may succeed. `detail` is the harness's words for a refusal it gave. */
 export type PlaceOptionsRead =
     | { kind: 'options'; options: PlaceOption[]; truncated: boolean }
     | {
@@ -815,10 +700,6 @@ export type PlaceOptionsRead =
           retry: boolean;
       };
 
-/** The places answer of GET /api/studio/places for `componentId` and `role`,
- *  narrowed: its options with a non-empty id and a label, and whether the
- *  list is cut. Null for an answer about another card or role, or without an
- *  options list. */
 export const placesOptionsOf = (
     body: unknown,
     componentId: string,
@@ -852,8 +733,7 @@ export const placesOptionsOf = (
     };
 };
 
-// The span a years offer may cover. A year outside it is a fault in the
-// frame, and a wider span would make the years picker list thousands of years.
+// A wider span would make the years picker list thousands of years.
 const FIRST_OFFER_YEAR = 1900;
 const LAST_OFFER_YEAR = 2200;
 
@@ -941,13 +821,8 @@ const placesOfferOf = (value: unknown): PlacesOffer[] => {
     ];
 };
 
-/** A frame's or stored card's `card_changes`, narrowed: a `window` with whole
- *  years inside 1900 to 2200, the drawn range inside the data's, one year
- *  when `single`, and `missing_years` whole years; each `places` entry with a
- *  string `role`, a boolean `multiple` and `chosen` places of string `id` and
- *  `label`, keeping a whole `max` of 1 or more and the non-blank forms of
- *  `label`. A part that fails is dropped and the others stand. Null without a
- *  `spec_id`. */
+/** A frame's or stored card's `card_changes`, narrowed. A part that fails is dropped and the others
+ *  stand. Null without a `spec_id`. */
 export const cardChangesOf = (value: unknown): CardChanges | null => {
     const record = asRecord(value);
     const specId = record?.['spec_id'];
@@ -964,19 +839,11 @@ export const cardChangesOf = (value: unknown): CardChanges | null => {
     };
 };
 
-// A read the caller aborted, which ends in silence. A timeout aborts with a
-// TimeoutError, which reads as no answer.
+// A read the caller aborted ends in silence. A timeout aborts with a TimeoutError, which reads as
+// no answer.
 const isAbort = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError';
 
-/**
- * Read the places role `role` of card `componentId` can change to. The read
- * spends no prompt. A status a retry can outlive (refusalRetryable) or no
- * answer may succeed later, unless the refusal says `do_not_retry`
- * (`capability_unavailable` from a deployment that lists no places); the
- * harness's other 4xx refusals (`scope_choice_stale` for a card off the canvas,
- * `change_not_offered` for a role it does not offer, `not_found` for the
- * conversation) will not.
- */
+/** Spends no prompt. A refusal that says `do_not_retry` is final whatever its status. */
 export const runPlaceOptions = async (
     conversationId: string,
     componentId: string,
@@ -997,7 +864,6 @@ export const runPlaceOptions = async (
     } catch (error) {
         if (isAbort(error)) throw error;
 
-        // No answer, or none before the signal's timeout.
         console.warn('places read failed', { componentId, role, error });
 
         return { kind: 'failed', status: null, code: null, detail: null, retry: true };
@@ -1032,7 +898,6 @@ export const runPlaceOptions = async (
     const { error, proxy } = await readRefusal(res);
     const converting = convertingRetryAfter({ status: res.status, detail: null, error });
 
-    // A converting conversation is read once more after the wait it names.
     if (converting !== null && !converted) {
         await sleep(converting * 1000, signal);
 
@@ -1048,8 +913,6 @@ export const runPlaceOptions = async (
     };
 };
 
-/** A canvas edit the harness or the proxy refused: the response's status,
- *  and its body as readRefusal reads it. */
 export class CompositionRefusal extends Error {
     readonly status: number;
     readonly error: ToolError | null;
@@ -1064,26 +927,18 @@ export class CompositionRefusal extends Error {
     }
 }
 
-/** Whether a refused canvas edit names a card the composition holds no block
- *  for (404 `not_found` at `/operations/component_id`). For a `remove`, the
- *  harness has taken the card off already, or never held it. */
+/** For a `remove`, the harness has taken the card off already, or never had it. */
 export const isNoBlock = (refusal: CompositionRefusal): boolean =>
     refusal.status === 404 &&
     refusal.error?.error === 'not_found' &&
     refusal.error.pointer === '/operations/component_id';
 
-/** Whether a refused canvas edit named a revision the composition has moved
- *  past (409 `edit_conflict`, retry `refresh_then_retry`, no constraint):
- *  read the canvas again before sending it again. */
 export const isStaleRevision = (refusal: CompositionRefusal): boolean =>
     refusal.status === 409 &&
     refusal.error?.error === 'edit_conflict' &&
     refusal.error.retry === 'refresh_then_retry' &&
     !refusal.error.constraint_id;
 
-/** Mutate the canvas; resolves with the new (or unchanged) manifest, and
- *  rejects with a CompositionRefusal when the request is refused. Sent
- *  against `expectedRevision` of composition `compositionId` when given. */
 export const mutateComposition = async (
     conversationId: string,
     operations: MutationOperation[],
@@ -1114,14 +969,8 @@ export const mutateComposition = async (
     return (await res.json()) as CompositionManifest;
 };
 
-/** How a cancel went: the harness took it (`stopped`), it answered that the
- *  conversation's latest turn is another than the one named (`moved`), or
- *  no answer came (`unanswered`). */
 export type CancelAnswer = 'stopped' | 'moved' | 'unanswered';
 
-// Whether a 422 answer refuses `turn_index` as a member the request may not
-// carry: FastAPI's validation answer of a harness from before it, whose
-// `detail` entries name the member's location.
 const refusesTurnIndex = (body: unknown): boolean => {
     const detail = asRecord(body)?.['detail'];
 
@@ -1136,16 +985,11 @@ const refusesTurnIndex = (body: unknown): boolean => {
 };
 
 /**
- * Stop the conversation's in-flight stream (the Stop button, or leaving the
- * conversation). `turnIndex` names the turn to stop, as the harness named it
- * (the stream's `x-dfo-turn-index` header, or the state read a carried-on
- * turn came from). The harness answers `turn_moved` and stops nothing when
- * the conversation's latest turn is another. One that names the turn sent
- * met the turn's claim mid-way, so the cancel goes once more. Null stops
- * whatever turn the conversation runs. A harness from before `turn_index`
- * refuses the member 422 (refusesTurnIndex), and the cancel goes again
- * without it. Best-effort and bounded: it always settles, within
- * `timeoutMs` in all, because queued turns wait on it.
+ * Stops the conversation's in-flight stream. `turnIndex` names the turn to stop, and null stops
+ * whatever turn runs. A `turn_moved` answer that names the turn sent met the turn's claim mid-way,
+ * so the cancel goes once more. A harness from before `turn_index` refuses the member, and the
+ * cancel goes again without it. Best-effort and bounded: it always settles within `timeoutMs` in
+ * all, because queued turns wait on it.
  */
 export const cancelTurn = async (
     conversationId: string,
@@ -1169,8 +1013,6 @@ export const cancelTurn = async (
         });
     };
 
-    // The answer to one send: how it went, and for `moved` the latest turn
-    // the harness named.
     const answerOf = async (res: Response): Promise<[CancelAnswer, unknown]> => {
         if (!res.ok) {
             return ['unanswered', null];
@@ -1205,20 +1047,13 @@ export const cancelTurn = async (
 
         return answer;
     } catch {
-        // Cancel is best-effort (a timeout lands here too); closing the
-        // stream also stops the turn.
+        // A timeout lands here too. Closing the stream also stops the turn.
         return 'unanswered';
     }
 };
 
-/** One component revision as the Presentation API's read route answers it:
- *  the resolved payload (`payload`), dfo-apis' fact summary, the catalogue it
- *  minted under, and a `comp_` component's `warnings`. */
 export type ComponentRead = LiveCard & { catalog_version: string };
 
-// One component revision's read body, through the site's proxy of the
-// Presentation API's read route: a `comp_` component's chart, with the
-// component's `warnings` and `description` in it. Null on any failure, logged with the ids.
 const readComponentBody = async (
     componentId: string,
     revision: number,
@@ -1263,9 +1098,6 @@ const readComponentBody = async (
     }
 };
 
-/** One component revision as the Presentation API reads it, enough to draw
- *  a card the page never saw. Null on any failure, or for an answer without
- *  a payload and fact summary. */
 export const readComponent = async (
     componentId: string,
     revision: number,
@@ -1290,9 +1122,8 @@ export const readComponent = async (
 };
 
 /**
- * The resolved payload of one component revision, with a `comp_` component's
- * `warnings`. A `component.revised` frame may leave its payload out; the card
- * then reads it by id. Null on any failure, and the card keeps what it holds.
+ * A `component.revised` frame may leave its payload out. Null on any failure, and the card keeps
+ * what it has.
  */
 export const fetchComponentRevision = async (
     componentId: string,

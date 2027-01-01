@@ -1,8 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// One answer's cards, with a paper fill and a sage line. A single card is
-// one slim row. Several are one row that opens into a list.
 .chips {
     width: 100%;
     min-width: 0;
@@ -17,7 +15,6 @@
 
     gap: rem(8);
 
-    // The single title wraps to two lines before it clips.
     .title {
         display: -webkit-box;
         overflow: hidden;
@@ -25,8 +22,6 @@
         -webkit-line-clamp: 2;
     }
 
-    // The icon buttons and the Add pill are rem(20) tall, so they are pulled
-    // up to centre on the title's first line.
     .iconBtn,
     .add {
         margin-top: rem(-3.4);
@@ -91,7 +86,6 @@
     }
 }
 
-// A quiet rem(20) square for the per-card Remove and the group's menu.
 .iconBtn {
     @include flex(row, center, center);
 
@@ -121,15 +115,14 @@
     background-color: var(--color-red-light);
 }
 
-// Doubled specificity stops the Icon atom's per-name size winning here.
+// Doubled specificity beats the Icon atom's per-name size.
 .iconBtn .removeIcon,
 .iconBtn .kebabIcon {
     width: rem(16);
     height: rem(16);
 }
 
-// Remove and the menu come up on hovering or focusing their row (and stay
-// while the menu is open). Without hover (touch), they always show.
+// Without hover (touch), Remove and the menu always show.
 .onHover {
     opacity: 0;
 
@@ -148,7 +141,6 @@
     opacity: 1;
 }
 
-// The mint "+ Add" pill brings a removed card back.
 .add {
     @include flex(row, center, center);
     @include font-size(11px, 1.09);
@@ -210,7 +202,6 @@
     }
 }
 
-// Grid-rows accordion (the house convention) for the card list.
 .list {
     display: grid;
     grid-template-rows: 0fr;
@@ -248,7 +239,6 @@
     }
 }
 
-// The group menu, a sage popup with mono rows (MoreMenu's look).
 .menu {
     z-index: $z-header;
     display: flex;
@@ -308,7 +298,6 @@
     }
 }
 
-// The Gather on the canvas row, plain above the red remove-all.
 .menuRow.menuRowPlain {
     color: var(--color-charcoal);
 

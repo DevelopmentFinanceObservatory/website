@@ -1,13 +1,7 @@
 /**
- * A Library artifact as its pages read it, and the list's filters. Pure, so
- * the client list and the server pages share it (the rows are read in
- * ./store.ts).
- *
- * A reader narrows the list by text (`?q=`, matched against the title, the
- * description, the topics and the sources) and by four filters, each any
- * number of values: type (`?type=`), topic (`?topic=`), source
- * (`?source=`) and status (`?status=`). An artifact shows when it holds the
- * text and, for each filter with values picked, one of them.
+ * A Library artifact as its pages read it, and the list's filters. Pure, so the client list and the
+ * server pages share it. An artifact shows when it has the text and, for each filter with values
+ * picked, one of them.
  */
 
 import type {
@@ -20,8 +14,7 @@ import type {
 
 export type { LibraryCardCite, LibraryCardCredit, LibraryCardDates, LibrarySource, LibraryStep };
 
-/** The kinds an artifact can have. The check constraint on
- *  `library_artifact.kind` holds the same values. */
+/** The check constraint on `library_artifact.kind` has the same values. */
 export const ARTIFACT_KINDS = ['chart', 'table', 'key_number', 'canvas', 'data'] as const;
 
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
@@ -44,48 +37,32 @@ export type LibraryArtifact = {
     sources: LibrarySource[];
     steps: LibraryStep[];
     topics: string[];
-    /** Each published card's data dates as they were at publish, in the
-     *  order the publisher's cards came in (`publishedCards`). */
+    /** As they were at publish, in the order the publisher's cards came in. */
     cardDates: LibraryCardDates[];
-    /** Each published card's citation (`LibraryCardCite`), in the share's
-     *  page order (`shownDataCardIds`), one per shown data card, each naming
-     *  its card (`card`) when the row stores ids, or empty when the row holds
-     *  none. */
+    /** One per shown data card, in page order. Each names its card when the row stores ids. */
     cardCites: LibraryCardCite[];
-    /** ISO 8601. */
     publishedAt: string;
-    /** ISO 8601. The last change to the text or topics, or `publishedAt`
-     *  when there was none. */
+    /** The last change to the text or topics, or `publishedAt` when there was none. */
     updatedAt: string;
-    /** The edit the text and topics are at, which an edit sends back. */
     revision: number;
 };
 
-/** An artifact a withdrawn one's address links to. */
 export type Replacement = { slug: string; title: string };
 
-/** What the address of a withdrawn artifact shows. */
 export type WithdrawnArtifact = {
     /** For an admin's replacement picker alone. */
     id: string;
     slug: string;
     kind: ArtifactKind;
-    /** ISO 8601. */
     publishedAt: string;
-    /** ISO 8601. */
     withdrawnAt: string;
-    /** The artifact it names as its replacement, for an admin's picker. */
     replacedBy: string | null;
-    /** The first published artifact down its chain of replacements, or null
-     *  when none was named or none in the chain is published. */
+    /** The first published artifact down its chain of replacements. Null when there is none. */
     replacement: Replacement | null;
 };
 
-/** A published artifact an admin can name as a withdrawn one's
- *  replacement. */
 export type ReplacementChoice = { id: string; title: string };
 
-/** Each kind's name, in the order the type filter lists them. */
 export const KIND_LABELS: Record<ArtifactKind, string> = {
     chart: 'Chart',
     table: 'Table',
@@ -94,7 +71,6 @@ export const KIND_LABELS: Record<ArtifactKind, string> = {
     data: 'Data',
 };
 
-/** The kind's name, as labels and filters print it. */
 export const kindLabel = (kind: ArtifactKind): string => KIND_LABELS[kind];
 
 export const MODE_LABELS: Record<ArtifactMode, string> = {
@@ -112,8 +88,6 @@ export type LibraryFilters = {
 
 const fold = (text: string): string => text.trim().toLowerCase().replace(/\s+/g, ' ');
 
-/** Whether the artifact's title, description, topics or sources hold the
- *  query. An empty query matches every artifact. */
 export const matchesText = (artifact: LibraryArtifact, q: string): boolean => {
     const needle = fold(q);
 
@@ -131,7 +105,6 @@ export const matchesText = (artifact: LibraryArtifact, q: string): boolean => {
 const anyOf = (picked: readonly string[], values: readonly string[]): boolean =>
     picked.length === 0 || values.some((value) => picked.includes(value));
 
-/** The artifacts the filters admit, in the order given. */
 export const filterArtifacts = (
     artifacts: readonly LibraryArtifact[],
     { q, types, topics, sources, statuses }: LibraryFilters,
@@ -152,7 +125,6 @@ export type FilterOption = { value: string; label: string; count: number };
 
 const collate = (a: string, b: string) => a.localeCompare(b, 'en');
 
-// Each value once, with how many artifacts carry it, by name.
 const optionsOf = (
     artifacts: readonly LibraryArtifact[],
     valuesOf: (artifact: LibraryArtifact) => readonly string[],
@@ -170,14 +142,12 @@ const optionsOf = (
         .sort((a, b) => collate(a.label, b.label));
 };
 
-// A value's name in `labels`, or the value itself when `labels` lacks it.
 const labelIn =
     (labels: Readonly<Record<string, string>>) =>
     (value: string): string =>
         Object.hasOwn(labels, value) ? labels[value] : value;
 
-// `options`, then each picked value they lack with a count of 0, so a pick
-// a stale link carries can be unticked.
+// Picked values no artifact has get a count of 0, so a stale link's pick can be unticked.
 const withPicked = (
     options: FilterOption[],
     picked: readonly string[],
@@ -191,9 +161,6 @@ const withPicked = (
 
 const NO_PICKS: Omit<LibraryFilters, 'q'> = { types: [], topics: [], sources: [], statuses: [] };
 
-/** The values each filter offers, from the artifacts there are, then each
- *  value in `picked` no artifact carries, under its name and with a count
- *  of 0. Types and statuses keep their fixed order. */
 export const filterOptions = (
     artifacts: readonly LibraryArtifact[],
     picked: Omit<LibraryFilters, 'q'> = NO_PICKS,
@@ -232,21 +199,17 @@ export const filterOptions = (
     };
 };
 
-// A list param joins its values with a bar, since source names hold commas.
+// A bar, since source names contain commas.
 const SEPARATOR = '|';
 
-/** A `?type=`-style param as the values it names, each once. */
 export const parseList = (raw: string | null): string[] =>
     [...new Set((raw ?? '').split(SEPARATOR))].filter(Boolean);
 
-/** Values as a list param, or null with none. */
 export const serializeList = (values: readonly string[]): string | null =>
     values.length > 0 ? values.join(SEPARATOR) : null;
 
-/** The artifact's page, the citable URL. */
 export const artifactPath = (slug: string): string => `/library/${slug}`;
 
-/** The author every Library page names. */
 export const LIBRARY_AUTHOR = 'Development Finance Observatory';
 
 const DATE = new Intl.DateTimeFormat('en-GB', {
@@ -256,9 +219,8 @@ const DATE = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'UTC',
 });
 
-/** A moment as the Library prints it, as a UTC day: "12 December 2026". */
+/** A UTC day: "12 December 2026". */
 export const libraryDate = (moment: string | Date): string => DATE.format(new Date(moment));
 
-/** Whether the text was changed after publication. */
 export const textUpdated = (artifact: Pick<LibraryArtifact, 'publishedAt' | 'updatedAt'>) =>
     new Date(artifact.updatedAt).getTime() > new Date(artifact.publishedAt).getTime();

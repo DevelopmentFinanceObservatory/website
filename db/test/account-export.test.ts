@@ -32,7 +32,6 @@ import { createTestDatabase, type TestDatabase } from './harness.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
-// As db/migrate.ts runs them.
 const migrate = async (database: TestDatabase) => {
     const pool = database.migratorPool();
 
@@ -51,7 +50,6 @@ const sorted = (rows: AccountRow[]) =>
 
 const HMAC_KEY = 'test-export-key';
 
-// The `user_hash` the event export writes on an event the account made.
 const eventUserHash = (userId: string) =>
     exportRow(
         {
@@ -70,7 +68,6 @@ const eventUserHash = (userId: string) =>
 
 const REPLACED: Load = { outcome: 'replaced', late: null };
 
-/** A `replace` that keeps each table's loaded rows, parsed. */
 const capture = () => {
     const loaded: { table: AccountTable; text: string }[] = [];
     const replace = async (table: AccountTable, file: string): Promise<Load> => {
@@ -99,17 +96,9 @@ const scratchFile = () =>
     );
 
 /**
- * Reads `account_daily` and `account_organisation` as a login member of
- * `website_export_reader`, the way the Job's IAM user reads them, and
- * exports what it read, over users seeded either side of the
- * rules: a domain with 3 accounts and one with 2, mixed case, an address
- * whose local part holds an `@`, a subdomain and its parent, webmail
- * domains with fewer and more than 3 accounts, accounts either side of two
- * UTC midnights, a day without accounts, and accounts today. The days count
- * back from today's UTC date, so a run across a UTC midnight can fail. The
- * reader's session runs 12 or 14 hours off UTC, whichever puts its date on
- * another day than UTC's, so a day or a today taken in the session's time
- * zone would move.
+ * The days count back from today's UTC date, so a run across a UTC midnight can fail. The reader's
+ * session runs 12 or 14 hours off UTC, whichever puts its date on another day than UTC's, so a day
+ * taken in the session's time zone would move.
  */
 test('the export reader reads accounts per UTC day and organisation, and not "user"', async (t) => {
     const database = await createTestDatabase();
@@ -240,8 +229,6 @@ test('the export reader reads accounts per UTC day and organisation, and not "us
         ].toSorted((a, b) => a.idSha256.localeCompare(b.idSha256)),
     );
 
-    // Each account created before today, with the label its domain has in
-    // account_daily, keyed by the digest its events carry.
     const organisationOf: Record<string, string> = {
         'p@gmail.com': 'Personal email',
         'q@GMail.com': 'Personal email',
@@ -288,7 +275,6 @@ test('the export reader reads accounts per UTC day and organisation, and not "us
     );
     assert.deepEqual(sorted(exported('account_daily') as AccountRow[]), sorted(rows));
 
-    // No id, email address, `@`, or domain below the threshold reaches a load.
     const text = loaded.map((load) => load.text).join('');
 
     assert.ok(!text.includes('@'));
@@ -348,7 +334,6 @@ test('account_daily and account_organisation leave out an account being deleted'
     t.after(() => database.teardown());
 
     await migrate(database);
-    // Three live accounts at one domain, and a fourth being deleted.
     await database.runtimePool().query(
         `insert into "user" (id, name, email, created_at, deleting_at)
          select email, 'Name', email, (now() at time zone 'UTC')::date - 2,
@@ -644,7 +629,6 @@ test('runAccountExport fails a table whose rows it cannot make and loads the oth
         runAccountExport({
             readAccounts: async () => ({
                 rows: ROWS,
-                // A user id the view should never hold, so its digest cannot be made.
                 organisations: [
                     ...ORGANISATIONS,
                     { userId: null as unknown as string, organisation: 'one.org' },

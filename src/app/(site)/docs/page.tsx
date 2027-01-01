@@ -16,8 +16,6 @@ import { requestOrigin } from '@/lib/requestOrigin';
 
 const TITLE = 'Documentation — DFO';
 
-// The corpus home's description and link preview, under the site's own
-// title for the docs.
 export const generateMetadata = async (): Promise<Metadata> => {
     const corpus = await docsCorpus();
     const page = corpus.source.getPage([]);
@@ -32,12 +30,9 @@ export const generateMetadata = async (): Promise<Metadata> => {
     };
 };
 
-// Rendered per request from the live corpus version (see [...slug]/page.tsx).
 export const dynamic = 'force-dynamic';
 
-// The corpus home (its index.md), or the page a `""` redirect names. The
-// docs home (DocsHome) draws from the corpus home's opening and its `home`
-// block; a corpus home without the block draws as an ordinary page.
+// The home, or the page a `""` redirect names. Without a `home` block it draws as any page.
 const DocsIndexPage = async () => {
     const corpus = await docsCorpus();
     const moved = corpus.redirect('');
@@ -58,7 +53,6 @@ const DocsIndexPage = async () => {
         logDocsHomeMissing(corpus.version, home.missing);
     }
 
-    // Fumadocs holds the page in its own <main>.
     return (
         <>
             <JsonLd data={docsStructuredData(corpus, page)} />

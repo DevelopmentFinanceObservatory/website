@@ -6,14 +6,11 @@ import GoogleAnalytics from '@/components/atoms/GoogleAnalytics/GoogleAnalytics'
 
 import { CONSENT_SCRIPTS } from './consentScripts';
 
-// Runs the consent scripts once the root layout has committed on the client,
-// then mounts GA4. When the server HTML carries the root layout, the browser
-// has already run the inline copies while parsing and these runs do nothing.
-// When it does not (the `__next_error__` shell Next serves for notFound() or an
-// error thrown from a page, after which React renders the root layout on the
-// client), the <script> tags React inserts never run, and these runs set the
-// defaults and load Usercentrics. A <script> made with createElement runs when
-// it is attached. GA4 mounts after the defaults on both paths.
+// When the server HTML has the root layout, the browser has already run the inline copies and these
+// runs do nothing. When it does not (the `__next_error__` shell Next serves for notFound() or an
+// error thrown from a page), React inserts <script> tags that never run, and these runs set the
+// defaults and load Usercentrics. A <script> made with createElement runs when it is attached. GA4
+// mounts after the defaults on both paths.
 const ConsentRecovery = () => {
     const [ready, setReady] = useState(false);
 

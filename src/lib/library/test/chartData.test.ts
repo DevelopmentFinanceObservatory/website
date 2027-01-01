@@ -27,7 +27,6 @@ import { shareCacheTag } from '../../share/cardLoad.ts';
 import { libraryChartsOf, libraryCsvResponse, libraryPageData } from '../chartData.ts';
 import { contractExempt } from '../../test/contractReplies.ts';
 
-// The charts `libraryPageData` reads for a page that cites nothing.
 const pageCharts = async (
     backend: Parameters<typeof libraryPageData>[0],
     page: Parameters<typeof libraryPageData>[1],
@@ -49,14 +48,11 @@ const ORIGIN = 'https://developmentfinance.org';
 const CSV = '/library/health-expenditure/data.csv';
 type Frame = { spec_id: string; content_version: string };
 
-// The card every slot of the test shares holds.
 const CARD = { component_id: 'cmp_test0000', revision: 2 };
 
-// The page's CSV link, pinned to the card and frame its rows are drawn on.
 const pinned = (frame: Frame, query: Record<string, string> = {}) =>
     `${CSV}?${new URLSearchParams({ ...query, component_id: CARD.component_id, revision: String(CARD.revision), ...frame })}`;
 
-// The CSV route's answer to `href`, a link of the page.
 const csvOf = (shares: SharesBackend, href: string, { open = true }: { open?: boolean } = {}) =>
     libraryCsvResponse(shares, artifact, new URL(href, ORIGIN).searchParams, {
         open,
@@ -82,7 +78,6 @@ const barChart = (period: string) => ({
     })),
 });
 
-// The same values as a Studio table: one row per country, in its columns.
 const countryTable = (period: string) => ({
     type: 'table',
     title: describedChart.component.title,
@@ -147,11 +142,9 @@ type Shape = {
     slots: number[];
     widgets: Record<string, unknown>[];
     extra?: Record<string, unknown>;
-    // The frame the record names for each slot's card.
     frame?: Frame;
 };
 
-// The frame a slot route's query names, or null.
 const frameOfQuery = (query: URLSearchParams): Frame | null => {
     const specId = query.get('spec_id');
     const contentVersion = query.get('content_version');
@@ -159,7 +152,6 @@ const frameOfQuery = (query: URLSearchParams): Frame | null => {
     return specId && contentVersion ? { spec_id: specId, content_version: contentVersion } : null;
 };
 
-// What the slot data route exports: the slot and frame it was asked for.
 const exported = (n: number, frame: Frame | null) =>
     new Response(
         `slot ${n} on ${frame ? `${frame.spec_id}@${frame.content_version}` : 'none'}\r\n`,
@@ -168,8 +160,6 @@ const exported = (n: number, frame: Frame | null) =>
         },
     );
 
-// A share of `shape` whose slot `n` answers `slot(n, frame)`, `frame` the
-// one a read names, and whose slot data route answers `file(n, frame)`.
 const shareBackend = (
     mode: 'live' | 'snapshot',
     { kind, slots, widgets, extra = {}, frame = DATASET_FRAME }: Shape,
@@ -215,7 +205,6 @@ const shareBackend = (
     }),
 });
 
-// A card share whose one card reads slot 2.
 const backend = (
     mode: 'live' | 'snapshot',
     slot: (frame: Frame | null) => Response | Promise<Response>,
@@ -236,7 +225,6 @@ const backend = (
 
 beforeEach(nextCache.clear);
 
-// Whether a cache key is a card load's (`cachedCardLoad`).
 const isCardEntry = (key: string) => key.includes('-share-card,');
 
 test('a pinned country chart publishes only its plotted year, exact values and its slot CSV', async () => {
@@ -328,7 +316,6 @@ test('a live chart reports the served period and leaves an unknown licence out',
     assert.equal(data.dataset.isBasedOn?.[0].license, undefined);
 });
 
-// The page's lead and source line for a description holding `lead` and `sources`.
 const leadAndSources = async (
     lead: unknown,
     sources: { label: string; licence?: string }[],
@@ -406,7 +393,6 @@ test('a card with no sources has no source line', async () => {
     assert.equal((await leadAndSources(undefined, [], { ...artifact, sources: [] }))[1], null);
 });
 
-// A chart as `libraryChartsOf` takes it, with `sources` of its own.
 const shownChart = (sources: { name: string; url: string | null; licence: string | null }[]) => ({
     id: 'a',
     position: 1,
@@ -605,7 +591,6 @@ test('the pinned CSV serves the frame the page showed from any server after the 
                 : slotBody('2023', 'unknown'),
         );
     });
-    // Each slot route's query, as dfo-apis gets it.
     const shares: SharesBackend = {
         ...served,
         ...storeFetches((input, init) => {
@@ -626,7 +611,6 @@ test('the pinned CSV serves the frame the page showed from any server after the 
     assert.equal(page.dataset.distribution.contentUrl, `${ORIGIN}${page.csvHref}`);
     assert.equal(page.dataset.dateModified, undefined);
 
-    // Another server, whose cache holds nothing, after the slot moved on.
     moved = true;
     nextCache.clear();
     reads.length = 0;
@@ -646,7 +630,6 @@ test('the pinned CSV serves the frame the page showed from any server after the 
             'text/csv; charset=utf-8',
             'public, max-age=300, must-revalidate',
             `<${ORIGIN}/library/health-expenditure>; rel="cite-as"`,
-            // The page's download saves under the same name.
             `attachment; filename="${page.download?.fileBase}.csv"`,
         ],
     );
@@ -654,19 +637,15 @@ test('the pinned CSV serves the frame the page showed from any server after the 
         await response.text(),
         `slot 2 on ${DATASET_FRAME.spec_id}@${DATASET_FRAME.content_version}\r\n`,
     );
-    // The share's data route reads the card and then the file, each naming
-    // the card and frame of the link.
     const pin = `component_id=cmp_test0000&revision=2&spec_id=${DATASET_FRAME.spec_id}&content_version=${DATASET_FRAME.content_version}`;
 
     assert.deepEqual(reads, [DATASET_FRAME]);
     assert.deepEqual(queries, [`2?${pin}`, `2/data?format=csv&bundle=false&${pin}`]);
 
-    // A second download confirms the cached card, then reads the file.
     queries.length = 0;
     assert.equal((await csv(page.csvHref)).status, 200);
     assert.deepEqual(queries, [`2?${pin}`, `2/data?format=csv&bundle=false&${pin}`]);
 
-    // The unpinned address reads the file on the frame the slot serves now.
     const current = await csv(CSV);
 
     assert.equal(await current.text(), 'slot 2 on none\r\n');
@@ -688,19 +667,15 @@ test("the page's embed draws the frame its download serves after the slot moves 
 
     assert.deepEqual(pin, { card: CARD, frame: DATASET_FRAME });
 
-    // The slot moves on before the browser loads the page's embed.
     moved = true;
 
     const src = new URL(hostEmbedPath(artifact.shareId, embedPinsOf([page])), ORIGIN);
-    // The embed page's read: each card on the pin its URL names.
     const view = await readEmbedView({ shares }, await readShareRecord(shares, artifact.shareId), {
         pins: embedPinsOfQuery(src.searchParams.getAll('pin')),
         pinPolicy: 'hold',
     });
     const [chart] = embedCardsOf(view);
 
-    // The server draws the card on the pin, so the embed's browser asks for
-    // nothing, and its download names the frame the page's download serves.
     assert.deepEqual(view.drawn, ['health']);
     assert.deepEqual(cardsToFill(view, embedCardsOf(view))?.cardIds, []);
     assert.ok(chart?.kind === 'chart');
@@ -711,8 +686,7 @@ test("the page's embed draws the frame its download serves after the slot moves 
 test('a page reloaded at the share revision its embed found a card moved on under pins the current card', async (t) => {
     t.mock.method(console, 'warn', () => {});
 
-    // A live card share whose slot 2 holds the card at `revision`, which a
-    // replace raises with the share's own.
+    // A replace raises `revision` with the share's.
     let revision = 2;
     const shares: SharesBackend = {
         base: 'https://apis.example',
@@ -720,7 +694,6 @@ test('a page reloaded at the share revision its embed found a card moved on unde
         ...storeFetches(async (input, init) => {
             const path = new URL(String(input)).pathname;
 
-            // No verdict on a cached card, so the page draws its copy.
             if (new Headers(init?.headers).has('if-none-match')) {
                 return Response.json(
                     { code: 'service_unavailable', retryable: true },
@@ -753,7 +726,6 @@ test('a page reloaded at the share revision its embed found a card moved on unde
             );
         }),
     };
-    // The page at `seenRevision`, and the lost cards of the embed it frames.
     const reload = async (seenRevision?: number) => {
         const charts = await pageCharts(shares, artifact, ORIGIN, { seenRevision });
         const pins = embedPinsOf(charts);
@@ -768,7 +740,6 @@ test('a page reloaded at the share revision its embed found a card moved on unde
 
     assert.deepEqual(await reload(), { revision: 2, lost: [] });
 
-    // A replace through dfo-apis, which expires no entry of the page's.
     revision = 3;
 
     assert.deepEqual(await reload(), { revision: 2, lost: ['health'] });
@@ -788,14 +759,12 @@ for (const [label, answer, refusal, expected] of [
         410,
         'frame_expired',
     ],
-    // A card outside dfo-apis' shape has no data to serve.
     [
         "a card outside dfo-apis' shape answers 404 not_found",
         () => contractExempt(Response.json({ not: 'a card' }), 'a body outside the contract'),
         404,
         'not_found',
     ],
-    // A reply that is not JSON can pass, so the next request may succeed.
     [
         'an unreadable reply answers 502',
         () => contractExempt(new Response('<html>Bad gateway</html>'), "a proxy's page"),
@@ -832,9 +801,8 @@ for (const [label, answer, refusal, expected] of [
     });
 }
 
-// A share that holds slot 2 for one card, live until it is made a snapshot
-// pinning `MOVED_FRAME`, whose slot answers `reply`, gone once taken down,
-// and answering 503 while `down`. The site's owner writes reach dfo-apis through `shares`.
+// A share with one card on slot 2, live until made a snapshot pinning `MOVED_FRAME`, gone once
+// taken down, and answering 503 while `down`.
 const switchingShare = () => {
     const state = {
         mode: 'live' as 'live' | 'snapshot',
@@ -896,7 +864,6 @@ const switchingShare = () => {
     return { state, shares, shown };
 };
 
-// The owner's write token row, as `share_token` holds it.
 const tokenDb = {
     select: () => ({
         from: () => ({ where: () => ({ limit: async () => [{ writeToken: 'tok' }] }) }),
@@ -918,7 +885,6 @@ for (const [label, action, takenDown, answer, after] of [
     test(`an owner's ${label} through the site shows on the Library's next view`, async () => {
         const { state, shares, shown } = switchingShare();
 
-        // Control: the live share fills its entries on the frame its slot serves.
         assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
 
         state.gone = takenDown;
@@ -963,9 +929,8 @@ test('a share made a snapshot directly through dfo-apis draws on its pinned fram
 
     assert.deepEqual(await shown(), [[['2023', '2023', '2023'], pinned(DATASET_FRAME), true]]);
 
-    // Made a snapshot pinning the newer frame, which its slot serves. Until
-    // the share's entry expires the page reads the share as live, and shows
-    // what its slot serves now.
+    // Until the share's entry expires, the page reads the share as live and shows what its slot
+    // serves.
     state.mode = 'snapshot';
     state.reply = MOVED_FRAME;
     assert.deepEqual(await shown(), [[['2024', '2024', '2024'], pinned(MOVED_FRAME), true]]);
@@ -975,8 +940,6 @@ test('a share made a snapshot directly through dfo-apis draws on its pinned fram
     nextCache.expire('library-share-cards');
     assert.deepEqual(await shown(), [[['2024', '2024', '2024'], pinned(MOVED_FRAME), false]]);
 
-    // A slot that answers the old frame under the snapshot draws nothing and
-    // stores nothing.
     nextCache.clear();
     state.reply = DATASET_FRAME;
     assert.deepEqual(await shown(), []);
@@ -1007,7 +970,6 @@ for (const [label, fault, within] of [
     });
 }
 
-// The share's read, then the card's on the pin, each held in turn.
 for (const [label, held, entry] of [
     ["the share's", `/internal/presentation/shares/${artifact.shareId}`, 'library-share-cards'],
     [
@@ -1047,7 +1009,6 @@ for (const [label, held, entry] of [
 
         assert.ok(heldSignal, 'the held read starts');
         caller.abort();
-        // The held read runs under its own deadline, so the abort leaves it.
         assert.equal(heldSignal.aborted, false);
 
         const error = await settled;
@@ -1070,7 +1031,6 @@ test('a snapshot slot that answers another revision than the share names draws n
     const answer = (revision: number) =>
         backend('snapshot', () => Response.json({ ...slotBody('2023', 'unknown'), revision }));
 
-    // Control: the revision the share names.
     assert.equal((await pageCharts(answer(2), artifact, ORIGIN)).length, 1);
     nextCache.clear();
     assert.deepEqual(await pageCharts(answer(3), artifact, ORIGIN), []);
@@ -1110,7 +1070,6 @@ test('two page cards of one slot each keep the facts their own kind draws', asyn
         (await page(widgets)).map(({ id, dataset }) => [id, dataset?.name]);
     const chart = { id: 'spend', kind: 'chart' };
     const table = { id: 'rows', kind: 'table' };
-    // Control: each card alone, on an empty cache.
     const [[, chartLabel], [, tableLabel]] = [
         ...(await titled([chart, { id: 'pad', kind: 'text' }])),
         ...(nextCache.clear(), await titled([{ id: 'pad', kind: 'text' }, table])),
@@ -1118,8 +1077,6 @@ test('two page cards of one slot each keep the facts their own kind draws', asyn
 
     nextCache.clear();
     assert.notEqual(chartLabel, tableLabel);
-    // The chart's entry is in the cache when the table on its slot is read,
-    // under a share record read afresh.
     await page([chart]);
 
     for (const key of nextCache.stored.keys()) {
@@ -1135,7 +1092,6 @@ test('two page cards of one slot each keep the facts their own kind draws', asyn
 });
 
 test('a pinned CSV of another card is refused before any slot read for a snapshot, and by dfo-apis for a live share, and stores nothing', async () => {
-    // A snapshot's slot keeps its card, so the route refuses the pin itself.
     for (const [mode, expectedReads] of [
         ['snapshot', []],
         ['live', ['cmp_test0000@9']],
@@ -1202,7 +1158,6 @@ test('the CSV route takes a pin of all four values or none, and makes no read ot
         { ...pin, revision: '0' },
         { ...pin, revision: '2.5' },
         { component_id: pin.component_id, revision: pin.revision },
-        // A card the share does not show, which a whole pin would answer 404.
         { card: 'cmp_none0000', component_id: pin.component_id },
         { card: 'cmp_none0000', ...pin, revision: 'x' },
     ] as Record<string, string>[]) {
@@ -1247,7 +1202,6 @@ test('the CSV route answers 502 for a file cut off before its end, since it may 
     assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 
-// The bar chart with every value missing: a card that draws no rows.
 const valueless = (period: string) => {
     const chart = barChart(period);
 
@@ -1433,7 +1387,6 @@ test('a canvas card whose read fails leaves the other cards their tables', async
                   ),
     );
 
-    // The failing card keeps its place among the share's data card ids.
     const { charts, drawn } = await libraryPageData(shares, artifact, ORIGIN, null);
 
     assert.deepEqual(
@@ -1441,7 +1394,6 @@ test('a canvas card whose read fails leaves the other cards their tables', async
         [[['rows', 'Spending by country']], ['spend', 'rows']],
     );
 
-    // A CSV that names no card passes over the failing card.
     const first = await csvOf(shares, CSV);
 
     assert.deepEqual([first.status, await first.text()], [200, 'slot 2 on none\r\n']);
@@ -1484,8 +1436,6 @@ const plotted = countries.map(({ label, value }) => ({
     unit: 'USD',
 }));
 
-// A key number of the same measure, as dfo-apis serves a stat card: its one
-// headline value.
 const keyNumber = (period: string) => ({
     type: 'stat_card',
     title: describedChart.component.title,
@@ -1573,8 +1523,7 @@ test('a key number with a change keeps its row and CSV link, and no Dataset clai
     );
 });
 
-// A card whose values make no rows, with `lead`, and with the source it
-// credits unless `bare`; `bare` also drops the artifact's sources.
+// With the source it credits unless `bare`, which also drops the artifact's sources.
 const rowless = (lead: string | null, bare: boolean) => {
     const body = slotBody('2023', 'CC BY 4.0', valueless('2023'));
     const description: Record<string, unknown> = body.resolved_payload.description;
@@ -1640,7 +1589,6 @@ test('the page shows the wording of its current read on an unmoved frame', async
 
     await pageCharts(shares, artifact, ORIGIN);
 
-    // The current read's entry runs out while the frame's entry is kept.
     for (const key of nextCache.stored.keys()) {
         if (isCardEntry(key)) {
             nextCache.stored.delete(key);
@@ -1768,7 +1716,6 @@ test("the page's reads start four at a time, and none after the batch's fill win
         },
         () => Response.json(slotBody('2023', 'unknown')),
     );
-    // Every slot card read holds its answer until its request is given up.
     const shares: SharesBackend = {
         ...held,
         ...storeFetches((input, init) => {
@@ -1804,7 +1751,6 @@ test("the page's reads start four at a time, and none after the batch's fill win
 
     assert.deepEqual(data, []);
     await Promise.all(pending);
-    // The first wave started; the queued reads never did.
     assert.deepEqual([asked, most], [4, 4]);
 });
 
@@ -1850,7 +1796,6 @@ for (const [label, description, check] of [
     });
 }
 
-// Rows for `series` in each of `periods`, in that order.
 const rowsOf = (periods: readonly string[], series: number) =>
     periods.flatMap((period) =>
         Array.from({ length: series }, (_, n) => ({
@@ -1867,19 +1812,15 @@ const periodsOf = (rows: readonly { period: string }[]) => [
 ];
 
 test('a table over its limit keeps the newest whole periods in their own order', () => {
-    // 2000-2023 at 100 series is 2,400 rows; two whole years fit in 250.
     assert.deepEqual(periodsOf(recentRows(rowsOf(years(2000, 2023), 100), 250)), ['2022', '2023']);
-    // Rows newest first stay in that order.
     assert.deepEqual(periodsOf(recentRows(rowsOf(years(2000, 2023).toReversed(), 100), 250)), [
         '2023',
         '2022',
     ]);
-    // An interval ending last counts as the newest period.
     assert.deepEqual(periodsOf(recentRows(rowsOf(['2021', '2015/2023', '2022'], 2), 4)), [
         '2015/2023',
         '2022',
     ]);
-    // A newest period over the limit gives its first rows.
     assert.deepEqual(
         recentRows(rowsOf(['2022', '2023'], 300), 250).map(({ series, period }) => [
             series,
@@ -1924,11 +1865,9 @@ test('the page spends its row budget across cards in page order', async () => {
         ],
     );
     assert.ok(total <= 1_500, `${total} rows`);
-    // A card the budget has run out for shows no rows.
     assert.deepEqual(shown.at(-1)?.rows, []);
     assert.equal(shown.at(-1)?.shownWindow, null);
     assert.equal(shown.at(-1)?.totalRows, 2_016);
-    // The Dataset block still covers the whole frame.
     assert.equal(shown[0].dataset, data.dataset);
 
     // The largest page: 24 cards of 2,000 rows.
@@ -1943,7 +1882,6 @@ test('the page spends its row budget across cards in page order', async () => {
 });
 
 test('a page cuts a large table to its newest periods and links the whole frame', async () => {
-    // 30 countries over 2014-2023: 300 rows, of which eight whole years fit.
     const table = {
         ...countryTable('2023'),
         rows: years(2014, 2023).flatMap((period) =>
@@ -1988,7 +1926,6 @@ const stored = (id: string) => ({
     title: 'Kept',
     turn: 1,
 });
-// A stored card as dfo-apis serves it once withdrawn.
 const notedAsGone = (id: string) => ({
     id,
     kind: 'text',
@@ -1997,7 +1934,6 @@ const notedAsGone = (id: string) => ({
     body: '',
 });
 
-// A share whose record and slot answers a test changes between views, and the reads it got.
 const changing = () => {
     const state = {
         record: (): Shape | Response | Promise<Response> => assert.fail('no record'),
@@ -2063,7 +1999,6 @@ test('a share is withdrawn once dfo-apis withdrew every data card it shows, cach
         nextCache.clear();
         state.slot = served;
         assert.equal((await view()).withdrawn, false, label);
-        // The cards as that view cached them.
         state.slot = (n) => answers[n - 1]!();
         assert.equal((await view()).withdrawn, expected, label);
         assert.deepEqual([state.records, state.cards], [0, slots.length], label);
@@ -2177,13 +2112,11 @@ test("a card that moved keeps the share's saved title only on a record read for 
     state.slot = served;
     assert.deepEqual(await shown(), [typed, 1]);
 
-    // The card stands on the frame it was shared on.
     t.mock.timers.tick(1_000);
     assert.deepEqual(await shown(), [typed, 0]);
 
     state.slot = () => Response.json(slotBody('2024', 'unknown', barChart('2024'), MOVED_FRAME));
 
-    // dfo-apis still gives the title, leaves it out, fails, and does not answer in time.
     for (const [record, title, deadlineMs] of [
         [shape({ c1: typed }), typed],
         [shape({}), own],

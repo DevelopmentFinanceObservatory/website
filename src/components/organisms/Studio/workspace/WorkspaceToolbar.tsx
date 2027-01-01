@@ -14,9 +14,7 @@ import SegmentedTabs, {
     type SegmentedTab,
 } from '@/components/molecules/SegmentedTabs/SegmentedTabs';
 
-// The title on one line, ending in an ellipsis where the row runs out of room.
-// A cut title opens whole in the house popup; one that fits stays plain text,
-// so it adds no control to the tab order.
+// A cut title opens whole in a popup. One that fits stays plain text, out of the tab order.
 const TitleText = ({ title }: { title: string }) => {
     const slot = useRef<HTMLSpanElement>(null);
     const [cut, setCut] = useState(false);
@@ -28,7 +26,6 @@ const TitleText = ({ title }: { title: string }) => {
             return;
         }
 
-        // The text element is the slot's only child, a span or the popup's button.
         const measure = () => {
             const text = element.firstElementChild;
 
@@ -67,7 +64,6 @@ const CHAT_TABS = [
     { id: 'activity', label: 'Activity' },
 ] as const;
 
-// The phone's one pill: the chat views and the canvas as siblings.
 const PHONE_TABS = [
     { id: 'chat', label: 'Chat' },
     { id: 'activity', label: 'Activity' },
@@ -79,41 +75,25 @@ type WorkspaceToolbarProps = {
     onChatTab: (tab: ChatTab) => void;
     chatCollapsed: boolean;
     onChatCollapsed: (collapsed: boolean) => void;
-    // The card-type filter pills (only when there's something to filter).
     cardTabs: readonly SegmentedTab[] | null;
     cardsTab: string;
     onCardsTab: (id: string) => void;
-    // A canvas/card share: no chat behind the toggle — the whole control
-    // goes; a read-only sheet can't rename either.
+    // A canvas or card share has no chat, and a read-only sheet cannot be renamed.
     solo: boolean;
     readOnly: boolean;
-    // The conversation's title, over the canvas (desktop/tablet); the pencil
-    // opens the rename dialog.
     title: string;
     onEditTitle: () => void;
-    // Phone: one Chat / Activity / Canvas pill and the header's actions
-    // (New Chat, Customize, Share) tucked behind a ⋮ menu.
     phone: boolean;
     onNewChat: () => void;
     onCustomize: () => void;
-    // Absent on a read-only share.
     onShare?: () => void;
-    // A live share's caption (see LiveNote), placed after the title or alone
-    // in the phone's tools row, which a canvas or card share leaves empty.
     note?: React.ReactNode;
-    // Tidy canvas, absent on a read-only page and with fewer than two cards.
-    // A phone shows no Tidy, since every row wraps to one card per line there
-    // and a tidy would size each card for a line of its own.
+    // A phone shows no Tidy, since every row there wraps to one card per line.
     tidy?: TidyButton;
-    // True while the board holds the snapshot the button's Undo restores. The
-    // reader moving a card, or a card arriving, drops it.
     canUndo: boolean;
-    // The polite live region's line after the last Tidy, Gather or Undo.
     tidyMessage?: string;
 };
 
-// A quiet text button beside the filter pills. Every label sits in one grid
-// cell, so the button keeps the width of the longest and the pills stay put.
 const TidyControl = ({
     tidy,
     canUndo,
@@ -144,21 +124,13 @@ const TidyControl = ({
     );
 };
 
-// The phone renders it without the button, for a gather and its Undo in the
-// chat's card group menu.
+// A phone renders it without the button, for a gather and its Undo in the card group menu.
 const TidyStatus = ({ message }: { message: string }) => (
     <span className={styles.tidyStatus} aria-live="polite">
         {message}
     </span>
 );
 
-/**
- * The tools row over the workspace: the Chat/Activity pill and the collapse
- * toggle spanning the chat column, the conversation's title riding the
- * canvas' left edge, the card-type filters at the far right. On a phone the
- * row turns into a Chat / Activity / Canvas switch plus a ⋮ menu, with the
- * filters on a strip over the sheet (the title stays in the bar there).
- */
 const WorkspaceToolbar = ({
     chatTab,
     onChatTab,
@@ -210,8 +182,6 @@ const WorkspaceToolbar = ({
                     {tidy && <TidyStatus message={tidyMessage} />}
                 </div>
                 {!solo && note && <div className={styles.notePhone}>{note}</div>}
-                {/* The filters ride a strip over the sheet's top edge — only
-                    while the sheet is what's on screen. */}
                 {cardTabs && (solo || chatCollapsed) && (
                     <div className={styles.cardTabsPhone}>
                         <SegmentedTabs tabs={cardTabs} value={cardsTab} onChange={onCardsTab} />

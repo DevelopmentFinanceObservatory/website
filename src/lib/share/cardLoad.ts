@@ -1,30 +1,9 @@
 /**
- * The reads of a share's slot cards, which the share pages and the Library
- * make, and what one read gives (`CardLoad`).
- *
- * A read targets one slot and the card the share record says it holds
- * (`SlotTarget`). A snapshot's target, and a pinned link's, also names a
- * frame, and the reply must be that card drawn on that frame
- * (`servesTarget`): any other reply is `unavailable` and is never stored. A
- * snapshot read thus gives the frame its record pins or nothing. A live read
- * takes the card its reply names, and the cache keeps it only when that is
- * the target's card.
- *
- * `cachedCardLoad` keeps what one read gave (`CardEntry`) for
- * `REVALIDATE_SECONDS` under the share's tag (`shareCacheTag`), keyed by the
- * full reference of what it serves: share, slot, component, revision and
- * frame, with `live` in the frame's place for a live slot. The entry holds
- * the reply's card as dfo-apis sent it, one set of values, and the card,
- * its rows and its table are drawn from it on each read. A snapshot's
- * target always names its frame, so a snapshot read never reaches a live
- * entry. Each view asks dfo-apis whether the entry's card still stands before
- * it is drawn, so a card dfo-apis has withdrawn is not drawn. When dfo-apis
- * gives no verdict, the entry is drawn for an hour from the read that filled
- * it (`UNCONFIRMED_CARD_MAX_AGE_MS`). A stored withdrawal is asked about in
- * the same way, so a card dfo-apis serves again is drawn at the next view. Reads of one reference in flight at
- * once on an instance share one request under its own deadline (`sharedRead`).
- * `loadCards` runs a batch of reads four at a time under one deadline.
- *
+ * The reads of a share's slot cards. A snapshot's target, and a pinned link's, names a frame, and a
+ * reply of another card or frame is `unavailable` and never stored. A live read takes the card its
+ * reply names, and the cache keeps it only when that is the target's card.
+ * Each view asks dfo-apis whether a cached card still stands, so a withdrawn card is not drawn.
+ * With no verdict, the entry is drawn until it is `UNCONFIRMED_CARD_MAX_AGE_MS` old.
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
 
@@ -57,29 +36,22 @@ import {
     REVALIDATE_SECONDS,
     UNCONFIRMED_CARD_MAX_AGE_MS,
 } from './readBudgets.ts';
-import { freshnessOf, sameCard, type SlotFreshness } from './servedCard.ts';
+import { sameCard, type SlotFreshness } from './servedCard.ts';
 
-// dfo-apis statuses that say the share or its slot is gone or cannot be
-// drawn. A refusal under one of them is permanent unless dfo-apis marks it
-// `retryable`, as it marks a frame that is pending.
+// Statuses that say the share or its slot is gone or cannot be drawn. Such a refusal is permanent
+// unless dfo-apis marks it `retryable`, as it marks a pending frame.
 export const PERMANENT_STATUSES: ReadonlySet<number> = new Set([404, 410, 422]);
 
-/** One slot read's target: the slot (from 1), the card the share record
- *  says it holds, and, for a snapshot or a pinned link, the frame the card
- *  must be drawn on (null for a live slot). Plain JSON. */
+/** `slot` counts from 1. `frame` is the one a snapshot or pinned link must be drawn on, null for a
+ *  live slot. Plain JSON. */
 export type SlotTarget = { slot: number; card: CardRef; frame: FrameRef | null };
 
 /**
- * What one slot read gives. `drawn` holds the card drawn from the reply
- * (`widget`), the card the reply names in `target.card`, the frame the
- * reply names (null only for a live slot whose reply names none), and
- * dfo-apis' freshness of that frame. `absent` is a read that succeeded with
- * nothing to draw, a note or a card that resolves no rows. `refused` is a
- * refusal a later read will not change (`PERMANENT_STATUSES`, or a reply
- * outside dfo-apis' shape). The card's facts are unknown, so a reader that
- * sums what every card discloses cannot treat it as `absent`. `unavailable`
- * asks again: a transient failure, a read past its deadline, or a reply of
- * another card or frame than the target's.
+ * `drawn`: `target.card` is the card the reply names, and its frame is null only for a live slot
+ * whose reply names none. `absent`: the read succeeded with nothing to draw.
+ * `refused`: a later read will not change it. The card's facts are unknown, so a reader that sums
+ * what every card discloses cannot treat it as `absent`. `unavailable`: a transient failure, a read
+ * past its deadline, or a reply of another card or frame, so ask again.
  */
 export type CardLoad =
     | {
@@ -99,27 +71,20 @@ export type CardLoad =
           retryAfterS?: number;
       };
 
-/** A load of a read that failed. */
 export type FailedLoad = Extract<CardLoad, { state: 'refused' | 'unavailable' }>;
 
-/** The cache tag of a share's entries, which a take-down or a switch to
- *  snapshot made through the site expires. */
 export const shareCacheTag = (shareId: string): string => `library-share:${shareId}`;
 
-/** Whether `error` is a failed dfo-apis read, which `code` names. */
 export const isReadFailure = (error: unknown): error is SharesError | BackendError =>
     error instanceof SharesError || error instanceof BackendError;
 
-/** `held` drawn from a slot card read's body, as the page draws it, or null
- *  when the body's card resolves nothing to draw. A body outside dfo-apis'
- *  component read shape throws `backend_invalid`. */
+/** Null when the body's card resolves nothing to draw. Throws `backend_invalid` for a body outside
+ *  dfo-apis' component read shape. */
 export const drawSlotCard = (held: Widget, body: Record<string, unknown>): Widget | null =>
     widgetFromLiveCard(held, componentReadOf(body).card);
 
-/** The target of slot `slot` of `record`: the card the slot holds and, for a
- *  snapshot, the frame the record pins. Null for an empty slot, and for a
- *  snapshot slot with no recorded frame: dfo-apis pins every data card's
- *  frame, so that slot holds a note, which has nothing to draw. */
+/** Null for an empty slot, and for a snapshot slot with no recorded frame: dfo-apis pins every data
+ *  card's frame, so that slot has a note. */
 export const slotTargetOf = (record: ShareRecord, slot: number): SlotTarget | null => {
     const held = record.slots.find((entry) => entry.slot === slot)?.card;
 
@@ -136,22 +101,17 @@ export const slotTargetOf = (record: ShareRecord, slot: number): SlotTarget | nu
     return held.frame ? { slot, card, frame: held.frame } : null;
 };
 
-/** Whether `target`, a slot's card as a share record names it, is the card
- *  `pin` names, component and revision: dfo-apis serves a pin only for the
- *  card the slot holds. Null, a slot that holds no card, holds none. */
+/** dfo-apis serves a pin only for the card and revision the slot has. */
 export const holdsPin = (target: SlotTarget | null, pin: SlotPin): boolean =>
     target !== null && sameCard(target.card, pin.card);
 
-// Whether a slot's reply could not be read at all, such as a proxy's page,
-// which a later read can outlive. A readable card outside dfo-apis' shape is
-// a `BackendError` (`componentReadOf`).
+// A reply that could not be read at all, such as a proxy's page, which a later read can outlive. A
+// readable card outside dfo-apis' shape is a `BackendError`.
 const isUnreadable = (error: SharesError | BackendError): boolean =>
     error instanceof SharesError && error.code === 'backend_invalid';
 
-/** The load a failed read gives: `refused` when a later read will not
- *  change it (`PERMANENT_STATUSES` or a card outside dfo-apis' shape, and
- *  not marked `retryable`), else `unavailable`. Every reader of a share's
- *  cards classifies a failed read here. */
+/** `refused` for a permanent status or a card outside dfo-apis' shape, unless marked `retryable`.
+ *  Every reader of a share's cards classifies a failed read here. */
 export const failedLoad = (error: SharesError | BackendError): FailedLoad =>
     !isUnreadable(error) &&
     !error.retryable &&
@@ -166,14 +126,12 @@ export const failedLoad = (error: SharesError | BackendError): FailedLoad =>
               retryAfterS: error instanceof SharesError ? error.retryAfterS : undefined,
           };
 
-/** The code of a reply that holds another card or frame than the target's. */
 export const CARD_MISMATCH_CODE = 'card_mismatch';
 
 const MISMATCH: FailedLoad = { state: 'unavailable', code: CARD_MISMATCH_CODE, retryable: true };
 
-// Whether `load` leaves open if dfo-apis still serves the card: no answer, a
-// timeout, a 429, a 5xx or a reply that cannot be read. Any other failure is
-// dfo-apis' answer, a reply of another card or frame included.
+// Whether `load` leaves open if dfo-apis still serves the card: no answer, a timeout, a 429, a 5xx
+// or an unreadable reply. Any other failure is dfo-apis' answer.
 const noVerdict = (load: FailedLoad): boolean =>
     load.state === 'unavailable' &&
     load.code !== CARD_MISMATCH_CODE &&
@@ -183,8 +141,6 @@ const noVerdict = (load: FailedLoad): boolean =>
         load.status === 429 ||
         load.status >= 500);
 
-/** Whether `read`, whose body holds `card`, is `target`'s card drawn on its
- *  frame. A target with no frame, a live slot's, takes any reply. */
 export const servesTarget = (target: SlotTarget, read: SlotCard, card: LiveCard): boolean =>
     !target.frame ||
     (read.frame !== null &&
@@ -192,11 +148,8 @@ export const servesTarget = (target: SlotTarget, read: SlotCard, card: LiveCard)
         card.component_id === target.card.component_id &&
         card.revision === target.card.revision);
 
-/** What one slot read gave and the cache keeps: the reply's card as dfo-apis
- *  sent it, the frame it is drawn on, that frame's freshness, and whether
- *  that is another frame than the one its revision is stored on
- *  (`redrawn`), with the reply's `etag` and the moment it was read
- *  (`readAt`), or a refusal a later read will not change. Plain JSON. */
+/** What the cache keeps of one slot read. `redrawn` says the frame is another than the one the
+ *  card's revision is stored on. Plain JSON. */
 export type CardEntry =
     | {
           state: 'read';
@@ -211,12 +164,10 @@ export type CardEntry =
 
 type ReadEntry = Extract<CardEntry, { state: 'read' }>;
 
-// A refusal as the cache keeps it, with the moment it was read.
 type StoredRefusal = { state: 'refusal'; load: Exclude<CardEntry, ReadEntry>; readAt: number };
 
-// One slot read: what it gave, or a failed load. With `named`, the read
-// names the target's card and frame (`SlotPin`). `known` is an entry of the
-// target: the read names its ETag, and a 304 gives it back.
+// With `named`, the read names the target's card and frame. `known` is an entry of the target: the
+// read sends its ETag, and a 304 gives it back.
 const readEntry = async (
     backend: SharesBackend,
     shareId: string,
@@ -252,7 +203,7 @@ const readEntry = async (
             state: 'read',
             card,
             frame: read.frame,
-            freshness: freshnessOf(read.body['freshness']),
+            freshness: read.freshness,
             redrawn: !sameFrame(stored, drawnFrame(card)),
             etag: read.etag,
             readAt: Date.now(),
@@ -269,8 +220,6 @@ const readEntry = async (
 const frameKey = ({ spec_id, content_version }: FrameRef): string =>
     `${spec_id}@${content_version}`;
 
-// The reference a read of `target` serves, which keys both the cache entry
-// and a read in flight.
 const referenceKey = (shareId: string, target: SlotTarget): string[] => [
     shareId,
     String(target.slot),
@@ -279,8 +228,6 @@ const referenceKey = (shareId: string, target: SlotTarget): string[] => [
     target.frame ? frameKey(target.frame) : 'live',
 ];
 
-// One read in flight: its answer, how many callers still wait on it, and
-// the controller that stops it once none does.
 type Flight = {
     read: Promise<CardEntry | FailedLoad>;
     waiters: number;
@@ -289,24 +236,17 @@ type Flight = {
 
 type Flights = Map<string, Flight>;
 
-// The reads in flight on this instance. `reads` keys them by reference,
-// whether the read names its pin, and the ETag it sends. `live` keys the live
-// reads that name no pin by share and slot, for a reader that does not know
-// the slot's card (`liveReadInFlight`). Next bundles this module into each
-// route that imports it, so the maps live on `globalThis`, where every copy
-// in the process finds the same two.
+// `live` keys the live reads that name no pin by share and slot, for a reader that does not know
+// the slot's card. Next bundles this module into each route that imports it, so the maps are on
+// `globalThis`, where every copy in the process finds the same two.
 const IN_FLIGHT = Symbol.for('dfo-website.share.cardFlights');
 const { reads: inFlight, live: liveInFlight } = ((
     globalThis as typeof globalThis & { [IN_FLIGHT]?: { reads: Flights; live: Flights } }
 )[IN_FLIGHT] ??= { reads: new Map(), live: new Map() });
 
-// What a caller whose own signal ends before the read answers gets, as a
-// read stopped by that signal gives.
 const timedOut = (): FailedLoad =>
     failedLoad(new SharesError('backend_timeout', { retryable: true }));
 
-/** `flight`'s answer, or a `backend_timeout` once `signal` aborts first.
- *  The last caller to stop waiting stops the read. */
 const waitOn = (
     flight: Flight,
     signal: AbortSignal | undefined,
@@ -337,18 +277,10 @@ const waitOn = (
     });
 };
 
-/**
- * `readEntry`, shared by every caller that asks for the same reference while
- * a read of it is in flight on this instance, so concurrent cold views of a
- * card make one request. The read runs under its own deadline,
- * `CARD_READ_DEADLINE_MS`, the longest any caller gives it, so a caller with
- * a short budget cannot cut it short for one with a longer budget. Each
- * caller stops waiting when its own signal aborts and gets a
- * `backend_timeout`, and the read stops only once every caller has stopped
- * waiting. Its answer, a failure included, goes to every caller still
- * waiting, and the next call after it settles reads again, so a failure is
- * kept nowhere.
- */
+/** Shares a read in flight on this instance among every caller of the same reference, so concurrent
+ *  cold views make one request. The read runs under its own deadline, so a caller with a short
+ *  budget cannot cut it short for another. A failure goes to every caller still waiting and is kept
+ *  nowhere. */
 const sharedRead = (
     backend: SharesBackend,
     shareId: string,
@@ -400,10 +332,8 @@ const sharedRead = (
     return waitOn(flight, backend.signal);
 };
 
-/** The read of slot `slot` of live share `shareId` on the frame the slot
- *  serves, naming no pin, in flight on this instance, joined until `signal`
- *  aborts (`sharedRead`), or null for none. The refresh route joins it, so
- *  a card the page left to the browser while its read ran on is read once. */
+/** The refresh route joins a page's read of a live slot here, so a card the page left to the
+ *  browser is read once. Null when none is in flight. */
 export const liveReadInFlight = (
     shareId: string,
     slot: number,
@@ -414,7 +344,6 @@ export const liveReadInFlight = (
     return flight ? waitOn(flight, signal) : null;
 };
 
-// The load `entry` gives for `target`, drawn onto `held`.
 const loadOf = (entry: CardEntry | FailedLoad, target: SlotTarget, held: Widget): CardLoad => {
     if (entry.state !== 'read') {
         return entry;
@@ -437,16 +366,9 @@ const loadOf = (entry: CardEntry | FailedLoad, target: SlotTarget, held: Widget)
         : { state: 'absent', reason: 'no_data' };
 };
 
-/**
- * Reads `target`'s slot of share `shareId` and draws `held` from it, with
- * no cache. With `named`, the read names the target's card and frame
- * (`SlotPin`), as a pinned link does; otherwise it reads the frame the slot
- * serves, which for a snapshot is the one its record pins. A reply
- * `servesTarget` refuses is `unavailable` (`CARD_MISMATCH_CODE`). A drawn live
- * load names the card its reply holds. A failed read is a load too; any
- * other error throws. A read of a reference already in flight waits on it
- * (`sharedRead`).
- */
+/** Reads a slot with no cache. With `named`, the read names the target's card and frame, as a
+ *  pinned link does, and otherwise it takes the frame the slot serves. A failed read is a load too,
+ *  and any other error throws. */
 export const readSlotTarget = async (
     backend: SharesBackend,
     shareId: string,
@@ -455,8 +377,6 @@ export const readSlotTarget = async (
     { named = false }: { named?: boolean } = {},
 ): Promise<CardLoad> => loadOf(await sharedRead(backend, shareId, target, named), target, held);
 
-// Carries a read the cache must not keep out of `unstable_cache`, which
-// stores nothing when its function throws.
 class Unstored extends Error {
     readonly entry: CardEntry | FailedLoad;
 
@@ -466,25 +386,20 @@ class Unstored extends Error {
     }
 }
 
-// The version of what a cached `CardEntry` holds. A change to what an entry
-// stores takes a new version, so an entry written before it is read by no
-// page.
-const CARD_ENTRY_VERSION = 'v6';
+// Raise this when what an entry stores changes, so no page reads an older entry.
+const CARD_ENTRY_VERSION = 'v7';
 
-// Whether an entry read at `readAt` may stand with no verdict from dfo-apis.
 const standsUnconfirmed = ({ readAt }: { readAt: number }): boolean =>
     Date.now() - readAt <= UNCONFIRMED_CARD_MAX_AGE_MS;
 
-// `backend`, whose calls end when `confirm` aborts too.
 const endingBy = (backend: SharesBackend, confirm: AbortSignal | undefined): SharesBackend => {
     const signals = [backend.signal, confirm].filter((signal) => !!signal);
 
     return { ...backend, signal: signals.length ? AbortSignal.any(signals) : undefined };
 };
 
-// `entry` once dfo-apis confirms it, or what its answer gives in its place.
-// With no verdict (`noVerdict`), by the time `confirm` aborts when one is
-// given, the entry stands until it is `UNCONFIRMED_CARD_MAX_AGE_MS` old.
+// The entry once dfo-apis confirms it, or what its answer gives in its place. With no verdict by
+// the time `confirm` aborts, the entry stands until it is `UNCONFIRMED_CARD_MAX_AGE_MS` old.
 const confirmedEntry = async (
     backend: SharesBackend,
     shareId: string,
@@ -505,10 +420,8 @@ const confirmedEntry = async (
     return drawable && read.state !== 'read' && noVerdict(read) ? entry : read;
 };
 
-// What `cachedCardLoad` draws from: the entry the cache holds for `target`,
-// as `confirmedEntry` gives it, or what this call's own read gave. A stored
-// withdrawal cannot be written over during a render, so a card dfo-apis serves
-// after it fills an entry of its own, keyed by the withdrawal it follows (`past`).
+// A stored withdrawal cannot be written over during a render, so a card dfo-apis serves after it
+// fills an entry of its own, keyed by the withdrawal it follows (`past`).
 const cachedEntry = async (
     backend: SharesBackend,
     shareId: string,
@@ -517,7 +430,6 @@ const cachedEntry = async (
     confirm: AbortSignal | undefined,
     past?: StoredRefusal,
 ): Promise<CardEntry | FailedLoad> => {
-    // What this call read, which needs no second read to confirm it.
     const own: { read?: CardEntry } = {};
 
     try {
@@ -575,29 +487,16 @@ const cachedEntry = async (
 };
 
 /**
- * `readSlotTarget`, cached for `REVALIDATE_SECONDS` under `shareCacheTag`,
- * keyed by the entry's version (`CARD_ENTRY_VERSION`) and the full
- * reference the read serves: share, slot, component, revision, and the
- * target's frame (`live` for none). A hit serves exactly that card on that
- * frame, so a caller that checks its target against a fresh share record
- * finds no entry of a card the slot no longer holds. The entry is the
- * read's (`CardEntry`), and the card is drawn onto `held` from it on each
- * call, so every page card of every surface reads one entry. These are
- * stored nowhere: an `unavailable` read, which leaves the last good entry in
- * place; a refusal of a `named` read, whose pin comes from a link, so a
- * link's values fill no entry and a renewed frame serves at once; and a
- * live reply of another card than the target's, which a newer share record
- * names. The cache is stale-while-revalidate, as `unstable_cache` is, so
- * an entry can outlive what it holds. A call that finds one first reads the
- * slot naming the entry's ETag: a 304, which dfo-apis answers without drawing
- * the card, draws the entry, and any other answer, such as a withdrawn card's
- * refusal, stands in its place. When dfo-apis gives no verdict
- * (`noVerdict`), before `confirm` aborts when one is given, the entry is drawn
- * while it is at most `UNCONFIRMED_CARD_MAX_AGE_MS` old, a card
- * withdrawn since its read included, and the failed read stands in its place
- * past that. A stored withdrawal stands on the same terms, and gives way to any
- * other answer. A 304 writes no entry, so the age runs from the read that
- * filled the entry, which a page in use makes every `REVALIDATE_SECONDS`.
+ * `readSlotTarget`, cached for `REVALIDATE_SECONDS` under the full reference the read serves, so a
+ * caller that checks its target against a fresh share record finds no entry of a card the slot has
+ * lost.
+ * Never stored: an `unavailable` read, which leaves the last good entry in place; a refusal of a
+ * `named` read, whose pin comes from a link, so a renewed frame serves at once; and a live reply of
+ * another card than the target's.
+ * A cached entry is confirmed with its ETag before it is drawn, and any answer but a 304 stands in
+ * its place. With no verdict it is drawn while at most `UNCONFIRMED_CARD_MAX_AGE_MS` old, even if
+ * the card was withdrawn since. A 304 writes no entry, so the age runs from the read that filled
+ * it.
  */
 export const cachedCardLoad = async (
     backend: SharesBackend,
@@ -608,18 +507,18 @@ export const cachedCardLoad = async (
 ): Promise<CardLoad> =>
     loadOf(await cachedEntry(backend, shareId, target, named, confirm), target, held);
 
-/** What a read of a card gives a reader of its info and values alone
- *  (`cachedCardValues`): the card's info and its values, with rows made on
- *  demand, in place of a drawn card. */
 export type ValuesLoad =
-    | { state: 'valued'; info: CardInfo | undefined; values: CardValues }
+    | {
+          state: 'valued';
+          info: CardInfo | undefined;
+          values: CardValues;
+          freshness: SlotFreshness | null;
+      }
     | { state: 'absent'; reason: 'no_data' }
     | FailedLoad;
 
-/** `cachedCardLoad` of `target` with no pin, through the same entry, giving
- *  the info and values of the card it would draw onto `held`
- *  (`liveCardValuesOf`) in place of the card, so neither the card's drawing
- *  nor its values table is made. */
+/** `cachedCardLoad` with no pin, through the same entry, without the cost of drawing the card or
+ *  its values table. */
 export const cachedCardValues = async (
     backend: SharesBackend,
     shareId: string,
@@ -635,21 +534,18 @@ export const cachedCardValues = async (
 
     const valued = liveCardValuesOf(held, entry.card);
 
-    return valued ? { state: 'valued', ...valued } : { state: 'absent', reason: 'no_data' };
+    return valued
+        ? { state: 'valued', ...valued, freshness: entry.freshness }
+        : { state: 'absent', reason: 'no_data' };
 };
 
 /**
- * Runs `read` for each item, `READ_CONCURRENCY` at a time, under one signal
- * that ends `fillMs` after the batch starts. A queued read that has not
- * started by then is `unavailable` (`fill_deadline`) and makes no request.
- * The batch answers after `deadlineMs` at most: a read not done by then is
- * `unavailable` (`page_deadline`) in the answer and runs on under the
- * signal, handed to `waitUntil`, and `lateLoad` receives what it gives.
- * `confirm` aborts `CONFIRM_SHARE` of the way to `deadlineMs`, so when
- * dfo-apis hangs a cached card is still drawn in the answer. A
- * read that throws a failed dfo-apis read gives a refusal when a later read
- * will not change it, else `unavailable` (`failedLoad`); any other error
- * throws.
+ * Runs `read` for each item, `READ_CONCURRENCY` at a time, under one signal that ends after
+ * `fillMs`. A read not started by then is `unavailable` (`fill_deadline`) and makes no request.
+ * The batch answers after `deadlineMs` at most. A read not done by then is `unavailable`
+ * (`page_deadline`) in the answer and runs on in `waitUntil`, and `lateLoad` receives what it
+ * gives. `confirm` aborts `CONFIRM_SHARE` of the way to `deadlineMs`, so a cached card is drawn in
+ * the answer when dfo-apis hangs.
  */
 export const loadCards = async <Item, Load extends { state: string } = CardLoad>(
     items: readonly Item[],

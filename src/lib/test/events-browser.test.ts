@@ -6,7 +6,6 @@ import { recordCopy, SEARCH_STANDS_MS, searchRecorder } from '../events/docsReco
 import { type LayoutEventName, layoutEventProblem } from '../events/studioLayoutEvents.ts';
 import { visitor } from '../events/visitor.ts';
 
-// POST /api/events takes a name only when isBrowserEventName passes it.
 test('POST /api/events takes the browser names and refuses server events', async (t) => {
     const cases: [unknown, boolean][] = [
         ['search.query', true],
@@ -35,7 +34,6 @@ test('POST /api/events takes the browser names and refuses server events', async
     }
 });
 
-// POST /api/events refuses a Prompt layout event whose props layoutEventProblem points at.
 test('a Prompt layout event takes its listed members and nothing else', async (t) => {
     const prompt = { variant: 'prompt' };
     const cases: [LayoutEventName, Record<string, unknown>, string | null][] = [
@@ -54,14 +52,11 @@ test('a Prompt layout event takes its listed members and nothing else', async (t
         ['studio.sheet', { sheet: 'conversation', action: 'fold', how: 'canvas', ...prompt }, null],
         ['studio.plan', { decision: 'cancel', from: 'full_plan', ...prompt }, null],
         ['studio.new_session', { how: 'back', variant: 'classic' }, null],
-        // An extra member, even one another event takes.
         ['studio.new_session', { how: 'button', title: 'Aid to Kenya', ...prompt }, '/title'],
         ['studio.card_select', { selected: true, cardId: 'w-1', ...prompt }, '/cardId'],
-        // Free text in a listed member.
         ['studio.change', { step: 'refused', kind: 'unit', why: 'No data', ...prompt }, '/why'],
         ['studio.panel_page', { view: '/studio/abc', from: 'panel', ...prompt }, '/view'],
         ['studio.focus', { on: 'yes', how: 'button', ...prompt }, '/on'],
-        // A member missing, the variant included.
         ['studio.sheet', { sheet: 'reply', action: 'open', ...prompt }, '/how'],
         ['studio.plan', { decision: 'approve', from: 'dock' }, '/variant'],
         ['studio.plan', { decision: 'approve', from: 'dock', variant: 'beta' }, '/variant'],
@@ -74,7 +69,6 @@ test('a Prompt layout event takes its listed members and nothing else', async (t
     }
 });
 
-// A recorder on a clock the test moves, with what it sent.
 const searches = () => {
     let now = 0;
     let due: { at: number; run: () => void }[] = [];

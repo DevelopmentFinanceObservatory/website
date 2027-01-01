@@ -11,11 +11,6 @@
     letter-spacing: -0.02em;
 }
 
-// Preset tiles: two columns of swatch strips with a name beneath; the
-// active one wears a charcoal outline (per the design).
-// Preset tiles in two content-sized columns. The selection ring is the
-// tile's own border — part of its box, inside the row — with rem(8) of
-// padding between it and the swatches (matches the design).
 .presets {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -48,8 +43,6 @@
     border-color: var(--color-charcoal);
 }
 
-// Five swatches share the tile's width evenly, 1px apart — no fixed width,
-// so the strip stretches with the column.
 .swatches {
     @include flex(row, flex-start, stretch);
 
@@ -74,7 +67,6 @@
     letter-spacing: -0.01em;
 }
 
-// Custom rows: label · #HEX · colour well, in bordered pills.
 .rows {
     @include flex(column, flex-start, stretch);
 
@@ -91,7 +83,6 @@
     border-radius: rem(10);
 }
 
-// Same type as the preset names.
 .rowLabel {
     @include font-size(12px, 1.1);
 
@@ -117,7 +108,6 @@
     opacity: 0.5;
 }
 
-// The colour well hides the native picker beneath a styled swatch.
 .well {
     position: relative;
     display: block;

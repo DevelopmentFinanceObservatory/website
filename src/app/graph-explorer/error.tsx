@@ -8,10 +8,7 @@ import shell from '@/components/organisms/GraphExplorer/GraphExplorer.module.scs
 import styles from '@/components/organisms/GraphExplorer/LoadStatus.module.scss';
 import TopBar from '@/components/organisms/GraphExplorer/TopBar';
 
-// A screen that fails while rendering shows this inside the section's gate,
-// with the top bar over the loaded model, so the reader can retry, search or
-// move to another screen. Next resets the boundary on a new pathname only,
-// and search and the Explore links change the query, so a new query retries.
+// Next resets the boundary only on a new pathname, and search changes only the query.
 const GraphExplorerError = ({ error, retry }: { error: unknown; retry: () => void }) => {
     const query = useSearchParams().toString();
     const failedAt = useRef(query);

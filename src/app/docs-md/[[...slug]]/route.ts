@@ -16,12 +16,8 @@ import {
 import { docsCorpus, docsTwin } from '@/lib/docs/source/source';
 import { twinHref } from '@/lib/docs/source/twin';
 
-// The Markdown twin beside every docs page, for crawlers and agents: a rewrite
-// in next.config.ts maps /docs/<path>.md (and /docs.md) here. An API
-// reference page's twin comes from the API document (src/lib/docs/reference),
-// and answers 503 while no reference is built; a path the built reference
-// lacks falls through to the corpus. Dynamic so each read reaches the
-// request log.
+// next.config.ts rewrites /docs/<path>.md here. An API reference twin answers 503 while no
+// reference is built. Dynamic so each read reaches the request log.
 export const dynamic = 'force-dynamic';
 
 const markdown = (text: string): Response =>

@@ -1,10 +1,3 @@
-/**
- * The docs API reference (src/lib/docs/reference) from a small fixture of
- * dfo-apis's OpenAPI document, published as the site publishes it: a page
- * for every operation the site serves, the API group in the Reference tab's
- * sidebar, each page's props cut to its own operation, the Markdown twins,
- * the index, docs search, and the refusal of a `$ref` outside the document.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -35,7 +28,6 @@ const upstream = JSON.parse(
 const document = publicOpenApi(upstream);
 const reference = await buildApiReference(document, '/api/docs/playground');
 
-// v1 pages with a clear successor, by surface.
 const V1_OPERATIONS = {
     search: ['resolve', 'get-capabilities', 'get-json-schema'],
     datasets: ['get-definition', 'register', 'mint', 'get-operation', 'get-version-file'],
@@ -45,7 +37,6 @@ const V1_OPERATIONS = {
 
 const METHODS = new Set(['get', 'put', 'post', 'patch', 'delete']);
 
-// Every operation of the published document, as `METHOD path`.
 const published = Object.entries(document.paths).flatMap(([path, item]) =>
     Object.keys(item as object)
         .filter((key) => METHODS.has(key))
@@ -75,7 +66,6 @@ test('every operation the site publishes gets one page, at its surface and slug'
         pages.map((page) => page.url).sort(),
     );
 
-    // The operationId without its surface's prefix, with hyphens.
     assert.equal(operationAt(reference, ['datasets', 'get-dataset'])?.path, '/v2/datasets/{id}');
     assert.equal(
         operationAt(reference, ['answers', 'resolve-question'])?.path,
@@ -107,7 +97,6 @@ test('the Reference tab lists every operation under API, one folder per surface'
     ];
     const operationUrls = reference.operations.map(({ url }) => url).sort();
 
-    // With the corpus's reference folder, and with none.
     for (const tree of [corpusTree, { ...corpusTree, children: [corpusTree.children[0]!] }]) {
         const { tree: tabbed } = tabbedTree(withApiReference(tree, reference.folder), tabs, 'v1');
         const [use, referenceTab] = tabbed.children as PageTree.Folder[];
@@ -124,9 +113,6 @@ test('the Reference tab lists every operation under API, one folder per surface'
         assert.ok(!pageUrls(use!.children).some((url) => url.startsWith('/docs/reference/')));
     }
 
-    // On the tab's landing list (the Reference folder's index page) the API
-    // index and each surface carry a description: the index its own, a
-    // surface its OpenAPI tag's.
     const landed: PageTree.Root = {
         ...corpusTree,
         children: corpusTree.children.map((node) =>
@@ -198,7 +184,6 @@ test('the twin names the method, path, parameters, body and every response', () 
 
     assert.match(resolveTwin, /^- `application\/json`: `ResolveRequest` \(required\)$/m);
     assert.match(resolveTwin, /^- `429`: Too many requests/m);
-    // Prose names the published path, as /openapi.json does.
     assert.ok(resolveTwin.includes('`POST /v2/search/resolve` streams'));
 });
 

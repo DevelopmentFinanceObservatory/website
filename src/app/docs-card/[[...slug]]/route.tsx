@@ -9,18 +9,13 @@ import { CARD_SIZE, SITE_ORIGIN } from '@/lib/site';
 // The corpus is the version the docs pointer names at request time.
 export const dynamic = 'force-dynamic';
 
-// ImageResponse defaults to a one-year immutable cache, but a page's card
-// changes with the corpus. The `?v=` version in the og:image URL gives a new
-// corpus a new URL, and this header bounds what a cache keeps for a URL
-// fetched without it.
+// ImageResponse defaults to a one-year immutable cache. The `?v=` in the og:image URL gives a new
+// corpus a new URL, and this bounds the cache of a URL fetched without it.
 const CACHE_CONTROL = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
 
 /**
- * A docs page's link-preview card at /docs-card/<page path>: its section,
- * title and byline or description over the DFO mark, on the site's ground,
- * centred inside the 630px square Slack crops a thumbnail to. A path the
- * corpus lacks or redirects, and every path while the corpus is unavailable,
- * get the site's card, so the answer is always an image.
+ * Slack crops the card to its centre 630px square. A path the corpus lacks or redirects, and every
+ * path during an outage, get the site's card, so the answer is always an image.
  */
 export const GET = async (
     _request: Request,
@@ -31,8 +26,7 @@ export const GET = async (
     if (!card) {
         const fallback = await SiteOpenGraphImage();
 
-        // Uncached, so a card that falls back during a corpus outage is drawn
-        // again on the next fetch of the same versioned URL.
+        // Uncached, so a card that fell back during an outage is drawn again on the next fetch.
         fallback.headers.set('Cache-Control', 'no-store');
 
         return fallback;
@@ -69,9 +63,7 @@ export const GET = async (
                 style={{
                     display: 'flex',
                     marginTop: 28,
-                    // Every line stays inside the centre 630px square, which
-                    // Slack crops the card to for its thumbnail, so a title
-                    // larger than one line allows wraps to balanced lines.
+                    // Every line stays inside the centre 630px square.
                     width: 580,
                     justifyContent: 'center',
                     textWrap: 'balance',

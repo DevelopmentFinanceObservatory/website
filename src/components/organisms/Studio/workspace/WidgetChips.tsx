@@ -13,18 +13,6 @@ import type { Widget } from '@/lib/chat/widgets';
 import { cardsSummary, removableIds, type TurnCardRow } from '@/lib/studio/turnCards';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
 
-/**
- * The cards a bot turn produced, under its text. One card is one slim row.
- * Several collapse to one row ("6 cards") that opens into a one-line row per
- * card. A row's title flies the canvas to the card. Remove comes up on
- * hovering or focusing the row, and a removed card's row offers Add (puts it
- * back, unpinned). The collapsed row's menu gathers them on the canvas and
- * removes them all.
- */
-
-// The Gather on the canvas action pulls a turn's cards back together. While
-// the board can still restore its layout from before, `undoable` is true and
-// the menu row offers `undo` in its place.
 export type GatherAction = {
     can: (ids: string[]) => boolean;
     run: (ids: string[]) => void;
@@ -34,23 +22,18 @@ export type GatherAction = {
 
 type WidgetChipsProps = {
     widgets: TurnWidget[];
-    // Renamed titles and switched visualisations, by widget id.
     titles: Record<string, string>;
     views: Record<string, CardView>;
     onCanvas: (id: string) => boolean;
     onGo: (id: string) => void;
     onAdd: (id: string) => void;
     onRemove: (id: string) => void;
-    // A shared (read-only) transcript: the rows name the cards and fly to
-    // them, with no Add / Remove.
     readOnly?: boolean;
     gather?: GatherAction;
 };
 
 export type CardIcon = 'chart-bar' | 'chart-line' | 'chart-table';
 
-/** A card's icon, showing its current visualisation. The chat's card rows
- *  and the Activity tab's card chips both use it. */
 export const iconOf = (widget: Widget, view?: CardView): CardIcon => {
     if (view) {
         return view;
@@ -71,7 +54,6 @@ type GroupIcon = CardIcon | 'menu';
 
 type RowActions = Pick<WidgetChipsProps, 'onGo' | 'onAdd' | 'onRemove' | 'readOnly'>;
 
-// A card's title (the way to the card) and its state action.
 const CardRow = ({ row, onGo, onAdd, onRemove, readOnly }: { row: TurnCardRow } & RowActions) => (
     <>
         <button
@@ -195,8 +177,7 @@ const CardGroup = ({
                 {!actions.readOnly && removable.length > 0 && (
                     <GroupMenu ids={removable} onRemove={actions.onRemove} gather={gather} />
                 )}
-                {/* The summary is the keyboard's way in, and the chevron is
-                    its picture for the mouse. */}
+                {/* The summary is the keyboard's way in, so the chevron stays out of the tab order. */}
                 <button
                     type="button"
                     className={styles.toggle}
@@ -243,7 +224,6 @@ const WidgetChips = ({
         return null;
     }
 
-    // Cards of one kind show its icon, and a mix shows a plain list.
     const kinds = new Set(widgets.map((widget) => iconOf(widget, views[widget.id])));
     const icon: GroupIcon = kinds.size > 1 ? 'menu' : iconOf(first, views[first.id]);
 

@@ -1,18 +1,8 @@
 /**
- * A recorded stream with the harness's placeholders for coming cards added,
- * as the contract sends them and no recording carries them yet
- * (src/lib/studio/comingCards.ts has the rules):
- *
- * - A drawing call's running line (`tool` `make_charts`) carries `coming`:
- *   one entry per card the drawing lines right after it draw, with
- *   `placeholder_id` `<step_id>.<n>`, the card's `type` and its title.
- * - Each of those cards carries `created_from.placeholder_id`.
- * - The drawing call's `complete` line moves to just after its last card,
- *   since a placeholder ends when its line closes and the harness closes
- *   the line once its cards are drawn. The frames keep the recorded `seq`
- *   values, in rising order.
- *
- * Every other value stays as recorded.
+ * Adds the harness's placeholders for coming cards to a recorded stream, since no recording has
+ * them (src/lib/studio/comingCards.ts has the rules). The drawing call's `complete` line moves to
+ * just after its last card, since the harness closes the line once its cards are drawn. The `seq`
+ * values stay in rising order.
  */
 import type { Frame, Scenario } from './scenario.ts';
 
@@ -28,13 +18,10 @@ const isRunning = (frame: Frame, tool?: string) =>
     frame.status === 'running' &&
     (tool === undefined || frame.tool === tool);
 
-/** `frames` with the placeholder members added (see above). */
 export const withComingFrames = (source: readonly Frame[]): Frame[] => {
     const frames = structuredClone(source) as Frame[];
     for (const call of frames.filter((frame) => isRunning(frame, 'make_charts'))) {
         const at = frames.indexOf(call);
-        // The drawing lines right after the call, up to a line of any other
-        // tool.
         const lines = new Set<unknown>();
 
         for (const frame of frames.slice(at + 1)) {
@@ -90,8 +77,6 @@ export const withComingFrames = (source: readonly Frame[]): Frame[] => {
     return frames;
 };
 
-/** `scenario` with every turn's frames carrying the placeholder members.
- *  A pause splits a turn's frames, so each segment is changed alone. */
 export const withComing = (scenario: Scenario): Scenario => ({
     ...scenario,
     name: `${scenario.name}-coming`,
@@ -104,16 +89,8 @@ export const withComing = (scenario: Scenario): Scenario => ({
     })),
 });
 
-/** A kind of card the harness expects. */
 export type Expected = 'line_chart' | 'bar_chart' | 'stat_card' | 'table';
 
-/** `scenario` with its last question's stream opened by the line the harness
- *  names the likely cards on: `Reading your question` runs, runs again with
- *  `expected_cards`, and closes before the recorded frames, whose `seq` values
- *  move up to follow it. `opensOn` names the tool of the stream's first tool
- *  line in place of the recorded one, or takes every tool line out (null). Of
- *  several, that line has the last, and the others run from just before it
- *  starts until just after. */
 export const withExpected = (
     scenario: Scenario,
     types: readonly Expected[],

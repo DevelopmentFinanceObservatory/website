@@ -154,9 +154,7 @@ test('the refresh Noul decides, and the highest kind Noul names the kind', () =>
         [ranked, answer(0.95, { ranking: 0.9, value: 0.2 }), 'refused', 'ranking'],
         [fell, answer(T_HIGH, { change: 0.6, period: 0.5 }), 'refused', 'trend'],
         [fell, answer(0.95, { change: T_KIND }), 'refused', 'trend'],
-        // A refresh Noul alone, with no kind Noul at T_KIND, warns.
         [fell, answer(0.95, { change: T_KIND - 0.01 }), 'warned', 'trend'],
-        // A kind Noul alone refuses nothing.
         [shows, answer(0.05, { value: 0.99 }), 'passed', null],
         [rose, answer((T_LOW + T_HIGH) / 2, { period: 0.8 }), 'warned', 'recency'],
         [rose, answer(T_LOW - 0.01, { change: 0.9 }), 'passed', null],
@@ -166,7 +164,6 @@ test('the refresh Noul decides, and the highest kind Noul names the kind', () =>
         [rose, answer(0.95, { period: 0.9, value: 0.2 }), 'passed', null, fixed],
         [rose, answer(0.5, { period: 0.9, value: T_KIND }), 'warned', 'figure', fixed],
         [ranked, answer(0.95, { period: 0.9, ranking: T_KIND }), 'refused', 'ranking', fixed],
-        // Jev's answers to two published texts (jev-1.14.0).
         [title, jev(0.58, 0.05, 0.05, 0.02, 0.98), 'passed', null, fixed],
         [title, jev(0.58, 0.05, 0.05, 0.02, 0.98), 'refused', 'recency'],
         [description, jev(0.41, 0.06, 0.05, 0.02, 0.98), 'passed', null, fixed],

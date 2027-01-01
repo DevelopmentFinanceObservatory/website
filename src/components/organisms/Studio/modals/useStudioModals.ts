@@ -5,32 +5,24 @@ import { useCallback, useState } from 'react';
 import type { ShareScope } from './ShareModal';
 
 /**
- * Which Studio dialog is open, and for which card. `seq` is bumped on every
- * opening: it keys the modals so their fields remount from the prefill on
- * OPEN only — the modal stays mounted through its close animation (Radix
- * needs the node to play data-state="closed").
+ * `seq` is bumped on every opening and keys the modals, so their fields remount from the prefill on
+ * open only. A modal stays mounted through its close animation, since Radix needs the node to play
+ * data-state="closed".
  */
 export const useStudioModals = () => {
     const [seq, setSeq] = useState(0);
     const bump = () => setSeq((n) => n + 1);
 
-    // Add / edit a text card: the id being edited, null while adding.
     const [textCardOpen, setTextCardOpen] = useState(false);
     const [editingTextId, setEditingTextId] = useState<string | null>(null);
-    // Rename a card (menu → Edit Title).
     const [cardTitleOpen, setCardTitleOpen] = useState(false);
     const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
-    // A card's note (menu → Add Note).
     const [noteOpen, setNoteOpen] = useState(false);
     const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
-    // The conversation's title (header pencil).
     const [titleOpen, setTitleOpen] = useState(false);
-    // Share (the header's, or one card's).
     const [shareOpen, setShareOpen] = useState(false);
     const [shareScope, setShareScope] = useState<ShareScope>({ kind: 'whole' });
-    // The Customize drawer.
     const [customizeOpen, setCustomizeOpen] = useState(false);
-    // The question before a guest's canvas is cleared.
     const [clearOpen, setClearOpen] = useState(false);
 
     const openTextCard = (id: string | null) => {
@@ -67,7 +59,6 @@ export const useStudioModals = () => {
         setClearOpen(true);
     };
 
-    // Everything shut (a new chat).
     const closeAll = useCallback(() => {
         setTitleOpen(false);
         setCustomizeOpen(false);

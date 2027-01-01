@@ -16,7 +16,6 @@
     letter-spacing: -0.01em;
 }
 
-// Approve is the one dark button. Cancel is plain.
 .actions {
     @include flex(row, flex-end, center);
 

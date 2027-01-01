@@ -1,8 +1,3 @@
-/**
- * `owedRemovals.ts`: the harness cards the user took off whose removal the
- * harness has not confirmed. Add takes a card out of the set, and a canvas
- * settles the removals it confirms.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -49,8 +44,6 @@ const manifest = (revision: number, blocks: [string, number][]): CompositionMani
     counts: { all: blocks.length, stats: 0, charts: blocks.length, tables: 0, notes: 0 },
 });
 
-// The cards a page with `owed` sends a `remove` for against `canvas`, in
-// the order they go.
 const resent = (
     owed: OwedRemoval[],
     canvas: CanvasBaseline | null,
@@ -75,11 +68,9 @@ const resent = (
     return [...skip];
 };
 
-// A page and a harness for drainOwedRemovals: the page's owed set and
-// canvas, settled before each send as useChat does, and a harness at
-// `revision` holding `held`, which refuses a send against another revision
-// as stale and a remove of a card it lacks as no block. `moves` revisions
-// land on the harness before each send, as another tab or the model would.
+// The harness, at `revision`, refuses a send against another revision as stale and a remove of a
+// card it lacks as no block. `moves` revisions land on it before each send, as another tab or the
+// model would.
 const page = ({
     owed,
     canvas,
@@ -176,8 +167,6 @@ test('Add takes a card out of the owed set, so it shows and no remove goes for i
 
     assert.deepEqual(shown(added), ['cmp_a', 'cmp_x']);
     assert.deepEqual(resent(added, canvas), []);
-    // A removal owed already keeps the revision it was owed at, and the set
-    // keeps its identity when nothing changes, so no save is scheduled.
     assert.equal(owe(owed, 'cmp_x', 4), owed);
     assert.equal(forgive(added, 'cmp_x'), added);
 });
@@ -200,22 +189,17 @@ test('a canvas settles the removals it confirms, and a card drawn again since', 
         settle(owed, canvas, revisions).map((entry) => entry.id),
         ['cmp_held', 'cmp_unknown'],
     );
-    // A legacy canvas and none settle nothing, and send nothing.
     const legacy = { compositionId: null, revision: -1, ids: [] };
 
     assert.equal(settle(owed, legacy, revisions), owed);
     assert.equal(settle(owed, null, revisions), owed);
     assert.deepEqual(resent(owed, legacy), []);
-    // A remove in flight is not sent twice, and one sent OWED_RESENDS times
-    // this page load waits for the next.
     assert.deepEqual(resent(owed, canvas, ['cmp_held'], new Map([['cmp_redrawn', OWED_RESENDS]])), [
         'cmp_unknown',
     ]);
 });
 
 test('a manifest that holds an owed card at a newer revision settles it before the page draws it', () => {
-    // The user removed cmp_x at revision 2, and the remove failed. Another
-    // tab's turn had the model revise cmp_x to revision 3.
     const owed = owe([], 'cmp_x', 2);
     const taken = takeManifest(
         baseline(['cmp_a', 'cmp_x']),
@@ -225,10 +209,8 @@ test('a manifest that holds an owed card at a newer revision settles it before t
         ]),
     )!.baseline;
 
-    // The page has not read cmp_x's revision 3 yet (no drawn revisions).
     assert.deepEqual(settle(owed, taken, new Map()), []);
     assert.deepEqual(resent(settle(owed, taken, new Map()), taken), []);
-    // At the revision removed, the card is still owed.
     const same = takeManifest(
         taken,
         manifest(6, [
@@ -254,8 +236,6 @@ test("a reopened page holds its resends until it has read the harness's state, t
 });
 
 test('owed removals go one at a time, each against the revision the previous answer left', async () => {
-    // A save from before manifest pins reopens owing three cards, which the
-    // harness holds at revision 5.
     const ids = ['cmp_x', 'cmp_y', 'cmp_z'];
     const run = page({
         owed: ids.map((id) => ({ id, revision: 1 })),
@@ -309,7 +289,6 @@ test('a resend whose answer was lost settles once the harness says the card is g
 });
 
 test('a card refused as stale on every send stops at OWED_RESENDS and is named once', async () => {
-    // Another writer moves the canvas before each send.
     const run = page({
         owed: owe([], 'cmp_x', 1),
         canvas: { compositionId: 'cps_1', revision: 5, ids: ['cmp_a', 'cmp_x'], pinned: [] },
@@ -357,7 +336,6 @@ test('a resend goes against the revision the canvas holds when the edit queue re
             ...over,
         });
 
-    // The user's pin is queued ahead of the resend and moves the canvas to 4.
     const pinned = edits.enqueue('conv', [{ op: 'pin', component_id: 'cmp_a' }]);
     const removed = edits.enqueue('conv', [{ op: 'remove', component_id: 'cmp_x' }], () => when());
 
@@ -366,9 +344,6 @@ test('a resend goes against the revision the canvas holds when the edit queue re
         ['pin', undefined],
         ['remove', 4],
     ]);
-    // The revision picked goes, which the harness refuses as stale, once
-    // the entry has settled, once the model drew the card again, and once
-    // the page holds another composition.
     assert.deepEqual(when({ owed: [] }), resend.against);
     assert.deepEqual(when({ drawn: new Map([['cmp_x', 2]]) }), resend.against);
     assert.deepEqual(when({ baseline: { ...canvas, compositionId: 'cps_2' } }), resend.against);
@@ -428,7 +403,6 @@ test('a remove the harness answered clears its own entry, and a later Remove of 
 
     assert.deepEqual(confirm(owed, entry), []);
 
-    // The answer lands after the card was removed again at a newer revision.
     const again = owe(confirm(owed, entry), 'cmp_x', 9);
 
     assert.equal(confirm(again, entry), again);
@@ -445,7 +419,7 @@ test("a save's own owed set wins over its removals, whatever its baseline", () =
         owedRemovalsOf({ canvas: pinless, removedIds: ['cmp_x'], owedRemovals: [] }),
         [],
     );
-    // A save with pins that lists a harness card among its removals owes
-    // nothing: its page kept harness removals in the manifest.
+    // A save with pins that lists a harness card among its removals owes nothing: its page kept
+    // harness removals in the manifest.
     assert.deepEqual(owedRemovalsOf({ canvas: baseline(['cmp_x']), removedIds: ['cmp_x'] }), []);
 });

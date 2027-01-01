@@ -14,18 +14,7 @@ import { useSiteNavigate } from '@/hooks/useSiteNavigate';
 import { signOut, useSession } from '@/lib/auth/client';
 import { IS_SITE } from '@/lib/site';
 
-/**
- * The header's account button. Signed out it leads to /login (and back
- * here afterwards); signed in it opens the account menu — who you are, My
- * History, API keys (a side panel that calls the JSON routes under
- * /api/account/api-keys), Admin (admins only), delete account (confirmed in the
- * house panel), sign out.
- *
- * Whether the viewer is an admin is a server setting (ADMIN_EMAILS), so the
- * menu asks GET /api/account/admin once, the first time it opens for a given
- * user, and shows the Admin item when the answer comes back. The prototypes app has no admin
- * page, so it never asks.
- */
+/** Admin is a server setting, so the menu asks on first open. The prototypes app never asks. */
 type AccountMenuProps = {
     className?: string;
 };
@@ -36,10 +25,9 @@ const AccountMenu = ({ className }: AccountMenuProps) => {
     const navigate = useSiteNavigate();
     const pathname = usePathname();
     const [deleteOpen, setDeleteOpen] = useState(false);
-    // Keys the modal per opening so its fields start clean; it stays
-    // mounted through the close animation.
+    // Keys the modal per opening, so its fields start clean.
     const [deleteSeq, setDeleteSeq] = useState(0);
-    // The API keys panel, keyed per opening like the modal above.
+    // Keyed per opening, like the modal above.
     const [keysOpen, setKeysOpen] = useState(false);
     const [keysSeq, setKeysSeq] = useState(0);
     // The user id the admin answer belongs to, so another sign-in asks again.
@@ -52,8 +40,7 @@ const AccountMenu = ({ className }: AccountMenuProps) => {
                 icon="user"
                 aria-label={isPending ? 'Account' : 'Sign in'}
                 onClick={() => {
-                    // Back to this page after sign-in. In the prototypes app
-                    // usePathname() drops the basePath, so read the address.
+                    // In the prototypes app usePathname() drops the basePath, so read the address.
                     const here = IS_SITE ? pathname : window.location.pathname;
 
                     navigate(`/login?next=${encodeURIComponent(here)}`);
@@ -81,8 +68,7 @@ const AccountMenu = ({ className }: AccountMenuProps) => {
 
     const leave = async () => {
         await signOut();
-        // Studio is account-only — leaving it signed out goes home; elsewhere
-        // just refresh the header state.
+        // Studio is account-only, so leaving it signed out goes home.
         if (IS_SITE && pathname.startsWith('/studio')) {
             router.push('/');
         } else {
@@ -91,9 +77,7 @@ const AccountMenu = ({ className }: AccountMenuProps) => {
     };
 
     return (
-        // Non-modal, like every other menu in the app: the modal variant locks
-        // the page (body pointer-events off + scroll lock) and on touch the
-        // menu never showed, leaving the lock behind.
+        // Non-modal: on touch the modal variant never showed and left the page locked.
         <DropdownMenu.Root modal={false} onOpenChange={askAdmin}>
             <DropdownMenu.Trigger asChild>
                 <Button className={className} icon="user" aria-label="Account" />

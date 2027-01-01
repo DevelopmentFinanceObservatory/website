@@ -20,13 +20,9 @@ import DocsMermaid from './DocsMermaid';
 import { tabSetOf } from '@/lib/docs/source/blocks';
 import type { DocsSourcePage } from '@/lib/docs/source/source';
 
-/**
- * A corpus page's body as DocsShellPage draws it: the page's compiled
- * Markdown rendered with Fumadocs' components and the elements of the corpus
- * blocks. Before a version goes live, the docs pointer renders every page
- * body through React's server component renderer (prerenderPageBody), so a
- * page whose server components throw refuses the version.
- */
+/** A corpus page's body as compiled Markdown with the docs components. Before a version goes live,
+ *  the docs pointer renders every page body through `prerenderPageBody`, so a page whose server
+ *  components throw refuses the version. */
 
 type Props = Record<string, unknown> & { children?: ReactNode };
 
@@ -38,9 +34,6 @@ const CALLOUT_TYPES: Record<string, 'info' | 'idea' | 'warn' | 'error'> = {
     caution: 'error',
 };
 
-// The header a code block shows when its fence names no title: the fence's
-// language, by name where the name differs from the fence's word. Shell
-// commands name where they run.
 const LANGUAGES: Record<string, string> = {
     sh: 'Terminal',
     bash: 'Terminal',
@@ -63,8 +56,6 @@ const LANGUAGES: Record<string, string> = {
     http: 'HTTP',
 };
 
-// The fence language, from the `language-*` class rehypeCodeOptions puts on
-// the block's <code> (source.ts).
 const languageOf = (children: ReactNode): string | undefined => {
     const code = Children.toArray(children).find((child) => isValidElement(child));
     const className = isValidElement<{ className?: string }>(code) ? code.props.className : '';
@@ -74,12 +65,10 @@ const languageOf = (children: ReactNode): string | undefined => {
 
 const DefaultPre = defaultMdxComponents.pre;
 
-// Fumadocs' Markdown components, whose links go through DocsLink (DocsShell),
-// and the elements the corpus remark plugins name (src/lib/docs/source/remark.ts).
 const components = {
     ...defaultMdxComponents,
-    // Every block gets a header, so its copy button sits in the header and
-    // never over the end of a long line.
+    // Every block gets a header, so its copy button sits there and never over the end of a long
+    // line.
     pre: (props: ComponentProps<'pre'>) => {
         const language = languageOf(props.children);
         const title = props.title ?? LANGUAGES[language ?? ''] ?? language ?? 'Code';
@@ -94,9 +83,8 @@ const components = {
             {children}
         </Callout>
     ),
-    // A tab set whose labels share a group (blocks.ts) keeps the reader's
-    // choice across pages and visits. Labels that cannot be values fall back
-    // to index values, with no stored choice (tabSetOf).
+    // A tab set whose labels share a group keeps the reader's choice across pages and visits.
+    // Labels that cannot be values fall back to index values, with no stored choice (`tabSetOf`).
     'docs-tabs': ({ children }: Props) => {
         const tabs = Children.toArray(children).filter((child): child is ReactElement<Props> =>
             isValidElement(child),
@@ -121,7 +109,6 @@ const components = {
             </Tabs>
         );
     },
-    // A phrase with a note (remarkNotes): two spans, the phrase and the note.
     'docs-note': ({ children }: Props) => {
         const parts = Children.toArray(children).filter((child): child is ReactElement<Props> =>
             isValidElement(child),
@@ -150,15 +137,13 @@ const components = {
     ),
 };
 
-/** The body and outline of `page`, rendered with the docs components.
- *  `@fumadocs/local-md` compiles a page once per corpus and keeps it. */
+/** `@fumadocs/local-md` compiles a page once per corpus and keeps it. */
 export const renderPageBody = async (page: DocsSourcePage) =>
     (await page.data.load()).render(components);
 
-// Every client component the body uses resolves to a placeholder entry, so
-// the server renderer writes it as a reference, as it does for a request,
-// where the browser bundle supplies the module. The renderer looks the
-// reference up by its module id, or by the id without its `#export` suffix.
+// Every client component the body uses resolves to a placeholder entry, so that the server renderer
+// writes it as a reference, as it does for a request. The renderer looks the reference up by its
+// module id, or by the id without its `#export` suffix.
 const CLIENT_MODULES: Record<string, { id: string; chunks: string[]; name: string }> = new Proxy(
     {},
     {
@@ -169,18 +154,10 @@ const CLIENT_MODULES: Record<string, { id: string; chunks: string[]; name: strin
     },
 );
 
-/**
- * Renders `page`'s body with React's server component renderer, the one Next
- * runs for the docs pages, and rejects with the first error a component
- * throws. Every server component in the body runs, the docs components above
- * and Fumadocs' server components included. A client component (a `'use
- * client'` module, such as Fumadocs' Tabs, Heading and CodeBlock, DocsMermaid,
- * DocsAddress, DocsFigureSteps and DocsNote) is written as a reference with
- * its props: React DOM runs its code only when a request renders the page to
- * HTML, so a client component that throws is outside this check. React DOM's
- * server renderer cannot run here: under the `react-server` condition this
- * module is bundled with, `react-dom/server` throws on import.
- */
+/** Renders `page`'s body with React's server component renderer and rejects with the first error a
+ *  component throws. A client component is written as a reference with its props, so one that
+ *  throws is outside this check. React DOM's server renderer cannot run here: under the
+ *  `react-server` condition this module is bundled with, `react-dom/server` throws on import. */
 export const prerenderPageBody = async (page: DocsSourcePage): Promise<void> => {
     const { body } = await renderPageBody(page);
     const errors: unknown[] = [];
@@ -190,9 +167,8 @@ export const prerenderPageBody = async (page: DocsSourcePage): Promise<void> => 
         },
     });
 
-    // The renderer reports a component's error to onError and writes it
-    // into the stream, so the stream is read to its end and the error
-    // raised here.
+    // The renderer reports a component's error to `onError` and writes it into the stream, so the
+    // stream is read to its end and the error raised here.
     const reader = stream.getReader();
 
     while (!(await reader.read()).done) {

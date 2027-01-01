@@ -1,15 +1,5 @@
-/**
- * The sketches an outline draws while its card is on its way, and how a chart
- * that lands takes over from one: its line or its bars start where the sketch
- * stood on the screen and move to the data.
- */
-
-/** The length of each bar of the sketched ranking, in hundredths of the room
- *  right of the names. */
 export const BARS = [92, 70, 54, 38, 24] as const;
 
-// The sketched line's height, in hundredths from the top, at `u` widths of the
-// sketch.
 const trendAt = (u: number): number =>
     48 +
     20 * Math.sin(2 * Math.PI * u + 2.6) +
@@ -18,15 +8,16 @@ const trendAt = (u: number): number =>
 
 const TREND_STEPS = 48;
 
-/** The line, in a box of 100 by 100. */
 export const TREND = Array.from({ length: TREND_STEPS + 1 }, (_, step) => {
     const u = step / TREND_STEPS;
 
     return `${step ? 'L' : 'M'}${(u * 100).toFixed(2)} ${trendAt(u).toFixed(2)}`;
 }).join('');
 
-/** How a chart takes over from a sketch: a line's points by their heights at
- *  each x, a ranking's bars by their ends at each y. In client px. */
+/**
+ * How a chart takes over from a sketch, in client px: a line's points by their heights at each x, a
+ * ranking's bars by their ends at each y.
+ */
 export type SketchEdge = (along: number) => number;
 
 const between = (at: number, points: readonly { at: number; edge: number }[]): number => {
@@ -41,8 +32,6 @@ const between = (at: number, points: readonly { at: number; edge: number }[]): n
     return a.edge + ((b.edge - a.edge) * (at - a.at)) / (b.at - a.at);
 };
 
-/** Where the sketch under `canvas` stands now. Null when no outline lies there,
- *  or one whose sketch is of another kind. */
 export const readSketch = (canvas: HTMLElement, kind: 'line' | 'ranking'): SketchEdge | null => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         return null;

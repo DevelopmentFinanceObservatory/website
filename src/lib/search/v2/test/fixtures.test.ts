@@ -112,13 +112,10 @@ import { generatedAnswers } from './fixtureTypes.ts';
 import { type RecordedExchange, recordedExchanges } from './recordedJourney.ts';
 
 /**
- * The v2 answer fixtures (fixtures/generated), the recorded slot journey and
- * the hand-written types in ../types.ts against the pinned v2 contract
- * (fixtures/runtime-openapi.strict.json). It is the closed form, which refuses
- * a member or value the open form would let through. The member and value sets
- * below are typed as complete records of the hand types, so tsc fails when a
- * type gains or loses a member, and the tests fail when the contract's set
- * differs.
+ * The pinned contract (fixtures/runtime-openapi.strict.json) is the closed form, which refuses a
+ * member or value the open form would let through. The sets below are complete records of the hand
+ * types, so tsc fails when a type gains or loses a member, and the tests fail when the contract's
+ * set differs.
  */
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
@@ -166,7 +163,6 @@ test('v2 fixtures: every answer, and every part as a stream event, passes the co
     }
 });
 
-/** The members of an object schema and of the schemas its `allOf` names. */
 const membersOf = (schema: JsonObject): string[] => {
     const parts = ((schema.allOf ?? []) as JsonObject[]).flatMap((part) =>
         typeof part.$ref === 'string' ? membersOf(schemas[refName(part)]) : [],
@@ -179,8 +175,6 @@ const membersOf = (schema: JsonObject): string[] => {
 const schemaAt = (name: string, ...walk: (string | number)[]): JsonObject =>
     walk.reduce<JsonObject>((schema, key) => (schema as never)[key] as JsonObject, schemas[name]);
 
-/** A member of the stored definition's schema, which the edit set and the
- *  member schemas below point at. */
 const definitionMember = (name: string): JsonObject =>
     (schemas.DefinitionBase.properties as Record<string, JsonObject>)[name];
 
@@ -567,6 +561,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             held_back_runs: true,
             gaps_known: true,
             years_with_data: true,
+            recent_years: true,
         } satisfies MemberSet<Coverage>,
     ],
     [
@@ -575,6 +570,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         {
             start_year: true,
             end_year: true,
+            reported_share: true,
+            source_name: true,
             partial: true,
             served: true,
             source: true,
@@ -796,6 +793,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             kind: true,
             id: true,
             label: true,
+            party_kind: true,
             coverage: true,
             rows: true,
             rows_exact: true,
@@ -991,6 +989,9 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             whole_value: true,
             unit: true,
             unit_label: true,
+            currency: true,
+            price_basis: true,
+            base_year: true,
             measurementMethod: true,
             measurementMethod_label: true,
             provenance: true,
@@ -1009,6 +1010,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         {
             id: true,
             kind: true,
+            share_code: true,
             revision: true,
             view: true,
             title: true,
@@ -1019,7 +1021,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             problems: true,
             layout: true,
             live: true,
-            share_code: true,
             drawn_on: true,
             history: true,
             revisions: true,
@@ -1029,6 +1030,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             warnings: true,
             payload: true,
             description: true,
+            citation: true,
             cite_as: true,
             links: true,
         } satisfies MemberSet<Component>,
@@ -1039,6 +1041,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
         {
             id: true,
             kind: true,
+            share_code: true,
             revision: true,
             view: true,
             title: true,
@@ -1048,7 +1051,6 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             items: true,
             layout: true,
             live: true,
-            share_code: true,
             revisions: true,
             published: true,
             listed: true,
@@ -1083,7 +1085,9 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
     [
         'Component payload',
         schemaAt('Component', 'properties', 'payload'),
-        { rows: true, ordinal: true } satisfies MemberSet<NonNullable<Component['payload']>>,
+        { rows: true, ordinal: true, change: true } satisfies MemberSet<
+            NonNullable<Component['payload']>
+        >,
     ],
     [
         'ComponentSource',
@@ -1102,6 +1106,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             from: true,
             revision: true,
             saved: true,
+            live: true,
             title: true,
             text: true,
             note: true,
@@ -1149,9 +1154,10 @@ test('v2 types: every object type has the members its contract schema has', () =
 
 const refName = (schema: JsonObject): string => String(schema.$ref).split('/').at(-1) ?? '';
 
-/** The contract's values of an `enum`; of an open enumeration, `anyOf` its
- *  closed form and any string, the closed form's; or of the `const` that
- *  tells each `oneOf` alternative apart. */
+/**
+ * For an open enumeration (`anyOf` its closed form and any string), returns the closed form's
+ * values.
+ */
 const valuesOf = (schema: JsonObject): string[] => {
     if (typeof schema.$ref === 'string') {
         return valuesOf(schemas[refName(schema)]);
@@ -1311,7 +1317,7 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
             sector: true,
             region: true,
             measure_basis: true,
-            provider: true,
+            flow_scope: true,
             donor: true,
             recipient: true,
         } satisfies Values<RuleAxis>,
@@ -1319,7 +1325,7 @@ const VALUES: [string, JsonObject, Record<string, true>][] = [
     [
         'Edit whole axis',
         schemaAt('EditWhole', 'properties', 'axis'),
-        { provider: true, donor: true, recipient: true } satisfies Values<EditWhole['axis']>,
+        { flow_scope: true, donor: true, recipient: true } satisfies Values<EditWhole['axis']>,
     ],
     [
         'Warning severity',

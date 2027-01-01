@@ -1,8 +1,3 @@
-/**
- * `reader.ts`: the Graph Explorer admits a signed-in user whose verified
- * email's domain is exactly an allowlisted one, and nobody when the
- * allowlist is unset or empty.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

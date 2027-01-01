@@ -4,10 +4,8 @@ import { forkedCanvas, withUnheldShownCards } from './canvas.ts';
 import type { SavedConversation } from './history.ts';
 
 /**
- * A fork of `saved`, a conversation with no harness session behind it. Its
- * messages are inherited, so none of their turn keys numbers the fork's own
- * session, and its cards are local (forkedCanvas). It clears the source
- * page's `saveWriter` and `saveSeq`, which order the source's saves only.
+ * None of the inherited turn keys numbers the fork's own session. `saveWriter` and `saveSeq` order
+ * the source's saves only.
  */
 export const forkOf = (
     saved: SavedConversation,
@@ -22,11 +20,8 @@ export const forkOf = (
 });
 
 /**
- * A saved conversation as Studio opens it. A save with no harness session is
- * a fork that has not run a turn yet, so it holds no turn and no card of its
- * own. Its messages are inherited and, for a fork saved before forks named
- * their local cards, its cards become local (forkOf). A save whose baseline
- * predates manifest pins keeps the cards it showed (withUnheldShownCards).
+ * A save with no harness session is a fork that has not run a turn yet. One saved before forks
+ * named their local cards has them named here.
  */
 export const openedSave = (stored: SavedConversation): SavedConversation => {
     const saved = withUnheldShownCards(stored);

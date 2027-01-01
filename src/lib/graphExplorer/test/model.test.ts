@@ -1,8 +1,4 @@
-/**
- * `model.ts` over the test documents: kinds, relations, member trees, usage,
- * roles, a class's properties, a dataset as a node, the scoped list and the lens.
- * Every expected value was read from the fixture documents directly.
- */
+/** Every expected value was read from the fixture documents directly. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -62,7 +58,6 @@ test('a class outside Enumeration that lists its instances stays a class and off
         members: ['CurrencyEUR', 'CurrencyCHF'],
         complete: true,
     });
-    // Members sort by label when none has a code: Euro, then Swiss franc.
     assert.deepEqual(model.members('CurrencyDenomination'), ['CurrencyEUR', 'CurrencyCHF']);
     assert.equal(model.membersComplete('CurrencyDenomination'), true);
     assert.equal(model.valueListOf('CurrencyCHF'), 'CurrencyUnit');
@@ -77,7 +72,6 @@ test('a class outside Enumeration that lists its instances stays a class and off
 
 test("a property's value list joins its range classes' lists, partial while a range class lists none", () => {
     const listed = withListedParties();
-    // G20 sits in both lists and comes once; coded members sort first, then by label.
     const union = {
         lists: ['DACUnspecifiedParty', 'Grouping'],
         members: ['DACMembers', 'G20', 'UnspecifiedDonor'],
@@ -191,7 +185,6 @@ test('a value list has its members and a member tree, roots first', () => {
     );
 });
 
-/** A value of NettingBasisEnum that specialises `parents`. */
 const nettingValue = (dcid: string, parents: string[]): SchemaNode => ({
     ref: dcid,
     label: null,
@@ -256,10 +249,8 @@ test('usage counts StatVars per dataset from patterns and constraint values', ()
         ],
         total: 474,
     });
-    // DAC1 sets it on its FinancialFlow and FinancialObligation patterns; the climate dataset never.
     assert.equal(model.usageIn('dacTypeOfFinance', DAC1), 259);
     assert.equal(model.usageIn('dacTypeOfFinance', CLIMATE), 0);
-    // A value is counted from the dataset's constraint values.
     assert.deepEqual(model.usage('DAC2bAidType201').byDataset, [{ dataset: DAC2B, count: 1 }]);
     assert.deepEqual(model.usage('NotANode'), { byDataset: [], total: 0 });
 });
@@ -316,7 +307,6 @@ test("a class's properties join its domain, its ancestors' domains and use", () 
     });
     assert.equal(entry('dac1AidType')?.inheritedFrom, 'FinancingEvent');
     assert.equal(entry('wbCode')?.inheritedFrom, 'Thing');
-    // Used as the measured property on FinancialFlow but named by no domain.
     assert.deepEqual(entry('amount'), {
         id: 'amount',
         inheritedFrom: null,
@@ -352,7 +342,6 @@ test('byUse lists each id once, most used first', () => {
         ]),
         ['financialFlowType', 'nettingBasis', 'dacTypeOfFinance', 'crsPurpose'],
     );
-    // Ties on use fall back to the label.
     assert.deepEqual(model.byUse(['crsTypeOfFlow', 'crsPurpose']), ['crsPurpose', 'crsTypeOfFlow']);
 });
 
@@ -388,12 +377,10 @@ test('the scoped list of DFO properties groups rows and counts the chosen datase
         GROUPS.map((group) => list.groups[group].length),
         [2, 2, 8, 58],
     );
-    // The start screen counts the same properties without building the list.
     assert.deepEqual(
         model.dfoProperties().toSorted(),
         GROUPS.flatMap((group) => list.groups[group].map((row) => row.id)).toSorted(),
     );
-    // amount is a base property, so outside this scope.
     assert.ok(list.groups.measured.every((row) => row.id !== 'amount'));
 
     const flowType = list.groups.split.find((row) => row.id === 'financialFlowType');
@@ -414,7 +401,6 @@ test('the scoped list of a class with every dataset as a column', () => {
     assert.equal(list.total, 34);
     const row = list.groups.split.find((entry) => entry.id === 'dacTypeOfFinance');
     assert.deepEqual(row?.counts, [259, 12, 10, 0]);
-    // A column of zeros dims nothing while every dataset has its own column.
     assert.equal(row?.dimmed, false);
     assert.equal(row?.inheritedFrom, 'FinancingEvent');
     assert.equal(row?.values, null);
@@ -488,9 +474,8 @@ test('the open properties of a list are those its members carry, each member a c
 });
 
 /**
- * The fixture with the currency status labelled as the graph labels it,
- * "current (currency status)". With `collide`, the euro's status is a second
- * node whose plain name is also "current".
+ * The graph labels the status "current (currency status)". With `collide`, the euro's status is a
+ * second node whose plain name is also "current".
  */
 const withStatusLabels = (collide: boolean) => {
     const body = schemaBody() as { nodes: Record<string, unknown>[] };
@@ -532,7 +517,6 @@ test('the definition panel names a held open property value as the value-list ta
             ?.values.map((value) => (value.kind === 'node' ? value.name : value.text));
     assert.deepEqual(named(withStatusLabels(false), 'CurrencyCHF'), ['current']);
 
-    // Two values of one line sharing a plain name keep their full labels.
     const body = schemaBody() as { nodes: Record<string, unknown>[] };
     const current = body.nodes.find((each) => each.ref === 'CurrencyStatusCurrent');
     const chf = body.nodes.find((each) => each.ref === 'CurrencyCHF') as
@@ -570,13 +554,10 @@ test('references that share a plain name in one column keep their full labels', 
 });
 
 for (const [cells, head, width] of [
-    // The longest cell, when no cap or head word asks for more.
     [['AFN', 'CHF'], 'code', 4],
     [['country/AFG'], 'nationalCurrencyOf', 18],
-    // Past the cap a cell wraps at its spaces; a piece ends at a "/".
     [['country/CHE, country/LIE'], 'of', 16],
     [['provenance/ExtraordinarilyLongDatasetName'], 'source', 30],
-    // The head's longest word sets the floor.
     [['11'], 'ISO 4217 currency number', 8],
     [[], 'dac code', 4],
 ] as const) {
@@ -590,7 +571,6 @@ test('a member search matches the label of a held node a member refers to', () =
         hits: ['CurrencyEUR', 'CurrencyCHF'],
         total: 2,
     });
-    // A reference the model lacks matches by no text of its own.
     assert.equal(searchMembers(model, 'CurrencyDenomination', 'country/che').total, 0);
 });
 
@@ -610,7 +590,6 @@ test('a term outside the model is a class when it is a Class, else a property', 
     assert.equal(kindOfTerm({ types: ['Property'] }), 'property');
 });
 
-/** A base Data Commons class the DFO document holds, as it holds Person. */
 const PERSON: SchemaNode = {
     ref: 'Person',
     label: null,
@@ -654,13 +633,11 @@ test('the full model counts every usage document, so a held base class shows its
         full.datasets.map((dataset) => dataset.ref),
         [DAC1, DAC2A, DAC2B, CLIMATE, BIRTHS, ECLAC],
     );
-    // The scoped model keeps to DFO usage while both switches are off.
     assert.equal(scoped.usage('Person').total, 0);
     assert.deepEqual(
         scoped.datasets.map((dataset) => dataset.ref),
         [DAC1, DAC2A, DAC2B, CLIMATE],
     );
-    // The two read the same schema.
     assert.equal(scoped.node('Person')?.declared_by, 'base');
 });
 
@@ -673,10 +650,8 @@ test('a switched-on origin widens the scoped model, and all switches on build on
 
     const allOn = buildModels(schemaWithPerson, usage, { base: true, un: true });
     assert.equal(allOn.scoped, allOn.full);
-    // An outside document not yet loaded leaves both models on what has landed.
     const dfoOnly = buildModels(schemaWithPerson, { dfo: dfoUsage }, { base: false, un: false });
     assert.equal(dfoOnly.scoped, dfoOnly.full);
-    // The full model is one object per set of documents, whatever the switches say.
     assert.equal(baseOn.full, allOn.full);
     assert.equal(buildModels(schemaWithPerson, usage, { base: false, un: false }).full, allOn.full);
     assert.notEqual(dfoOnly.full, allOn.full);
@@ -686,9 +661,7 @@ test('a term a usage document names takes its label from `terms`, then its dcid,
     const full = buildModel(schemaWithPerson, dfoUsage, baseUsage, unUsage);
     assert.equal(full.label(SERIES), 'Older adults receiving insufficient pensions');
     assert.equal(full.label('gender'), 'Gender');
-    // A null label on the term falls back to the dcid.
     assert.equal(full.label('Person'), 'Person');
-    // A held node's own name wins, and a held node with none takes the term's.
     assert.equal(full.label('FinancialFlow'), model.label('FinancialFlow'));
     assert.equal(model.label('amount'), 'amount');
     assert.equal(full.label('amount'), 'Amount on base');
@@ -716,7 +689,6 @@ test('a value patterns use as population type reads as one, with its measured an
 
 test('a constraint property with no constraint values row reads as using no listed values', () => {
     const full = buildModel(schemaWithPerson, dfoUsage, baseUsage, unUsage);
-    // `age` splits the births dataset's StatVars, and the document lists no values for it.
     assert.deepEqual(full.roles('age', BIRTHS), ['split']);
     assert.equal(full.valuesUsed(BIRTHS, 'age'), null);
     assert.deepEqual(
@@ -733,7 +705,6 @@ test('two patterns that differ only in an unresolved denominator have different 
     assert.ok(pattern);
     const resolved = { ...pattern, measurement_denominator_unresolved: false };
     assert.notEqual(patternId(pattern), patternId(resolved));
-    // An absent flag reads as false.
     const absent = { ...pattern };
     delete absent.measurement_denominator_unresolved;
     assert.equal(patternId(absent), patternId(resolved));

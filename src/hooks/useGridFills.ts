@@ -17,12 +17,10 @@ export type GridFill = {
 };
 
 export type GridFillsOptions = {
-    /** Cell shades, hardcoded hex by convention (canvas-like layer). */
     shades: string[];
     cols?: number;
     rows?: number;
     max?: number;
-    /** false fades every live fill out and stops the generator. */
     active?: boolean;
 };
 
@@ -39,10 +37,8 @@ const FILL_FADE_MS = 950;
 const randomInt = (max: number) => Math.floor(Math.random() * max);
 
 /**
- * The CreateCanvas grid-fill life cycle as a reusable hook: tinted cell blocks
- * appear and fade on a GridPattern layer. Under reduced motion a static
- * handful renders once. Callers style `.leaving` with a ~FILL_FADE_MS-long
- * exit transition — the hook only prunes entries after that window.
+ * Callers style `.leaving` with an exit transition of about `FILL_FADE_MS`, after which the hook
+ * drops the entries.
  */
 export const useGridFills = ({
     shades,
@@ -58,8 +54,6 @@ export const useGridFills = ({
         let nextId = 0;
 
         if (!active) {
-            // Retire everything currently on screen (the exit transition plays)
-            // and drop the entries once it has.
             const frame = requestAnimationFrame(() =>
                 setFills((prev) =>
                     prev.map((fill) => ({ ...fill, leaving: true, leftAt: Date.now() })),

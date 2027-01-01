@@ -1,10 +1,3 @@
-/**
- * `keyVerifier.ts` on a migrated database, as the runtime role: a valid key,
- * and what makes one invalid (unknown, disabled, expired, not ours), an
- * unavailable key store (a closed port, a table lock that outlasts the
- * statement timeout), and the cache's lifetimes, expiry bound, bound on size
- * and single read.
- */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
@@ -132,12 +125,10 @@ test('keyVerifier on the key store', async (t) => {
             await verifier.verify(own).then((v) => v.kind === 'valid' && v.rateLimit),
             250,
         );
-        // A limit that is not a positive whole number is the default.
         assert.equal(
             await verifier.verify(zero).then((v) => v.kind === 'valid' && v.rateLimit),
             null,
         );
-        // The key's own daily limit, with the same rule.
         assert.equal(
             await verifier.verify(daily).then((v) => v.kind === 'valid' && v.dailyLimit),
             40,
@@ -146,7 +137,6 @@ test('keyVerifier on the key store', async (t) => {
             await verifier.verify(zero).then((v) => v.kind === 'valid' && v.dailyLimit),
             null,
         );
-        // Cached with the rest of the verdict.
         assert.equal((await verifier.cachedValid(daily))?.dailyLimit, 40);
     });
 
@@ -226,7 +216,6 @@ test('keyVerifier on the key store', async (t) => {
         );
 
         assert.deepEqual(after.rows, before.rows);
-        // Only the valid key was touched: not the expired, the disabled or the unknown.
         assert.equal(await lastRequestOf('id-expired'), null);
         assert.equal(await lastRequestOf('id-disabled'), null);
         assert.equal(
@@ -262,7 +251,6 @@ test('keyVerifier on the key store', async (t) => {
         assert.equal((await verifier.verify(own)).kind, 'valid');
         assert.equal(updates, 2);
 
-        // Not for answers that are not valid.
         await verifier.verify(keyOf('nobody'));
         await verifier.verify(disabled);
         assert.equal(updates, 2);
@@ -290,7 +278,6 @@ test('keyVerifier on the key store', async (t) => {
             const verifier = createKeyVerifier(store, { log: (message) => logged.push(message) });
 
             assert.equal((await verifier.verify(own)).kind, 'valid');
-            // Cached, with no second read and no second write.
             assert.equal((await verifier.cachedValid(own))?.kind, 'valid');
         }
 
@@ -324,7 +311,6 @@ test('keyVerifier on the key store', async (t) => {
         (pool as unknown as { query: unknown }).query = (...args: unknown[]) => {
             const text = String((args[0] as { text?: string }).text ?? args[0]);
 
-            // The key's use is recorded in the background, which is not a read.
             if (text.startsWith('select')) {
                 reads.push(text);
             }
@@ -343,7 +329,6 @@ test('keyVerifier on the key store', async (t) => {
         assert.equal((await verifier.verify(live)).kind, 'valid');
         assert.equal(reads.length, 1);
 
-        // A deleted key is gone once the minute is up, however often it was used.
         await admin.query('delete from apikey where id = $1', ['id-live']);
         clock += 1;
         assert.equal(await verifier.cachedValid(live), undefined);

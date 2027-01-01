@@ -13,24 +13,16 @@ type DockFieldProps = {
     onSubmit: () => void;
     placeholder: string;
     label: string;
-    /** A plan waits and the field is empty: the arrow is quiet and a
-     *  submit does nothing. */
     quiet: boolean;
-    /** The text is past the amendment cap. */
     invalid: boolean;
     describedBy?: string;
-    /** The selected card's chip, before the typing area. */
     chip?: ReactNode;
 };
 
 /**
- * The input row: the selected card's chip, a textarea that grows with its
- * text up to five lines, then scrolls, and the send arrow on its last line.
- * The chip and the textarea share one wrapper whether or not a chip shows,
- * so the textarea keeps its element, and its focus, as the chip comes and
- * goes. Enter sends and
- * Shift+Enter breaks the line, which the field turns into a space, as the
- * chat's own field does.
+ * The chip and the textarea share one wrapper whether or not a chip shows, so the textarea keeps
+ * its element, and its focus, as the chip comes and goes. Shift+Enter breaks the line, which the
+ * field turns into a space, as the chat's field does.
  */
 const DockField = ({
     fieldRef,

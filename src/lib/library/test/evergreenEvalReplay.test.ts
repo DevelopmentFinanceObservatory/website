@@ -12,13 +12,9 @@ import {
     readEvalRecorded,
 } from './evergreen/evaluate.ts';
 
-// Jev's recorded answers on each set of artifacts, which
-// scripts/fit-evergreen.mjs writes. Replaying them through the route's
-// requests and `decide` gives the misjudgements below, as `<artifact>
-// <pointer> <start>`. A change to the model, the questions, T_HIGH or T_KIND
-// that adds an error or fixes one fails here, and the list is then updated on
-// purpose. The evaluation artifacts are part of the set the thresholds are
-// fitted on, and the held-out artifacts are not.
+// Recordings written by scripts/fit-evergreen.mjs. The misjudgements below are `<artifact>
+// <pointer> <start>`. A change to the model, the questions, T_HIGH or T_KIND that adds an error or
+// fixes one fails here, and the list is then updated on purpose.
 const SETS = [
     {
         name: 'evaluation',
@@ -34,8 +30,6 @@ const SETS = [
         labelled: ['holdout-labelled.json'],
         recorded: 'holdout-recorded.json',
         run: 'scripts/fit-evergreen.mjs --holdout',
-        // Two descriptions that name a top list are refused, and the heading
-        // "Recent rise" passes with a warning.
         known: {
             falseBlocks: ['h02 /description 0', 'h06 /description 0'],
             misses: ['h30 /contentTitle 0'],

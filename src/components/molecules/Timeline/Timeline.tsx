@@ -6,18 +6,12 @@ import { revealIndex } from '@/hooks/useReveal';
 
 export type TimelineItem = {
     key: string;
-    // The chip's text ("June 12, 2026").
     date: string;
-    // With `yearRows`, a bold year row opens each new year (none above the
-    // first) — the rail runs straight through it.
+    // With `yearRows`, a bold year row opens each new year, except above the first.
     year?: string;
     children: ReactNode;
 };
 
-/**
- * A dated timeline: a dot on a rail, the date chip, the entry glued to its
- * right — each item rem(10) under the last, the rail from dot to dot.
- */
 const Timeline = ({ items, yearRows }: { items: TimelineItem[]; yearRows?: boolean }) => (
     <ol className={styles.timeline}>
         {items.map((item, index) => {

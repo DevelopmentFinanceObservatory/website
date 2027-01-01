@@ -7,8 +7,10 @@ import { type RefObject, useEffect, useState } from 'react';
 import DataAvailabilityPanel from './DataAvailabilityPanel';
 import { useDataAvailability } from '../hooks/useDataAvailability';
 import styles from './StudioLanding.module.scss';
+import type { SavedRead } from '../hooks/useSavedRead';
 import PromptForm, { type PromptField } from '../prompt/PromptForm';
 
+import Button from '@/components/atoms/Button/Button';
 import Icon from '@/components/atoms/Icon/Icon';
 import SegmentedTabs from '@/components/molecules/SegmentedTabs/SegmentedTabs';
 import { revealIndex } from '@/hooks/useReveal';
@@ -24,29 +26,16 @@ const LANDING_TABS = [
 type StudioLandingProps = {
     query: string;
     onQueryChange: (value: string) => void;
-    // Start a canvas from the prompt or a suggestion, with the source of a
-    // picked question.
     onBegin: (text: string, source?: PromptSource) => void;
-    // The visit's example prompts (pickExamples), drawn by the page.
     examples: readonly string[];
     inputRef: RefObject<PromptField | null>;
-    // The account's recent canvases (the three most recent are shown); null
-    // for a guest — no switch, the suggestions alone.
     history: ConversationMeta[] | null;
-    // The row being fetched (click → open), so a double-click is ignored.
-    openingId: string | null;
-    onOpenHistory: (item: ConversationMeta) => void;
-    // Staggering out on the way to the workspace.
+    reading: SavedRead | null;
+    onOpenSaved: (id: string) => void;
     leaving: boolean;
-    // A guest past the free prompts: shown in place of the prompt.
     wall?: React.ReactNode;
 };
 
-/**
- * The Studio landing: eyebrow, title, lead, the "What data is available?"
- * link and its drawer, the prompt, and the two panels under a segmented
- * switch, "Try one of these" and "My History".
- */
 const StudioLanding = ({
     query,
     onQueryChange,
@@ -54,17 +43,13 @@ const StudioLanding = ({
     examples,
     inputRef,
     history,
-    openingId,
-    onOpenHistory,
+    reading,
+    onOpenSaved,
     leaving,
     wall,
 }: StudioLandingProps) => {
     const [tab, setTab] = useState<'try' | 'history'>('try');
-    // The "What data is available?" drawer, whose two halves are read from
-    // the site's routes when it opens.
     const data = useDataAvailability();
-    // The landing mounts on a fresh Studio and again on "New chat", so the
-    // caret waits in the prompt either way and typing can start at once.
     useEffect(() => {
         inputRef.current?.focus({ preventScroll: true });
         // Mount only, as DataPrompt's autoFocus.
@@ -98,7 +83,6 @@ const StudioLanding = ({
                 onOpenChange={data.onOpenChange}
                 counts={data.counts}
                 sources={data.sources}
-                // Past the wall there is nothing to start, so no follow-up.
                 onAsk={
                     wall
                         ? null
@@ -128,7 +112,26 @@ const StudioLanding = ({
                 />
             )}
 
-            {/* Past the wall there is nothing to start — the suggestions go too. */}
+            {/* Mounted before it says anything, so a screen reader announces it. */}
+            <div className={styles.unopened} role="status">
+                {reading?.status === 'gone' && (
+                    <p>This conversation was deleted, or is not in your account.</p>
+                )}
+                {(reading?.status === 'failed' || reading?.status === 'retrying') && (
+                    <>
+                        <p>Couldn&apos;t open the conversation.</p>
+                        <Button
+                            variant="bordered"
+                            small
+                            disabled={reading.status === 'retrying'}
+                            onClick={() => onOpenSaved(reading.id)}
+                        >
+                            {reading.status === 'retrying' ? 'Opening…' : 'Try again'}
+                        </Button>
+                    </>
+                )}
+            </div>
+
             {!wall && (
                 <>
                     {history && (
@@ -141,8 +144,8 @@ const StudioLanding = ({
                         </div>
                     )}
 
-                    {/* Both panels stay mounted in one grid cell, so the swap
-                        never moves the centred stage. */}
+                    {/* Both panels stay mounted in one grid cell, so the swap never moves the
+                        centred stage. */}
                     <div className={styles.panels}>
                         <div
                             className={classNames(styles.panel, tab === 'try' && styles.panelOpen)}
@@ -181,16 +184,18 @@ const StudioLanding = ({
                                     </p>
                                 ) : (
                                     <div className={styles.suggestions}>
-                                        {/* The three most recent; the rest live on /history. */}
                                         {history.slice(0, 3).map((saved) => (
                                             <button
                                                 key={saved.id}
                                                 type="button"
                                                 className={classNames(
                                                     styles.suggestion,
-                                                    openingId === saved.id && styles.suggestionBusy,
+                                                    reading?.id === saved.id &&
+                                                        (reading.status === 'loading' ||
+                                                            reading.status === 'retrying') &&
+                                                        styles.suggestionBusy,
                                                 )}
-                                                onClick={() => onOpenHistory(saved)}
+                                                onClick={() => onOpenSaved(saved.id)}
                                             >
                                                 <span className={styles.historyTitle}>
                                                     {saved.title}

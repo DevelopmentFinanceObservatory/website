@@ -1,8 +1,3 @@
-/**
- * `cardChange.ts`: which rows of a card's page carry `Change`, and where the
- * reader's last change to a row stands, read from the transcript's edit
- * turns.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -115,8 +110,6 @@ test('a change is pending while queued or while its turn runs', () => {
         }),
         { state: 'pending' },
     );
-    // The card that replaced c1 shows a change asked of c1, running or
-    // queued, as its own.
     assert.deepEqual(
         [
             changeStatus({
@@ -150,7 +143,6 @@ test('a refused change shows the refusal on the row that asked', () => {
         changeStatus({ messages: refused, thinking: false, cardId: 'c1', key: 'unit' }),
         { state: 'refused', detail: 'This card no longer reads that dataset.' },
     );
-    // The harness's code rides with a refusal that had one.
     assert.deepEqual(
         changeStatus({
             messages: [
@@ -171,8 +163,6 @@ test('a refused change shows the refusal on the row that asked', () => {
         changeStatus({ messages: refused, thinking: false, cardId: 'c1', key: 'years' }),
         { state: 'idle' },
     );
-    // A refusal stays with the card refused, and a change the queue dropped
-    // shows on the standing card's row.
     assert.deepEqual(
         [
             changeStatus({
@@ -202,7 +192,6 @@ test('a change that succeeded, or one to another card, leaves the row idle', () 
     assert.deepEqual(changeStatus({ messages: done, thinking: false, cardId: 'c1', key: 'unit' }), {
         state: 'idle',
     });
-    // The replacement's id names no edit turn.
     assert.deepEqual(
         changeStatus({ messages: done, thinking: false, cardId: 'c1b', key: 'unit' }),
         { state: 'idle' },
@@ -210,7 +199,6 @@ test('a change that succeeded, or one to another card, leaves the row idle', () 
     assert.deepEqual(changeStatus({ messages: other, thinking: true, cardId: 'c1', key: 'unit' }), {
         state: 'idle',
     });
-    // A new question asked after the change: the change is no longer running.
     assert.deepEqual(
         changeStatus({
             messages: [...done, { role: 'user', text: 'And for Ghana?' }],
@@ -222,9 +210,8 @@ test('a change that succeeded, or one to another card, leaves the row idle', () 
     );
 });
 
-// The harness's card frame (`event-06`), with the years and places offer of
-// the `card_changes` shape: places are read on demand, so an offer
-// names its role, whether it takes several, and the places shown.
+// The harness's card frame (`event-06`). Places are read on demand, so an offer names its role,
+// whether it takes several, and the places shown.
 const plain = JSON.parse(
     readFileSync(new URL('./fixtures/event-06-component-created.json', import.meta.url), 'utf8'),
 ) as ComponentCreated;
@@ -304,8 +291,6 @@ test('a malformed part of a card’s offers is dropped, and the other parts stan
             changes({ window: { ...window, single: true } }),
             all.slice(1),
         ],
-        // A card whose places came from a cut (the largest in a year) offers
-        // its places and no years.
         ['no window', changes({ window: undefined }), all.slice(1)],
         [
             'missing years that are not a list',
@@ -345,7 +330,6 @@ test('a malformed part of a card’s offers is dropped, and the other parts stan
         assert.deepEqual(offered(cardChanges), ids, name);
     }
 
-    // `single` is kept only as `true`.
     const single = (value: unknown) =>
         changeOffers(
             changeable(
@@ -389,14 +373,12 @@ test('a card offers its years and one places row per role, labelled from the rol
     );
     const [label] = other.map((offer) => (offer.key === 'shows' ? offer.label : ''));
 
-    // Every role outside the named ones has the same, non-empty label.
     assert.ok(label);
     assert.equal(label, roleLabel('anotherRole', false));
     assert.notEqual(label, roleLabel('origin', false));
 
-    // The data's own word names the role in the form the row needs: plural
-    // for several places, singular for one. A row without that form takes
-    // the page's own word.
+    // The data's word names the role, plural for several places and singular for one. A row without
+    // that form takes the page's word.
     for (const [multiple, given, expected] of [
         [true, { singular: 'debtor', plural: 'debtors' }, 'Debtors'],
         [false, { singular: 'debtor', plural: 'debtors' }, 'Debtor'],
@@ -439,7 +421,6 @@ test('a places offer stops at its max, one place making it a single choice', () 
 
     assert.ok(placesChange(card, 'Aid', 'origin', pick(8)));
     assert.equal(placesChange(card, 'Aid', 'origin', pick(9)), null);
-    // A redrawn card that arrives with no years and no places offers none.
     assert.deepEqual(changeOffers(changeable(changes({ window: null, places: null }))), []);
 });
 
@@ -447,7 +428,6 @@ test('a years offer needs a range other than the one drawn', () => {
     const only = (window: NonNullable<CardChanges['window']>) =>
         changeOffers(changeable(changes({ window, places: null }))).map((offer) => offer.key);
 
-    // 2024 is the only year with data, and the card draws it.
     assert.deepEqual(
         only({
             start_year: 2024,
@@ -458,7 +438,6 @@ test('a years offer needs a range other than the one drawn', () => {
         }),
         [],
     );
-    // A card of one year can move to another, or widen to both.
     assert.deepEqual(
         only({ start_year: 2023, end_year: 2023, first_year: 2023, last_year: 2024 }),
         ['years'],
@@ -491,7 +470,6 @@ test('yearsChange builds the harness fixture request and refuses a range the off
         assert.equal(yearsChange(gappy, 'Aid', from, to), null, `${from} to ${to}`);
     }
 
-    // One year is a range: a card of 2023 moves to 2020, as the harness takes it.
     assert.deepEqual(
         [
             yearsChange(gappy, 'Aid', 2020, 2020)?.request.change,
@@ -512,7 +490,6 @@ test('a key number changes to one year: offered while another year has data, sen
         missing_years: [2019],
     });
 
-    // The only year with data, which the card draws, leaves nothing to change to.
     assert.deepEqual(
         changeOffers(
             single({
@@ -591,8 +568,6 @@ test('the harness refusals of a change give their detail, and only a stale one c
 
     assert.equal(changeRefusalDetail(unavailable), 'Refused.');
     assert.equal(changeRefusalStale(unavailable), false);
-    // A deployment that cannot list places refuses a places change the same
-    // way on the turn route.
     assert.equal(
         changeRefusalDetail(
             refusal(503, { error: 'capability_unavailable', retry: 'do_not_retry' }),
@@ -685,7 +660,6 @@ test('the harness card frame with card_changes offers one year and its place, an
         changeOffers(card).map((offer) => offer.id),
         ['unit', 'years', 'shows:observationAbout'],
     );
-    // The places offer's `max` and `label` arrive with it, and name the row.
     assert.deepEqual(
         changeOffers(card).flatMap((offer) =>
             offer.key === 'shows' ? [[offer.max, offer.multiple, offer.label]] : [],
@@ -698,8 +672,6 @@ test('the harness card frame with card_changes offers one year and its place, an
         ])?.request,
         request.apply_change,
     );
-    // A key number (`single`) drawn for 2023 changes to one year with data:
-    // 1991 holds none, and a range is refused.
     assert.equal(yearsChange(card, 'Debt service', 1991, 1991), null);
     assert.equal(yearsChange(card, 'Debt service', 1990, 2024), null);
     assert.deepEqual(yearsChange(card, 'Debt service', 1990, 1990)?.request.change, {
@@ -787,7 +759,6 @@ test('a change a card page sent reads as refused from its row while its card sta
     const drop = { card: 'c1', row: 'years' as const, detail: 'Gone.' };
 
     for (const [standing, status, dropped, expected] of [
-        // The card stands: its row says how.
         [
             ['c2', 'c1'],
             { state: 'refused', detail: 'No.', code: 'change_no_data' },
@@ -801,7 +772,6 @@ test('a change a card page sent reads as refused from its row while its card sta
             [drop],
             { detail: 'Gone.', why: 'queue' },
         ],
-        // The chain left the canvas, so only the queue's drop is left to read.
         [[], undefined, [drop], { detail: 'Gone.', why: 'queue' }],
         [[], undefined, [{ ...drop, row: 'unit' as const }], null],
         [['c1'], { state: 'pending' }, [], null],

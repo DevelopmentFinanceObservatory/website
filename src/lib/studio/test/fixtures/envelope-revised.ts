@@ -1,8 +1,6 @@
 /**
- * A `component.revised` `payload`, trimmed from a Studio transcript the ai
- * harness recorded (`studio_transcript_edit.jsonl`, line_chart,
- * cmp_01M3KK8SJ4D1C7YY65AMKTZCR0 revision 2), in the platform's resolved
- * revision envelope shape.
+ * Trimmed from a Studio transcript the ai harness recorded (`studio_transcript_edit.jsonl`,
+ * line_chart, revision 2).
  */
 export const envelopeRevised = {
     schema_version: 1,

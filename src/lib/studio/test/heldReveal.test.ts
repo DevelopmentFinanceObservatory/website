@@ -1,8 +1,3 @@
-/**
- * When the canvas goes to the card the session panel holds (heldReveal.ts),
- * over the panel's timings: a press or the panel's button, the width moving a
- * moment later, and the columns committed once it holds.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -41,7 +36,6 @@ const canvas = () => {
     };
 };
 
-// Card `a` held at 100 as the panel opens, with the width moving from 120.
 const opening = () => {
     const board = canvas();
 
@@ -52,7 +46,6 @@ const opening = () => {
     return board;
 };
 
-// The same once the rows have come to rest at the new width.
 const opened = () => {
     const board = opening();
 
@@ -94,7 +87,6 @@ test('a card pressed while the panel slides is revealed on the rows at rest', ()
     pressed.step(630, { cols: NARROW });
     assert.equal(pressed.step(700, { atRest: true }), true);
 
-    // The panel opened with its button, and the card pressed after.
     const button = canvas();
 
     button.step(100, { beside: true });
@@ -130,7 +122,6 @@ test('a rewrap follows the held card until the reader uses the canvas, and never
     released.step(3000, { id: null });
     assert.equal(close(released), false);
 
-    // A scroll as the panel opens ends the first reveal too.
     const early = opening();
 
     early.reader(300);
@@ -158,7 +149,6 @@ test('a reveal that has waited goes on the rows there are, and a later rewrap is
     unmeasured.step(1500, { cols: NARROW, atRest: false });
     assert.equal(unmeasured.step(1600, { atRest: true }), true);
 
-    // The panel opened and the width never moved.
     const still = canvas();
 
     assert.equal(still.step(100, { id: 'a', beside: true }), false);

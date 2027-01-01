@@ -24,39 +24,21 @@ import {
 import { type PageCard, shownPageCards } from '../src/lib/studio/slotCards.ts';
 import { libraryArtifact } from './schema.ts';
 
-/**
- * The Library share check (db/check-library-shares.ts): every published
- * Library artifact's share read from dfo-apis' public share routes, as a
- * reader's page reads and draws it. The share (`GET .../shares/{id}`), whose
- * mode must be the artifact's, then each card the page shows from a slot
- * (`shownPageCards`), read and drawn by the page's own read of its target
- * (`slotTargetOf`, `readSlotTarget`, uncached), which refuses a snapshot
- * slot's answer on another frame or of another card, and each such slot's
- * rows (`GET .../shares/{id}/slots/{n}/data`, JSON). A card whose slot is
- * empty, a card that draws nothing, and any refused read fail the artifact.
- * docs/development.md ("Library share check") describes the run.
- */
+/** Reads each published artifact's share as a reader's page does (docs/development.md). */
 
-/** The event name of each failure line, which a log-based metric matches. */
+/** A log-based metric matches this name. */
 export const FAILURE_EVENT = 'library_share_check_failed';
-/** The event name of the line for an artifact that reads. */
 export const OK_EVENT = 'library_share_check_ok';
-/** The event name of the run's last line, its counts. */
 export const SUMMARY_EVENT = 'library_share_check_summary';
 
 /**
- * Why a read failed. `share_gone`: dfo-apis holds no share under the id
- * (404). `empty_slot`: the page draws a card from a slot that holds none,
- * or names no slot. `undrawable`: a slot's card resolves nothing the page
- * can draw. `frame_unavailable`: dfo-apis cannot draw a slot's frame (404
- * `frame_unavailable`), or withdrew its data (410 `version_withdrawn`).
+ * `empty_slot`: the page draws a card from a slot that has none, or names no slot.
+ * `undrawable`: a slot's card resolves nothing the page can draw.
+ * `frame_unavailable`: dfo-apis cannot draw a slot's frame, or withdrew its data.
  * `no_rows`: a live slot answered 200 with no rows.
- * `refused`: any other refusal, a data card with no frame, a snapshot slot
- * that answers another frame or card than its record pins, a share whose
- * mode is not the artifact's (`mode_mismatch`), or an answer the check
- * cannot read. `transient`: a server fault (5xx), a 429, a timeout,
- * or an answer that stopped before its end or never came. The class names
- * the fault; `retryable` decides whether the read is made again.
+ * `refused`: any other refusal, another frame or card than the slot's record pins, another mode
+ * than the artifact's, or an answer the check cannot read.
+ * `transient`: a 5xx, a 429, a timeout, or an answer that never came or stopped early.
  */
 export type FailureClass =
     | 'share_gone'
@@ -77,12 +59,8 @@ const CLASSES: readonly FailureClass[] = [
     'transient',
 ];
 
-/** Which read failed: the share, a page card's slot card (`widget` names
- *  the card), or a slot's rows. */
 export type ReadKind = 'share' | 'card' | 'data';
 
-/** One failed read: what it read, dfo-apis' status (null when there was no
- *  answer), the refusal's code, and whether reading again may succeed. */
 export type Failure = {
     read: ReadKind;
     slot: number | null;
@@ -93,15 +71,11 @@ export type Failure = {
     retryable: boolean;
 };
 
-/** A published artifact: its id, slug, share and mode (`live` or
- *  `snapshot`), which its share's must match. */
 export type LiveArtifact = { id: string; slug: string; shareId: string; mode: string };
 
-/** An artifact's reads: the share once read (null while it is not), the
- *  reads that failed, and `cut`, true when the backend's signal aborted
- *  before every read was made or answered. Each failure is its read's latest
- *  attempt that ended on its own: an attempt that met no answer once the
- *  signal had aborted is taken as cut off, and left out. */
+/**
+ * `cut`: the signal aborted before every read was answered. Cut-off reads are not in the failures.
+ */
 export type ArtifactCheck = {
     artifact: LiveArtifact;
     share: ShareRecord | null;
@@ -116,11 +90,8 @@ const NO_ANSWER = new Set(['backend_unreachable', 'backend_timeout']);
 // A refusal that leaves the page nothing to draw.
 const DRAWS_NOTHING = new Set(['frame_unavailable', VERSION_WITHDRAWN]);
 
-// The failure a failed load (`failedLoad`, `readSlotTarget`) stands for, at
-// the read `at`. A read is made again when it met no answer, a 429, a
-// refusal dfo-apis marks `retryable`, a card other than the one its record
-// pins, or a 5xx with no problem document of dfo-apis' own, such as a
-// gateway's.
+// Retryable: no answer, a 429, a refusal marked `retryable`, a card other than the one pinned, or a
+// 5xx that is not dfo-apis' problem document, such as a gateway's.
 const loadFailure = (load: FailedLoad, at: ReadAt): Failure => {
     const status = load.status ?? null;
     const noAnswer = status === null && NO_ANSWER.has(load.code);
@@ -152,9 +123,7 @@ const loadFailure = (load: FailedLoad, at: ReadAt): Failure => {
     return failure('refused');
 };
 
-/** The failure a share route's error stands for, at the read `at`, from the
- *  load the page's reads give it (`failedLoad`). Anything other than a
- *  SharesError or BackendError is a fault of the check, and is thrown. */
+/** Anything other than a SharesError or BackendError is a fault of the check, and is thrown. */
 const failureOf = (error: unknown, at: ReadAt): Failure => {
     if (!isReadFailure(error)) {
         throw error;
@@ -163,9 +132,7 @@ const failureOf = (error: unknown, at: ReadAt): Failure => {
     return loadFailure(failedLoad(error), at);
 };
 
-/** The failure a slot's JSON rows document stands for, or null when it
- *  holds rows, or none in a snapshot, which shows what it was published
- *  with. */
+/** Null when the slot has rows. A snapshot may have none: it shows what it was published with. */
 export const rowsFailure = (
     document: unknown,
     { slot, live }: { slot: number; live: boolean },
@@ -188,12 +155,8 @@ const parsed = (text: string): unknown => {
     }
 };
 
-// A page card read and drawn by the page's own read of its slot
-// (`readSlotTarget`), uncached, and the failure its load stands for. A card
-// the page draws passes, a note or a card that resolves no rows included. A
-// snapshot slot that records no frame holds a note, which the page leaves
-// held, and its rows read fails (`no_frame`): a published card that shows a
-// note in place of its data is a fault the check reports.
+// A card the page draws passes, a note included. A snapshot slot with no frame then fails at its
+// rows (`no_frame`), since a published card that shows a note in place of its data is a fault.
 const readCard = async (
     backend: SharesBackend,
     share: ShareRecord,
@@ -237,7 +200,6 @@ const readCard = async (
     }
 };
 
-// A slot's rows, which its card's data file and table are drawn from.
 const readRows = async (
     backend: SharesBackend,
     share: ShareRecord,
@@ -261,8 +223,6 @@ const readRows = async (
     }
 };
 
-// The reads of a share's page, from its page cards: each card's slot card,
-// then the rows of each filled slot those cards name, once each.
 const pageReads = (cards: PageCard[]): ReadAt[] => {
     const slots = new Set(
         cards.flatMap((page) => (page.ref && page.slot !== null ? [page.slot] : [])),
@@ -289,14 +249,10 @@ const runRead = (
     return page ? readCard(backend, share, page) : Promise.resolve(null);
 };
 
-// A failure the backend's aborted signal caused: no answer, met after it
-// aborted.
 const cutOff = (backend: SharesBackend, failure: Failure): boolean =>
     backend.signal?.aborted === true && failure.status === null && failure.retryable;
 
-// `reads` in turn, stopping once the backend's signal aborts, so no read is
-// made, and no token fetched, after it. `done` counts the reads that ended
-// on their own, which come first.
+// Makes no read, and fetches no token, after the backend's signal aborts.
 const runReads = async (
     backend: SharesBackend,
     share: ShareRecord,
@@ -339,8 +295,7 @@ const checkComponentPage = async (
         } else {
             const { items, live, problems } = found.component;
 
-            // `live` counts withdrawn and unpublished items. An empty page
-            // reads false whatever its mode.
+            // An empty page reads false whatever its mode.
             if (live !== (artifact.mode === 'live') && items.length > 0) {
                 failures.push(
                     loadFailure({ state: 'refused', status: 200, code: 'mode_mismatch' }, at),
@@ -409,12 +364,8 @@ const checkComponentPage = async (
 };
 
 /**
- * Read `artifact`'s share and every read its page makes, in turn. Given
- * `previous`, a check of the same artifact, only its retryable reads are
- * made again and its other failures stand. A share that cannot be read ends
- * the check there, and so does a payload whose page cards cannot be read
- * (`refused`, `payload_invalid`), so one share's fault leaves the rest of
- * the run standing.
+ * Given `previous`, only its retryable reads are made again. An unreadable share or payload ends
+ * this artifact's check alone.
  */
 export const checkArtifact = async (
     backend: SharesBackend,
@@ -447,15 +398,12 @@ export const checkArtifact = async (
     } catch (error) {
         const failure = failureOf(error, { read: 'share', slot: null, widget: null });
 
-        // A second read of the share that was cut off keeps the first's
-        // failure.
         return cutOff(backend, failure)
             ? { artifact, share: null, failures: previous?.failures ?? [], cut: true }
             : { artifact, share: null, failures: [failure], cut: false };
     }
 
-    // The page draws the share's own mode, which a switch made directly
-    // through dfo-apis can leave apart from the artifact's.
+    // A switch made directly through dfo-apis can leave the share's mode apart from the artifact's.
     const modeFailures: Failure[] =
         share.mode === artifact.mode
             ? []
@@ -499,7 +447,6 @@ export const checkArtifact = async (
     return { artifact, share, failures: [...modeFailures, ...failures], cut };
 };
 
-/** Every published artifact, oldest first. */
 export const readLiveArtifacts = (db: Pick<NodePgDatabase, 'select'>): Promise<LiveArtifact[]> =>
     db
         .select({
@@ -512,32 +459,16 @@ export const readLiveArtifacts = (db: Pick<NodePgDatabase, 'select'>): Promise<L
         .where(isNull(libraryArtifact.withdrawnAt))
         .orderBy(asc(libraryArtifact.publishedAt), asc(libraryArtifact.id));
 
-// Artifacts read at once. Each makes its reads in turn, so at most this
-// many reads are in flight. Under that cap, reading an artifact's slots at
-// once would shorten no run that outlasts the cap's first round: a dfo-apis
-// that answers nothing makes every read wait out its 35 s call deadline,
-// four at a time either way. RUN_DEADLINE_MS bounds that case.
+// Each artifact makes its reads in turn, so at most this many reads are in flight.
 const CONCURRENCY = 4;
 
-/**
- * How long a run has, from the Job command's start, before it stops reading:
- * 57 minutes, three under the Job's 3600 s task timeout. When it passes,
- * every read in flight is aborted and the run logs what it has and exits.
- * The three minutes cover the container's start before the clock does, the
- * log lines and the pool's close after it, and leave the report out well
- * before the platform kills the task.
- */
+/** Three minutes under the Job's 3600 s task timeout, so the report is out before the kill. */
 export const RUN_DEADLINE_MS = 57 * 60_000;
 
-// How long the run waits before making again the reads that failed in a
-// way that may pass.
 export const RETRY_DELAY_MS = 30_000;
 
-// HTTP statuses whose response has no body.
 const NULL_BODY = new Set([101, 103, 204, 205, 304]);
 
-/** `backend` with its calls counted: requests made, and bytes of the
- *  bodies read. */
 export const meteredBackend = (
     backend: SharesBackend,
 ): { backend: SharesBackend; stats: { requests: number; bytes: number } } => {
@@ -580,8 +511,7 @@ export const meteredBackend = (
     };
 };
 
-// Runs `work` on `items`, CONCURRENCY at a time, starting none once
-// `stop` aborts. Resolves with the items it did not start.
+// Starts none once `stop` aborts, and resolves with the items it did not start.
 const eachOf = async <T>(
     items: T[],
     work: (item: T) => Promise<void>,
@@ -603,21 +533,9 @@ const hasRetryable = ({ failures }: ArtifactCheck): boolean =>
     failures.some((failure) => failure.retryable);
 
 /**
- * Check every artifact in `artifacts`, four at a time. An artifact whose
- * reads all pass, or fail in a way a second read would not change, is
- * logged as it finishes: one `OK_EVENT` line, or one `FAILURE_EVENT` line
- * per failure. Then, once and after `retryDelayMs`, each retryable read is
- * made again, alone, and its artifact logged. Each artifact's line names it
- * by its id and slug, with its `result`, and carries no share id.
- *
- * `deadline` aborts every read in flight and the wait before the second
- * reads, and no read starts after it. An artifact the run has not concluded
- * by then is `unfinished`: a line for each failure its reads met before
- * the deadline, then one `FAILURE_EVENT` line of class `unfinished`. The
- * last line,
- * `SUMMARY_EVENT`, counts the artifacts, the unfinished ones, the failures
- * by class, the reads made again, and the requests, response bytes and
- * milliseconds the run took. 0 when every artifact reads, else 1.
+ * Each retryable read is made again once, after `retryDelayMs`. The lines leave out the share id.
+ * An artifact not concluded by `deadline` is `unfinished`. Returns 0 when every artifact reads,
+ * else 1.
  */
 export const checkLibraryShares = async ({
     artifacts,
@@ -769,9 +687,7 @@ export const checkLibraryShares = async ({
     return failed === 0 ? 0 : 1;
 };
 
-/** `work`, or a rejection with code `run_deadline` once `deadline` aborts,
- *  whichever comes first, for a step of the run that takes no signal, such
- *  as opening the pool or listing the artifacts. */
+/** For a step that takes no signal. Rejects with code `run_deadline`. */
 export const beforeDeadline = <T>(work: Promise<T>, deadline: AbortSignal): Promise<T> =>
     new Promise<T>((resolve, reject) => {
         const stop = () =>
@@ -789,12 +705,7 @@ export const beforeDeadline = <T>(work: Promise<T>, deadline: AbortSignal): Prom
         void work.then(resolve, reject).finally(() => deadline.removeEventListener('abort', stop));
     });
 
-/**
- * Run `check`, the whole run, and give its exit code. A run that fails
- * before it can count its artifacts (no settings, no database, a fault of
- * the check) logs one `FAILURE_EVENT` line with class `check_failed` and the
- * error's code, so the same alert fires, and gives 1.
- */
+/** Logs a run that cannot start as class `check_failed`, so the same alert fires. */
 export const guardCheck = async (
     check: () => Promise<0 | 1>,
     log: (line: string) => void,

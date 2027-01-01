@@ -1,18 +1,10 @@
 /**
- * The knowledge-graph model as one immutable index over a schema document
- * (terms and how they relate) and one or more usage documents (how each
- * dataset's StatVars use those terms). Every answer is derived from the documents.
+ * The knowledge-graph model as one immutable index over a schema document and one or more usage
+ * documents. Nodes merge only into a model built for one centre (`nodeView.ts`).
  *
- * Usage documents merge into one model: the DFO document, and the base and
- * UN System documents, which also name the terms their patterns use. Nodes
- * merge only into a model built for one centre (`nodeView.ts`).
- *
- * Words for readers: a Class is a `class`, a Class that descends from
- * `Enumeration` and lists its instances is a `valueList`, a Property is a
- * `property`, any other node is a `value`, and a provenance of the usage
- * document is a `dataset`. Whether a node offers a value list is a separate
- * fact: every Class that lists its instances does, so a `class` such as
- * `Grouping` or `CurrencyUnit` keeps its class picture and offers its list too.
+ * A Class that descends from `Enumeration` and lists its instances is a `valueList`. Whether a node
+ * offers a value list is a separate fact: a `class` such as `Grouping` or `CurrencyUnit` keeps its
+ * class picture and offers its list too.
  */
 import {
     isDeclarer,
@@ -31,7 +23,6 @@ import { firstMatches, LIST_CEILING, type Matches } from './lists.ts';
 
 export type Kind = 'class' | 'valueList' | 'property' | 'value';
 
-/** The reader's words for each kind of term, and for a dataset, as a label starts. */
 export const KIND_WORDS: Readonly<Record<Kind | 'dataset', string>> = {
     class: 'Kind of thing',
     valueList: 'Value list',
@@ -40,39 +31,25 @@ export const KIND_WORDS: Readonly<Record<Kind | 'dataset', string>> = {
     dataset: 'Dataset',
 };
 
-/** The reader's words for each origin that declares a node. */
 const DECLARER_WORDS: Readonly<Record<Declarer, string>> = {
     dfo: 'DFO',
     base: 'base Data Commons',
     un_system: 'UN System Data Commons',
 };
 
-/**
- * The words for the origin a node's `declared_by` names, or null when it
- * names none. An origin this page has no words for reads as "another origin".
- */
+/** An origin this page has no words for reads as "another origin". */
 export const declarerWords = (declaredBy: string | null): string | null => {
     if (declaredBy === null) return null;
     return isDeclarer(declaredBy) ? DECLARER_WORDS[declaredBy] : 'another origin';
 };
 
-/**
- * Where a term outside the model sits, as its label and search hit say it
- * after its kind: "in base Data Commons", "in the UN System Data Commons",
- * "in another origin", or "on the graph" when it names no origin.
- */
 export const declarerPlace = (declaredBy: string | null): string => {
     if (declaredBy === 'un_system') return 'in the UN System Data Commons';
     const words = declarerWords(declaredBy);
     return words === null ? 'on the graph' : `in ${words}`;
 };
 
-/**
- * The words over a term's name: its kind's words, except for a value no
- * value list holds, such as `country/USA`, which reads as its types' labels
- * in order ("Country, Place"). A value typed by a value list, and a value
- * with no types, read as "Value".
- */
+/** A value no value list has, such as `country/USA`, reads as its types' labels. */
 export const kindWords = (
     model: Pick<Model, 'hasValueList' | 'label'>,
     kind: Kind | 'dataset',
@@ -84,93 +61,63 @@ export const kindWords = (
     return types.map((type) => model.label(type)).join(', ');
 };
 
-/** The kind of a term on the graph outside the model: a Class is a class, anything else a property. */
 export const kindOfTerm = (term: Pick<SchemaTerm, 'types'>): 'class' | 'property' =>
     term.types.includes('Class') ? 'class' : 'property';
 
-/**
- * What a property does in a StatVar, read from the patterns that use it:
- * `measured` is a pattern's measured property, `between` an observation
- * property, `split` a constraint property.
- */
+/** `measured` is a measured property, `between` an observation property, `split` a constraint. */
 export type Role = 'measured' | 'between' | 'split';
 
-/** A role, or `unused` for a property no pattern in scope uses. */
 export type Group = Role | 'unused';
 
 export const ROLES: readonly Role[] = ['measured', 'between', 'split'];
 export const GROUPS: readonly Group[] = [...ROLES, 'unused'];
 
-/** A StatVar count in one dataset. */
 export type DatasetCount = { readonly dataset: string; readonly count: number };
 
-/** How many StatVars use a node, per dataset (largest first) and in total. */
 export type Usage = { readonly byDataset: readonly DatasetCount[]; readonly total: number };
 
-/** A class a property is used with, and how many StatVars use the two together. */
 export type ClassCount = { readonly classId: string; readonly count: number };
 
-/** One member of a value list with its narrower members. */
 export type MemberTree = { readonly id: string; readonly children: readonly MemberTree[] };
 
-/**
- * How many members of a value list one dataset uses: `used` of `of`.
- * `complete` is false when the graph holds members the document does not
- * list, so `of` counts the listed members only.
- */
+/** `complete` is false when the graph has more members, so `of` counts the listed ones only. */
 export type ValuesUsed = {
     readonly used: number;
     readonly of: number;
     readonly complete: boolean;
 };
 
-/**
- * The values a property takes: the members of every class in its
- * `range_includes` that lists its instances.
- */
 export type PropertyValues = {
-    /** The range classes that list their instances, in `range_includes` order. */
     readonly lists: readonly string[];
-    /** Their members, each once, by classification code then label. */
+    /** Each once, by classification code then label. */
     readonly members: readonly string[];
-    /**
-     * False when one of the lists is partial, or a range entry lists no
-     * instances (a class such as `Country`), so the graph holds values the
-     * members leave out.
-     */
+    /** False when a list is partial, or a range class such as `Country` lists no instances. */
     readonly complete: boolean;
 };
 
-/** A dataset with how many members of one value list it uses. */
 export type DatasetMembers = { readonly dataset: string; readonly values: ValuesUsed };
 
-/** One property of a class, with the roles it has in patterns about that class. */
 export type ClassProperty = {
     readonly id: string;
-    /** The ancestor whose `domain_includes` names the property. Null when the class's own does or none does. */
+    /** Null when the class's `domain_includes` names the property or no ancestor's does. */
     readonly inheritedFrom: string | null;
-    /** Whether `domain_includes` on the class or an ancestor names the property. */
     readonly declared: boolean;
     readonly roles: readonly Role[];
 };
 
-/** A class's properties placed by group, each group most used first. */
 export type ClassProperties = {
     readonly all: readonly ClassProperty[];
     readonly groups: Readonly<Record<Group, readonly ClassProperty[]>>;
 };
 
-/** A population type with how many datasets and StatVars use it. */
 export type PopulationTypeUse = {
     readonly classId: string;
     readonly datasets: number;
     readonly statVars: number;
 };
 
-/** A split-by property of a dataset with the members of its value list the dataset uses. */
 export type DatasetSplit = { readonly property: string; readonly values: ValuesUsed | null };
 
-/** A dataset seen as a node of the model. */
 export type DatasetView = {
     readonly id: string;
     readonly label: string;
@@ -184,10 +131,9 @@ export type DatasetView = {
     readonly splits: readonly DatasetSplit[];
 };
 
-/** The properties a scoped list covers: one class's, or every DFO-declared property. */
 export type ListScope = { readonly kind: 'class'; readonly id: string } | { readonly kind: 'dfo' };
 
-/** Which datasets a scoped list counts: none chosen, one, or every dataset as a column. */
+/** None chosen, one, or every dataset as a column. */
 export type DatasetFilter =
     | { readonly kind: 'none' }
     | { readonly kind: 'dataset'; readonly id: string }
@@ -196,30 +142,25 @@ export type DatasetFilter =
 export type ScopedRow = {
     readonly id: string;
     readonly roles: readonly Role[];
-    /** Set in a class scope when the property comes from an ancestor's domain. */
     readonly inheritedFrom: string | null;
     readonly usedWith: readonly ClassCount[];
     readonly domain: readonly string[];
     readonly valueList: PropertyValues | null;
     readonly usage: Usage;
-    /** One count per entry of the list's `columns`, in that order. */
     readonly counts: readonly number[];
     /** True when one dataset is chosen and none of its StatVars use the property. */
     readonly dimmed: boolean;
-    /** With one dataset chosen, the members of the value list it uses. Null otherwise. */
     readonly values: ValuesUsed | null;
 };
 
 export type ScopedList = {
     readonly scope: ListScope;
     readonly filter: DatasetFilter;
-    /** Dataset ids with a count column: the chosen one, every one, or none. */
     readonly columns: readonly string[];
     readonly total: number;
     readonly groups: Readonly<Record<Group, readonly ScopedRow[]>>;
 };
 
-/** Whether one dataset uses a node, and for a value list how many members. */
 export type LensEntry = {
     readonly id: string;
     readonly count: number;
@@ -229,86 +170,55 @@ export type LensEntry = {
 
 export type Model = {
     readonly generation: string | null;
-    /** Every node, sorted by dcid. */
     readonly nodes: readonly SchemaNode[];
-    /** Every dataset, in the order of the usage documents and then of each document. */
     readonly datasets: readonly ProvenanceUsage[];
-    /** The usage documents the model was built from, in order. */
     readonly usageDocuments: readonly SchemaUsage[];
     node(id: string): SchemaNode | undefined;
     dataset(id: string): ProvenanceUsage | undefined;
-    /**
-     * A node an outside usage document's patterns name, as that document
-     * names it. Such a term is not one of `nodes` unless the schema holds it.
-     */
+    /** A node an outside usage document's patterns name, which `nodes` can lack. */
     term(id: string): UsageTerm | undefined;
     kind(id: string): Kind | undefined;
-    /** True for a Class that lists its instances: a `valueList`, or a `class` that also offers one. */
     hasValueList(id: string): boolean;
-    /**
-     * The node's name, else a dataset's `datasetName`, else the name a usage
-     * document's `terms` gives, else the dcid.
-     */
+    /** The first there is: node name, `datasetName`, name in a usage document, dcid. */
     label(id: string): string;
     /** `sub_class_of`, `sub_property_of` and `specialization_of`. */
     broader(id: string): readonly string[];
     /** Nodes whose broader terms include `id`, by label. */
     narrower(id: string): readonly string[];
-    /** Broader terms closed transitively, nearest first. */
     ancestors(id: string): readonly string[];
     /** The value list a value is a member of, or undefined. */
     valueListOf(id: string): string | undefined;
-    /** The values a property takes from its range classes' lists, or undefined when none lists any. */
     valueListOfProperty(id: string): PropertyValues | undefined;
-    /** A value list's members, by classification code then label. */
     members(listId: string): readonly string[];
-    /** False when the graph holds members of the value list that `members` leaves out. */
+    /** False when the graph has members of the value list that `members` leaves out. */
     membersComplete(listId: string): boolean;
-    /** A value list's members as a tree by `specialization_of`, roots first. */
     memberTree(listId: string): readonly MemberTree[];
-    /** Properties whose `domain_includes` names the class. */
     propertiesWithDomain(classId: string): readonly string[];
-    /** Properties whose `range_includes` names the node. */
     propertiesWithRange(id: string): readonly string[];
     usage(id: string): Usage;
-    /** StatVars in one dataset that use the node. */
     usageIn(id: string, datasetId: string): number;
-    /** A property's roles over every dataset, or over one. Empty when no pattern uses it. */
+    /** Over every dataset, or over one. Empty when no pattern uses it. */
     roles(id: string, datasetId?: string): readonly Role[];
-    /** The population types of the patterns that use a property, most StatVars first. */
     usedWith(id: string): readonly ClassCount[];
-    /** The population types the datasets' patterns name: most datasets first, then most StatVars. */
     populationTypes(): readonly PopulationTypeUse[];
-    /**
-     * True when some pattern names the node as its population type, whatever
-     * its kind. A UN series is a `value` that StatVars are about.
-     */
+    /** Whatever the node's kind: a UN series is a `value` that StatVars are about. */
     isPopulationType(id: string): boolean;
     propertiesOf(classId: string): ClassProperties;
-    /** The ids, each once, most used first, then by label. */
     byUse(ids: Iterable<string>): readonly string[];
-    /** The properties DFO declares, most used first, then by label. */
     dfoProperties(): readonly string[];
     datasetView(id: string): DatasetView | undefined;
     valuesUsed(datasetId: string, propertyId: string): ValuesUsed | null;
     scopedList(scope: ListScope, filter: DatasetFilter): ScopedList;
     lens(datasetId: string, ids: Iterable<string>): readonly LensEntry[];
-    /**
-     * The datasets that use a member of a value list, each with how many of
-     * its members it uses: most members first, then by label. The lens counts
-     * a dataset's members the same way.
-     */
     memberUse(listId: string): readonly DatasetMembers[];
 };
 
 const EMPTY: readonly string[] = Object.freeze([]);
 const NO_USAGE: Usage = Object.freeze({ byDataset: Object.freeze([]), total: 0 });
 
-/** True for a Class that lists its instances. */
 const listsInstances = (node: SchemaNode): boolean =>
     node.types.includes('Class') && node.instances !== null;
 
-/** A 32-bit FNV-1a hash of `text` from `seed`, as 8 hex digits. */
 const fnv1a = (text: string, seed: number): string => {
     let hash = seed;
     for (let at = 0; at < text.length; at += 1) {
@@ -317,14 +227,7 @@ const fnv1a = (text: string, seed: number): string => {
     return (hash >>> 0).toString(16).padStart(8, '0');
 };
 
-/**
- * A pattern's identity, as a React key: 16 hex digits hashed from the fields that
- * define it (population type, measured property, stat type, qualifier,
- * denominator and whether it is unresolved, and the constraint and observation
- * properties as sets). The StatVar count and the examples change as usage
- * grows and the API orders patterns by count, so neither the position nor
- * those fields enter the id.
- */
+/** A React key. It leaves out the count, the examples and the position, which change with usage. */
 export const patternId = (pattern: SchemaPattern): string => {
     const defining = JSON.stringify([
         pattern.population_type,
@@ -339,7 +242,6 @@ export const patternId = (pattern: SchemaPattern): string => {
     return fnv1a(defining, 0x811c9dc5) + fnv1a(defining, 0x9747b28c);
 };
 
-/** The node ids a pattern names, each once. */
 const patternIds = (pattern: SchemaPattern): Set<string> => {
     const ids = [
         pattern.population_type,
@@ -353,7 +255,6 @@ const patternIds = (pattern: SchemaPattern): Set<string> => {
     return new Set(ids.filter((id): id is string => id !== null));
 };
 
-/** The roles each property has in one pattern. */
 const patternRoles = (pattern: SchemaPattern): [string, Role][] => [
     [pattern.measured_property, 'measured'],
     ...pattern.observation_properties.map((id): [string, Role] => [id, 'between']),
@@ -380,23 +281,14 @@ const groupBy = <TItem extends { readonly roles: readonly Role[] }>(
     return Object.freeze(groups);
 };
 
-/**
- * The word breaks inside a CamelCase name: before a capital that follows a
- * lower-case letter, and before the last capital of a run that starts a
- * word ("IDSCreditor" reads "IDS Creditor").
- */
+/** "IDSCreditor" reads "IDS Creditor". */
 const CAMEL_BREAKS = /(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/g;
 
-/**
- * A dataset's label, else the last path segment of its dcid with its
- * CamelCase words spaced apart: "World Bank International Debt Statistics".
- */
 export const datasetName = (dataset: Pick<ProvenanceUsage, 'ref' | 'label'>): string =>
     dataset.label ?? (dataset.ref.split('/').at(-1) ?? dataset.ref).replace(CAMEL_BREAKS, ' ');
 
 const distinct = (ids: readonly string[]): string[] => [...new Set(ids)];
 
-/** A node with each of its lists holding an id once. */
 const distinctLists = (node: SchemaNode): SchemaNode => ({
     ...node,
     types: distinct(node.types),
@@ -414,38 +306,24 @@ const distinctLists = (node: SchemaNode): SchemaNode => ({
     },
 });
 
-/** A pattern with the dataset whose StatVars it forms. */
 type DatasetPattern = { readonly dataset: string; readonly pattern: SchemaPattern };
 
-/**
- * What the usage documents say, indexed once. No node changes it, so a
- * model built for one centre shares its full model's index.
- */
+/** Shared by every model built over the same usage documents, since no node changes it. */
 type UsageIndex = {
     readonly documents: readonly SchemaUsage[];
     readonly datasets: readonly ProvenanceUsage[];
     readonly datasetById: ReadonlyMap<string, ProvenanceUsage>;
     readonly termById: ReadonlyMap<string, UsageTerm>;
-    /** StatVars per node and dataset. */
     readonly counts: ReadonlyMap<string, ReadonlyMap<string, number>>;
-    /** The roles a property has per dataset. */
     readonly roleIndex: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<Role>>>;
     readonly patterns: readonly DatasetPattern[];
-    /** The values each dataset's StatVars give each property. */
     readonly constraintValues: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
-    /** StatVars per property and population type, over the patterns that give the property a role. */
     readonly usedWithCounts: ReadonlyMap<string, ReadonlyMap<string, number>>;
-    /** The datasets whose patterns are about each population type. */
     readonly populationDatasets: ReadonlyMap<string, ReadonlySet<string>>;
-    /** StatVars per population type. */
     readonly populationStatVars: ReadonlyMap<string, number>;
 };
 
-/**
- * The index over usage documents, each listing a dcid once (the wire guards
- * refuse a repeat). A dataset or term two usage documents list counts once,
- * as the first lists it.
- */
+/** A dataset or term that two usage documents list counts once, as the first lists it. */
 const indexUsage = (documents: readonly SchemaUsage[]): UsageIndex => {
     const datasetById = new Map<string, ProvenanceUsage>();
     const termById = new Map<string, UsageTerm>();
@@ -534,29 +412,19 @@ const indexUsage = (documents: readonly SchemaUsage[]): UsageIndex => {
     };
 };
 
-/** Each model's usage index, for withNodes to share. */
 const usageIndexes = new WeakMap<Model, UsageIndex>();
 
-/**
- * The index over a schema document and the usage documents, each listing a
- * dcid once (the wire guards refuse a repeat). A dataset or term two usage
- * documents list counts once, as the first lists it. Every list on a node
- * holds an id once, so no list the model answers repeats an id.
- */
+/** Every list on a node has an id once, so no list the model answers repeats an id. */
 export function buildModel(schema: SchemaDocument, ...usageDocuments: SchemaUsage[]): Model {
     return modelOver(schema, indexUsage(usageDocuments));
 }
 
-/**
- * The model over `schema`'s nodes and the usage documents `model` was built
- * from. It shares `model`'s usage index, so its cost follows the nodes and
- * not the usage.
- */
+/** Shares `model`'s usage index, so its cost follows the nodes and not the usage. */
 export function withNodes(model: Model, schema: SchemaDocument): Model {
     return modelOver(schema, usageIndexes.get(model) ?? indexUsage(model.usageDocuments));
 }
 
-/** Nodes distinctLists made, which a model built from another model's nodes keeps as they are. */
+/** Nodes `distinctLists` made, which a model built from another's nodes keeps as they are. */
 const distinctNodes = new WeakSet<SchemaNode>();
 
 const distinctNode = (node: SchemaNode): SchemaNode => {
@@ -612,7 +480,6 @@ function modelOver(schema: SchemaDocument, index: UsageIndex): Model {
     const byLabel = (a: string, b: string): number =>
         label(a).localeCompare(label(b), 'en') || (a < b ? -1 : a > b ? 1 : 0);
 
-    // Relations between terms.
     const broaderOf = new Map<string, readonly string[]>();
     const narrowerOf = new Map<string, string[]>();
     const membersOf = new Map<string, Set<string>>();
@@ -713,12 +580,7 @@ function modelOver(schema: SchemaDocument, index: UsageIndex): Model {
         return seen;
     };
 
-    /**
-     * Each member once. A member sits under its first `specialization_of`
-     * parent in the list whose own parents do not lead back to the member. A
-     * member with no such parent is a root, so a cycle's members and a member
-     * that specialises itself are roots.
-     */
+    /** A member whose parents lead back to it is a root, so a cycle cannot hide its members. */
     const memberTree = (listId: string): readonly MemberTree[] => {
         const members = membersIndex.get(listId) ?? EMPTY;
         const inList = new Set(members);
@@ -948,7 +810,6 @@ function modelOver(schema: SchemaDocument, index: UsageIndex): Model {
         });
     };
 
-    /** How many members of a value list one dataset uses. */
     const membersUsed = (listId: string, datasetId: string): ValuesUsed => {
         const listed = membersIndex.get(listId) ?? EMPTY;
         return Object.freeze({
@@ -1020,40 +881,26 @@ function modelOver(schema: SchemaDocument, index: UsageIndex): Model {
     return model;
 }
 
-/** The usage documents an Explore visit loads: the DFO document, and each outside one once it lands. */
 export type UsageDocuments = {
     readonly dfo: SchemaUsage;
     readonly base?: SchemaUsage;
     readonly un?: SchemaUsage;
 };
 
-/** The two models an Explore visit reads, built from the same documents. */
 export type ExploreModels = {
-    /**
-     * DFO usage and the outside usage whose origin switch is on. The start
-     * screen, the DFO property list, the Show pills, search and the seed
-     * picker read it.
-     */
+    /** DFO usage and the outside usage whose origin switch is on. */
     readonly scoped: Model;
-    /**
-     * Every usage document loaded, whatever the switches say. A centred term
-     * or dataset, the dataset filter, a dataset a link names to Seed a
-     * dataset and the check's reading of seed headers read it, so a term's
-     * view shows every model's use of it.
-     */
+    /** All usage loaded, so a centred term's view shows every model's use of it. */
     readonly full: Model;
 };
 
-/** Stands for an outside usage document not loaded, as a WeakMap key. */
 const NOT_LOADED = Object.freeze({});
 
-/** The model by schema, DFO, base and UN usage document, in that order of keys. */
 const models = new WeakMap<
     SchemaDocument,
     WeakMap<SchemaUsage, WeakMap<object, WeakMap<object, Model>>>
 >();
 
-/** A WeakMap's entry for `key`, set to `create()` when it has none. */
 const entryOf = <TKey extends object, TValue>(
     map: WeakMap<TKey, TValue>,
     key: TKey,
@@ -1066,11 +913,7 @@ const entryOf = <TKey extends object, TValue>(
     return value;
 };
 
-/**
- * The model over the schema and the usage documents given, built once per
- * set of documents, so a switch toggle or the arrival of a document a model
- * leaves out keeps that model and what is cached on it.
- */
+/** Built once per set of documents, so a switch toggle keeps the model and its caches. */
 const modelOf = (schema: SchemaDocument, usage: UsageDocuments): Model => {
     const byDfo = entryOf(models, schema, () => new WeakMap());
     const byBase = entryOf(byDfo, usage.dfo, () => new WeakMap());
@@ -1084,12 +927,7 @@ const modelOf = (schema: SchemaDocument, usage: UsageDocuments): Model => {
     );
 };
 
-/**
- * The scoped and full models over one schema document. Each is one object
- * per set of documents it reads, so the scoped model keeps its identity
- * while a document whose switch is off arrives. When every outside document
- * loaded has its switch on, the scoped model is the full model.
- */
+/** The scoped model keeps its identity while a document whose switch is off arrives. */
 export function buildModels(
     schema: SchemaDocument,
     usage: UsageDocuments,
@@ -1105,17 +943,14 @@ export function buildModels(
     });
 }
 
-/** An open property value as text: a node's dcid, else the literal. */
 export const openValueText = (value: OpenValue): string =>
     'ref' in value ? value.ref : value.value;
 
-/** The literal values of a node's open properties, which match as its codes do. Dcid values are left out. */
 export const openLiterals = (node: SchemaNode | undefined): string[] =>
     Object.values(node?.other_properties ?? {}).flatMap((values) =>
         values.flatMap((value) => ('value' in value ? [value.value] : [])),
     );
 
-/** The labels of the nodes and datasets the model holds that a node's open properties refer to. */
 const heldReferenceLabels = (model: Model, node: SchemaNode | undefined): string[] =>
     Object.values(node?.other_properties ?? {}).flatMap((values) =>
         values.flatMap((value) =>
@@ -1125,29 +960,21 @@ const heldReferenceLabels = (model: Model, node: SchemaNode | undefined): string
         ),
     );
 
-/** A node's open property names and the text of each of their values. */
 export const openNames = (node: SchemaNode): string[] =>
     Object.entries(node.other_properties).flatMap(([property, values]) => [
         property,
         ...values.map(openValueText),
     ]);
 
-/** The open properties any of the members carries, sorted by dcid. */
 export const memberFields = (model: Model, members: readonly string[]): readonly string[] =>
     [
         ...new Set(members.flatMap((id) => Object.keys(model.node(id)?.other_properties ?? {}))),
     ].sort();
 
-/** True when some of the members carries a classification code. */
 export const membersHaveCodes = (model: Model, members: readonly string[]): boolean =>
     members.some((id) => (model.node(id)?.classification_code.length ?? 0) > 0);
 
-/**
- * A node's label without a closing parenthesis that names one of its types,
- * so "current (currency status)" of a CurrencyStatusEnum value reads
- * "current". Any other label, a dataset's name, or an id the model lacks
- * comes back whole.
- */
+/** Without a closing parenthesis that names a type: "current (currency status)" reads "current". */
 export function plainName(model: Model, id: string): string {
     const label = model.label(id);
     for (const type of model.node(id)?.types ?? []) {
@@ -1159,24 +986,15 @@ export function plainName(model: Model, id: string): string {
     return label;
 }
 
-/** A value list's open property columns and each member's cell in them. */
 export type OpenColumns = {
-    /** The open properties any member carries (memberFields), one column each. */
     readonly fields: readonly string[];
     /**
-     * One member's values of an open property as one cell, in the node's
-     * order, joined by `separator`: a literal as it is, a node reference by
-     * its plain name (plainName), or by its full label where two references
-     * in the column share a plain name. A reference the model lacks keeps its
-     * dcid. Empty when the member has no value.
+     * A reference by its plain name, or its full label where two in the column share a plain name.
      */
     readonly cell: (id: string, property: string, separator?: string) => string;
 };
 
-/**
- * The open property columns of `members`. The tree and the value-list CSV
- * both read their cells from it, so the two name a reference the same way.
- */
+/** The tree and the CSV both read it, so the two name a reference the same way. */
 export function openColumns(model: Model, members: readonly string[]): OpenColumns {
     const fields = memberFields(model, members);
     const names = new Map<string, ReadonlyMap<string, string>>();
@@ -1211,15 +1029,10 @@ export function openColumns(model: Model, members: readonly string[]): OpenColum
     return Object.freeze({ fields, cell });
 }
 
-/** The widest a code column grows, in characters, before its cells wrap at spaces. */
+/** In characters. Longer cells wrap at spaces. */
 export const CELL_WIDTH_CAP = 16;
 
-/**
- * A code column's width in characters: its longest cell up to
- * CELL_WIDTH_CAP, and never narrower than its longest unbreakable piece or
- * the longest word of its head. A piece runs between spaces, and a "/" ends
- * one, so ids break only after a "/" and never inside a token.
- */
+/** Ids break only after a "/" and never inside a token. */
 export function cellWidth(cells: readonly string[], head: string): number {
     const longestPiece = (texts: readonly string[], split: RegExp) =>
         Math.max(0, ...texts.flatMap((text) => text.split(split).map((piece) => piece.length)));
@@ -1230,13 +1043,7 @@ export function cellWidth(cells: readonly string[], head: string): number {
     );
 }
 
-/**
- * The members of a value list whose label, dcid, classification code, other
- * name, open property literal or label of a held node it refers to holds
- * `text`, ignoring case and surrounding space, in list order. Returns the
- * first `limit` (firstMatches) and how many match in all. Empty for blank
- * text.
- */
+/** Matches open property literals and the labels of referenced nodes too. Empty for blank text. */
 export function searchMembers(
     model: Model,
     listId: string,
@@ -1262,11 +1069,7 @@ export function searchMembers(
     );
 }
 
-/**
- * A scoped list's groups with only the rows whose label or dcid holds
- * `text`, ignoring case and surrounding space. Blank text keeps every row.
- * The screen and the list's CSV both read it, so they agree.
- */
+/** The screen and the list's CSV both read it, so they agree. Blank text keeps every row. */
 export function filterScopedList(
     model: Model,
     list: ScopedList,

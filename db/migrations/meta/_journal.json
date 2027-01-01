@@ -260,6 +260,13 @@
       "when": 1798483826220,
       "tag": "0037_guest_move",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798743390945,
+      "tag": "0038_conversation_erasure",
+      "breakpoints": true
     }
   ]
 }

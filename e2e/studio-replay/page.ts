@@ -1,8 +1,4 @@
-/**
- * Opens /studio in one layout behind routes that answer every request from
- * the recorded scenario, and plays the scenario as a reader would: types
- * each question, answers each pause, and waits for each stream to end.
- */
+/** Plays a recorded scenario in /studio as a reader would, behind routes that answer for it. */
 import type { Browser, Page } from 'playwright-core';
 
 import '../../src/lib/test/serverModules.ts';
@@ -20,26 +16,18 @@ export type Session = {
     siteUrl: string;
     page: Page;
     player: Player;
-    /** Console errors and page errors, in order. */
     errors: string[];
-    /** Requests no route answered. */
     unanswered: string[];
     close: () => Promise<void>;
 };
 
-// The page counts a guest's prompts in localStorage and walls the prompt
-// field after five (src/lib/studio/promptAllowance.ts). The proxy that
-// meters the real allowance is not in the path, so a scenario with more
-// questions reads the count as 0, as a signed-in reader's page would let it
-// go on.
+// The page walls a guest's prompt field after five prompts, so the count reads as 0.
 const GUEST_COUNT_KEY = 'dfo-guest-prompts';
 const GUEST_PROMPTS = 5;
 
-// The consent banner's loader, answered with an empty script.
 const CONSENT_LOADER = /^https:\/\/web\.cmp\.usercentrics\.eu\/ui\/loader\.js/;
 
-// The card's neighbours the page reads that no recording holds: answered
-// with each route's own not-found document or success body.
+// Reads that no recording has, answered as each route answers them.
 const neighbour = (method: string, pathname: string): { status: number; body: unknown } | null => {
     const missing = (detail: string) => ({
         status: 404,
@@ -82,9 +70,6 @@ export const openStudio = async (
         viewport = { width: 1440, height: 900 },
         reducedMotion = 'no-preference',
     }: {
-        // The session cookie of a signed-in reader (account.ts), whose
-        // session and saved conversations the site itself answers; none for
-        // a guest.
         cookie?: { name: string; value: string };
         viewport?: { width: number; height: number };
         reducedMotion?: 'reduce' | 'no-preference';
@@ -102,8 +87,7 @@ export const openStudio = async (
     if (cookie) {
         await context.addCookies([{ ...cookie, url: siteUrl }]);
 
-        // A cookie the site does not take would play the scenario as a
-        // guest's, so it fails here as a setup error.
+        // A cookie the site does not take would play the scenario as a guest's.
         const session = await context.request.get(`${siteUrl}/api/auth/get-session`);
         const body = (await session.json().catch(() => null)) as { user?: unknown } | null;
 
@@ -113,13 +97,11 @@ export const openStudio = async (
             throw new Error(`setup: the site does not sign the reader in (${session.status()})`);
         }
     } else {
-        // A verified guest, as POST /api/guest makes one.
         await context.addCookies([
             { name: GUEST_COOKIE, value: issueGuestCookie(CALLER_KEY), url: siteUrl },
         ]);
     }
 
-    // A control the layout does not draw fails the run in 10 s.
     page.setDefaultTimeout(10_000);
     const errors: string[] = [];
     const unanswered: string[] = [];
@@ -162,12 +144,16 @@ export const openStudio = async (
             return route.continue({ url: `${harness.url}${pathname}${search}` });
         }
 
+        // A reopened conversation asks whether its cards' data was withdrawn.
+        if (/^\/v2\/datasets\/[^/]+\/versions\/[^/]+$/.test(pathname)) {
+            return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+        }
+
         if (pathname === '/api/events') {
             return route.fulfill({ status: 204, body: '' });
         }
 
-        // A signed-in reader's own account reads go to the site, which answers
-        // them from the reader's throwaway database.
+        // The site answers a signed-in reader's account reads from the throwaway database.
         if (
             cookie &&
             (pathname.startsWith('/api/auth/') ||
@@ -178,7 +164,6 @@ export const openStudio = async (
         }
 
         if (pathname === '/api/auth/get-session') {
-            // A guest: no session.
             return route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
         }
 
@@ -233,8 +218,7 @@ export const segmentEnd = (player: Player, turn: number, segment: number) =>
         player.on('segment-end', check);
     });
 
-// Waits for the page's running animations to finish. Endless ones and
-// those a scroll position drives never finish, so it skips them.
+// Endless animations and those a scroll position drives never finish, so they are skipped.
 export const settle = async (page: Page) => {
     await page.waitForTimeout(300);
     await page
@@ -267,11 +251,7 @@ export const ask = async (page: Page, question: string) => {
     await field.press('Enter');
 };
 
-// Answers a pause as a reader would: approves a plan, or picks each
-// clarifying answer. The pause's own frame (`pause`) says whether the last
-// pick sends the answer: one question of single choice sends when its
-// option is picked (ClarifyPicker), and any other form sends with its
-// submit button.
+// One single-choice question sends on the pick (ClarifyPicker). Other forms have a button.
 export const answer = async (page: Page, act: Act, pause?: Frame) => {
     if (act.kind === 'approve') {
         await page
@@ -305,12 +285,7 @@ export const answer = async (page: Page, act: Act, pause?: Frame) => {
     }
 };
 
-/**
- * Plays turn `at` (from 1) of the session's scenario, from its question to
- * the end of its last segment or of segment `until`. `atPause(turn,
- * segment)` runs when a segment ends on a pause, before the reader answers
- * it.
- */
+/** Turns count from 1. `atPause` runs before the reader answers the pause. */
 export const playTurn = async (
     session: Session,
     at: number,
@@ -366,10 +341,6 @@ export const playTurn = async (
     }
 };
 
-/**
- * Plays every turn of the session's scenario. `atPause(turn, segment)` runs
- * when a segment ends on a pause, before the reader answers it.
- */
 export const play = async (
     session: Session,
     atPause: (turn: number, segment: number) => Promise<void>,

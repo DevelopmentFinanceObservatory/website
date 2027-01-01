@@ -1,8 +1,6 @@
 /**
- * The Share dialog's Remove link control (`ShareModal`), pressed as its owner
- * would. The dialog is bundled with its children stubbed and called as a
- * function, its state, effects and refs kept here between draws, since the
- * repository has no DOM for tests.
+ * The dialog is bundled with its children stubbed and called as a function, with its state, effects
+ * and refs kept here between draws, since the repository has no DOM for tests.
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -15,7 +13,7 @@ import type { ReactElement, ReactNode } from 'react';
 type Props = Record<string, unknown> & { children?: ReactNode; ref?: { current: unknown } };
 
 const COMPONENT_PATHS =
-    /^(?:\.\/PublishPanel|@\/components\/(?:atoms\/(?:Button\/Button|Icon\/Icon)|molecules\/(?:Modal\/Modal|SegmentedTabs\/SegmentedTabs)))$/;
+    /^(?:\.\/(?:EarlierLinks|PublishPanel)|@\/components\/(?:atoms\/(?:Button\/Button|Icon\/Icon)|molecules\/(?:Modal\/Modal|SegmentedTabs\/SegmentedTabs)))$/;
 const HOOKS: Record<string, string> = {
     '../hooks/studioContext': 'export const useStudioVariant = () => null;',
     '../hooks/useCopied': 'export const useCopied = () => ({});',
@@ -29,7 +27,6 @@ const HOOKS: Record<string, string> = {
 let slots: unknown[] = [];
 let at = 0;
 let effects: (() => void)[] = [];
-// Whether a state was set since the last draw.
 let stale = false;
 
 const nodeRequire = createRequire(import.meta.url);
@@ -111,19 +108,24 @@ test.before(async () => {
     ShareModal = built.exports.default;
 });
 
-/** Every element drawn under `node`. A component's own drawing is left out. */
 const elementsOf = (node: ReactNode): ReactElement<Props>[] => {
     if (Array.isArray(node)) return node.flatMap(elementsOf);
     if (typeof node !== 'object' || node === null || !('props' in node)) return [];
 
     const element = node as ReactElement<Props>;
 
-    return [element, ...elementsOf(element.props.children)];
+    return [
+        element,
+        ...elementsOf(
+            typeof element.type === 'function'
+                ? (element.type as (props: Props) => ReactNode)(element.props)
+                : element.props.children,
+        ),
+    ];
 };
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-/** The dialog opened on a card by its owner, or by a guest, once its link is made. */
 const opened = async (t: TestContext, guest: boolean) => {
     slots = [];
 
@@ -151,6 +153,7 @@ const opened = async (t: TestContext, guest: boolean) => {
                     offerLive: true,
                     createShare: async () => ({ id: 'Live0006', cards: [] }),
                     guest,
+                    marks: [],
                     snapshot: () => null,
                 }),
             );
@@ -187,9 +190,7 @@ const opened = async (t: TestContext, guest: boolean) => {
             await settled();
             draw();
         },
-        /** What took the focus on the last press. */
         focused: () => focused?.props,
-        /** The words of each paragraph, and whether the link can be copied. */
         said: () => drawn.flatMap(({ type, props }) => (type === 'p' ? [props.children] : [])),
         described: (label: string) =>
             drawn.find(
