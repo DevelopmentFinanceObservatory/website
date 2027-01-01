@@ -223,6 +223,7 @@ const UNMATCHED = 'The file did not match the card, so it was not served.';
 const REFUSALS: Record<string, string | { retry: string; final: string }> = {
     // The site's proxy counts a day's downloads, by address among others.
     allowance_exhausted: "Today's downloads from this network are used up. Try again tomorrow.",
+    unauthenticated: 'Sign in to download this file.',
     not_found: 'This card has no rows to download.',
     frame_unavailable: UNAVAILABLE,
     version_unknown: UNAVAILABLE,

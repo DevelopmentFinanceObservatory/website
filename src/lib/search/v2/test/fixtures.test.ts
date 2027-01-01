@@ -1112,6 +1112,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             from: true,
             revision: true,
             saved: true,
+            live: true,
             title: true,
             text: true,
             note: true,

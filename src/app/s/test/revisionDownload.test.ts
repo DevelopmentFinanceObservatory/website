@@ -175,6 +175,7 @@ test('a card downloads every format its dialog offers, and a refusal says what w
         );
     const stored = listed(['csv', 'xlsx', 'parquet', 'bundle'], { state: 'stored' });
     let files = stored;
+    let refusal: Response | null = null;
 
     // The browser's fetch on the site, which follows each redirect, and the site's reads of the API.
     t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
@@ -219,14 +220,15 @@ test('a card downloads every format its dialog offers, and a refusal says what w
             ? Response.json(versionFacts({ id: FIRST, dataset: SPEC, files }), {
                   headers: { 'cache-control': CACHE.short },
               })
-            : new Response(null, {
-                  status: 302,
-                  headers: {
-                      location: `https://storage.test/${searchParams.get('format')}`,
-                      'cache-control': 'no-store',
-                      'access-control-allow-origin': '*',
-                  },
-              });
+            : (refusal ??
+                  new Response(null, {
+                      status: 302,
+                      headers: {
+                          location: `https://storage.test/${searchParams.get('format')}`,
+                          'cache-control': 'no-store',
+                          'access-control-allow-origin': '*',
+                      },
+                  }));
     });
 
     const waits: number[] = [];
@@ -282,4 +284,10 @@ test('a card downloads every format its dialog offers, and a refusal says what w
         code: 'format_unavailable',
         message: /no Excel file/,
     });
+
+    files = stored;
+    refusal = problemReply(429, 'allowance_exhausted', {}, { 'Retry-After': '40000' });
+    await assert.rejects(download('xlsx'), { code: 'allowance_exhausted' });
+    refusal = problemReply(401, 'unauthenticated', { cause: 'build_over_anonymous_cap' });
+    await assert.rejects(download('xlsx'), { code: 'unauthenticated', message: /Sign in/ });
 });

@@ -39,6 +39,7 @@ const FORMATS = DATASET_FORMATS.map(({ id }) => id).join(', ');
 // The code of each refusal, for a client that reads problem documents.
 const REFUSAL_CODES: Partial<Record<number, { status: ProblemStatus; code: string }>> = {
     400: { status: 400, code: 'request_invalid' },
+    401: { status: 401, code: 'unauthenticated' },
     404: { status: 404, code: 'version_unknown' },
     409: { status: 409, code: 'version_changed' },
     410: { status: 410, code: VERSION_WITHDRAWN },
@@ -63,6 +64,8 @@ type Reply = (
     text: string,
     headers?: Record<string, string>,
     successor?: string,
+    /** The API's own reason for refusing the caller, in place of the status's code. */
+    caller?: { code?: string; cause?: string },
 ) => Response;
 type Redirect = (status: 302 | 303, location: string) => Response;
 
@@ -89,16 +92,19 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
     const readsProblems =
         COMPONENT_ID.test(id) && req.headers.get('accept')?.includes('application/problem+json');
 
-    const reply: Reply = (status, text, headers = {}, successor) => {
+    const reply: Reply = (status, text, headers = {}, successor, caller) => {
         const sent = { ...allowance.headers, ...EVERY_RESPONSE, ...headers };
         const refusal = readsProblems && REFUSAL_CODES[status];
 
         return refusal
             ? problem({
                   ...refusal,
+                  ...(caller?.code && { code: caller.code }),
                   detail: text,
-                  retryable: refusalRetryable(null, status),
+                  retryable:
+                      caller?.code !== 'allowance_exhausted' && refusalRetryable(null, status),
                   headers: sent,
+                  ...(caller?.cause && { extra: { cause: caller.cause } }),
               })
             : new Response(shareDownloadText(id, text, successor), {
                   status,
@@ -139,6 +145,7 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
                 answer.text,
                 answer.retryAfter ? { 'Retry-After': answer.retryAfter } : {},
                 answer.next?.[0]?.href,
+                answer.status === 401 || answer.status === 429 ? answer : undefined,
             ),
         );
     } catch (error) {
