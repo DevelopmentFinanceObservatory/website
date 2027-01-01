@@ -163,7 +163,10 @@ test('a file that is not stored is written by v2 for a dataset version, and is g
 
     const v2 = `/v2/datasets/${spec}/versions/${cv}/data`;
 
-    for (const [query, written] of [['?format=xlsx&bundle=False', `${v2}?format=xlsx`]]) {
+    for (const [query, written] of [
+        ['?format=xlsx&bundle=False', `${v2}?format=xlsx`],
+        ['?format=parquet', `${v2}?format=parquet`],
+    ]) {
         const answer = await get(`/api/datasets/${spec}/${cv}/file${query}`);
 
         assert.equal(answer.status, 302);
@@ -173,8 +176,7 @@ test('a file that is not stored is written by v2 for a dataset version, and is g
     for (const path of [
         `/api/datasets/${spec}/${cv}/files/${digest}`,
         `/api/datasets/${spec}/${cv}/file`,
-        // v2 writes no bundle of another format, and no frame under these names.
-        `/api/datasets/${spec}/${cv}/file?format=parquet`,
+        // v2 writes no frame under these names.
         `/api/datasets/${spec}/${cv}/file?bundle=false&layout=frame`,
         `/api/datasets/derived/${ops}/${ocv}/file`,
         `/api/datasets/${ops}/${ocv}/file`,

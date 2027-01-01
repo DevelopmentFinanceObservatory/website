@@ -130,13 +130,12 @@ const datasetFile = async (
     // v2 writes a dataset version again in each format, but no computed result and no frame layout.
     if (!rendering || rendering.frame || !specId.startsWith('spec_')) return null;
 
-    if (!rendering.bundle) {
+    // It bundles the CSV alone, so an address of another bundle gives the plain file.
+    if (!rendering.bundle || rendering.format !== 'csv') {
         return redirect(
             `/v2/datasets/${specId}/versions/${contentVersion}/data?format=${rendering.format}`,
         );
     }
-
-    if (rendering.format !== 'csv') return null;
 
     return (
         found(await versionDownloadResponse(req, version(), headers)) ??
