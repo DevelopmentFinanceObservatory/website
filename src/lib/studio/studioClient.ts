@@ -45,8 +45,9 @@ import { describedPayload } from './payload.ts';
 export const STOP_GRACE_MS = 10_000;
 
 /**
- * The harness reads a stopped switch's stream on for up to 10 s (`SWITCH_REOFFER_SECONDS`) to
- * re-offer the plan. A shorter grace would close the stream on a live pause.
+ * How long the page waits on a stop of a plan-card switch. The harness can take 5 s to read the
+ * Stop on another instance, then re-offers the plan on the same stream. A shorter grace would close
+ * the stream on a live pause.
  */
 export const SWITCH_STOP_GRACE_MS = 15_000;
 

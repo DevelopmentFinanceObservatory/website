@@ -1051,16 +1051,19 @@ const Whiteboard = ({
                 onPointerUp: pan.endPan,
                 onPointerCancel: pan.endPan,
             })}
-            // Test rig for the arrival shockwave: on the classic canvas a plain click on the empty
-            // sheet ripples from the pointer.
-            onClick={(event) => {
-                const press = pressRef.current;
+            {...(onSelect && {
+                onClick: (event: React.MouseEvent<HTMLDivElement>) => {
+                    const press = pressRef.current;
 
-                pressRef.current = null;
+                    pressRef.current = null;
 
-                // A keyboard click (detail 0) belongs to the select toggle. A press that moved
-                // dragged the card, panned the sheet or selected text.
-                if (onSelect && press && event.detail > 0) {
+                    // A keyboard click (detail 0) is the select toggle's own. A
+                    // press that moved dragged the card, panned the sheet or
+                    // selected text.
+                    if (!press || event.detail === 0) {
+                        return;
+                    }
+
                     const next = selectionAfter({
                         target: press.target,
                         moved:
@@ -1073,31 +1076,8 @@ const Whiteboard = ({
                     if (next !== undefined) {
                         onSelect(next);
                     }
-                }
-
-                const target = event.target as HTMLElement;
-
-                if (
-                    pan.panMoved() ||
-                    pan.panFromCard() ||
-                    target.closest(
-                        'article, button, a, input, textarea, select, [data-card-box], [data-beacon], [data-nowave]',
-                    )
-                ) {
-                    return;
-                }
-
-                if (dockAware) {
-                    return;
-                }
-
-                const rect = event.currentTarget.getBoundingClientRect();
-
-                spawnWave(
-                    (event.clientX - rect.left - origin.x) / CELL,
-                    (event.clientY - rect.top - origin.y) / CELL,
-                );
-            }}
+                },
+            })}
         >
             {!page && <BeaconLayer beacons={beacons} onFly={flyTo} clearPrompt={dockAware} />}
 
@@ -1374,7 +1354,6 @@ const Whiteboard = ({
                                             styles.resizeGrip,
                                             widthOnly && styles.resizeGripWidth,
                                         )}
-                                        data-nowave=""
                                         data-no-drag=""
                                         onPointerDown={resizing.startResize(widget.id, {
                                             widget,

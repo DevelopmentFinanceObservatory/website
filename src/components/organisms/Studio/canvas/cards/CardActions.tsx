@@ -295,7 +295,7 @@ const MenuRow = ({
 );
 
 // The press events a portalled panel would otherwise hand up the React tree to the card (its drag)
-// and the board (its pan and its click ripple).
+// and the board (its pan).
 const keepPress = (event: SyntheticEvent) => event.stopPropagation();
 
 const UnitPanel = ({

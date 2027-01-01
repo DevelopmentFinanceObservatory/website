@@ -18,10 +18,6 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>, column = fals
     const targetRef = useRef<number | null>(null);
     const velRef = useRef(0);
     const rafRef = useRef(0);
-    // Tells a plain click on the sheet from the end of a pan, and whether the press landed on a
-    // card: pointer capture retargets the click to the board, so the click's target cannot tell.
-    const movedRef = useRef(false);
-    const fromCardRef = useRef(false);
 
     useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
@@ -80,8 +76,6 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>, column = fals
         const scroller = scrollerOf(boardRef);
 
         startRef.current = { y: event.clientY, top: scroller?.scrollTop ?? 0 };
-        movedRef.current = false;
-        fromCardRef.current = !!(event.target as HTMLElement).closest('article');
         targetRef.current = startRef.current.top;
         velRef.current = 0;
         setPanning(true);
@@ -93,10 +87,6 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>, column = fals
         const start = startRef.current;
 
         if (start) {
-            if (Math.abs(event.clientY - start.y) > 5) {
-                movedRef.current = true;
-            }
-
             targetRef.current = Math.max(0, start.top - (event.clientY - start.y));
         }
     };
@@ -131,7 +121,5 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>, column = fals
         stopGlide,
         flyTo,
         isPanning: () => startRef.current !== null,
-        panMoved: () => movedRef.current,
-        panFromCard: () => fromCardRef.current,
     };
 };
