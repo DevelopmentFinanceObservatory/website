@@ -525,6 +525,7 @@ const DataSearchV2 = ({
                                                 {part.status === 'definite' &&
                                                     !isWithdrawn(part) && (
                                                         <PartVersionActions
+                                                            key={part.dataset.id}
                                                             dataset={part.dataset.id}
                                                         />
                                                     )}

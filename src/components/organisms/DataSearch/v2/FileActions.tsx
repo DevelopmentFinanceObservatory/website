@@ -30,7 +30,7 @@ const ColumnChoice = ({ href, optional }: { href: string; optional: readonly str
                 <legend>Columns to keep in the CSV</legend>
                 <p>
                     The other columns are always in the file, among them value, unit, period,
-                    source, places and parties.
+                    source, places, and parties. One such download runs at a time.
                 </p>
                 <ul>
                     {optional.map((name) => (
