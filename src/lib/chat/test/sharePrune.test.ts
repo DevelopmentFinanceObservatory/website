@@ -65,7 +65,9 @@ for (const kind of kinds) {
 }
 
 test('pruneForShare: a conversation share keeps the chat and the canvas', () => {
-    assert.deepEqual(pruneForShare(saved, 'conversation'), {
+    const shareMarks = [{ messageIndex: 1, shareId: 'Other123', at: 1 }];
+
+    assert.deepEqual(pruneForShare({ ...saved, shareMarks }, 'conversation'), {
         ...saved,
         sessionId: null,
         componentRefs: [],

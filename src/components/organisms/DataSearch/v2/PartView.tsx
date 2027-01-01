@@ -21,6 +21,7 @@ import Button from '@/components/atoms/Button/Button';
 import { useIsPhone } from '@/hooks/useMediaQuery';
 import { calloutScopeLine, type SearchCatalogue } from '@/lib/search/catalogue';
 import { filterOptionsByQuery, shouldShowOptionFilter } from '@/lib/search/pickerState';
+import { problemText } from '@/lib/search/problemText';
 import type { EditKind } from '@/lib/search/searchEvents';
 import {
     canRetry,
@@ -166,17 +167,24 @@ const ROLE_PLURALS: Record<EntityRole, string> = {
 const SLOT_TITLE = 'Options';
 const SLOT_PLURAL = 'options';
 
-const pickerFailureText = (failure: RunFailure): string =>
-    failure.kind === 'problem'
-        ? (failure.problem.detail ?? failure.problem.title ?? 'The options could not be read.')
-        : 'The options could not be read.';
+/** Whether the search page's reader is signed out, for the limits its refusals name. */
+export const SearchGuestContext = createContext(false);
+
+const PickerFailureText = ({ failure }: { failure: RunFailure }) => {
+    const guest = use(SearchGuestContext);
+    const fallback = 'The options could not be read.';
+
+    return failure.kind === 'problem'
+        ? problemText(failure.problem, { fallback, guest })
+        : fallback;
+};
 
 /** Why a picker's options could not be read, with Retry where the same read
  *  can succeed. */
 const PickerFailure = ({ failure, onRetry }: { failure: RunFailure; onRetry: () => void }) => (
     <div className={styles.slotFailed}>
         <p className={styles.slotNote} role="alert">
-            {pickerFailureText(failure)}
+            <PickerFailureText failure={failure} />
         </p>
         {canRetry(failure) && (
             <Button
@@ -367,7 +375,7 @@ const RolePicker = ({
             )}
             {picker.phase === 'ready' && picker.failure && (
                 <p className={styles.slotNote} role="alert">
-                    {pickerFailureText(picker.failure)}
+                    <PickerFailureText failure={picker.failure} />
                 </p>
             )}
             {picker.phase === 'ready' && picker.next && (
@@ -438,7 +446,7 @@ const BaseYearList = ({
             )}
             {years.failure && years.phase === 'ready' && (
                 <p className={styles.slotNote} role="alert">
-                    {pickerFailureText(years.failure)}
+                    <PickerFailureText failure={years.failure} />
                 </p>
             )}
             <MenuFocus shown={years.phase} />
@@ -598,7 +606,7 @@ const CurrencyPicker = ({
                     )}
                     {picker.failure && (
                         <p className={styles.slotNote} role="alert">
-                            {pickerFailureText(picker.failure)}
+                            <PickerFailureText failure={picker.failure} />
                         </p>
                     )}
                     {picker.next && (
@@ -969,9 +977,9 @@ const CandidateList = ({
     </div>
 );
 
-const previewFailureText = (failure: RunFailure): string => {
+const previewFailureText = (failure: RunFailure, guest: boolean): string => {
     if (failure.kind === 'problem') {
-        return failure.problem.detail ?? failure.problem.title ?? 'The rows could not be read.';
+        return problemText(failure.problem, { fallback: 'The rows could not be read.', guest });
     }
 
     if (failure.code === 'building') {
@@ -985,8 +993,8 @@ const previewFailureText = (failure: RunFailure): string => {
 
 /** The first rows of the part's version (route 8, then route 11), with
  *  SearchTable's markup: a control that asks for them, a loading line, the
- *  failure, with a control that asks again unless the data was withdrawn, or the
- *  table. */
+ *  failure, with a control that asks again where that can help (canRetryPreview),
+ *  or the table. */
 const PreviewRowsTable = ({
     preview,
     total,
@@ -997,6 +1005,8 @@ const PreviewRowsTable = ({
     total: PreviewPage['total'];
     onPreview: () => void;
 }) => {
+    const guest = use(SearchGuestContext);
+
     if (preview?.phase === 'ready') return <PreviewGrid rows={{ ...preview.rows, total }} />;
 
     return (
@@ -1015,7 +1025,7 @@ const PreviewRowsTable = ({
             {preview?.phase === 'failed' && (
                 <>
                     <p className={styles.resultsEmpty} role="alert">
-                        {previewFailureText(preview.failure)}
+                        {previewFailureText(preview.failure, guest)}
                     </p>
                     {canRetryPreview(preview.failure) && (
                         <Button variant="outline" small onClick={onPreview}>
@@ -1153,13 +1163,11 @@ export const PreviewGrid = ({ rows }: { rows: PreviewPage }) => {
     );
 };
 
-const actionNote = (action: PartAction | undefined): string | null => {
+const actionNote = (action: PartAction | undefined, guest: boolean): string | null => {
     if (action?.phase === 'loading') return 'Updating this part…';
     if (action?.phase === 'failed') {
         return action.failure.kind === 'problem'
-            ? (action.failure.problem.detail ??
-                  action.failure.problem.title ??
-                  'This change failed.')
+            ? problemText(action.failure.problem, { fallback: 'This change failed.', guest })
             : 'This change failed.';
     }
 
@@ -1205,7 +1213,7 @@ export const PartView = ({
     const callout = noDataCallout(part);
     const candidates = candidateCards(part);
     const loose = looseMatch(part);
-    const note = actionNote(action);
+    const note = actionNote(action, use(SearchGuestContext));
     const why: DepartureItem[] = (withdrawn ? [] : whyRows(part)).map((line) => {
         const lineAction = line.action;
 

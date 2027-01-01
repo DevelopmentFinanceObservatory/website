@@ -344,9 +344,10 @@ export const useConversationSave = ({
                 });
                 const answer = readShareAnswer(res.ok, await res.json().catch(() => null));
 
-                // A Chat + Canvas share marks the transcript: everything
-                // after this point stays private (the link is a snapshot).
-                if ('id' in answer && kind === 'conversation') {
+                // The conversation keeps every link made from it. A Chat +
+                // Canvas one also marks the transcript: everything after
+                // this point stays private (the link is a snapshot).
+                if ('id' in answer) {
                     addShareMark({
                         messageIndex: saved.messages.length,
                         userMessages: saved.messages.filter((message) => message.role === 'user')
@@ -354,6 +355,13 @@ export const useConversationSave = ({
                         shareId: answer.id,
                         at: Date.now(),
                         turnCount: saved.turnCount,
+                        ...(kind !== 'conversation' && { kind }),
+                        ...(kind === 'card' && {
+                            title:
+                                cards[0]?.title ??
+                                saved.titles?.[cardId!] ??
+                                saved.textCards?.find(({ id }) => id === cardId)?.title,
+                        }),
                     });
                 }
 

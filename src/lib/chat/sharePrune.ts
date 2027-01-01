@@ -42,7 +42,8 @@ const SAVED_FIELDS: Record<keyof SavedConversation, boolean> = {
     textCards: true,
     titles: true,
     notes: true,
-    shareMarks: true,
+    // Each names another of the conversation's links.
+    shareMarks: false,
     withheld: true,
     saveWriter: false,
     saveSeq: false,
@@ -100,7 +101,7 @@ const onlyCards = (
         componentRefs: [],
         messages: [],
         activity: [],
-        // The marks name the conversation's own share links.
+        // A stored share of an older save can hold them.
         shareMarks: undefined,
         withheld: undefined,
         widgets,

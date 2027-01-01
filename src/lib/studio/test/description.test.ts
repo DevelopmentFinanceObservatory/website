@@ -1237,6 +1237,16 @@ test('a unit reads in words, a composed one by its sides, and one unit over itse
         ],
         [
             {
+                currency: 'USD',
+                label: 'Constant 2024 US dollars, donor prices',
+                prices: 'constant',
+                base_year: 2024,
+                deflation_basis: 'donor',
+            },
+            'Constant 2024 US dollars, donor prices',
+        ],
+        [
+            {
                 numerator: {
                     currency: 'NGN',
                     label: 'Nigerian naira',

@@ -85,10 +85,11 @@ export const isFinal = (failure: RunFailure): boolean =>
     failure.kind === 'problem' && failure.problem.action === 'stop';
 
 /** Whether the reader may ask for a preview again: always but for withdrawn
- *  data. A new ask starts at the dataset's latest version (route 8), so one
+ *  data and a spent allowance. A new ask starts at the dataset's latest version (route 8), so one
  *  refused for an expired or replaced version can succeed. */
 export const canRetryPreview = (failure: RunFailure): boolean =>
-    failure.kind !== 'problem' || failure.problem.code !== VERSION_WITHDRAWN;
+    failure.kind !== 'problem' ||
+    ![VERSION_WITHDRAWN, 'allowance_exhausted'].includes(failure.problem.code);
 
 /** The dataset route 5 stored for an edit: the members this module reads. */
 export type StoredDataset = { id?: SpecId; sentence?: string };
