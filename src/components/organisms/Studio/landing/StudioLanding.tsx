@@ -7,8 +7,10 @@ import { type RefObject, useEffect, useState } from 'react';
 import DataAvailabilityPanel from './DataAvailabilityPanel';
 import { useDataAvailability } from '../hooks/useDataAvailability';
 import styles from './StudioLanding.module.scss';
+import type { SavedRead } from '../hooks/useSavedRead';
 import PromptForm, { type PromptField } from '../prompt/PromptForm';
 
+import Button from '@/components/atoms/Button/Button';
 import Icon from '@/components/atoms/Icon/Icon';
 import SegmentedTabs from '@/components/molecules/SegmentedTabs/SegmentedTabs';
 import { revealIndex } from '@/hooks/useReveal';
@@ -33,9 +35,9 @@ type StudioLandingProps = {
     // The account's recent canvases (the three most recent are shown); null
     // for a guest — no switch, the suggestions alone.
     history: ConversationMeta[] | null;
-    // The row being fetched (click → open), so a double-click is ignored.
-    openingId: string | null;
-    onOpenHistory: (item: ConversationMeta) => void;
+    // The conversation being read, from a row or the page's own address.
+    reading: SavedRead | null;
+    onOpenSaved: (id: string) => void;
     // Staggering out on the way to the workspace.
     leaving: boolean;
     // A guest past the free prompts: shown in place of the prompt.
@@ -54,8 +56,8 @@ const StudioLanding = ({
     examples,
     inputRef,
     history,
-    openingId,
-    onOpenHistory,
+    reading,
+    onOpenSaved,
     leaving,
     wall,
 }: StudioLandingProps) => {
@@ -128,6 +130,26 @@ const StudioLanding = ({
                 />
             )}
 
+            {/* Mounted before it says anything, so a screen reader announces it. */}
+            <div className={styles.unopened} role="status">
+                {reading?.status === 'gone' && (
+                    <p>This conversation was deleted, or is not in your account.</p>
+                )}
+                {(reading?.status === 'failed' || reading?.status === 'retrying') && (
+                    <>
+                        <p>Couldn&apos;t open the conversation.</p>
+                        <Button
+                            variant="bordered"
+                            small
+                            disabled={reading.status === 'retrying'}
+                            onClick={() => onOpenSaved(reading.id)}
+                        >
+                            {reading.status === 'retrying' ? 'Opening…' : 'Try again'}
+                        </Button>
+                    </>
+                )}
+            </div>
+
             {/* Past the wall there is nothing to start — the suggestions go too. */}
             {!wall && (
                 <>
@@ -188,9 +210,12 @@ const StudioLanding = ({
                                                 type="button"
                                                 className={classNames(
                                                     styles.suggestion,
-                                                    openingId === saved.id && styles.suggestionBusy,
+                                                    reading?.id === saved.id &&
+                                                        (reading.status === 'loading' ||
+                                                            reading.status === 'retrying') &&
+                                                        styles.suggestionBusy,
                                                 )}
-                                                onClick={() => onOpenHistory(saved)}
+                                                onClick={() => onOpenSaved(saved.id)}
                                             >
                                                 <span className={styles.historyTitle}>
                                                     {saved.title}

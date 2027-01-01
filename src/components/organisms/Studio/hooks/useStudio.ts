@@ -27,6 +27,7 @@ import { useCanvasDocument } from './useCanvasDocument';
 import { type ChatMessage, useChat } from './useChat';
 import { useConversationSave } from './useConversationSave';
 import { useLandingHistory } from './useLandingHistory';
+import { useSavedRead } from './useSavedRead';
 import { useLiveCards } from './useLiveCards';
 import { type TidyButton, useTidyButton } from './useTidyButton';
 import { type Opening, openingOf, useWithdrawnCards } from './useWithdrawnCards';
@@ -41,7 +42,6 @@ import type { SlotPin } from '@/lib/chat/apisShares';
 import { isHarnessCard, withUnheldShownCards } from '@/lib/chat/canvas';
 import { openedSave } from '@/lib/chat/fork';
 import type { SavedConversation } from '@/lib/chat/history';
-import { fetchConversation } from '@/lib/chat/historyClient';
 import { liveTitle } from '@/lib/chat/sessionTitle';
 import type { ShareKind } from '@/lib/chat/shareStore';
 import type { Widget } from '@/lib/chat/widgets';
@@ -458,6 +458,9 @@ export const useStudio = ({
     const leaveTimer = useRef(0);
 
     const doc = useCanvasDocument(sharedSaved);
+    // What the reader begins, a question or New Chat, drops the read under way.
+    const savedRead = useSavedRead();
+    const { read: readSaved, drop: dropRead } = savedRead;
     // The guest canvas restored after sign-in whose first save has not landed.
     // The harness state read answers 404 until it does, so the page reads no
     // state meanwhile.
@@ -584,6 +587,7 @@ export const useStudio = ({
         }
 
         track('studio.prompt', { ...event, variant });
+        dropRead();
         setAskedFrom((turn) => Math.min(turn, latestTurn(conversation.messages) + 1));
         run();
 
@@ -892,20 +896,11 @@ export const useStudio = ({
     useEffect(() => {
         if (!behind || busy) return;
 
-        let here = true;
+        // After a read that fails, the next save finds it again.
+        void readSaved(behind.id, openNewer);
 
-        fetchConversation(behind.id).then(
-            (stored) => {
-                if (here && stored) openNewer(stored);
-            },
-            // The next save finds it again.
-            (error: unknown) => console.warn('studio: the newer save did not load', error),
-        );
-
-        return () => {
-            here = false;
-        };
-    }, [behind, busy]);
+        return dropRead;
+    }, [behind, busy, readSaved, dropRead]);
 
     // Signed in, with a guest canvas waiting in this tab, Studio reopens it
     // instead of the empty landing. A guest gets back only the canvas they put
@@ -963,6 +958,7 @@ export const useStudio = ({
         openId,
         disabled: !account,
         onOpen: openSaved,
+        savedRead,
     });
 
     // Back to the landing: flush an account's pending save so the canvas
@@ -972,6 +968,7 @@ export const useStudio = ({
         onLeaveRef.current?.();
         onLeaveRef.current = undefined;
         endSession();
+        dropRead();
         if (account) save.flush();
 
         save.track(null, {});
@@ -981,6 +978,7 @@ export const useStudio = ({
         setArrival(null);
         setQuery('');
         setFollowDraft('');
+        setEditTarget(null);
         setChatCollapsed(false);
         setChatTab('chat');
         doc.reset();

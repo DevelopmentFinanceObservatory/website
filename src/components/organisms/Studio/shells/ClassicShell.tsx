@@ -234,8 +234,8 @@ const ClassicShell = () => {
                     examples={examples}
                     inputRef={inputRef}
                     history={account ? landingHistory.history : null}
-                    openingId={landingHistory.openingId}
-                    onOpenHistory={landingHistory.openHistory}
+                    reading={landingHistory.reading}
+                    onOpenSaved={landingHistory.open}
                     leaving={leaving}
                     wall={walled ? <GuestWall prompts={guestPrompts} /> : null}
                 />
