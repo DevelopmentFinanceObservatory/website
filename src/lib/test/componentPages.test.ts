@@ -643,7 +643,7 @@ test('a share is one create of its cards in canvas order, each with the note of 
     const shown = { from: ITEM, revision: 3, view: 'line' };
 
     for (const [label, share, items] of [
-        ['live', shareOf(true), [note, shown]],
+        ['live', shareOf(true), [note, { ...shown, live: true }]],
         [
             'fixed',
             shareOf(false),
@@ -659,7 +659,7 @@ test('a share is one create of its cards in canvas order, each with the note of 
                 notes: { chart: 'My note' },
                 views: { chart: 'chart-table' },
             }),
-            [note, { ...shown, title: 'My title', view: 'table', note: 'My note' }],
+            [note, { ...shown, title: 'My title', view: 'table', note: 'My note', live: true }],
         ],
     ] as const) {
         const { backend, creates } = shareBackend();
@@ -689,7 +689,7 @@ test('a share is one create of its cards in canvas order, each with the note of 
     assert.deepEqual(creates[0]?.body, {
         kind: 'page',
         title: 'Share',
-        items: [note, shown],
+        items: [note, { ...shown, live: true }],
         layout: [
             { place: 'new_line', width: 14, height: 7 },
             { place: 'new_line', width: 30, height: 25 },

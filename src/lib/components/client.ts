@@ -522,10 +522,11 @@ export const isCodeOfPage = async (
     (await readComponent(backend, id, { throwWithdrawn: true }))?.component.shareCode === code;
 
 /** An item of a page to create: a note, or component `from` at its `revision`, shown with the
- *  words and view given here. A `saved` item stays as it is when the page is made, and any other
+ *  words and view given here. A `saved` item stays as it is when the page is made. A `live` one
+ *  follows its component's dataset, as a copy where the component stays on one version. Any other
  *  follows its component. */
 export type PageItem =
-    | ComponentShownRequest
+    | (ComponentShownRequest & { live?: true })
     | (Pick<ComponentItemRequest, 'title' | 'saved'> & { kind: 'note'; text: string });
 
 export type NewPage = {

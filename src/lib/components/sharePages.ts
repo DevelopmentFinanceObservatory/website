@@ -383,9 +383,14 @@ const itemRefusal = (error: unknown, items: PageDraft['items']): unknown => {
 export type MadeShare = { id: string; shareCode?: string };
 
 /** The item a page is created with for `entry`, saved as it is unless the share follows the `latest`
- *  data. */
+ *  data. Studio makes each chart on one version of its dataset, so a data card follows the data only
+ *  as a `live` item. A note has none to follow. */
 const pageItemOf = (entry: Placed | Note, latest: boolean): PageItem => {
-    const item: PageItem & { on?: string } = { ...entry, ...(latest ? {} : { saved: true }) };
+    const item: PageItem & { on?: string } = {
+        ...entry,
+        ...(!latest && { saved: true as const }),
+        ...(latest && 'from' in entry && { live: true as const }),
+    };
 
     delete item.on;
 
