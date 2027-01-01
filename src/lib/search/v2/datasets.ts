@@ -304,20 +304,26 @@ export const readOptionsPage = async (
  *  page at this size. */
 export const PREVIEW_ROWS = 10;
 
-/** Route 11's address for the first PREVIEW_ROWS of `version`'s rows as
+/** Route 11's address for the first `pageSize` of `version`'s rows as
  *  JSON. */
-export const rowsHref = (dataset: SpecId, version: string): string =>
-    `${DATASETS_PATH}/${encodeURIComponent(dataset)}/versions/${encodeURIComponent(version)}/data?${new URLSearchParams({ format: 'json', page_size: String(PREVIEW_ROWS) })}`;
+export const rowsHref = (dataset: SpecId, version: string, pageSize = PREVIEW_ROWS): string =>
+    `${DATASETS_PATH}/${encodeURIComponent(dataset)}/versions/${encodeURIComponent(version)}/data?${new URLSearchParams({ format: 'json', page_size: String(pageSize) })}`;
 
-/** Route 11: the first PREVIEW_ROWS of `version`'s rows. */
+/** Route 11: the first `pageSize` of `version`'s rows. */
 export const readRows = async (
     dataset: SpecId,
     version: string,
-    { signal, fetchImpl = globalFetch }: DatasetsRequestOptions = {},
-): Promise<RowPage> => {
-    const response = await apisCall(fetchImpl, `${SEARCH_BASE}${rowsHref(dataset, version)}`, {
+    {
         signal,
-    });
+        fetchImpl = globalFetch,
+        pageSize,
+    }: DatasetsRequestOptions & { pageSize?: number } = {},
+): Promise<RowPage> => {
+    const response = await apisCall(
+        fetchImpl,
+        `${SEARCH_BASE}${rowsHref(dataset, version, pageSize)}`,
+        { signal },
+    );
 
     return readJson(response, 'The rows read', isRowPage, signal);
 };

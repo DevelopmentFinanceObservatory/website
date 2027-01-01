@@ -4,6 +4,7 @@ import { use, useEffect, useEffectEvent, useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 
+import { FileActions } from './FileActions';
 import { PreviewGrid, SearchGuestContext } from './PartView';
 
 import Button from '@/components/atoms/Button/Button';
@@ -12,7 +13,7 @@ import { downloadFile } from '@/lib/download';
 import {
     datasetLinkHref,
     DOWNLOAD_FORMATS,
-    latestFileHref,
+    latestFile,
     openVersions,
     openedShareOf,
     seriesRows,
@@ -49,7 +50,7 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
         setState({ phase: 'loading' });
 
         try {
-            downloadFile(await latestFileHref(dataset, format, { signal }));
+            downloadFile((await latestFile(dataset, format, { signal })).open);
             setState({ phase: 'idle' });
         } catch (error) {
             if (signal.aborted) return;
@@ -66,8 +67,9 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
     };
 
     return (
-        <div className={styles.actions}>
-            {DOWNLOAD_FORMATS.map(({ format, label }) => (
+        <FileActions
+            csv={(signal) => latestFile(dataset, 'csv', { signal })}
+            downloads={DOWNLOAD_FORMATS.map(({ format, label }) => (
                 <Button
                     key={format}
                     variant="outline"
@@ -78,6 +80,7 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
                     {`Download ${label}`}
                 </Button>
             ))}
+        >
             <Button variant="outline" small onClick={() => void copyLink()}>
                 {copied ? 'Link Copied' : 'Copy Link'}
             </Button>
@@ -87,7 +90,7 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
                 </p>
             )}
             {state.phase === 'failed' && <p className={styles.errorLine}>{state.text}</p>}
-        </div>
+        </FileActions>
     );
 };
 
@@ -104,6 +107,7 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
     const cautions = versionCautions(facts);
     const savedFile = opened.target.savedFileHref;
     const downloads = savedFile ? [] : versionDownloads(facts);
+    const csv = downloads.find(({ format, pending }) => format === 'csv' && !pending);
 
     return (
         <div className={styles.results}>
@@ -162,9 +166,12 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                     total: { ...facts.coverage, dimensions: facts.dimensions },
                 }}
             />
-            <div className={styles.actions}>
-                {savedFile && <SavedFile href={savedFile} />}
-                {downloads.map((link) => (
+            <FileActions
+                csv={
+                    csv &&
+                    (async () => ({ dataset: opened.dataset, version: facts.id, open: csv.href }))
+                }
+                downloads={downloads.map((link) => (
                     <Button
                         key={link.format}
                         variant="outline"
@@ -177,7 +184,9 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                         {`Download ${link.label}`}
                     </Button>
                 ))}
-            </div>
+            >
+                {savedFile && <SavedFile href={savedFile} />}
+            </FileActions>
         </div>
     );
 };

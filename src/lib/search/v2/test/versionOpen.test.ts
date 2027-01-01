@@ -8,8 +8,9 @@ import test from 'node:test';
 
 import { readVersionShareRequest } from '../../versionShare.ts';
 import {
+    csvColumnsHref,
     datasetLinkHref,
-    latestFileHref,
+    latestFile,
     openLinkOf,
     openVersion,
     openVersions,
@@ -394,17 +395,31 @@ test('a version offers no file whose link is no path or http address', () => {
     );
 });
 
+test('a CSV link names the optional columns kept, and the whole file where all are', () => {
+    const csv = files(SPEC, CV).csv.href;
+    const optional = ['unit_label', 'financingRecipient_code'];
+    const columns = (...kept: string[]) =>
+        new URL(csvColumnsHref(csv, optional, kept), 'https://x').searchParams;
+
+    assert.equal(csvColumnsHref(csv, optional, optional), csv);
+    assert.deepEqual(Object.fromEntries(columns('unit_label')), {
+        format: 'csv',
+        columns: 'unit_label',
+    });
+    assert.equal(columns().get('columns'), 'value');
+});
+
 test("a part's download requests the latest version and opens the file the facts list", async () => {
     const { calls, fetchImpl } = api(() =>
         storedVersionReply({ id: CV, dataset: SPEC, files: files(SPEC, CV) }),
     );
 
     assert.equal(
-        await latestFileHref(SPEC, 'xlsx', { base: '', fetchImpl }),
+        (await latestFile(SPEC, 'xlsx', { base: '', fetchImpl })).open,
         `/v2/datasets/${SPEC}/versions/${CV}/data?format=xlsx`,
     );
     assert.deepEqual(calls, [`POST /v2/datasets/${SPEC}/versions`]);
-    await assert.rejects(latestFileHref(SPEC, 'bundle', { base: '', fetchImpl }), {
+    await assert.rejects(latestFile(SPEC, 'bundle', { base: '', fetchImpl }), {
         code: 'file_pending',
     });
 });

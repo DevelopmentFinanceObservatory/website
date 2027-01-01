@@ -24,6 +24,7 @@ import {
     pickerCurrent,
     pickerOptions,
     partTotal,
+    optionalColumns,
     previewTable,
     previewView,
     datasetScope,
@@ -862,6 +863,25 @@ test('a preview table groups thousands in the value column only', () => {
     });
 
     assert.deepEqual(table.rows, [['2022', 'Amount', '12345', '1,234,567.89']]);
+});
+
+test('a CSV can leave out what names another column, and no column the rule does not know', () => {
+    assert.deepEqual(
+        optionalColumns([
+            ...['stat_var', 'stat_var_label', 'time_period', 'value', 'part_value', 'whole_value'],
+            ...['financingRecipient', 'financingRecipient_label', 'financingRecipient_code'],
+            ...['financingRecipient_code_system', 'financingRecipient_party_kind'],
+            ...['financingRecipient_type', 'financingRecipient_party_class'],
+            ...['financingRecipient_party_class_label', 'financingRecipient_party_whole'],
+            ...['unit', 'unit_label', 'currency', 'area_code', 'provenance'],
+        ]),
+        [
+            ...['stat_var_label', 'part_value', 'whole_value', 'financingRecipient_label'],
+            ...['financingRecipient_code', 'financingRecipient_code_system'],
+            // The class has a label of its own, so the rows are by it and it stays.
+            ...['financingRecipient_party_class_label', 'unit_label'],
+        ],
+    );
 });
 
 test('a preview table of a share prints its two amounts after the value, their unit in the headings', () => {
